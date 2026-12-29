@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "b63ffc1ee7254a623d76cb67b532c0964dfa1c65"
+source_sha: "5ed3ab9ee9415fd68571df7dcdeeade39ddb2d6a"
 translation: machine
 ---
 
@@ -302,6 +302,32 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 - `trust` faz este sistema confiar nessa CA, o único passo que precisa de você: no macOS ela entra no keychain System (`sudo security add-trusted-cert`), no Linux no bundle do sistema (`update-ca-certificates` ou `update-ca-trust`) e no banco NSS dos navegadores quando existe um, no Windows no repositório raiz do seu usuário (ele pede confirmação). Até lá as URLs continuam `http://`; depois `atlas url`, `atlas_status` e `${api.url}` dão `https://…`, e o carregamento de página de um navegador por http é redirecionado para https (programas sem `Upgrade-Insecure-Requests` continuam recebendo a resposta http). `--print` mostra os comandos e não roda nada. Sem terminal (um agente), não muda nada, imprime `{"needs": "trust", "command": "atlas proxy trust", …}` e sai com `2`. Os serviços recebem `NODE_EXTRA_CA_CERTS` apontando para a CA, então um servidor Node ou Bun consegue chamar uma URL https do Atlas (um valor que você define vence); outros runtimes precisam da CA na confiança deles.
 - **Dispositivos na rede** ([#882](https://github.com/codeatlasdev/atlas/issues/882)). `atlas proxy start --lan` reinicia o proxy para escutar http em todas as interfaces e anuncia cada nome servido por mDNS como um único rótulo `.local`, `web.shop.localhost` → `http://web-shop.local` (mais a porta quando não é 80), então um celular no mesmo Wi-Fi abre sem digitar IP nem porta. O servidor de dev continua recebendo o nome `.localhost` como `Host` (o `.local` vai em `X-Forwarded-Host`), então uma lista de hosts permitidos que aceita `.localhost` (o padrão do Vite) aceita essas requisições também. Os nomes são anunciados enquanto um run os serve e retirados em até um segundo quando ele para; `atlas proxy stop` (ou a saída do proxy por inatividade) encerra o modo LAN, e o próximo proxy que o `atlas dev` iniciar volta a ser só loopback. O https fica no loopback (um celular não confia na CA local), então nomes `.local` nunca são redirecionados para https. O `status` lista o `lan_url` de cada nome (`--json`: `lan` é o endereço anunciado, `routes[].lan_url`). O anunciador é o `dns-sd` no macOS e o `avahi-publish` no Linux (`ATLAS_MDNS_BIN` o substitui); o Windows não anuncia nada, então os dispositivos usam o endereço. `ATLAS_PROXY_LAN_ADDRESS` escolhe o endereço numa máquina com várias redes. Dois hostnames que diferem só na pontuação (`web-shop.x`, `web.shop-x`) viram o mesmo nome `.local`: ele não é anunciado, e uma requisição para ele recebe `409 ambiguous_name` com os dois nomes. Qualquer um na rede alcança todos os nomes servidos enquanto o `--lan` está ligado: use em redes em que você confia.
 - Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
+
+## `atlas check`
+
+```
+atlas check [--all] [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json]
+```
+
+Executa as [`affected.checks`](configuration.md#checks) alcançadas pelo que mudou desde a base comum com `--base` (padrão `origin/main`, senão `main`, senão `master`), incluindo arquivos não rastreados. Verificações leves rodam ao mesmo tempo, as pesadas uma por vez na [fila pesada](#atlas-run---heavy), e todas rodam mesmo depois de uma falha. Uma verificação aprovada ocupa uma linha; uma que falha mostra as últimas 40 linhas, o comando que roda só ela e o caminho do log completo.
+
+- `--all` executa todas. `--dry-run` diz quais rodariam e por quê.
+- `--resume` repete só o que não passou na mesma árvore. `--only` executa as citadas e nunca comprova a árvore.
+- `--json` imprime um documento no final; o progresso vai para o stderr. Uma recusa tem `ok: false`, um `code` e `next`, um comando para colar (ou null).
+
+**A prova.** Quando passam todas as verificações que a mudança alcança, a árvore (arquivos preparados, não preparados e não rastreados) fica registrada como comprovada por 24 horas em `atlas-proofs/` no diretório git, compartilhado por todas as worktrees do clone. Uma segunda execução em uma árvore comprovada não repete nada além das verificações `volatile`. Uma falha remove a prova; uma árvore que mudou durante a execução não recebe nenhuma. Sem `affected.checks`, o `atlas check` não executa nada e mostra um exemplo montado a partir dos arquivos do projeto.
+
+Uma verificação acima do `budget` continua aprovada; o resultado dela traz `check.over_budget`. A lista também pode vir do [`affected.command`](configuration.md#checks).
+
+Código de saída 0: passou. 1: uma verificação falhou (`check.failed`), não pode rodar aqui (`check.cannot_run`) ou a execução foi recusada. 2: uso incorreto.
+
+## `atlas affected`
+
+```
+atlas affected [--base <ref>] [--json]
+```
+
+O que a mudança afeta: a mesma resposta da ferramenta MCP [`atlas_affected`](mcp.md#atlas_affected).
 
 ## `atlas run --heavy`
 

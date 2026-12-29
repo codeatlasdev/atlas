@@ -11,6 +11,15 @@ use super::Impact;
 /// parse its stdout as an [`Impact`] (every key optional). A non-zero exit, output that is not
 /// that JSON, or a spawn failure is an error carrying the reason.
 pub fn from_command(cmd: &str, root: &Path, files: &[String]) -> Result<Impact, String> {
+    serde_json::from_slice(&command_output(cmd, root, files)?).map_err(|e| {
+        format!(
+            "the affected command `{cmd}` must print JSON {{tasks, tests, routes, builds}}: {e}"
+        )
+    })
+}
+
+/// What `cmd` prints for `files`, as [`from_command`] runs it.
+pub fn command_output(cmd: &str, root: &Path, files: &[String]) -> Result<Vec<u8>, String> {
     let mut shell = if cfg!(windows) {
         let mut c = Command::new("cmd");
         c.args(["/d", "/s", "/c", cmd]);
@@ -48,9 +57,5 @@ pub fn from_command(cmd: &str, root: &Path, files: &[String]) -> Result<Impact, 
             err.trim()
         ));
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| {
-        format!(
-            "the affected command `{cmd}` must print JSON {{tasks, tests, routes, builds}}: {e}"
-        )
-    })
+    Ok(out.stdout)
 }

@@ -13,7 +13,7 @@ mod size;
 mod validate;
 mod worktree_setup;
 
-pub use affected::{AffectedConfig, AffectedRule};
+pub use affected::{AffectedCheck, AffectedConfig, AffectedRule, AnsweredCheck, answered_checks};
 pub use agents::{AgentsPolicy, Mode as AgentMode, POLICY_TOOLS, SHARE as SHARE_POLICY, Verdict};
 pub use loader::{
     ConfigSource, PORT_OFFSET_ENV, affected_of, apply_port_offset, detected_notice,
@@ -28,7 +28,8 @@ pub use project::{
 pub use selection::{Selection, SelectionRequest, resolve as resolve_selection};
 pub use size::parse_size;
 pub use validate::{
-    BUILTIN_KEYS, ConfigError, json_schema, render_errors, render_errors_in, warnings,
+    BUILTIN_KEYS, ConfigError, affected_check_problems, json_schema, render_errors,
+    render_errors_in, warnings,
 };
 
 #[cfg(test)]

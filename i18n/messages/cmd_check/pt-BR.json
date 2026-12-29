@@ -1,0 +1,23 @@
+{
+	"cmd_check_affected_builds": "Builds:",
+	"cmd_check_affected_failed": "✗ Não dá para saber o que a mudança afeta: {error}",
+	"cmd_check_affected_files": "Arquivos alterados: {count}",
+	"cmd_check_affected_routes": "Rotas:",
+	"cmd_check_affected_tasks": "Tarefas:",
+	"cmd_check_affected_tests": "Testes:",
+	"cmd_check_cannot_run": "? {id} não pode rodar aqui: {reason}",
+	"cmd_check_failed": "✗ {id} falhou (saída {exit}) depois de {time}",
+	"cmd_check_log": "log completo: {path}",
+	"cmd_check_not_declared": "O atlas.yaml não declara verificações. Adicione, por exemplo:",
+	"cmd_check_not_proved": "As verificações passaram, mas não comprovam a árvore inteira.",
+	"cmd_check_nothing": "Nada para verificar.",
+	"cmd_check_over_budget": "✓ {id} ({time}), acima do orçamento de {budget}",
+	"cmd_check_passed": "✓ {id} ({time})",
+	"cmd_check_passed_waited": "✓ {id} ({time}, esperou {waited} na fila)",
+	"cmd_check_proved": "✓ A árvore {tree} está comprovada por 24 horas.",
+	"cmd_check_refused": "✗ {reason}",
+	"cmd_check_rerun": "rodar só esta: {command}",
+	"cmd_check_resumed": "↷ {id}: não repetido, já passou nestes bytes ({by}, {at})",
+	"cmd_check_setup": "prepare antes: {command}",
+	"cmd_check_tree_changed": "✗ Os arquivos mudaram durante as verificações, então nada foi comprovado. Rode atlas check de novo."
+}

@@ -122,6 +122,12 @@ enum Commands {
     /// Drive the project chats without the app: list, send, follow, answer, export
     Chat(commands::chat::ChatArgs),
 
+    /// Run what the change reaches and prove the exact tree (`affected.checks` of atlas.yaml)
+    Check(commands::check::CheckArgs),
+
+    /// What a change affects: the answer of the MCP tool `atlas_affected`
+    Affected(commands::affected::AffectedArgs),
+
     /// Manage Atlas Desktop worktrees: create, list, remove, set
     Wt {
         #[command(subcommand)]
@@ -337,6 +343,8 @@ async fn run() -> Result<()> {
             | Commands::Term(_)
             | Commands::Chat(_)
             | Commands::Wt { .. }
+            | Commands::Check(_)
+            | Commands::Affected(_)
             | Commands::Browser(_)
             | Commands::File(_)
             | Commands::Run(_)
@@ -378,6 +386,8 @@ async fn run() -> Result<()> {
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
+        Commands::Check(args) => args.run().await?,
+        Commands::Affected(args) => args.run().await?,
         Commands::Wt { command, json } => (commands::wt::WtArgs { command, json }).run().await?,
         Commands::Browser(args) => args.run().await?,
         Commands::File(args) => args.run().await?,

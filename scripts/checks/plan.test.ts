@@ -106,12 +106,13 @@ describe("areas (what CI's plan job outputs)", () => {
 	});
 
 	test("unknown paths and an unknown diff run everything", () => {
-		for (const f of ["package.json", "bun.lock", "demo/x.mp4", "new-top-level-dir/x.rs"]) {
+		for (const f of ["bun.lock", "demo/x.mp4", "new-top-level-dir/x.rs"]) {
 			expect(on([f]), f).toEqual(ALL);
 			expect(classify([f]).everything).toContain(f);
 		}
 		expect(on(undefined)).toEqual(ALL);
-		expect(on(["README.md", "package.json"])).toEqual(ALL);
+		expect(on(["README.md", "bun.lock"])).toEqual(ALL);
+		expect(on(["package.json"])).not.toContain("rust");
 	});
 
 	// Only atlas-config's test reads the repo's own atlas.yaml (#868); an edit to it validates it, nothing more.
@@ -293,6 +294,7 @@ describe("the page files the crates name are in the rust area", () => {
 		"apps/desktop/package.json", // `atlas desktop --link` asks whether a checkout has the app
 		"apps/desktop/src/lib/host.ts", // an #[ignore]d language server test (lsp-real.yml)
 		"apps/desktop/src/routes", // joined with a Surface's route, all under routes/shots/
+		"apps/desktop/src/lib/x.ts", // a made-up change of a temporary repository (the atlas check golden)
 	]);
 	const root = join(import.meta.dir, "..", "..");
 	const rust = AREAS.rust!;

@@ -293,6 +293,7 @@ fn command_beats_rules_and_rules_beat_the_fallback() {
         let declared = Declared {
             command: Some(r#"printf '{"tests":["from command"]}'"#.into()),
             rules: rules.clone(),
+            ..Default::default()
         };
         let (src, got) = resolve(Some(&declared), &actions, t.path(), &files).unwrap();
         assert_eq!((src, got.tests), (Source::Command, strs(&["from command"])));
@@ -300,6 +301,7 @@ fn command_beats_rules_and_rules_beat_the_fallback() {
     let only_rules = Declared {
         command: None,
         rules,
+        ..Default::default()
     };
     let (src, got) = resolve(Some(&only_rules), &actions, t.path(), &files).unwrap();
     assert_eq!((src, got.tests), (Source::Rules, strs(&["from rules"])));
@@ -332,6 +334,7 @@ fn a_failing_declared_command_is_an_error_not_a_silent_fallback() {
     let d = Declared {
         command: Some("exit 1".into()),
         rules: vec![],
+        ..Default::default()
     };
     assert!(resolve(Some(&d), &[], t.path(), &strs(&["a"])).is_err());
 }

@@ -1,0 +1,23 @@
+{
+	"cmd_check_affected_builds": "Builds:",
+	"cmd_check_affected_failed": "✗ Cannot tell what the change affects: {error}",
+	"cmd_check_affected_files": "Changed files: {count}",
+	"cmd_check_affected_routes": "Routes:",
+	"cmd_check_affected_tasks": "Tasks:",
+	"cmd_check_affected_tests": "Tests:",
+	"cmd_check_cannot_run": "? {id} cannot run here: {reason}",
+	"cmd_check_failed": "✗ {id} failed (exit {exit}) after {time}",
+	"cmd_check_log": "whole log: {path}",
+	"cmd_check_not_declared": "atlas.yaml declares no checks. Add them, for example:",
+	"cmd_check_not_proved": "These checks passed, but they do not prove the whole tree.",
+	"cmd_check_nothing": "Nothing to check.",
+	"cmd_check_over_budget": "✓ {id} ({time}), over its budget of {budget}",
+	"cmd_check_passed": "✓ {id} ({time})",
+	"cmd_check_passed_waited": "✓ {id} ({time}, waited {waited} for the queue)",
+	"cmd_check_proved": "✓ Tree {tree} is proven for 24 hours.",
+	"cmd_check_refused": "✗ {reason}",
+	"cmd_check_rerun": "run only this one: {command}",
+	"cmd_check_resumed": "↷ {id}: not repeated, passed on these bytes ({by}, {at})",
+	"cmd_check_setup": "set up first: {command}",
+	"cmd_check_tree_changed": "✗ The files changed while the checks ran, so nothing is proven. Run atlas check again."
+}

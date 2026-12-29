@@ -143,10 +143,85 @@
       ],
       "type": "object"
     },
+    "AffectedCheck": {
+      "additionalProperties": false,
+      "description": "One check of `atlas check`.",
+      "properties": {
+        "budget": {
+          "default": null,
+          "description": "Seconds it may take, the wait for the queue aside. Over it the run says so and names the slowest tests; it does not fail.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heavy": {
+          "default": false,
+          "description": "Builds or runs a big suite: it waits its turn in the machine-wide heavy queue.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Name, unique: letters, digits, `.`, `_` and `-`.",
+          "type": "string"
+        },
+        "match": {
+          "default": [],
+          "description": "Globs relative to the project root: a changed file matching one reaches the check.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "needs": {
+          "default": [],
+          "description": "Paths that must exist to run it (`node_modules`). One missing: it cannot run here.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "description": "Shell command, run in the project root. Exit 0 passes.",
+          "type": "string"
+        },
+        "setup": {
+          "default": null,
+          "description": "The command that makes this machine able to run it (`bun install`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volatile": {
+          "default": false,
+          "description": "Its result can change with the tree unchanged (network, clock): it is never resumed.",
+          "type": "boolean"
+        },
+        "writes": {
+          "default": false,
+          "description": "It changes files of the tree while it runs: it starts when every other check is done, and alone.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "run"
+      ],
+      "type": "object"
+    },
     "AffectedConfig": {
       "additionalProperties": false,
       "description": "The `affected:` block.",
       "properties": {
+        "checks": {
+          "description": "The project's checks, run by `atlas check`. A changed path that no check matches and `ignore`\ndoes not name runs all of them.",
+          "items": {
+            "$ref": "#/definitions/AffectedCheck"
+          },
+          "type": "array"
+        },
         "command": {
           "default": null,
           "description": "Shell command run in the project root. It receives the changed files on stdin (one per\nline, relative to the project root) and prints JSON `{tasks, tests, routes, builds}` (every\nkey optional, each a list of strings). Wins over `rules`.",
@@ -154,6 +229,14 @@
             "string",
             "null"
           ]
+        },
+        "ignore": {
+          "default": [],
+          "description": "Globs of the paths no check reads (docs, metadata): changing them runs nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "rules": {
           "description": "Declared graph: when a changed file matches `match`, the rule's tasks, tests, routes and\nbuilds are affected. Used when there is no `command`.",

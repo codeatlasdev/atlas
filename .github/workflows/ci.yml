@@ -968,7 +968,7 @@ jobs:
   # Every screen with a scene in apps/desktop/gallery, in headless WebKit (the app's engine and its system font: the layout rules measure real pixels), against the same rules in every state: a finding
   # fails CI. A pull request runs the scenes its change reaches, a push to main all of them, each over the shards.
   ui-gallery:
-    name: UI gallery (${{ matrix.shard }}/3)
+    name: UI gallery (${{ matrix.shard }}/4)
     needs: [plan, gate]
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
@@ -976,8 +976,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A third of the scenes takes about 20 minutes; half of them stopped fitting in 30 (run 52473552286).
-        shard: [1, 2, 3]
+        # A third of the scenes takes 23 minutes, and the heaviest third did not fit in 30 (run 52482799750).
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -998,7 +998,7 @@ jobs:
       - name: ui:check
         working-directory: apps/desktop
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/4
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
         run: bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"}
 

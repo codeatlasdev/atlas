@@ -1,0 +1,11 @@
+{
+  "session_id": "01a2490f-9014-71e6-b503-e14377acc331",
+  "transcript_path": "{transcript}",
+  "cwd": "{cwd}",
+  "hook_event_name": "Stop",
+  "model": "gpt-6",
+  "permission_mode": "default",
+  "turn_id": "turn-1",
+  "stop_hook_active": false,
+  "last_assistant_message": "Done."
+}

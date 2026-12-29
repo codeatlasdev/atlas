@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "c208892285b57cff71a6808fca50cf94c5b19040"
+source_sha: "45f4f1232d917fc497b73388d3b098ccb4b2181f"
 translation: machine
 ---
 
@@ -687,6 +687,8 @@ agents:
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (inicia a stack em segundo plano) e `atlas_reload` (relê o `atlas.yaml`). Ferramentas da stack inteira: sem listas. Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. |
 | `chat` | `allow` \| `deny` | `atlas_chat_send`, `atlas_chat_queue` (ao alterar) e `atlas_chat_stop`: conduzir os [chats de projeto](cli.md#atlas-chat). Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. Nenhuma entrada deixa um agente responder a um pedido de permissão. |
 | `share` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | `atlas_share`: uma URL pública para um serviço. **Negado a menos que esta entrada permita**, diga o `control:` o que disser, porque a URL coloca o serviço na internet. Fechar um compartilhamento é sempre permitido. |
+
+`stop_gate: false` desliga a [trava de parada](agents.md#a-trava-de-parada), que fica ligada em um projeto que declara verificações. Um `atlas` anterior à trava recusa a chave.
 
 `guard` não é sobre o MCP: define o que a [proteção para agentes](contributing.md#proteções-para-agentes) (`atlas hook`) recusa nos comandos e edições do próprio agente. `default` recusa o que faria alguém perder trabalho; `strict` também recusa escritas fora da worktree do próprio agente, push para branches protegidas e merges. Sem a chave o nível é `default`, exceto em um repositório que confia em uma proteção própria ([detalhes](contributing.md#proteções-para-agentes)). Um `atlas` anterior à proteção nativa recusa a chave.
 

@@ -106,6 +106,8 @@ pub(super) struct Context<'a> {
     pub base: &'a str,
     /// Take a fresh proof in place of running.
     pub reuse: bool,
+    /// Run only light checks that write nothing, and cut them at this instant.
+    pub light_until: Option<Instant>,
     pub queue: &'a Queue,
     pub toolchains: Toolchains,
 }
@@ -132,19 +134,42 @@ fn cannot_run(mut o: Outcome, setup: Option<&str>, message: String) -> Outcome {
     o
 }
 
+/// The child's status, or `None` when `until` came first and its whole process tree was ended.
+fn wait_until(
+    child: &mut std::process::Child,
+    until: Instant,
+) -> std::io::Result<Option<ExitStatus>> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= until {
+            atlas_core::sys::kill_tree(child.id());
+            child.wait()?;
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Runs `command` to its end. What a queued job takes tells the queue what fits beside it next time.
 fn wait_for(
     command: &mut std::process::Command,
     ticket: Option<Ticket>,
-) -> std::io::Result<(ExitStatus, Option<Ticket>)> {
+    until: Option<Instant>,
+) -> std::io::Result<(Option<ExitStatus>, Option<Ticket>)> {
     let mut child = command.spawn()?;
     let Some(mut ticket) = ticket else {
-        return Ok((child.wait()?, None));
+        let status = match until {
+            Some(until) => wait_until(&mut child, until)?,
+            None => Some(child.wait()?),
+        };
+        return Ok((status, None));
     };
     let mut sampled = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok((status, Some(ticket)));
+            return Ok((Some(status), Some(ticket)));
         }
         if sampled.elapsed() >= Duration::from_secs(2) {
             sampled = Instant::now();
@@ -174,6 +199,11 @@ impl Context<'_> {
             o.status = Status::Resumed;
             o.proved_by = Some(by);
             return o;
+        }
+        if let Some(until) = self.light_until
+            && (check.heavy || check.writes || Instant::now() >= until)
+        {
+            return o; // planned: not run
         }
 
         let logs = self.repo.git_dir.join("atlas-check");
@@ -210,11 +240,20 @@ impl Context<'_> {
         if check.heavy {
             command.envs(heavy::job_env_now(self.queue.slots));
         }
+        // Its own group, so that cutting it ends what it started too.
+        #[cfg(unix)]
+        if self.light_until.is_some() {
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        }
         let started = Instant::now();
-        let status = wait_for(&mut command, ticket);
+        let status = wait_for(&mut command, ticket, self.light_until);
         o.seconds = secs(started);
         let (status, ticket) = match status {
-            Ok(s) => s,
+            Ok((Some(s), t)) => (s, t),
+            Ok((None, _)) => {
+                o.code = Some("check.budget");
+                return o;
+            }
             Err(e) => return cannot_run(o, setup, format!("cannot start '{}': {e}", check.run)),
         };
         let exit = exit_code(status);

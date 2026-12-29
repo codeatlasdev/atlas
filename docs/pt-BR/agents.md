@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "4c6e9de0199746eea48bef4192502852a3dfdd72"
+source_sha: "08bcd7ffc25324670f17a52464dfc35f1c8f0b09"
 translation: machine
 ---
 
@@ -55,6 +55,16 @@ O OMP roda uma pequena extensão (dentro do plugin do Atlas); o Claude Code e o 
 3. **Estado do agente para o Atlas Desktop**: quando o agente roda em um terminal do Atlas Desktop (`ATLAS_HOOK_ENDPOINT` definido), os eventos de prompt, ferramenta, parada e aprovação são enviados ao servidor de loopback do `atlas hostd` (ele continua rodando com o app fechado; só em 127.0.0.1) para mostrar trabalhando / precisa de você / concluído. O omp usa a extensão `atlas-status`; o Claude Code e o Codex recebem hooks extras para `UserPromptSubmit`, `PostToolUse`, `Stop`, `PermissionRequest` (nos dois; ele pode esperar até 55 s por uma resposta do Atlas Mobile e não responde nada quando nenhum celular está conectado), além de `Notification`, `StopFailure`, `SessionEnd` (Claude). Fora do Atlas Desktop, eles não fazem nada. O Codex roda hooks no daemon compartilhado dele, em segundo plano e sem o ambiente do terminal; para esses eventos, o `atlas hook` usa `~/.atlas/desktop/hook-endpoint.env` e envia o `cwd`, e o hostd o associa à aba do Codex que ele abriu naquela worktree (eventos de outros diretórios são ignorados).
 
 O `atlas hook` fica escondido no `--help` e quem o roda é o agente, não você. Qualquer problema (entrada ruim, não é um projeto Atlas, ferramenta desconhecida) não produz saída e termina com código 0, ou seja, "sem opinião". O comando de hook registrado no Claude Code e no Codex é `atlas hook <agent> <event> 2>/dev/null || true`: os dois agentes tratam o código de saída 2 como um erro *bloqueante*, e o `|| true` garante que um `atlas` mais antigo no `PATH`, sem o subcomando `hook`, ou nenhum `atlas`, nunca bloqueie as suas chamadas de ferramenta.
+
+### A trava de parada
+
+Em um projeto que declara verificações ([`affected`](configuration.md#affected)), um turno que editou arquivos não termina sem verificação. Quando ele acaba (`Stop` no Claude Code e no Codex, `session_stop` no omp), o hook compara a worktree com a da última parada, ou a do início da sessão. Um turno que não editou nada, ou uma árvore que o [`atlas check`](cli.md#atlas-check) já provou, recebe silêncio. Senão, rodam as verificações leves que a mudança alcança, 20 s no total, e as já provadas nesses mesmos bytes não se repetem. Uma verificação pesada, ou uma que escreve arquivos, nunca é iniciada por um hook.
+
+O agente é mandado de volta quando uma verificação leve falha (com as últimas linhas dela e o comando que a repete) ou, uma vez por árvore, para saber quais verificações ninguém rodou (`atlas check`). No máximo duas rodadas por turno. Uma verificação que não consegue rodar aqui (dependência não instalada) é dita a você com o comando de preparação e não manda o agente de volta. Subagentes não passam pela trava, e qualquer problema na própria trava deixa o agente parar. `agents: { stop_gate: false }` no `atlas.yaml` a desliga.
+
+Depois de uma chamada de ferramenta, um serviço do `atlas dev` que passou a `failed` entra uma vez no contexto do agente, com a última linha de erro.
+
+`atlas setup claude-code|codex|omp --apply` instala esses eventos (rode de novo depois de atualizar; o `--check` avisa quando faltam ou estão velhos). O Claude Code e o Codex dão 30 s ao hook `Stop`.
 
 Teste na mão, em simulação:
 

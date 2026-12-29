@@ -21,6 +21,7 @@ use atlas_config::{AffectedConfig, AnsweredCheck};
 use serde::Serialize;
 
 pub use affected::affected;
+pub(crate) use git::Repo;
 pub use output::Slow;
 pub use run::Queue;
 
@@ -41,6 +42,9 @@ pub struct Request<'a> {
     pub dry_run: bool,
     /// A machine that proves everything itself (CI) never resumes: a proof is a file anyone on it can write.
     pub ci: bool,
+    /// A stop hook's run: only light checks that change nothing, cut at this instant. What it does not run is
+    /// reported as [`Status::Planned`] and the tree is not proven.
+    pub light_until: Option<Instant>,
     pub queue: Queue,
     /// Called as each check ends, from the thread that ran it.
     pub on_done: &'a (dyn Fn(&Outcome) + Sync),
@@ -275,6 +279,11 @@ fn secs(since: Instant) -> f64 {
     (since.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
 }
 
+/// Does `tree` already have a fresh proof of the whole gate?
+pub(crate) fn proven(repo: &Repo, tree: &str) -> bool {
+    proof::Proofs::new(repo).gate_is_fresh(tree)
+}
+
 /// Runs the checks of `req`, also after one failed, and records what it proves.
 pub fn check(req: &Request) -> Report {
     let started = Instant::now();
@@ -346,6 +355,7 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
         tree: tree.as_deref(),
         base: &key_base,
         reuse,
+        light_until: req.light_until,
         queue: &req.queue,
         toolchains: run::Toolchains::default(),
     };
@@ -421,7 +431,8 @@ fn conclude(
         report.next = Some("atlas check".into());
         return;
     }
-    if !req.only.is_empty() || unchanged {
+    let unrun = report.checks.iter().any(|c| c.status == Status::Planned);
+    if !req.only.is_empty() || unchanged || unrun {
         return;
     }
     if !ran && proofs.gate_is_fresh(&tree) {

@@ -709,7 +709,7 @@ atlas hook claude-code|codex|omp guard # the agent guard alone
 atlas hook git pre-push <remote> <url> # the agent guard as a git hook (refs on stdin, exit 1 refuses)
 ```
 
-The command Claude Code and Codex run for the hooks that `atlas setup` registers. `session-start` and `pre-tool-use` answer the agent; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) and `permission-request` (Codex) only report the agent's state to Atlas Desktop when it runs in one of its terminals. Not meant to be run by hand (it is omitted from `--help`); `pre-tool-use` and `guard` also answer with the [agent guard](contributing.md#agent-guards). Except `pre-push`, it always exits 0 and prints nothing when it has no opinion. See [Agent setup](agents.md#what-the-hooks-do).
+The command Claude Code and Codex run for the hooks that `atlas setup` registers. `session-start` and `pre-tool-use` answer the agent; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) and `permission-request` (Codex) only report the agent's state to Atlas Desktop when it runs in one of its terminals. Not meant to be run by hand (it is omitted from `--help`); `pre-tool-use` and `guard` also answer with the [agent guard](contributing.md#agent-guards). `stop` is the [stop gate](agents.md#the-stop-gate) and `post-tool-use` also tells the agent about a failed service. Except `pre-push`, it always exits 0 and prints nothing when it has no opinion. See [Agent setup](agents.md#what-the-hooks-do).
 
 ## `atlas skills`
 

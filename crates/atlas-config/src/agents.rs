@@ -101,6 +101,9 @@ pub struct AgentsPolicy {
     /// What the agent guard refuses of the agent's own tools: `default` (only what would lose somebody's work) or
     /// `strict` (also writes outside one's own worktree, protected branches and merging).
     pub guard: Option<GuardLevel>,
+    /// Send the agent back when a turn that edited files ends with a check failing or not proven. On when the
+    /// project declares checks (`affected`); `false` turns it off.
+    pub stop_gate: Option<bool>,
 }
 
 /// Outcome of [`AgentsPolicy::decide`].

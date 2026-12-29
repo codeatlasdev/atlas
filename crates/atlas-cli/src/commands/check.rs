@@ -51,6 +51,7 @@ impl AtlasCommand for CheckArgs {
             dry_run: self.dry_run,
             // Not `CI`, which coding agents set in their shells.
             ci: std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true"),
+            light_until: None,
             queue: Queue::machine(),
             on_done: &on_done,
         });

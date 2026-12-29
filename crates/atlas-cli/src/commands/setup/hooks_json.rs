@@ -26,6 +26,8 @@ const TIMEOUT_SECS: u64 = 10;
 /// `PermissionRequest` may wait for an answer from Atlas Mobile: hostd's wait plus the
 /// margin `atlas hook` adds, so the harness never kills a hook that is still answering.
 const DECISION_TIMEOUT_SECS: u64 = 1805;
+/// `Stop` runs the light checks: their budget (`hook/stop.rs`) plus the git and process around them.
+const STOP_TIMEOUT_SECS: u64 = 30;
 
 /// What one event registers: harness event name, tool matcher (None = every occurrence).
 struct Registration {
@@ -122,10 +124,10 @@ fn is_owned_command(command: &str, harness: Harness, event: Event) -> bool {
 }
 
 fn handler(command: &str, event: Event) -> Value {
-    let timeout = if event == Event::PermissionRequest {
-        DECISION_TIMEOUT_SECS
-    } else {
-        TIMEOUT_SECS
+    let timeout = match event {
+        Event::PermissionRequest => DECISION_TIMEOUT_SECS,
+        Event::Stop => STOP_TIMEOUT_SECS,
+        _ => TIMEOUT_SECS,
     };
     json!({ "type": "command", "command": command, "timeout": timeout })
 }
@@ -356,6 +358,24 @@ mod tests {
             merge(Some(&t), Harness::ClaudeCode, "atlas").unwrap(),
             MergeOutcome::UpToDate
         );
+    }
+
+    // `--check` answers from this plan: a file set up before the stop gate, or missing an event, is not up to date.
+    #[test]
+    fn a_missing_event_or_a_stop_hook_too_short_for_the_checks_is_an_update() {
+        let full = text(merge(None, Harness::ClaudeCode, "atlas").unwrap());
+        let mut v: Value = serde_json::from_str(&full).unwrap();
+        assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["timeout"], 30);
+        v["hooks"]["Stop"][0]["hooks"][0]["timeout"] = json!(10);
+        assert!(matches!(
+            merge(Some(&v.to_string()), Harness::ClaudeCode, "atlas").unwrap(),
+            MergeOutcome::Update(_)
+        ));
+        v["hooks"].as_object_mut().unwrap().remove("Stop");
+        assert!(matches!(
+            merge(Some(&v.to_string()), Harness::ClaudeCode, "atlas").unwrap(),
+            MergeOutcome::Update(_)
+        ));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 	import { TriangleAlert } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { hostHealth } from "#lib/hostHealth.svelte.ts";
+	import { keepClearOfCorner } from "#lib/shell/cornerClear.ts";
 
 	interface Props {
 		part: "crew" | "chat" | "phone" | "disk";
@@ -32,7 +33,12 @@
 </script>
 
 {#if text}
-	<div class="host-notice" class:floating={part === "disk"} role="status">
+	<div
+		class="host-notice"
+		class:floating={part === "disk"}
+		role="status"
+		use:keepClearOfCorner={part === "disk"}
+	>
 		<TriangleAlert size={13} aria-hidden="true" />
 		<span>{text}</span>
 	</div>

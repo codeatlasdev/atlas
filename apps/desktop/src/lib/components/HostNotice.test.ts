@@ -61,6 +61,25 @@ test("another part being off says nothing here, and a crash loop brings it back 
 	expect(text).not.toContain("--upgrade");
 });
 
+// Seen in the real app: a card in the corner covered the line, and "nothing new is saved" could not be read.
+test("the disk line keeps its place in the corner: the cards stand above it", async () => {
+	const { CORNER_ID } = await import("#lib/shell/cornerStack.ts");
+	const column = Object.assign(document.createElement("div"), { id: CORNER_ID });
+	document.body.append(column);
+	const real = HTMLElement.prototype.getBoundingClientRect;
+	HTMLElement.prototype.getBoundingClientRect = () =>
+		new DOMRect(innerWidth - 436, innerHeight - 60, 420, 44);
+	try {
+		await show("disk", { unwritable: { at_ms: 1, error: "full" } });
+		expect(parseInt(column.style.getPropertyValue("--corner-lift"))).toBeGreaterThanOrEqual(60);
+	} finally {
+		HTMLElement.prototype.getBoundingClientRect = real;
+	}
+	done();
+	done = undefined;
+	expect(column.style.getPropertyValue("--corner-lift")).toBe("0px");
+});
+
 test("an unwritable disk is told, and goes away when hostd says it is over", async () => {
 	expect(await show("disk", { unwritable: { at_ms: 1, error: "full" } })).toContain("cannot write");
 	info = {};

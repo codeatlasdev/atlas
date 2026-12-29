@@ -341,10 +341,12 @@
 		return () => removeEventListener("atlas:chat-terminal", onswitch);
 	});
 
-	// hostd went away and came back without this window hearing a reconnect.
+	/** hostd runs without its chat, and refuses everything of it. */
+	const chatOff = $derived(hostHealth.off.some((o) => o.part === "chat"));
+	// hostd, or its chat, went away and came back without this window hearing a reconnect.
 	let wasDown = false;
 	$effect(() => {
-		const down = ws.hostDown;
+		const down = ws.hostDown || chatOff;
 		if (wasDown && !down) void c.open();
 		wasDown = down;
 	});
@@ -392,7 +394,7 @@
 		</div>
 	{/if}
 	<!-- With the chat off in hostd, the notice above says what every refusal would. -->
-	{#if v(() => c.error) && !offline && !hostHealth.off.some((o) => o.part === "chat")}
+	{#if v(() => c.error) && !offline && !chatOff}
 		<div class="error" role="alert">{v(() => c.error)}</div>
 	{/if}
 	{#if ready}

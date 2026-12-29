@@ -54,6 +54,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 // Imported after the mock: a static import would bind the real Tauri API first.
 const ChatTab = (await import("./ChatTab.svelte")).default;
 const { ask } = await import("#lib/stores/ask.svelte.ts");
+const { hostHealth } = await import("#lib/hostHealth.svelte.ts");
 
 let mounted;
 let target;
@@ -210,4 +211,9 @@ test("a chat that is off in the terminal host says so once", async () => {
 	await new Promise((r) => setTimeout(r, 0));
 	flushSync();
 	expect(target.textContent.match(/Chat is off/g)).toHaveLength(1);
+	// It is back: the conversation is read again, and nothing goes on saying it is off.
+	partsOff = [];
+	await hostHealth.refresh();
+	await until(() => !/Chat is off/.test(target.textContent), "the notice gone");
+	await until(() => calls.some(([c]) => c === "chat_since"), "the record read again");
 });

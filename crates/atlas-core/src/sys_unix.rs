@@ -268,6 +268,12 @@ pub fn child_events() -> io::Result<UnixStream> {
     Ok(read)
 }
 
+/// A write to a closed pipe or socket is an error from here on, never the end of the process.
+pub fn ignore_sigpipe() {
+    // SAFETY: ignoring a signal has no preconditions.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+}
+
 /// The peer closed its side and nothing is left to read.
 pub fn peer_closed(sock: &UnixStream) -> bool {
     use std::os::fd::AsRawFd;

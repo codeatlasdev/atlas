@@ -33,6 +33,8 @@ mod title;
 mod input_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, unix))]
+mod tests_keeper;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -273,6 +275,7 @@ struct Init {
 impl Session {
     fn new(init: Init, dir: &Path) -> Arc<Self> {
         note(&init.id);
+        let input = Arc::new(input::Input::new(dir, &init.id));
         Arc::new(Self {
             id: init.id,
             meta: init.meta,
@@ -290,7 +293,7 @@ impl Session {
             ended: Default::default(),
             size: Mutex::new(init.size),
             io: Mutex::new(init.io),
-            input: Default::default(),
+            input,
             buf: Mutex::new(init.buf),
             dir: dir.to_path_buf(),
             stop: Arc::default(),

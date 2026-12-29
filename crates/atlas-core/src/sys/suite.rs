@@ -27,7 +27,8 @@ pub fn kill_one(pid: u32) {
     }
 }
 
-/// End the process at once with `code`, also from within an [`at_exit`] function.
+/// End the process at once with `code`, running nothing of it: also from within an [`at_exit`] function, or when the
+/// process is stuck.
 pub fn exit_now(code: i32) -> ! {
     // SAFETY: no preconditions.
     unsafe { libc::_exit(code) }

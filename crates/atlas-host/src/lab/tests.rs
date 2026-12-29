@@ -274,6 +274,8 @@ async fn agent_send_through_the_lab_reaches_the_main_pty() {
         .unwrap_err()
         .to_string();
     assert_eq!(err, "agent is working");
+    // The program ends with its terminal, not with the suite.
+    r.main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// `pty_write` / `pty_read` / `pty_signal` go to main's terminal through the lab.
@@ -375,6 +377,8 @@ async fn the_lab_never_creates_kills_or_hands_off_terminals() {
     // Main's terminal is untouched.
     let l = r.main.call("pty_list", json!({})).await.unwrap();
     assert!(l["ptys"][0]["exited"].is_null(), "{l}");
+    // The program ends with its terminal, not with the suite.
+    r.main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// The invariant of the whole lane: whatever the lab does, MAIN's directory is not written to
@@ -470,12 +474,14 @@ async fn the_lab_lists_main_projects_with_main_agents() {
     )
     .unwrap();
     let main = main_daemon(&main_dir).await;
-    main.call(
-        "pty_create",
-        json!({"cwd": proj, "argv": ["cat"], "scope": {"pane_key": "p1"}}),
-    )
-    .await
-    .unwrap();
+    let pty = main
+        .call(
+            "pty_create",
+            json!({"cwd": proj, "argv": ["cat"], "scope": {"pane_key": "p1"}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .clone();
     until("the main hook endpoint", async || {
         std::fs::read_to_string(crate::paths::hook_endpoint(&main_dir))
             .ok()
@@ -490,6 +496,8 @@ async fn the_lab_lists_main_projects_with_main_agents() {
     })
     .await;
     assert_eq!(list["projects"][0]["id"], "a", "{list}");
+    // The program ends with its terminal, not with the suite.
+    main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// Guards 2026-11-10: Atlas Dev runs its hostd in `~/.atlas/dev`, but the desktop always keeps
@@ -729,6 +737,8 @@ async fn a_phone_attached_through_the_lab_streams_main_s_terminal() {
     }
     assert!(seen.contains("before-attach"), "no replay: {seen:?}");
     assert!(seen.contains("from-the-phone"), "no live output: {seen:?}");
+    // The program ends with its terminal, not with the suite.
+    r.main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// Main's connected clients: the test's own, the lab's follower and one per attached phone.
@@ -798,6 +808,8 @@ async fn a_phone_leaving_the_lab_leaves_no_subscriber_on_main() {
         (main_clients(&r).await == base).then_some(())
     })
     .await;
+    // The program ends with its terminal, not with the suite.
+    r.main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// A prompt main raises for ITS phone is mirrored on the lab (pushed and listed) and answered

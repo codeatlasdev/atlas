@@ -32,8 +32,11 @@
 	$effect(() => {
 		const id = pty;
 		waiting = false;
-		const off = listen<{ ev: string; pty?: string; waiting?: boolean }>("host://event", (e) => {
-			if (e.payload.ev === "pty_input" && e.payload.pty === id) waiting = !!e.payload.waiting;
+		const off = listen<{ ev: string; pty?: string; waiting?: boolean; lost?: boolean }>("host://event", (e) => {
+			if (e.payload.ev !== "pty_input" || e.payload.pty !== id) return;
+			// `lost: false` alone: typing again settles what a restart lost.
+			if (e.payload.lost === false) delete ws.ptys[id]?.input_lost;
+			else waiting = !!e.payload.waiting;
 		});
 		return () => void off.then((u) => u());
 	});
@@ -111,6 +114,8 @@
 	<StuckNotice onReload={reloadView} />
 {:else if waiting}
 	<StuckNotice />
+{:else if ws.ptys[pty]?.input_lost}
+	<StuckNotice lost />
 {/if}
 <!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
 {#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}

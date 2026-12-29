@@ -143,6 +143,7 @@
 	"hostd_wire_trigger_skipped_rate": "Not started: this automation already ran as many times this hour as its limit allows.",
 	"hostd_wire_unreachable": "Terminal host not reachable. Terminals cannot start or reconnect until it is back. Use Restart terminal host, or Report if it keeps happening.",
 	"hostd_wire_unreachable_why": "{@hostd_wire_unreachable} ({why})",
+	"hostd_wire_updating": "The terminal host is updating. Try again in a moment.",
 	"hostd_wire_upgrade_failed": "Terminal host upgrade failed ({error}). Terminals keep running on the old host.",
 	"hostd_wire_upgraded": "Terminal host updated",
 	"hostd_wire_voice_bad_audio": "The recording is not in a format the crew server reads (16 kHz mono 16-bit WAV).",

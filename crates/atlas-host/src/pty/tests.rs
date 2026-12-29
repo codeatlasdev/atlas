@@ -29,7 +29,7 @@ fn activity_is_reported_at_most_once_per_interval() {
 }
 
 #[cfg(unix)]
-fn sh(cmd: &str) -> PtyCreate {
+pub(super) fn sh(cmd: &str) -> PtyCreate {
     PtyCreate {
         cwd: "/".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), cmd.into()],
@@ -1074,7 +1074,10 @@ mod isolated {
 
 /// A session that stays quiet, with `old` already in its scrollback file.
 #[cfg(unix)]
-fn quiet_session_with_scrollback(dir: &std::path::Path, old: &[u8]) -> std::sync::Arc<Session> {
+pub(super) fn quiet_session_with_scrollback(
+    dir: &std::path::Path,
+    old: &[u8],
+) -> std::sync::Arc<Session> {
     use std::io::Write;
     let s = Session::spawn(shell_req("sleep 30"), dir).unwrap();
     let mut b = s.buf.lock();
@@ -1176,30 +1179,6 @@ async fn output_past_the_file_cap_trims_the_scrollback_to_the_ring() {
     s.signal("KILL").unwrap();
     assert_eq!(std::fs::read(&bin).unwrap(), b"fresh-output");
     assert_eq!(s.buf.lock().file_len, "fresh-output".len() as u64);
-}
-
-// #1568: with no file open (full disk, no descriptor left) the rewrite replaced the one on disk with nothing.
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
-async fn a_rewrite_without_an_open_file_writes_what_the_ring_holds() {
-    let dir = tempfile::tempdir().unwrap();
-    let s = quiet_session_with_scrollback(dir.path(), b"");
-    let bin = super::bin_path(dir.path(), &s.id);
-    let _ = s.output(b"kept;");
-    {
-        let mut b = s.buf.lock();
-        b.file = None;
-        b.file_len = super::stream::FILE_MAX;
-    }
-    let _ = s.output(b"fresh;");
-    for _ in 0..6000 {
-        if s.buf.lock().trim.is_none() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    s.signal("KILL").unwrap();
-    assert_eq!(std::fs::read(&bin).unwrap(), b"kept;fresh;");
 }
 
 /// Review of #413: `PtyKill` removes `<id>.bin` while a scrollback rewrite is in flight; the rewrite's rename

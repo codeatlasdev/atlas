@@ -1,5 +1,5 @@
 //! hostd looking after itself (#1570): its log ([`log`]), its state files ([`state`]), the parts it runs ([`Part`]),
-//! its health ([`health`]) and why it ended ([`ends`]).
+//! its health ([`health`]), the restart of a sick one (`restart`) and why it ended ([`ends`]).
 //!
 //! What it finds is kept in `<dir>/hostd/care.json`, so `atlas hostd --check --json` and `atlas doctor` say it also
 //! when hostd is stuck or gone.
@@ -16,11 +16,14 @@ pub mod ends;
 pub mod health;
 pub mod limits;
 pub mod log;
+pub(crate) mod restart;
 pub mod state;
 
 /// Unclean ends this close together are a crash loop ([`LOOP_ENDS`] of them).
 const LOOP_MS: u64 = 60_000;
 const LOOP_ENDS: usize = 3;
+/// What the watchdog gives a lock before doing without.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A part of hostd that can be off while terminals keep working.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ pub struct Report {
     /// When the recent unclean ends were seen (unix ms).
     pub ends: Vec<u64>,
     pub crash_loop: bool,
+    /// When a sick hostd was ended to be restarted (unix ms), for the last hour.
+    pub restarts: Vec<u64>,
     pub parts_off: Vec<Off>,
     pub damaged: Vec<state::Damaged>,
     pub stuck: Option<Stuck>,
@@ -186,22 +191,36 @@ impl Care {
     pub fn update(&self, f: impl FnOnce(&mut Report)) {
         let mut report = self.report.lock();
         f(&mut report);
+        self.keep(&report);
+    }
+
+    /// [`update`](Self::update) for the watchdog, which must not wait on a part that is stuck with the record.
+    fn try_update(&self, f: impl FnOnce(&mut Report)) {
+        if let Some(mut report) = self.report.try_lock_for(LOCK_WAIT) {
+            f(&mut report);
+            self.keep(&report);
+        }
+    }
+
+    fn keep(&self, report: &Report) {
         self.any_off
             .store(!report.parts_off.is_empty(), Ordering::Release);
+        // A full disk: the terminals go on; the health watch notices, says it once and says when it is over.
+        let _ = self.save(report);
+    }
+
+    fn save(&self, report: &Report) -> std::io::Result<()> {
         // A daemon whose folder was removed (it is leaving for that) must not make it again.
         let dir = self.file.as_deref().and_then(|f| f.parent()?.parent());
         let Some(file) = self.file.as_ref().filter(|_| dir.is_some_and(Path::is_dir)) else {
-            return;
+            return Ok(());
         };
-        let written = serde_json::to_vec(&*report)
-            .map_err(std::io::Error::other)
-            .and_then(|b| atlas_core::fs::write_atomic(file, &b, atlas_core::fs::Mode::OwnerOnly));
-        // A full disk: the terminals go on; the health watch notices, says it once and says when it is over.
-        let _ = written;
+        let bytes = serde_json::to_vec(report).map_err(std::io::Error::other)?;
+        atlas_core::fs::write_atomic(file, &bytes, atlas_core::fs::Mode::OwnerOnly)
     }
 
     pub fn beat(&self, at_ms: u64) {
-        self.update(|r| r.run.beat_ms = at_ms);
+        self.try_update(|r| r.run.beat_ms = at_ms);
     }
 
     pub fn ending(&self, clean: bool) {
@@ -214,24 +233,30 @@ impl Care {
     }
 
     pub(crate) fn stuck(&self, at_ms: u64, sample: Option<PathBuf>) {
-        self.update(|r| r.stuck = Some(Stuck { at_ms, sample }));
+        self.try_update(|r| r.stuck = Some(Stuck { at_ms, sample }));
     }
 
     pub(crate) fn grew(&self, at_ms: u64, bytes: u64) {
-        self.update(|r| r.memory = Some(Large { at_ms, bytes }));
+        self.try_update(|r| r.memory = Some(Large { at_ms, bytes }));
     }
 
     /// The result of the last try to write hostd's folder: said once when it starts failing, forgotten by itself
     /// when it works again.
     pub(crate) fn disk(&self, wrote: std::io::Result<()>) {
-        let was = self.report.lock().unwritable.is_some();
+        let Some(was) = self
+            .report
+            .try_lock_for(LOCK_WAIT)
+            .map(|r| r.unwritable.is_some())
+        else {
+            return;
+        };
         match (wrote, was) {
             (Err(e), false) => {
                 // i18n-ignore: log
                 eprintln!(
                     "atlas hostd: cannot write its folder ({e}): terminals and chats go on, unsaved"
                 );
-                self.update(|r| {
+                self.try_update(|r| {
                     r.unwritable = Some(Unwritable {
                         at_ms: now_ms(),
                         error: e.to_string(),
@@ -242,7 +267,7 @@ impl Care {
             (Ok(()), true) => {
                 // i18n-ignore: log
                 eprintln!("atlas hostd: its folder can be written again");
-                self.update(|r| r.unwritable = None);
+                self.try_update(|r| r.unwritable = None);
                 self.changed();
             }
             _ => {}

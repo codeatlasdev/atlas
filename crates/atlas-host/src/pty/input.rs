@@ -4,9 +4,13 @@
 //! used to do that write itself, so one such program stopped every later request of the app's one connection. Input
 //! now waits in a queue of its terminal, in order and whole, and a thread of its own writes it. The thread exists
 //! only while there is input, and ends [`LINGER`] after the last of it.
+//!
+//! The queue is memory only: a hostd that dies or is replaced loses it. `<id>.unsent` is there while input waits, so
+//! that the next hostd can say that it may not have arrived (`input_lost`). It is never typed again.
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,7 +34,6 @@ const LINGER: Duration = Duration::from_secs(2);
 /// Input that has not moved for this long is waiting on the program, and the person is told.
 const WAITING: Duration = Duration::from_secs(2);
 /// Input that has not moved for this long is behind: a Ctrl-C would not reach the program in its turn.
-#[cfg(unix)]
 const BEHIND: Duration = Duration::from_millis(200);
 
 pub const INPUT_FULL: &str = "pty.input_full";
@@ -46,10 +49,10 @@ pub(crate) fn full(pty: &str) -> Coded {
 
 type Writer = Box<dyn Write + Send>;
 
-#[derive(Default)]
 pub(super) struct Input {
     state: Mutex<State>,
     more: Condvar,
+    mark: PathBuf,
 }
 
 #[derive(Default)]
@@ -66,6 +69,10 @@ struct State {
     epoch: u64,
     watched: bool,
     closed: bool,
+    /// `mark` is on disk for what this hostd queued.
+    marked: bool,
+    /// The last hostd ended with input still waiting.
+    lost: bool,
 }
 
 impl State {
@@ -81,7 +88,38 @@ impl State {
     }
 }
 
+fn mark_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.unsent"))
+}
+
 impl Input {
+    pub(super) fn new(dir: &Path, id: &str) -> Self {
+        let mark = mark_path(dir, id);
+        let state = State {
+            lost: mark.exists(),
+            ..State::default()
+        };
+        Self {
+            state: Mutex::new(state),
+            more: Condvar::new(),
+            mark,
+        }
+    }
+
+    pub(super) fn lost(&self) -> bool {
+        self.state.lock().lost
+    }
+
+    fn put_mark(&self, s: &mut State) {
+        // A disk that cannot take it: the input still goes, only a loss would go unsaid.
+        s.marked |= std::fs::write(&self.mark, b"").is_ok();
+    }
+
+    /// The terminal is being forgotten.
+    pub(super) fn forget(&self) {
+        let _ = std::fs::remove_file(&self.mark);
+    }
+
     /// The terminal ended: what waits is dropped, and the writer with its file descriptor once it lets go.
     pub(super) fn close(&self) {
         let writer = {
@@ -110,6 +148,9 @@ fn drain(input: &Input, mut writer: Writer) {
         }
         let Some(piece) = s.queue.pop_front() else {
             s.since = None;
+            if std::mem::take(&mut s.marked) {
+                input.forget();
+            }
             if input.more.wait_for(&mut s, LINGER).timed_out() && s.queue.is_empty() && !s.closed {
                 s.writer = Some(writer);
                 s.writing = false;
@@ -183,7 +224,19 @@ impl Session {
         s.bytes += data.len();
         s.queue.push_back(data.to_vec());
         s.since.get_or_insert_with(Instant::now);
+        // What is lost from the last hostd stops being news once the person types again.
+        let typed_again = std::mem::take(&mut s.lost);
+        if typed_again && !s.marked {
+            self.input.forget();
+        }
+        if s.bytes > CHUNK && !s.marked {
+            self.input.put_mark(&mut s);
+        }
         drop(s);
+        if typed_again {
+            let line = json!({"ev": "pty_input", "pty": self.id, "lost": false}).to_string();
+            self.buf.lock().notify(&self.id, &line);
+        }
         self.input.more.notify_one();
         Ok(())
     }
@@ -222,8 +275,10 @@ impl Session {
         let session = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut told = false;
+            let mut pause = BEHIND;
             loop {
-                tokio::time::sleep(if told { LINGER / 4 } else { WAITING }).await;
+                tokio::time::sleep(pause).await;
+                pause = LINGER / 4;
                 let Some(session) = session.upgrade() else {
                     return;
                 };
@@ -233,6 +288,8 @@ impl Session {
                     let over = s.since.is_none();
                     if over {
                         s.watched = false;
+                    } else if !s.marked && s.waited(BEHIND) {
+                        session.input.put_mark(&mut s);
                     }
                     (waiting, over)
                 };

@@ -45,8 +45,9 @@ impl Session {
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
         // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
         // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        // macOS does not tell the start of a setuid program (`top`): that one is still this terminal's.
         let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
-        if atlas_core::procs::start_time(pid).is_some_and(|s| s == born) {
+        if atlas_core::procs::start_time(pid).is_none_or(|s| s == born) {
             atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())
@@ -135,6 +136,7 @@ impl Session {
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
         drop(b);
+        self.input.forget();
         self.unhold(false);
     }
 
@@ -238,11 +240,17 @@ impl Session {
         Some((pid, name))
     }
 
+    /// Also `true` when it cannot be told in `wait`.
+    #[cfg(unix)]
+    pub(crate) fn may_be_live(&self, wait: std::time::Duration) -> bool {
+        self.exited.try_lock_for(wait).is_none_or(|e| e.is_none())
+    }
+
     /// The `pty_list` entry. No foreground program: that costs a `ps` per session, and the list is
     /// asked for on every connect, tab operation and sidebar refresh (#110); `pty_info` has it.
     pub fn summary(&self) -> Value {
         let (cols, rows) = *self.size.lock();
-        json!({
+        let mut v = json!({
             "cols": cols,
             "rows": rows,
             "pty": self.id,
@@ -253,7 +261,11 @@ impl Session {
             "created_at": self.meta.created_at,
             "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
-        })
+        });
+        if self.input.lost() && self.exited().is_none() {
+            v["input_lost"] = json!(true);
+        }
+        v
     }
 
     /// [`summary`](Self::summary) plus the foreground program (`pty_info`, one terminal).

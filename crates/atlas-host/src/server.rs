@@ -28,6 +28,7 @@ use crate::pty::{Out, Session};
 
 #[path = "server/agent_input.rs"]
 mod agent_input;
+mod events;
 /// How often hostd records the descendants of its terminals and checks whether an owner died
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
@@ -36,6 +37,11 @@ mod agent_input;
 #[cfg_attr(unix, path = "server/held.rs")]
 mod held;
 use agent_input::{agent_interrupt, agent_send};
+mod start;
+#[cfg(unix)]
+use start::SPAWN_WAIT;
+pub(crate) use start::start_session;
+use start::{UPDATING, idle_agent_on_exit};
 
 const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// Every Nth check is a full sweep (process table and registered dir caps) even with no orphan
@@ -307,10 +313,20 @@ impl Hub {
     /// The sessions a live upgrade moves. A crew agent is a running process from its spawn and registered a moment later:
     /// the spawner holds `spawning` for both, so taking it here waits for the one in flight instead of missing its agent.
     #[cfg(unix)]
-    pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
-        let _no_spawn_between = self.spawning.write();
-        self.handing.store(true, Ordering::SeqCst);
-        self.sessions_snapshot()
+    /// `None`: a spawn is still in flight after [`SPAWN_WAIT`] (a folder on a dead mount never answers). Waiting on
+    /// for it would hold a runtime thread for ever, and a queued writer every new terminal behind it.
+    pub(crate) async fn sessions_to_hand(&self) -> Option<Vec<Arc<Session>>> {
+        let until = tokio::time::Instant::now() + SPAWN_WAIT;
+        loop {
+            if let Some(_no_spawn_between) = self.spawning.try_write() {
+                self.handing.store(true, Ordering::SeqCst);
+                return Some(self.sessions_snapshot());
+            }
+            if tokio::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 
     pub(crate) fn sessions_snapshot(&self) -> Vec<Arc<Session>> {
@@ -539,7 +555,10 @@ impl Hub {
         };
         for s in all {
             s.host_going();
-            set.spawn(async move { s.kill().await });
+            set.spawn(async move {
+                s.kill().await;
+                s.rewritten().await;
+            });
         }
         set.join_all().await;
     }
@@ -1086,7 +1105,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     if let Some((l, _)) = lab {
         tokio::spawn(l.follow(Arc::downgrade(&hub), lab_first));
     }
-    tokio::spawn(relay_agent_events(
+    tokio::spawn(events::relay_agent_events(
         hub.agents.subscribe(),
         Arc::downgrade(&hub),
     ));
@@ -1452,33 +1471,6 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     }
 }
 
-/// Every agent event goes to every client, until hostd ends.
-async fn relay_agent_events(
-    mut rx: tokio::sync::broadcast::Receiver<Value>,
-    hub: std::sync::Weak<Hub>,
-) {
-    use tokio::sync::broadcast::error::RecvError;
-    loop {
-        let mut ev = match rx.recv().await {
-            Ok(x) => x,
-            Err(RecvError::Lagged(_)) => continue,
-            Err(RecvError::Closed) => return,
-        };
-        let Some(hub) = hub.upgrade() else { return };
-        // A call a person answered says who, so a card that stays on another desktop or phone reads
-        // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
-        if ev["ev"] == "agent_approval_done"
-            && ev["source"] == "person"
-            && let Some(a) = ev["req"]
-                .as_str()
-                .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
-        {
-            ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
-        }
-        hub.broadcast(ev.to_string());
-    }
-}
-
 fn watch(
     tx: &Out,
     watchers: &mut HashMap<String, notify::RecommendedWatcher>,
@@ -1531,59 +1523,6 @@ fn watch(
     });
     watchers.insert(wid, w);
     Ok(json!({}))
-}
-
-/// Start a terminal and register it, as one thing: a live upgrade waits for it instead of leaving it to two readers,
-/// and a daemon that is stopping ends it instead of leaving it behind. Off the runtime: the first spawn of a daemon
-/// whose probe has not finished waits for the login shell's rc files, and forking a pty blocks too.
-pub(crate) async fn start_session(
-    hub: &Arc<Hub>,
-    req: crate::protocol::PtyCreate,
-) -> Result<Arc<Session>, String> {
-    let hub = hub.clone();
-    tokio::task::spawn_blocking(move || {
-        let _in_flight = hub.spawning.read();
-        if hub.handing.load(Ordering::SeqCst) {
-            // i18n-ignore: the text of a failed reply of a daemon that is being replaced; the client asks the new one
-            return Err("hostd is updating: ask again".to_string());
-        }
-        let s = Session::spawn(req, &hub.scroll_dir).map_err(|e| format!("{e:#}"))?;
-        idle_agent_on_exit(&hub, &s);
-        if !hub.register_session(s.id.clone(), s.clone()) {
-            let _ = s.signal("KILL");
-            // i18n-ignore: the text of a failed reply of a daemon that is stopping
-            return Err("hostd is stopping".to_string());
-        }
-        Ok(s)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// When the program in an agent's pane exits, the agent goes idle: hostd sees the exit
-/// itself, so this holds with the app closed (phones would otherwise show a dead agent
-/// as working). Listens like a client that wants no output; a program that already ended
-/// is announced to the listener at once (`Session::attach`), so it goes idle too.
-fn idle_agent_on_exit(hub: &Hub, s: &Arc<Session>) {
-    let Some(pane) = s.meta.scope.pane_key.clone() else {
-        return;
-    };
-    let (tx, mut rx) = crate::pty::out_channel();
-    s.attach(
-        hub.next_conn.fetch_add(1, Ordering::Relaxed),
-        tx,
-        false,
-        false,
-    );
-    let agents = hub.agents.clone();
-    tokio::spawn(async move {
-        while let Some(line) = rx.recv().await {
-            if line.contains(r#""ev":"pty_exit""#) {
-                agents.idle(&pane);
-                break;
-            }
-        }
-    });
 }
 
 /// Any agent started in a terminal of a pane reports to the hook server (the omp extension and
@@ -1944,7 +1883,14 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::audit_chain::handle(hub, cmd, &origin).await
         }
-        cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
+        cmd => handle(hub, cmd, conn_id).await.map_err(|e| {
+            if e == UPDATING {
+                let code = crate::protocol::UPDATING;
+                Failure::Coded(atlas_core::progress::Coded::new(code, json!({}), e))
+            } else {
+                Failure::Text(e)
+            }
+        }),
     }
 }
 
@@ -2908,6 +2854,8 @@ mod tests {
             }
         }
         assert_eq!(got, want);
+        // The program ends with its terminal, not with the suite.
+        client.call("pty_kill", json!({"pty": pty})).await.unwrap();
     }
 
     /// RAM incident (#289, docs/perf/linux-webkit-round2.md): the desktop keeps ONE connection for its whole run and

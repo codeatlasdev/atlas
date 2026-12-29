@@ -439,8 +439,12 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5 + round % 7));
             kill_tree(pid);
             leader.wait().unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            if kill_group(pid, 0).is_ok() {
+            // The dead ones count as members until their new parent has collected them; one that got away sleeps for 30 s.
+            let gone = (0..200).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                kill_group(pid, 0).is_err()
+            });
+            if !gone {
                 left += 1;
                 for _ in 0..50 {
                     let _ = kill_group(pid, SIGKILL);

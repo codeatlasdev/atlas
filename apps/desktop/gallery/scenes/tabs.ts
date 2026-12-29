@@ -14,6 +14,16 @@ export default scene({
 			pty_resize: null,
 			pty_write: null,
 			pty_info: { argv: ["/bin/zsh"], fg: { pid: 1, name: "vim" }, cwd_now: null },
+			// Asked before a tab closes: vim would be lost, so the question comes up.
+			pty_running: {
+				loses: true,
+				known: true,
+				name: "vim",
+				busy: false,
+				helpers: 0,
+				commands: [],
+				command_count: 0,
+			},
 			fs_list: { entries: [] },
 			chat_list: { chats: [] },
 		}),

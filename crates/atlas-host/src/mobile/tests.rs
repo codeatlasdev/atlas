@@ -2668,4 +2668,5 @@ async fn a_phone_is_refused_a_part_that_is_off() {
     assert_eq!(r["args"]["part"], "crew", "{r}");
 }
 
+#[path = "tests/kill_tests.rs"]
 mod kill;

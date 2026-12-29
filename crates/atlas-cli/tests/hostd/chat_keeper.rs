@@ -563,3 +563,33 @@ async fn measure_the_time_to_the_first_word() {
     took.sort_unstable();
     println!("first-word median {} ms, worst {} ms", took[7], took[14]);
 }
+
+/// What hostd takes with 20 chats whose engines wait for the next message.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measure, not a check"]
+async fn measure_twenty_chats_at_rest_first_word() {
+    let (script, _) = stream(40, "", "");
+    let mut rig = Rig::new();
+    rig.script(&script);
+    let c = rig.start().await;
+    for _ in 0..20 {
+        let chat = open(&rig, &c).await;
+        send(&c, &chat, "m1", "go").await;
+        done(&c, &chat).await;
+    }
+    let hostd = rig.daemon.as_ref().unwrap().0.id().to_string();
+    let look = || {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "time=,rss=", "-p", &hostd])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = look();
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    println!(
+        "first-word rest cpu+rss(KB) before [{before}] 10 s later [{}]",
+        look()
+    );
+}

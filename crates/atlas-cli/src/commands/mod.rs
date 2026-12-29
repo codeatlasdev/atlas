@@ -28,6 +28,7 @@ pub mod heavy;
 mod heavy_detach;
 pub mod hook;
 pub mod hostd;
+mod hostd_care;
 pub(crate) mod hostd_login;
 pub(crate) mod hostd_reconcile;
 pub(crate) mod hostd_secrets;

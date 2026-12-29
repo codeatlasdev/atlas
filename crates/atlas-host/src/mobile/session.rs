@@ -193,8 +193,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             m.audit(&node, raw["cmd"].as_str().unwrap_or_default(), &raw["args"]);
         }
         // A part that is off refuses the phone as it refuses the desktop (`crate::care`).
-        let name = raw["cmd"].as_str().unwrap_or_default();
-        if let Some(failure) = crate::care::daemon::refused_command(&hub, name) {
+        if let Some(failure) = crate::care::daemon::refused_command(&hub, &raw) {
             let _ = tx.force(protocol::reply_failure(id, Err(failure)));
             continue;
         }

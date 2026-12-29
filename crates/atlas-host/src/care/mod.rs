@@ -324,6 +324,22 @@ impl Care {
     }
 }
 
+/// One failure of each code of hostd's own health (`protocol::REPLY_CODES`, the clients' catalog test).
+#[cfg(test)]
+pub(crate) fn samples() -> Vec<atlas_core::progress::Coded> {
+    vec![
+        atlas_core::progress::Coded::new(
+            crate::protocol::PART_OFF,
+            serde_json::json!({ "part": "crew" }),
+            "crew is off: terminals work. See `atlas hostd --check`",
+        ),
+        limits::over(
+            Path::new("/home/u/.atlas/crew/c1/usage-19000.jsonl.gz"),
+            64 << 20,
+        ),
+    ]
+}
+
 /// The part whose code a source file is.
 fn part_of_source(file: &str) -> Option<Part> {
     let file = file.replace('\\', "/");

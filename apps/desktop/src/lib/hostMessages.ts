@@ -34,6 +34,12 @@ function feature(cap: string): string {
 	}
 }
 
+/** hostd's own health: a part that is off (`part`), a file over its limit (`file`). */
+function careText(file: string | undefined, part: string | undefined): string | undefined {
+	if (part !== undefined) return m.hostd_wire_part_off({ part });
+	return file === undefined ? undefined : m.hostd_wire_file_too_large({ file });
+}
+
 /** The catalog text of `code`, or `undefined` when the code is unknown or an argument it needs is missing. */
 export function render(code: string, args: Record<string, unknown> = {}): string | undefined {
 	const s = (k: string) => str(args[k]);
@@ -124,14 +130,9 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		}
-		case "hostd.file_too_large": {
-			const file = s("file");
-			return file === undefined ? undefined : m.hostd_wire_file_too_large({ file });
-		}
-		case "hostd.part_off": {
-			const part = s("part");
-			return part === undefined ? undefined : m.hostd_wire_part_off({ part });
-		}
+		case "hostd.file_too_large":
+		case "hostd.part_off":
+			return careText(s("file"), s("part"));
 		case "exec.spawn_failed": {
 			const program = s("program");
 			if (program === undefined) return undefined;

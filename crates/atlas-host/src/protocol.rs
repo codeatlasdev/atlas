@@ -2942,15 +2942,7 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
-        chats.push(crate::care::limits::over(
-            std::path::Path::new("/home/u/.atlas/crew/c1/usage-19000.jsonl.gz"),
-            64 << 20,
-        ));
-        chats.push(Coded::new(
-            PART_OFF,
-            serde_json::json!({ "part": "crew" }),
-            "crew is off: terminals work. See `atlas hostd --check`",
-        ));
+        chats.extend(crate::care::samples());
         let errors: Vec<Value> = samples
             .iter()
             .chain(&chats)

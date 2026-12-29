@@ -45,8 +45,9 @@ impl Session {
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
         // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
         // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        // macOS does not tell the start of a setuid program (`top`): that one is still this terminal's.
         let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
-        if atlas_core::procs::start_time(pid).is_some_and(|s| s == born) {
+        if atlas_core::procs::start_time(pid).is_none_or(|s| s == born) {
             atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())

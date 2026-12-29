@@ -32,6 +32,8 @@ mod title;
 #[cfg(all(test, unix))]
 mod input_tests;
 #[cfg(test)]
+mod own_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, VecDeque};

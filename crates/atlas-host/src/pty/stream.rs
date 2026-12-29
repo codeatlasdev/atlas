@@ -195,6 +195,11 @@ impl Session {
             let s = self.clone();
             std::thread::spawn(move || {
                 let tail = end.map_or(held, |end| tail(&bin_path(&s.dir, &s.id), end));
+                // A slow disk.
+                #[cfg(unix)]
+                if let Some(ms) = crate::keeper::fault("REWRITE_MS") {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 s.rewrite_scrollback(&tail, epoch);
             });
         }
@@ -271,6 +276,17 @@ impl Session {
             Err(_) if cleared => since.len() as u64,
             Err(_) => FILE_MAX / 2 + since.len() as u64,
         };
+    }
+
+    /// Wait, not for long, for a scrollback rewrite in flight: the output that arrived during it reaches the file
+    /// only at its end, so a daemon that leaves first loses the newest of it.
+    pub(crate) async fn rewritten(&self) {
+        for _ in 0..300 {
+            if self.buf.lock().trim.is_none() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 
     /// Store the program's title and tell every attached client, unless it is the title already

@@ -29,7 +29,7 @@ fn activity_is_reported_at_most_once_per_interval() {
 }
 
 #[cfg(unix)]
-fn sh(cmd: &str) -> PtyCreate {
+pub(super) fn sh(cmd: &str) -> PtyCreate {
     PtyCreate {
         cwd: "/".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), cmd.into()],

@@ -67,7 +67,7 @@ pub(crate) fn own_all(dir: &Path, scroll_dir: &Path, sessions: &[Arc<Session>]) 
     let written = reg.add_roots(roots);
     if let Err(e) = &written {
         // i18n-ignore: log
-        eprintln!("atlas hostd: could not record who holds the terminals: {e}");
+        log_line!("atlas hostd: could not record who holds the terminals: {e}");
     }
     written.is_ok()
 }
@@ -309,7 +309,7 @@ impl Session {
             Ok(()) => true,
             Err(e) => {
                 // i18n-ignore: log
-                eprintln!("atlas hostd: keeper: could not hold {}: {e}", self.id);
+                log_line!("atlas hostd: keeper: could not hold {}: {e}", self.id);
                 false
             }
         }
@@ -337,11 +337,17 @@ impl Session {
     /// This terminal's registry record, under `owner`.
     fn root(&self, owner: atlas_core::hygiene::Owner) -> Option<atlas_core::hygiene::Root> {
         let pid = self.pid?;
+        let start = atlas_core::procs::start_time(pid)?;
+        // The program ended and its number is another process's by now: a record would end that one.
+        #[cfg(unix)]
+        if start != self.born.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
         Some(atlas_core::hygiene::Root {
             session: self.id.clone(),
             owner,
             pid,
-            start: atlas_core::procs::start_time(pid)?,
+            start,
             kind: atlas_core::hygiene::Kind::Terminal,
             label: self
                 .meta

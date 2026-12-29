@@ -167,7 +167,7 @@ impl Watchdog {
         }
         self.large = large;
         let hard = bytes >= self.limits.hard;
-        if hard && self.hard % ASK_AGAIN == 0 {
+        if hard && self.hard.is_multiple_of(ASK_AGAIN) {
             care.grew(now_ms(), bytes);
             sick = Some(Sickness::TooLarge);
         }

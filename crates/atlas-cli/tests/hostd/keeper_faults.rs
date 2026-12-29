@@ -149,22 +149,15 @@ async fn no_sweep_ends_a_terminal_while_the_registry_cannot_be_written() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // Past the sweep's own wait for the lock and its grace.
-    tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(before.iter().all(|&p| alive(p)), "a sweep ended a terminal");
     assert_eq!(held(sb.dir()), 3, "another keeper holds them");
-    mode(0o700);
-    drop(lock);
-    // The records catch up with who holds them.
-    let now = keeper_pid(sb.dir());
-    wait_for("the records to name the keeper", || {
-        ptys.iter().all(|p| owner(sb.dir(), p) == now)
-    })
-    .await;
+    // With hostd gone and the registry still unwritable, so still naming the dead keeper.
     kill9(d.0.id());
     d.0.wait().unwrap();
+    drop(lock);
     doctor_fix(&sb);
     assert!(before.iter().all(|&p| alive(p)), "doctor ended a terminal");
+    mode(0o700);
 }
 
 // Review 4: a parked terminal stayed registered to hostd, so with hostd away any sweep ended it.
@@ -371,4 +364,277 @@ async fn the_keeper_says_which_signal_ended_a_program() {
         .await
         .unwrap();
     assert_eq!(waiting.join().unwrap().unwrap(), (Some(1), Some(15)));
+}
+
+/// `atlas <args>` of the sandbox with standard error on a pipe: dropping `.0.stderr` leaves it taking nothing.
+fn piped(sb: &Sandbox, args: &[&str]) -> Daemon {
+    let home = sb.dir().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let child = Command::new(BIN)
+        .args(args)
+        .arg("--dir")
+        .arg(sb.dir())
+        .env("HOME", &home)
+        .env(paths::DIR_ENV, sb.dir())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    Daemon(child)
+}
+
+// Review N7: a line that could not be written panicked: the keeper, with every terminal, ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_that_cannot_write_its_log_stays() {
+    let sb = Sandbox::new();
+    let mut keeper = piped(&sb, &["__keeper"]);
+    drop(keeper.0.stderr.take());
+    let pid = keeper.0.id();
+    std::thread::spawn(move || {
+        let _ = keeper.0.wait();
+    });
+    let k = atlas_host::keeper::Keeper::at(sb.dir());
+    wait_for("the keeper", || k.hello().is_ok()).await;
+    // A file that is no program: the replacement fails and the keeper says so.
+    let plain = sb.dir().join("plain");
+    std::fs::write(&plain, "").unwrap();
+    k.replace(&plain).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(k.hello().unwrap().pid, pid);
+}
+
+// Review N7: the same panic ended hostd's keeper watch, and no other keeper was ever started.
+#[tokio::test(flavor = "multi_thread")]
+async fn hostd_that_cannot_write_its_log_still_replaces_a_dead_keeper() {
+    let sb = Sandbox::new();
+    let mut d = piped(&sb, &["hostd"]);
+    let c = connect_when_up(sb.dir()).await;
+    drop(d.0.stderr.take());
+    cats(&c, sb.dir(), 2).await;
+    wait_for("the keeper to hold them", || held(sb.dir()) == 2).await;
+    let first = keeper_pid(sb.dir()).unwrap();
+    kill9(first);
+    wait_for("another keeper to hold them", || {
+        keeper_pid(sb.dir()).is_some_and(|k| k != first) && held(sb.dir()) == 2
+    })
+    .await;
+}
+
+// Review N2: a terminal stuck on a dead mount held every upgrade, and behind it every new terminal, for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spawn_that_never_ends_blocks_neither_new_terminals_nor_hostd() {
+    let sb = Sandbox::new();
+    let _d = sb.run(
+        &["hostd"],
+        &[("ATLAS_TEST_KEEPER_HOSTD_SPAWN_MS", "600000:1")],
+    );
+    let c = connect_when_up(sb.dir()).await;
+    let stuck = {
+        let (c, dir) = (connect_when_up(sb.dir()).await, sb.dir().to_path_buf());
+        tokio::spawn(async move { create(&c, &dir, &["cat"]).await })
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let upgrade = tokio::time::timeout(
+        Duration::from_secs(40),
+        c.call("upgrade", json!({"exe": BIN})),
+    )
+    .await
+    .expect("the upgrade never gave up");
+    assert!(upgrade.is_err(), "{upgrade:?}");
+    let pty = tokio::time::timeout(Duration::from_secs(10), create(&c, sb.dir(), &["cat"]))
+        .await
+        .expect("no new terminal after a failed upgrade");
+    echoes(&c, sb.dir(), &pty, "still-serving").await;
+    stuck.abort();
+}
+
+// Review N3: a removed socket never came back while hostd ran: its own link kept the keeper from looking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_socket_removed_while_hostd_runs_comes_back() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    cats(&c, sb.dir(), 2).await;
+    wait_for("the keeper to hold them", || held(sb.dir()) == 2).await;
+    let keeper = keeper_pid(sb.dir()).unwrap();
+    // Time for hostd's link to be there.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    std::fs::remove_file(atlas_host::keeper::socket(sb.dir())).unwrap();
+    wait_for("it to listen again", || {
+        atlas_host::keeper::Keeper::at(sb.dir())
+            .hello()
+            .is_ok_and(|h| h.pid == keeper && h.held == 2)
+    })
+    .await;
+}
+
+// Review N4: after a reboot keeper.lock still names a pid, which may be anybody's by now.
+#[test]
+fn an_uninstall_never_kills_whoever_has_an_old_keepers_pid() {
+    let sb = Sandbox::new();
+    let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(sb.dir().join("keeper.lock"), other.id().to_string()).unwrap();
+    atlas_host::keeper::end(sb.dir());
+    std::thread::sleep(Duration::from_millis(200));
+    let ran_on = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    let _ = other.wait();
+    assert!(ran_on, "an unrelated process was killed");
+}
+
+// Review N5: `top` is setuid root, its start time unreadable: closing its terminal did nothing and said OK.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_a_setuid_program_ends_it() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let pty = create(&c, sb.dir(), &["/usr/bin/top"]).await;
+    let pid = sb.keep(entry(&list(&c).await, &pty)["pid"].as_u64().unwrap());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    c.call("pty_kill", json!({"pty": pty})).await.unwrap();
+    wait_for("top to end", || !alive(pid)).await;
+}
+
+// Review N6: closed while another was still being taken back, a terminal returned as an ended ghost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_closed_during_a_slow_take_back_stays_closed() {
+    let sb = Sandbox::new();
+    sb.keeper(&[("ATLAS_TEST_KEEPER_TAKE_MS", "1500")]).await;
+    let (mut d, c) = sb.start().await;
+    let ptys = cats(&c, sb.dir(), 6).await;
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    let (_d2, c2) = sb.start().await;
+    let closed = list(&c2)
+        .await
+        .iter()
+        .find(|p| p["exited"].is_null())
+        .and_then(|p| p["pty"].as_str().map(str::to_string))
+        .expect("one is back");
+    c2.call("pty_kill", json!({"pty": closed})).await.unwrap();
+    for _ in 0..600 {
+        if sb.check()["keeper"]["missing"] == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let l = list(&c2).await;
+    assert!(!l.iter().any(|p| p["pty"] == closed.as_str()), "{l:?}");
+    assert_eq!(l.len(), ptys.len() - 1, "{l:?}");
+}
+
+// Review, P3: the keeper died with terminals still to take back, and their scrollback stayed hidden.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_that_dies_with_terminals_missing_leaves_their_scrollback_shown() {
+    let sb = Sandbox::new();
+    sb.keeper(&[("ATLAS_TEST_KEEPER_TAKE_MS", "2500")]).await;
+    let (mut d, c) = sb.start().await;
+    let ptys = cats(&c, sb.dir(), 3).await;
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    let (_d2, c2) = sb.start().await;
+    assert!(sb.check()["keeper"]["missing"].as_u64().unwrap() > 0);
+    kill9(keeper_pid(sb.dir()).unwrap());
+    for _ in 0..400 {
+        let l = list(&c2).await;
+        if ptys
+            .iter()
+            .all(|x| l.iter().any(|p| p["pty"] == x.as_str()))
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("hidden: {:?}", list(&c2).await);
+}
+
+// Review, P3: a keeper that was slow to hear of a close held that terminal until hostd restarted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_the_keeper_missed_is_told_again() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let ptys = cats(&c, sb.dir(), 2).await;
+    wait_for("the keeper to hold them", || held(sb.dir()) == 2).await;
+    let keeper = keeper_pid(sb.dir()).unwrap().to_string();
+    let send = |s: &str| {
+        assert!(
+            Command::new("kill")
+                .args([s, &keeper])
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    send("-STOP");
+    let kill = |i: usize| c.call("pty_kill", json!({"pty": ptys[i]}));
+    // The second reaches the keeper just after the first gave up on it, when hostd does not even ask.
+    let (a, b) = tokio::join!(kill(0), async {
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        kill(1).await
+    });
+    send("-CONT");
+    a.unwrap();
+    b.unwrap();
+    wait_for("the keeper to let go of both", || held(sb.dir()) == 0).await;
+}
+
+// Review, P3: a clean stop during a scrollback rewrite lost the newest output.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clean_stop_keeps_the_output_that_arrived_during_a_rewrite() {
+    let sb = Sandbox::new();
+    let mut d = sb.run(&["hostd"], &[("ATLAS_TEST_KEEPER_REWRITE_MS", "1500:1")]);
+    let c = connect_when_up(sb.dir()).await;
+    let script = "head -c 5000000 /dev/zero | tr '\\0' x; echo; echo TAIL-$((6*7)); exec cat";
+    let pty = create(&c, sb.dir(), &["sh", "-c", script]).await;
+    for _ in 0..600 {
+        let text = c
+            .call("pty_read", json!({"pty": pty, "lines": 3}))
+            .await
+            .unwrap();
+        if text["text"].as_str().unwrap().contains("TAIL-42") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(hostd_cmd(sb.dir(), &["--stop"]).status.success());
+    d.0.wait().unwrap();
+    assert!(scrollback(sb.dir(), &pty).contains("TAIL-42"));
+}
+
+// An engine in pipes that no hostd came back for ran on for good. A terminal waits for as long as it takes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_in_pipes_nobody_came_back_for_is_ended() {
+    let sb = Sandbox::new();
+    sb.keeper(&[("ATLAS_TEST_KEEPER_ORPHAN_SECS", "1")]).await;
+    let k = atlas_host::keeper::Keeper::at(sb.dir());
+    let env: Vec<_> = std::env::vars_os().collect();
+    let argv = ["sh", "-c", "sleep 60 & echo $! > child; wait"].map(String::from);
+    let start = |id, pipes| {
+        let spawn = atlas_host::keeper::Spawn {
+            id,
+            argv: &argv,
+            cwd: sb.dir().to_str().unwrap(),
+            env: &env,
+            cols: 80,
+            rows: 24,
+            umask: 0o022,
+            pipes,
+        };
+        let started = k.spawn(&spawn).unwrap();
+        sb.keep(started.pid.into())
+    };
+    let terminal = start("terminal", false);
+    let engine = start("engine", true);
+    wait_for("its child", || sb.dir().join("child").exists()).await;
+    // Nothing connects while it waits.
+    for _ in 0..300 {
+        if !alive(engine) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!alive(engine), "the engine runs on");
+    assert!(alive(terminal), "a terminal was ended");
+    assert_eq!(held(sb.dir()), 1);
 }

@@ -198,7 +198,13 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
 pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
     // No project chat command from here on; their turns go on until the successor is there to take over.
     hub.chat.hold(true);
-    let sessions = hub.sessions_to_hand();
+    let Some(sessions) = hub.sessions_to_hand().await else {
+        hub.chat.hold(false);
+        // i18n-ignore: the cause of a failed hand-over, shown as the detail of `hostd.upgrade_failed`
+        return Err(anyhow::anyhow!(
+            "a terminal is still starting; the old host keeps running"
+        ));
+    };
     let mut states = Vec::new();
     let mut fds = Vec::new();
     let mut frozen = Vec::new();

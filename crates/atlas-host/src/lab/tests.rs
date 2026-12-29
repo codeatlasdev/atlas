@@ -497,9 +497,7 @@ async fn the_lab_lists_main_projects_with_main_agents() {
     .await;
     assert_eq!(list["projects"][0]["id"], "a", "{list}");
     // The program ends with its terminal, not with the suite.
-    main.call("pty_kill", json!({"pty": pty}))
-        .await
-        .unwrap();
+    main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
 /// Guards 2026-11-10: Atlas Dev runs its hostd in `~/.atlas/dev`, but the desktop always keeps

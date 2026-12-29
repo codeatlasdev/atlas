@@ -136,8 +136,8 @@ fn exit(why: Sickness) -> ! {
     eprintln!("atlas hostd: unwell ({why:?}): restarting; the keeper holds the terminals");
     // The log is written by another thread.
     std::thread::sleep(Duration::from_millis(200));
-    // SAFETY: ends the process without running anything of it, which a stuck one could hang in.
-    unsafe { libc::_exit(70) }
+    // Without running anything of the process, which a stuck one could hang in.
+    atlas_core::sys::suite::exit_now(70)
 }
 
 #[cfg(all(test, unix))]

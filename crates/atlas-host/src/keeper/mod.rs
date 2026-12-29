@@ -235,6 +235,9 @@ fn sick(dir: &Path) -> bool {
     list.iter().any(|(d, _)| d == dir)
 }
 
+/// Closes a slow keeper was not told of: `(dir, id, keep_status)`.
+static MISSED: std::sync::Mutex<Vec<(PathBuf, String, bool)>> = std::sync::Mutex::new(Vec::new());
+
 /// Fault injection of debug builds, for the tests that need a slow or broken keeper:
 /// `ATLAS_TEST_KEEPER_<what>=<n>` or `<n>:<times>`. `None` once used up, and always in a release build.
 pub(crate) fn fault(what: &str) -> Option<u64> {
@@ -463,8 +466,30 @@ impl Keeper {
 
     /// Drop the master of `id`; with `keep_status`, its exit code stays.
     pub fn forget(&self, id: &str, keep_status: bool) -> io::Result<()> {
-        self.call(Frame::new(op::FORGET).str(id).u8(keep_status.into()))
-            .map(drop)
+        let told = self
+            .call(Frame::new(op::FORGET).str(id).u8(keep_status.into()))
+            .map(drop);
+        if told.as_ref().is_err_and(|e| {
+            matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            )
+        }) {
+            let mut missed = MISSED.lock().unwrap_or_else(|e| e.into_inner());
+            missed.push((self.dir.clone(), id.to_string(), keep_status));
+        }
+        told
+    }
+
+    /// [`forget`](Self::forget) again what a slow keeper missed: it holds that terminal until it hears of it.
+    pub fn retry_forgets(&self) {
+        let mine: Vec<_> = {
+            let mut missed = MISSED.lock().unwrap_or_else(|e| e.into_inner());
+            missed.extract_if(.., |(d, ..)| *d == self.dir).collect()
+        };
+        for (_, id, keep_status) in mine {
+            let _ = self.forget(&id, keep_status);
+        }
     }
 
     /// Block until the program the keeper started ends; `Err` for any other, or once the keeper is gone.
@@ -513,6 +538,9 @@ pub fn ensure(dir: &Path, program: &Path) -> io::Result<Hello> {
         .arg(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
+        // macOS's allocator keeps what a spawn freed as dirty pages of the keeper's: asked to be frugal, 50 terminals
+        // cost 0.5 MB instead of 1. Programs get the environment hostd names, not this one.
+        .env("MallocSpaceEfficient", "1")
         .stderr(crate::paths::open_log(dir)?);
     // A session of its own: nothing that ends hostd or its job's process group ends it.
     let mut child = atlas_core::sys::spawn_detached(&mut cmd)?;
@@ -545,8 +573,11 @@ pub fn same_identity(dir: &Path) -> bool {
 pub fn end(dir: &Path) {
     let k = Keeper::at(dir);
     let Ok(held) = k.list() else {
-        // It hangs: ending it closes every master it holds.
-        if let Some(pid) = pid(dir) {
+        // It hangs: ending it closes every master it holds. A free lock is no keeper, and the pid in the file may be
+        // anybody's by now.
+        let locked = std::fs::File::open(lock_file(dir))
+            .is_ok_and(|f| matches!(atlas_core::sys::try_lock(&f), Ok(false)));
+        if locked && let Some(pid) = pid(dir) {
             atlas_core::sys::force_kill(pid);
         }
         return;

@@ -21,7 +21,7 @@ pub(crate) fn begin(
     registry: &Path,
     lab: bool,
     takeover: bool,
-) -> (Arc<Care>, Option<log::Capture>) {
+) -> (Arc<Care>, Option<log::Capture>, Crashed) {
     let capture = log::capture(&paths::log(dir));
     let care = if lab {
         Arc::new(Care::default())
@@ -32,7 +32,8 @@ pub(crate) fn begin(
     if capture.is_some() {
         super::watch_panics(&care);
     }
-    (care, capture)
+    let crashed = Crashed(care.clone());
+    (care, capture, crashed)
 }
 
 /// A way out on purpose, said so for the next start. Not when the folder is gone.
@@ -43,8 +44,26 @@ pub(crate) fn ended(care: &Care, dir: &Path, registry: &Path) {
     }
 }
 
+/// Every this many sweeps (about 5 minutes), the good copies of the state files are refreshed.
+pub(crate) fn keep_copies(sweeps: u32, dir: &Path, registry: &Path) {
+    if sweeps.is_multiple_of(150) {
+        let (dir, registry) = (dir.to_path_buf(), registry.to_path_buf());
+        tokio::task::spawn_blocking(move || state::copy_good(&dir, &registry));
+    }
+}
+
+/// The parts held back after a crash loop, and the phone link.
+pub(crate) fn phone(
+    care: &Care,
+    dir: &Path,
+    opts: &ServeOpts,
+) -> std::io::Result<(BTreeMap<Part, bool>, Arc<crate::mobile::Mobile>)> {
+    let held = held_back(care);
+    Ok((held, mobile(care, dir, opts)?))
+}
+
 /// Three unclean ends in a minute: terminals first, the rest one at a time.
-pub(crate) fn held_back(care: &Care) -> BTreeMap<Part, bool> {
+fn held_back(care: &Care) -> BTreeMap<Part, bool> {
     let held = super::loop_plan(&care.report());
     for part in held.keys() {
         care.off(*part, "crash_loop", "");
@@ -53,7 +72,7 @@ pub(crate) fn held_back(care: &Care) -> BTreeMap<Part, bool> {
 }
 
 /// The phone link; a stand-in that is never started when it cannot be loaded.
-pub(crate) fn mobile(
+fn mobile(
     care: &Care,
     dir: &Path,
     opts: &ServeOpts,
@@ -94,9 +113,31 @@ pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>)
         tokio::spawn(turn_back_on(Arc::downgrade(hub), held));
     }
     if hub.lab.is_none() {
+        let told = Arc::downgrade(hub);
+        hub.care.on_change(move || {
+            if let Some(hub) = told.upgrade() {
+                hub.broadcast(json!({"ev": "hostd_health"}).to_string());
+            }
+        });
         health::watch(dir, &hub.care, health_limits());
         break_for_a_test();
     }
+}
+
+/// What `info` says of hostd's health: nothing when nothing is wrong.
+pub(crate) fn tell(care: &Care, info: &mut Value) {
+    if care.any_off() {
+        info["parts_off"] = json!(care.report().parts_off);
+    }
+    if let Some(u) = care.report().unwritable {
+        info["unwritable"] = json!(u);
+    }
+}
+
+/// The refusal of `request` (as it came from a phone) when its part is off.
+pub(crate) fn refused_command(hub: &Hub, request: &Value) -> Option<protocol::Failure> {
+    let part = Part::of_command(request["cmd"].as_str()?)?;
+    hub.care.is_off(part).then(|| part_off(part))
 }
 
 /// The refusal of the command on `line` when its part is off.
@@ -183,7 +224,7 @@ fn begin_care(dir: &Path, registry: &Path, takeover: bool) -> Arc<Care> {
 
 /// Marks the record when the daemon leaves by a panic or by an error of its own: every way out on purpose has said
 /// so first.
-pub(crate) struct Crashed(pub(crate) Arc<Care>);
+pub(crate) struct Crashed(Arc<Care>);
 impl Drop for Crashed {
     fn drop(&mut self) {
         if !self.0.report().run.clean {
@@ -253,6 +294,10 @@ fn health_limits() -> health::Limits {
     let mut limits = health::Limits::default();
     if let Some(stall) = test_millis("ATLAS_HOSTD_STALL_MS") {
         limits.stall = stall;
+    }
+    if let Some(every) = test_millis("ATLAS_HOSTD_DISK_MS") {
+        limits.every = every;
+        limits.disk_every = every;
     }
     limits
 }

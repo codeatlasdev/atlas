@@ -1,4 +1,10 @@
 {
+	"hostd_notice_bring_back": "Para ligar de novo, execute {command} (os terminais continuam abertos).",
+	"hostd_notice_chat_off": "O chat está desligado no host de terminais. Os terminais continuam funcionando.",
+	"hostd_notice_comes_back": "Volta sozinho.",
+	"hostd_notice_crew_off": "O Crew está desligado no host de terminais. Os terminais continuam funcionando.",
+	"hostd_notice_phone_off": "A ligação com o celular está desligada no host de terminais. Os terminais continuam funcionando.",
+	"hostd_notice_unwritable": "O host de terminais não consegue gravar no disco. Os terminais e chats continuam, mas nada novo é salvo até ele conseguir.",
 	"hostd_wire_agent_busy": "Este computador está ocupado lendo outras conversas. Tente de novo em instantes.",
 	"hostd_wire_agent_session_missing": "Esse agente não tem conversa para mostrar.",
 	"hostd_wire_agent_session_unreadable": "Não foi possível ler a conversa deste agente.",
@@ -41,6 +47,7 @@
 	"hostd_wire_feature_agents": "status dos agentes",
 	"hostd_wire_feature_lsp": "recursos de linguagem",
 	"hostd_wire_feature_pty_attach_raw": "renderização rápida do terminal",
+	"hostd_wire_file_too_large": "{file} é maior do que o host de terminais lê.",
 	"hostd_wire_fs_already_exists": "{path} já existe. Escolha outro nome.",
 	"hostd_wire_fs_is_a_directory": "{path} é uma pasta, não um arquivo. Escolha outro nome.",
 	"hostd_wire_fs_not_a_directory": "Uma parte de {path} é um arquivo, não uma pasta. Escolha outro local.",

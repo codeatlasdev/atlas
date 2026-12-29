@@ -18,6 +18,7 @@
 	import CrewBoard from "#lib/crew/CrewBoard.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
+	import HostNotice from "#lib/components/HostNotice.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import CrewSidebar from "#lib/crew/workspace/CrewSidebar.svelte";
 	import WorkspaceEmpty from "#lib/crew/workspace/WorkspaceEmpty.svelte";
@@ -269,6 +270,7 @@
 			}}
 			closeLabel={m.crew_workspace_view_bar_board_view()}
 		>
+			<HostNotice part="crew" />
 			<PauseBanner />
 			{#if crewNav.panel?.kind === "profile"}
 				<!-- A crewmate's profile, over whatever view is up; closing returns to it. -->

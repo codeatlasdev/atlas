@@ -3,8 +3,25 @@
 use std::io::Read;
 use std::path::Path;
 
+use atlas_core::progress::Coded;
+use serde_json::json;
+
 /// Starts the message of a file over its limit, for whoever reads the log.
-pub const TOO_LARGE: &str = "hostd.file_too_large";
+pub const TOO_LARGE: &str = crate::protocol::FILE_TOO_LARGE;
+
+/// The coded refusal of a file over its limit. The text starts with the code, for the paths that only carry text
+/// (a hook's answer, a task's error).
+pub fn over(path: &Path, max: u64) -> Coded {
+    Coded::new(
+        TOO_LARGE,
+        json!({"file": path.display().to_string(), "max": max}),
+        // i18n-ignore: protocol message (clients show the code's sentence)
+        format!(
+            "{TOO_LARGE}: {} is over the limit of {max} bytes",
+            path.display()
+        ),
+    )
+}
 
 /// The file at `path` whole, refused when it is over `max` bytes.
 pub fn read(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
@@ -15,11 +32,7 @@ pub fn read(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     if out.len() as u64 > max {
         return Err(std::io::Error::new(
             std::io::ErrorKind::FileTooLarge,
-            // i18n-ignore: log
-            format!(
-                "{TOO_LARGE}: {} is over the limit of {max} bytes",
-                path.display()
-            ),
+            over(path, max),
         ));
     }
     Ok(out)

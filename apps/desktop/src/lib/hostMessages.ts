@@ -59,6 +59,10 @@ function renderRequest(code: string, s: (k: string) => string | undefined): stri
 					return undefined;
 			}
 		}
+		case "hostd.file_too_large": {
+			const file = s("file");
+			return file === undefined ? undefined : m.hostd_wire_file_too_large({ file });
+		}
 		case "exec.spawn_failed": {
 			const program = s("program");
 			if (program === undefined) return undefined;

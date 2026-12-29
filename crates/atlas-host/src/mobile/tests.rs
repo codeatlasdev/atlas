@@ -2655,3 +2655,15 @@ async fn last_seen_falls_back_to_the_audit_log_and_a_long_log_is_read_from_its_e
             .all(|a| a["cmd"].as_str().unwrap().starts_with("cmd"))
     );
 }
+
+/// A part that is off refuses the phone as it refuses the desktop.
+#[tokio::test]
+async fn a_phone_is_refused_a_part_that_is_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("hostd")).unwrap();
+    std::fs::write(tmp.path().join("hostd/break"), "crew").unwrap();
+    let (_c, mut phone, _) = paired(tmp.path()).await;
+    let r = phone.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(r["code"], "hostd.part_off", "{r}");
+    assert_eq!(r["args"]["part"], "crew", "{r}");
+}

@@ -1,4 +1,10 @@
 {
+	"hostd_notice_bring_back": "After a part-is-off notice: how to bring it back",
+	"hostd_notice_chat_off": "Notice on a chat when that part of the terminal host is off",
+	"hostd_notice_comes_back": "After a part-is-off notice: hostd turns it on again after a crash loop",
+	"hostd_notice_crew_off": "Notice on the Crew screen when that part of the terminal host is off",
+	"hostd_notice_phone_off": "Notice on the mobile settings when that part of the terminal host is off",
+	"hostd_notice_unwritable": "Notice over the app when the disk is full or the folder cannot be written",
 	"hostd_wire_agent_busy": "Failure (code agent.busy)",
 	"hostd_wire_agent_session_missing": "Failure of agent_history/agent_tree (code agent.session_missing)",
 	"hostd_wire_agent_session_unreadable": "Failure (code agent.session_unreadable)",
@@ -28,6 +34,7 @@
 	"hostd_wire_feature_agents": "Name of what a terminal host without the agents capability lacks, inside the list of hostd_wire_older_features: which agent runs in which tab.",
 	"hostd_wire_feature_lsp": "Name of what a terminal host without the lsp capability lacks, inside the list of hostd_wire_older_features: completion, hover, go to definition.",
 	"hostd_wire_feature_pty_attach_raw": "Name of what a terminal host without the pty_attach_raw capability lacks, inside the list of hostd_wire_older_features: the GPU terminal reads a raw byte stream.",
+	"hostd_wire_file_too_large": "Error when a file the terminal host needs is over its size limit",
 	"hostd_wire_fs_already_exists": "Error (code fs.io, kind already_exists): the name is taken, e.g. creating a folder where a file has that name. {path} is the path, shown as is.",
 	"hostd_wire_fs_is_a_directory": "Error (code fs.io, kind is_a_directory): a file was expected and the path is a folder. {path} is the path, shown as is.",
 	"hostd_wire_fs_not_a_directory": "Error (code fs.io, kind not_a_directory): the path goes through a file as if it were a folder, e.g. creating a file inside a file. {path} is the path, shown as is.",

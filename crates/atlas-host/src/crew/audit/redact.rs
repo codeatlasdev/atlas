@@ -101,6 +101,26 @@ type EnvSnapshot = (
     Vec<(String, String)>,
 );
 
+/// The most of an env file that is redacted from.
+const MAX_ENV: u64 = 4 << 20;
+
+/// An env file, or what it starts with when it is over its limit: skipped whole, its secrets would be written out.
+fn read_secrets(path: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_ENV + 1)
+        .read_to_end(&mut out)
+        .ok()?;
+    if out.len() as u64 > MAX_ENV {
+        out.truncate(MAX_ENV as usize);
+        // i18n-ignore: log
+        eprintln!("atlas crew: {}", crate::care::limits::over(path, MAX_ENV));
+    }
+    Some(out)
+}
+
 /// `(name, value)` of the secret-named variables of the per-agent env files (`<hostd dir>/agent-env/<agent>.env`):
 /// provider keys that reach every engine of every crewmate. A value too short to be a secret is left out, as
 /// everywhere else. The files are read again only when one changed (their size and time), not once per scrubbed line.
@@ -127,7 +147,7 @@ pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)>
     }
     let mut v = vec![];
     for (path, _, _) in &files {
-        let Some(bytes) = crate::care::limits::read_or_say(path, 4 << 20) else {
+        let Some(bytes) = read_secrets(path) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -235,5 +255,22 @@ pub(super) fn holds_secret(v: &Value, secrets: &[(String, String)], hook_token: 
             .iter()
             .any(|(k, x)| hit(k) || (k != "prev_hash" && holds_secret(x, secrets, hook_token))),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    /// Over its limit, the file is still redacted from: skipping it whole would write its secrets out.
+    #[test]
+    fn an_env_file_over_its_limit_still_gives_the_secrets_it_starts_with() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("agent-env")).unwrap();
+        let text = format!(
+            "OPENAI_API_KEY=sk-test-0123456789abcdef\n#{}\n",
+            " ".repeat(5 << 20)
+        );
+        std::fs::write(d.path().join("agent-env/x.env"), text).unwrap();
+        let found = super::agent_env_secrets(d.path());
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 }

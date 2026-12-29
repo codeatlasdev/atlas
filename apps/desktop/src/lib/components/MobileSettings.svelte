@@ -12,6 +12,7 @@
 	import PairCard from "#lib/components/mobile/PairCard.svelte";
 	import PairHelp from "#lib/components/mobile/PairHelp.svelte";
 	import PhoneRow from "#lib/components/mobile/PhoneRow.svelte";
+	import HostNotice from "#lib/components/HostNotice.svelte";
 	import {
 		deviceTitle,
 		secondsLeft,
@@ -82,6 +83,8 @@
 	const left = $derived(pairing ? secondsLeft(pairing.p, pairing.at, clk.now) : 0);
 	const active = $derived(sortDevices(devices.filter((d) => !d.revoked)));
 </script>
+
+<HostNotice part="phone" />
 
 <Group title={m.settings_agents_mobile_title()} description={m.settings_agents_mobile_description()}>
 	<PairCard {pairing} now={clk.now} busy={starting} error={startError} paired={justPaired} onstart={pair} />

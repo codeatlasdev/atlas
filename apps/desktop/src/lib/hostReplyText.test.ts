@@ -13,7 +13,7 @@ import { ghAuth } from "#lib/repoState.ts";
 import { HostError, render } from "#lib/hostMessages.ts";
 import { inLocale } from "../../test/locale.ts";
 import client from "./__fixtures__/hostd-client-errors.json";
-import reply from "./__fixtures__/hostd-reply-errors.json";
+import reply from "../../../../testdata/hostd/hostd-reply-errors.json";
 
 beforeAll(loadHostMessages);
 

@@ -103,6 +103,8 @@
 		e.preventDefault();
 		void opened(!open);
 	}
+	/** The engine's own choice, not the person's: said in the title, the pill says the model. */
+	const unchosen = $derived(model?.id === "default" && (!!points || !selection.model));
 </script>
 
 <svelte:window onkeydown={global} />
@@ -117,12 +119,14 @@
 	onOpenChange={(v) => void opened(v)}
 >
 	{#snippet triggerChild(props)}
-		<button {...props} type="button" class="chat-pill" title={`${m.chat_model()} (${kbd(SHORTCUT)})`}>
+		<button
+			{...props}
+			type="button"
+			class="chat-pill"
+			title={`${m.chat_model()}${unchosen ? `: ${m.chat_model_default()}` : ""} (${kbd(SHORTCUT)})`}
+		>
 			<AgentLogo agent={current?.id} size={13} />
 			<span class="name">{label ?? current?.name ?? m.chat_model()}</span>
-			{#if model?.id === "default" && (points || !selection.model)}<span class="extra"
-					>{m.chat_model_default()}</span
-				>{/if}
 			{#if effort}<span class="extra">{effortName(effort)}</span>{/if}
 			{#if selection.fast}<Zap size={11} aria-label={m.chat_fast()} />{/if}
 			<span class="chevron" aria-hidden="true"><ChevronDown size={12} /></span>

@@ -28,11 +28,10 @@
 			{...props}
 			type="button"
 			class="chat-pill"
-			title={`${m.project_chat_mode()}: ${modeMeaning(mode) ?? modeName(mode)}`}
+			title={`${m.project_chat_mode()}: ${modeMeaning(mode) ?? modeName(mode)}${isDefault ? ` (${m.chat_model_default()})` : ""}`}
 		>
 			<ShieldCheck size={13} aria-hidden="true" />
 			<span class="name">{modeName(mode)}</span>
-			{#if isDefault}<span class="extra">{m.chat_model_default()}</span>{/if}
 			<span class="chevron" aria-hidden="true"><ChevronDown size={12} /></span>
 		</button>
 	{/snippet}

@@ -297,9 +297,7 @@
 							>{m.common_action_back()}<kbd>{kbd("left")}</kbd></Button
 						>
 					{/if}
-					<Button size="sm" variant="ghost" tone="neutral" onclick={dismiss}
-						>{m.common_action_cancel()}</Button
-					>
+					<Button size="sm" variant="ghost" tone="neutral" onclick={dismiss}>{m.chat_decision_skip()}</Button>
 				</div>
 			{/if}
 		{/key}

@@ -46,6 +46,7 @@
 	"chat_decision_send_answers": "Confirms the answers to several questions",
 	"chat_decision_show_lines": "Opens the rest of a long diff; count is over 400 (i18n-allow pt-zero: ApprovalCard)",
 	"chat_decision_show_rest": "Opens the rest of a long command",
+	"chat_decision_skip": "Button under a question of the agent: the question is closed and the agent goes on",
 	"chat_decision_web": "Title: a web address is opened",
 	"chat_decision_write": "Title: a file is written whole"
 }

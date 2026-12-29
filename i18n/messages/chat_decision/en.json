@@ -60,6 +60,7 @@
 	"chat_decision_send_answers": "Send answers",
 	"chat_decision_show_lines": "Show all {count} lines",
 	"chat_decision_show_rest": "Show all of it",
+	"chat_decision_skip": "Go on without an answer",
 	"chat_decision_web": "Open {host}?",
 	"chat_decision_write": "Write {file}?"
 }

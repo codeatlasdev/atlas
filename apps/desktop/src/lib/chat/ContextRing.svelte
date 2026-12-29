@@ -27,11 +27,12 @@
 	}
 	circle {
 		fill: none;
-		stroke: var(--ca-outline-subtle);
+		/* The whole ring is seen on every theme, else a little use reads as a stray dot. */
+		stroke: color-mix(in oklab, var(--ca-text-secondary) 38%, transparent);
 		stroke-width: 2;
 	}
 	.used {
-		stroke: var(--ca-text-secondary);
+		stroke: var(--ca-text-primary);
 		transform: rotate(-90deg);
 		transform-origin: center;
 	}

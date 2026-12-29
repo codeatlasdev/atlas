@@ -325,6 +325,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "pid": pid,
             "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
             "service": service,
+            "keeper": atlas_host::service::keeper_report(dir, snap.is_some()),
         })
     );
     match (snap.is_some(), current) {
@@ -394,6 +395,17 @@ impl AtlasCommand for HostdArgs {
         if self.is_service_command() {
             return self.service_command(&dir).await;
         }
+        // How this command line's daemon serves.
+        let daemon = || atlas_host::server::ServeOpts {
+            no_mobile_relay,
+            mobile_loopback,
+            crew_host,
+            isolation: isolation.clone(),
+            isolation_fault: isolation_fault.clone(),
+            registry: Some(atlas_host::server::desktop_registry()),
+            keeper: std::env::current_exe().ok(),
+            ..Default::default()
+        };
         if let Some(sock) = self.takeover {
             // An old hostd started this process to replace it. Where hostd belongs to the OS service, the successor
             // is started there and this process only forwards the hand-over.
@@ -405,14 +417,7 @@ impl AtlasCommand for HostdArgs {
                 &dir,
                 atlas_host::server::ServeOpts {
                     takeover: Some(sock),
-                    lab: None,
-                    no_mobile_relay,
-                    mobile_loopback,
-                    crew_host,
-                    isolation,
-                    isolation_fault,
-                    registry: Some(atlas_host::server::desktop_registry()),
-                    ..Default::default()
+                    ..daemon()
                 },
             )
             .await;
@@ -721,15 +726,8 @@ impl AtlasCommand for HostdArgs {
         atlas_host::server::serve_with(
             &dir,
             atlas_host::server::ServeOpts {
-                takeover: None,
-                no_mobile_relay,
-                mobile_loopback,
-                crew_host,
-                isolation,
-                isolation_fault,
                 lab: self.lab.then_some(main_dir),
-                registry: Some(atlas_host::server::desktop_registry()),
-                ..Default::default()
+                ..daemon()
             },
         )
         .await

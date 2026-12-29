@@ -220,6 +220,8 @@ const OWNED: &[(&str, Note)] = &[
     ("hostd.token", Note::HostToken),
     ("hostd.pid", Note::HostPid),
     ("hostd.log", Note::HostLog),
+    ("keeper.sock", Note::HostSocket),
+    ("keeper.lock", Note::HostPid),
     ("hostd.service.lock", Note::HostService),
     ("hostd.service.problem", Note::HostService),
     ("desktop.sock", Note::DesktopSocket),
@@ -615,6 +617,9 @@ async fn stop_hostd() {
     if let Ok(c) = atlas_host::HostClient::connect_dir(&atlas_host::paths::base(), "cli").await {
         let _ = c.call("shutdown", serde_json::json!({})).await;
     }
+    // A hostd that crashed left its terminals with the keeper: they end with the install.
+    #[cfg(unix)]
+    atlas_host::keeper::end(&atlas_host::paths::base());
 }
 
 /// Unload the terminal host's service, so nothing starts it again. The plan deletes its file either way; only a

@@ -16,6 +16,8 @@ mod git;
 #[cfg(unix)]
 pub mod handoff;
 mod idle;
+#[cfg(unix)]
+pub mod keeper;
 pub mod lab;
 mod lines;
 mod lsp;

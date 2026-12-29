@@ -46,7 +46,10 @@ use crate::protocol::Scope;
 pub use isolation::IsoRef;
 #[cfg(unix)]
 use isolation::Isolation;
+pub(crate) use lifecycle::own_all;
 use master::Master;
+#[cfg(unix)]
+pub(crate) use spawn::umask;
 
 const RING_MAX: usize = 2 * 1024 * 1024;
 
@@ -86,6 +89,34 @@ impl Meta {
             self.created_at * 1000
         }
     }
+}
+
+/// `<id>.json`: what a hostd needs to show a terminal it did not start, or to take it back from the keeper.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Saved {
+    #[serde(flatten)]
+    pub meta: Meta,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// Set for a crewmate's terminal that runs as its own user.
+    #[cfg(unix)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iso: Option<IsoRef>,
+}
+
+#[cfg(unix)]
+fn saved(dir: &Path, id: &str) -> Option<Saved> {
+    serde_json::from_slice(&std::fs::read(meta_path(dir, id)).ok()?).ok()
+}
+
+fn save(dir: &Path, id: &str, what: &Saved) {
+    let _ = atlas_core::fs::write_atomic(
+        &meta_path(dir, id),
+        &serde_json::to_vec(what).unwrap_or_default(),
+        atlas_core::fs::Mode::Default,
+    );
 }
 
 struct Io {

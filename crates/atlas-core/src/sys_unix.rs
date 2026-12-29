@@ -107,6 +107,145 @@ pub fn peer_cred(sock: &UnixStream) -> io::Result<PeerCred> {
     Ok(PeerCred { uid, gid, pid: 0 })
 }
 
+/// Signals a process that holds terminals sends and names (hostd's keeper).
+pub use libc::SIGHUP;
+
+/// Send `sig` to the process `pid` (never a group).
+pub fn signal_pid(pid: u32, sig: i32) -> bool {
+    // SAFETY: plain kill(2) on a positive pid.
+    pid > 1 && unsafe { libc::kill(pid as libc::pid_t, sig) } == 0
+}
+
+/// Set or clear close-on-exec on a descriptor this process owns.
+pub fn set_cloexec(fd: std::os::fd::RawFd, on: bool) {
+    // SAFETY: F_SETFD only changes a flag of the descriptor.
+    unsafe { libc::fcntl(fd, libc::F_SETFD, if on { libc::FD_CLOEXEC } else { 0 }) };
+}
+
+/// How the child `pid` ended: `Some(None)` when a signal ended it. `None` while it runs or when it is not a child
+/// of this process.
+pub fn try_wait_pid(pid: u32) -> Option<Option<i32>> {
+    let mut status = 0;
+    // SAFETY: waitpid on one child, with a valid status pointer.
+    let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
+    (got == pid as libc::pid_t).then(|| libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status)))
+}
+
+/// Sleep until one of `fds` can be read (or its peer closed), or for `timeout_ms` (-1: no limit); `ready[i]` says
+/// which. An interrupted wait reports nothing ready.
+pub fn wait_readable(
+    fds: &[std::os::fd::RawFd],
+    timeout_ms: i32,
+    ready: &mut Vec<bool>,
+) -> io::Result<()> {
+    let mut polled: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|&fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
+    // SAFETY: `polled` holds `len` valid pollfds.
+    let n = unsafe {
+        libc::poll(
+            polled.as_mut_ptr(),
+            polled.len() as libc::nfds_t,
+            timeout_ms,
+        )
+    };
+    ready.clear();
+    if n < 0 {
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+    ready.extend(polled.iter().map(|p| n > 0 && p.revents != 0));
+    Ok(())
+}
+
+/// [`wait_readable`] for two descriptors, without allocating: a terminal reader calls it before every read.
+pub fn wait_either(
+    a: std::os::fd::RawFd,
+    b: std::os::fd::RawFd,
+    timeout_ms: i32,
+) -> io::Result<[bool; 2]> {
+    let mut polled = [a, b].map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    // SAFETY: two valid pollfds.
+    let n = unsafe { libc::poll(polled.as_mut_ptr(), 2, timeout_ms) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(polled.map(|p| p.revents != 0))
+}
+
+/// A socket that gets a byte whenever a child of this process ends. `SIGHUP`, `SIGINT` and `SIGPIPE` do nothing
+/// from here on (a handler, not ignored, so that programs started later get their default back): for a process that must outlive its terminal and its clients. Once per process.
+pub fn child_events() -> io::Result<UnixStream> {
+    use std::os::fd::IntoRawFd;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    static PIPE: AtomicI32 = AtomicI32::new(-1);
+    extern "C" fn on_child(_: libc::c_int) {
+        // SAFETY: write(2) is async-signal-safe; the fd stays open for the life of the process.
+        unsafe {
+            libc::write(PIPE.load(Ordering::Relaxed), [1u8].as_ptr().cast(), 1);
+        }
+    }
+    let (read, write) = UnixStream::pair()?;
+    read.set_nonblocking(true)?;
+    write.set_nonblocking(true)?;
+    PIPE.store(write.into_raw_fd(), Ordering::Relaxed);
+    extern "C" fn nothing(_: libc::c_int) {}
+    // SAFETY: zeroed sigactions with plain handlers.
+    unsafe {
+        let mut a: libc::sigaction = std::mem::zeroed();
+        a.sa_sigaction = on_child as *const () as usize;
+        a.sa_flags = libc::SA_RESTART | libc::SA_NOCLDSTOP;
+        if libc::sigaction(libc::SIGCHLD, &a, std::ptr::null_mut()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        a.sa_sigaction = nothing as *const () as usize;
+        for s in [libc::SIGHUP, libc::SIGINT, libc::SIGPIPE] {
+            libc::sigaction(s, &a, std::ptr::null_mut());
+        }
+    }
+    Ok(read)
+}
+
+/// The peer closed its side and nothing is left to read.
+pub fn peer_closed(sock: &UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut b = 0u8;
+    // SAFETY: a one-byte peek into a live buffer.
+    let n = unsafe {
+        libc::recv(
+            sock.as_raw_fd(),
+            (&raw mut b).cast(),
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    n == 0
+}
+
+/// The columns and rows of the terminal behind `fd`; `None` when it has none.
+pub fn pty_size(fd: std::os::fd::RawFd) -> Option<(u16, u16)> {
+    let mut ws = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ writes into a live winsize.
+    let ok = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) } == 0;
+    (ok && ws.ws_col > 0).then_some((ws.ws_col, ws.ws_row))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

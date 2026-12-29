@@ -240,7 +240,8 @@ pub async fn reattach_all() {
                     sh.vt.reset();
                     sh.redraw();
                 }
-                let reader = lifecycle::spawn_reader(sh, raw);
+                let dir = atlas_host::paths::base();
+                let reader = lifecycle::spawn_reader(sh, dir, pty.clone(), raw);
                 match TERMS.lock().get_mut(&tab) {
                     Some(t) => std::mem::replace(&mut t.reader, reader).abort(),
                     None => reader.abort(),

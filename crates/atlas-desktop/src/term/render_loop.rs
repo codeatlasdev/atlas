@@ -17,7 +17,7 @@ use atlas_term::{Drawn, FontResolution, FontSpec, Frame, Renderer};
 use super::blink::Blink;
 use super::release::Release;
 use super::shared::Shared;
-use super::watchdog::{Action, Watchdog, Why};
+use super::watchdog::{Action, Hold, Watchdog, Why};
 
 /// The shortest time between two draws of one terminal: one display refresh (60 Hz floor; a faster panel only
 /// loses the ability to draw twice in the time it can show one). Output marks the screen dirty; the frame that
@@ -108,6 +108,8 @@ pub(super) struct Hooks<R> {
     /// Build a renderer on the terminal's CURRENT view at `(physical w, h)`, after the loop released the old one
     /// (#254). The font, scale and ligatures come from the terminal's state. `Err` is why not: the loop retries.
     pub(super) acquire: AcquireHook<R>,
+    /// Ask the window itself whether it can be seen, when frames have been held as occluded for a while.
+    pub(super) window_visible: Box<dyn Fn() -> bool + Send>,
     /// How long a hidden view keeps its renderer; `None` never releases it (`release::ENABLED`).
     pub(super) release_after: Option<std::time::Duration>,
     /// An incident for the diagnostics report: `(kind detail)`.
@@ -133,6 +135,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
     let mut dog = Watchdog::default();
     // A rebuild was recorded and no frame has been presented since: say so when one is.
     let mut stall_logged = false;
+    // Why the last try presented nothing, for the record of a rebuild.
+    let mut missed = "";
     // Output arrived while the view was parked: draw once when it is shown again.
     let mut stale = false;
     // What `on_scrolled` was last told; `None`: nothing since the view was (re)shown.
@@ -324,21 +328,32 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         }
         let Some(mut cur) = r.take() else { continue };
         let mut why = forced.filter(|_| !acquired);
-        if why.is_none() && !parked && !acquired && dog.poll(now) == Action::Rebuild {
-            why = Some(Why::Stalled);
+        if why.is_none() && !parked && !acquired {
+            match dog.poll(now) {
+                Action::Rebuild => why = Some(Why::Stalled),
+                // One stale answer is not the window: a surface that says "occluded" for a visible window is gone.
+                Action::Confirm(Hold::Occluded) if (hooks.window_visible)() => why = Some(Why::Occluded),
+                Action::Confirm(Hold::Update) => {
+                    (hooks.incident)("terminal-held", "a synchronized update did not end: drawn as it is");
+                    sh.vt.flush_sync();
+                }
+                _ => {}
+            }
         }
         if let Some(why) = why {
             let (w, h) = size.unwrap_or_else(|| cur.pixel_size());
             let age = dog.frame_age(now);
+            let missed = std::mem::take(&mut missed);
             stall_logged = true;
             (hooks.incident)(
                 "terminal-rebuild",
                 &format!(
-                    "{}: last frame {} ago",
+                    "{}{missed}: last frame {} ago",
                     why.as_str(),
                     age.map_or("never".into(), |a| format!("{} ms", a.as_millis()))
                 ),
             );
+            sh.busy_begins();
             cur = match (hooks.rebuild)(cur, (w, h), why) {
                 Ok(new) => {
                     // The new surface is blank: its first frame is the one that shows the view.
@@ -350,6 +365,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 Err(old) => *old,
             };
             dog.rebuilt(Instant::now());
+            sh.busy_ends();
         }
         if let Some(on) = ligatures {
             cur.set_ligatures(on);
@@ -404,7 +420,7 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
         // Half a synchronized update is on the grid: the layer keeps the last frame, the update's end asks again. A
         // resize or a new surface has nothing to keep and draws what there is.
         if !sh.vt.snapshot(&pal, &mut frame) && !resized && why.is_none() && !acquired {
-            dog.held(Instant::now());
+            dog.held(Instant::now(), Hold::Update);
             r = Some(cur);
             continue;
         }
@@ -425,7 +441,10 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
             frame.bg.iter_mut().for_each(|c| *c = tint(*c));
             frame.clear = tint(frame.clear);
         }
-        match cur.render(&frame) {
+        sh.busy_begins();
+        let drawn = cur.render(&frame);
+        sh.busy_ends();
+        match drawn {
             Ok(Drawn::Presented) => {
                 dog.presented(Instant::now());
                 super::probe::frame(
@@ -454,8 +473,8 @@ pub(super) fn render_loop<R: Present>(first: R, sh: Arc<Shared>, mut hooks: Hook
                 }
             }
             // No texture to draw into: still owed, the watchdog draws again without new bytes.
-            Ok(Drawn::NoTexture) => {}
-            Ok(Drawn::Occluded) => dog.held(Instant::now()),
+            Ok(Drawn::NoTexture) => missed = " (no texture)",
+            Ok(Drawn::Occluded) => dog.held(Instant::now(), Hold::Occluded),
             // i18n-ignore: log
             Err(e) => eprintln!("atlas-term render: {e}"),
         }
@@ -496,6 +515,8 @@ mod tests {
         Draw,
         /// The swapchain had no texture (lost/outdated after sleep).
         NoTexture,
+        /// The swapchain says the window is occluded.
+        Occluded,
         /// `get_current_texture` never returns: the layer is wedged.
         Hang,
     }
@@ -514,6 +535,8 @@ mod tests {
         /// The characters of the glyphs of each frame handed to the renderer (preedit included).
         drawn: Mutex<Vec<String>>,
         release: AtomicBool,
+        /// What the window itself answers.
+        visible: AtomicBool,
         /// What `on_scrolled` was told.
         scrolled: Mutex<Vec<u32>>,
         /// While set, `rebuild` cannot make a new surface and gives the old renderer back.
@@ -583,6 +606,7 @@ mod tests {
                     Ok(Drawn::Presented)
                 }
                 Mode::NoTexture => Ok(Drawn::NoTexture),
+                Mode::Occluded => Ok(Drawn::Occluded),
                 Mode::Hang => {
                     while !self.log.release.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(5));
@@ -629,9 +653,11 @@ mod tests {
                 sh.clone(),
             );
             let (l5, m3, s3) = (log.clone(), mode.clone(), sh.clone());
+            let l7 = log.clone();
             let hooks = Hooks {
                 on_resize: Box::new(|_, _| {}),
                 on_font: Box::new(|_, _| {}),
+                window_visible: Box::new(move || l7.visible.load(Ordering::SeqCst)),
                 on_scrolled: Box::new(move |offset, _| l6.scrolled.lock().push(offset)),
                 on_first_frame: Box::new(move || {
                     l1.first_frames.fetch_add(1, Ordering::SeqCst);
@@ -719,6 +745,47 @@ mod tests {
             self.sh.update(|s| s.closed = true);
             self.thread.take().unwrap().join().unwrap();
         }
+    }
+
+    // #1573, fault injection: the surface answers "occluded" for a window that is on screen. The frame was held for
+    // ever and nothing was recorded.
+    #[test]
+    fn a_wrong_occluded_answer_is_doubted_and_the_surface_rebuilt() {
+        let rig = Rig::start(Mode::Occluded);
+        rig.log.visible.store(true, Ordering::SeqCst);
+        rig.show();
+        rig.sh.vt.feed(b"hello");
+        rig.sh.redraw();
+        rig.until("the hold is doubted", |l| !l.rebuilds.lock().is_empty());
+        assert_eq!(rig.log.rebuilds.lock()[0], Why::Occluded);
+        assert!(rig.log.incidents.lock()[0].contains("occluded"));
+        rig.stop();
+    }
+
+    // #1573, fault injection: the renderer never returns. Output and keys kept arriving and nothing said so.
+    #[test]
+    fn a_renderer_that_does_not_come_back_is_reported_on_the_next_key() {
+        let rig = Rig::start(Mode::Hang);
+        let told = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let t = told.clone();
+        let _ = rig
+            .sh
+            .on_stuck
+            .set(Box::new(move |why| t.lock().push(why.to_string())));
+        rig.show();
+        rig.sh.redraw();
+        rig.until("inside render", |l| l.renders.load(Ordering::SeqCst) == 1);
+        rig.sh.input(b"a");
+        assert!(told.lock().is_empty(), "a frame may take a moment");
+        rig.until("stuck", |_| {
+            rig.sh.input(b"a");
+            !told.lock().is_empty()
+        });
+        assert!(rig.sh.stuck());
+        assert_eq!(*told.lock(), ["renderer"], "said once");
+        rig.log.release.store(true, Ordering::SeqCst);
+        rig.until("shown again is said too", |_| told.lock().last() == Some(&String::new()));
+        rig.stop();
     }
 
     // Regression #104/#108: `render` said Ok(false) after wake, nothing asked again, and the tab

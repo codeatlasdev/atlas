@@ -6,7 +6,6 @@ import { list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { discovery } from "#lib/stores/discovery.svelte.ts";
-import { lossesOf, lossLine } from "#lib/shell/loses.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { addedToast, addPlan, removeDescription } from "./addProject.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -105,6 +104,7 @@ export async function removeProject(id: string) {
 	const linked = store.projects.filter((x) => x.parent === id).length;
 	// Its terminals, and its worktrees', end with it.
 	const ids = [id, ...store.projects.filter((x) => x.parent === id).map((x) => x.id)];
+	const { lossesOf, lossLine } = await import("#lib/shell/loses.ts");
 	const losses = await lossesOf(ids.flatMap((w) => ws.tabsOf(w)));
 	const ok = await confirmDialog(m.sidebar_projects_remove_title({ name: p.name }), {
 		description: [

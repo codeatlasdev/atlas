@@ -9,11 +9,12 @@
 //! Nothing is read from the work tree.
 
 use std::io::{Read, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::crew::github::app::helper::Endpoint;
+use crate::crew::mcp::HOSTD_AWAY;
 
 /// What the command does: the exit code and what it prints.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,12 +45,59 @@ impl Outcome {
 /// One HTTP exchange with hostd's hook server: `(status, body)`.
 type Post<'a> = &'a dyn Fn(&Endpoint, &str, &str, Duration) -> Result<(u16, String), String>;
 
+/// [`Post`], asked again while hostd is away, when the turn has a file that says where hostd is now (it outlives a restart,
+/// `engine::held`): as `crew mcp` does for a permission request. All attempts together end by `within`, whatever hostd does:
+/// codex *allows* the call of a hook that outlives its limit, so an answer that comes after it is no answer.
+fn post_while_away(
+    env: &dyn Fn(&str) -> Option<String>,
+    post: Post<'_>,
+    mut ep: Endpoint,
+    path: impl Fn(&Endpoint) -> String,
+    body: &str,
+    within: Duration,
+) -> Result<(u16, String), String> {
+    let held = env("ATLAS_HOOK_ENDPOINT").is_some_and(|f| !f.is_empty());
+    let end = Instant::now() + within;
+    let mut away_until = None;
+    let mut left = within;
+    loop {
+        let sent = post(&ep, &path(&ep), body, left);
+        if Instant::now() >= end {
+            return Err("nobody answered the approval request in time".to_string());
+        }
+        let away = *away_until.get_or_insert_with(|| Instant::now() + HOSTD_AWAY);
+        if sent.is_ok() || !held || Instant::now() >= away {
+            return sent;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return sent;
+        }
+        // The next hostd listens on another port.
+        ep = Endpoint::from_env(env).unwrap_or(ep);
+    }
+}
+
 /// The decision of one hook event, given a way to reach hostd (`post`) and the environment (`env`).
 pub fn decide(
     kind: &str,
     stdin: &str,
     env: impl Fn(&str) -> Option<String>,
     post: Post<'_>,
+) -> Outcome {
+    // hostd waits for a person up to its own limit; this outlives it, so hostd's answer (a timeout deny included) comes
+    // first, and ends before codex's own limit for the hook (`gate::HOOK_TIMEOUT`).
+    let wait = crate::agents::hook_server::CREWMATE_DECISION_WAIT + Duration::from_secs(60);
+    decide_within(kind, stdin, env, post, wait)
+}
+
+fn decide_within(
+    kind: &str,
+    stdin: &str,
+    env: impl Fn(&str) -> Option<String>,
+    post: Post<'_>,
+    wait: Duration,
 ) -> Outcome {
     let Ok(event) = serde_json::from_str::<Value>(stdin) else {
         return Outcome::block(
@@ -62,16 +110,19 @@ pub fn decide(
             if let Some(ep) = Endpoint::from_env(&env) {
                 let body =
                     json!({"pane_key": ep.pane_key, "nonce": env("ATLAS_GATE_NONCE")}).to_string();
-                let _ = post(
-                    &ep,
-                    &format!("/crew/{}/gate_ready", ep.crewmate),
+                let _ = post_while_away(
+                    &env,
+                    post,
+                    ep,
+                    |ep| format!("/crew/{}/gate_ready", ep.crewmate),
                     &body,
-                    Duration::from_secs(10),
+                    // Under codex's limit for this hook.
+                    Duration::from_secs(25),
                 );
             }
             Outcome::allow(String::new())
         }
-        Some("PreToolUse") => pre_tool_use(kind, &event, &env, post),
+        Some("PreToolUse") => pre_tool_use(kind, &event, &env, post, wait),
         // An event this command was not registered for: no opinion.
         _ => Outcome::allow(String::new()),
     }
@@ -82,6 +133,7 @@ fn pre_tool_use(
     event: &Value,
     env: &dyn Fn(&str) -> Option<String>,
     post: Post<'_>,
+    wait: Duration,
 ) -> Outcome {
     let Some(ep) = Endpoint::from_env(env) else {
         return Outcome::block(
@@ -95,9 +147,8 @@ fn pre_tool_use(
         "payload": {"tool_name": event["tool_name"], "tool_input": event["tool_input"]},
     })
     .to_string();
-    // hostd waits for a person up to its own limit; this read outlives it so hostd's answer, a timeout deny included, comes first.
-    let wait = crate::agents::hook_server::CREWMATE_DECISION_WAIT + Duration::from_secs(60);
-    let (status, reply) = match post(&ep, &format!("/hook/{kind}/decision"), &body, wait) {
+    let path = |_: &Endpoint| format!("/hook/{kind}/decision");
+    let (status, reply) = match post_while_away(env, post, ep, path, &body, wait) {
         Ok(r) => r,
         Err(e) => return Outcome::block(format!("the approval request failed: {e}")),
     };
@@ -139,9 +190,11 @@ pub fn http_post(
     timeout: Duration,
 ) -> Result<(u16, String), String> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], ep.port));
-    let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))
+    let end = Instant::now() + timeout;
+    let limit = timeout.clamp(Duration::from_millis(1), Duration::from_secs(2));
+    let mut s = std::net::TcpStream::connect_timeout(&addr, limit)
         .map_err(|e| format!("hostd is not reachable: {e}"))?;
-    let _ = s.set_read_timeout(Some(timeout));
+    let _ = s.set_write_timeout(Some(timeout));
     let req = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         ep.token,
@@ -149,11 +202,23 @@ pub fn http_post(
     );
     s.write_all(req.as_bytes())
         .map_err(|e| format!("hostd: {e}"))?;
-    let mut resp = String::new();
-    // tree-access: a loopback socket to hostd, no path
-    s.take(8 << 20)
-        .read_to_string(&mut resp)
-        .map_err(|e| format!("hostd: {e}"))?;
+    let mut resp = Vec::new();
+    let mut chunk = [0u8; 8192];
+    // The limit is of the whole answer: a timeout per read would start over at every byte.
+    while resp.len() < 8 << 20 {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("hostd: the answer took too long".to_string());
+        }
+        let _ = s.set_read_timeout(Some(left));
+        match s.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => resp.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("hostd: {e}")),
+        }
+    }
+    let resp = String::from_utf8_lossy(&resp);
     let (head, payload) = resp.split_once("\r\n\r\n").ok_or("hostd sent no answer")?;
     let status = head
         .split_whitespace()
@@ -182,6 +247,80 @@ pub fn run(kind: &str) -> i32 {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    // #1574: a turn that outlives hostd has a file that says where hostd is now. A call made while hostd is away is made
+    // again, to the new port, and is not refused.
+    #[test]
+    fn a_held_turns_call_is_asked_again_until_hostd_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("endpoint");
+        let at = |port: u16| {
+            std::fs::write(
+                &file,
+                format!("ATLAS_HOOK_PORT={port}\nATLAS_HOOK_TOKEN=tok\n"),
+            )
+            .unwrap();
+        };
+        at(4000);
+        let ports = RefCell::new(vec![]);
+        let post = |ep: &Endpoint, _: &str, _: &str, _: Duration| {
+            ports.borrow_mut().push(ep.port);
+            if ep.port == 4000 {
+                at(4001);
+                return Err("hostd is not reachable".to_string());
+            }
+            Ok((200, r#"{"decision":"allow"}"#.to_string()))
+        };
+        let path = file.to_string_lossy().into_owned();
+        let out = decide(
+            "codex",
+            &pre("Bash", json!({"command": "ls"})),
+            |k| {
+                if k == "ATLAS_HOOK_ENDPOINT" {
+                    Some(path.clone())
+                } else {
+                    env(k)
+                }
+            },
+            &post,
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(*ports.borrow(), [4000, 4001]);
+    }
+
+    // codex allows the call of a hook that outlives its limit: one deadline covers every attempt, and an answer after it
+    // is refused.
+    #[test]
+    fn an_answer_after_the_deadline_is_refused_however_the_attempts_went() {
+        let within = Duration::from_millis(600);
+        let asked = RefCell::new(vec![]);
+        let post = |_: &Endpoint, _: &str, _: &str, left: Duration| {
+            asked.borrow_mut().push(left);
+            if asked.borrow().len() == 1 {
+                std::thread::sleep(Duration::from_millis(100));
+                return Err("hostd is not reachable".to_string());
+            }
+            std::thread::sleep(within);
+            Ok((200, r#"{"decision":"allow"}"#.to_string()))
+        };
+        let out = decide_within(
+            "codex",
+            &pre("Bash", json!({"command": "ls"})),
+            |k| {
+                if k == "ATLAS_HOOK_ENDPOINT" {
+                    Some("/nowhere".to_string())
+                } else {
+                    env(k)
+                }
+            },
+            &post,
+            within,
+        );
+        assert_eq!(out.code, 2, "{}", out.stdout);
+        let asked = asked.borrow();
+        assert_eq!(asked.len(), 2);
+        assert!(asked[1] < within - Duration::from_millis(100), "{asked:?}");
+    }
 
     type Reply = Result<(u16, String), String>;
 

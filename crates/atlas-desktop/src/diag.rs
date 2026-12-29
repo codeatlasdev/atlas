@@ -35,6 +35,11 @@ fn now() -> u64 {
 
 /// Record a host incident: kept in memory for the next report and appended to the app log.
 pub fn incident(kind: &str, detail: &str) {
+    incident_in(&atlas_host::paths::base(), kind, detail);
+}
+
+/// [`incident`] for the log under `base`.
+pub(crate) fn incident_in(base: &Path, kind: &str, detail: &str) {
     let detail = redact(detail);
     {
         let mut q = INCIDENTS.lock();
@@ -47,7 +52,7 @@ pub fn incident(kind: &str, detail: &str) {
             detail: detail.clone(),
         });
     }
-    log(&format!("{kind}: {detail}"));
+    log_in(base, &format!("{kind}: {detail}"));
 }
 
 pub fn incidents() -> Vec<Incident> {

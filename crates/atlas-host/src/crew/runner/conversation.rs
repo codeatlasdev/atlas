@@ -60,7 +60,12 @@ pub(super) async fn run_one_conversational(
     };
 
     // How this crewmate runs: its own Linux user or the crew user. One answer for the whole task.
-    super::say_stage(hub, &crewmate.id, &task.id, "preparing_workspace");
+    super::say_stage(
+        hub,
+        &crewmate.id,
+        &task.id,
+        super::StageCode::PreparingWorkspace,
+    );
     let ctx = Ctx::of(hub, &crewmate.id);
     if let Err(e) = ctx.prepare(hub, &crewmate.id) {
         let msg = format!("cannot prepare the crewmate's runtime files: {e}");
@@ -550,6 +555,9 @@ impl Turn<'_> {
         let denied: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
         // R16: hostd's gate stands in front of codex and opencode. A fresh tally per turn (a new process, new call ids);
         // codex fails open when its hook does not run, so the engine's own stream is checked against what the gate decided.
+        #[cfg(unix)]
+        let gate_nonce = self.gate_nonce(held.as_deref());
+        #[cfg(windows)]
         let gate_nonce = hub.crew.approvals.gate_begin(self.pane_key);
         // A dry run replays a recorded stream: no engine ran, so no hook did either.
         let live_engine = hub.crew.dry_run().is_none();
@@ -583,8 +591,35 @@ impl Turn<'_> {
         let replaying = || held.as_ref().is_some_and(|h| h.replaying());
         #[cfg(windows)]
         let replaying = || false;
+        // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
+        let gate_check = |ev: &engine::ToolEvent<'_>| {
+            let (tool, input) = match ev {
+                engine::ToolEvent::Started { tool, input, .. } => (*tool, *input),
+                engine::ToolEvent::Finished { tool, input, .. } if *tool == "apply_patch" => {
+                    (*tool, *input)
+                }
+                _ => return,
+            };
+            if !watch_gate {
+                return;
+            }
+            match hub.crew.approvals.gate_seen(
+                self.pane_key,
+                true,
+                hub.crew
+                    .approvals
+                    .gate_fingerprint(self.pane_key, tool, input),
+                self.work_dir,
+            ) {
+                Some(crate::crew::approval::GateTrip::NotReady) => trip("not_ready", tool),
+                Some(crate::crew::approval::GateTrip::Ungated) => trip("ungated_call", tool),
+                None => {}
+            }
+        };
         let tools = |ev: engine::ToolEvent<'_>| {
             if replaying() {
+                // The stream pays for what the gate allowed, again: the tally that was kept holds only the allows.
+                gate_check(&ev);
                 return self.replayed(&task_id, &finished_calls, ev);
             }
             if hub.crew.runs.engine(hub, &crewmate.id, &task_id, &ev) {
@@ -683,32 +718,10 @@ impl Turn<'_> {
                 );
                 return;
             }
-            // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
-            let ran = match &ev {
-                engine::ToolEvent::Started { tool, .. } => Some(*tool),
-                engine::ToolEvent::Finished { tool, .. } if *tool == "apply_patch" => Some(*tool),
-                _ => None,
-            };
             if matches!(ev, engine::ToolEvent::Finished { .. }) {
                 finished_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-            if watch_gate && let Some(tool) = ran {
-                let (name, input) = match &ev {
-                    engine::ToolEvent::Started { tool, input, .. }
-                    | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
-                    _ => return,
-                };
-                match hub.crew.approvals.gate_seen(
-                    self.pane_key,
-                    true,
-                    engine::gate::fingerprint(name, input),
-                    self.work_dir,
-                ) {
-                    Some(crate::crew::approval::GateTrip::NotReady) => trip("not_ready", tool),
-                    Some(crate::crew::approval::GateTrip::Ungated) => trip("ungated_call", tool),
-                    None => {}
-                }
-            }
+            gate_check(&ev);
             // The journal first: a call that is about to run is on disk before it does (`crew::journal`).
             let (id, tool, args, output, is_error) = match ev {
                 engine::ToolEvent::Started { id, tool, input } => {

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "3459d405bce58abaff701ca644a5268fa22f2f34"
+source_sha: 44ca0de2dc99b76633a7dde0c22e1efdb240beed
 translation: machine
 ---
 
@@ -55,6 +55,8 @@ Os scripts `bun run` chamam os scripts de shell do repositório por `bun scripts
 Os terminais usam xterm.js no Windows; instâncias de agente, o Atlas Lab e o espelho não existem lá (veja abaixo). Testes de scripts só de macOS ou só de POSIX (`dev-signing-identity`, `install.sh`, o load gate do `heavy.ts`) são ignorados no Windows; o CI roda os scripts do repositório e os testes deles no Linux e no Windows (job "Repo scripts").
 
 ## O gate
+
+**O CI está desligado enquanto o Atlas está em alpha** (decisão do mantenedor, 2026-12-29). Em um pull request, a verificação obrigatória `CI` só diz que nada foi testado, então o gate local é o gate: rode `bun run check:changed` antes de cada push e `bun run check` antes de um lançamento. Para rodar o CI inteiro à mão, em todos os sistemas: `gh workflow run CI --ref <branch>`. Os workflows agendados e de teste estão desativados no GitHub (`gh workflow list --all`; `gh workflow enable <arquivo>` traz um de volta).
 
 ```bash
 bun run check
@@ -459,7 +461,7 @@ Limites, para ninguém confiar demais: as proteções leem comandos, não os iso
 O CI (`.github/workflows/ci.yml`) roda em todo pull request e em pushes para `main` e `release/**`: macOS, Linux e Windows rodam o gate de Rust (uma action composta, `.github/actions/rust-gate`, para não divergirem), Linux e Windows rodam os scripts do repositório e os testes deles (`bun run release:test`, job "Repo scripts"), além de "Desktop opens (Linux)" (o app aberto em headless, `scripts/linux-launch-check.ts`), as verificações do frontend do desktop, o build do site, o `cargo deny`, o relatório de duplicação e o lint dos workflows. Pull requests de forks o rodam com um token somente leitura e sem segredos. Como ele é ligado:
 
 - **Uma verificação obrigatória.** O último job, `CI`, passa só quando todos os outros passaram, então os jobs podem ser renomeados ou divididos sem mexer no ruleset. O `pr.yml` adiciona `Signed-off-by` (DCO) e `Conventional title` (o título do pull request vira o assunto do commit do squash). Essas três são as verificações obrigatórias.
-- **Sem uma segunda execução de testes depois do merge.** A branch precisa estar atualizada para o merge, então o commit do squash no `main` tem exatamente a árvore que o pull request testou. O `scripts/ci-tested.ts` confere isso (mesma árvore do head do pull request e uma execução verde do CI para ela), e então o push pula os testes e só compila o que mantém o cache aquecido. Uma árvore diferente, um push direto ou qualquer erro de API roda tudo. A verificação de i18n é a exceção: roda em todo push no `main`, porque dois pull requests que passam sozinhos podem quebrar o baseline juntos e só a árvore do merge mostra isso (cerca de um segundo).
+- **Sem uma segunda execução de testes depois do merge.** A branch precisa estar atualizada para o merge, então o commit do squash no `main` tem exatamente a árvore que o pull request testou. O `scripts/ci-tested.ts` confere isso (mesma árvore do head do pull request e uma execução verde do CI para ela), e então o push pula os testes e só compila o que mantém o cache aquecido. Uma árvore diferente, um push direto ou qualquer erro de API roda tudo. A verificação de i18n é a exceção: roda em todo push no `main`, porque dois pull requests que passam sozinhos podem quebrar o baseline juntos e só a árvore do merge mostra isso (cerca de um segundo). O commit de aumento de versão da release é pulado do mesmo jeito quando está provado que ele é só o aumento de um pai com execução completa (`scripts/release-bump.ts`, `scripts/ci-full.ts`; [release.md](release.md)).
 - **Os caches vêm do `main`.** O cache de um pull request é visível só para aquele pull request ([documentação do GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)) e expulsaria o cache do `main` que todo pull request restaura (10 GB por repositório), então os caches são salvos só a partir do `main` e de `release/*`. As execuções ali nunca são canceladas; um novo push em um pull request cancela a execução mais antiga dele.
 - **Fixado e auditado.** Toda action é fixada em um SHA de commit completo, com a versão exata em um comentário (`# v7.0.1`), atualizada pelo Dependabot depois de uma quarentena de 7 dias. O `scripts/lint-workflows.ts` roda actionlint e zizmor (configuração: `.github/zizmor.yml`, cada exceção com o seu motivo) localmente no `bun run check` e no CI.
 - **Language servers de verdade, fora do gate.** Os quatro testes com `#[ignore]` de `crates/atlas-lsp/tests/real.rs` (rust-analyzer, os servers npm em um Node gerenciado, gopls: eles baixam os seus servers) rodam em `.github/workflows/lsp-real.yml`, um job de matriz por teste: toda semana, à mão (`gh workflow run lsp-real.yml`) e em pull requests que tocam `crates/atlas-lsp/**` ou o workflow. Ele não faz parte do `CI`: uma versão nova de server ou uma queda de download não deve bloquear um merge, então leia a última execução dele quando mexer no crate de LSP. Localmente: `cargo test -p atlas-lsp --test real -- --ignored --nocapture`, com `HOME` e `TMPDIR` apontados para um diretório temporário.

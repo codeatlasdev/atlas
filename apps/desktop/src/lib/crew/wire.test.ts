@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../testdata/crew/crewmate_tasks.json" with { type: "json" };
-import { queuedLabel } from "./board/boardText.ts";
+import { heldLine } from "./taskState.ts";
 import { normalizeCrewmate, normalizeTask, withParkedTask, withSettledTask } from "./wire.ts";
 
 // The fixture is what hostd serializes for `crewmate_tasks` (the Rust contract test writes it), so these run the real
@@ -56,7 +56,7 @@ describe("normalizeTask: hostd seconds become milliseconds", () => {
 		expect(busy.waiting_for).toBe("server busy");
 		const out = normalizeTask(busy);
 		expect(out.waiting_for).toBe("server busy");
-		expect(queuedLabel(out)).toBe("Queued · server busy");
+		expect(heldLine(out)).toBe("Waiting for a free place on the server");
 	});
 });
 

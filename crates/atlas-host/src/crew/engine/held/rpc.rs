@@ -19,9 +19,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::unix::pipe;
 
 use super::{Held, Journal, Kept, file, id, journaled, open};
-use crate::crew::engine::launch::{Cmd, Exec, Rpc};
+use crate::crew::engine::launch::{Cmd, Exec, Rpc, oom_cap_of};
 use crate::crew::engine::omp::ABORT;
 use crate::crew::engine::turn_timeout;
+use crate::crew::spawn::cgroup::Oom;
 use crate::keeper::Keeper;
 
 /// `(on its way, gone)`: lines of the engine's input.
@@ -147,6 +148,8 @@ impl AsyncRead for Reader {
             ready!(me.pipe.poll_read_ready(cx))?;
             match me.journal.read(&me.pipe) {
                 Ok(0) => me.ended = true,
+                // The helper's socket, not closed first, once its child died.
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => me.ended = true,
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(e) => return Poll::Ready(Err(e)),
@@ -202,7 +205,7 @@ impl Held {
         let stdin = kept.stdin.ok_or(io::ErrorKind::BrokenPipe)?;
         let writer = Writer {
             held: self.clone(),
-            pipe: pipe::Sender::from_owned_fd(stdin)?,
+            pipe: self.sender(stdin)?,
             mark,
             on_way: gone,
             gone,
@@ -210,27 +213,45 @@ impl Held {
         };
         let reader = Reader {
             journal: self.journal(on_record)?,
-            pipe: pipe::Receiver::from_owned_fd(kept.stdout)?,
+            pipe: self.receiver(kept.stdout)?,
             line: Vec::new(),
             given: 0,
             ended: false,
         };
         // Read and dropped: a pipe nobody reads fills, and the engine would stop on it.
-        let mut stderr = pipe::Receiver::from_owned_fd(kept.stderr)?;
-        tokio::spawn(async move {
-            let mut chunk = [0u8; 1024];
-            while matches!(stderr.read(&mut chunk).await, Ok(1..)) {}
-        });
+        // The helper's one socket carries it: a second reader would take lines of the protocol.
+        if self.own.is_none() {
+            let mut stderr = self.receiver(kept.stderr)?;
+            tokio::spawn(async move {
+                let mut chunk = [0u8; 1024];
+                while matches!(stderr.read(&mut chunk).await, Ok(1..)) {}
+            });
+        }
+        let session = self.record.lock().helper;
+        let oom = self
+            .own
+            .clone()
+            .zip(session)
+            .map(|((helper, ..), session)| {
+                Box::new(move || oom_cap_of(&helper, session))
+                    as Box<dyn FnOnce() -> Option<Oom> + Send>
+            });
         Ok(Rpc {
             writer: Box::new(writer),
             reader: Box::new(reader),
             guard: Box::new(()),
-            oom: None,
+            oom,
         })
     }
 
     /// The engine's turn is over: it and what it started end. One that is gone already may have left only its number.
     async fn finish(&self) {
+        // The crewmate's own user: only the helper can end it.
+        if self.own.is_some() {
+            let pid = self.record.lock().pid;
+            self.end(pid).await;
+            return;
+        }
         let pid = self.record.lock().pid;
         let keeper = self.keeper.clone();
         let task = self.record.lock().task.clone();

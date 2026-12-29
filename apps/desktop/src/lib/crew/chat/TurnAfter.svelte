@@ -8,6 +8,7 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { lookupOf, waitingForLine } from "#lib/crew/delegation.ts";
+	import { behindOf } from "#lib/crew/taskState.ts";
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { marked } from "#lib/shell/notice.svelte.ts";
@@ -48,6 +49,7 @@
 		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
 	);
 	const waitingFor = $derived(waitingForLine(t, lookup));
+	const behind = $derived(behindOf(t, crew.tasks));
 	const card = $derived(cardView(t, chat.answeredActions));
 	/** What a person reviews, once the task settled: never while it runs or waits. */
 	const review = $derived(settledReview(t));
@@ -92,6 +94,9 @@
 
 <div class="after">
 	{#if t.state === "queued"}
+		{#if behind}
+			<div class="meta behind">{m.crew_chat_task_queued_behind({ task: behind.prompt })}</div>
+		{/if}
 		<div class="row end">
 			<button
 				type="button"
@@ -106,8 +111,8 @@
 			<Button size="sm" variant="ghost" disabled={unqueuing} onclick={() => void editQueued()}>
 				{m.common_action_edit()}
 			</Button>
-			{#if t.stage?.after}
-				<Button size="sm" variant="ghost" onclick={() => (crew.focusTask = t.stage!.after!)}>
+			{#if behind}
+				<Button size="sm" variant="ghost" onclick={() => (crew.focusTask = behind.id)}>
 					{m.crew_chat_task_message_show_previous()}
 				</Button>
 			{/if}
@@ -269,6 +274,14 @@
 	.foot {
 		font-size: 11px;
 		color: var(--ca-text-secondary);
+	}
+	/* The task ahead is named on one line, however long its request. */
+	.behind {
+		align-self: flex-end;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	/* The menu is there for the pointer and the keyboard, quiet otherwise. */
 	.tools {

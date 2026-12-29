@@ -214,6 +214,9 @@ pub const CAP_NO_CGROUP: &str = "no_cgroup_v2";
 /// The helper knows `ATLAS_START_IN` (`engine::launch::START_IN`): a process marked with it starts in the helper's
 /// empty folder. hostd starts no such process through a helper that does not say so.
 pub const CAP_START_IN: &str = "start_in";
+/// The helper says in [`Response::Exit`] whose session it is: a hostd that starts after another asks before it takes a
+/// turn's session up, as a helper that restarted numbers its sessions again.
+pub const CAP_SESSION_PID: &str = "session_pid";
 
 /// A task of a crewmate, as the helper knows it from the spawn that started its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -248,6 +251,9 @@ pub enum Response {
         /// false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         oom_shared: bool,
+        /// The process the session was started as ([`CAP_SESSION_PID`]). Absent from an older helper: 0.
+        #[serde(default)]
+        pid: u32,
     },
     /// Answer to `MemoryCap` and `SetMemoryCap`.
     MemoryCap(super::cgroup::Status),

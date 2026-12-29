@@ -5,14 +5,15 @@
  */
 import type { ApprovalItem, Item, ToolItem, Turn } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
-import type { Sent, Stage, TurnInput } from "#lib/chat/view.ts";
+import type { Sent, TurnInput } from "#lib/chat/view.ts";
 import type { Phase, PictureRef } from "#lib/chat/wire.ts";
 import type { CrewmateTask, PendingApproval } from "#lib/crew.ts";
 import { ACCOUNTS_AT_LIMIT, STOPPED, taskError } from "#lib/crew/budget.ts";
+import { heldBy } from "#lib/crew/taskState.ts";
 import { m } from "#lib/i18n/m.ts";
 import { deviceName } from "./authors.ts";
 import type { AnsweredApproval } from "./chat.svelte.ts";
-import { failureSentence } from "./taskOutcome.ts";
+import { failureOf } from "./taskOutcome.ts";
 
 /** A message on its way, not a task yet. */
 export interface Sending {
@@ -54,9 +55,6 @@ const PHASE: Record<CrewmateTask["state"], Phase> = {
 	waiting_action: "waiting",
 	unknown: "unknown",
 };
-
-/** hostd's `waiting_for` words, as the stage codes the chat says. */
-const WAITING_FOR: Record<string, string> = { "server busy": "server_busy", "group busy": "group_busy" };
 
 /** A server without run events: the steps the task records are the calls; how one ended is not known. */
 function fromSteps(task: CrewmateTask): ToolItem[] {
@@ -173,30 +171,6 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 	};
 }
 
-function stageOf(task: CrewmateTask): Stage | undefined {
-	if (task.state !== "queued" && task.state !== "running") return undefined;
-	if (task.stage)
-		return {
-			code: task.stage.code,
-			since: task.stage.since * 1000,
-			...(task.stage.after ? { after: task.stage.after } : {}),
-		};
-	if (task.state !== "queued") return undefined;
-	if (task.preparing) return { code: "getting_project" };
-	const code = task.waiting_for && WAITING_FOR[task.waiting_for];
-	return code ? { code } : undefined;
-}
-
-/** What is said under a message that has not been taken, besides "queued". */
-function whyWaits(task: CrewmateTask, ctx: CrewContext): string | undefined {
-	if (ctx.updating) return m.crew_chat_waits_for_update({ server: ctx.updating });
-	if (task.preparing) return m.crew_chat_task_message_downloading_preparing({ preparing: task.preparing });
-	// A reason this build does not know is shown as hostd sent it.
-	if (task.waiting_for && !WAITING_FOR[task.waiting_for])
-		return m.crew_workspace_board_queued_reason({ reason: task.waiting_for });
-	return undefined;
-}
-
 export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 	const images = (task.attachments ?? [])
 		.filter((a) => a.source !== "agent")
@@ -207,7 +181,12 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 			bytes: a.bytes_len,
 			origin: "person",
 		}));
-	const error = task.state === "queued" ? whyWaits(task, ctx) : undefined;
+	const { stage, note } = heldBy(task);
+	const updating =
+		task.state === "queued" && ctx.updating
+			? m.crew_chat_waits_for_update({ server: ctx.updating })
+			: undefined;
+	const error = updating ?? note;
 	const sent: Sent = {
 		text: task.prompt,
 		at: task.ts,
@@ -225,7 +204,6 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 		...(ctx.before ? { before: true } : {}),
 		after: true,
 	};
-	const stage = stageOf(task);
 	if (stage) input.stage = stage;
 
 	const reply = ctx.full && task.reply_full ? task.reply_full : (task.result ?? task.reply);
@@ -257,7 +235,7 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 		};
 	}
 
-	if (task.state === "failed" && !ctx.setup) input.error = { title: failureSentence(task) };
+	if (task.state === "failed" && !ctx.setup) input.error = failureOf(task);
 	else if (
 		task.state === "cancelled" &&
 		(task.error_code === STOPPED || task.error_code === ACCOUNTS_AT_LIMIT)

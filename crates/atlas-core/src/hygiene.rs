@@ -899,6 +899,9 @@ impl Registry {
             })
             .collect();
         let left = reap(&orphans, grace);
+        // Windows: whatever left the parent chain is still in the session's job.
+        #[cfg(windows)]
+        crate::sys::end_tasks(session);
         let _ = self.remove_session(session);
         left
     }

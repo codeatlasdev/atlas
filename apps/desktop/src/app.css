@@ -664,6 +664,9 @@ textarea {
 	--ca-btn-md-padding-x: calc(
 		var(--atlas-btn-ratio) * (var(--ca-control-height) - 0.705 * var(--ca-btn-md-font-size)) / 2
 	);
+	--ca-btn-lg-padding-x: calc(
+		var(--atlas-btn-ratio) * (var(--ca-control-height-lg) - 0.705 * var(--ca-font-size-dialog)) / 2
+	);
 }
 /* A Select's sides follow the same rule. */
 .ca-sel__trigger {

@@ -122,6 +122,7 @@ pub fn init_script(cache: Option<&ThemeCache>) -> String {
     let mut js = String::new();
     if enabled() {
         js.push_str("window.__ATLAS_BOOT__=true;");
+        js.push_str(&bench_script(std::env::var_os("ATLAS_BENCH_PROJECTS")));
     }
     // Linux tiling WM (Hyprland, Sway, i3): the page draws its title row without caption buttons (#269).
     #[cfg(target_os = "linux")]
@@ -150,6 +151,19 @@ pub fn init_script(cache: Option<&ThemeCache>) -> String {
         ));
     }
     js
+}
+
+/// The folders the start bench wants opened to time the views (`scripts/linux-startup-bench.ts`), as the page's
+/// `__ATLAS_BENCH__`. Only ever part of a traced boot.
+fn bench_script(dirs: Option<std::ffi::OsString>) -> String {
+    let Some(dirs) = dirs.filter(|d| !d.is_empty()) else {
+        return String::new();
+    };
+    let dirs: Vec<String> = std::env::split_paths(&dirs)
+        .map(|d| d.to_string_lossy().into_owned())
+        .collect();
+    let list = serde_json::to_string(&dirs).unwrap_or_else(|_| "[]".into());
+    format!("window.__ATLAS_BENCH__={list};")
 }
 
 /// Window appearance (and so the native material) for the cached theme: under a fixed scheme, the applied theme's
@@ -350,6 +364,18 @@ mod tests {
     fn no_cache_means_no_script_and_the_system_appearance() {
         assert!(!init_script(None).contains("documentElement"));
         assert_eq!(window_theme(None), None);
+    }
+
+    #[test]
+    fn bench_folders_reach_the_page_escaped_and_only_when_named() {
+        assert_eq!(bench_script(None), "");
+        assert_eq!(bench_script(Some("".into())), "");
+        let joined = std::env::join_paths(["a", "b\"c"]).map(Some);
+        // Windows cannot join a path holding a quote: the plain pair still proves the split.
+        let joined = joined.unwrap_or_else(|_| std::env::join_paths(["a", "b"]).ok());
+        let js = bench_script(joined);
+        assert!(js.starts_with("window.__ATLAS_BENCH__=[\"a\",\"b"), "{js}");
+        assert!(js.ends_with("\"];"), "{js}");
     }
 
     #[test]

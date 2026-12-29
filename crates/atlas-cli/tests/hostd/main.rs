@@ -4,6 +4,7 @@
 #![cfg(unix)]
 
 mod agents;
+mod budgets;
 mod care;
 mod chat;
 mod chat_keeper;

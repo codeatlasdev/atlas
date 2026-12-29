@@ -18,6 +18,5 @@
 	"crew_chat_engine_installing": "Line while the engine install runs from the chat",
 	"crew_chat_engine_needs_signin": "Crewmate speaking, on a task that failed because its engine is not signed in on the crew server",
 	"crew_chat_engine_not_installed": "Crewmate speaking, on a task that failed because its engine is not installed on the crew server",
-	"crew_chat_engine_said": "After a failed task's sentence: the engine's own error text, quoted",
 	"crew_chat_engine_still_signed_out": "Line of the not-signed-in card when the sign-in terminal ended and the engine is still signed out"
 }

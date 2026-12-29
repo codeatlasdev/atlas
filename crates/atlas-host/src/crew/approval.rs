@@ -40,6 +40,8 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
+mod tally;
+
 use super::actor::Actor;
 use super::approval_records;
 use super::policy::{self, Effect, Hit, Who};
@@ -829,6 +831,11 @@ struct GateTally {
     /// Calls the gate got an allow for and the stream has not shown yet, by [`engine::gate::fingerprint`]: only calls
     /// the stream reports are kept, so an inert tool's allow pays for nothing.
     allowed: HashMap<String, u64>,
+    /// A held turn's (`engine::held`): where the report and each allow are written down for the hostd after this one.
+    log: Option<std::path::PathBuf>,
+    /// The secrets its journal writes over with `*`: a call is compared as the journal holds it.
+    #[cfg_attr(windows, allow(dead_code))]
+    hide: Vec<String>,
 }
 
 /// Why the tripwire ended a turn.
@@ -903,6 +910,7 @@ impl State {
         match all.get_mut(pane) {
             Some(t) if !t.ready && !t.nonce.is_empty() && t.nonce == nonce => {
                 t.ready = true;
+                t.note(tally::GATE_READY);
                 true
             }
             _ => false,
@@ -916,14 +924,13 @@ impl State {
     /// The gate allowed a call: when the engine's stream reports such calls (`fingerprint` is `Some`), one more of them may run.
     fn gate_decided(&self, pane: &str, fingerprint: Option<String>) {
         if let Some(key) = fingerprint {
-            *self
-                .gate
-                .lock()
-                .entry(pane.to_string())
-                .or_default()
-                .allowed
-                .entry(key)
-                .or_default() += 1;
+            let mut all = self.gate.lock();
+            let t = all.entry(pane.to_string()).or_default();
+            // On disk before the hook has its answer: the call cannot run before hostd can know it was allowed.
+            if let Ok(line) = serde_json::to_string(&key) {
+                t.note(&line);
+            }
+            *t.allowed.entry(key).or_default() += 1;
         }
     }
 
@@ -1471,7 +1478,10 @@ pub(crate) async fn decide(
     if reply.allow == Some(true) {
         if gated && is_headless(hub, pane) {
             let tool = read["tool_name"].as_str().unwrap_or_default();
-            let fingerprint = super::engine::gate::fingerprint(tool, &read["tool_input"]);
+            let fingerprint = hub
+                .crew
+                .approvals
+                .gate_fingerprint(pane, tool, &read["tool_input"]);
             hub.crew.approvals.gate_decided(pane, fingerprint);
             // codex's `update_plan` is never in its stream: the gate is the only place hostd hears of it.
             super::journal::feed::gated_call(hub, pane, tool, &read["tool_input"]);

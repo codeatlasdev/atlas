@@ -139,26 +139,64 @@ pub(crate) fn opencode_config(plugin_dir: &std::path::Path) -> Value {
     })
 }
 
+/// How the plugin reaches hostd: where it is now, and the same request again while it is away.
+fn opencode_transport() -> String {
+    format!(
+        r#"import {{ readFileSync }} from "node:fs";
+
+const ENDPOINT = process.env.ATLAS_HOOK_ENDPOINT || "";
+
+// A turn that outlives hostd has a file that says where hostd is now, read for every try.
+function where() {{
+  let port = process.env.ATLAS_HOOK_PORT;
+  let token = process.env.ATLAS_HOOK_TOKEN;
+  try {{
+    const file = ENDPOINT ? readFileSync(ENDPOINT, "utf8") : "";
+    port = /^ATLAS_HOOK_PORT=(.+)$/m.exec(file)?.[1].trim() || port;
+    token = /^ATLAS_HOOK_TOKEN=(.+)$/m.exec(file)?.[1].trim() || token;
+  }} catch (_) {{}}
+  return {{ port, token }};
+}}
+
+// A restart of hostd is not a refusal: the same request is made again until hostd is back.
+async function post(path, body, waitMs) {{
+  const until = Date.now() + {away_ms};
+  for (;;) {{
+    const {{ port, token }} = where();
+    try {{
+      return await fetch(`http://127.0.0.1:${{port}}${{path}}`, {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
+        body,
+        signal: AbortSignal.timeout(waitMs),
+      }});
+    }} catch (e) {{
+      if (!ENDPOINT || (e && e.name === "TimeoutError") || Date.now() >= until) throw e;
+    }}
+    await new Promise((done) => setTimeout(done, 250));
+  }}
+}}
+
+"#,
+        away_ms = crate::crew::mcp::HOSTD_AWAY.as_millis(),
+    )
+}
+
 /// The opencode plugin: dependency-free, one file. See the module docs for what it does and why it fails closed.
 pub(crate) fn opencode_plugin_source() -> String {
     format!(
         r#"// Atlas hostd gate for opencode: generated, do not edit.
 // FAIL-CLOSED: a call runs only after hostd answered "allow"; every other end blocks it and says which.
 
-const WAIT_MS = {wait_ms};
+{transport}const WAIT_MS = {wait_ms};
 
 async function ask(tool, input, session) {{
-  const port = process.env.ATLAS_HOOK_PORT;
-  const token = process.env.ATLAS_HOOK_TOKEN;
+  const {{ port, token }} = where();
   const pane = process.env.ATLAS_PANE_KEY;
   if (!port || !token || !pane) return {{ allow: false, reason: "hostd's gate has no endpoint (not started by hostd)" }};
   try {{
-    const resp = await fetch(`http://127.0.0.1:${{port}}/hook/opencode/decision`, {{
-      method: "POST",
-      headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
-      body: JSON.stringify({{ pane_key: pane, turn: process.env.ATLAS_TURN_SECRET || "", payload: {{ tool_name: tool, tool_input: input, session_id: session }} }}),
-      signal: AbortSignal.timeout(WAIT_MS),
-    }});
+    const body = JSON.stringify({{ pane_key: pane, turn: process.env.ATLAS_TURN_SECRET || "", payload: {{ tool_name: tool, tool_input: input, session_id: session }} }});
+    const resp = await post("/hook/opencode/decision", body, WAIT_MS);
     if (!resp.ok) return {{ allow: false, reason: `the approval request failed: hostd answered ${{resp.status}}` }};
     const data = await resp.json();
     if (data && data.decision === "allow") return {{ allow: true }};
@@ -176,18 +214,13 @@ async function ask(tool, input, session) {{
 }}
 
 async function ready() {{
-  const port = process.env.ATLAS_HOOK_PORT;
-  const token = process.env.ATLAS_HOOK_TOKEN;
+  const {{ port, token }} = where();
   const pane = process.env.ATLAS_PANE_KEY;
   const id = process.env.ATLAS_CREWMATE_ID;
   if (!port || !token || !pane || !id) return;
   try {{
-    await fetch(`http://127.0.0.1:${{port}}/crew/${{id}}/gate_ready`, {{
-      method: "POST",
-      headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
-      body: JSON.stringify({{ pane_key: pane, nonce: process.env.ATLAS_GATE_NONCE || "" }}),
-      signal: AbortSignal.timeout(10000),
-    }});
+    const body = JSON.stringify({{ pane_key: pane, nonce: process.env.ATLAS_GATE_NONCE || "" }});
+    await post(`/crew/${{id}}/gate_ready`, body, 10000);
   }} catch (_) {{}}
 }}
 
@@ -226,6 +259,7 @@ export default {{
 }};
 "#,
         wait_ms = (CREWMATE_DECISION_WAIT + Duration::from_secs(60)).as_millis(),
+        transport = opencode_transport(),
     )
 }
 

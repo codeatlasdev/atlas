@@ -1,6 +1,7 @@
 /** Owns: the sentences of the chat, in the app's language: headers, the live row, counts, durations, notices. */
 import { dateTime, formatNumber, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
+import { stageWords } from "./stageWords.ts";
 import type { ToolItem } from "./model.ts";
 import { categoryOf, toolName, type Category } from "./tools.ts";
 import type { Count, Header, Live } from "./view.ts";
@@ -73,20 +74,6 @@ export function callText(
 	}
 }
 
-/** Never empty, for a code of a newer hostd too. */
-const STAGES: Record<string, () => string> = {
-	queued: () => m.chat_stage_queued(),
-	child: () => m.chat_stage_child(),
-	cleaning_previous: () => m.chat_stage_cleaning_previous(),
-	cleanup_stuck: () => m.chat_stage_cleanup_stuck(),
-	previous_gate: () => m.chat_stage_previous_gate(),
-	checking_engine: () => m.chat_stage_checking_engine(),
-	getting_project: () => m.chat_stage_getting_project(),
-	preparing_workspace: () => m.chat_stage_preparing_workspace(),
-	server_busy: () => m.chat_stage_server_busy(),
-	group_busy: () => m.chat_stage_group_busy(),
-};
-
 export function liveText(live: Live, now: number): string {
 	switch (live.kind) {
 		case "needs":
@@ -101,7 +88,7 @@ export function liveText(live: Live, now: number): string {
 			return m.chat_offline();
 		case "waiting":
 			if (live.who?.length) return m.chat_waiting_for({ who: list(live.who) });
-			return (STAGES[live.code] ?? (() => m.chat_stage_other()))();
+			return stageWords(live.code);
 		case "retrying": {
 			if (live.resetsAt !== undefined)
 				return m.chat_usage_limit({ time: dateTime(live.resetsAt, { timeStyle: "short" }) });

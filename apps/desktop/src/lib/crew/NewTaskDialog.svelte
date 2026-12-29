@@ -51,7 +51,7 @@
 		busy = true;
 		try {
 			await crew.sendTask(text, [], false, false, { hostKey: to.hostKey, crewmateId: to.crewmate.id });
-			marked("sent").info(m.crew_first_mate_new_task_sent({ name: to.crewmate.name }));
+			marked({ crewmate: to.crewmate }).info(m.crew_first_mate_new_task_sent({ name: to.crewmate.name }));
 			onclose();
 			prompt = "";
 			void crewNav.openChat(to.hostKey, to.crewmate.id);

@@ -37,24 +37,20 @@ fn base64_of(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
-/// `(now, peak)` physical footprint of this process in MB (hostd runs in it).
-fn footprint() -> (f64, f64) {
-    let out = std::process::Command::new("/usr/bin/footprint")
-        .arg(std::process::id().to_string())
-        .output()
-        .unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
-    let read = |key: &str| {
-        let line = text.lines().find(|l| l.trim().starts_with(key)).unwrap();
-        let mut words = line.split(':').nth(1).unwrap().split_whitespace();
-        let n: f64 = words.next().unwrap().parse().unwrap();
-        match words.next().unwrap() {
-            "KB" => n / 1024.0,
-            "GB" => n * 1024.0,
-            _ => n,
-        }
-    };
-    (read("phys_footprint:"), read("phys_footprint_peak:"))
+/// Footprint of this process in MB (hostd runs in it). On Linux, what is dirtied or swapped: the resident size also
+/// counts the pages of the binary.
+fn footprint() -> f64 {
+    #[cfg(target_os = "linux")]
+    let bytes = std::fs::read_to_string("/proc/self/smaps_rollup")
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("Private_Dirty:") || l.starts_with("Swap:"))
+        .filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .sum::<u64>()
+        * 1024;
+    #[cfg(not(target_os = "linux"))]
+    let bytes = atlas_core::sys::mem_footprint(std::process::id()).unwrap();
+    bytes as f64 / f64::from(1 << 20)
 }
 
 /// The session's transcript, with its subagents beside it.
@@ -188,10 +184,7 @@ async fn measure_big_session() {
         .await
         .unwrap();
     let before = footprint();
-    println!(
-        "main {main_mb} MB, {subs} subagents of {sub_kb} KB; footprint before {:.0} MB",
-        before.0
-    );
+    println!("main {main_mb} MB, {subs} subagents of {sub_kb} KB; footprint before {before:.0} MB");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let echo = tokio::spawn(echo_times(typing, events, pty, stopped));
     let mut revs: [Value; 2] = [json!(""), json!("")];
@@ -229,25 +222,26 @@ async fn measure_big_session() {
         times[times.len() / 2],
         times[times.len() * 99 / 100]
     );
+    eprintln!(
+        "BUDGET big_session_echo_p99_ms {:.1}",
+        times[times.len() * 99 / 100].as_secs_f64() * 1000.0
+    );
     assert!(
         times[times.len() * 99 / 100].as_millis() < 50,
         "echo p99 over 50 ms"
     );
     two_clients_poll(&c, tmp.path(), env("MEASURE_POLL_SECS", 60) as u64).await;
+    let polled = footprint();
     println!(
-        "footprint after polling {:.0} MB (grew {:.0})",
-        footprint().0,
-        footprint().0 - before.0
+        "footprint after polling {polled:.0} MB (grew {:.0})",
+        polled - before
     );
     nothing_new(&c).await;
     let after = footprint();
-    println!(
-        "footprint after {:.0} MB (peak {:.0} MB), grew {:.0} MB",
-        after.0,
-        after.1,
-        after.0 - before.0
-    );
-    assert!(after.0 - before.0 < 50.0, "hostd grew by 50 MB or more");
+    let grew = after - before;
+    println!("footprint after {after:.0} MB, grew {grew:.0} MB");
+    eprintln!("BUDGET big_session_growth_mb {:.1}", grew.max(0.0));
+    assert!(grew < 50.0, "hostd grew by 50 MB or more");
     c.call("shutdown", json!({})).await.ok();
 }
 

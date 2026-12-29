@@ -9,7 +9,7 @@ A picture tells a state: a person knows where they are with the words covered. I
 
 ## The world
 
-Atlas is a chart of your work: globe, route, harbour, ship, light and crew. The first run has the globe, the Crew introduction has the ship. State pictures are the chart's small notes: **the thing itself** (a folder, a server, a crewmate, a bell), standing on the sea, with a dashed route when something is on its way or was expected from somewhere.
+Atlas is a chart of your work: globe, map, route, harbour, ship, light and crew. The first run has the globe, the Crew introduction has the ship. State pictures are the chart's small notes: **the thing itself** (a folder, a server, a crewmate, a bell), standing on the sea, with a dashed route when something is on its way or was expected from somewhere.
 
 | Part | Means |
 |---|---|
@@ -42,7 +42,7 @@ A place narrower than 280px draws the mark by itself (a container query), so a 2
 
 ## Movement
 
-One arrival of 360ms when the state appears, then still. Nothing loops (a looping picture costs CPU on an idle screen, `docs/perf/linux-webkit-study.md`), and reduced motion shows the final frame. The drawings are fetched on first use.
+One arrival when the state appears (360ms for a line drawing, 520ms for a whole-screen scene), then still. Nothing loops (a looping picture costs CPU on an idle screen, `docs/perf/linux-webkit-study.md`), and reduced motion shows the final frame. The drawings are fetched on first use.
 
 ## Using it
 
@@ -53,7 +53,11 @@ One arrival of 360ms when the state appears, then still. Nothing loops (a loopin
 </EmptyState>
 ```
 
-`Art` is `apps/desktop/src/lib/art/Art.svelte`; scenes are in `scenes.ts`, the shared pieces in `parts.ts`. A new scene needs a subject of its own (`scenes.test.ts` fails on a twin). `bun run rules` reports a new `EmptyState` with no `art`; when it should have none, say why right above it: `<!-- art: none, <why> -->`.
+`Art` is `apps/desktop/src/lib/art/Art.svelte`; scenes are in `scenes.ts`, the shared pieces in `parts.ts`. A new scene needs a subject of its own (`scenes.test.ts` fails on a twin). A list that is empty and needs no button uses `ArtNote`. A state that is not an `EmptyState` puts `Art` where its large icon would go; in a row, inside a box 56px wide.
+
+To add one: reuse a scene when the situation is the same one; otherwise add an entry to `scenes.ts` (its tone, its subject, its world) from the pieces in `parts.ts`. A whole-screen scene is also a component in `art/big/`, listed in `Art.svelte` (`WHOLE`) and `ArtFill.svelte`.
+
+The rule `empty-state-art` (`scripts/rules/run.ts`, run by `bun run rules`) reports a new `EmptyState` with no `art` in `apps/desktop/src`; when it should have none, say why right above it: `<!-- art: none, <why> -->`. It reads `EmptyState` only: a state built by hand is not checked.
 
 ## Never drawn
 

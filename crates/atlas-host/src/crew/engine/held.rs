@@ -8,13 +8,15 @@
 //!   repeats nothing.
 //!
 //! * `<task>.sent`: for an engine that is written to (omp), how many lines of its input are on their way and have gone.
+//! * `<task>.gate`: for an engine hostd gates (codex, opencode), what the gate decided (`approval::State::gate_keep`).
 //!
-//! All four are hostd's user's alone (0600, no link followed), hold the crewmate's secrets only as `*`, and go with the turn.
+//! All of them are hostd's user's alone (0600, no link followed), hold the crewmate's secrets only as `*`, and go with the turn.
 //! Anything unsure ends the engine first and leaves the task to what recovery does without this module (`runner::recover`).
 
 use std::io::{self, BufRead, Read};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,8 +28,10 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe;
 
-use super::launch::{Cmd, Exec, Output, start_dir};
+use super::launch::{Cmd, Exec, Output, oom_cap_of, start_dir, wire_req};
 use super::{LineSink, TurnCancel, turn_record, turn_timeout};
+use crate::crew::spawn::client::Client;
+use crate::crew::spawn::protocol::CAP_SESSION_PID;
 use crate::crew::store::CrewmateSession;
 use crate::keeper::{self, Keeper, Stdio};
 
@@ -44,7 +48,7 @@ const PIPES: Duration = Duration::from_secs(2);
 
 /// The engines whose turn the keeper holds. The others run as before: the next hostd ends and resumes them.
 pub(crate) fn holds_engine(kind: &str) -> bool {
-    matches!(kind, "claude" | "omp")
+    matches!(kind, "claude" | "omp" | "codex" | "opencode")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +66,13 @@ pub(crate) struct Record {
     pub secret: String,
     pub session: CrewmateSession,
     pub standing: String,
+    /// What the turn's gate reports in with (`approval::State::gate_begin`), which its hook already holds.
+    #[serde(default)]
+    pub gate_nonce: String,
+    /// The spawn helper's session, for a crewmate that runs as its own Linux user: the helper is the engine's parent and
+    /// the only one that can signal it or say how it ended. The keeper holds a copy of hostd's end of its socket.
+    #[serde(default)]
+    pub helper: Option<u64>,
     /// What the crewmate could do when the turn began: a difference ends the turn instead of taking it up.
     pub permissions: String,
     /// The turn's usage was counted: a hostd that takes it up again does not count it twice.
@@ -78,7 +89,7 @@ pub(crate) fn id(task: &str) -> String {
     format!("{PREFIX}{task}")
 }
 
-fn file(turns: &Path, task: &str, what: &str) -> PathBuf {
+pub(crate) fn file(turns: &Path, task: &str, what: &str) -> PathBuf {
     turns.join(format!("{task}.{what}"))
 }
 
@@ -163,22 +174,72 @@ fn end_left(turns: &Path, task: &str) {
     }
 }
 
-/// The held turn of `task` is over, or must be: its engine is ended if it still runs and its files go.
-pub(crate) fn clear(keeper: Option<&Path>, turns: &Path, task: &str) {
+/// The crewmate's own user, through the spawn helper.
+pub(crate) type Own = (Client, String, Terminals);
+
+/// Whether the crewmate has a live terminal: ending all of its user's processes would end that too.
+#[derive(Clone)]
+pub(crate) struct Terminals(pub Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl std::fmt::Debug for Terminals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Terminals")
+    }
+}
+
+/// Whether `pid` is still the process that started at `start` (0: unreadable, any process of that number counts).
+fn same_process(pid: u32, start: u64) -> bool {
+    if start == 0 {
+        return atlas_core::sys::pid_alive(pid);
+    }
+    atlas_core::procs::start_time(pid) == Some(start)
+}
+
+/// End the engine `pid` of `task`. By its session while that is still this process (a helper that restarted numbers its
+/// sessions again), else as recovery ends an old turn: the task's cgroup, then every process of the user.
+fn end_session(own: &Own, task: &str, session: u64, pid: u32, start: u64) {
+    let (helper, user, terminals) = own;
+    if helper
+        .session_pid(session)
+        .is_ok_and(|p| p == pid && p != 0)
+    {
+        let _ = helper.signal(session, atlas_core::sys::SIGKILL);
+    } else if pid != 0 && same_process(pid, start) {
+        // A task with no cgroup of its own is left to the reap.
+        let _ = helper.end_task(user, task);
+        if same_process(pid, start)
+            && !(terminals.0)()
+            && let Err(e) = helper.reap(user)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew: an engine was not ended: {e}");
+        }
+    }
+}
+
+/// The held turn of `task` is over, or must be: its engine is ended if it still runs and its files go. `own`: the
+/// crewmate runs as its own user.
+pub(crate) fn clear(keeper: Option<&Path>, own: Option<&Own>, turns: &Path, task: &str) {
     let record = load(turns, task);
+    if let (Some(own), Some(Ok(r))) = (own, &record)
+        && let Some(session) = r.helper
+    {
+        end_session(own, task, session, r.pid, r.start);
+    }
     if let Some(dir) = keeper {
         let k = Keeper::at(dir);
         let pid = k
             .list()
             .ok()
             .and_then(|l| l.into_iter().find(|e| e.id == id(task)))
-            .filter(|e| e.exited.is_none())
+            // One the helper started is not hostd's to signal by number: it may have been reaped and reused.
+            .filter(|e| e.child && e.exited.is_none())
             .map(|e| e.pid);
         end_kept(&k, &id(task), pid);
     }
     end_left(turns, task);
     if record.is_some() {
-        for what in ["held", "out", "applied", "sent"] {
+        for what in ["held", "out", "applied", "sent", "gate"] {
             // tree-access: hostd's own file in its store
             let _ = std::fs::remove_file(file(turns, task, what));
         }
@@ -218,14 +279,15 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// The engine `pid` of `task`, as the keeper holds it.
-    pub(crate) fn take(keeper: &Keeper, task: &str, pid: u32) -> Option<Self> {
+    /// The engine `pid` of `task`, as the keeper holds it. `own`: the helper's child, which the keeper only keeps the
+    /// socket of.
+    pub(crate) fn take(keeper: &Keeper, task: &str, pid: u32, own: bool) -> Option<Self> {
         let name = id(task);
         let entry = keeper
             .list()
             .ok()?
             .into_iter()
-            .find(|e| e.id == name && e.pid == pid && e.child && e.pipes && e.has_fd)?;
+            .find(|e| e.id == name && e.pid == pid && e.child != own && e.pipes && e.has_fd)?;
         let Stdio::Pipes {
             stdin,
             stdout,
@@ -238,7 +300,8 @@ impl Kept {
             stdin,
             stdout,
             stderr,
-            exited: entry.exited,
+            // Only the helper knows how its child ended.
+            exited: entry.exited.filter(|_| !own),
         })
     }
 }
@@ -248,12 +311,12 @@ mod rpc;
 /// One turn to run under the keeper, or to take up from it.
 #[derive(Debug)]
 pub(crate) struct Held {
+    own: Option<Own>,
     keeper: PathBuf,
     turns: PathBuf,
     record: Mutex<Record>,
     kept: Mutex<Option<Kept>>,
-    /// What the engine must never leave on disk.
-    secrets: Vec<String>,
+    secrets: Secrets,
     /// The file its MCP server reads hostd's address from.
     pub endpoint: String,
     /// The line being read was applied by an earlier hostd: only memory is rebuilt from it.
@@ -299,8 +362,31 @@ struct Journal {
     held: Arc<Held>,
 }
 
+/// What a turn must never leave on disk.
+#[derive(Debug)]
+pub(crate) struct Secrets {
+    pub hide: Vec<String>,
+    /// Those of `hide` the audit does not know (`Audit::secret_pairs`): nothing after the journal would take them out.
+    pub unnamed: Vec<String>,
+}
+
+impl Secrets {
+    /// The bytes for the disk when `line` holds a secret. `line` keeps the ones the audit knows: what is made of it is
+    /// scrubbed by name (`[secret:NAME]`), and the gate compares its calls, as in a turn that is not held.
+    fn split(&self, line: &mut [u8]) -> Option<Vec<u8>> {
+        let holds = |s: &String| s.len() >= 4 && line.windows(s.len()).any(|w| w == s.as_bytes());
+        if !self.hide.iter().any(holds) {
+            return None;
+        }
+        let mut disk = line.to_vec();
+        redact(&mut disk, &self.hide);
+        redact(line, &self.unnamed);
+        Some(disk)
+    }
+}
+
 /// Write `*` over every secret of `line`. `true` when there was one.
-fn redact(line: &mut [u8], secrets: &[String]) -> bool {
+pub(crate) fn redact(line: &mut [u8], secrets: &[String]) -> bool {
     let mut found = false;
     for secret in secrets {
         let s = secret.as_bytes();
@@ -327,8 +413,8 @@ impl Journal {
         };
         let mut line: Vec<u8> = self.pending.drain(..len).collect();
         let end = self.done + len as u64;
-        if redact(&mut line, &self.held.secrets)
-            && let Err(e) = self.rewrite.write_all_at(&line, self.done)
+        if let Some(disk) = self.held.secrets.split(&mut line)
+            && let Err(e) = self.rewrite.write_all_at(&disk, self.done)
         {
             // i18n-ignore: log
             eprintln!("atlas crew: cannot redact a turn's journal: {e}");
@@ -375,10 +461,12 @@ impl Held {
         turns: PathBuf,
         record: Record,
         kept: Option<Kept>,
-        secrets: Vec<String>,
+        secrets: Secrets,
         endpoint: String,
+        own: Option<Own>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            own,
             keeper,
             turns,
             record: Mutex::new(record),
@@ -390,6 +478,18 @@ impl Held {
             written: AtomicU64::new(0),
             recorded: AtomicU64::new(0),
         })
+    }
+
+    /// The gate of this turn: a new one, kept beside the turn for the hostd after this one, or the one an earlier hostd
+    /// began (`approval::State::gate_restore` has it already). Returns its nonce.
+    pub(crate) fn gate(&self, approvals: &crate::crew::approval::State, pane: &str) -> String {
+        let mut record = self.record.lock();
+        if record.gate_nonce.is_empty() {
+            record.gate_nonce = approvals.gate_begin(pane);
+            let log = file(&self.turns, &record.task, "gate");
+            approvals.gate_keep(pane, log, self.secrets.hide.clone());
+        }
+        record.gate_nonce.clone()
     }
 
     pub(crate) fn replaying(&self) -> bool {
@@ -420,7 +520,12 @@ impl Held {
         let mut record = self.record.lock();
         let name = id(&record.task);
         let k = Keeper::at(&self.keeper);
-        clear(Some(&self.keeper), &self.turns, &record.task);
+        clear(
+            Some(&self.keeper),
+            self.own.as_ref(),
+            &self.turns,
+            &record.task,
+        );
         let argv: Vec<String> = std::iter::once(cmd.program.clone())
             .chain(cmd.args.iter().cloned())
             .collect();
@@ -431,8 +536,11 @@ impl Held {
         let tree = Path::new(cwd);
         // tree-access: hostd's own store
         std::fs::create_dir_all(&self.turns).ok()?;
-        for what in ["out", "applied", "sent"] {
+        for what in ["out", "applied", "sent", "gate"] {
             open(&file(&self.turns, &record.task, what), true).ok()?;
+        }
+        if let Some((helper, user, _)) = &self.own {
+            return self.start_own(&k, helper, user, cmd, &mut record);
         }
         let intent = turn_record::intent(&self.turns, &record.task, tree);
         let spawned = k.spawn(&keeper::Spawn {
@@ -493,6 +601,77 @@ impl Held {
         started
     }
 
+    /// [`start`](Self::start) as the crewmate's own user: the helper starts the engine and the keeper keeps a copy of
+    /// hostd's end of its socket, which gives it nothing hostd does not have. `None`: the caller starts it as before.
+    fn start_own(
+        &self,
+        k: &Keeper,
+        helper: &Client,
+        user: &str,
+        cmd: &Cmd,
+        record: &mut Record,
+    ) -> Option<(u32, Kept)> {
+        // A helper that cannot say whose a session is: no later hostd could trust the number.
+        if !helper
+            .about()
+            .is_ok_and(|a| a.caps.iter().any(|c| c == CAP_SESSION_PID))
+        {
+            return None;
+        }
+        let (spawned, fd) = helper.spawn(&wire_req(user, cmd)).ok()?;
+        let name = id(&record.task);
+        let kept = (|| {
+            let socket = UnixStream::from(fd);
+            if record.kind != "omp" {
+                // Nothing is sent to it: the engine reads the end of its input at once.
+                socket.shutdown(std::net::Shutdown::Write)?;
+            }
+            let fd = socket.as_raw_fd();
+            k.park(&name, spawned.pid, &[fd, fd, fd])?;
+            record.pid = spawned.pid;
+            record.start = atlas_core::procs::start_time(spawned.pid).unwrap_or(0);
+            record.helper = Some(spawned.session);
+            save(&self.turns, record)?;
+            Ok::<_, io::Error>(Kept {
+                stdin: Some(socket.try_clone()?.into()),
+                stdout: socket.try_clone()?.into(),
+                stderr: socket.into(),
+                exited: None,
+            })
+        })();
+        match kept {
+            Ok(kept) => Some((spawned.pid, kept)),
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas crew: the keeper cannot hold an engine: {e}");
+                let _ = helper.signal(spawned.session, atlas_core::sys::SIGKILL);
+                let _ = k.forget(&name, false);
+                (record.pid, record.helper) = (0, None);
+                None
+            }
+        }
+    }
+
+    /// hostd's end of an engine's output: a pipe, or the helper's socket, which is read the same way.
+    fn receiver(&self, fd: OwnedFd) -> io::Result<pipe::Receiver> {
+        if self.own.is_none() {
+            return pipe::Receiver::from_owned_fd(fd);
+        }
+        let socket = UnixStream::from(fd);
+        socket.set_nonblocking(true)?;
+        pipe::Receiver::from_owned_fd_unchecked(socket.into())
+    }
+
+    /// As [`receiver`](Self::receiver), for an engine's input.
+    fn sender(&self, fd: OwnedFd) -> io::Result<pipe::Sender> {
+        if self.own.is_none() {
+            return pipe::Sender::from_owned_fd(fd);
+        }
+        let socket = UnixStream::from(fd);
+        socket.set_nonblocking(true)?;
+        pipe::Sender::from_owned_fd_unchecked(socket.into())
+    }
+
     /// Run the turn, or take it up, to its end. `None`: the keeper could not start it.
     pub(super) async fn run(
         self: &Arc<Self>,
@@ -535,18 +714,39 @@ impl Held {
 
     /// End the engine, off the runtime's threads.
     async fn end(&self, pid: u32) {
-        let (keeper, task) = (self.keeper.clone(), self.record.lock().task.clone());
+        let (keeper, own) = (self.keeper.clone(), self.own.clone());
+        let (task, session, start) = {
+            let r = self.record.lock();
+            (r.task.clone(), r.helper, r.start)
+        };
         let _ = tokio::task::spawn_blocking(move || {
-            end_kept(&Keeper::at(&keeper), &id(&task), Some(pid));
+            if let (Some(own), Some(session)) = (&own, session) {
+                end_session(own, &task, session, pid, start);
+            }
+            end_kept(
+                &Keeper::at(&keeper),
+                &id(&task),
+                own.is_none().then_some(pid),
+            );
         })
         .await;
     }
 
     /// Ask for the engine's end without waiting for the keeper.
     fn kill(&self, pid: u32, name: &str) {
-        atlas_core::sys::kill_tree(pid);
+        if self.own.is_none() {
+            atlas_core::sys::kill_tree(pid);
+        }
         let (keeper, name) = (self.keeper.clone(), name.to_string());
+        let own = self.own.clone();
+        let (task, session, start) = {
+            let r = self.record.lock();
+            (r.task.clone(), r.helper, r.start)
+        };
         tokio::task::spawn_blocking(move || {
+            if let (Some(own), Some(session)) = (&own, session) {
+                end_session(own, &task, session, pid, start);
+            }
             let _ = Keeper::at(&keeper).signal(&name, atlas_core::sys::SIGKILL);
         });
     }
@@ -555,6 +755,46 @@ impl Held {
     async fn end_left(&self) {
         let (turns, task) = (self.turns.clone(), self.record.lock().task.clone());
         let _ = tokio::task::spawn_blocking(move || end_left(&turns, &task)).await;
+    }
+
+    /// The exit code of the engine, asked of whoever is its parent: the helper, else the keeper.
+    fn exit_of(
+        &self,
+        name: &str,
+        pid: u32,
+        exited: Option<Option<i32>>,
+    ) -> tokio::sync::oneshot::Receiver<Option<i32>> {
+        let (session, start) = {
+            let r = self.record.lock();
+            (r.helper, r.start)
+        };
+        match (&self.own, session) {
+            (Some((helper, ..)), Some(session)) => {
+                wait_session(helper.clone(), session, pid, start)
+            }
+            _ => wait(self.keeper.clone(), name.to_string(), pid, exited),
+        }
+    }
+
+    /// The end of an own-user turn's session: why the kernel killed it, if it did, and a tool it left behind goes.
+    async fn end_session_of(&self, pid: u32, label: &str) -> Result<(), String> {
+        let session = self.record.lock().helper;
+        let (Some((helper, ..)), Some(session)) = (&self.own, session) else {
+            return Ok(());
+        };
+        let helper = helper.clone();
+        let oom = tokio::task::spawn_blocking(move || oom_cap_of(&helper, session))
+            .await
+            .ok()
+            .flatten();
+        self.end(pid).await;
+        match oom {
+            Some(oom) => Err(format!(
+                "{label}: {}",
+                crate::crew::spawn::cgroup::oom_reason(oom)
+            )),
+            None => Ok(()),
+        }
     }
 
     /// The journal of this turn, to go on from what is on record.
@@ -591,13 +831,14 @@ impl Held {
         let failed = |e: io::Error| format!("{label}: {e}");
         let mut journal = self.journal(on_record).map_err(failed)?;
         journal.lines(on_line, false);
-        let stdout = pipe::Receiver::from_owned_fd(kept.stdout).map_err(failed)?;
-        let mut stderr = pipe::Receiver::from_owned_fd(kept.stderr).map_err(failed)?;
-        let (mut out_open, mut err_open) = (true, true);
+        let stdout = self.receiver(kept.stdout).map_err(failed)?;
+        let mut stderr = self.receiver(kept.stderr).map_err(failed)?;
+        // The helper merges stderr into the one socket: it is not read twice.
+        let (mut out_open, mut err_open) = (true, self.own.is_none());
         let mut errors = Vec::new();
         let mut chunk = [0u8; 1024];
         let mut code = kept.exited;
-        let mut exit = wait(self.keeper.clone(), name.clone(), pid, code);
+        let mut exit = self.exit_of(&name, pid, code);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(started, |d| d.as_secs());
@@ -615,6 +856,8 @@ impl Held {
                     Ok(0) => out_open = false,
                     Ok(_) => journal.lines(on_line, false),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                    // A socket not closed first: the normal end of one whose child died.
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionReset => out_open = false,
                     Err(e) => {
                         self.end(pid).await;
                         return Err(failed(e));
@@ -631,8 +874,11 @@ impl Held {
                 c = &mut exit, if code.is_none() => {
                     code = Some(c.unwrap_or(None));
                     quiet = Some(tokio::time::Instant::now() + PIPES);
-                    // Watched: the whole group goes, its number not given out while it has members.
-                    atlas_core::sys::kill_tree(pid);
+                    // Watched: the whole group goes, its number not given out while it has members. An own-user
+                    // turn's is the helper's to end (`end_session_of`).
+                    if self.own.is_none() {
+                        atlas_core::sys::kill_tree(pid);
+                    }
                 }
                 () = cancel.left() => return Err(LEFT.into()),
                 () = cancel.fired(), if ended.is_none() => {
@@ -653,7 +899,8 @@ impl Held {
         if let Some(why) = ended {
             return Err(why);
         }
-        redact(&mut errors, &self.secrets);
+        redact(&mut errors, &self.secrets.hide);
+        self.end_session_of(pid, label).await?;
         Ok(Output {
             code: code.flatten(),
             stdout: journal.kept,
@@ -661,6 +908,32 @@ impl Held {
             oom: None,
         })
     }
+}
+
+/// The exit code of the helper's `session`, from a thread of its own: it blocks until the process `pid` is gone. A helper
+/// that restarted or does not answer says nothing about that, and no code of it is taken for an exit.
+fn wait_session(
+    helper: Client,
+    session: u64,
+    pid: u32,
+    start: u64,
+) -> tokio::sync::oneshot::Receiver<Option<i32>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("crew-wait".into())
+        .spawn(move || {
+            let ours = helper.session_pid(session).is_ok_and(|p| p == pid);
+            let code = ours.then(|| helper.wait_exit(session)).flatten();
+            while same_process(pid, start) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let _ = tx.send(code);
+        });
+    if let Err(e) = spawned {
+        // i18n-ignore: log
+        eprintln!("atlas crew: cannot wait for an engine: {e}");
+    }
+    rx
 }
 
 /// The exit code of the engine the keeper holds as `name`, from a thread of its own: it blocks until then.
@@ -697,57 +970,4 @@ fn wait(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Condition a: a journal that does not fit its mark is not taken up.
-    #[test]
-    fn a_mark_past_the_output_or_inside_a_line_is_torn() {
-        let dir = tempfile::tempdir().unwrap();
-        let t = dir.path();
-        std::fs::write(file(t, "a", "out"), "one\ntwo\n\0\0").unwrap();
-        std::fs::write(file(t, "a", "applied"), 4u64.to_le_bytes()).unwrap();
-        assert_eq!(journaled(t, "a").unwrap(), (b"one\ntwo\n".to_vec(), 4));
-        for torn in [2u64, 99] {
-            std::fs::write(file(t, "a", "applied"), torn.to_le_bytes()).unwrap();
-            assert!(journaled(t, "a").is_err(), "{torn}");
-        }
-        std::fs::write(file(t, "a", "applied"), [1u8; 3]).unwrap();
-        assert!(journaled(t, "a").is_err());
-    }
-
-    // Condition c: the journal is hostd's user's alone and a link in its place is never followed.
-    #[test]
-    fn a_journal_is_private_and_no_link_is_followed() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.out");
-        open(&path, true).unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        let victim = dir.path().join("victim");
-        std::fs::write(&victim, "kept").unwrap();
-        std::fs::remove_file(&path).unwrap();
-        std::os::unix::fs::symlink(&victim, &path).unwrap();
-        assert!(open(&path, false).is_err());
-        open(&path, true).unwrap();
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
-    }
-
-    // Condition c: what a turn's journal may never hold.
-    #[test]
-    fn secrets_are_written_over_in_place() {
-        let mut line = b"a s3cr3t-value b s3cr3t-value\n".to_vec();
-        assert!(redact(&mut line, &["s3cr3t-value".into(), "ab".into()]));
-        assert_eq!(line, b"a ************ b ************\n");
-    }
-
-    // Codex and opencode keep what a killed hostd's turn always had: the next one ends it and resumes the task.
-    #[test]
-    fn only_claudes_and_omps_turns_are_held() {
-        assert!(holds_engine("claude") && holds_engine("omp"));
-        for kind in ["codex", "opencode", "agui"] {
-            assert!(!holds_engine(kind), "{kind}");
-        }
-    }
-}
+mod tests;

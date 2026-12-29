@@ -18,6 +18,5 @@
 	"crew_chat_engine_installing": "Installing {engine}…",
 	"crew_chat_engine_needs_signin": "{engine} is not connected on {server}. Connect it and I can start.",
 	"crew_chat_engine_not_installed": "{engine} is not installed on {server}. Install it and I can start.",
-	"crew_chat_engine_said": "The engine said: {text}",
 	"crew_chat_engine_still_signed_out": "{engine} is still not connected. Try again."
 }

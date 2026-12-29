@@ -9,7 +9,6 @@
 		RotateCcw,
 		ShieldCheck,
 		Sparkles,
-		WifiOff,
 		Wrench,
 	} from "@lucide/svelte";
 	import type { Component, Snippet } from "svelte";
@@ -191,7 +190,7 @@
 				</div>
 			{:else if u.notesError !== null}
 				<div class="state" role="alert">
-					<WifiOff size={22} />
+					<Art scene="gh-error" />
 					<b>{m.settings_updates_whats_new_load_failed()}</b>
 					<p>{u.notesError || m.settings_updates_github_unreachable()}</p>
 					<Button variant="glass" onclick={() => u.loadNotes()}>
@@ -201,7 +200,7 @@
 				</div>
 			{:else if releases.length === 0}
 				<div class="state">
-					<Sparkles size={22} />
+					<Art scene="no-activity" />
 					<b>
 						{#if scope === "crew"}
 							{m.settings_updates_whats_new_crew_empty_title({ version: u.notesFor ?? "" })}

@@ -34,8 +34,13 @@ env:
 jobs:
   # On a push, `tested` is true when the commit has exactly the tree its pull request passed CI with
   # (scripts/ci-tested.ts). Then the push only rebuilds what keeps the cache warm and skips the rest.
+  #
+  # OFF by the maintainer's decision of 2026-12-29: on a pull request or a push nothing runs, and the required check `CI`
+  # only says so. The gate is `bun run check` on your computer. A dispatch still runs everything:
+  # `gh workflow run CI --ref BRANCH`. To turn it on again, remove this `if` and the first step of the job `ci`.
   plan:
     name: Plan
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1023,11 +1028,16 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: CI is off, nothing was tested here
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        run: echo '::warning title=CI is off::Nothing was tested here (maintainer decision, 2026-12-29). The gate is bun run check, on your computer.' | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Say that macOS was left out
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos }}
         run: echo '::warning title=macOS left out::This run did not test macOS. It cannot gate a merge or a release.' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Every job passed
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           NEEDS: ${{ toJson(needs) }}
         run: |

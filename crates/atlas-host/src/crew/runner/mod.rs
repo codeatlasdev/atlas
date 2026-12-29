@@ -61,6 +61,8 @@ pub(crate) use reporting::branch_to_report;
 pub(crate) use slots::AgentSlots;
 #[cfg(test)]
 pub(crate) use slots::BUSY as SERVER_BUSY;
+#[cfg(test)]
+pub(crate) use slots::GROUP_BUSY;
 // Only the unix-only crew tests (tests/prepare.rs) set it: a plain cfg(test) re-export is unused on Windows.
 #[cfg(all(test, unix))]
 pub(crate) use slots::TEST_MAX_AGENTS;
@@ -88,8 +90,9 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
+pub(crate) use cleanup::StageCode;
 pub(crate) use cleanup::hold_cleanup;
-use cleanup::{CLEANUP_STUCK, Closing, say_held, tell_start};
+use cleanup::{Closing, say_held, tell_start};
 use cleanup::{say_stage, set_stage};
 use conversation::run_one_conversational;
 #[cfg(test)]
@@ -156,7 +159,7 @@ struct CrewmateRunner {
     /// Those of `running` whose turn has ended and are being cleaned up after.
     closing: std::collections::HashMap<String, Closing>,
     /// The step of its start each task of `running` is on (`Stage::code`), for `tell_start` to publish when it is slow.
-    doing: std::collections::HashMap<String, &'static str>,
+    doing: std::collections::HashMap<String, StageCode>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -219,9 +222,11 @@ impl RunnerMap {
     /// Whether a task of `crewmate_id` will end by itself: running its turn, or a clean-up that is not stuck.
     pub fn busy(&self, crewmate_id: &str) -> bool {
         self.0.lock().get(crewmate_id).is_some_and(|r| {
-            r.running
-                .iter()
-                .any(|t| r.closing.get(t).is_none_or(|c| c.code != CLEANUP_STUCK))
+            r.running.iter().any(|t| {
+                r.closing
+                    .get(t)
+                    .is_none_or(|c| c.code != StageCode::CleanupStuck)
+            })
         })
     }
 
@@ -885,7 +890,7 @@ async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         run_one_pty(hub, crewmate, task, Some(agent)).await;
         return;
     }
-    say_stage(hub, &crewmate.id, &task.id, "checking_engine");
+    say_stage(hub, &crewmate.id, &task.id, StageCode::CheckingEngine);
     if !admit_start(hub, crewmate, &mut task).await {
         return;
     }

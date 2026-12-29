@@ -315,7 +315,8 @@ fn crewmate_task_read_only_fixture_is_a_real_payload() {
     super::contract::check("crewmate_task_read_only.json", &live);
 }
 
-// The words hostd sends that a client keeps a message for: every `TaskState` and what a queued task waits for. The
+// The words hostd sends that a client keeps a message for: every `TaskState`, every step of a queued task
+// (`StageCode`) and what it waits for. The
 // desktop's tests read this file instead of the Rust source, so a new variant without a message fails there.
 #[test]
 fn task_words_fixture_is_real_payload() {
@@ -342,7 +343,11 @@ fn task_words_fixture_is_real_payload() {
         "crew_task_words.json",
         &json!({
             "task_states": states,
-            "waiting_for": { "server_busy": crate::crew::runner::SERVER_BUSY },
+            "waiting_for": {
+                "server_busy": crate::crew::runner::SERVER_BUSY,
+                "group_busy": crate::crew::runner::GROUP_BUSY,
+            },
+            "stage_codes": crate::crew::runner::StageCode::ALL.iter().map(|c| c.as_str()).collect::<Vec<_>>(),
         }),
     );
 }

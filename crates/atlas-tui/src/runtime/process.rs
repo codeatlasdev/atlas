@@ -6,8 +6,8 @@ use nix::sys::signal::{self, Signal};
 #[cfg(unix)]
 use nix::unistd::Pid;
 
-/// The two stops a task tree gets: asked (`SIGTERM`), then forced (`SIGKILL`). Windows has no
-/// polite stop for a console program it does not share a console with, so both end the process.
+/// The two stops a task tree gets: asked (`SIGTERM`; Ctrl+Break on Windows), then forced
+/// (`SIGKILL`; `TerminateProcess`). On Windows a tree that cannot be asked is ended at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
     Term,
@@ -15,14 +15,14 @@ pub enum Stop {
 }
 
 /// A service or action command: `script` through the platform shell (`sh -c`, `cmd /d /s /c` on
-/// Windows), in a process group of its own on Unix (so a stop reaches its whole tree) and without
-/// a console window on Windows (the desktop app has none to share).
+/// Windows), in a process group of its own (so a stop reaches its whole tree) and without a
+/// console window on Windows.
 pub fn task_command(script: &str) -> tokio::process::Command {
     let mut cmd = atlas_core::sys::shell_tokio(script);
     #[cfg(unix)]
     cmd.process_group(0);
     #[cfg(windows)]
-    atlas_core::sys::CommandExt::no_window(&mut cmd);
+    atlas_core::sys::own_group_tokio(&mut cmd);
     cmd
 }
 
@@ -256,9 +256,19 @@ impl KillTree {
         }
     }
 
-    /// Windows: end every member (there are no groups; `collect` snapshotted the descendants).
+    /// Windows: ask each root's console group to exit (`pgids` holds the live roots only); forced,
+    /// or when none can be asked, end every member (`collect` snapshotted the descendants).
     #[cfg(windows)]
-    pub fn signal(&self, _stop: Stop) {
+    pub fn signal(&self, stop: Stop) {
+        if stop == Stop::Term {
+            let mut asked = false;
+            for &g in &self.pgids {
+                asked |= atlas_core::sys::ask_to_stop(g as u32);
+            }
+            if asked {
+                return;
+            }
+        }
         for &p in &self.pids {
             atlas_core::sys::force_kill(p as u32);
         }
@@ -399,12 +409,14 @@ pub async fn kill_exact_gracefully(pid: i32, grace: Duration) {
 /// Process names that must never be killed on the strength of a stale pid
 /// (recycled into a shell, container runtime, init, the desktop shell, or atlas itself).
 /// `cmd.exe` is not here: on Windows it is the root of every service (`cmd /c`).
-const PID_BLOCKLIST: [&str; 14] = [
+const PID_BLOCKLIST: [&str; 15] = [
     "fish",
     "zsh",
     "dash",
     "orb",
     "docker",
+    // Docker Desktop's port forwarder.
+    "vpnkit",
     "containerd",
     "launchd",
     "systemd",
@@ -416,12 +428,14 @@ const PID_BLOCKLIST: [&str; 14] = [
     "windowsterminal",
 ];
 
-/// Pure: is a process with this (lowercase) name safe to kill as a leftover
-/// service? Anything not blocklisted qualifies, since atlas.yaml commands are
+/// Pure: is a process with this (lowercase) name or executable path safe to kill
+/// as a leftover service? Only the file name is judged, never the folders it
+/// lives in. Anything not blocklisted qualifies, since atlas.yaml commands are
 /// arbitrary (bun, node, air, go, cargo, uvicorn, custom binaries …). An empty
 /// name means dead/unreadable — skip.
 pub fn name_is_killable(name: &str) -> bool {
-    !name.is_empty() && !PID_BLOCKLIST.iter().any(|&s| name.contains(s))
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    !file.is_empty() && !PID_BLOCKLIST.iter().any(|&s| file.contains(s))
 }
 
 /// Lowercase executable path/name of `pid`, or empty string.
@@ -507,6 +521,27 @@ pub fn proc_start_secs(pid: i32) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #1575: the blocklist matched the whole path, so a leftover under `C:\dev\atlas\bin` was never ended.
+    #[test]
+    fn a_blocked_word_in_a_folder_name_does_not_protect_a_leftover() {
+        for path in [
+            r"c:\dev\atlas\bin\node.exe",
+            "/home/x/orbit/docker-demo/node_modules/.bin/vite",
+            "/users/x/systemd-notes/server",
+        ] {
+            assert!(name_is_killable(path), "{path}");
+        }
+        for path in [
+            r"c:\program files\docker\docker\resources\com.docker.backend.exe",
+            r"c:\program files\docker\docker\resources\vpnkit.exe",
+            "/applications/docker.app/contents/macos/vpnkit",
+            "/applications/orbstack.app/contents/macos/orbstack helper",
+            r"c:\users\x\.atlas\bin\atlas.exe",
+        ] {
+            assert!(!name_is_killable(path), "{path}");
+        }
+    }
 
     #[test]
     fn blocklist_rejects_shells_and_empty() {
@@ -761,6 +796,71 @@ mod tests {
                 k.pid
             );
         }
+    }
+
+    /// A `node` service that runs `on_break` on Ctrl+Break, once it listens; stopped with `grace`.
+    #[cfg(windows)]
+    async fn stop_a_node_service(on_break: &str, grace: Duration) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("s.js"),
+            format!(
+                "const fs = require('fs');\n\
+                 process.on('SIGBREAK', () => {{ {on_break} }});\n\
+                 setInterval(() => {{}}, 1000);\n\
+                 fs.writeFileSync('ready', String(process.pid));\n"
+            ),
+        )
+        .unwrap();
+        let mut cmd = task_command("node s.js");
+        let mut child = cmd.current_dir(dir.path()).spawn().unwrap();
+        atlas_core::sys::adopt_task(&dir.path().to_string_lossy(), child.id().unwrap());
+        let ready = dir.path().join("ready");
+        let node: u32 = tokio::time::timeout(atlas_core::scaling::HANG, async {
+            loop {
+                if let Some(pid) = std::fs::read_to_string(&ready)
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                {
+                    break pid;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("node started");
+        kill_gracefully(&mut child, grace).await;
+        tokio::time::timeout(atlas_core::scaling::HANG, async {
+            while atlas_core::sys::pid_alive(node) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("node is gone");
+        dir
+    }
+
+    // #1575: Stop was `TerminateProcess`, so a service never got to clean up.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stopped_service_runs_its_exit_handler() {
+        let dir = stop_a_node_service(
+            "fs.writeFileSync('bye', ''); process.exit(0);",
+            atlas_core::scaling::HANG,
+        )
+        .await;
+        assert!(dir.path().join("bye").exists(), "the handler never ran");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_service_that_ignores_the_request_is_ended_after_the_grace() {
+        let grace = Duration::from_millis(600);
+        let t = std::time::Instant::now();
+        let dir = stop_a_node_service("fs.writeFileSync('asked', '');", grace).await;
+        // A lower bound only: a loaded machine cannot make it shorter.
+        assert!(t.elapsed() >= grace, "not waited out");
+        assert!(dir.path().join("asked").exists(), "never asked");
     }
 
     #[test]

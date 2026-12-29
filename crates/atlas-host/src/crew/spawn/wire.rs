@@ -167,6 +167,7 @@ mod tests {
                 oom_cap: None,
                 oom_source: None,
                 oom_shared: false,
+                pid: 7,
             },
             Response::Exit {
                 exited: true,
@@ -174,6 +175,7 @@ mod tests {
                 oom_cap: Some(64 << 20),
                 oom_source: Some(crate::crew::spawn::cgroup::CapSource::Group),
                 oom_shared: true,
+                pid: 7,
             },
             Response::Exit {
                 exited: true,
@@ -181,6 +183,7 @@ mod tests {
                 oom_cap: None,
                 oom_source: None,
                 oom_shared: false,
+                pid: 7,
             },
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::on(1 << 30)),
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::off("no cgroup v2")),

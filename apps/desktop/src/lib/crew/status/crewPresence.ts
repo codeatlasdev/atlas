@@ -1,10 +1,10 @@
 /** The presence of one crewmate as the crew store knows it: the glue between `presenceOf` and the surfaces. */
 import type { Crewmate } from "#lib/crew.ts";
-import { queuedLabel } from "#lib/crew/board/boardText.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { stepPhrase } from "#lib/crew/stepPhrase.ts";
 import { liveOf } from "#lib/crew/status/live.ts";
 import { type Presence, presenceOf } from "#lib/crew/status/presence.ts";
+import { heldLine } from "#lib/crew/taskState.ts";
 import { clock } from "#lib/clock.svelte.ts";
 import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -40,9 +40,9 @@ export function crewPresence(
 	if (presence.kind === "queued" || presence.kind === "working") {
 		const open = crew.selected?.hostKey === hostKey && crew.selected.crewmateId === crewmate.id;
 		const tasks = open ? crew.tasks : (crew.boardTasks.get(crewmateKey(hostKey, crewmate.id)) ?? []);
-		const held = tasks.find((t) => t.state === "queued" && (t.stage || t.waiting_for));
+		const held = tasks.find((t) => t.state === "queued" && (t.stage || t.waiting_for || t.preparing));
 		if (held && !tasks.some((t) => t.state === "running")) {
-			return { presence, step: queuedLabel(held, opts.now ?? clock.now) };
+			return { presence, step: heldLine(held, opts.now ?? clock.now) };
 		}
 	}
 	return {

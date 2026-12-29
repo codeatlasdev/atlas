@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { mockModule } from "../../../test/mockModule.ts";
 import { resolve } from "node:path";
 
@@ -109,4 +109,22 @@ test("the tooltip closes when the page becomes hidden", async () => {
 	await tick();
 	expect(target.querySelector(".ctl").getAttribute("data-state")).toBe("closed");
 	done();
+});
+
+test("under the pointer the tooltip waits 400ms", () => {
+	// Long after any other tooltip closed: the kit skips the delay while sweeping from one to the next.
+	// After the fake timers, which replace the clock too.
+	jest.useFakeTimers();
+	const later = spyOn(performance, "now").mockReturnValue(3_600_000);
+	const { target, done } = setup();
+	const over = new MouseEvent("pointermove", { bubbles: true });
+	Object.defineProperty(over, "pointerType", { value: "mouse" });
+	flushSync(() => target.querySelector(".ctl").dispatchEvent(over));
+	flushSync(() => jest.advanceTimersByTime(399));
+	expect(tooltip()).toBeNull();
+	flushSync(() => jest.advanceTimersByTime(1));
+	expect(tooltip()).not.toBeNull();
+	done();
+	later.mockRestore();
+	jest.useRealTimers();
 });

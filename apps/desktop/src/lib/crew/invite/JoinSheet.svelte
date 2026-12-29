@@ -5,8 +5,9 @@
   own words and a next step; the first screen after joining is the crew with a hello from each crewmate.
 -->
 <script lang="ts">
-	import { Ban, CircleAlert, CircleCheck, Clock, Lock, RefreshCw, TicketCheck } from "@lucide/svelte";
+	import { Ban, CircleAlert, CircleCheck, Clock, Lock, TicketCheck } from "@lucide/svelte";
 	import { Alert, Button, Dialog, Skeleton, TextField } from "@codeatlasdev/ui";
+	import Art from "#lib/art/Art.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { joinSheet as s } from "#lib/crew/invite/joinSheetState.svelte.ts";
 	import { firstSentence, roleSentences, roleWord } from "#lib/crew/invite/invite.ts";
@@ -184,7 +185,7 @@
 			</div>
 		{:else if s.step === "unreachable"}
 			<div class="problem" role="alert">
-				<CircleAlert size={18} aria-hidden="true" />
+				<span class="art"><Art scene="server-unreachable" size="sm" /></span>
 				<div>
 					<p class="body">{m.crew_invite_join_unreachable_body()}</p>
 					{#if s.failure?.detail}
@@ -197,7 +198,7 @@
 			</div>
 		{:else if s.step === "newer"}
 			<div class="problem" role="alert">
-				<RefreshCw size={18} aria-hidden="true" />
+				<span class="art"><Art scene="server-old" size="sm" /></span>
 				<p class="body">{m.crew_invite_join_newer_body()}</p>
 			</div>
 		{:else if s.step === "invalid"}
@@ -312,6 +313,10 @@
 		gap: 10px;
 		align-items: flex-start;
 		color: var(--ca-text-secondary);
+	}
+	.art {
+		flex: none;
+		width: 56px;
 	}
 	.body {
 		margin: 0;

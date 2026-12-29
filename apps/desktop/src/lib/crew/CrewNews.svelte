@@ -5,7 +5,7 @@
 	 * shows); the lines come from the news bundled with the app, in the display language, so the page works offline.
 	 */
 	import { Button, Drawer } from "@codeatlasdev/ui";
-	import { Sparkles } from "@lucide/svelte";
+	import Art from "#lib/art/Art.svelte";
 	import { appLocale } from "#lib/i18n/locale.svelte.ts";
 	import { canShow, lineIn, type NewsRelease } from "#lib/crew/news.ts";
 	import { showMe } from "#lib/crew/newsShow.ts";
@@ -49,7 +49,7 @@
 			{#if view}
 				{#if view.upToDate}
 					<div class="state">
-						<Sparkles size={22} />
+						<Art scene="update-done" />
 						<b>{m.settings_updates_whats_new_crew_news_up_to_date()}</b>
 						<p>
 							{view.latest && view.since

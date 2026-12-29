@@ -84,7 +84,7 @@ impl Rig {
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(
-            hostd.join("agent-env/claude.env"),
+            hostd.join(format!("agent-env/{engine}.env")),
             format!("ANTHROPIC_API_KEY={SECRET}\n"),
         )
         .unwrap();
@@ -227,6 +227,10 @@ async fn assert_chain(c: &HostClient, id: &str) {
 
 /// The one engine went on to the end: once, counted once, told once.
 async fn assert_went_on(rig: &Rig, c: &HostClient, id: &str, task: &str) {
+    assert_went_on_after(rig, c, id, task, 1).await;
+}
+
+async fn assert_went_on_after(rig: &Rig, c: &HostClient, id: &str, task: &str, calls: usize) {
     rig.open_gate();
     let t = ended(c, id, task).await;
     assert_eq!(t["state"], "done", "{t}");
@@ -238,13 +242,13 @@ async fn assert_went_on(rig: &Rig, c: &HostClient, id: &str, task: &str) {
     assert_eq!(audit(c, id, "task_finished").await, 1);
     assert_eq!(
         audit(c, id, "tool_call").await,
-        1,
+        calls,
         "the replay said it again"
     );
     assert_chain(c, id).await;
     let turns = rig.turns(id);
     wait_for("the journal to go with the turn", || {
-        ["held", "out", "applied"]
+        ["held", "out", "applied", "gate"]
             .iter()
             .all(|w| !turns.join(format!("{task}.{w}")).exists())
     })
@@ -831,4 +835,95 @@ async fn kill_loop(engine: &str, turn: &str) {
 async fn kill_loop_every_task_ends_once_with_its_words_once() {
     let turn = TURN.replace("while [ ! -f $R/go ]; do sleep 0.05; done", "sleep 0.15");
     kill_loop("claude", &turn).await;
+}
+
+// ─── codex and opencode: hostd's gate stands in front of their calls ──────────
+
+/// A fake codex that runs hostd's hooks as codex does: it reports in, asks before each command, and the stream shows a
+/// command after it was allowed. The second one is allowed before the gate `go` and shown after it.
+const CODEX: &str = r#"case "$1" in exec) ;; *) echo 'Logged in using ChatGPT'; exit 0;; esac
+for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+echo $$ >> $R/pids
+gate() { echo "$1" | $ATLAS crew gate codex >/dev/null 2>>$R/gate.err || exit 1; }
+pre() { gate '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"'"$1"'"}}'; }
+ran() {
+echo '{"type":"item.started","item":{"id":"'$1'","type":"command_execution","command":"'"$2"'","aggregated_output":"","exit_code":null,"status":"in_progress"}}'
+echo '{"type":"item.completed","item":{"id":"'$1'","type":"command_execution","command":"'"$2"'","aggregated_output":"a","exit_code":0,"status":"completed"}}'
+}
+gate '{"hook_event_name":"UserPromptSubmit"}'
+echo '{"type":"thread.started","thread_id":"th1"}'
+pre ls
+ran item_0 ls
+pre pwd
+touch $R/allowed
+while [ ! -f $R/go ]; do sleep 0.05; done
+ran item_1 pwd
+echo '{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"words"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}'"#;
+
+const OPENCODE: &str = r#"case "$1" in run) ;; *) exit 0;; esac
+for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+echo $$ >> $R/pids
+echo '{"type":"step_start","sessionID":"ses_a","part":{"type":"step-start"}}'
+echo '{"type":"tool_use","sessionID":"ses_a","part":{"id":"p1","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}}'
+while [ ! -f $R/go ]; do sleep 0.05; done
+echo '{"type":"text","sessionID":"ses_a","part":{"type":"text","text":"words"}}'
+echo '{"type":"step_finish","sessionID":"ses_a","part":{"tokens":{"input":7,"output":3}}}'"#;
+
+/// A turn of `engine` whose hostd is killed mid turn, or updated: the same engine goes on to the end.
+async fn goes_on(engine: &str, script: &str, calls: usize, update: bool) {
+    let (mut rig, mut c) = Rig::with(engine, &format!("ATLAS={BIN}\n{script}")).await;
+    let (id, task) = new_task_of(&c, engine, "auto").await;
+    wait_for("the turn's first call", || {
+        std::fs::read(rig.turns(&id).join(format!("{task}.applied")))
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .map(u64::from_le_bytes)
+            .is_some_and(|applied| applied > 200)
+            && (engine != "codex" || rig.path("allowed").exists())
+    })
+    .await;
+    // A line is marked applied before what it does, so that nothing is done twice: a kill in between would lose the call.
+    for _ in 0..600 {
+        if audit(&c, &id, "tool_call").await > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let pid = rig.engines()[0];
+    if update {
+        let old = c.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap();
+        c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+        c = connect_retry(&rig.path("hostd"), old).await;
+    } else {
+        rig.kill();
+        assert!(alive(pid));
+        c = rig.start().await;
+        assert_eq!(audit(&c, &id, "adopted").await, 1);
+    }
+    assert!(alive(pid), "the engine was ended");
+    assert_went_on_after(&rig, &c, &id, &task, calls).await;
+    assert_eq!(audit(&c, &id, "gate_bypassed").await, 0);
+}
+
+#[tokio::test]
+async fn a_killed_hostd_takes_a_codex_turn_up_again() {
+    goes_on("codex", CODEX, 2, false).await;
+}
+
+#[tokio::test]
+async fn an_update_leaves_a_codex_turn_running() {
+    goes_on("codex", CODEX, 2, true).await;
+}
+
+#[tokio::test]
+async fn a_killed_hostd_takes_an_opencode_turn_up_again() {
+    goes_on("opencode", OPENCODE, 1, false).await;
+}
+
+#[tokio::test]
+async fn an_update_leaves_an_opencode_turn_running() {
+    goes_on("opencode", OPENCODE, 1, true).await;
 }

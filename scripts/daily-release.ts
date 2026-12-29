@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinNotes, parseNote, readNotes } from "./changes.ts";
 import { ghCommand } from "./gh.ts";
+import { stampManifest } from "./release-bump.ts";
 import { sectionOf } from "./release-notes.ts";
 import { channelOfTag, nextVersion, readState } from "./release-version.ts";
 
@@ -179,7 +180,7 @@ function stamp(version: string, join_ = true): string[] {
 	}
 	for (const file of lines(git("ls-files", "crates/*/Cargo.toml"))) {
 		const path = join(root, file);
-		writeFileSync(path, readFileSync(path, "utf8").replace(/^version = ".*"$/m, `version = "${version}"`));
+		writeFileSync(path, stampManifest(readFileSync(path, "utf8"), version));
 	}
 	must(["cargo", "update", "--workspace", "--offline", "--quiet"]);
 	if (!join_) return [];

@@ -158,6 +158,18 @@ impl Exec {
         self.dry.as_ref()
     }
 
+    /// Whether this turn is one the keeper may hold.
+    pub(super) fn is_held_turn(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.held.is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
     /// Whether the process runs as the crewmate's own user (through the helper).
     pub fn is_isolated(&self) -> bool {
         #[cfg(unix)]
@@ -395,14 +407,14 @@ async fn output_lines_to(
         return Err(format!("{name}: cancelled"));
     }
     #[cfg(unix)]
-    if let Some((client, user)) = &exec.iso {
-        return output_isolated(client, user, &cmd, cancel, name, on_line).await;
-    }
-    #[cfg(unix)]
     let mut on_line = on_line;
     #[cfg(unix)]
     if let Some(ran) = exec.run_held(&cmd, cancel, name, &mut on_line).await {
         return ran;
+    }
+    #[cfg(unix)]
+    if let Some((client, user)) = &exec.iso {
+        return output_isolated(client, user, &cmd, cancel, name, on_line).await;
     }
     let mut c = tokio_cmd(&cmd);
     // Nothing to send: a CLI that reads its stdin to the end before it starts (`omp -p`, `opencode run`, codex) gets its EOF at once
@@ -472,12 +484,12 @@ async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
         });
     }
     #[cfg(unix)]
-    if let Some((client, user)) = &exec.iso {
-        return rpc_isolated(client, user, &cmd, name).await;
-    }
-    #[cfg(unix)]
     if let Some(held) = exec.held_rpc(&cmd).await {
         return held;
+    }
+    #[cfg(unix)]
+    if let Some((client, user)) = &exec.iso {
+        return rpc_isolated(client, user, &cmd, name).await;
     }
     let _ = exec;
     let mut c = tokio_cmd(&cmd);
@@ -523,7 +535,7 @@ fn timeout_text() -> String {
 }
 
 #[cfg(unix)]
-fn wire_req(user: &str, cmd: &Cmd) -> SpawnReq {
+pub(super) fn wire_req(user: &str, cmd: &Cmd) -> SpawnReq {
     let mut argv = vec![cmd.program.clone()];
     argv.extend(cmd.args.iter().cloned());
     SpawnReq {
@@ -769,7 +781,7 @@ pub(crate) async fn output_with_input(
 /// 100 ms, so right after the stream ended it may still be "running"; a process that is really still alive
 /// is never OOM-killed, so waiting about a second is enough to tell). Blocking.
 #[cfg(unix)]
-fn oom_cap_of(client: &Client, sid: u64) -> Option<crate::crew::spawn::cgroup::Oom> {
+pub(super) fn oom_cap_of(client: &Client, sid: u64) -> Option<crate::crew::spawn::cgroup::Oom> {
     for _ in 0..10 {
         match client.wait_oom(sid) {
             Ok((true, _, cap)) => return cap,

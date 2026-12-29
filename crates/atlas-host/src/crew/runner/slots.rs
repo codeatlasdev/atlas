@@ -186,9 +186,9 @@ pub(super) async fn take(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Opt
             task.state = TaskState::Queued;
             task.waiting_for = Some(busy.to_string());
             let code = if busy == GROUP_BUSY {
-                "group_busy"
+                super::StageCode::GroupBusy
             } else {
-                "server_busy"
+                super::StageCode::ServerBusy
             };
             super::set_stage(task, code, None);
             super::say_stage(hub, &crewmate.id, &task.id, code);

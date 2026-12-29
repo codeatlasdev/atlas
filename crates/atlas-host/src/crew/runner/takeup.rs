@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use super::slots::Slot;
 use crate::crew::engine::held::{self, Held, Kept, Record};
 use crate::crew::engine::{TurnCancel, turn_record};
+use crate::crew::spawn::client::Client;
 use crate::crew::store::{Crewmate, Task, TaskState};
 use crate::crew::task_hooks;
 use crate::keeper::Keeper;
@@ -85,9 +86,11 @@ fn take_up(
     record: Record,
 ) -> Option<TakenTurn> {
     let engine = crewmate.engine.as_ref()?;
+    let own = own(hub, &crewmate.id);
     if engine.kind != record.kind
         || !held::holds_engine(&record.kind)
-        || hub.crew.store.isolation().is_some()
+        // Started as the crew user and now run as its own, or the other way round: not the turn's processes.
+        || record.helper.is_some() != own.is_some()
         || hub.crew.store.isolation_fault().is_some()
         || hub.crew.dry_run().is_some()
         || !atlas_core::sys::same_boot(&record.boot, &atlas_core::sys::boot_id())
@@ -109,13 +112,48 @@ fn take_up(
     {
         return None;
     }
-    let endpoint = task_hooks::endpoint_file(&hub.crew.store, &crewmate.id, &task.id);
+    // The helper still has this very process (one that restarted numbers its sessions again), and no other task of the
+    // crewmate runs: ending an old turn of one could take every process of the user, this one too.
+    if let Some((helper, ..)) = &own
+        && (helper.session_pid(record.helper?).ok()? != record.pid
+            || hub
+                .crew
+                .store
+                .read_tasks(&crewmate.id, crate::crew::store::default_task_limit())
+                .iter()
+                .any(|t| t.state == TaskState::Running && t.id != task.id))
+    {
+        return None;
+    }
+    // An isolated crewmate's token is its own, in the file its agents read, and outlives hostd there.
+    let endpoint = match hub.crew.store.isolated(&crewmate.id) {
+        Some(iso) => iso.hook_endpoint(),
+        None => task_hooks::endpoint_file(&hub.crew.store, &crewmate.id, &task.id),
+    };
     let (_, token, _) = task_hooks::read_endpoint(endpoint.to_str()?)?;
+    let token = token?;
     let turns = turn_record::dir(&hub.crew.store, &crewmate.id);
     held::journaled(&turns, &task.id).ok()?;
-    let kept = Kept::take(keeper, &task.id, record.pid)?;
-    hub.crew.task_hooks.insert(&crewmate.id, &task.id, &token?);
-    let cancel = TurnCancel::taken_up(&record.secret);
+    // What the gate already decided comes back with the turn, before any call of its engine can reach this hostd.
+    if crate::crew::engine::gate_of(&record.kind).is_some() {
+        if record.gate_nonce.is_empty() {
+            return None;
+        }
+        hub.crew
+            .approvals
+            .gate_restore(
+                &crate::crew::pane::key(&crewmate.id, &task.id),
+                &record.gate_nonce,
+                held::file(&turns, &task.id, "gate"),
+                hidden(hub, &crewmate.id, &token, &record.secret),
+            )
+            .ok()?;
+    }
+    let kept = Kept::take(keeper, &task.id, record.pid, own.is_some())?;
+    if own.is_none() {
+        hub.crew.task_hooks.insert(&crewmate.id, &task.id, &token);
+    }
+    let cancel = TurnCancel::taken_up(&record.secret, record.started);
     cancel.set_held();
     hub.crew
         .turn_cancels
@@ -158,7 +196,12 @@ pub(super) fn recover(hub: &Hub) -> Recovered {
                     continue;
                 }
             }
-            held::clear(keeper.as_ref().map(|(_, d)| d.as_path()), &turns, &task_id);
+            held::clear(
+                keeper.as_ref().map(|(_, d)| d.as_path()),
+                own(hub, &crewmate.id).as_ref(),
+                &turns,
+                &task_id,
+            );
         }
     }
     // A program the keeper started for a hostd that was killed before it could write it down.
@@ -167,7 +210,8 @@ pub(super) fn recover(hub: &Hub) -> Recovered {
             if let Some(task) = e.id.strip_prefix(held::PREFIX)
                 && !found.taken.contains(task)
             {
-                held::end_kept(k, &e.id, e.exited.is_none().then_some(e.pid));
+                // Not a child of the keeper: the helper's, which `end_old_isolated_turns` ends.
+                held::end_kept(k, &e.id, (e.child && e.exited.is_none()).then_some(e.pid));
             }
         }
     }
@@ -189,7 +233,8 @@ fn clearing(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<impl FnOnce()
     let turns = turn_record::dir(&hub.crew.store, crewmate_id);
     let _ = held::load(&turns, task_id)?;
     let (keeper, task) = (hub.chat.keeper(), task_id.to_string());
-    Some(move || held::clear(keeper.as_deref(), &turns, &task))
+    let own = own(hub, crewmate_id);
+    Some(move || held::clear(keeper.as_deref(), own.as_ref(), &turns, &task))
 }
 
 /// The task is about to be ended (`held::settle`).
@@ -214,6 +259,30 @@ pub(super) fn drop_taken(hub: &Hub, task_id: &str) -> bool {
     true
 }
 
+/// The spawn helper and the user of a crewmate that runs as its own.
+fn own(hub: &Hub, crewmate: &str) -> Option<held::Own> {
+    let setup = hub.crew.store.isolation()?;
+    let user = hub.crew.store.isolated(crewmate)?.user;
+    // A hostd that cannot look at its terminals takes it that there is one.
+    let (arc, id) = (hub.crew.hub_arc(), crewmate.to_string());
+    let terminals = move || {
+        arc.as_ref()
+            .is_none_or(|h| super::recover::has_terminal(h, &id))
+    };
+    Some((
+        Client::at(&setup.socket),
+        user,
+        held::Terminals(std::sync::Arc::new(terminals)),
+    ))
+}
+
+/// What a turn of `crewmate` must never leave on disk.
+fn hidden(hub: &Hub, crewmate: &str, hook_token: &str, secret: &str) -> Vec<String> {
+    let mut secrets = hub.crew.audit.values_to_hide(crewmate);
+    secrets.extend([hook_token.to_string(), secret.to_string()]);
+    secrets
+}
+
 /// The held turn `run_once` is about to run under, when this crew's engine can be held.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn hold(
@@ -226,10 +295,18 @@ pub(super) fn hold(
 ) -> Option<std::sync::Arc<Held>> {
     let keeper = hub.chat.keeper()?;
     let store = &hub.crew.store;
-    let endpoint =
-        task_hooks::write_endpoint(store, &crewmate.id, &task.id, hook.0, hook.1).ok()?;
-    let mut secrets = hub.crew.audit.values_to_hide(&crewmate.id);
-    secrets.extend([hook.1.to_string(), record.secret.clone()]);
+    // Isolated: the crewmate's own file (`Ctx::prepare`), which it can read and not write.
+    let endpoint = match store.isolated(&crewmate.id) {
+        Some(iso) => iso.hook_endpoint(),
+        None => task_hooks::write_endpoint(store, &crewmate.id, &task.id, hook.0, hook.1).ok()?,
+    };
+    let hide = hidden(hub, &crewmate.id, hook.1, &record.secret);
+    let named = hub.crew.audit.secret_pairs(&crewmate.id);
+    let unnamed = |s: &&String| named.iter().all(|(_, value)| value != *s);
+    let secrets = held::Secrets {
+        unnamed: hide.iter().filter(unnamed).cloned().collect(),
+        hide,
+    };
     Some(Held::new(
         keeper,
         turn_record::dir(store, &crewmate.id),
@@ -237,6 +314,7 @@ pub(super) fn hold(
         kept,
         secrets,
         endpoint.to_string_lossy().into_owned(),
+        own(hub, &crewmate.id),
     ))
 }
 

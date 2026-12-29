@@ -1,11 +1,15 @@
 // ci-passed.ts: waits for the CI run (ci.yml) of <sha> and exits 0 only when it completed with success.
 // A failed/cancelled run, no completed run within the poll budget, or nothing but API errors exits 1:
 // the Release workflow and `bun run release` publish nothing that CI did not pass.
+// One commit passes without waiting: a proven version bump (scripts/release-bump.ts) of a parent whose whole tree
+// passed a full CI (scripts/ci-full.ts). It reads git in the current directory, so the history must be there.
 // Usage: bun scripts/ci-passed.ts <owner/repo> <sha>
 //   GH overrides the gh binary (tests); CI_PASSED_POLL_SECS (default 30) and CI_PASSED_MAX_POLLS
 //   (default 240, i.e. 2 h) control waiting.
+import { fullRun } from "./ci-full";
 import { ghCommand, run } from "./gh";
 import { MACOS_LEFT_OUT } from "./pr-merge-decide";
+import { bumpParent } from "./release-bump";
 
 const [repo, sha] = process.argv.slice(2);
 if (!repo || !sha) {
@@ -14,6 +18,13 @@ if (!repo || !sha) {
 }
 const seconds = Number(process.env.CI_PASSED_POLL_SECS ?? 30);
 const max = Number(process.env.CI_PASSED_MAX_POLLS ?? 240);
+
+const parent = bumpParent(process.cwd(), sha);
+const tested = parent && (await fullRun(repo, parent).catch((e) => void console.error(e instanceof Error ? e.message : String(e))));
+if (tested) {
+  console.log(`CI passed for ${sha}: it is the version bump of ${parent}, fully tested in ${tested}`);
+  process.exit(0);
+}
 
 for (let poll = 1; poll <= max; poll++) {
   const r = await run([

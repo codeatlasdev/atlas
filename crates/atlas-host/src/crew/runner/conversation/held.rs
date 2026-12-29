@@ -184,9 +184,7 @@ impl Turn<'_> {
         use crate::crew::engine::held;
         let hub = self.hub;
         if record.is_none()
-            && (!held::holds_engine(&self.engine_cfg.kind)
-                || self.ctx.isolated().is_some()
-                || hub.crew.dry_run().is_some())
+            && (!held::holds_engine(&self.engine_cfg.kind) || hub.crew.dry_run().is_some())
         {
             return None;
         }
@@ -202,12 +200,22 @@ impl Turn<'_> {
             secret: cancel.secret().unwrap_or_default().to_string(),
             session: session.clone(),
             standing: self.standing.to_string(),
+            gate_nonce: String::new(),
+            helper: None,
             permissions: crate::crew::runner::takeup::permissions(hub, self.crewmate, task),
             charged: false,
             settling: false,
             words: None,
         });
         crate::crew::runner::takeup::hold(hub, self.crewmate, task, record, kept, self.hook)
+    }
+
+    /// A held turn's gate is kept with it (`held`): the hostd that takes it up goes on with the same tally.
+    pub(super) fn gate_nonce(&self, held: Option<&crate::crew::engine::held::Held>) -> String {
+        match held {
+            Some(h) => h.gate(&self.hub.crew.approvals, self.pane_key),
+            None => self.hub.crew.approvals.gate_begin(self.pane_key),
+        }
     }
 
     /// The turn's cancel handle, and what holds it: those of the turn taken up, or new ones.

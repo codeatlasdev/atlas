@@ -222,7 +222,7 @@ describe("commands", () => {
 	test("unknown paths run every check, the whole workspace, in the order `bun run check` uses", () => {
 		const p = plan(undefined, graph);
 		expect(p.commands.map((c) => c.id)).toEqual([
-			"fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build",
+			"fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "hostd-faults", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build",
 		]);
 		expect(p.commands.find((c) => c.id === "clippy")!.cmd).toBe("cargo clippy --workspace --all-targets --locked -- -D warnings");
 		expect(p.commands.every((c) => c.why[0]!.includes("no changed-file list"))).toBe(true);

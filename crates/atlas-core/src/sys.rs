@@ -21,6 +21,8 @@ mod process_tree;
 mod replace;
 mod signal;
 mod spawn;
+#[cfg(windows)]
+mod tasks;
 
 #[cfg_attr(unix, path = "sys/unix.rs")]
 #[cfg_attr(windows, path = "sys/windows.rs")]
@@ -93,6 +95,8 @@ pub use spawn::{
     CommandExt, detach, detach_tokio, no_new_privs, shell, shell_argv, shell_script, shell_tokio,
     spawn_detached,
 };
+#[cfg(windows)]
+pub use tasks::{adopt_task, ask_to_stop, end_tasks, own_group_tokio};
 
 /// Copy-on-write clone of a directory tree or of one file; `Unsupported` where the file system
 /// cannot (never a full copy). See `sys_clone`.
@@ -110,9 +114,9 @@ pub use crate::sys_install::{
 #[cfg(unix)]
 pub use crate::sys_unix::{
     PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, ignore_sigpipe,
-    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec,
-    set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either, wait_readable,
-    wait_to_write, write_nowait,
+    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, recvmsg_cloexec,
+    set_cloexec, set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either,
+    wait_readable, wait_to_write, write_nowait,
 };
 
 #[cfg(windows)]

@@ -336,7 +336,12 @@ pub(super) async fn run_action_streaming(
         // Last, so an `env:` entry can never retag the tree into another session.
         cmd.envs(o.registry.tag_env(&o.session));
     }
-    let Some(mut child) = spawn_action(&mut cmd, procs, label) else {
+    let spawned = spawn_action(&mut cmd, procs, label);
+    #[cfg(windows)]
+    if let (Some(o), Some(pid)) = (&owner, spawned.as_ref().and_then(|c| c.id())) {
+        atlas_core::sys::adopt_task(&o.session, pid);
+    }
+    let Some(mut child) = spawned else {
         let msg = format!("failed to spawn: {command}");
         if let Some(mut w) = log_out {
             w.write_line(LogStream::Stderr, &msg);

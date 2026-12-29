@@ -4,7 +4,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
-import { confirmLoss, lossesOf } from "#lib/shell/loses.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -17,6 +16,7 @@ export async function restartTab(tabId: string): Promise<string | null> {
 	const t = ws.tab(tabId);
 	// Restarting a terminal that still runs ends what is in it.
 	if (t?.pty && !ws.ended(t)) {
+		const { confirmLoss, lossesOf } = await import("#lib/shell/loses.ts");
 		const ok = await confirmLoss(await lossesOf([t]), {
 			confirmLabel: m.settings_host_action_restart(),
 			after: m.shell_commands_loss_ends_now(),

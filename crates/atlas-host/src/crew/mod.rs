@@ -200,6 +200,7 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewPrsReady {} => match hub.crew.hub_arc() {
             Some(h) => Ok(merge_ready::ready(&h).await),
             None => Err("the server is stopping".into()),
@@ -764,7 +765,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
-        HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,
             since,

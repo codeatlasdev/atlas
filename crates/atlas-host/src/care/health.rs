@@ -19,6 +19,8 @@ pub struct Limits {
     pub soft: u64,
     /// Footprint over this, caches dropped: hostd should be replaced.
     pub hard: u64,
+    /// How often the folder is tried for writing.
+    pub disk_every: Duration,
 }
 
 impl Default for Limits {
@@ -28,6 +30,7 @@ impl Default for Limits {
             stall: Duration::from_secs(10),
             soft: 512 << 20,
             hard: 2 << 30,
+            disk_every: Duration::from_secs(10),
         }
     }
 }
@@ -72,6 +75,7 @@ pub fn watch(
         .spawn(move || {
             let mut watch = Watchdog::new(limits);
             let mut written = Instant::now();
+            let mut tried = Instant::now();
             // Counted in looks, not in wall time: a computer that slept did not make the runtime late.
             let mut silent = Duration::ZERO;
             let mut seen = 0;
@@ -87,6 +91,11 @@ pub fn watch(
                 seen = last;
                 let bytes = atlas_core::sys::mem_footprint(std::process::id());
                 let sick = watch.look(&dir, &care, silent, bytes);
+                // Not while the runtime is silent: telling the clients takes locks it may be stuck with.
+                if silent.is_zero() && tried.elapsed() >= limits.disk_every {
+                    tried = Instant::now();
+                    care.disk(try_write(&dir));
+                }
                 if written.elapsed() >= WRITE_EVERY {
                     written = Instant::now();
                     care.beat(last);
@@ -167,6 +176,15 @@ impl Watchdog {
     }
 }
 
+/// Whether hostd's folder takes a write.
+fn try_write(dir: &Path) -> std::io::Result<()> {
+    atlas_core::fs::write_atomic(
+        &dir.join("hostd").join(".probe"),
+        b"ok",
+        atlas_core::fs::Mode::OwnerOnly,
+    )
+}
+
 /// What can be read again from disk, and the allocator's free pages.
 fn drop_caches() {
     crate::crew::drop_caches();
@@ -237,6 +255,19 @@ fn stacks(_file: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disk_that_cannot_be_written_is_recorded_once_until_it_can() {
+        let d = tempfile::tempdir().unwrap();
+        let care = Care::open(d.path());
+        let full = || Err(std::io::Error::from(std::io::ErrorKind::StorageFull));
+        care.disk(full());
+        let first = care.report().unwritable.expect("recorded");
+        care.disk(full());
+        assert_eq!(care.report().unwritable.unwrap().at_ms, first.at_ms, "once");
+        care.disk(Ok(()));
+        assert_eq!(care.report().unwritable, None, "recovers by itself");
+    }
 
     #[test]
     fn a_silent_runtime_and_a_large_footprint_are_each_reported_once() {

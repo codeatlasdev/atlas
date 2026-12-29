@@ -240,3 +240,52 @@ async fn a_blocked_runtime_leaves_a_stack_sample_and_is_reported() {
     .await;
     assert!(h.0.try_wait().unwrap().is_none(), "reported, not ended");
 }
+
+/// The write errors are injected (a folder without write permission), never by filling this computer's disk.
+#[tokio::test]
+async fn a_folder_that_cannot_be_written_keeps_terminals_and_is_said_once_until_it_can() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (_h, c) = start(d.path(), &[("ATLAS_HOSTD_DISK_MS", "100")]).await;
+    let folders = [d.path().join("hostd"), d.path().join("hostd/scrollback")];
+    let mode = |m: u32| {
+        for f in &folders {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(m)).unwrap();
+        }
+    };
+    let told = async |want: bool| {
+        for _ in 0..200 {
+            if c.call("info", json!({})).await.unwrap()["unwritable"].is_object() == want {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("unwritable never became {want}\n{}", log_of(d.path()));
+    };
+    mode(0o500);
+    told(true).await;
+    let opened = c
+        .call(
+            "pty_create",
+            json!({"cwd": d.path(), "argv": ["/bin/sh", "-c", "echo still-here; sleep 30"], "cols": 80, "rows": 24}),
+        )
+        .await
+        .expect("a terminal on a folder that cannot be written");
+    let pty = opened["pty"].as_str().unwrap().to_string();
+    let mut seen = String::new();
+    for _ in 0..200 {
+        let r = c.call("pty_read", json!({"pty": pty})).await.unwrap();
+        seen = r["text"].as_str().unwrap_or_default().to_string();
+        if seen.contains("still-here") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(seen.contains("still-here"), "{seen}");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    mode(0o700);
+    told(false).await;
+    c.call("pty_kill", json!({"pty": pty})).await.unwrap();
+    let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
+    assert_eq!(log.matches("cannot write its folder").count(), 1, "{log}");
+}

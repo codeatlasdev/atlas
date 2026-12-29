@@ -2340,6 +2340,8 @@ impl From<Failure> for String {
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
 pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
+/// A file hostd reads whole is over its limit (`crate::care::limits`): `{file, max}`.
+pub const FILE_TOO_LARGE: &str = "hostd.file_too_large";
 /// A command of a part of hostd that is off (`crate::care`): `{part}`.
 pub const PART_OFF: &str = "hostd.part_off";
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
@@ -2428,6 +2430,7 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    FILE_TOO_LARGE,
     PART_OFF,
     FS_NOT_FOUND,
     FS_IO,
@@ -2720,7 +2723,7 @@ mod tests {
         assert_eq!(e.to_string(), "no way");
     }
 
-    /// Contract with the desktop: `apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json` is the REAL wire shape
+    /// Contract with the desktop: `testdata/hostd/hostd-reply-errors.json` is the REAL wire shape
     /// of every coded failure of a request: each sample is built by the function hostd uses, written as the reply
     /// line, read back by the client, and the `{code, args, message}` the desktop receives is what is stored, next to
     /// [`REPLY_CODES`], which `apps/desktop/src/lib/hostReplyText.test.ts` renders from the catalog. `UPDATE_FIXTURES=1`
@@ -2944,11 +2947,7 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
-        chats.push(Coded::new(
-            PART_OFF,
-            serde_json::json!({ "part": "crew" }),
-            "crew is off: terminals work. See `atlas hostd --check`",
-        ));
+        chats.extend(crate::care::samples());
         let errors: Vec<Value> = samples
             .iter()
             .chain(&chats)
@@ -2980,7 +2979,7 @@ mod tests {
         let value = serde_json::json!({"codes": REPLY_CODES, "errors": errors});
 
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json");
+            .join("../../testdata/hostd/hostd-reply-errors.json");
         let mut buf = Vec::new();
         let mut ser = serde_json::Serializer::with_formatter(
             &mut buf,

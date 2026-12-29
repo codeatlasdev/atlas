@@ -42,9 +42,6 @@ const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2)
 /// root: about once a minute. The first check is full too (a restart after a crash).
 const FULL_SWEEP_EVERY: u32 = 30;
 
-/// Every this many sweeps (about 5 minutes), the good copies of the state files are refreshed.
-const COPY_EVERY: u32 = 150;
-
 /// How long a new connection gets to send its hello. A client sends it at once; a socket that
 /// stays silent is closed, so idle connections cannot pile up (#304).
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -271,9 +268,7 @@ impl Hub {
         if !unsealed.is_empty() {
             info["engine_unsealed"] = json!(unsealed);
         }
-        if self.care.any_off() {
-            info["parts_off"] = json!(self.care.report().parts_off);
-        }
+        care::daemon::tell(&self.care, &mut info);
         if let Some(upgrading) = crate::upgrade::announced(self) {
             info["upgrading"] = upgrading;
         }
@@ -859,8 +854,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         .clone()
         .or_else(|| opts.lab.clone())
         .unwrap_or_else(|| dir.to_path_buf());
-    let (care, log_capture) = daemon::begin(dir, &registry, lab.is_some(), takeover.is_some());
-    let _crashed = daemon::Crashed(care.clone());
+    let (care, log_capture, _crashed) =
+        daemon::begin(dir, &registry, lab.is_some(), takeover.is_some());
     // Read the login shell's environment now, off the runtime, while the first client connects: the
     // first terminal or `exec` otherwise pays for the shell's rc files (0.3 s for fish, 6 s+ when
     // one hangs). Later spawns read the cache.
@@ -956,8 +951,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     let (lsp_tx, lsp_rx) = mpsc::channel(512);
     let agents = Arc::new(crate::agents::AgentHub::with_clock(opts.clock.clone()));
-    let held_parts = daemon::held_back(&care);
-    let mobile = daemon::mobile(&care, dir, &opts)?;
+    let (held_parts, mobile) = daemon::phone(&care, dir, &opts)?;
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
     mobile.share_audit(crew.audit.clone());
     if opts.crew_host {
@@ -1164,10 +1158,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
-                if sweeps.is_multiple_of(COPY_EVERY) {
-                    let (dir, registry) = (dir.to_path_buf(), registry.clone());
-                    tokio::task::spawn_blocking(move || care::state::copy_good(&dir, &registry));
-                }
+                daemon::keep_copies(sweeps, dir, &registry);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
                 // What this daemon has live is never an orphan, whatever a record that could not be written says.
                 let live = hub.sessions_snapshot().into_iter().filter(|s| s.exited().is_none());
@@ -1837,6 +1828,7 @@ pub(crate) async fn answer(
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
         cmd @ (HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewValue { .. }
@@ -2231,7 +2223,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAttentionDismiss { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
-        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
         | HostCmd::CrewAudit { .. }
         | HostCmd::EngineLimits {}
@@ -2324,6 +2315,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewValue { .. }
         | HostCmd::CrewDigestGet {}
         | HostCmd::CrewDigestSet { .. }

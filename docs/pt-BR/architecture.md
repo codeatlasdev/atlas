@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: 9391f7fd68bed4b2ba041cb67cdd641bb1b3bfaf
+source_sha: "4fccdb461a556e5fd972c19b0447f834d00b4198"
 translation: machine
 ---
 
@@ -115,8 +115,11 @@ O hostd informa o que há de errado com ele e mantém os terminais funcionando. 
 | Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos; a lista de celulares pareados é copiada a cada gravação) entra no lugar. Tokens e convites não ganham cópia; os arquivos de que o próprio leitor cuida (membros, segredos, Telegram, tokens de push) ficam com ele. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
 | Crew, chat, celular ou servidores de linguagem entram em pânico ou não carregam | Essa parte fica desligada e os comandos dela respondem `hostd.part_off`. Os terminais funcionam. |
 | 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas; aquela em que o hostd morrer fica desligada. |
+| O hostd não consegue gravar na pasta dele (disco cheio, permissões) | Terminais e chats continuam, nada novo é salvo. Fica registrado uma vez, o app mostra, e some sozinho quando a gravação volta a funcionar (tentada a cada 10 s). |
 | O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |
 | O footprint passa de 512 MB | Os caches são descartados e isso fica registrado, e de novo em 2 GB. |
+
+O app diz qual parte está desligada na tela dela (Crew, um chat, as configurações do celular). Depois de um ciclo de falhas ela volta sozinha; fora disso, `atlas hostd --upgrade` a traz de volta com os terminais abertos.
 
 Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck` e `memory`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
 

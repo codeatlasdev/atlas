@@ -11,6 +11,8 @@ use std::path::Path;
 
 use crate::paths;
 
+use atlas_core::progress::Coded;
+
 use super::jsonl;
 
 /// The live file.
@@ -73,7 +75,7 @@ const MAX_UNPACKED: u64 = 64 << 20;
 /// records (up to where it breaks), not the others. A rotated file is named by the UTC day of its newest record, so one
 /// named for a day before the day of `since` (unix seconds) holds nothing from `since` on and is not opened; its lines
 /// are never read for a window that starts later.
-pub(super) fn read_lines(dir: &Path, since: u64) -> Vec<String> {
+pub(super) fn read_lines(dir: &Path, since: u64, over: &mut Option<Coded>) -> Vec<String> {
     let mut out = Vec::new();
     let first = rotated_name(since);
     for name in rotated_names(dir).into_iter().filter(|n| *n >= first) {
@@ -91,12 +93,10 @@ pub(super) fn read_lines(dir: &Path, since: u64) -> Vec<String> {
         }
         if bytes.len() as u64 > MAX_UNPACKED {
             bytes.truncate(MAX_UNPACKED as usize);
+            let refusal = crate::care::limits::over(&dir.join(&name), MAX_UNPACKED);
             // i18n-ignore: log
-            eprintln!(
-                "atlas crew: {}: {} is over the limit of {MAX_UNPACKED} bytes unpacked; the rest is not counted",
-                crate::care::limits::TOO_LARGE,
-                dir.join(&name).display()
-            );
+            eprintln!("atlas crew: {refusal}; the rest of it is not counted");
+            *over = Some(refusal);
         }
         out.extend(jsonl::lines(io::Cursor::new(bytes)).map(|l| l.text));
     }
@@ -183,5 +183,24 @@ mod tests {
         ] {
             assert!(!is_rotated_name(bad), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    /// Never an answer that silently counts less.
+    #[test]
+    fn a_rotated_file_over_its_limit_is_answered_with_the_code() {
+        let d = tempfile::tempdir().unwrap();
+        let store = crate::crew::store::CrewStore::new(d.path());
+        let dir = store.crewmate_dir("c1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut big = b"{\"ts\":5}\n".to_vec();
+        big.resize(65 << 20, b' ');
+        std::fs::write(dir.join(super::LIVE), big).unwrap();
+        super::rotate(&dir, 5, 3).unwrap();
+        let (records, over) = store.read_usage_over(Some("c1"), 0);
+        assert_eq!(records.len(), 1, "what fits is still counted");
+        assert_eq!(over.expect("said").code, crate::protocol::FILE_TOO_LARGE);
     }
 }

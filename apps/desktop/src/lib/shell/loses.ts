@@ -1,6 +1,8 @@
 /**
  * What ending a terminal would end, in the person's words. Every place that ends one asks here first: closing,
  * restarting, moving an agent to its chat, the pressure panel, removing a worktree or a project (#1573).
+ * What the app loads at startup imports it with `await import()`: a static import would put it in the startup bundle
+ * (`bundle-budget.json`). A failed load stops the action, so nothing ends unasked.
  */
 import { host } from "#lib/host.ts";
 import { list } from "#lib/i18n/fmt.ts";

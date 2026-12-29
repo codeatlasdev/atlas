@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::tests::{APPROVAL, QUESTION, Rig, notices};
+use super::tests::{APPROVAL, QUESTION, Rig, notices, of};
 use super::*;
 
 const OMP: &str = include_str!("testdata/omp-approval.jsonl");
@@ -796,3 +796,29 @@ mod life;
 
 #[path = "tests_review.rs"]
 mod review;
+
+/// A full disk, injected as files that refuse writes (never by filling this computer's): the turn still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_record_cannot_be_written_still_answers() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let dir = rig.hub.dir.join("chat").join(&chat);
+    let mode = |p: &std::path::Path, m: u32| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    };
+    let files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.iter().for_each(|f| mode(f, 0o400));
+    mode(&dir, 0o500);
+    rig.send(&chat, "m1", "go").await;
+    let ask = rig.ask(&chat).await;
+    rig.answer(&chat, &ask, json!({"allow": true})).await;
+    let thread = rig.settled(&chat, "done").await;
+    mode(&dir, 0o700);
+    files.iter().for_each(|f| mode(f, 0o600));
+    assert_eq!(of(&thread, "message")[0]["event"]["text"], "done");
+}

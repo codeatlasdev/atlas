@@ -285,6 +285,13 @@ fn as_locate(e: &str) -> String {
     }
 }
 
+fn dom_report(path: &Path) -> Result<DomReport, String> {
+    // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
+    let bytes = crate::care::limits::read(path, 32 << 20)
+        .map_err(|e| format!("locate: cannot read the DOM report: {e}"))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("locate: the DOM report is not valid: {e}"))
+}
+
 /// What the `locate` hook route does. `Err` is the message the agent sees as the tool's error.
 #[cfg(all(test, unix))]
 pub async fn handle(
@@ -344,12 +351,7 @@ pub(crate) async fn handle_with(
         .doms
         .first()
         .ok_or("locate: the runner wrote no DOM report")?;
-    let dom: DomReport = serde_json::from_slice(
-        // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
-        &crate::care::limits::read(dom_path, 32 << 20)
-            .map_err(|e| format!("locate: cannot read the DOM report: {e}"))?,
-    )
-    .map_err(|e| format!("locate: the DOM report is not valid: {e}"))?;
+    let dom = dom_report(dom_path)?;
 
     // A rect is in the image's pixels; the page was captured at `width` CSS px. An image of another
     // width (a retina or a resized one) is scaled onto the page.
@@ -399,3 +401,17 @@ pub(crate) async fn handle_with(
 
 #[cfg(all(test, unix))]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod limit_tests {
+    #[test]
+    fn a_dom_report_over_its_limit_is_refused_with_the_code() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("dom.json");
+        std::fs::write(&p, " ".repeat(33 << 20)).unwrap();
+        let Err(e) = super::dom_report(&p) else {
+            panic!("a report over its limit was read");
+        };
+        assert!(e.contains(crate::protocol::FILE_TOO_LARGE), "{e}");
+    }
+}

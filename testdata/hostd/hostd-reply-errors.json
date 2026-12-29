@@ -1,5 +1,6 @@
 {
 	"codes": [
+		"hostd.file_too_large",
 		"hostd.part_off",
 		"fs.not_found",
 		"fs.io",
@@ -1026,6 +1027,14 @@
 			},
 			"code": "hostd.part_off",
 			"message": "crew is off: terminals work. See `atlas hostd --check`"
+		},
+		{
+			"args": {
+				"file": "/home/u/.atlas/crew/c1/usage-19000.jsonl.gz",
+				"max": 67108864
+			},
+			"code": "hostd.file_too_large",
+			"message": "hostd.file_too_large: /home/u/.atlas/crew/c1/usage-19000.jsonl.gz is over the limit of 67108864 bytes"
 		}
 	]
 }

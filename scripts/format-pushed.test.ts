@@ -72,6 +72,13 @@ describe("a push is refused over the format of what it sends", () => {
 		expect(push(commit("crates/x/src/a.rs", "mod gone;\nfn main() {}\n"), before).code).toBe(0);
 	});
 
+	test("a crate outside the workspace, which `cargo fmt --all` never reaches, is not judged", () => {
+		const before = git("rev-parse", "HEAD");
+		// Edition 2021 sorts these the other way round.
+		const sha = commit("apps/mobile/native/src/api.rs", "use iroh::endpoint::{presets, Connection};\n");
+		expect(push(sha, before)).toEqual({ code: 0, err: "" });
+	});
+
 	test("only what this push adds is judged: files already on the remote, ignored ones and deleted ones are not", () => {
 		const old = commit("apps/desktop/src/lib/old.ts", "export const o = {b:1}\n");
 		const next = commit("apps/desktop/src/lib/__fixtures__/f.json", '{"a":[1,\n2]}\n');

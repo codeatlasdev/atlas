@@ -210,6 +210,8 @@ echo "▶ release $current → $next ($tag, channel: $channel) on $target$([[ $d
 
 if [[ $checks == 1 ]]; then
   run bun scripts/ci-passed.ts codeatlasdev/atlas "$(git rev-parse HEAD)"
+  # Green is not enough: a push that was tested in its pull request, or that only touched docs, skips jobs.
+  run bun scripts/ci-full.ts codeatlasdev/atlas "$(git rev-parse HEAD)" "$branch"
 fi
 
 if [[ -n "$create_branch" ]]; then

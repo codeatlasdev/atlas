@@ -18,12 +18,10 @@ export const PUSH = {
 export function crewScene({
 	over = {},
 	running = {},
-	more = {},
 	setup,
 }: {
 	over?: Record<string, unknown>;
 	running?: Record<string, unknown>;
-	more?: Record<string, unknown>;
 	setup?: () => unknown;
 }) {
 	return {
@@ -34,7 +32,6 @@ export function crewScene({
 				[mate(0, { state: "needs_you", running_task: { id: "t1" }, ...over })],
 				[task({ state: "running", started_at: NOW - 90, ...running })],
 			),
-			...more,
 		},
 		setup: async () => {
 			// The chat's code is loaded on demand: without it the pictures and rules would see the skeleton.

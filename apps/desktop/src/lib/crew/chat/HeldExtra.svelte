@@ -7,6 +7,8 @@
 	import type { PendingApproval } from "#lib/crew.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import type { ChatState } from "./chat.svelte.ts";
+	import { otherArguments } from "./heldCalls.ts";
+	import { inputOmitted } from "./taskView.ts";
 
 	let { approval: pa, chat }: { approval: PendingApproval; chat: ChatState } = $props();
 
@@ -17,7 +19,16 @@
 			void import("./mergeConditions.ts").then((words) => (conditionWords = words));
 		}
 	});
+
+	const rest = $derived(
+		otherArguments(
+			pa.tool_name ?? "",
+			inputOmitted(pa.tool_input_omitted) ? chat.wholeInputs[pa.req]?.input : pa.tool_input,
+		),
+	);
 </script>
+
+{#if rest}<pre class="ca-selectable">{rest}</pre>{/if}
 
 {#each conditionWords?.failedConditionLines(pa.rule?.conditions) ?? [] as line}
 	<p>{line}</p>
@@ -34,6 +45,16 @@
 {/if}
 
 <style>
+	pre {
+		max-height: 120px;
+		margin: 0;
+		overflow: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font-family: var(--mono);
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
 	p {
 		margin: 0;
 		font-size: 12px;

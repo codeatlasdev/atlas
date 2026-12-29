@@ -442,3 +442,17 @@ describe("a suspended task whose call has not arrived", () => {
 		);
 	});
 });
+
+// Nobody allows what they have not been shown: the card's one command is not the whole call.
+describe("the arguments a held call has besides what the card shows", () => {
+	const held = (tool_name: string, tool_input: unknown) => ({ ...push("r1"), tool_name, tool_input });
+
+	test.each([
+		["Bash", { command: "ls", dangerouslyDisableSandbox: true }, "dangerouslyDisableSandbox: true"],
+		["mcp__db__run", { query: "select 1", target: "prod\u202E" }, "target: prod\\u202e"],
+	])("%s: every other argument is in sight, unseen characters written out", async (tool, input, line) => {
+		const { target } = show({ held: [held(tool, input)] });
+		await settle();
+		expect(dock(target).textContent).toContain(line);
+	});
+});

@@ -5,6 +5,10 @@ import { scene } from "../scene.ts";
 export default scene(
 	crewScene({
 		over: { pending_approval: PUSH },
-		more: { crew_servers_device: { scopes: ["read", "act"] } },
+		setup: async () => {
+			const { crew } = await import("#lib/stores/crew.svelte.ts");
+			// Only a server joined by code has a device record; the store holds it on the server's entry.
+			crew.servers = crew.servers.map((s) => ({ ...s, device: { scopes: ["read", "act"] } }));
+		},
 	}),
 );

@@ -2,6 +2,7 @@
  * Owns: what of a crewmate waits for the person, as the cards of the shared chat (`lib/chat/Dock`): its held calls and
  * its open questions, oldest first, with what only the crew knows about each. Pure.
  */
+import { actOf } from "#lib/chat/act.ts";
 import type { Waiting } from "#lib/chat/Dock.svelte";
 import type { Turn } from "#lib/chat/model.ts";
 import type { Crewmate, CrewmateTask, PendingApproval } from "#lib/crew.ts";
@@ -10,7 +11,7 @@ import { dateTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { approvalHeadline } from "./approvalHeadline.ts";
 import { ruleText } from "./ruleText.ts";
-import { inputOmitted, splitReadOnly, splitUi } from "./taskView.ts";
+import { escapeUnseen, inputOmitted, splitReadOnly, splitUi } from "./taskView.ts";
 
 /** The task a held call belongs to. */
 export const taskOf = (crewmate: string, pa: PendingApproval) =>
@@ -37,6 +38,38 @@ export function heldCalls(
 				const [x, y] = [at(a), at(b)];
 				return x[0] - y[0] || x[1] - y[1];
 			});
+}
+
+/** The arguments the shared card draws, for each way it names a call. */
+const FILE_KEYS = [
+	...["file_path", "path", "notebook_path", "filePath", "changes", "edits", "replace_all"],
+	...["old_string", "old_text", "oldText", "new_string", "new_text", "newText", "content", "new_source"],
+];
+
+/** The arguments of a held call that its card does not draw, one `key: value` line each; nothing may pass unseen. */
+export function otherArguments(tool: string, input: unknown): string {
+	if (!input || typeof input !== "object") return "";
+	const act = actOf({ tool, input });
+	const given = input as Record<string, unknown>;
+	const drawn =
+		act.kind === "files"
+			? FILE_KEYS
+			: act.kind === "web"
+				? ["url"]
+				: act.kind === "plan"
+					? ["plan"]
+					: act.kind !== "other"
+						? ["command"]
+						: // One argument is the card's text, or the whole input is.
+							[["command", "query", "pattern"].find((k) => typeof given[k] === "string" && given[k])];
+	if (drawn[0] === undefined) return "";
+	return Object.entries(given)
+		.filter(([k]) => !drawn.includes(k))
+		.map(
+			([k, v]) =>
+				`${escapeUnseen(k)}: ${escapeUnseen(typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)))}`,
+		)
+		.join("\n");
 }
 
 export interface Known {

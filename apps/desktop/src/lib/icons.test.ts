@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { resolveFile, resolveFolder, fileIcon, folderIcon } from "./icons.ts";
+import { flushSync } from "svelte";
+import { watch } from "../../test/watch.svelte.ts";
+import { fileIcon, folderIcon, iconSet, iconsReady, resolveFile, resolveFolder } from "./icons.ts";
 
 const m = {
 	file: "file",
@@ -48,8 +50,25 @@ describe("resolveFolder", () => {
 	});
 });
 
+// The table is 1.3 MB of SVG and is not part of the first load: a tree drawn before it arrives must draw again when it does.
+describe("the icon table arrives after startup", () => {
+	test("a row drawn before it is empty and is drawn again with its icon", async () => {
+		let arrive!: (d: unknown) => void;
+		const icons = iconSet(() => new Promise((r) => (arrive = r)) as never);
+		const drawn: string[] = [];
+		const stop = watch(() => drawn.push(icons.file("a.ts")));
+		expect(drawn).toEqual([""]);
+		arrive({ ...m, svgs: { typescript: "<svg>ts</svg>" } });
+		await icons.ready;
+		flushSync();
+		expect(drawn).toEqual(["", "<svg>ts</svg>"]);
+		stop();
+	});
+});
+
 describe("bundled manifest", () => {
-	test("every resolved icon has an svg", () => {
+	test("every resolved icon has an svg", async () => {
+		await iconsReady;
 		for (const f of ["a.ts", "index.d.ts", "package.json", "Cargo.toml", "noext"]) {
 			expect(fileIcon(f)).toStartWith("<svg");
 		}

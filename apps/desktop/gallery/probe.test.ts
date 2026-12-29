@@ -4,7 +4,7 @@ import "../test/setup.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 
 // Imported after the DOM exists: the probe starts watching the document as it loads.
-const { settle, signature } = await import("./probe.ts");
+const { cardStrips, settle, signature } = await import("./probe.ts");
 // happy-dom has no Web Animations: the page here runs none.
 document.getAnimations ??= () => [];
 
@@ -63,4 +63,26 @@ describe("next to a drawing that never stops", () => {
 		await settle(() => 0, 100, 2000);
 		expect(performance.now() - at).toBeLessThan(1000);
 	});
+});
+
+/** A card from x=0 to 360 with 8px of padding; the title ends at `title`, the body at `body`, the close button at 352. */
+function card(title: number, body: number) {
+	document.body.innerHTML = `<div data-corner-card><div class="notice" style="padding-right: 8px">
+		<b class="title">t</b><button>x</button><span class="body">b</span></div></div>`;
+	const box = (sel: string, left: number, top: number, right: number, bottom: number) =>
+		(document.querySelector(sel).getBoundingClientRect = () =>
+			new DOMRect(left, top, right - left, bottom - top));
+	box(".notice", 0, 0, 360, 60);
+	box(".title", 40, 8, title, 25);
+	box("button", 326, 7, 352, 33);
+	box(".body", 40, 36, body, 52);
+}
+
+test("a card row that stops short of the padding (the close button's column) is reported", () => {
+	card(300, 320);
+	expect(cardStrips().map((s) => s.detail)).toEqual([
+		"row 2 of the card ends 40px from its right edge, its padding is 8px",
+	]);
+	card(300, 352);
+	expect(cardStrips()).toEqual([]);
 });

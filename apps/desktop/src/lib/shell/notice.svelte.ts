@@ -13,6 +13,8 @@ export interface Mark {
 	verb?: Verb;
 	crewmate?: { id: string; name: string; look?: unknown };
 	agent?: string;
+	/** A repo id: its own tile. */
+	project?: string;
 }
 
 export const marks = new SvelteMap<string, Mark>();

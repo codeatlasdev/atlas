@@ -239,6 +239,8 @@
 	}
 	.ico {
 		display: inline-flex;
+		width: 15px;
+		height: 15px;
 	}
 	.ico :global(svg) {
 		width: 15px;

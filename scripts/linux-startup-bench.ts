@@ -31,15 +31,19 @@
 // process the run owns with its state (is the web process alive, was it ever seen), and `evidence.json` with the verdict that
 // `explainMissingReady` draws from the trace (which page stage was the last one reached, a mark lost, unreadable trace lines).
 //
+// The warm starts also time, inside the page, switching project, opening Settings and opening the Crew (apps/desktop
+// `shell/startProbe.ts`, on two throwaway folders): `js:view:<name>.<round>:<ms>`. `screen:useful` is the first painted
+// frame of the real layout, `input:ready` the first task after it. `--idle-cpu 0` skips the idle run: about a minute.
+//
 // The login shell: the throwaway HOME's bash/zsh/fish rc files log who started them, so `loginShells` counts the
 // interactive login shells the app and hostd run at launch by parent process (#285), without patching either.
 //
 // Memory is PSS (plus the swapped-out part of it, SwapPss) and RSS from /proc/<pid>/smaps_rollup of every process the app owns: its process tree, plus anything
 // carrying this run's ATLAS_BENCH_TAG (hostd detaches itself). Needs: sway, grim, dbus-run-session.
 import { spawnSync } from "bun";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { down, prepare, session, up } from "./lib/headless";
 
 // ---------- pure: parsing, summary, judgement (tested in linux-startup-bench.test.ts) ----------
@@ -219,11 +223,37 @@ export function countProbes(log: string): Record<string, number> {
 	return out;
 }
 
+/**
+ * The views the page timed (`js:view:<name>.<round>:<ms>`, apps/desktop `shell/startProbe.ts`), per view: the first
+ * opening of a launch (its chunk is loaded then) apart from the later ones.
+ */
+export function viewTimes(runs: Run[]): Record<string, { first: Stat | null; again: Stat | null }> {
+	const found: Record<string, { first: number[]; again: number[] }> = {};
+	for (const run of runs)
+		for (const mark of Object.keys(run.marks)) {
+			const m = /^js:view:(\w+)\.(\d+):(\d+(?:\.\d+)?)$/.exec(mark);
+			if (!m) continue;
+			(found[m[1]] ??= { first: [], again: [] })[m[2] === "0" ? "first" : "again"].push(Number(m[3]));
+		}
+	const of = (xs: number[]) => (xs.length ? stat(xs) : null);
+	return Object.fromEntries(Object.entries(found).map(([k, v]) => [k, { first: of(v.first), again: of(v.again) }]));
+}
+
 /** The numbers a report is judged on. */
 export function summarize(r: Report) {
 	const warm = r.runs.filter((x) => x.kind === "warm" && x.readyMs != null);
 	const cold = r.runs.find((x) => x.kind === "cold");
+	const marked = (name: string) => {
+		const xs = warm.map((x) => x.marks[name]).filter((n): n is number => n !== undefined);
+		return xs.length ? stat(xs) : null;
+	};
 	return {
+		coldWindowMs: cold?.spawnToWindowMs ?? null,
+		coldUsefulMs: cold?.marks["js:screen:useful"] ?? null,
+		coldInputReadyMs: cold?.marks["js:input:ready"] ?? null,
+		warmUseful: marked("js:screen:useful"),
+		warmInputReady: marked("js:input:ready"),
+		views: viewTimes(r.runs),
 		coldReadyMs: cold?.readyMs ?? null,
 		warmReady: warm.length ? stat(warm.map((x) => x.readyMs as number)) : null,
 		warmWindow: warm.length && warm.every((x) => x.spawnToWindowMs != null) ? stat(warm.map((x) => x.spawnToWindowMs as number)) : null,
@@ -493,6 +523,13 @@ async function launch(o: { bin: string; envs: string[]; kind: Run["kind"]; trace
 	}
 	if (exited === null && "js:ready:gate" in marks) win = await settleWindow(win, () => windowMapped(descendants(readProcs(), root)), () => performance.now() - t0, Bun.sleep, 600);
 	const out = existsSync(`${o.trace}.out`) ? readFileSync(`${o.trace}.out`, "utf8") : "";
+	// The page times the views after it is ready (only when folders were named): wait for it to finish.
+	const probing = o.envs.some((e) => e.startsWith("ATLAS_BENCH_PROJECTS="));
+	for (let i = 0; probing && "js:ready:gate" in marks && !("js:views:done" in marks) && i < 300 && exited === null; i++) {
+		if (i >= 40 && !("js:input:ready" in marks)) break; // a page that never got there will not time anything
+		await Bun.sleep(50);
+		marks = parseTrace(readFileSync(o.trace, "utf8"));
+	}
 	// One more read: a mark written after the last poll must not make a run that did arrive look like one that did not.
 	if (existsSync(o.trace)) marks = parseTrace(readFileSync(o.trace, "utf8"));
 	const run: Run = {
@@ -598,6 +635,9 @@ async function inner() {
 	const out = arg("out", "linux-startup-out/report.json") as string;
 	const tmp = mkdtempSync(join(tmpdir(), "linux-startup-"));
 	seedProbeRc(process.env.HOME as string);
+	// Two plain folders to switch between.
+	const folders = ["bench-one", "bench-two"].map((n) => join(tmp, n));
+	for (const d of folders) mkdirSync(d);
 	const results: Run[] = [];
 	let failed = false;
 	const holdS = Number(arg("hold", "4"));
@@ -605,7 +645,9 @@ async function inner() {
 		const tag = `${process.pid}-${i}`;
 		const trace = join(tmp, `trace-${i}.txt`);
 		rmSync(trace, { force: true });
-		const l = await launch({ bin, envs, kind, trace, tag, readyTimeoutS: readyS, evidenceDir: join(dirname(resolve(out)), "evidence", `run-${i + 1}`) });
+		// The warm starts time the views too; the cold one is a fresh install, under the welcome deck.
+		const probe = kind === "warm" ? [...envs, `ATLAS_BENCH_PROJECTS=${folders.join(delimiter)}`] : envs;
+		const l = await launch({ bin, envs: probe, kind, trace, tag, readyTimeoutS: readyS, evidenceDir: join(dirname(resolve(out)), "evidence", `run-${i + 1}`) });
 		if (l.run.readyMs !== null) await Bun.sleep(holdS * 1000); // the hostd spawn and the login-shell probes finish after app_ready
 		l.run.marks = existsSync(trace) ? parseTrace(readFileSync(trace, "utf8")) : l.run.marks;
 		const log = join(process.env.HOME as string, ".bench-probes");
@@ -667,6 +709,7 @@ async function inner() {
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
 	console.log(render(report));
+	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Start times (Linux, debug build)\n\n\`\`\`\n${render(report)}\n\`\`\`\n`);
 	const bad = judge(report);
 	if (failed && !bad.length) bad.push("a run failed");
 	if (bad.length && !flag("no-check")) {
@@ -677,7 +720,10 @@ async function inner() {
 
 export function render(r: Report): string {
 	const s = summarize(r);
-	const l: string[] = [`cold: app_ready ${s.coldReadyMs} ms`];
+	const l: string[] = [`cold: window ${s.coldWindowMs ?? "n/a"} ms, app_ready ${s.coldReadyMs} ms, useful screen ${s.coldUsefulMs ?? "n/a"} ms, input ready ${s.coldInputReadyMs ?? "n/a"} ms`];
+	const spread = (x: Stat | null) => (x ? `p50 ${x.p50} p95 ${x.p95} max ${x.max} ms` : "n/a");
+	l.push(`warm useful screen: ${spread(s.warmUseful)}; input ready: ${spread(s.warmInputReady)}`);
+	for (const [view, t] of Object.entries(s.views)) l.push(`open ${view}: first ${spread(t.first)}; again ${spread(t.again)}`);
 	if (r.coldFirstAttempt) l.push(`cold, first attempt: app_ready ${r.coldFirstAttempt.readyMs} ms (over budget, measured again)`);
 	if (s.warmReady) l.push(`warm (${r.runs.filter((x) => x.kind === "warm").length}): app_ready p50 ${s.warmReady.p50} p95 ${s.warmReady.p95} ms; window p50 ${s.warmWindow?.p50 ?? "n/a"} ms; web process p50 ${s.warmWebProcess?.p50 ?? "n/a"} ms`);
 	if (r.idle) {

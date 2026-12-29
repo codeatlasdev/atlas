@@ -98,9 +98,9 @@
 						props={{ seed: shown.crewmate.id, look: shown.crewmate.look, size: 28, state: "idle" }}
 					/>
 				</span>
-			{:else if shown?.verb}
-				<span class="mark" aria-hidden="true">
-					<Lazy load={() => import("./VerbMark.svelte")} props={{ verb: shown.verb }} />
+			{:else if shown?.verb || shown?.project}
+				<span class="mark" class:bare={shown.project} aria-hidden="true">
+					<Lazy load={() => import("./VerbMark.svelte")} props={shown} />
 				</span>
 			{:else if Icon}
 				<span class="mark" aria-hidden="true"><Icon size={17} strokeWidth={1.9} /></span>

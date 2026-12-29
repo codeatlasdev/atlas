@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "be7323137d2517d336a1e66433ec2871bdabd729"
+source_sha: "485ac93961f9beb8e2be1123c623cfd93407383a"
 translation: machine
 ---
 
@@ -131,7 +131,8 @@ Observações:
 - **Serviços sem comando** (serviços de "infra") com uma `port` são sondados depois de `docker compose up -d`: o Atlas espera até 30 s a porta aceitar conexões e então marca o serviço como `running` ou `failed`. Um serviço sem comando e sem porta nunca é sondado.
 - **Ambiente** de um serviço iniciado, da menor para a maior precedência: ambiente herdado < [`env_files`](#env_files) < o `env:` do serviço < variáveis que o Atlas injeta (`PORT` quando `port` está definida, `FORCE_COLOR=1`, `BROWSER=none`; `NO_COLOR` é removida). O stdin é `/dev/null`.
 - **Readiness** sem `ready_log`: um `GET` bem-sucedido na URL de `health`, senão uma conexão TCP a `port`, senão o processo estar vivo. Um serviço com endereço web (`open_url` em `http(s)`, ou `open_key`) e sem `health` também precisa **responder** na porta antes de ficar `running`: o Atlas envia `GET /` e qualquer status vale, assim como o servidor fechar a conexão (um servidor só HTTPS, um banco, gRPC). Uma porta que aceita e fica muda, como a de um dev server ainda compilando a primeira página, mantém o serviço em `starting` com esse motivo; o `start_timeout` não o marca como falho. Um comando sem porta, sem health e sem `ready_log` fica `running` depois de ficar vivo por **2 segundos** (um processo que cai dentro dessa janela, por exemplo num loop de reinício, nunca fica verde e nunca satisfaz um dependente `healthy`). `atlas config check` imprime um `warning:` não fatal (o código de saída continua `0`) quando uma dependência `healthy` aponta para um serviço assim.
-- Comandos que começam com `docker` recebem um `DOCKER_HOST` apontado para o socket do OrbStack quando ele existe (a menos que `DOCKER_HOST` já esteja definido).
+- Todo comando de serviço recebe o `DOCKER_HOST` que o Atlas detectou (OrbStack, rootless ou o socket do sistema), a menos que `DOCKER_HOST` ou `DOCKER_CONTEXT` já esteja definido. No Windows o Atlas não define nenhum.
+- **Parar** primeiro pede que o serviço saia (`SIGTERM`; Ctrl+Break no Windows, que o Node informa como `SIGBREAK`) e encerra o que sobrar depois de uma pequena espera, inclusive, no Windows, programas cujo processo pai já saiu.
 - Os valores de `open_key` e de `key` das ações não podem colidir com as [teclas embutidas](tui.md#atalhos-de-teclado) nem entre si; `atlas config check` rejeita conflitos.
 
 ### Saúde e prontidão

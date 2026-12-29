@@ -1,4 +1,14 @@
 {
+  "stage_codes": [
+    "cleaning_previous",
+    "cleanup_stuck",
+    "previous_gate",
+    "checking_engine",
+    "getting_project",
+    "preparing_workspace",
+    "server_busy",
+    "group_busy"
+  ],
   "task_states": [
     "queued",
     "running",
@@ -8,6 +18,7 @@
     "waiting_action"
   ],
   "waiting_for": {
+    "group_busy": "group busy",
     "server_busy": "server busy"
   }
 }

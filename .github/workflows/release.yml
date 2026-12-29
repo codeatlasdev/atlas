@@ -55,9 +55,11 @@ jobs:
       published: ${{ steps.published.outputs.published }}
     steps:
       # The script comes from the workflow's own ref (main on a dispatch): an older tag may predate it.
+      # The whole history: ci-passed.ts compares the tagged commit with its parent (a version bump needs no new run).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # Publishing a daily release's draft creates its tag, and that tag push starts this workflow again: what is already
       # public is never rebuilt (a dispatch still may, `bun run release:publish`).

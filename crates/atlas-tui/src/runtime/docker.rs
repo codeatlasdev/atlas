@@ -286,7 +286,8 @@ async fn read_all(pipe: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
 
 /// The docker socket URI to use. Priority: `DOCKER_HOST` (the login shell's, so rootless docker and
 /// `docker context` setups behave like the user's terminal) → OrbStack → rootless
-/// (`$XDG_RUNTIME_DIR/docker.sock`) → `/var/run/docker.sock`.
+/// (`$XDG_RUNTIME_DIR/docker.sock`) → `/var/run/docker.sock`. On Windows only `DOCKER_HOST`: Docker
+/// listens on a named pipe there, and its CLI finds it by itself.
 pub fn docker_host() -> Option<String> {
     let vars = atlas_core::login_env::vars();
     let env = |k: &str| {
@@ -295,17 +296,23 @@ pub fn docker_host() -> Option<String> {
             .map(|(_, v)| v.clone())
             .or_else(|| std::env::var(k).ok())
     };
-    resolve_docker_host(&env, dirs::home_dir().as_deref(), &|p| p.exists())
+    resolve_docker_host(cfg!(windows), &env, dirs::home_dir().as_deref(), &|p| {
+        p.exists()
+    })
 }
 
 /// [`docker_host`] over injected env/home/filesystem, so every branch is testable.
 fn resolve_docker_host(
+    windows: bool,
     env: &dyn Fn(&str) -> Option<String>,
     home: Option<&Path>,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Option<String> {
     if let Some(v) = env("DOCKER_HOST").filter(|v| !v.is_empty()) {
         return Some(v);
+    }
+    if windows {
+        return None;
     }
     let sock = |p: PathBuf| exists(&p).then(|| format!("unix://{}", p.display()));
     home.and_then(|h| sock(h.join(".orbstack/run/docker.sock")))
@@ -317,10 +324,15 @@ fn resolve_docker_host(
         .or_else(|| sock(PathBuf::from("/var/run/docker.sock")))
 }
 
-/// Inject DOCKER_HOST into a tokio Command if we can detect the socket.
-/// Use this for service commands that run docker/docker compose directly.
+/// Inject DOCKER_HOST into a tokio Command if we can detect the socket, unless `cmd` was already
+/// given a `DOCKER_HOST` or a `DOCKER_CONTEXT` (`DOCKER_HOST` would override the context).
+/// Call it after the command's own environment is set.
 pub fn apply_docker_env(cmd: &mut Command) {
-    if let Some(host) = docker_host() {
+    let chosen = cmd.as_std().get_envs().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("DOCKER_HOST") || k.eq_ignore_ascii_case("DOCKER_CONTEXT"))
+            && v.is_some_and(|v| !v.is_empty())
+    });
+    if !chosen && let Some(host) = docker_host() {
         cmd.env("DOCKER_HOST", host);
     }
 }
@@ -593,7 +605,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let env = env_of(&[("DOCKER_HOST", "unix:///run/user/1000/docker.sock")]);
         assert_eq!(
-            resolve_docker_host(&env, Some(home.path()), &|_| true).as_deref(),
+            resolve_docker_host(false, &env, Some(home.path()), &|_| true).as_deref(),
             Some("unix:///run/user/1000/docker.sock")
         );
     }
@@ -606,8 +618,24 @@ mod tests {
     fn rootless_docker_socket_is_found_through_xdg_runtime_dir() {
         let env = env_of(&[("XDG_RUNTIME_DIR", "/run/user/1000")]);
         let want = std::path::PathBuf::from("/run/user/1000/docker.sock");
-        let got = resolve_docker_host(&env, None, &|p| p == want);
+        let got = resolve_docker_host(false, &env, None, &|p| p == want);
         assert_eq!(got.as_deref(), Some("unix:///run/user/1000/docker.sock"));
+    }
+
+    // #1575: a `\var\run\docker.sock` on the current drive became `DOCKER_HOST=unix://…` on Windows.
+    #[test]
+    fn on_windows_docker_host_is_only_what_the_person_set() {
+        let home = std::path::PathBuf::from("home");
+        let unset = env_of(&[("XDG_RUNTIME_DIR", "/run/user/1000")]);
+        assert_eq!(
+            resolve_docker_host(true, &unset, Some(&home), &|_| true),
+            None
+        );
+        let set = env_of(&[("DOCKER_HOST", "npipe:////./pipe/mine")]);
+        assert_eq!(
+            resolve_docker_host(true, &set, Some(&home), &|_| true).as_deref(),
+            Some("npipe:////./pipe/mine")
+        );
     }
 
     /// Without any hint the standard system socket is used, as before; nothing at all gives `None`.
@@ -615,9 +643,9 @@ mod tests {
     fn the_system_socket_is_the_last_resort() {
         let env = env_of(&[]);
         let sys = std::path::Path::new("/var/run/docker.sock");
-        let got = resolve_docker_host(&env, None, &|p| p == sys);
+        let got = resolve_docker_host(false, &env, None, &|p| p == sys);
         assert_eq!(got.as_deref(), Some("unix:///var/run/docker.sock"));
-        assert_eq!(resolve_docker_host(&env, None, &|_| false), None);
+        assert_eq!(resolve_docker_host(false, &env, None, &|_| false), None);
     }
 
     /// An empty `DOCKER_HOST` (some rc files `export DOCKER_HOST=`) is not a choice.
@@ -625,7 +653,7 @@ mod tests {
     fn an_empty_docker_host_is_ignored() {
         let env = env_of(&[("DOCKER_HOST", "")]);
         let sys = std::path::Path::new("/var/run/docker.sock");
-        let got = resolve_docker_host(&env, None, &|p| p == sys);
+        let got = resolve_docker_host(false, &env, None, &|p| p == sys);
         assert_eq!(got.as_deref(), Some("unix:///var/run/docker.sock"));
     }
 
@@ -636,7 +664,7 @@ mod tests {
         let home = std::path::PathBuf::from("/Users/dev");
         let orb = home.join(".orbstack/run/docker.sock");
         let sys = std::path::Path::new("/var/run/docker.sock");
-        let got = resolve_docker_host(&env_of(&[]), Some(&home), &|p| p == orb || p == sys);
+        let got = resolve_docker_host(false, &env_of(&[]), Some(&home), &|p| p == orb || p == sys);
         assert_eq!(
             got.as_deref(),
             Some("unix:///Users/dev/.orbstack/run/docker.sock")

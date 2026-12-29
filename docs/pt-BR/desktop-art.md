@@ -1,7 +1,7 @@
 ---
 title: "Ilustrações do desktop"
 source: desktop-art.md
-source_sha: "2f2c97c43a39913448dcbf807ea667856ba3cdc5"
+source_sha: "4894682fff37533f71aa6f5c2fe23557056e2e62"
 translation: machine
 ---
 
@@ -11,7 +11,7 @@ Uma figura conta um estado: a pessoa sabe onde está mesmo com o texto coberto. 
 
 ## O mundo
 
-O Atlas é uma carta náutica do seu trabalho: globo, rota, porto, navio, luz e tripulação. A primeira abertura tem o globo, a introdução do Crew tem o navio. As figuras de estado são as anotações da carta: **a própria coisa** (uma pasta, um servidor, um crewmate, um sino), sobre o mar, com uma rota tracejada quando algo está a caminho ou era esperado de algum lugar.
+O Atlas é uma carta náutica do seu trabalho: globo, mapa, rota, porto, navio, luz e tripulação. A primeira abertura tem o globo, a introdução do Crew tem o navio. As figuras de estado são as anotações da carta: **a própria coisa** (uma pasta, um servidor, um crewmate, um sino), sobre o mar, com uma rota tracejada quando algo está a caminho ou era esperado de algum lugar.
 
 | Parte | Significa |
 |---|---|
@@ -44,7 +44,7 @@ Um lugar mais estreito que 280px desenha a marca sozinho (container query), ent�
 
 ## Movimento
 
-Uma chegada de 360ms quando o estado aparece, depois parado. Nada fica em laço (uma figura em laço gasta CPU em uma tela ociosa, `docs/perf/linux-webkit-study.md`), e movimento reduzido mostra o quadro final. Os desenhos são baixados no primeiro uso.
+Uma chegada quando o estado aparece (360ms no desenho de linha, 520ms na cena de tela inteira), depois parado. Nada fica em laço (uma figura em laço gasta CPU em uma tela ociosa, `docs/perf/linux-webkit-study.md`), e movimento reduzido mostra o quadro final. Os desenhos são baixados no primeiro uso.
 
 ## Como usar
 
@@ -55,7 +55,11 @@ Uma chegada de 360ms quando o estado aparece, depois parado. Nada fica em laço 
 </EmptyState>
 ```
 
-`Art` está em `apps/desktop/src/lib/art/Art.svelte`; as cenas em `scenes.ts`, as peças comuns em `parts.ts`. Uma cena nova precisa de um assunto próprio (`scenes.test.ts` falha em gêmeas). `bun run rules` acusa um `EmptyState` novo sem `art`; quando ele não deve ter, diga o motivo logo acima: `<!-- art: none, <motivo> -->`.
+`Art` está em `apps/desktop/src/lib/art/Art.svelte`; as cenas em `scenes.ts`, as peças comuns em `parts.ts`. Uma cena nova precisa de um assunto próprio (`scenes.test.ts` falha em gêmeas). Uma lista vazia que não precisa de botão usa `ArtNote`. Um estado que não é um `EmptyState` coloca `Art` onde iria o ícone grande; em uma linha, dentro de uma caixa de 56px de largura.
+
+Para adicionar uma: reuse uma cena quando a situação for a mesma; senão, adicione uma entrada em `scenes.ts` (o tom, o assunto, o mundo) com as peças de `parts.ts`. Uma cena de tela inteira também é um componente em `art/big/`, listado em `Art.svelte` (`WHOLE`) e em `ArtFill.svelte`.
+
+A regra `empty-state-art` (`scripts/rules/run.ts`, rodada por `bun run rules`) acusa um `EmptyState` novo sem `art` em `apps/desktop/src`; quando ele não deve ter, diga o motivo logo acima: `<!-- art: none, <motivo> -->`. Ela lê só `EmptyState`: um estado montado à mão não é verificado.
 
 ## Nunca é desenhado
 

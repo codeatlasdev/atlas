@@ -198,6 +198,17 @@ export const CHECKS: Check[] = [
 	},
 	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc --no-fail-fast", ci: ["rust-macos", "rust-linux", "rust-windows"], heavy: true },
 	{
+		// The named fault tests of hostd and its budgets (#1571). CI runs the same tests in nextest; the budgets and the
+		// long list run every night (.github/workflows/hostd-faults.yml).
+		id: "hostd-faults",
+		area: "rust",
+		cmd: "bun run hostd:faults --short",
+		only: ["crates/atlas-host/**", "crates/atlas-cli/tests/hostd/**", "crates/atlas-cli/src/commands/hostd*", "crates/atlas-core/src/sys/**"],
+		ci: ["rust-macos", "rust-linux"],
+		ciRun: "cargo nextest run --workspace --locked",
+		heavy: true,
+	},
+	{
 		id: "deny", volatile: true,
 		area: "rust",
 		cmd: "cargo deny check",

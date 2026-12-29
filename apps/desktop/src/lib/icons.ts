@@ -1,4 +1,4 @@
-import data from "./icon-data/icons.json";
+import { createSubscriber } from "svelte/reactivity";
 
 /** Mapping tables of material-icon-theme (the subset the resolver reads). */
 interface IconManifest {
@@ -32,8 +32,33 @@ export function resolveFolder(m: IconManifest, name: string, open: boolean): str
 	return (open ? m.folderNamesExpanded[n] : m.folderNames[n]) ?? (open ? m.folderOpen : m.folder);
 }
 
-const manifest: IconManifest & { svgs: Record<string, string> } = data;
+type IconTable = IconManifest & { svgs: Record<string, string> };
 
-/** Inline SVG markup (16x16 viewBox, for `{@html}`). Inline avoids img-src/CSP concerns. */
-export const fileIcon = (name: string) => manifest.svgs[resolveFile(manifest, name)];
-export const folderIcon = (name: string, open: boolean) => manifest.svgs[resolveFolder(manifest, name, open)];
+/**
+ * Inline SVG markup (16x16 viewBox, for `{@html}`; inline avoids img-src/CSP concerns) from a table that arrives
+ * later: "" until then, and whatever read it in markup or a derived is drawn again when it does.
+ */
+export function iconSet(load: () => Promise<IconTable>) {
+	let table: IconTable | undefined;
+	let changed = () => {};
+	const subscribe = createSubscriber((update) => void (changed = update));
+	const ready = load().then((t) => {
+		table = t;
+		changed();
+	});
+	const svg = (id: (t: IconTable) => string) => {
+		subscribe();
+		return table ? table.svgs[id(table)] : "";
+	};
+	return {
+		ready,
+		file: (name: string) => svg((t) => resolveFile(t, name)),
+		folder: (name: string, open: boolean) => svg((t) => resolveFolder(t, name, open)),
+	};
+}
+
+// 1.3 MB of SVG: its own chunk, asked for as soon as this module runs, so it is there before the first file listing.
+const icons = iconSet(() => import("./icon-data/icons.json").then((m) => m.default));
+export const iconsReady = icons.ready;
+export const fileIcon = icons.file;
+export const folderIcon = icons.folder;

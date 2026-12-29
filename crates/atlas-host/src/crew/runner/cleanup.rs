@@ -10,10 +10,43 @@ use crate::crew::store::{CrewStore, Crewmate, Stage, Task, TaskState};
 use crate::crew::{events, now_s};
 use crate::server::Hub;
 
+macro_rules! stage_codes {
+    ($($name:ident = $code:literal),+ $(,)?) => {
+        /// Every step a queued task can be said to be on (`Stage::code`). Each client words each one: the list is
+        /// written to `testdata/crew/crew_task_words.json`, which their tests walk.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum StageCode {
+            $($name),+
+        }
+
+        impl StageCode {
+            #[cfg(test)]
+            pub(crate) const ALL: &[Self] = &[$(Self::$name),+];
+
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$name => $code),+
+                }
+            }
+        }
+    };
+}
+
+stage_codes! {
+    CleaningPrevious = "cleaning_previous",
+    CleanupStuck = "cleanup_stuck",
+    PreviousGate = "previous_gate",
+    CheckingEngine = "checking_engine",
+    GettingProject = "getting_project",
+    PreparingWorkspace = "preparing_workspace",
+    ServerBusy = "server_busy",
+    GroupBusy = "group_busy",
+}
+
 /// The clean-up of a task whose turn has ended.
 pub(super) struct Closing {
-    /// What the next task is told it waits for (`Stage::code`).
-    pub(super) code: &'static str,
+    /// What the next task is told it waits for.
+    pub(super) code: StageCode,
     /// It had a tree of its own: the next task starts beside this clean-up.
     pub(super) side: bool,
 }
@@ -25,11 +58,9 @@ impl CrewmateRunner {
     }
 }
 
-/// [`Closing::code`] of a clean-up that failed and is tried again.
-pub(super) const CLEANUP_STUCK: &str = "cleanup_stuck";
-
 /// Set what a queued task is waiting on (`Stage`); the time it began stays while the code does.
-pub(super) fn set_stage(task: &mut Task, code: &str, after: Option<&str>) -> bool {
+pub(super) fn set_stage(task: &mut Task, code: StageCode, after: Option<&str>) -> bool {
+    let code = code.as_str();
     if task.state != TaskState::Queued
         || task
             .stage
@@ -54,8 +85,8 @@ pub(super) fn set_stage(task: &mut Task, code: &str, after: Option<&str>) -> boo
 /// A step of a start that takes this long is told: a quick one is over before anybody could read it.
 pub(super) const SLOW_START: Duration = Duration::from_secs(1);
 
-/// Note the step of its start `task` is on (`Stage::code`).
-pub(super) fn say_stage(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) {
+/// Note the step of its start `task` is on.
+pub(super) fn say_stage(hub: &Hub, crewmate_id: &str, task_id: &str, code: StageCode) {
     if let Some(r) = hub.crew.runners.0.lock().get_mut(crewmate_id) {
         r.doing.insert(task_id.to_string(), code);
     }
@@ -79,7 +110,13 @@ pub(super) async fn tell_start(hub: &Hub, crewmate_id: &str, task_id: &str) {
 }
 
 /// [`set_stage`] on the stored task, told when it changed.
-fn publish_stage(hub: &Hub, crewmate_id: &str, task_id: &str, code: &str, after: Option<&str>) {
+fn publish_stage(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    code: StageCode,
+    after: Option<&str>,
+) {
     if let Ok(Some((task, true))) = hub
         .crew
         .store
@@ -103,7 +140,7 @@ pub(super) fn say_held(hub: &Hub, crewmate_id: &str) {
 
 /// Note that `task_id` is being cleaned up after, and wake the worker: what waits behind it says so, and what does
 /// not have to wait starts.
-fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: &'static str) {
+fn set_closing(hub: &Hub, crewmate_id: &str, task_id: &str, code: StageCode) {
     if let Some(r) = hub.crew.runners.0.lock().get_mut(crewmate_id) {
         let side = r.decided.get(task_id) == Some(&true);
         r.closing
@@ -131,7 +168,7 @@ async fn stop_services(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
             if let Some(mut task) = hub.crew.store.task(crewmate_id, task_id) {
                 outcome::push_step(hub, crewmate_id, &mut task, &text);
             }
-            set_closing(hub, crewmate_id, task_id, CLEANUP_STUCK);
+            set_closing(hub, crewmate_id, task_id, StageCode::CleanupStuck);
             hub.broadcast(events::crewmate_updated(crewmate_id));
         }
         if began.elapsed() >= crate::crew::devenv::give_up() {
@@ -200,7 +237,7 @@ pub(crate) fn hold_cleanup(hub: Arc<Hub>, crewmate_id: String, task_id: String, 
         crewmate_id: crewmate_id.clone(),
         task_id: task_id.clone(),
     };
-    set_closing(&hub, &crewmate_id, &task_id, "cleaning_previous");
+    set_closing(&hub, &crewmate_id, &task_id, StageCode::CleaningPrevious);
     tokio::spawn(async move {
         let _running = guard;
         stop_services(&hub, &crewmate_id, &task_id).await;
@@ -232,14 +269,14 @@ pub(super) async fn clean_up(hub: &Arc<Hub>, crewmate: &Crewmate, task_id: &str,
     let cleanup = async {
         let gate = crate::crew::devenv::gate::running(hub, task_id);
         let code = if gate {
-            "previous_gate"
+            StageCode::PreviousGate
         } else {
-            "cleaning_previous"
+            StageCode::CleaningPrevious
         };
         set_closing(hub, &crewmate.id, task_id, code);
         crate::crew::devenv::gate::settle(hub, task_id).await;
         if gate {
-            set_closing(hub, &crewmate.id, task_id, "cleaning_previous");
+            set_closing(hub, &crewmate.id, task_id, StageCode::CleaningPrevious);
         }
         // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
         // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.

@@ -90,20 +90,32 @@ The job's own process is `atlas hostd --supervise`, which starts hostd and start
 
 | What happens | Terminals and their programs | hostd | Test |
 |---|---|---|---|
-| Atlas Desktop quits, crashes or is killed | stay | stays | `moves_into…` (client killed) |
-| Force quit from the Dock (macOS), with hostd run by launchd | stay: hostd is in the job's coalition, not the app's | stays | `moves_into…` (coalitions); by hand |
+| Atlas Desktop quits, crashes or is killed | stay | stays | `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` (client killed, macOS) |
+| Force quit from the Dock (macOS), with hostd run by launchd | stay: hostd is in the job's coalition, not the app's | stays | `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` (coalitions); by hand |
 | Force quit from the Dock, with a hostd not run by launchd | **end** | ends | by hand |
-| hostd is updated or upgraded | stay | replaced live | `moves_into…`, `upgrade.rs` |
-| The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `restarts_a_killed…` |
-| hostd crashes or is killed (`kill -9`), macOS and Linux | stay; the new hostd takes them back | a new one within 12 s under the service; without it, when a client next asks | `keeper.rs` |
+| hostd is updated or upgraded | stay | replaced live | `upgrade_hands_live_ptys_to_a_new_hostd_without_killing_the_program` |
+| The update fails, or hostd or its successor dies in the middle of it | stay | the old one goes on, or a new one takes them back | `failed_upgrade_leaves_the_old_hostd_and_its_ptys_running`, `successor_dying_before_confirming_gives_the_ptys_back`, `kill_in_the_middle_of_a_live_upgrade_keeps_every_terminal` |
+| The supervisor is killed | stay | stays; launchd or systemd starts a new supervisor | `the_service_restarts_a_killed_hostd_and_not_a_stopped_one` (macOS) |
+| hostd crashes or is killed (`kill -9`), macOS and Linux | stay; the new hostd takes them back; output read and not yet written is lost | a new one within 12 s under the service; without it, when a client next asks | `ten_crashes_in_a_row_cost_no_terminal`, `kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read` |
 | hostd crashes, Windows | **end**; their scrollback stays | a new one when a client next asks | none |
-| hostd crashes, is killed or is updated while a project chat's turn runs (macOS and Linux) | the engine goes on; its thread has every line once | replaced | `chat_keeper.rs` |
-| The same while a crewmate's claude or omp turn runs (macOS and Linux) | the engine goes on; the task ends once | replaced | `crew_keeper.rs` |
-| The keeper is killed or crashes | stay while hostd runs; hostd starts another and gives it the terminals (their exit codes are then unknown) | stays | `a_killed_keeper…` |
-| `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `restarts_a_killed…`, `idle.rs` |
-| Log out or reboot | **end**; their scrollback stays | starts again at the next login | by hand |
+| The runtime of hostd stops answering | stay | restarts itself under the supervisor, else is left running | `a_stuck_hostd_under_the_supervisor_restarts_and_keeps_every_terminal`, `a_stuck_hostd_that_nothing_would_restart_is_left_running` |
+| hostd passes its memory limit | stay | drops caches and records it | `a_silent_runtime_and_a_large_footprint_are_each_reported_once` |
+| hostd crashes, is killed or is updated while a project chat's turn runs (macOS and Linux) | the engine goes on; its thread has every line once | replaced | `kill_9_while_text_streams_keeps_every_engine_and_every_word_once`, `an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing` |
+| The same while a crewmate's claude or omp turn runs (macOS and Linux) | the engine goes on; the task ends once | replaced | `a_killed_hostd_takes_the_turn_up_again`, `an_update_leaves_the_turn_running` |
+| The keeper is killed, crashes or hangs | stay while hostd runs; hostd starts another and gives it the terminals (their exit codes are then unknown) | stays | `a_killed_keeper_is_said_and_replaced_and_the_terminals_stay_protected`, `a_hung_keeper_never_blocks_the_start_and_its_terminals_come_back` |
+| hostd and the keeper are both gone (power loss) | **end**; folder, title, size and screen come back with a new shell | the next one restores from disk | `ten_terminals_come_back_after_a_power_loss_with_folder_title_size_and_screen` |
+| The disk is full or the folder cannot be written | stay; nothing new is saved | stays and says it | `a_folder_that_cannot_be_written_keeps_terminals_and_is_said_once_until_it_can` |
+| The computer sleeps and wakes | stay | stays | by hand |
+| The clock is moved back | stay | keeps its limit of restarts per hour | `a_clock_that_went_back_keeps_the_limit` |
+| 50 terminals | stay | the keeper stays small and quiet | `a_keeper_stays_small_with_50_terminals_and_uses_no_cpu_when_quiet` |
+| A program prints without end | stay | keeps streaming | `a_client_that_never_reads_is_dropped_with_a_reason_and_can_reattach` |
+| A client stops reading | stay; that client is dropped and can attach again | stays | `a_client_that_never_reads_does_not_freeze_the_keeper` |
+| A client reads a 300 MB session | stay; echo under 50 ms (p99) | grows under 50 MB | `measure_big_session` (every night) |
+| `atlas hostd --stop`, or 10 idle minutes | stopped with it | stays away until a client asks | `the_service_restarts_a_killed_hostd_and_not_a_stopped_one` |
+| Log out | **end**; offered again with their scrollback | starts again at the next login | `after_a_stop_or_a_logout_the_terminals_are_offered_again`; by hand |
+| Reboot | **end**; offered again with their scrollback | starts again at the next login | `a_pid_reused_after_a_reboot_is_neither_taken_for_the_terminal_nor_signalled`; by hand |
 
-The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` and `restarts_a_killed…` is `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, both in `service.rs` (macOS). Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
+`bun run hostd:faults` runs these tests on throwaway hostd folders and holds the budgets of `scripts/hostd-budgets.json` (`--long`, every night, adds repeats and the measurements). Before each release, by hand, on macOS and Linux: open a terminal running `sleep 600`, then (1) put the computer to sleep for a minute and wake it, and check the same process still runs; (2) log out and in, and (3) reboot, each time checking that `atlas term return` lists the terminal and runs nothing until asked. The tests are in `crates/atlas-cli/tests/hostd/` and `crates/atlas-host/`; the `service.rs` ones are macOS only. Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
 
 #### hostd looks after itself
 

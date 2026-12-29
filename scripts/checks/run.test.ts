@@ -232,7 +232,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 	});
 
 	test("no check was dropped: the full gate is these 18, and the runner runs each of them", async () => {
-		const all = ["fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build"];
+		const all = ["fmt", "lockfile", "changelog", "clippy", "nextest", "doctests", "hostd-faults", "deny", "skills", "workflows", "desktop", "i18n", "mobile", "relay", "scripts", "scripts-types", "dup", "unused", "rules", "site-check", "site-build"];
 		expect(CHECKS.filter((k) => k.cmd).map((k) => k.id)).toEqual(all);
 		const r = repo();
 		const planned = plan(undefined).commands;

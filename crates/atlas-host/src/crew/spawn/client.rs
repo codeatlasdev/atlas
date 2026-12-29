@@ -225,6 +225,7 @@ impl Client {
                 oom_cap,
                 oom_source,
                 oom_shared,
+                ..
             } => Ok((
                 exited,
                 code,
@@ -234,6 +235,16 @@ impl Client {
                     shared: oom_shared,
                 }),
             )),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// The process `session` was started as; 0 from a helper that does not say ([`CAP_SESSION_PID`]).
+    ///
+    /// [`CAP_SESSION_PID`]: super::protocol::CAP_SESSION_PID
+    pub fn session_pid(&self, session: u64) -> io::Result<u32> {
+        match self.call(&Request::Wait { session })?.0 {
+            Response::Exit { pid, .. } => Ok(pid),
             other => Err(unexpected(other)),
         }
     }

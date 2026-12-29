@@ -26,6 +26,9 @@ impl ServiceManager {
     /// Record the root process just spawned for `name`: a crash of this process leaves the record,
     /// and the next sweep reaps the tree. Best effort: a full disk must not stop a service.
     pub(crate) fn register_root(&self, name: &str, pid: u32, kind: Kind) {
+        // First, before the root can start a child outside the job.
+        #[cfg(windows)]
+        atlas_core::sys::adopt_task(&self.session_tag(name), pid);
         let root = Root {
             session: self.session_tag(name),
             owner: Owner::current(),

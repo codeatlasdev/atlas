@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "cb6dde418b187fc22583d02f9e3c859aa17145b3"
+source_sha: "617ded9907207ae1a386bd3b61ddc47951cf7da8"
 translation: machine
 ---
 
@@ -92,20 +92,32 @@ O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e 
 
 | O que acontece | Terminais e seus programas | hostd | Test |
 |---|---|---|---|
-| O Atlas Desktop fecha, trava ou é morto | continuam | continua | `moves_into…` (cliente morto) |
-| Forçar Encerrar pelo Dock (macOS), com o hostd executado pelo launchd | continuam: o hostd está na coalizão do job, não na do app | continua | `moves_into…` (coalizões); à mão |
+| O Atlas Desktop fecha, trava ou é morto | continuam | continua | `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` (cliente morto, macOS) |
+| Forçar Encerrar pelo Dock (macOS), com o hostd executado pelo launchd | continuam: o hostd está na coalizão do job, não na do app | continua | `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` (coalizões); à mão |
 | Forçar Encerrar pelo Dock, com um hostd que o launchd não executa | **acabam** | acaba | à mão |
-| O hostd é atualizado | continuam | trocado ao vivo | `moves_into…`, `upgrade.rs` |
-| O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `restarts_a_killed…` |
-| O hostd trava ou é morto (`kill -9`), macOS e Linux | continuam; o novo hostd os pega de volta | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `keeper.rs` |
+| O hostd é atualizado | continuam | trocado ao vivo | `upgrade_hands_live_ptys_to_a_new_hostd_without_killing_the_program` |
+| A atualização falha, ou o hostd ou o sucessor morre no meio dela | continuam | o antigo segue, ou um novo os pega de volta | `failed_upgrade_leaves_the_old_hostd_and_its_ptys_running`, `successor_dying_before_confirming_gives_the_ptys_back`, `kill_in_the_middle_of_a_live_upgrade_keeps_every_terminal` |
+| O supervisor é morto | continuam | continua; o launchd ou o systemd inicia um novo supervisor | `the_service_restarts_a_killed_hostd_and_not_a_stopped_one` (macOS) |
+| O hostd trava ou é morto (`kill -9`), macOS e Linux | continuam; o novo hostd os pega de volta; a saída lida e ainda não gravada se perde | um novo em até 12 s com o serviço; sem ele, quando um cliente pedir | `ten_crashes_in_a_row_cost_no_terminal`, `kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read` |
 | O hostd trava, Windows | **acabam**; o histórico fica | um novo quando um cliente pedir | nenhum |
-| O hostd trava, é morto ou é atualizado enquanto o turno de um chat de projeto roda (macOS e Linux) | o motor continua; a conversa mostra cada linha uma vez | substituído | `chat_keeper.rs` |
-| O mesmo enquanto o turno do claude ou do omp de um crewmate roda (macOS e Linux) | o motor continua; a tarefa termina uma vez | substituído | `crew_keeper.rs` |
-| O guardião é morto ou trava | continuam enquanto o hostd roda; o hostd inicia outro e lhe entrega os terminais (os códigos de saída ficam desconhecidos) | continua | `a_killed_keeper…` |
-| `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `restarts_a_killed…`, `idle.rs` |
-| Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
+| O runtime do hostd para de responder | continuam | reinicia sozinho sob o supervisor, senão fica rodando | `a_stuck_hostd_under_the_supervisor_restarts_and_keeps_every_terminal`, `a_stuck_hostd_that_nothing_would_restart_is_left_running` |
+| O hostd passa do limite de memória | continuam | descarta caches e registra | `a_silent_runtime_and_a_large_footprint_are_each_reported_once` |
+| O hostd trava, é morto ou é atualizado enquanto o turno de um chat de projeto roda (macOS e Linux) | o motor continua; a conversa mostra cada linha uma vez | substituído | `kill_9_while_text_streams_keeps_every_engine_and_every_word_once`, `an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing` |
+| O mesmo enquanto o turno do claude ou do omp de um crewmate roda (macOS e Linux) | o motor continua; a tarefa termina uma vez | substituído | `a_killed_hostd_takes_the_turn_up_again`, `an_update_leaves_the_turn_running` |
+| O guardião é morto, falha ou trava | continuam enquanto o hostd roda; o hostd inicia outro e lhe entrega os terminais (os códigos de saída ficam desconhecidos) | continua | `a_killed_keeper_is_said_and_replaced_and_the_terminals_stay_protected`, `a_hung_keeper_never_blocks_the_start_and_its_terminals_come_back` |
+| O hostd e o guardião somem (queda de energia) | **acabam**; pasta, título, tamanho e tela voltam com um shell novo | o próximo restaura do disco | `ten_terminals_come_back_after_a_power_loss_with_folder_title_size_and_screen` |
+| O disco está cheio ou a pasta não pode ser gravada | continuam; nada novo é salvo | continua e avisa | `a_folder_that_cannot_be_written_keeps_terminals_and_is_said_once_until_it_can` |
+| O computador dorme e acorda | continuam | continua | à mão |
+| O relógio é atrasado | continuam | mantém o limite de reinícios por hora | `a_clock_that_went_back_keeps_the_limit` |
+| 50 terminais | continuam | o guardião continua pequeno e quieto | `a_keeper_stays_small_with_50_terminals_and_uses_no_cpu_when_quiet` |
+| Um programa imprime sem parar | continuam | continua transmitindo | `a_client_that_never_reads_is_dropped_with_a_reason_and_can_reattach` |
+| Um cliente para de ler | continuam; esse cliente é desligado e pode se ligar de novo | continua | `a_client_that_never_reads_does_not_freeze_the_keeper` |
+| Um cliente lê uma sessão de 300 MB | continuam; eco abaixo de 50 ms (p99) | cresce menos de 50 MB | `measure_big_session` (toda noite) |
+| `atlas hostd --stop`, ou 10 minutos ocioso | param com ele | fica parado até um cliente pedir | `the_service_restarts_a_killed_hostd_and_not_a_stopped_one` |
+| Sair da sessão | **acabam**; são oferecidos de novo com o histórico | inicia de novo no próximo login | `after_a_stop_or_a_logout_the_terminals_are_offered_again`; à mão |
+| Reiniciar o computador | **acabam**; são oferecidos de novo com o histórico | inicia de novo no próximo login | `a_pid_reused_after_a_reboot_is_neither_taken_for_the_terminal_nor_signalled`; à mão |
 
-Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` e `restarts_a_killed…` é `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, ambos em `service.rs` (macOS). As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
+O `bun run hostd:faults` roda esses testes em pastas de hostd descartáveis e cobra os limites de `scripts/hostd-budgets.json` (`--long`, toda noite, soma repetições e as medições). Antes de cada versão, à mão, no macOS e no Linux: abra um terminal rodando `sleep 600` e então (1) ponha o computador para dormir por um minuto, acorde e confira que o mesmo processo continua; (2) saia da sessão e entre, e (3) reinicie, conferindo a cada vez que o `atlas term return` lista o terminal e não roda nada até você pedir. Os testes ficam em `crates/atlas-cli/tests/hostd/` e `crates/atlas-host/`; os de `service.rs` são só do macOS. As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
 
 #### O hostd cuida de si mesmo
 

@@ -1,5 +1,6 @@
 /** Adding, relinking and cleaning up projects in the sidebar. */
 
+import { marked } from "#lib/shell/notice.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
 import { api, type ProjectView } from "#lib/api.ts";
 import { list } from "#lib/i18n/fmt.ts";
@@ -27,7 +28,7 @@ export async function addFolder(dir: string) {
 	const plan = addPlan(probe);
 	if (plan.kind === "select") {
 		store.selected = plan.id;
-		toast.info(m.sidebar_projects_already_added({ name: probe.name }));
+		marked({ project: plan.id }).info(m.sidebar_projects_already_added({ name: probe.name }));
 		return;
 	}
 	if (plan.inside) {
@@ -51,7 +52,7 @@ async function announceAdded(id: string, fallback: ProjectView) {
 	await store.loadConfig(id);
 	const added = store.projects.find((x) => x.id === id) ?? fallback;
 	const line = addedToast(added, store.configs[id]?.detected ?? null);
-	if (line) toast.info(line);
+	if (line) marked({ project: id }).info(line);
 }
 
 /** Open "Find projects": the dialog fills in while the scan runs. */
@@ -94,7 +95,7 @@ export async function relinkProject(id: string, dir: string) {
 	const p = await store.run("relink", () => api.relink(id, dir));
 	if (!p) return;
 	await store.refresh();
-	toast.success(m.sidebar_projects_relinked({ name: p.name, dir }));
+	marked({ project: p.id }).success(m.sidebar_projects_relinked({ name: p.name, dir }));
 }
 
 /** Take one project out of Atlas: stops its stack if it runs; never touches the folder. */

@@ -271,6 +271,10 @@ export const SCENES = {
 	},
 
 	/* Browser and crashes */
+	"page-waiting": {
+		subject: [...windowFrame, accent("M20 39h.1M32 39h.1M44 39h.1")],
+		world: [...sea, ...routeIn],
+	},
 	"browser-down": {
 		tone: "error",
 		subject: [...windowFrame, tone("M10 38h10l4-7 5 14 3-7h4"), ghost("M40 38h14"), ...cross],
@@ -284,6 +288,12 @@ export const SCENES = {
 			tone("M50 22h.1"),
 			...alert,
 		],
+		world: [...sea],
+	},
+
+	"no-preview": {
+		tone: "warning",
+		subject: [...sheet, ghost("M22 26h20M22 36h14"), ...question],
 		world: [...sea],
 	},
 

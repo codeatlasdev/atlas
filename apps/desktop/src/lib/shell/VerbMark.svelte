@@ -1,8 +1,9 @@
-<!-- What happened, as a small drawing: loaded after startup. Colours are theme tokens; shapes differ, not only colour. -->
+<!-- The project a notice is about (its tile), else what happened as a small drawing: loaded after startup. Colours are theme tokens; shapes differ, not only colour. -->
 <script lang="ts">
+	import ProjectIcon from "./ProjectIcon.svelte";
 	import type { Verb } from "./notice.svelte.ts";
 
-	let { verb }: { verb: Verb } = $props();
+	let { verb, project }: { verb?: Verb; project?: string } = $props();
 
 	/** [the body that takes a wash, the lines over it] */
 	const DRAWN: Record<Verb, [string, string]> = {
@@ -14,11 +15,15 @@
 	};
 </script>
 
-<svg viewBox="0 0 28 28" width="28" height="28" data-verb={verb} aria-hidden="true">
-	<path class="wash" d={DRAWN[verb][0]} />
-	<path d={DRAWN[verb][0]} />
-	<path d={DRAWN[verb][1]} />
-</svg>
+{#if project}
+	<ProjectIcon id={project} size={24} />
+{:else if verb}
+	<svg viewBox="0 0 28 28" width="28" height="28" data-verb={verb} aria-hidden="true">
+		<path class="wash" d={DRAWN[verb][0]} />
+		<path d={DRAWN[verb][0]} />
+		<path d={DRAWN[verb][1]} />
+	</svg>
+{/if}
 
 <style>
 	svg {

@@ -1227,3 +1227,44 @@ fn click_search_bar_starts_search_when_filter_active() {
         assert!(app.logs.log_searching);
     }
 }
+
+/// #1572: `r` on a compose service's tab, with Docker back, runs `compose up` for it.
+#[tokio::test]
+async fn r_on_a_compose_service_tab_runs_compose_up() {
+    let fake = tempfile::TempDir::new().unwrap();
+    let _env = crate::runtime::manager::tests::docker_down::fake_docker(fake.path());
+    let project = tempfile::TempDir::new().unwrap();
+    std::fs::write(project.path().join("compose.yml"), "services: {}\n").unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::write(
+        project.path().join("atlas.yaml"),
+        format!(
+            "name: tui\ninfra:\n  compose_file: compose.yml\nservices:\n  postgres:\n    port: {}\n    hide_logs: false\n",
+            port.local_addr().unwrap().port()
+        ),
+    )
+    .unwrap();
+    let cfg = crate::config::load(project.path()).unwrap();
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mgr = ServiceManager::new(project.path().to_path_buf(), &cfg, tx);
+    let (_, events) = EventHandler::test_channel();
+    let mut app = App::new(cfg, mgr, rx, events, false);
+    app.splash_done = true;
+    app.active_tab = app.tabs.iter().position(|t| t == "postgres").unwrap();
+
+    let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('r'));
+    let message = app.map_key(key).expect("r does something");
+    std::fs::write(fake.path().join("up"), "").unwrap();
+    app.update(message);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while app.manager.get_state("postgres") != Some(ServiceState::Running) {
+        assert!(std::time::Instant::now() < deadline, "never running");
+        app.execute_effects().await;
+        while let Ok(event) = app.manager_rx.try_recv() {
+            app.apply_manager_event(event);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let calls = std::fs::read_to_string(fake.path().join("calls")).unwrap();
+    assert!(calls.contains(" up -d"), "{calls}");
+}

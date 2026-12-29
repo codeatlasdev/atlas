@@ -166,12 +166,9 @@ pub enum ManagerEvent {
     InfraReady {
         app_names: Vec<String>,
     },
-    /// Docker/compose could not bring infra up, or an infra port never opened: these
-    /// command-less services are Failed with `reason` (card note, service log, View logs).
-    /// Applied by every event loop through `ServiceManager::record_failure`.
-    InfraFailed {
-        names: Vec<String>,
-        reason: Note,
+    /// What the Docker watcher saw: every event loop hands it to `ServiceManager::docker_seen`.
+    DockerSeen {
+        seen: Result<(), crate::runtime::docker::Miss>,
     },
     /// Signal from OS (SIGTERM/SIGHUP) — triggers graceful quit.
     Quit,
@@ -217,6 +214,8 @@ pub(crate) struct ManagedService {
     /// Set to true when the service is stopped — health watcher checks this
     /// before emitting StateChanged to avoid flipping Suspended → Failed.
     pub(crate) stopped: Arc<AtomicBool>,
+    /// Held while a compose start of this service runs; dropping it (a stop) lets that start go.
+    pub(crate) compose: Option<Arc<tokio::sync::watch::Sender<()>>>,
     /// stdout/stderr line pumps of the current spawn; aborted on stop/restart so
     /// a grandchild holding the pipes open cannot leak them.
     pub(crate) pumps: Vec<tokio::task::JoinHandle<()>>,
@@ -266,6 +265,9 @@ pub(crate) struct Sched {
     /// Queued by `start_app_services`; cleared when the child is spawned or the
     /// service is failed by the scheduler.
     pub(crate) pending_start: bool,
+    /// A compose service that was up, or meant to be, and failed only because no Docker daemon answered:
+    /// it is started again when one does.
+    pub(crate) lost_docker: bool,
     /// Child exited 0 and no restart follows (one-shot finished, or `restart: no`).
     pub(crate) completed_ok: bool,
     /// Restart budget spent.
@@ -421,6 +423,7 @@ impl Sched {
         self.completed_ok = false;
         self.fail_reason = None;
         self.paused_by = None;
+        self.lost_docker = false;
     }
 
     pub(crate) fn from_def(def: &crate::config::ServiceDef) -> Self {
@@ -439,6 +442,7 @@ impl Sched {
             spawned: false,
             waiting: None,
             pending_start: false,
+            lost_docker: false,
             completed_ok: false,
             gave_up: false,
             fail_reason: None,

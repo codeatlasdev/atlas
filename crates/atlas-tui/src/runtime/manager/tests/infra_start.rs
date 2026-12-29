@@ -64,7 +64,9 @@ async fn run_until_infra_ready(
                 ManagerEvent::StateChanged { name, state } => {
                     mgr.update_state(name, state.clone());
                 }
-                ManagerEvent::InfraFailed { names, reason } => mgr.record_failure(names, reason),
+                ManagerEvent::Offloop(finished) => {
+                    mgr.settle(finished.clone()).await;
+                }
                 _ => {}
             }
             let done = matches!(ev, ManagerEvent::InfraReady { .. });

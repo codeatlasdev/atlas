@@ -40,7 +40,7 @@ impl App {
                 );
                 self.effects.push_back(Effect::StopService(name));
             }
-            Message::RestartService(name) if !self.manager.runs_process(&name) => {
+            Message::RestartService(name) if !self.manager.can_restart(&name) => {
                 self.say_cannot_restart(&name);
             }
             Message::RestartService(name) => {
@@ -123,7 +123,7 @@ impl App {
             Message::ServiceMenuAction { name, action } => {
                 self.layer = Layer::Dashboard;
                 match action {
-                    ServiceMenuAction::Restart if !self.manager.runs_process(&name) => {
+                    ServiceMenuAction::Restart if !self.manager.can_restart(&name) => {
                         self.say_cannot_restart(&name);
                     }
                     ServiceMenuAction::Restart => {

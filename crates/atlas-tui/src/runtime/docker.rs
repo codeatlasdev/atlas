@@ -1,20 +1,37 @@
 use atlas_core::sys::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use tokio::io::AsyncReadExt as _;
 use tokio::process::Command;
+use tokio::sync::watch;
 
 use super::health;
 use super::note::Note;
-use super::service::ServiceState;
+
+/// How long the daemon gets to answer before it counts as down: a project whose Docker is off says so
+/// this fast, and a daemon that hangs (Docker Desktop half started) never holds a start.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
 pub struct DockerManager {
     compose_file: PathBuf,
     root_dir: PathBuf,
-    state: ServiceState,
+    /// One `compose up` of this project at a time.
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Why a [`DockerManager::up`] did not bring the containers up.
+#[derive(Debug)]
+pub enum UpError {
+    /// The daemon cannot be reached (down, not installed, not allowed): worth trying again once it answers.
+    NoDaemon(Note),
+    Failed(Note),
+    /// Every service that asked for it was stopped meanwhile.
+    Cancelled,
 }
 
 impl DockerManager {
@@ -22,73 +39,96 @@ impl DockerManager {
         Self {
             compose_file: root_dir.join(compose_file),
             root_dir: root_dir.to_path_buf(),
-            state: ServiceState::Stopped,
+            lock: Arc::default(),
         }
     }
 
-    pub fn state(&self) -> &ServiceState {
-        &self.state
+    fn compose(&self) -> Command {
+        let mut cmd = docker_command();
+        cmd.args(["compose", "-f"]);
+        cmd.arg(&self.compose_file);
+        cmd.current_dir(&self.root_dir);
+        cmd
     }
 
-    /// Run `docker compose up -d`, retrying once. Returns the failure reason on error.
+    /// `docker compose up -d` for `services` (all of the project when empty, or when one of them is not a
+    /// compose service). A daemon that is only slow is not waited out when `ports` (theirs) all answer.
+    /// `cancel` resolves when its senders are gone: the compose tree is then ended.
     /// Never prints: callers run inside the TUI's alternate screen.
-    pub async fn start(&mut self, services: &[&str]) -> Result<(), Note> {
-        self.state = ServiceState::Starting;
-
-        // A slow daemon is not fatal: compose up below reports the real failure.
-        wait_for_docker_daemon(Duration::from_secs(15)).await;
+    pub async fn up(
+        &self,
+        services: &[String],
+        ports: &[u16],
+        cancel: &mut watch::Receiver<()>,
+    ) -> Result<(), UpError> {
+        let _one = tokio::select! {
+            guard = self.lock.lock() => guard,
+            _ = cancel.changed() => return Err(UpError::Cancelled),
+        };
+        match probe().await {
+            Ok(()) => {}
+            Err(Miss::Gone(reason)) => return Err(UpError::NoDaemon(reason)),
+            Err(Miss::Silent) if all_answer(ports).await => {}
+            Err(Miss::Silent) => return Err(UpError::NoDaemon(daemon_down())),
+        }
+        let services = self.compose_services(services).await;
 
         let mut last_err = Note::plain("");
+        let mut daemon_gone = false;
         for attempt in 0..2 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-            let mut cmd = docker_command();
-            cmd.args(["compose", "-f"]);
-            cmd.arg(&self.compose_file);
-            cmd.args(["up", "-d"]);
-            for svc in services {
-                cmd.arg(svc);
-            }
-            cmd.current_dir(&self.root_dir);
-
-            match cmd.output().await {
-                Ok(output) if output.status.success() => {
-                    if let Some(reason) = self.unpublished(services).await {
-                        last_err = reason;
-                        break;
-                    }
-                    self.state = ServiceState::Running;
-                    return Ok(());
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = cancel.changed() => return Err(UpError::Cancelled),
                 }
-                Ok(output) => {
-                    last_err = diagnose_compose_failure(
-                        output.status.code(),
-                        &String::from_utf8_lossy(&output.stderr),
-                    );
+            }
+            let mut cmd = self.compose();
+            cmd.args(["up", "-d"]).args(services);
+            match run_cancellable(cmd, cancel).await {
+                Ok(None) => return Err(UpError::Cancelled),
+                Ok(Some((status, _))) if status.success() => {
+                    return match self.unpublished(services).await {
+                        Some(reason) => Err(UpError::Failed(reason)),
+                        None => Ok(()),
+                    };
+                }
+                Ok(Some((status, stderr))) => {
+                    daemon_gone = hint(&stderr) == Some("docker.daemon_down");
+                    last_err = diagnose_compose_failure(status.code(), &stderr);
                 }
                 Err(e) => {
-                    last_err = diagnose_spawn_failure(&e, &login_path());
-                    // No retry helps a binary that is not there.
-                    if e.kind() == std::io::ErrorKind::NotFound {
-                        break;
-                    }
+                    return Err(UpError::NoDaemon(diagnose_spawn_failure(&e, &login_path())));
                 }
             }
         }
-        self.state = ServiceState::Failed;
-        Err(last_err)
+        Err(if daemon_gone {
+            UpError::NoDaemon(last_err)
+        } else {
+            UpError::Failed(last_err)
+        })
+    }
+
+    /// `names` when the compose file has every one of them as a service, else nothing (the whole project).
+    async fn compose_services<'a>(&self, names: &'a [String]) -> &'a [String] {
+        if names.is_empty() {
+            return names;
+        }
+        let mut cmd = self.compose();
+        cmd.args(["config", "--services"]).kill_on_drop(true);
+        let Ok(Ok(out)) = tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await else {
+            return &[];
+        };
+        let listed = String::from_utf8_lossy(&out.stdout);
+        let all_known = names.iter().all(|n| listed.lines().any(|l| l.trim() == n));
+        if all_known { names } else { &[] }
     }
 
     /// `up -d` succeeding does not mean the ports are published: a second `up` of a project whose port another
     /// checkout holds exits 0 and starts the container with none. What answers on that port is then the other
     /// checkout's database, so it is a failure. A docker that cannot answer the question is not one.
-    async fn unpublished(&self, services: &[&str]) -> Option<Note> {
-        let mut ps = docker_command();
-        ps.args(["compose", "-f"]);
-        ps.arg(&self.compose_file);
+    async fn unpublished(&self, services: &[String]) -> Option<Note> {
+        let mut ps = self.compose();
         ps.args(["ps", "-q"]).args(services);
-        ps.current_dir(&self.root_dir);
         let ids = String::from_utf8(ps.output().await.ok()?.stdout).ok()?;
         let ids: Vec<&str> = ids.split_whitespace().collect();
         if ids.is_empty() {
@@ -98,32 +138,88 @@ impl DockerManager {
         inspect.arg("inspect").args(ids);
         unpublished_port(&inspect.output().await.ok()?.stdout)
     }
+}
 
-    pub async fn stop(&mut self) {
-        self.state = ServiceState::Stopped;
-        let mut cmd = docker_command();
-        cmd.args(["compose", "-f"]);
-        cmd.arg(&self.compose_file);
-        cmd.arg("down");
-        cmd.current_dir(&self.root_dir);
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
-        let _ = cmd.status().await;
-    }
+/// Why no daemon can be counted on right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Miss {
+    /// Docker answered that there is none to use (down, not installed, not allowed).
+    Gone(Note),
+    /// Nothing within [`PROBE_TIMEOUT`]: a hung daemon, or a loaded machine. On its own this fails nothing
+    /// that still answers.
+    Silent,
+}
 
-    pub async fn check_port(&self, port: u16) -> bool {
-        health::check_port("127.0.0.1", port, Duration::from_secs(2)).await
-    }
+/// What a person is told once silence does mean down: the port is closed too.
+pub fn daemon_down() -> Note {
+    Note::new("docker.daemon_down", json!({}))
+}
 
-    pub async fn is_docker_available() -> bool {
-        let mut cmd = docker_command();
-        cmd.args(["info"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        tokio::time::timeout(Duration::from_secs(3), cmd.status())
-            .await
-            .is_ok_and(|r| r.is_ok_and(|s| s.success()))
+/// Whether a daemon answers, within [`PROBE_TIMEOUT`]; else why not.
+pub async fn probe() -> Result<(), Miss> {
+    let mut cmd = docker_command();
+    cmd.args(["version", "--format", "{{.Server.Version}}"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
+        Err(_) => Err(Miss::Silent),
+        Ok(Err(e)) => Err(Miss::Gone(diagnose_spawn_failure(&e, &login_path()))),
+        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) => match hint(&String::from_utf8_lossy(&out.stderr)) {
+            Some("docker.permission") => Err(Miss::Gone(Note::new("docker.permission", json!({})))),
+            _ => Err(Miss::Gone(daemon_down())),
+        },
     }
+}
+
+/// Every one of `ports` answers, and there is at least one: the containers are there.
+async fn all_answer(ports: &[u16]) -> bool {
+    for &port in ports {
+        if !health::check_port("127.0.0.1", port, Duration::from_secs(2)).await {
+            return false;
+        }
+    }
+    !ports.is_empty()
+}
+
+/// Run `cmd` in a tree of its own, keeping its stderr. `None`: cancelled, and the whole tree ended (the
+/// `docker` CLI runs compose as a child, which outlives a kill of `docker` alone).
+async fn run_cancellable(
+    mut cmd: Command,
+    cancel: &mut watch::Receiver<()>,
+) -> std::io::Result<Option<(std::process::ExitStatus, String)>> {
+    #[cfg(unix)]
+    cmd.process_group(0);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn()?;
+    let mut pipe = child.stderr.take();
+    let stderr = tokio::spawn(async move {
+        let mut out = Vec::new();
+        if let Some(pipe) = pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut out).await;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    });
+    let status = tokio::select! {
+        status = child.wait() => status?,
+        _ = cancel.changed() => {
+            super::process::kill_gracefully(&mut child, Duration::from_secs(2)).await;
+            let _ = child.wait().await;
+            stderr.abort();
+            return Ok(None);
+        }
+    };
+    let stderr = tokio::time::timeout(PROBE_TIMEOUT, stderr)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    Ok(Some((status, stderr)))
 }
 
 /// The docker socket URI to use. Priority: `DOCKER_HOST` (the login shell's, so rootless docker and
@@ -157,19 +253,6 @@ fn resolve_docker_host(
                 .and_then(|d| sock(PathBuf::from(d).join("docker.sock")))
         })
         .or_else(|| sock(PathBuf::from("/var/run/docker.sock")))
-}
-
-async fn wait_for_docker_daemon(timeout: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        if DockerManager::is_docker_available().await {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
 }
 
 /// Inject DOCKER_HOST into a tokio Command if we can detect the socket.
@@ -224,23 +307,40 @@ fn unpublished_port(inspect: &[u8]) -> Option<Note> {
     })
 }
 
-/// Why `docker compose up -d` failed, in words that name the fix. The raw stderr stays in the message.
-fn diagnose_compose_failure(code: Option<i32>, stderr: &str) -> Note {
-    let raw = stderr.trim();
-    let lower = raw.to_lowercase();
-    let hint = if lower.contains("permission denied") && lower.contains("docker.sock") {
+/// What Docker's own words say is wrong. The connection errors are the CLI's (moby `client/request.go` and
+/// `client/errors.go`, v28 and master):
+/// - `Cannot connect to the Docker daemon at %s. Is the docker daemon running?`
+/// - `failed to connect to the docker API at %v; check if the path is correct and if the daemon is running: %w`
+/// - `permission denied while trying to connect to the docker API at %v` (older: `… Docker daemon socket at %v`)
+/// - `error during connect: %w`, on Windows with `this error may indicate that the docker daemon is not running`
+///   or `in the default daemon configuration on Windows, the docker client must be run with elevated privileges
+///   to connect`, ending `open //./pipe/docker_engine: The system cannot find the file specified.` (that last
+///   sentence is in the system's language, so it is never matched).
+fn hint(stderr: &str) -> Option<&'static str> {
+    let lower = stderr.to_lowercase();
+    let has = |s: &str| lower.contains(s);
+    if has("permission denied")
+        && (has("docker.sock") || has("docker api") || has("docker daemon socket"))
+    {
         Some("docker.permission")
-    } else if lower.contains("cannot connect to the docker daemon")
-        || lower.contains("is the docker daemon running")
+    } else if has("cannot connect to the docker daemon")
+        || has("is the docker daemon running")
+        || has("failed to connect to the docker api")
+        || has("error during connect")
+        || has("//./pipe/docker")
     {
         Some("docker.daemon_down")
-    } else if lower.contains("'compose' is not a docker command")
-        || lower.contains("unknown shorthand flag: 'f'")
-    {
+    } else if has("'compose' is not a docker command") || has("unknown shorthand flag: 'f'") {
         Some("docker.compose_missing")
     } else {
         None
-    };
+    }
+}
+
+/// Why `docker compose up -d` failed, in words that name the fix. The raw stderr stays in the message.
+fn diagnose_compose_failure(code: Option<i32>, stderr: &str) -> Note {
+    let raw = stderr.trim();
+    let hint = hint(raw);
     let exit = match code {
         Some(c) => Note::new("docker.exit_code", json!({"code": c})),
         None => Note::new("docker.exit_signal", json!({})),
@@ -271,29 +371,27 @@ fn diagnose_spawn_failure(e: &std::io::Error, path: &str) -> Note {
     }
 }
 
-/// Background task: polls `docker info` every 5 s.
-/// Emits `CriticalAlert` when daemon dies or recovers.
+/// Background task: asks the daemon every 5 s and tells the manager (`ServiceManager::docker_seen`). A miss
+/// counts only the second time in a row, so one odd answer on a loaded machine changes nothing.
 /// Does NOT attempt to restart the daemon: restarting the runtime (`orb restart docker`) has crashed OrbStack.
 pub async fn watch_daemon(
     event_tx: tokio::sync::mpsc::UnboundedSender<super::manager::ManagerEvent>,
 ) {
-    use super::manager::ManagerEvent;
-    let mut was_ok = DockerManager::is_docker_available().await;
+    let mut misses = 0u32;
     loop {
         tokio::time::sleep(Duration::from_secs(5)).await;
-        let ok = DockerManager::is_docker_available().await;
-        if !ok && was_ok {
-            was_ok = false;
-            let _ = event_tx.send(ManagerEvent::CriticalAlert {
-                service: "docker".into(),
-                note: Note::new("docker.unreachable", json!({})),
-            });
-        } else if ok && !was_ok {
-            was_ok = true;
-            let _ = event_tx.send(ManagerEvent::CriticalAlert {
-                service: "docker".into(),
-                note: Note::new("docker.recovered", json!({})),
-            });
+        let seen = probe().await;
+        misses = if seen.is_ok() {
+            0
+        } else {
+            misses.saturating_add(1)
+        };
+        if (seen.is_ok() || misses >= 2)
+            && event_tx
+                .send(super::manager::ManagerEvent::DockerSeen { seen })
+                .is_err()
+        {
+            return;
         }
     }
 }
@@ -301,6 +399,26 @@ pub async fn watch_daemon(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1572: Docker's own words for a daemon that is not there, on Windows too, where the system's part of
+    /// the sentence is in the system's language.
+    #[test]
+    fn every_way_docker_says_the_daemon_is_gone_is_recognised() {
+        for said in [
+            "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: O sistema não pode encontrar o arquivo especificado.",
+            "error during connect: this error may indicate that the docker daemon is not running: Get \"http://%2F%2F.%2Fpipe%2Fdocker_engine/v1.45/containers/json\": open //./pipe/docker_engine: The system cannot find the file specified.",
+            "error during connect: in the default daemon configuration on Windows, the docker client must be run with elevated privileges to connect: open //./pipe/docker_engine: Le fichier spécifié est introuvable.",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+        ] {
+            assert_eq!(hint(said), Some("docker.daemon_down"), "{said}");
+        }
+        assert_eq!(
+            hint(
+                "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"
+            ),
+            Some("docker.permission")
+        );
+    }
 
     #[test]
     fn docker_host_returns_none_when_no_socket() {
@@ -331,7 +449,7 @@ mod tests {
         let stderr = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. \
                       Is the docker daemon running?";
         let msg = diagnose_compose_failure(Some(1), stderr).message;
-        assert!(msg.contains("daemon is not running"), "{msg}");
+        assert!(msg.contains("Docker is not running"), "{msg}");
         assert!(
             msg.contains(stderr.trim()),
             "the raw error stays visible: {msg}"

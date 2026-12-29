@@ -101,6 +101,22 @@
 	"panel_problem_silent_missed": "Sem resposta há {seconds}s, {misses} verificações perdidas",
 	"panel_problem_start": "Não conseguiu iniciar",
 	"panel_reason_dependency_failed": "a dependência {dep} falhou",
+	"panel_reason_docker_down": [
+		{
+			"declarations": [
+				"input os"
+			],
+			"selectors": [
+				"os"
+			],
+			"match": {
+				"os=mac": "O Docker não está em execução. Abra o OrbStack ou o Docker Desktop e tente de novo",
+				"os=windows": "O Docker não está em execução. Abra o Docker Desktop e tente de novo",
+				"os=*": "O Docker não está em execução. Inicie o serviço do Docker e tente de novo"
+			}
+		}
+	],
+	"panel_reason_docker_missing": "O Docker não foi encontrado. Instale-o e tente de novo",
 	"panel_reason_empty_command": "não foi possível iniciar: o comando do serviço está vazio",
 	"panel_reason_exited": "encerrou",
 	"panel_reason_exited_error": "encerrou com erro",
@@ -180,6 +196,7 @@
 	"panel_status_some_up": "Rodando: {up} de {total} serviços",
 	"panel_status_starting": "Iniciando: {up} de {total} prontos",
 	"panel_status_stopped": "Tudo parado",
+	"panel_status_try_again": "Tentar de novo",
 	"panel_status_unhealthy": "{name} não está respondendo",
 	"panel_summary_all_healthy": "Tudo saudável",
 	"panel_summary_failed": "{count} com falha",

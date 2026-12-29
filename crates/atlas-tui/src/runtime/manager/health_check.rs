@@ -145,6 +145,9 @@ impl ServiceManager {
             {
                 continue;
             }
+            if super::compose::left_to_compose(svc, self.docker.is_some()) {
+                continue;
+            }
             let child_alive = svc.child.is_some();
             // A service with a command we spawned must have a live child. If it
             // died, the port may still answer (an orphan or another tool holds

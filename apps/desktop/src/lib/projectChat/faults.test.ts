@@ -528,5 +528,6 @@ test("a chat opened while hostd is being updated loads without an error", async 
 	const chat = make();
 	await chat.open();
 	expect(chat.error).toBeUndefined();
-	expect(chat.turns[0].input.text).toBe("go");
+	expect(chat.synced).toBe(true);
+	expect(chat.turns).toHaveLength(1);
 });

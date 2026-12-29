@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "96b35092e132812b17ff5105d3bd4ac2d0b82b6f"
+source_sha: "a4622727206bdaeb8c9f34a89c55a8ea7dd3828c"
 translation: machine
 ---
 
@@ -116,7 +116,7 @@ O hostd informa o que há de errado com ele e mantém os terminais funcionando. 
 | O `hostd.log` cresce | Ele guarda 4 MB no máximo; a parte anterior fica em `hostd.log.1`. Uma linha que se repete é escrita uma vez e depois contada. Um log já acima do limite é cortado na partida. |
 | Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos; a lista de celulares pareados é copiada a cada gravação) entra no lugar. Tokens e convites não ganham cópia; os arquivos de que o próprio leitor cuida (membros, segredos, Telegram, tokens de push) ficam com ele. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
 | Crew, chat, celular ou servidores de linguagem entram em pânico ou não carregam | Essa parte fica desligada e os comandos dela respondem `hostd.part_off`. Os terminais funcionam. |
-| 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas; aquela em que o hostd morrer fica desligada. |
+| 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas, o chat primeiro; aquela em que o hostd morrer fica desligada. |
 | O hostd não consegue gravar na pasta dele (disco cheio, permissões) | Terminais e chats continuam, nada novo é salvo. Fica registrado uma vez, o app mostra, e some sozinho quando a gravação volta a funcionar (tentada a cada 10 s). |
 | O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |
 | O footprint passa de 512 MB | Os caches são descartados e isso fica registrado, e de novo em 2 GB. |

@@ -9,6 +9,7 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import Chat from "#lib/chat/Chat.svelte";
 	import HostNotice from "#lib/components/HostNotice.svelte";
+	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
 	import WallActions from "#lib/chat/WallActions.svelte";
@@ -390,7 +391,8 @@
 			<Button size="sm" variant="ghost" onclick={stay}>{m.common_action_cancel()}</Button>
 		</div>
 	{/if}
-	{#if v(() => c.error) && !offline}
+	<!-- With the chat off in hostd, the notice above says what every refusal would. -->
+	{#if v(() => c.error) && !offline && !hostHealth.off.some((o) => o.part === "chat")}
 		<div class="error" role="alert">{v(() => c.error)}</div>
 	{/if}
 	{#if ready}

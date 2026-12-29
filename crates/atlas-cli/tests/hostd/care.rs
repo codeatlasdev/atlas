@@ -215,6 +215,16 @@ async fn after_three_ends_in_a_minute_only_terminals_start_and_the_rest_comes_ba
     assert_eq!(report["parts_off"].as_array().unwrap().len(), 4, "{report}");
     assert!(c.call("crewmate_list", json!({})).await.is_err());
     a_terminal_works(&c, d.path()).await;
+    // Seen in the real app: the chat came back last, two minutes after its answer had stopped on the screen.
+    let left = || {
+        let off = check(d.path())["parts_off"].clone();
+        let names = off.as_array().into_iter().flatten();
+        names
+            .filter_map(|p| p["part"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    wait_for("the first part back on", || left().len() < 4).await;
+    assert!(!left().contains(&"chat".into()), "{:?}", left());
     wait_for("every part back on", || {
         check(d.path())["parts_off"]
             .as_array()

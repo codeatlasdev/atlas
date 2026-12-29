@@ -36,7 +36,8 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 4] = [Part::Crew, Part::LanguageServers, Part::Phone, Part::Chat];
+    /// In the order they come back after a crash loop: a person waits in front of a chat.
+    pub const ALL: [Part; 4] = [Part::Chat, Part::Crew, Part::Phone, Part::LanguageServers];
 
     pub fn name(self) -> &'static str {
         match self {

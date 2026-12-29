@@ -8,6 +8,8 @@ import { until } from "../../../test/until.ts";
 const calls = [];
 let log = [];
 let options = {};
+/** What hostd says of its own parts. */
+let partsOff = [];
 let capabilities = {};
 let release;
 /** A folder with nothing to say, as git answers it. */
@@ -29,6 +31,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (name !== "host_call") return {};
 		const { cmd, args } = raw;
 		calls.push([cmd, args]);
+		if (cmd === "info") return { parts_off: partsOff };
+		if (cmd === "chat_open" && partsOff.length)
+			throw { code: "hostd.part_off", args: { part: "chat" }, message: "chat is off" };
 		if (cmd === "chat_open")
 			return {
 				agent: "claude",
@@ -60,6 +65,7 @@ afterEach(() => {
 	localStorage.clear();
 	capabilities = {};
 	options = {};
+	partsOff = [];
 });
 
 let n = 0;
@@ -188,4 +194,20 @@ test("an empty chat says the mode and what is true of the folder; pressing a row
 	expect(calls.map((c) => c[0])).not.toContain("chat_send");
 	status = CLEAN;
 	options = {};
+});
+
+// Seen in the real app after three crashes in a minute: "Chat is off" stood there twice, one line under the other.
+test("a chat that is off in the terminal host says so once", async () => {
+	partsOff = [{ part: "chat", code: "crash_loop" }];
+	target = document.createElement("div");
+	document.body.append(target);
+	const tab = { id: "off", kind: "chat", agent: "claude", conversation: "off", worktreeId: "w" };
+	mounted = mount(ChatTab, { target, props: { tab } });
+	await until(
+		() => calls.some(([c]) => c === "chat_open") && /comes back by itself/.test(target.textContent),
+		"the notice",
+	);
+	await new Promise((r) => setTimeout(r, 0));
+	flushSync();
+	expect(target.textContent.match(/Chat is off/g)).toHaveLength(1);
 });

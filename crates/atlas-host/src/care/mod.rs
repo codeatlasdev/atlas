@@ -1,5 +1,5 @@
 //! hostd looking after itself (#1570): its log ([`log`]), its state files ([`state`]), the parts it runs ([`Part`]),
-//! its health ([`health`]) and why it ended ([`ends`]).
+//! its health ([`health`]), the restart of a sick one (`restart`) and why it ended ([`ends`]).
 //!
 //! What it finds is kept in `<dir>/hostd/care.json`, so `atlas hostd --check --json` and `atlas doctor` say it also
 //! when hostd is stuck or gone.
@@ -16,6 +16,7 @@ pub mod ends;
 pub mod health;
 pub mod limits;
 pub mod log;
+pub(crate) mod restart;
 pub mod state;
 
 /// Unclean ends this close together are a crash loop ([`LOOP_ENDS`] of them).
@@ -85,6 +86,8 @@ pub struct Report {
     /// When the recent unclean ends were seen (unix ms).
     pub ends: Vec<u64>,
     pub crash_loop: bool,
+    /// When a sick hostd was ended to be restarted (unix ms), for the last hour.
+    pub restarts: Vec<u64>,
     pub parts_off: Vec<Off>,
     pub damaged: Vec<state::Damaged>,
     pub stuck: Option<Stuck>,

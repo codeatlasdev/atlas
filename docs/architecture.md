@@ -105,7 +105,7 @@ The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_st
 
 #### hostd looks after itself
 
-hostd reports what is wrong with itself and keeps the terminals working. It does not restart itself yet.
+hostd reports what is wrong with itself and keeps the terminals working. When it stops answering for a minute, or grows past its limit, it restarts itself, but only if that ends no terminal (the keeper holds every one) and the service's supervisor starts the next one; at most three times an hour.
 
 | Trouble | What happens |
 |---|---|

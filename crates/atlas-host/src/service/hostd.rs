@@ -485,6 +485,12 @@ fn start_hostd(
     if let Some(sock) = takeover {
         cmd.arg("--takeover").arg(sock).arg("--supervised");
     }
+    // Who restarts it when it ends: a sick hostd ends itself only when someone does.
+    #[cfg(unix)]
+    cmd.env(
+        crate::care::restart::SUPERVISOR_ENV,
+        std::process::id().to_string(),
+    );
     // Its own session: stopping the job (a new definition, an uninstall) ends the supervisor and not the terminals.
     atlas_core::sys::spawn_detached(&mut cmd)
 }

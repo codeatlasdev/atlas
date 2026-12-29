@@ -221,6 +221,11 @@ impl RunnerMap {
         })
     }
 
+    /// Some crewmate has a turn running.
+    pub(crate) fn any_running(&self) -> bool {
+        self.0.lock().values().any(|r| !r.running.is_empty())
+    }
+
     /// Test-only: `task_id` is held for `crewmate_id` as far as `running_tasks` says, without a worker and without taking
     /// one of its slots; `false` lets it go.
     #[cfg(all(test, unix))]

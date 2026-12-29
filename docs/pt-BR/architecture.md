@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "7a328597a60faa249aac7bfc9f0496ecc1b6716d"
+source_sha: 9391f7fd68bed4b2ba041cb67cdd641bb1b3bfaf
 translation: machine
 ---
 
@@ -107,7 +107,7 @@ Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_
 
 #### O hostd cuida de si mesmo
 
-O hostd informa o que há de errado com ele e mantém os terminais funcionando. Ele ainda não se reinicia sozinho.
+O hostd informa o que há de errado com ele e mantém os terminais funcionando. Quando para de responder por um minuto, ou passa do limite, ele se reinicia, mas só se isso não encerrar nenhum terminal (o guardião segura todos) e o supervisor do serviço iniciar o próximo; no máximo três vezes por hora.
 
 | Problema | O que acontece |
 |---|---|

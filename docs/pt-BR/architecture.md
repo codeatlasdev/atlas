@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "6fb10027f87d855fd221cbfca44bed4877899adf"
+source_sha: "e64354e942eb0a5c0d416b75cbeee2ea445cdb07"
 translation: machine
 ---
 
@@ -101,6 +101,21 @@ O processo do próprio job é o `atlas hostd --supervise`, que inicia o hostd e 
 | Sair da sessão ou reiniciar | **acabam**; o histórico fica | inicia de novo no próximo login | à mão |
 
 Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` e `restarts_a_killed…` é `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, ambos em `service.rs` (macOS). As coalizões são lidas com `proc_pidinfo`; o Forçar Encerrar do Dock em si é conferido [à mão](desktop.md#conferir-um-forçar-encerrar). No Linux sem systemd e no Windows, o hostd é iniciado destacado: sobrevive ao app fechar ou travar; não foi verificado se o "Finalizar tarefa" do Gerenciador de Tarefas do Windows o encerra. No Linux sem lingering, os serviços do usuário acabam no último logout; o Atlas nunca muda essa configuração (`atlas hostd --check --json` mostra `service.linger`) e, a partir de um login que sobreviveria a eles (SSH), deixa o hostd destacado.
+
+#### O hostd cuida de si mesmo
+
+O hostd informa o que há de errado com ele e mantém os terminais funcionando. Ele ainda não se reinicia sozinho.
+
+| Problema | O que acontece |
+|---|---|
+| O `hostd.log` cresce | Ele guarda 4 MB no máximo; a parte anterior fica em `hostd.log.1`. Uma linha que se repete é escrita uma vez e depois contada. Um log já acima do limite é cortado na partida. |
+| Um arquivo de estado está truncado ou com lixo | Ele é movido para `<arquivo>.corrupt-<ms>` e a última cópia boa (`<arquivo>.good`, com no máximo 5 minutos) entra no lugar. Segredos e tokens não ganham cópia. A `key` do celular nunca é removida: sem uma cópia boa, a ligação com o celular fica desligada. |
+| Crew, chat, celular ou servidores de linguagem entram em pânico ou não carregam | Essa parte fica desligada e os comandos dela respondem `hostd.part_off`. Os terminais funcionam. |
+| 3 fins não limpos em 60 s | Só os terminais partem. As outras partes voltam uma de cada vez, com 30 s entre elas; aquela em que o hostd morrer fica desligada. |
+| O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |
+| O footprint passa de 512 MB | Os caches são descartados e isso fica registrado, e de novo em 2 GB. |
+
+Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck` e `memory`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
 
 Depois de uma atualização do app, o daemon fica mais velho que o app; daemons com protocolo 2+ são trocados ao vivo (o novo processo recebe todos os masters de PTY por `SCM_RIGHTS`, junto com o estado das sessões e o lock). Detalhes em [Desktop › Arquitetura](desktop.md#arquitetura).
 

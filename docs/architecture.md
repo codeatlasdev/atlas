@@ -100,6 +100,21 @@ The job's own process is `atlas hostd --supervise`, which starts hostd and start
 
 The tests are in `crates/atlas-cli/tests/hostd/`: `moves_into…` is `a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_terminal` and `restarts_a_killed…` is `the_service_restarts_a_killed_hostd_and_not_a_stopped_one`, both in `service.rs` (macOS). Coalitions are read with `proc_pidinfo`; the Dock's force quit itself is checked [by hand](desktop.md#checking-a-force-quit). On Linux without systemd, and on Windows, hostd is started detached: it survives the app quitting or crashing; whether Task Manager's "End task" on Windows ends it has not been verified. On Linux without lingering, the user's services end at the last logout; Atlas never changes that setting (`atlas hostd --check --json` shows `service.linger`) and, from a login that would outlive them (SSH), leaves hostd detached.
 
+#### hostd looks after itself
+
+hostd reports what is wrong with itself and keeps the terminals working. It does not restart itself yet.
+
+| Trouble | What happens |
+|---|---|
+| `hostd.log` grows | It holds 4 MB at most, the part before it is in `hostd.log.1`. A line that repeats is written once and then counted. A log already over the limit is cut at start. |
+| A state file is truncated or garbage | It is moved to `<file>.corrupt-<ms>` and the last good copy (`<file>.good`, at most 5 minutes old) takes its place. Secrets and tokens get no copy. The phone's `key` is never removed: without a good copy the phone link stays off. |
+| Crew, chat, phone or language servers panic or fail to load | That part is off and its commands answer `hostd.part_off`. Terminals work. |
+| 3 unclean ends in 60 s | Only terminals start. The other parts come back one at a time, 30 s apart; one hostd dies on stays off. |
+| The runtime stops answering for 10 s | A stack sample is kept in `hostd/stuck-<ms>.txt` (macOS and Linux). |
+| The footprint passes 512 MB | Caches are dropped and it is recorded, again at 2 GB. |
+
+At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck` and `memory`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
+
 After an app update the daemon is older than the app; protocol 2+ daemons are replaced live (the new process receives every PTY master over `SCM_RIGHTS`, along with the session state and the lock). Details in [Desktop › Architecture](desktop.md#architecture).
 
 Language servers run inside hostd too (`atlas-lsp`), so editors on SSH projects get the same IDE features as local ones. `lsp_*` commands open documents and forward LSP requests; diagnostics, status and `workspace/applyEdit` come back as pushes. Servers start on the first open of a language, are shared per (server, project root), stop 5 minutes after the last document closes, and restart on a crash (at most 3 times a minute). A server already on `PATH` (rustup, `~/go/bin`) wins; otherwise it is downloaded once into `~/.atlas/lsp/<server>/<version>/` with its checksum verified (rust-analyzer from GitHub releases, gopls through `go install`, the rest through npm with a managed Node.js when the system one is missing or too old). Logs: `~/.atlas/lsp/logs/<server>.log`. A live `upgrade` does not hand language servers over: they end with the old daemon and the app re-opens its documents after reconnecting.

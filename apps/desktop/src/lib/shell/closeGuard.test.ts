@@ -311,8 +311,7 @@ test("a live terminal the host refuses to describe is asked about", async () => 
 	}
 });
 
-// #1573, his terminal of 20:48: the reply was over 91 s earlier, six helpers were working, and closing the tab asked
-// nothing. The answer is hostd's own (`crates/atlas-host/src/close.rs` writes it).
+// #1573: the reply was over, helpers were still working, and closing the tab asked nothing. The answer is hostd's own (`crates/atlas-host/src/close.rs` writes it).
 test("an agent whose reply is over and whose helpers still run is asked about, safest answer first", async () => {
 	const t = terminal("p1", "omp", { agent: "omp", argv: ["omp"] });
 	agents.status[t.id] = { state: "done", agent: "omp" };

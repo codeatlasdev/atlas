@@ -448,11 +448,14 @@ mod tests {
             p(11, 10, "atlas mcp"),
             p(12, 10, "node /x/typescript-language-server --stdio"),
             p(13, 10, "/usr/local/bin/omp __omp_worker_js_eval_process"),
-            p(14, 13, "gh pr checks 127 --watch"),
+            p(14, 13, "cargo watch -x check"),
             p(15, 10, "bash -c bun test ./a.test.ts"),
             p(16, 15, "bun test ./a.test.ts"),
         ];
-        assert_eq!(commands(&rows, 10, 10), ["gh pr", "bun test ./a.test.ts"]);
+        assert_eq!(
+            commands(&rows, 10, 10),
+            ["cargo watch", "bun test ./a.test.ts"]
+        );
     }
 
     #[test]

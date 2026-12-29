@@ -2,7 +2,7 @@
 	import { toast } from "@codeatlasdev/ui";
 	import { reloadNativeSurface } from "#lib/native/surface.ts";
 	/** Body of a terminal tab: ended banner, then the GPU terminal or the xterm.js fallback. */
-	import { Button, IconButton } from "@codeatlasdev/ui";
+	import { IconButton } from "@codeatlasdev/ui";
 	import { RotateCw } from "@lucide/svelte";
 	import GpuTerminal from "#lib/components/GpuTerminal.svelte";
 	import { errors } from "#lib/errors/errors.svelte.ts";
@@ -13,6 +13,7 @@
 	import { useNativeTerminal } from "#lib/components/terminal/openFailure.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import PaneNotice from "./PaneNotice.svelte";
+	import StuckNotice from "./StuckNotice.svelte";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { openFile } from "#lib/stores/files.svelte.ts";
 	import { fileTarget } from "#lib/termPath.ts";
@@ -96,11 +97,7 @@
 		{/if}
 	</PaneNotice>
 {:else if stuck}
-	<!-- Nothing here ends the program: it is alive, only its picture is not. -->
-	<PaneNotice>
-		<span>{m.workbench_term_pane_view_stuck()}</span>
-		<Button size="sm" onclick={reloadView}>{m.workbench_term_pane_reload_view()}</Button>
-	</PaneNotice>
+	<StuckNotice onReload={reloadView} />
 {/if}
 <!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
 {#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}

@@ -279,6 +279,7 @@ mod tests {
     fn say_what_is_here() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let path = std::env::var_os("PATH").unwrap();
+        // i18n-ignore: test output
         println!(
             "browser={} codex={}",
             home.join(BROWSER).join("1/browser").is_dir(),

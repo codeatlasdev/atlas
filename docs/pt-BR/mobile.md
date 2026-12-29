@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "a4748dcb3c916183de47ae92388eec5b2f76f623"
+source_sha: "213c8066917315caeeffe64bf48768ad32af1725"
 translation: machine
 ---
 

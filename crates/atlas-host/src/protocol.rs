@@ -57,9 +57,8 @@
 use std::collections::BTreeMap;
 
 pub(crate) use atlas_core::progress::invalid_argument;
-// Codes a caller without hostd answers too.
-use atlas_core::progress::{Coded, Failure};
-pub use atlas_core::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND, INVALID_ARGUMENT};
+// What a caller without hostd answers too.
+pub use atlas_core::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND, Failure, INVALID_ARGUMENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -2550,6 +2549,7 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 mod parse_tests;
 #[cfg(test)]
 mod tests {
+    use atlas_core::progress::Coded;
     // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
     #[test]
     fn every_reply_code_is_listed_once() {

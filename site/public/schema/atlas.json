@@ -784,6 +784,51 @@
       },
       "type": "object"
     },
+    "LandConfig": {
+      "additionalProperties": false,
+      "description": "The `land:` block. Read from the base branch, so a change cannot decide how it lands itself.",
+      "properties": {
+        "generated": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Glob of generated files -> the command that writes them again after a merge of the base.",
+          "type": "object"
+        },
+        "how": {
+          "$ref": "#/definitions/LandHow"
+        },
+        "merge": {
+          "default": null,
+          "description": "The merge command of `how: merge`, with `{pr}`, `{branch}` and `{head}`. Its refusal is the landing's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LandHow": {
+      "oneOf": [
+        {
+          "const": "ready",
+          "description": "Push the proven branch and leave it for a person.",
+          "type": "string"
+        },
+        {
+          "const": "push",
+          "description": "A repository without pull requests: fast-forward the base. Never a force.",
+          "type": "string"
+        },
+        {
+          "const": "merge",
+          "description": "Run `merge`.",
+          "type": "string"
+        }
+      ]
+    },
     "MobileConfig": {
       "additionalProperties": false,
       "properties": {
@@ -1416,6 +1461,17 @@
           "type": "null"
         }
       ]
+    },
+    "land": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/LandConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How `atlas land` ends a proven change: leave it ready (default), push it or merge it."
     },
     "mobile": {
       "allOf": [

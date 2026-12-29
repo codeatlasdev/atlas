@@ -28,6 +28,8 @@
 	"tui_config_problems_hostname_duplicate": "Problem in atlas.yaml: a service's host field gives it the hostname of another service (another host field, or a service of that name). Names Atlas derives never clash. {hostname} is the hostname, {other} the service that has it first, {service} the second.",
 	"tui_config_problems_idle_stop_needs_on_request": "Error in atlas.yaml: idle_stop (stop the service after N seconds without a request) is set on a service that is not autostart: on_request, so nothing would start it again.",
 	"tui_config_problems_key_builtin": "Problem in atlas.yaml: an action key or a service open_key is already bound by the dashboard. {key} is that single key.",
+	"tui_config_problems_land_bad_glob": "Problem in atlas.yaml: a glob of land.generated does not parse. {reason} is the glob parser's own message (English).",
+	"tui_config_problems_land_blank": "Problem in atlas.yaml: a command of the land block is empty. i18n-allow dup-value",
 	"tui_config_problems_memory_warn_above_max": "Problem in atlas.yaml: memory_warn is not below max_memory. {max_memory} is the max_memory text.",
 	"tui_config_problems_not_saved": "Error of the desktop Config tab when Save is refused because the text has problems. {count} is how many, {path} the key path of the first one and {message} its sentence.",
 	"tui_config_problems_on_request_no_port": "Error in atlas.yaml: a service has autostart: on_request but no port; the local proxy routes (and so starts) only services with a port. {service} is in args for clients but not in this sentence.",

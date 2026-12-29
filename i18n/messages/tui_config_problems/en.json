@@ -45,6 +45,8 @@
 	"tui_config_problems_hostname_duplicate": "hostname {hostname} is also used by '{other}': change `host:`",
 	"tui_config_problems_idle_stop_needs_on_request": "needs `autostart: on_request`: otherwise nothing starts the service again after it stops",
 	"tui_config_problems_key_builtin": "key '{key}' is a built-in dashboard key",
+	"tui_config_problems_land_bad_glob": "bad glob of generated files: {reason}",
+	"tui_config_problems_land_blank": "is blank: give a command or remove it",
 	"tui_config_problems_memory_warn_above_max": "must be below max_memory ({max_memory})",
 	"tui_config_problems_not_saved": "not saved: {count} problem(s), first: {path} {message}",
 	"tui_config_problems_on_request_no_port": "on_request needs a `port`: the first request to the service's name starts it, and only a service with a port has one",

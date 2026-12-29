@@ -16,6 +16,7 @@ use super::proof::Proofs;
 use super::{Outcome, Status, output, secs};
 
 /// The machine's queue of heavy jobs.
+#[derive(Clone)]
 pub struct Queue {
     pub dir: Dir,
     pub gates: Gates,

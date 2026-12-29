@@ -35,6 +35,7 @@ pub(crate) mod hostd_reconcile;
 pub(crate) mod hostd_secrets;
 pub mod init;
 pub mod install;
+pub mod land;
 pub mod link;
 pub mod machine;
 pub mod mcp;

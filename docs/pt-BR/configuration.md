@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "c7e0aa0e0d95441ba24f195603034d5011b3413a"
+source_sha: "f6e4fd47fda598ef4b94f54cbd1bb9c516d565fd"
 translation: machine
 ---
 
@@ -649,6 +649,26 @@ affected:
 Um projeto cuja lista é calculada não declara `checks`: o `command` dele as imprime, como `"checks": [{"id", "run", "why", "heavy", "volatile", "writes", "needs", "setup", "budget"}]` (`id` e `run` obrigatórios) ao lado das outras chaves. O `atlas check` executa essa lista, já escolhida para os arquivos do stdin, e acrescenta o argumento `--all` ao comando quando tudo precisa rodar. O que ele imprime segue as mesmas regras acima (`check.bad_config`), e declarar os dois é recusado. Uma resposta sem `checks` não muda nada.
 
 Chaves desconhecidas são erros de config; também são uma regra sem `match`, um glob que não é interpretado, um `command` em branco e uma entrada de `tasks` que não nomeia nenhuma ação. O `atlas.local.yaml` pode sobrescrever `affected` como qualquer outra chave de nível superior. Este repositório declara `affected: { command: bun scripts/check-changed.ts --json --stdin }`: o plano que `bun run check:changed` executaria para os arquivos do stdin, como JSON, sem executá-lo.
+
+## land
+
+Como o [`atlas land`](cli.md#atlas-land) termina uma mudança comprovada. É lido do `atlas.yaml` do branch base, então uma mudança não decide como ela mesma é integrada.
+
+```yaml
+land:
+  how: merge
+  merge: gh pr merge {pr} --squash --match-head-commit {head}
+  generated:
+    'i18n/**/lock.json': bun run i18n:fix
+```
+
+| Chave | Tipo | Descrição |
+|---|---|---|
+| `how` | `ready` (padrão), `push`, `merge` | `ready` envia o branch comprovado e deixa para uma pessoa. `push` é para repositórios sem pull request: faz fast-forward da base, nunca com force. `merge` executa `merge`. |
+| `merge` | string | Comando do `how: merge`, com `{pr}`, `{branch}` e `{head}` (o padrão está acima). A recusa dele é a da integração, com as palavras dele. |
+| `generated` | mapa | Glob de arquivos gerados para o comando que os escreve. Um conflito de merge num arquivo desses não é tarefa de uma pessoa: os comandos rodam de novo depois do merge da base. |
+
+A worktree da integração é preparada como uma nova: o seed e o `setup` de [`worktree`](#worktree) rodam antes das verificações.
 
 ## agents
 

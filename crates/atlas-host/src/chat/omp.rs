@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, diff_counts, message, notice, num, pictures, text, tool_ended,
-    tool_started, write,
+    Unsupported, commands, delta, diff_counts, kept, message, notice, num, pictures, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::Source;
 use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
@@ -20,15 +21,18 @@ use crate::crew::run_plan;
 /// The most bytes a chunked frame is reassembled to (omp's own limit).
 const MAX_FRAME: usize = 64 * 1024 * 1024;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Omp {
     cwd: PathBuf,
     ready: bool,
     pending: Option<Message>,
     options: Options,
+    #[serde(skip)]
     calls: HashMap<String, (String, Value, Instant)>,
+    #[serde(skip)]
     thinking: Option<(String, Instant)>,
     /// The chunked frame being received: its id, the next index, the bytes so far.
+    #[serde(skip)]
     chunk: Option<(String, u64, Vec<u8>)>,
     requests: u64,
     /// The client id of the turn's prompt, and of steers not yet acknowledged.
@@ -641,6 +645,8 @@ impl Driver for Omp {
         self.setting.insert(id, (what, value.into()));
         Ok(())
     }
+
+    kept!();
 
     fn options(&self) -> &Options {
         &self.options

@@ -2667,3 +2667,5 @@ async fn a_phone_is_refused_a_part_that_is_off() {
     assert_eq!(r["code"], "hostd.part_off", "{r}");
     assert_eq!(r["args"]["part"], "crew", "{r}");
 }
+
+mod kill;

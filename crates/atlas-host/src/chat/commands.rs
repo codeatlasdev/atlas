@@ -86,7 +86,7 @@ async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) 
 }
 
 /// The chat of `conversation`, read from its record the first time.
-pub(super) fn chat(hub: &Hub, conversation: &str) -> Result<Arc<Chat>, Failure> {
+pub(super) fn chat(hub: &Arc<Hub>, conversation: &str) -> Result<Arc<Chat>, Failure> {
     let mut open = hub.chat.open.lock();
     if let Some(chat) = open.get(conversation) {
         if chat.closing.load(Ordering::Acquire) {

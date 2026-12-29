@@ -134,6 +134,11 @@ impl Held {
         held
     }
 
+    /// Where a chat's engine is started so that it outlives this daemon.
+    pub(super) fn chats_in(&self) -> Option<PathBuf> {
+        self.program.is_some().then(|| self.dir.clone())
+    }
+
     /// The scrollback `id` may belong to a program that is still to be taken back: it is not shown as ended.
     pub(super) fn may_run(&self, scroll_dir: &Path, id: &str) -> bool {
         match &self.listed {
@@ -274,6 +279,7 @@ impl Watcher {
                 changed |= s.park(k);
             }
         }
+        crate::chat::park(hub, k, &held);
         // Should this keeper die now, what it still holds ended, and its scrollback is to be shown.
         self.hidden |= missing > 0;
         if self.hidden && missing == 0 {

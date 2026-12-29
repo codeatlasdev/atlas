@@ -10,6 +10,8 @@ mod boot;
 pub mod dirsize;
 mod files;
 mod machine;
+#[cfg(unix)]
+mod mapped;
 pub mod output;
 #[cfg(unix)]
 pub mod suite;
@@ -64,6 +66,8 @@ pub use machine::{
 };
 #[cfg(not(any(target_os = "macos", windows)))]
 use machine::{parse_swap_used, psi_level};
+#[cfg(unix)]
+pub use mapped::MappedAppend;
 pub use process::{
     command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
     terminate,

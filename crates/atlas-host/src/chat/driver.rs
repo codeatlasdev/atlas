@@ -127,7 +127,8 @@ pub(crate) enum Out {
     Turn(Outcome),
 }
 
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub(crate) struct ModelInfo {
     pub id: String,
     pub label: String,
@@ -139,7 +140,8 @@ pub(crate) struct ModelInfo {
 }
 
 /// A `/` command the engine says it takes.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub(crate) struct CommandInfo {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,7 +163,8 @@ pub(crate) fn commands(list: &Value) -> Vec<CommandInfo> {
 }
 
 /// Only what the engine reports: an empty list means the client shows no pill.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub(crate) struct Options {
     pub models: Vec<ModelInfo>,
     pub efforts: Vec<String>,
@@ -176,7 +179,7 @@ pub(crate) struct Options {
     pub signed_in: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Setting {
     Model,
     Effort,
@@ -209,6 +212,11 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn options(&self) -> &Options;
+    /// What it holds between turns, for the journal of an engine that outlives hostd.
+    fn snapshot(&self) -> Value;
+    /// A new driver of the same chat goes on from [`Driver::snapshot`].
+    #[cfg_attr(windows, allow(dead_code))]
+    fn restore(&mut self, state: Value);
     /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
     /// stays and reads its stdin.
     fn turn_args(&mut self, _message: &Message) -> Option<Vec<String>> {
@@ -218,6 +226,21 @@ pub(crate) trait Driver: Send {
     /// session says itself.
     fn eof(&mut self, _success: bool, _out: &mut Outs) {}
 }
+
+/// The serde form of a driver: [`Driver::snapshot`] and [`Driver::restore`].
+macro_rules! kept {
+    () => {
+        fn snapshot(&self) -> serde_json::Value {
+            serde_json::to_value(self).unwrap_or_default()
+        }
+        fn restore(&mut self, state: serde_json::Value) {
+            if let Ok(state) = serde_json::from_value(state) {
+                *self = state;
+            }
+        }
+    };
+}
+pub(crate) use kept;
 
 /// A random UUID (version 4): the shape claude and omp take for a session id of the host's choosing.
 pub(crate) fn uuid() -> String {

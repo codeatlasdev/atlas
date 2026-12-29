@@ -116,7 +116,8 @@ export class Conversation extends ConversationThread {
 		let read = false;
 		this.#syncing = [];
 		try {
-			const view = await this.call<View>("chat_open", { conversation: this.id, peek: !take });
+			// Just updated: hostd answers once the old one has let go.
+			const view = await this.#outbox.ask<View>("chat_open", { conversation: this.id, peek: !take });
 			this.offline = false;
 			this.error = undefined;
 			this.#view(view);

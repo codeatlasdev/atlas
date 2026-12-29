@@ -1,6 +1,8 @@
 // A fake engine that speaks recorded frames: argv is `<recording> <log folder> <the engine's own arguments…>`. A line of
 // the recording that starts with ">" waits for that kind of frame on stdin and takes its ids; "!die" ends the process
-// with an error; "!sleep <ms>" waits; every other line is printed. What it was started with and sent is logged in the folder.
+// with an error; "!sleep <ms>" waits; "!wait <name>" waits for that file in the folder; "!exit <code>" says its last
+// words and ends; "!trickle" prints what follows a few bytes at a time; every other line is printed. What it was
+// started with, its pid and what it was sent is logged in the folder.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
@@ -9,6 +11,8 @@ const [recording, dir, ...argv] = process.argv.slice(2);
 fs.appendFileSync(`${dir}/argv.log`, `${JSON.stringify(argv)}\n`);
 fs.appendFileSync(`${dir}/started.log`, `${JSON.stringify(process.cwd())}\n`);
 fs.appendFileSync(`${dir}/env.log`, `${JSON.stringify(process.env.ATLAS_CHAT_ID ?? null)}\n`);
+fs.appendFileSync(`${dir}/pid.log`, `${process.pid}\n`);
+let trickle = false;
 const at = argv.findIndex((a) => a === "--session-id" || a === "--resume");
 const session = at < 0 ? undefined : argv[at + 1];
 const queue = [];
@@ -38,6 +42,18 @@ for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean
   if (line === "!die") {
     process.stderr.write("engine fell over\n");
     process.exit(1);
+  }
+  if (line.startsWith("!wait ")) {
+    while (!fs.existsSync(`${dir}/${line.slice(6)}`)) await new Promise((r) => setTimeout(r, 10));
+    continue;
+  }
+  if (line.startsWith("!exit ")) {
+    process.stderr.write("last words\n");
+    process.exit(Number(line.slice(6)));
+  }
+  if (line === "!trickle") {
+    trickle = true;
+    continue;
   }
   // It goes, and something it started keeps its stderr open.
   if (line === "!orphan") {
@@ -72,6 +88,14 @@ for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean
   let out = line;
   for (const [was, is] of ids) out = out.replaceAll(`"${was}"`, `"${is}"`);
   if (session) out = out.replace(/"(session_id|sessionId)":"[^"]*"/g, `"$1":"${session}"`);
-  process.stdout.write(`${out}\n`);
+  if (!trickle) {
+    process.stdout.write(`${out}\n`);
+    continue;
+  }
+  const bytes = Buffer.from(`${out}\n`);
+  for (let i = 0; i < bytes.length; i += 97) {
+    process.stdout.write(bytes.subarray(i, i + 97));
+    await new Promise((r) => setTimeout(r, 1));
+  }
 }
 while (await next());

@@ -519,3 +519,15 @@ test("F7: messages reach hostd one at a time, in the order Enter was pressed", a
 	await Promise.all([first, second]);
 	expect(sent("chat_send").map((a) => a.text)).toEqual(["first", "second"]);
 });
+
+// #1574: the app reconnects while the successor of an updated hostd still waits for the old one.
+test("a chat opened while hostd is being updated loads without an error", async () => {
+	const { h, make } = host({ log: [line(1, "m1", running, said("m1", "go")), line(2, "m1", done)] });
+	const answers = ["chat.upgrading"];
+	h.chat_open = () => (answers.length ? fail(answers.shift())() : h.view);
+	const chat = make();
+	await chat.open();
+	expect(chat.error).toBeUndefined();
+	expect(chat.synced).toBe(true);
+	expect(chat.turns).toHaveLength(1);
+});

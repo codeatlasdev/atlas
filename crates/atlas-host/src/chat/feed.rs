@@ -27,6 +27,8 @@ struct Live {
     /// Waiting to be pushed, and the characters pushed before it (the next chunk's `offset`).
     text: String,
     offset: usize,
+    /// Characters to come that a client was given before the journal said so.
+    given: usize,
 }
 
 pub(crate) struct Feed {
@@ -40,12 +42,26 @@ pub(crate) struct Feed {
     peek: (String, String),
     /// Lines waiting to be written together ([`Feed::batch`]).
     held: Option<Vec<String>>,
+    /// The input of the engine's journal being applied, named on each event it makes, and how many of its events
+    /// the record holds already.
+    src: Option<String>,
+    skip: usize,
+    /// The message being written was rebuilt and its pushed part not yet set apart.
+    #[cfg_attr(windows, allow(dead_code))]
+    restored: bool,
 }
 
 pub(crate) fn now() -> std::time::Duration {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
+}
+
+/// The byte where the first `chars` characters of `text` end.
+fn after(text: &str, chars: usize) -> usize {
+    text.char_indices()
+        .nth(chars)
+        .map_or(text.len(), |(at, _)| at)
 }
 
 /// Cap every string of a value.
@@ -110,7 +126,72 @@ impl Feed {
             live: None,
             peek: Default::default(),
             held: None,
+            src: None,
+            skip: 0,
+            restored: false,
         }
+    }
+
+    pub(crate) fn source(&mut self, src: Option<String>) {
+        self.src = src;
+        self.skip = 0;
+    }
+
+    /// [`Feed::source`] of an input a hostd that is gone may have applied in part: what it made is not made again.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn resume(&mut self, src: String) {
+        let skip = lines(&self.log.read())
+            .filter(|v| v["src"] == src.as_str())
+            .count();
+        self.source(Some(src));
+        self.skip = skip;
+    }
+
+    /// Text a hostd that is gone had been given: kept, not pushed.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn restore_delta(&mut self, turn: &str, id: &str, piece: &str) {
+        if self.live.as_ref().is_none_or(|l| l.id != id) {
+            self.live = Some(Live {
+                id: id.into(),
+                turn: turn.into(),
+                text: String::new(),
+                offset: 0,
+                given: 0,
+            });
+        }
+        if let Some(live) = &mut self.live {
+            live.text.push_str(piece);
+            self.restored = true;
+        }
+    }
+
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn forget_live(&mut self) {
+        self.live = None;
+    }
+
+    /// Of the text rebuilt, only what the record does not hold waits to be pushed.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn restore_live(&mut self, hub: &Hub) {
+        if !std::mem::take(&mut self.restored) {
+            return;
+        }
+        let Some(live) = &mut self.live else { return };
+        let pushed = lines(&self.log.read())
+            .filter(|v| v["ev"] == "chat_text" && v["turn"] == live.turn.as_str())
+            .filter(|v| v["message_id"] == live.id.as_str())
+            .map(|v| {
+                let text = v["text"].as_str().unwrap_or_default();
+                v["offset"].as_u64().unwrap_or_default() as usize + text.chars().count()
+            })
+            .max()
+            .unwrap_or_default();
+        live.given = pushed.saturating_sub(live.text.chars().count());
+        let cut = after(&live.text, pushed);
+        live.text.drain(..cut);
+        live.offset = pushed;
+        // Nothing times a push of what was already waiting.
+        self.flush(hub);
     }
 
     #[cfg(all(test, unix))]
@@ -157,6 +238,13 @@ impl Feed {
         // The text of a message before the event that ends it.
         if matches!(event, RunEvent::Message { .. }) {
             self.close(hub);
+        }
+        if self.skip > 0 {
+            self.skip -= 1;
+            return Ok(());
+        }
+        if let Some(src) = &self.src {
+            extra.insert("src".into(), src.as_str().into());
         }
         bound_call(&mut extra);
         let prompt = extra.contains_key("prompt");
@@ -219,9 +307,12 @@ impl Feed {
             turn: turn.into(),
             text: String::new(),
             offset: 0,
+            given: 0,
         });
         let was_empty = live.text.is_empty();
-        live.text.push_str(piece);
+        let cut = after(piece, live.given);
+        live.given = live.given.saturating_sub(piece.chars().count());
+        live.text.push_str(&piece[cut..]);
         if live.text.len() >= FLUSH_BYTES {
             self.flush(hub);
             return false;

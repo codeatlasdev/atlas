@@ -6,6 +6,7 @@
 mod agents;
 mod care;
 mod chat;
+mod chat_keeper;
 mod cli;
 mod common;
 mod crew;

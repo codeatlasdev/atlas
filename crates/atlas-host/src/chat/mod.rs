@@ -10,6 +10,7 @@
 //! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
 
 mod adapter;
+mod cards;
 mod claude;
 mod codex;
 mod commands;
@@ -18,6 +19,7 @@ mod engine;
 pub(crate) mod error;
 mod feed;
 mod handoff;
+mod journal;
 mod lifecycle;
 mod models;
 mod omp;
@@ -27,6 +29,7 @@ mod plan;
 mod record;
 mod request;
 mod session;
+mod survive;
 mod terminal;
 mod trust;
 mod upload;
@@ -234,9 +237,19 @@ pub(crate) struct Chats {
     agents: Mutex<std::collections::HashSet<u64>>,
     /// hostd is handing over, taking over or stopping: no command runs.
     held: std::sync::atomic::AtomicBool,
+    /// The dir of the keeper engines are started in, so that they outlive this daemon.
+    keeper: Mutex<Option<PathBuf>>,
 }
 
 impl Chats {
+    pub(crate) fn keep_in(&self, dir: Option<PathBuf>) {
+        *self.keeper.lock() = dir;
+    }
+
+    #[cfg(unix)]
+    fn keeper(&self) -> Option<PathBuf> {
+        self.keeper.lock().clone()
+    }
     pub(crate) fn name_agent(&self, connection: u64) {
         self.agents.lock().insert(connection);
     }
@@ -301,6 +314,17 @@ fn for_a_person(cmd: &Cmd) -> bool {
     )
 }
 
+/// Every engine a keeper should hold and `held` does not list is given to it.
+#[cfg(unix)]
+pub(crate) fn park(hub: &Hub, k: &crate::keeper::Keeper, held: &[crate::keeper::Entry]) {
+    let chats: Vec<_> = hub.chat.open.lock().values().cloned().collect();
+    for chat in chats {
+        if let Some(engine) = &chat.inner.lock().engine {
+            engine.park(k, held);
+        }
+    }
+}
+
 /// Read what a hostd that is gone left running.
 pub(crate) fn sweep(hub: &Arc<Hub>) {
     lifecycle::sweep(hub);
@@ -328,7 +352,13 @@ pub(crate) fn settle_after(
 }
 
 pub(crate) async fn end_all(hub: &Hub) {
-    lifecycle::end_all(hub).await;
+    lifecycle::end_all(hub, false).await;
+}
+
+/// hostd hands over: the engines the keeper holds go on, for the successor to take.
+#[cfg(unix)]
+pub(crate) async fn leave_all(hub: &Hub) {
+    lifecycle::end_all(hub, true).await;
 }
 
 /// Run a `chat_*` command of the connection `origin` names, its failure with the code and the next step.

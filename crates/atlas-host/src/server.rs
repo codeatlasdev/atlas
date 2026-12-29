@@ -298,10 +298,20 @@ impl Hub {
     /// The sessions a live upgrade moves. A crew agent is a running process from its spawn and registered a moment later:
     /// the spawner holds `spawning` for both, so taking it here waits for the one in flight instead of missing its agent.
     #[cfg(unix)]
-    pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
-        let _no_spawn_between = self.spawning.write();
-        self.handing.store(true, Ordering::SeqCst);
-        self.sessions_snapshot()
+    /// `None`: a spawn is still in flight after [`SPAWN_WAIT`] (a folder on a dead mount never answers). Waiting on
+    /// for it would hold a runtime thread for ever, and a queued writer every new terminal behind it.
+    pub(crate) async fn sessions_to_hand(&self) -> Option<Vec<Arc<Session>>> {
+        let until = tokio::time::Instant::now() + SPAWN_WAIT;
+        loop {
+            if let Some(_no_spawn_between) = self.spawning.try_write() {
+                self.handing.store(true, Ordering::SeqCst);
+                return Some(self.sessions_snapshot());
+            }
+            if tokio::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 
     pub(crate) fn sessions_snapshot(&self) -> Vec<Arc<Session>> {
@@ -524,7 +534,10 @@ impl Hub {
             sessions.values().cloned().collect()
         };
         for s in all {
-            set.spawn(async move { s.kill().await });
+            set.spawn(async move {
+                s.kill().await;
+                s.rewritten().await;
+            });
         }
         set.join_all().await;
     }
@@ -1500,6 +1513,13 @@ fn watch(
     Ok(json!({}))
 }
 
+/// How long a live upgrade waits for the spawns in flight.
+#[cfg(unix)]
+const SPAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+// i18n-ignore: the text of a failed reply of a daemon that is being replaced; its `pty_create` reply is coded
+// `hostd.updating`, which clients translate
+const UPDATING: &str = "hostd is updating: ask again";
+
 /// Start a terminal and register it, as one thing: a live upgrade waits for it instead of leaving it to two readers,
 /// and a daemon that is stopping ends it instead of leaving it behind. Off the runtime: the first spawn of a daemon
 /// whose probe has not finished waits for the login shell's rc files, and forking a pty blocks too.
@@ -1510,9 +1530,13 @@ pub(crate) async fn start_session(
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || {
         let _in_flight = hub.spawning.read();
+        // A folder on a dead network mount.
+        #[cfg(unix)]
+        if let Some(ms) = crate::keeper::fault("HOSTD_SPAWN_MS") {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
         if hub.handing.load(Ordering::SeqCst) {
-            // i18n-ignore: the text of a failed reply of a daemon that is being replaced; the client asks the new one
-            return Err("hostd is updating: ask again".to_string());
+            return Err(UPDATING.to_string());
         }
         let s = Session::spawn(req, &hub.scroll_dir).map_err(|e| format!("{e:#}"))?;
         idle_agent_on_exit(&hub, &s);
@@ -1895,7 +1919,14 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::audit_chain::handle(hub, cmd, &origin).await
         }
-        cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
+        cmd => handle(hub, cmd, conn_id).await.map_err(|e| {
+            if e == UPDATING {
+                let code = crate::protocol::UPDATING;
+                Failure::Coded(atlas_core::progress::Coded::new(code, json!({}), e))
+            } else {
+                Failure::Text(e)
+            }
+        }),
     }
 }
 

@@ -29,6 +29,8 @@ const MAX_CONNS: usize = MAX_TERMS + 16;
 const IDLE_EMPTY: Duration = Duration::from_secs(30);
 /// Only exit codes left to report: kept a day.
 const IDLE_ENDED: Duration = Duration::from_secs(24 * 3600);
+/// A program in pipes (an engine) has no terminal to be found again by: with no hostd for this long, it is ended.
+const ORPHANED: Duration = IDLE_ENDED;
 /// How often an unwatched keeper looks whether its dir is still there.
 const LOOK_EVERY: i32 = 5000;
 
@@ -48,7 +50,11 @@ struct Term {
 
 impl Term {
     fn same_process(&self) -> bool {
-        atlas_core::procs::start_time(self.pid).is_some_and(|s| s == self.start || self.start == 0)
+        // No start to compare (macOS tells none of a setuid program): a pid that lives is taken for it.
+        atlas_core::procs::start_time(self.pid).map_or_else(
+            || atlas_core::sys::pid_alive(self.pid),
+            |s| s == self.start || self.start == 0,
+        )
     }
 
     fn held(&self) -> bool {
@@ -211,7 +217,7 @@ pub fn run_if_asked() -> Option<i32> {
         Ok(()) => 0,
         Err(e) => {
             // i18n-ignore: log (hostd.log)
-            eprintln!("atlas keeper: {e}");
+            log_line!("atlas keeper: {e}");
             1
         }
     })
@@ -263,6 +269,8 @@ impl Keeper {
         k.reap();
         let mut ours = std::fs::metadata(socket(&dir)).map(|m| identity(&m))?;
         let mut idle_since: Option<Instant> = None;
+        let mut alone_since: Option<Instant> = None;
+        let orphaned = super::fault("ORPHAN_SECS").map_or(ORPHANED, Duration::from_secs);
         let (mut fds, mut ready) = (Vec::new(), Vec::new());
         loop {
             fds.clear();
@@ -272,7 +280,7 @@ impl Keeper {
             if let Err(e) = atlas_core::sys::wait_readable(&fds, timeout, &mut ready) {
                 // Out of memory for a moment is no reason to drop every terminal.
                 // i18n-ignore: log (hostd.log)
-                eprintln!("atlas keeper: poll: {e}");
+                log_line!("atlas keeper: poll: {e}");
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
@@ -289,8 +297,11 @@ impl Keeper {
             }
             k.conns.retain(|c| !c.dead);
             if !k.conns.is_empty() {
-                idle_since = None;
+                (idle_since, alone_since) = (None, None);
                 continue;
+            }
+            if alone_since.get_or_insert_with(Instant::now).elapsed() >= orphaned {
+                k.end_orphans();
             }
             // Nobody connected: end once there is nothing left to keep.
             let live = k.terms.iter().any(|t| t.end().is_none());
@@ -303,7 +314,7 @@ impl Keeper {
                 match k.listen() {
                     Ok(id) => ours = id,
                     // i18n-ignore: log (hostd.log)
-                    Err(e) => eprintln!("atlas keeper: listen: {e}"),
+                    Err(e) => log_line!("atlas keeper: listen: {e}"),
                 }
             }
             let limit = if k.terms.is_empty() {
@@ -422,13 +433,15 @@ impl Keeper {
             .ok_or_else(bad)?;
             terms.push(t);
         }
+        // Absent from the state of an older image.
+        let leftover = (0..c.u32().unwrap_or(0)).map_while(|_| c.u32()).collect();
         Ok(Self {
             dir: dir.to_path_buf(),
             listener,
             lock,
             terms,
             conns: Vec::new(),
-            leftover: Vec::new(),
+            leftover,
         })
     }
 
@@ -459,6 +472,12 @@ impl Keeper {
                     out = out.i32(fd.as_ref().map_or(-1, AsRawFd::as_raw_fd));
                 }
             }
+            // Children no longer held: the next image still has to reap them. An older one ignores what follows
+            // the terminals.
+            out = out.u32(self.leftover.len() as u32);
+            for &pid in &self.leftover {
+                out = out.u32(pid);
+            }
             // Past the frame header: `resume` reads the payload alone.
             f.write_all(&out.done()[7..])?;
             Ok(f)
@@ -488,6 +507,9 @@ impl Keeper {
             .arg("--resume")
             .arg(fds);
         let e = cmd.exec();
+        // `exec` put SIGPIPE back to its default before it failed: a closed pipe under stderr would end the keeper.
+        // SAFETY: ignoring a signal has no preconditions.
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
         for &fd in &kept {
             set_cloexec(fd, true);
         }
@@ -735,7 +757,7 @@ impl Keeper {
                     self.conns[i].reply(Frame::new(OK), &[]);
                     let e = self.replace(Path::new(&program));
                     // i18n-ignore: log (hostd.log)
-                    eprintln!("atlas keeper: replace: {e}");
+                    log_line!("atlas keeper: replace: {e}");
                     return;
                 }
                 _ => refused(),
@@ -747,6 +769,22 @@ impl Keeper {
 
     fn term(&mut self, id: &str) -> Option<&mut Term> {
         self.terms.iter_mut().find(|t| t.id == id)
+    }
+
+    /// End every running program in pipes, with the group it leads, and forget it.
+    fn end_orphans(&mut self) {
+        let leftover = &mut self.leftover;
+        self.terms.retain(|t| {
+            let orphan = t.pipes && t.end().is_none();
+            if orphan {
+                atlas_core::sys::kill_tree(t.pid);
+                signal_pid(t.pid, SIGKILL);
+                if t.child {
+                    leftover.push(t.pid);
+                }
+            }
+            !orphan
+        });
     }
 
     /// A clean end: the lock file says nobody died.
@@ -782,6 +820,9 @@ impl Keeper {
                 if let Err(std::sync::mpsc::SendError(Ok((pid, _)))) = tx.send(started) {
                     // Too late to be told: hostd started its own.
                     signal_pid(pid, SIGKILL);
+                    while try_wait_pid(pid).is_none() {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;

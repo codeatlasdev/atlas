@@ -59,6 +59,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.errors_host_unanswered();
 		case "hostd.request_too_large":
 			return m.hostd_wire_request_too_large();
+		case "hostd.updating":
+			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {
 			const error = s("error");
 			return error === undefined ? undefined : m.hostd_wire_upgrade_failed({ error });

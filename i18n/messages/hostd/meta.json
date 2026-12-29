@@ -118,6 +118,7 @@
 	"hostd_wire_trigger_skipped_rate": "Error (code crew.trigger.skipped, reason rate): Run now over the automation's hourly limit.",
 	"hostd_wire_unreachable": "The local terminal host (hostd) does not answer (code hostd.unreachable). Shown in the one toast that folds every failed call, which has a Restart terminal host button and a Report button next to it.",
 	"hostd_wire_unreachable_why": "hostd_wire_unreachable plus the last error of the connect loop, redacted and in English, in parentheses ({why}).",
+	"hostd_wire_updating": "Error (code hostd.updating): a terminal was asked for while the running terminal host was being replaced. Nothing was started.",
 	"hostd_wire_upgrade_failed": "The live upgrade of the running terminal host failed (code hostd.upgrade_failed); the terminals stay on the old host. {error} is hostd's answer, English, shown as is.",
 	"hostd_wire_upgraded": "Toast after the running terminal host was replaced by the version of this app without ending any terminal (code hostd.upgraded).",
 	"hostd_wire_voice_bad_audio": "Error (code crew.voice.bad_audio): the uploaded audio is not the declared format. i18n-allow dnt:crew server",

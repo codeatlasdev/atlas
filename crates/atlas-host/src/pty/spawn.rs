@@ -339,7 +339,7 @@ fn spawn_kept(
         Ok(s) => s,
         Err(e) => {
             // i18n-ignore: log
-            eprintln!("atlas hostd: keeper: {e}: starting {id} without it");
+            log_line!("atlas hostd: keeper: {e}: starting {id} without it");
             return None;
         }
     };

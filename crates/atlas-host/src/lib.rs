@@ -4,6 +4,15 @@
 //! scrollback. Clients speak NDJSON over `~/.atlas/hostd.sock` (see
 //! [`protocol`]); the same binary runs on SSH hosts.
 
+/// `eprintln!` that never panics: a full disk or a closed pipe under stderr must not end a thread that looks after
+/// terminals, and above all not the keeper.
+macro_rules! log_line {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 pub mod agents;
 pub mod bundle;
 pub mod chat;

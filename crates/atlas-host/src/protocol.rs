@@ -2301,6 +2301,8 @@ impl From<Failure> for String {
 }
 
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
+/// `pty_create` while a live upgrade replaces this daemon.
+pub const UPDATING: &str = "hostd.updating";
 pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 
 /// The codes a request's failure can carry, with their `args` and `error` (English, as always):
@@ -2384,11 +2386,13 @@ pub const REQUEST_TOO_LARGE: &str = "hostd.request_too_large";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    UPDATING,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2897,6 +2901,11 @@ mod tests {
             REQUEST_TOO_LARGE,
             serde_json::json!({ "max": MAX_LINE_BYTES }),
             "too large",
+        ));
+        chats.push(Coded::new(
+            UPDATING,
+            serde_json::json!({}),
+            "hostd is updating: ask again",
         ));
         let errors: Vec<Value> = samples
             .iter()

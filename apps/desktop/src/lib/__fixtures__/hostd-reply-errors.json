@@ -1,5 +1,6 @@
 {
 	"codes": [
+		"hostd.updating",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -985,6 +986,11 @@
 			},
 			"code": "hostd.request_too_large",
 			"message": "too large"
+		},
+		{
+			"args": {},
+			"code": "hostd.updating",
+			"message": "hostd is updating: ask again"
 		}
 	]
 }

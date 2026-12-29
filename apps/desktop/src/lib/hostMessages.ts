@@ -132,6 +132,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_input_full();
 		case "agent.busy":
 			return m.hostd_wire_agent_busy();
+		case "hostd.updating":
+			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {
 			const error = s("error");
 			return error === undefined ? undefined : m.hostd_wire_upgrade_failed({ error });

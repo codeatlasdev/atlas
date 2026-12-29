@@ -84,7 +84,7 @@ async fn a_handover_taken_while_an_agent_is_spawning_still_moves_that_agent() {
 
     let to_hand = {
         let hub = hub.clone();
-        tokio::task::spawn_blocking(move || hub.sessions_to_hand())
+        tokio::spawn(async move { hub.sessions_to_hand().await.unwrap() })
             .await
             .unwrap()
     };

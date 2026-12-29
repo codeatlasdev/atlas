@@ -119,8 +119,11 @@ pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>)
                 hub.broadcast(json!({"ev": "hostd_health"}).to_string());
             }
         });
-        health::watch(dir, &hub.care, health_limits());
-        break_for_a_test();
+        let weak = Arc::downgrade(hub);
+        health::watch(dir, &hub.care, health_limits(), move |why| {
+            super::restart::if_safe(&weak, why)
+        });
+        break_for_a_test(dir);
     }
 }
 
@@ -302,12 +305,26 @@ fn health_limits() -> health::Limits {
     limits
 }
 
-/// Tests (`ATLAS_HOSTD_BREAK=stall`, debug builds): block every worker of the runtime.
-fn break_for_a_test() {
-    if super::fault().as_deref() == Some("stall") {
+/// Tests (`ATLAS_HOSTD_BREAK=stall`, debug builds): block every worker of the runtime. `stall_file`: once, when
+/// `<dir>/stall-now` appears.
+fn break_for_a_test(dir: &Path) {
+    let block = || {
         for _ in 0..256 {
             tokio::spawn(async { std::thread::sleep(Duration::from_secs(30)) });
         }
+    };
+    match super::fault().as_deref() {
+        Some("stall") => block(),
+        Some("stall_file") => {
+            let file = dir.join("stall-now");
+            tokio::spawn(async move {
+                while std::fs::remove_file(&file).is_err() {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                block();
+            });
+        }
+        _ => {}
     }
 }
 

@@ -362,6 +362,7 @@ pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
     let mut spawned: Option<Instant> = None;
     let mut crashes = 0u32;
     let mut succeeded = false;
+    crate::care::restart::name_supervisor(dir);
     loop {
         // An update replaced this program: leave with a failure, and the service manager starts the new one. The
         // hostd, in a session of its own, stays. An app that no longer knows the flag is left alone: it would open.

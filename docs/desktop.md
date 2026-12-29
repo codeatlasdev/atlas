@@ -113,9 +113,21 @@ The app is replaced the same way on every OS: the previous app stays until the n
 
 ## Architecture
 
-Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. On macOS and on Linux with systemd the system runs it, not the app, so force quitting Atlas does not end them either. What ends them: hostd itself crashing or being killed, logging out and rebooting (the scrollback stays). The full table is in [Architecture](architecture.md#hostd). The same daemon runs on SSH hosts.
+Terminals live in **`atlas hostd`**, a per-user daemon (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) that the app starts on launch. It owns PTYs, one-shot `exec`, file access and scrollback, so terminals and agents keep running when the app quits, crashes or updates; reopening restores the tabs with their scrollback. On macOS and on Linux with systemd the system runs it, not the app, so force quitting Atlas does not end them either. What ends them: logging out and rebooting; the terminals then [come back](#after-a-reboot). The full table is in [Architecture](architecture.md#hostd). The same daemon runs on SSH hosts.
 
 `atlas hostd --check --json` says who runs the host (`service.run_by` is `service` or `detached`) and `atlas doctor` names what is wrong and the command that fixes it. On macOS 13 and later the system notifies you that Atlas added a background item; turning it off in Login Items leaves hostd started by the app, which a force quit ends.
+
+### After a reboot
+
+A reboot, a power loss or the loss of the terminal host and its keeper ends every program. hostd keeps a small record beside each terminal's scrollback (folder, size, title, the command in front), writing it only when something changes. Afterwards each terminal of an open tab gets a new shell in the same folder under its old screen, with a line saying so. One line per worktree says how many terminals came back and offers the conversations that can go on, with each command shown in full. Nothing runs until you press the button.
+
+What can continue is what a program registered from inside its terminal with `atlas term resume-with -- <command>` (`--clear` drops it). The hooks Atlas installs do it for omp, Claude Code and Codex; any other program can do the same. A command that was in front and registered nothing is typed at the prompt without Enter. Only a process running inside the terminal can register, and output (an escape sequence) never can. The command goes away when the program that registered it quits.
+
+Logging out, and stopping the host yourself (`atlas hostd --stop`), end the programs the same way: their terminals are offered again the next time hostd runs, and nothing runs until you say so. Closing a terminal (its tab, or `atlas term kill`) is what forgets it.
+
+Without the app: `atlas term return` lists what was lost, `atlas term return --all` brings it back and runs the registered commands, `--dry-run --json` changes nothing.
+
+What cannot come back: what a program held in memory, a command that was halfway, open connections. A task's terminal is recovered by the crew, not this way. On Windows the folder and the command in front cannot be read from another process: a terminal comes back in the folder it was started in, and only registered commands are offered.
 
 ### Checking a force quit
 

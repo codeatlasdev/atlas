@@ -10,12 +10,35 @@
 	"workbench_term_pane_gone": "Notice over a terminal that no longer exists on the host",
 	"workbench_term_pane_host_gone": "Ended-terminal notice.",
 	"workbench_term_pane_host_unreachable": "Notice when the terminal host does not answer",
+	"workbench_term_pane_input_lost": "Notice over a running terminal when the terminal host restarted before typed or pasted input was delivered.",
 	"workbench_term_pane_input_waiting": "Notice over a running terminal whose program has not read what was typed for a few seconds.",
 	"workbench_term_pane_reload_view": "Button: draws the terminal again without touching its program.",
 	"workbench_term_pane_restart_host": "Accessible name and hint of the restart button of the host notice",
 	"workbench_term_pane_signal": "Ended-terminal notice: a crash, the system or another program ended it.",
 	"workbench_term_pane_view_stuck": "Notice over a terminal whose picture stopped updating.",
 	"workbench_term_paste_denied": "Toast when Ctrl+Shift+V in the terminal cannot read the system clipboard (the webview denied it); key is the plain paste shortcut",
+	"workbench_term_returned_ask": "Under the offer after a reboot",
+	"workbench_term_returned_dismiss": {
+		"description": "Puts the offer away without running anything"
+	},
+	"workbench_term_returned_go_on": {
+		"description": "After a reboot: how many conversations (or programs that registered a command) can continue. i18n-allow pt-zero: only shown with count > 0, ReturnedLine.svelte"
+	},
+	"workbench_term_returned_label": {
+		"description": "Accessible name of the offer"
+	},
+	"workbench_term_returned_lost": {
+		"description": "What cannot come back after a reboot"
+	},
+	"workbench_term_returned_resume": {
+		"description": "Button that runs the shown commands of the returned terminals"
+	},
+	"workbench_term_returned_session": {
+		"description": "Shown instead of a command for an agent tab Atlas restarts itself"
+	},
+	"workbench_term_returned_terminals": {
+		"description": "After a reboot: how many terminals of this worktree are back. i18n-allow pt-zero: only shown with count > 0, ReturnedLine.svelte"
+	},
 	"workbench_term_scrollback": "Accessible name of the scrollbar of a terminal scrolled up into its history",
 	"workbench_term_search_label": "Accessible name of the terminal find field"
 }

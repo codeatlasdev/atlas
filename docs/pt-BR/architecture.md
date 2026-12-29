@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "76bbb30ccbaa603fbfdbf0e4fd64a3d00e4619bd"
+source_sha: "9b8e01a9ced39cf64d5140be01865b7909be53c4"
 translation: machine
 ---
 
@@ -108,7 +108,7 @@ Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_
 
 #### O hostd cuida de si mesmo
 
-O hostd informa o que há de errado com ele e mantém os terminais funcionando. Ele ainda não se reinicia sozinho.
+O hostd informa o que há de errado com ele e mantém os terminais funcionando. Quando para de responder por um minuto, ou passa do limite, ele se reinicia, mas só se isso não encerrar nenhum terminal (o guardião segura todos) e o supervisor do serviço iniciar o próximo; no máximo três vezes por hora.
 
 | Problema | O que acontece |
 |---|---|
@@ -129,10 +129,12 @@ Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `s
 Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
 
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
-- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: os chats de projeto leem direto para um diário mapeado, de modo que a leitura fica registrada ao retornar; só um programa que escreve num arquivo em vez de um pipe não perde nada.
+- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. Um programa em pipes não tem terminal pelo qual ser reencontrado: se nenhum hostd se conectar por um dia, o guardião o encerra junto com o grupo de processos. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: os chats de projeto leem direto para um diário mapeado, de modo que a leitura fica registrada ao retornar; só um programa que escreve num arquivo em vez de um pipe não perde nada.
 
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
 - **Chats de projeto.** O hostd inicia o motor de um chat no guardião, em pipes, e lê a saída direto para um arquivo mapeado na pasta do chat, de modo que o que saiu do pipe fica registrado, seja o que for que mate o hostd, e anota no mesmo diário o que a pessoa fez (mensagem, resposta, parar) e cada quadro para a entrada do motor com quanto dele foi enviado. O hostd seguinte reconstrói o driver a partir do diário, aplica só o que não foi aplicado, termina um quadro escrito pela metade de onde parou e continua lendo o mesmo pipe. O diário recomeça no fim de cada turno. Um arquivo de saída no lugar do pipe não perderia nada nem no instante da morte, mas exigiria sondagem ou eventos de arquivo (custo em repouso), mais um caminho de escrita no motor e não poderia ser cortado enquanto o motor escreve nele; o diário custa uma escrita por leitura. O que resta é uma morte entre uma escrita para o motor e a linha que registra quanto foi, a microssegundos uma da outra: esse trecho seria enviado duas vezes.
+
+  O diário custa cerca de 5 ms na primeira palavra e 14 ms num turno de 400 linhas (medianas de cinco execuções alternadas num Mac de 12 núcleos carregado, build de debug), dos quais iniciar o motor pelo guardião é menos de 1 ms.
 
   | Na memória do hostd durante um turno | Como volta |
   |---|---|

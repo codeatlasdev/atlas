@@ -143,6 +143,7 @@
 	"hostd_wire_trigger_skipped_rate": "Não iniciou: esta automação já rodou nesta hora o máximo de vezes que o limite dela permite.",
 	"hostd_wire_unreachable": "Host de terminais inacessível. Os terminais não conseguem iniciar nem reconectar até ele voltar. Clique em Reiniciar o host de terminais ou, se o problema continuar, em Reportar.",
 	"hostd_wire_unreachable_why": "{@hostd_wire_unreachable} ({why})",
+	"hostd_wire_updating": "O host de terminais está sendo atualizado. Tente de novo em instantes.",
 	"hostd_wire_upgrade_failed": "Não foi possível atualizar o host de terminais ({error}). Os terminais continuam no host antigo.",
 	"hostd_wire_upgraded": "Host de terminais atualizado",
 	"hostd_wire_voice_bad_audio": "A gravação não está em um formato que o crew server lê (WAV de 16 kHz, mono, 16 bits).",

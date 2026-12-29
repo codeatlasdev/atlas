@@ -559,6 +559,8 @@ mod over_hostd {
         std::fs::write(tmp.path().join("s/Scout.md"), "done").unwrap();
         let v = until(&c, &pty, |v| v["helpers"] == 0).await;
         assert_eq!(v["commands"], json!(["sleep 30"]), "{v}");
+        // The program ends with its terminal, not with the suite.
+        c.call("pty_kill", json!({"pty": pty})).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -573,6 +575,8 @@ mod over_hostd {
             .unwrap();
         let v = until(&c, &pty, |v| v["name"] == "sleep").await;
         assert_eq!(v["loses"], true, "{v}");
+        // The program ends with its terminal, not with the suite.
+        c.call("pty_kill", json!({"pty": pty})).await.unwrap();
     }
 
     async fn exit_of(

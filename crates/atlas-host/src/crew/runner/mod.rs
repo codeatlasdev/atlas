@@ -221,6 +221,13 @@ impl RunnerMap {
         })
     }
 
+    /// Whether some crewmate has a turn running; `None`: it cannot be asked.
+    #[cfg(unix)]
+    pub(crate) fn try_any_running(&self, wait: std::time::Duration) -> Option<bool> {
+        let runners = self.0.try_lock_for(wait)?;
+        Some(runners.values().any(|r| !r.running.is_empty()))
+    }
+
     /// Test-only: `task_id` is held for `crewmate_id` as far as `running_tasks` says, without a worker and without taking
     /// one of its slots; `false` lets it go.
     #[cfg(all(test, unix))]

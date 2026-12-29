@@ -140,6 +140,7 @@ impl AtlasCommand for HookArgs {
         // Unreadable stdin = no input = no opinion.
         let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
         report_status(self.harness, self.event, &raw);
+        status::register_resume(self.harness, self.event, &raw).await;
         if self.event == Event::PermissionRequest {
             if let Some(allow) = status::ask_decision(self.harness, &raw) {
                 println!("{}", permission_decision(allow));

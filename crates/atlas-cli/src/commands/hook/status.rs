@@ -86,6 +86,32 @@ pub(super) fn report_status(harness: Harness, event: Event, stdin: &str) {
     post(harness, "", payload, std::time::Duration::from_secs(1));
 }
 
+/// Tell hostd how this conversation continues after a reboot (`atlas term resume-with`, #1569): once it has a
+/// prompt in it, from a hook that runs inside the terminal. Failures are not the agent's problem.
+pub(super) async fn register_resume(harness: Harness, event: Event, stdin: &str) {
+    if event != Event::UserPromptSubmit || std::env::var_os("ATLAS_PTY_ID").is_none() {
+        return;
+    }
+    let Some(argv) = serde_json::from_str::<Value>(stdin)
+        .ok()
+        .and_then(|v| resume_argv(harness.agent_id(), v.get("session_id")?.as_str()?))
+    else {
+        return;
+    };
+    let register = crate::commands::term_return::resume_with(&argv);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), register).await;
+}
+
+/// The command of the registry that continues `session` of `agent`.
+fn resume_argv(agent: &str, session: &str) -> Option<Vec<String>> {
+    let a = atlas_core::agents::get(agent)?;
+    (!a.resume.is_empty() && !session.is_empty()).then(|| {
+        std::iter::once(a.bin.clone())
+            .chain(a.resume.iter().map(|t| t.replace("{session}", session)))
+            .collect()
+    })
+}
+
 /// Ask hostd for a remote decision on a permission request: `Some(true)` allow,
 /// `Some(false)` deny, `None` no answer (no phone connected, timeout, no Atlas).
 pub(super) fn ask_decision(harness: Harness, stdin: &str) -> Option<bool> {

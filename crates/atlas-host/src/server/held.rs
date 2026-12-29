@@ -3,7 +3,7 @@
 //! daemon holds and the keeper does not is parked there; a keeper that ends is replaced. Windows has no keeper (see
 //! `held_windows.rs`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
@@ -32,7 +32,7 @@ async fn start(dir: &Path, program: PathBuf) -> Option<Vec<Entry>> {
     .and_then(|r| r);
     if let Err(e) = &held {
         // i18n-ignore: log
-        eprintln!(
+        log_line!(
             "atlas hostd: the keeper does not answer ({e}): new terminals start without it until it does"
         );
     }
@@ -72,7 +72,7 @@ fn take(
             Err(err) => {
                 missing += u32::from(wanted(e));
                 // i18n-ignore: log
-                eprintln!("atlas hostd: could not take terminal {} yet: {err:#}", e.id);
+                log_line!("atlas hostd: could not take terminal {} yet: {err:#}", e.id);
             }
         }
     }
@@ -160,7 +160,7 @@ impl Held {
             dir: self.dir.clone(),
             program,
             helper: self.helper.clone(),
-            hidden: self.listed.is_none(),
+            hidden: self.listed.is_none() || self.missing > 0,
             started: None,
             replaced: false,
             stale: false,
@@ -213,7 +213,14 @@ impl Watcher {
                 if hub.is_closing() {
                     return;
                 }
-                self.agree(&k, &hub);
+                // It runs and its socket does not answer (the file was removed): with no hostd connected it listens
+                // again, so let go of the link.
+                if !self.agree(&k, &hub) {
+                    link = None;
+                    drop(hub);
+                    std::thread::sleep(TICK);
+                    continue;
+                }
             }
             match &mut link {
                 Some(w) => {
@@ -226,13 +233,17 @@ impl Watcher {
         }
     }
 
-    fn agree(&mut self, k: &Keeper, hub: &Arc<Hub>) {
+    /// `false`: the keeper did not answer.
+    fn agree(&mut self, k: &Keeper, hub: &Arc<Hub>) -> bool {
         if keeper::pid(&self.dir).is_none() && !self.restart(hub) {
-            return;
+            return true;
         }
-        let Ok(held) = k.list() else { return };
+        let Ok(held) = k.list() else { return false };
+        k.retry_forgets();
         let mut taken = hub.sessions.lock().clone();
         let had = taken.len();
+        // One of these closed while the others are taken must not come back.
+        let before: HashSet<String> = taken.keys().cloned().collect();
         let missing = take(
             k,
             &held,
@@ -243,7 +254,7 @@ impl Watcher {
         );
         let mut changed = taken.len() != had;
         for (id, s) in taken {
-            if hub.sessions.lock().contains_key(&id) {
+            if before.contains(&id) || hub.sessions.lock().contains_key(&id) {
                 continue;
             }
             idle_agent_on_exit(hub, &s);
@@ -269,6 +280,8 @@ impl Watcher {
             }
         }
         crate::chat::park(hub, k, &held);
+        // Should this keeper die now, what it still holds ended, and its scrollback is to be shown.
+        self.hidden |= missing > 0;
         if self.hidden && missing == 0 {
             self.restore_ended(&held, hub);
         }
@@ -279,6 +292,7 @@ impl Watcher {
         if missing == 0 {
             self.renew(k, &held, hub);
         }
+        true
     }
 
     /// The scrollbacks left unshown while the keeper was silent, now that it says which of them still run.
@@ -306,14 +320,20 @@ impl Watcher {
             self.replaced = true;
             if let Err(e) = k.replace(&self.program) {
                 // i18n-ignore: log
-                eprintln!("atlas hostd: could not replace the keeper: {e}");
+                log_line!("atlas hostd: could not replace the keeper: {e}");
             }
         }
-        let sessions = hub.sessions.lock();
-        let said =
-            |e: &Entry| e.exited.is_some() && !e.has_fd && !e.pipes && sessions.contains_key(&e.id);
-        if !keeper::same_identity(&self.dir) && held.iter().all(said) && k.quit().is_ok() {
-            drop(sessions);
+        if keeper::same_identity(&self.dir) {
+            return;
+        }
+        // Not asked to quit under the lock every request takes: it refuses while a program runs.
+        let all_said = {
+            let sessions = hub.sessions.lock();
+            held.iter().all(|e| {
+                e.exited.is_some() && !e.has_fd && !e.pipes && sessions.contains_key(&e.id)
+            })
+        };
+        if all_said && k.quit().is_ok() {
             let _ = keeper::ensure(&self.dir, &self.program);
         }
     }
@@ -328,7 +348,7 @@ impl Watcher {
             return false;
         }
         // i18n-ignore: log
-        eprintln!(
+        log_line!(
             "atlas hostd: the keeper ended: terminals keep running, but a crash of hostd now would end them. Starting another"
         );
         self.started = Some(Instant::now());
@@ -336,12 +356,12 @@ impl Watcher {
         match keeper::ensure(&self.dir, &self.program) {
             Ok(_) => {
                 // i18n-ignore: log
-                eprintln!("atlas hostd: a new keeper holds the terminals");
+                log_line!("atlas hostd: a new keeper holds the terminals");
                 true
             }
             Err(e) => {
                 // i18n-ignore: log
-                eprintln!("atlas hostd: could not start a keeper: {e}");
+                log_line!("atlas hostd: could not start a keeper: {e}");
                 self.own(hub);
                 false
             }

@@ -22,12 +22,12 @@ import 'package:atlas_mobile/features/crew/people/role_text.dart';
 
 import 'support/demo_harness.dart';
 
-/// The reply hostd really sends for [code] (`apps/desktop/src/lib/__fixtures__/hostd-reply-errors.json`, written by hostd's own
+/// The reply hostd really sends for [code] (`testdata/hostd/hostd-reply-errors.json`, written by hostd's own
 /// test): the first with these [args] when given.
 Map<String, dynamic> _wire(String code, [Map<String, dynamic>? args]) {
   final all =
       (jsonDecode(
-            File('../desktop/src/lib/__fixtures__/hostd-reply-errors.json')
+            File('../../testdata/hostd/hostd-reply-errors.json')
                 .readAsStringSync(),
           ) as Map<String, dynamic>)['errors']
           as List;

@@ -1,6 +1,6 @@
 //! Is this hostd stuck, or growing? A thread of its own watches the runtime's heartbeat and the process's footprint.
-//! It reports ([`super::Care`], `--check --json`), keeps a stack sample and drops caches; it never ends the process
-//! ([`restart_for_health`]).
+//! It reports ([`super::Care`], `--check --json`), keeps a stack sample and drops caches. Whether hostd is then
+//! restarted is [`super::restart`]'s call.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,18 +42,10 @@ pub enum Sickness {
     TooLarge,
 }
 
-/// The one place the automatic restart goes once the keeper holds the terminals. Today it only logs.
-///
-/// Contract for who wires it:
-/// - called on the watchdog's thread, never on the runtime (which may be the stuck part), once per episode;
-/// - the report and the stack sample are already on disk;
-/// - it may end this process only when every terminal survives that (the keeper holds all of them: none was started
-///   "the old way") and something starts the next hostd (the service or the supervisor); otherwise it returns;
-/// - it must not wait on the runtime, a `Hub` lock or a child, and it records the end as not clean.
-pub fn restart_for_health(why: Sickness) {
-    // i18n-ignore: log
-    eprintln!("atlas hostd: unwell ({why:?}): it should be restarted, and is left running");
-}
+/// A runtime silent for this many stalls is given up on: a restart ends the turns it was running.
+const GIVE_UP: u32 = 6;
+/// How many looks between two asks to replace a hostd that stays too large: what kept it running may have ended.
+const ASK_AGAIN: u32 = 60;
 
 /// How many stack samples are kept.
 const SAMPLES: usize = 3;
@@ -61,7 +53,12 @@ const SAMPLES: usize = 3;
 const WRITE_EVERY: Duration = Duration::from_secs(10);
 
 /// Start the heartbeat on this runtime and the thread that watches it. Both end with `care`.
-pub fn watch(dir: &Path, care: &Arc<Care>, limits: Limits) {
+pub fn watch(
+    dir: &Path,
+    care: &Arc<Care>,
+    limits: Limits,
+    on_sick: impl Fn(Sickness) + Send + 'static,
+) {
     let beat = Arc::new(AtomicU64::new(now_ms()));
     let (b, c) = (beat.clone(), Arc::downgrade(care));
     tokio::spawn(async move {
@@ -93,14 +90,18 @@ pub fn watch(dir: &Path, care: &Arc<Care>, limits: Limits) {
                 };
                 seen = last;
                 let bytes = atlas_core::sys::mem_footprint(std::process::id());
-                watch.look(&dir, &care, silent, bytes);
-                if tried.elapsed() >= limits.disk_every {
+                let sick = watch.look(&dir, &care, silent, bytes);
+                // Not while the runtime is silent: telling the clients takes locks it may be stuck with.
+                if silent.is_zero() && tried.elapsed() >= limits.disk_every {
                     tried = Instant::now();
                     care.disk(try_write(&dir));
                 }
                 if written.elapsed() >= WRITE_EVERY {
                     written = Instant::now();
                     care.beat(last);
+                }
+                if let Some(why) = sick {
+                    on_sick(why);
                 }
             }
         });
@@ -113,8 +114,10 @@ pub fn watch(dir: &Path, care: &Arc<Care>, limits: Limits) {
 struct Watchdog {
     limits: Limits,
     stuck: bool,
+    given_up: bool,
     large: bool,
-    hard: bool,
+    /// Looks while over the hard limit.
+    hard: u32,
 }
 
 impl Watchdog {
@@ -122,12 +125,20 @@ impl Watchdog {
         Self {
             limits,
             stuck: false,
+            given_up: false,
             large: false,
-            hard: false,
+            hard: 0,
         }
     }
 
-    fn look(&mut self, dir: &Path, care: &Care, silent: Duration, bytes: Option<u64>) {
+    /// Why hostd should be replaced: once when it stops answering, and while it stays too large every [`ASK_AGAIN`].
+    fn look(
+        &mut self,
+        dir: &Path,
+        care: &Care,
+        silent: Duration,
+        bytes: Option<u64>,
+    ) -> Option<Sickness> {
         let stuck = silent >= self.limits.stall;
         if stuck && !self.stuck {
             let at = now_ms();
@@ -138,10 +149,12 @@ impl Watchdog {
                 silent.as_secs()
             );
             care.stuck(at, sample);
-            restart_for_health(Sickness::Stuck);
         }
         self.stuck = stuck;
-        let Some(bytes) = bytes else { return };
+        let given_up = silent >= self.limits.stall * GIVE_UP;
+        let mut sick = (given_up && !self.given_up).then_some(Sickness::Stuck);
+        self.given_up = given_up;
+        let Some(bytes) = bytes else { return sick };
         let large = bytes >= self.limits.soft;
         if large && !self.large {
             drop_caches();
@@ -154,11 +167,12 @@ impl Watchdog {
         }
         self.large = large;
         let hard = bytes >= self.limits.hard;
-        if hard && !self.hard {
+        if hard && self.hard.is_multiple_of(ASK_AGAIN) {
             care.grew(now_ms(), bytes);
-            restart_for_health(Sickness::TooLarge);
+            sick = Some(Sickness::TooLarge);
         }
-        self.hard = hard;
+        self.hard = if hard { self.hard + 1 } else { 0 };
+        sick
     }
 }
 
@@ -282,5 +296,22 @@ mod tests {
             stuck.at_ms,
             "once per episode"
         );
+    }
+
+    // A turn that was running when hostd grew too large ends; the restart must be asked for again.
+    #[test]
+    fn a_hostd_that_stays_too_large_is_asked_again() {
+        let d = tempfile::tempdir().unwrap();
+        let care = Care::default();
+        let limits = Limits::default();
+        let mut watch = Watchdog::new(limits);
+        let asked = (0..=ASK_AGAIN)
+            .filter(|_| {
+                watch
+                    .look(d.path(), &care, Duration::ZERO, Some(limits.hard))
+                    .is_some()
+            })
+            .count();
+        assert_eq!(asked, 2);
     }
 }

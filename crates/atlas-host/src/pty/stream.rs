@@ -159,6 +159,7 @@ impl Session {
         if bytes.is_empty() {
             return;
         }
+        self.touch();
         let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
         // Not while a rewrite runs: writing every byte to the file that is about to be replaced, beside its fsync, cost
@@ -195,6 +196,11 @@ impl Session {
             let s = self.clone();
             std::thread::spawn(move || {
                 let tail = end.map_or(held, |end| tail(&bin_path(&s.dir, &s.id), end));
+                // A slow disk.
+                #[cfg(unix)]
+                if let Some(ms) = crate::keeper::fault("REWRITE_MS") {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 s.rewrite_scrollback(&tail, epoch);
             });
         }
@@ -218,6 +224,12 @@ impl Session {
             Buf::broadcast(&self.id, &mut b.attachers, &line);
         }
         raw
+    }
+
+    /// Bytes hostd itself puts on the screen.
+    pub(super) fn append(self: &Arc<Self>, bytes: &[u8]) {
+        self.persist(bytes);
+        self.publish(bytes);
     }
 
     /// Both halves of a chunk of output, as the reader and the coalescer do them.
@@ -273,6 +285,17 @@ impl Session {
         };
     }
 
+    /// Wait, not for long, for a scrollback rewrite in flight: the output that arrived during it reaches the file
+    /// only at its end, so a daemon that leaves first, or a successor that reads it, misses the newest of it.
+    pub(crate) async fn rewritten(&self) {
+        for _ in 0..300 {
+            if self.buf.lock().trim.is_none() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
     /// Store the program's title and tell every attached client, unless it is the title already
     /// shown: omp redraws its spinner title on every frame, mostly with the text it had (#110).
     fn set_title(&self, t: String) {
@@ -283,6 +306,7 @@ impl Session {
             }
             cur.clone_from(&t);
         }
+        self.touch();
         let line = json!({"ev": "pty_title", "pty": self.id, "title": t}).to_string();
         self.buf.lock().notify(&self.id, &line);
     }
@@ -340,6 +364,7 @@ impl Session {
         // In a thread of its own: a hung keeper must not stall the runtime.
         let me = self.clone();
         std::thread::spawn(move || me.unhold(true));
+        self.touch();
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();

@@ -30,7 +30,7 @@ function texts(sha: string, paths: string[]): string[] {
 	return out;
 }
 
-/** `path` -> its text in the pushed commit, for every file the push adds or changes. */
+/** `path` -> its text in the pushed commit, for every file the push adds or changes that `cargo fmt --all` or `bun fmt` reaches in CI. */
 function pushed(stdin: string): Map<string, string> {
 	const files = new Map<string, string>();
 	for (const { localSha, remoteSha } of parsePushLines(stdin)) {
@@ -38,7 +38,7 @@ function pushed(stdin: string): Map<string, string> {
 		const known = !none(remoteSha) && git("cat-file", "-e", `${remoteSha}^{commit}`) !== undefined;
 		const base = known ? remoteSha : git("merge-base", "origin/main", localSha)?.trim();
 		if (!base) continue;
-		const names = git("diff", "--name-only", "-z", "--diff-filter=d", base, localSha, "--", "apps/desktop/src", "*.rs");
+		const names = git("diff", "--name-only", "-z", "--diff-filter=d", base, localSha, "--", "apps/desktop/src", "crates/*.rs");
 		if (names === undefined) throw new Error(`git diff failed: cannot tell which files ${localSha} sends`);
 		const paths = names.split("\0").filter(Boolean);
 		texts(localSha, paths).forEach((text, i) => files.set(paths[i], text));

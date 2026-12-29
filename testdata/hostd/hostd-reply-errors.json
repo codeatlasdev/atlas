@@ -2,6 +2,7 @@
 	"codes": [
 		"hostd.file_too_large",
 		"hostd.part_off",
+		"hostd.updating",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -1035,6 +1036,11 @@
 			},
 			"code": "hostd.file_too_large",
 			"message": "hostd.file_too_large: /home/u/.atlas/crew/c1/usage-19000.jsonl.gz is over the limit of 67108864 bytes"
+		},
+		{
+			"args": {},
+			"code": "hostd.updating",
+			"message": "hostd is updating: ask again"
 		}
 	]
 }

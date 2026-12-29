@@ -12,6 +12,7 @@ use super::{Session, bin_path, meta_path, open_append};
 impl Session {
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         *self.size.lock() = (cols, rows);
+        self.touch();
         if let Some(master) = self.io.lock().as_ref().and_then(|io| io.master.as_ref()) {
             master.resize(PtySize {
                 rows: rows.max(1),
@@ -21,6 +22,19 @@ impl Session {
             })?;
         }
         Ok(())
+    }
+
+    pub(crate) fn size(&self) -> (u16, u16) {
+        *self.size.lock()
+    }
+
+    pub(crate) fn title(&self) -> String {
+        self.title.lock().clone()
+    }
+
+    /// Bytes this terminal has in its scrollback file: a change says it printed.
+    pub(crate) fn output_len(&self) -> u64 {
+        self.buf.lock().file_len
     }
 
     /// Signal the child (session leader). Exact PID only, never a group.
@@ -45,8 +59,9 @@ impl Session {
         let pid = self.pid.ok_or_else(|| anyhow!("no pid"))?;
         // Only while the pid is still this terminal's program (the keeper reaps it the moment it ends, so the number
         // may be another's). Asked of the system, not of the keeper: a hung one must not stall the connection.
+        // macOS does not tell the start of a setuid program (`top`): that one is still this terminal's.
         let born = self.born.load(std::sync::atomic::Ordering::Relaxed);
-        if atlas_core::procs::start_time(pid).is_some_and(|s| s == born) {
+        if atlas_core::procs::start_time(pid).is_none_or(|s| s == born) {
             atlas_core::sys::signal_pid(pid, s);
         }
         Ok(())
@@ -134,12 +149,14 @@ impl Session {
         let _ = std::fs::remove_file(bin_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
+        super::back::remove(&self.dir, &self.id);
         drop(b);
+        self.input.forget();
         self.unhold(false);
     }
 
     /// Tell the keeper to let go of the terminal; `keep_status`: the program ended and its code stays.
-    pub(super) fn unhold(&self, keep_status: bool) {
+    pub(crate) fn unhold(&self, keep_status: bool) {
         #[cfg(unix)]
         {
             let base = crate::paths::hygiene_base(&self.dir);
@@ -238,11 +255,17 @@ impl Session {
         Some((pid, name))
     }
 
+    /// Also `true` when it cannot be told in `wait`.
+    #[cfg(unix)]
+    pub(crate) fn may_be_live(&self, wait: std::time::Duration) -> bool {
+        self.exited.try_lock_for(wait).is_none_or(|e| e.is_none())
+    }
+
     /// The `pty_list` entry. No foreground program: that costs a `ps` per session, and the list is
     /// asked for on every connect, tab operation and sidebar refresh (#110); `pty_info` has it.
     pub fn summary(&self) -> Value {
         let (cols, rows) = *self.size.lock();
-        json!({
+        let mut v = json!({
             "cols": cols,
             "rows": rows,
             "pty": self.id,
@@ -253,7 +276,20 @@ impl Session {
             "created_at": self.meta.created_at,
             "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
-        })
+        });
+        if self.input.lost() && self.exited().is_none() {
+            v["input_lost"] = json!(true);
+        }
+        // Lost and not acted on: `restored` once a new shell runs where it was.
+        if let Some(back) = self.back() {
+            v["returned"] = json!({
+                "at_ms": back.at_ms,
+                "cwd": back.cwd,
+                "restored": self.exited().is_none(),
+                "command": back.command(),
+            });
+        }
+        v
     }
 
     /// [`summary`](Self::summary) plus the foreground program (`pty_info`, one terminal).

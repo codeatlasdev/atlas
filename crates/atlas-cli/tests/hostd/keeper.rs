@@ -60,8 +60,6 @@ impl Sandbox {
 
     /// `atlas <args> --dir <dir>` of this sandbox, with `env`.
     pub(crate) fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Daemon {
-        let home = self.dir().join("home");
-        std::fs::create_dir_all(&home).unwrap();
         let child = Command::new(BIN)
             .args(args)
             .arg("--dir")
@@ -588,9 +586,10 @@ async fn a_program_sees_the_same_world_with_and_without_the_keeper() {
     let sb = Sandbox::new();
     let kept = probe(&sb, true).await;
     let direct = probe(&sb, false).await;
+    // Shells print the umask with three or four digits, and Linux names a pty `/dev/pts`.
     assert!(
-        kept.starts_with("0027\r\n45 123\r\n/dev/tty")
-            || kept.starts_with("027\r\n45 123\r\n/dev/"),
+        kept.trim_start_matches('0')
+            .starts_with("27\r\n45 123\r\n/dev/"),
         "{kept}"
     );
     assert!(
@@ -600,11 +599,31 @@ async fn a_program_sees_the_same_world_with_and_without_the_keeper() {
     assert_eq!(kept, direct);
 }
 
+/// What is the keeper's own. On Linux the resident size counts the pages of the binary it shares with every other
+/// `atlas`, so only what it dirtied or had swapped out is counted there, as macOS's footprint does.
+fn own_memory(pid: u32) -> u64 {
+    if cfg!(target_os = "linux") {
+        let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).unwrap();
+        let kb = |l: &str| l.split_whitespace().nth(1)?.parse::<u64>().ok();
+        rollup
+            .lines()
+            .filter(|l| l.starts_with("Private_Dirty:") || l.starts_with("Swap:"))
+            .filter_map(kb)
+            .sum::<u64>()
+            * 1024
+    } else {
+        atlas_core::sys::mem_footprint(pid).unwrap()
+    }
+}
+
 // Acceptance 4: a budget of the gate.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keeper_with_50_terminals_stays_under_5_mb_and_uses_no_cpu_when_quiet() {
     let sb = Sandbox::new();
     let (_d, c) = sb.start().await;
+    wait_for("the keeper", || keeper_pid(sb.dir()).is_some()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let empty = own_memory(keeper_pid(sb.dir()).unwrap());
     let mut ptys = Vec::new();
     for _ in 0..50 {
         ptys.push(create(&c, sb.dir(), &["sleep", "600"]).await);
@@ -621,14 +640,13 @@ async fn a_keeper_with_50_terminals_stays_under_5_mb_and_uses_no_cpu_when_quiet(
     tokio::time::sleep(Duration::from_millis(500)).await;
     let before = cpu();
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let footprint = atlas_core::sys::mem_footprint(keeper).unwrap();
+    let footprint = own_memory(keeper);
     eprintln!(
-        "MEASURED keeper with 50 terminals: {footprint} bytes, CPU time {before} -> {}",
+        "MEASURED keeper: {empty} bytes empty, {footprint} with 50 terminals, CPU time {before} -> {}",
         cpu()
     );
     assert_eq!(cpu(), before, "a quiet keeper used CPU");
-    // Linux reports resident pages, the binary's shared ones included; the budget is about what is its own.
-    let limit = if cfg!(target_os = "macos") { 5 } else { 12 } << 20;
+    let limit = 5 << 20;
     assert!(footprint < limit, "{footprint} bytes");
 }
 

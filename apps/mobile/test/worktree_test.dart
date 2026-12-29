@@ -92,7 +92,7 @@ void main() {
     final wire =
         jsonDecode(
               File(
-                '../desktop/src/lib/__fixtures__/hostd-reply-errors.json',
+                '../../testdata/hostd/hostd-reply-errors.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;

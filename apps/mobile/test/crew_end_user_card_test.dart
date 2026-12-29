@@ -146,7 +146,7 @@ void main() {
 
   test('a member who answers it is told whose it is, in the phone language', () {
     final errors = (_json(
-      '../desktop/src/lib/__fixtures__/hostd-reply-errors.json',
+      '../../testdata/hostd/hostd-reply-errors.json',
     )['errors'] as List);
     final wire = (errors.firstWhere(
       (e) => e['code'] == cardEndUserOnly,

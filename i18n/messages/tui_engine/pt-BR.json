@@ -41,6 +41,7 @@
 	"tui_engine_docker_permission_run": "não foi possível executar o docker: permissão negada ({error})",
 	"tui_engine_docker_port_unpublished": "{container} está rodando sem a porta publicada {port}: outra coisa a ocupa, então quem responde em localhost:{port} não é este contêiner. Libere a porta, ou publique outra neste checkout, e rode `docker rm -f {container}`",
 	"tui_engine_docker_recovered": "Daemon do Docker recuperado.",
+	"tui_engine_docker_restart_whole": "{service} não foi encontrado entre os serviços do arquivo compose: o compose up rodou para o projeto inteiro e nenhum contêiner foi reiniciado",
 	"tui_engine_docker_run_failed": "não foi possível executar o docker: {error}",
 	"tui_engine_docker_unreachable": "Daemon do Docker inacessível.",
 	"tui_engine_health_hang": "não saudável: sem resposta da sonda de saúde ({misses} falhas × {timeout}s de limite)",

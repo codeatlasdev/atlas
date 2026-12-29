@@ -41,6 +41,7 @@
 	"tui_engine_docker_permission_run": "docker could not be run: permission denied ({error})",
 	"tui_engine_docker_port_unpublished": "{container} runs without its published port {port}: something else holds it, so what answers on localhost:{port} is not this container. Free the port, or publish another one for this checkout, then run `docker rm -f {container}`",
 	"tui_engine_docker_recovered": "Docker daemon recovered.",
+	"tui_engine_docker_restart_whole": "{service} was not found among the compose file's services: compose up ran for the whole project and no container was restarted",
 	"tui_engine_docker_run_failed": "docker could not be run: {error}",
 	"tui_engine_docker_unreachable": "Docker daemon unreachable.",
 	"tui_engine_health_hang": "unhealthy: no answer from the liveness probe ({misses} misses × {timeout}s timeout)",

@@ -105,6 +105,10 @@ impl Hub {
     ) -> ControlResponse {
         match resolve(cmd, cfg) {
             Err(e) => ControlResponse::err(e),
+            Ok(Resolved::StartService(n)) if !manager.runs_process(&n) => {
+                manager.start_service(&n).await;
+                ControlResponse::ok(json!({ "service": n, "queued": true }))
+            }
             Ok(Resolved::StartService(n) | Resolved::RestartService(n)) => {
                 manager.restart_service(&n).await;
                 ControlResponse::ok(json!({ "service": n, "queued": true }))

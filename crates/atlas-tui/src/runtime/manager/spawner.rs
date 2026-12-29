@@ -63,7 +63,7 @@ impl ServiceManager {
                     s.compose.is_none() && s.status.state != ServiceState::Running
                 });
                 if idle {
-                    self.compose_start(vec![name.to_string()], true, None);
+                    self.compose_start(vec![name.to_string()], super::compose::Run::Start);
                 }
                 return;
             }

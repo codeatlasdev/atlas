@@ -55,6 +55,11 @@ pub enum Finished {
         conflict: Option<PortConflict>,
     },
     SessionReady(Box<SessionPlan>),
+    /// Something a compose start has to tell about `name`: its event log and its log file.
+    Said {
+        name: String,
+        note: Note,
+    },
     /// A compose service's start ended (`compose.rs`).
     Composed {
         name: String,
@@ -318,6 +323,10 @@ impl ServiceManager {
                 }
             }
             Finished::SessionReady(plan) => self.spawn_planned_session(*plan),
+            Finished::Said { name, note } => {
+                self.append_log_mark(&name, &note.message);
+                self.note(&name, note);
+            }
             Finished::Composed {
                 name,
                 epoch,

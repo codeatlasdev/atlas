@@ -18,6 +18,7 @@
 
 mod addrs;
 pub mod dial;
+mod sends;
 mod session;
 pub(crate) mod shell;
 // Unix like the daemon's other end-to-end tests: they spawn `sh` and `cat` in ptys.
@@ -155,6 +156,8 @@ pub struct Mobile {
     /// Writes `audit.log` (what a phone commanded) through the audit writer: numbered, hash-chained and bounded like
     /// the crew logs (R14).
     audit_log: std::sync::OnceLock<Arc<crate::crew::audit::Audit>>,
+    /// The phone sends already typed, by `command_id`.
+    sends: Arc<sends::Sends>,
 }
 
 fn now_s() -> u64 {
@@ -221,6 +224,7 @@ impl Mobile {
             hub: std::sync::OnceLock::new(),
             invites: Mutex::new(invites),
             audit_log: std::sync::OnceLock::new(),
+            sends: Arc::new(sends::Sends::load(mobile_dir(dir).join("sends.json"))),
         })
     }
 
@@ -242,6 +246,7 @@ impl Mobile {
             hub: Default::default(),
             invites: Default::default(),
             audit_log: Default::default(),
+            sends: Arc::new(sends::Sends::load(mobile_dir(dir).join("sends.json"))),
         })
     }
 
@@ -975,10 +980,17 @@ fn accept_phones(ep: Endpoint, hub: std::sync::Weak<Hub>) {
 pub(crate) fn loopback_only(
     builder: iroh::endpoint::Builder,
 ) -> Result<iroh::endpoint::Builder, String> {
+    loopback_on(builder, (0, 0))
+}
+
+fn loopback_on(
+    builder: iroh::endpoint::Builder,
+    (v4, v6): (u16, u16),
+) -> Result<iroh::endpoint::Builder, String> {
     builder
         .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-        .bind_addr("127.0.0.1:0")
-        .and_then(|b| b.bind_addr("[::1]:0"))
+        .bind_addr((std::net::Ipv4Addr::LOCALHOST, v4))
+        .and_then(|b| b.bind_addr((std::net::Ipv6Addr::LOCALHOST, v6)))
         .map_err(|e| format!("mobile gateway: {e}"))
 }
 
@@ -993,12 +1005,8 @@ impl Mobile {
             .unwrap_or_default()
     }
 
-    /// Bind the iroh endpoint (once) and accept phones until the process exits.
-    pub(crate) async fn ensure_endpoint(self: &Arc<Self>) -> Result<(), String> {
-        let _one = self.binding.lock().await;
-        if self.endpoint.lock().is_some() {
-            return Ok(());
-        }
+    /// A bound gateway endpoint on these IPv4 and IPv6 ports (0: any).
+    async fn bind(&self, (v4, v6): (u16, u16)) -> Result<Endpoint, String> {
         let mut builder = if self.relay {
             Endpoint::builder(iroh::endpoint::presets::N0)
         } else {
@@ -1007,15 +1015,65 @@ impl Mobile {
         .secret_key(self.key.clone())
         .alpns(vec![ALPN.to_vec()]);
         if self.loopback {
-            builder = loopback_only(builder)?;
+            builder = loopback_on(builder, (v4, v6))?;
+        } else if v4 != 0 {
+            // Unspecified addresses replace iroh's own two; a machine without IPv6 still binds.
+            let optional = iroh::endpoint::BindOpts::default().set_is_required(false);
+            builder = builder
+                .bind_addr((std::net::Ipv4Addr::UNSPECIFIED, v4))
+                .and_then(|b| {
+                    b.bind_addr_with_opts((std::net::Ipv6Addr::UNSPECIFIED, v6), optional)
+                })
+                .map_err(|e| format!("mobile gateway: {e}"))?;
         }
-        let ep = builder
+        builder
             .bind()
             .await
-            .map_err(|e| format!("mobile gateway: {e}"))?;
+            .map_err(|e| format!("mobile gateway: {e}"))
+    }
+
+    /// Bind the iroh endpoint (once) and accept phones until the process exits.
+    pub(crate) async fn ensure_endpoint(self: &Arc<Self>) -> Result<(), String> {
+        let _one = self.binding.lock().await;
+        if self.endpoint.lock().is_some() {
+            return Ok(());
+        }
+        // The ports of the last run first (IPv4, IPv6): a phone still holding the dead connection sends a new dial
+        // there (iroh keeps the path it had), and its pairing hints name them. Taken: any others.
+        let saved = mobile_dir(&self.dir).join("ports");
+        let had = std::fs::read_to_string(&saved).ok().and_then(|t| {
+            let (v4, v6) = t.trim().split_once(' ')?;
+            Some((v4.parse().ok()?, v6.parse().ok()?))
+        });
+        let ep = match had {
+            Some(ports) => match self.bind(ports).await {
+                Ok(ep) => ep,
+                Err(_) => self.bind((0, 0)).await?,
+            },
+            None => self.bind((0, 0)).await?,
+        };
+        let sockets = ep.bound_sockets();
+        let port = |v4: bool| sockets.iter().find(|a| a.is_ipv4() == v4).map(|a| a.port());
+        let ports = format!("{} {}", port(true).unwrap_or(0), port(false).unwrap_or(0));
+        if let Err(e) = paths::write_private(&saved, ports.as_bytes()) {
+            // i18n-ignore: log
+            eprintln!("hostd: mobile: saving the ports: {e}");
+        }
         *self.endpoint.lock() = Some(ep.clone());
         accept_phones(ep, self.hub.get().cloned().unwrap_or_default());
         Ok(())
+    }
+
+    /// Tells every phone that this hostd is going (it stops, or a successor took over), so they dial again now
+    /// instead of after QUIC's idle timeout. A process that just ends says nothing. True when the gateway was bound.
+    pub(crate) async fn close(&self) -> bool {
+        let ep = self.endpoint.lock().take();
+        let Some(ep) = ep else {
+            return false;
+        };
+        // Bounded: a phone out of reach must not hold the daemon (or its successor) up.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), ep.close()).await;
+        true
     }
 
     /// A connected phone may answer permission prompts (scopes as they are now).

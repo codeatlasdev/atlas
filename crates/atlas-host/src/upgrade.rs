@@ -178,9 +178,15 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         let _ = child.wait();
     });
 
+    // The successor binds the phone gateway before it says it serves: it needs the ports free by then.
+    let phones = hub.mobile.close().await;
     let moved = match hand_over(hub, stream).await {
         Ok(moved) => moved,
         Err(e) => {
+            if phones && let Err(e) = hub.mobile.ensure_endpoint().await {
+                // i18n-ignore: log
+                eprintln!("hostd: mobile gateway: {e}");
+            }
             // SAFETY: the child is ours (spawned above) and never took over; stop it.
             unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
             return Err(e);

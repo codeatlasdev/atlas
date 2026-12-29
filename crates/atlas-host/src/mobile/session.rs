@@ -156,6 +156,11 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         let id = raw["id"].as_u64().unwrap_or(0);
         // Re-checked per request: a revoke or scope change applies at once.
         let Some(dev) = m.device(&node) else { break };
+        // Asked by a phone that heard nothing for a moment: proof of life, nothing to read, scope or audit.
+        if raw["cmd"] == "ping" {
+            let _ = tx.force(protocol::reply(id, Ok(json!({}))));
+            continue;
+        }
         // A paired phone scanning a new code (e.g. it lost its local list): already trusted.
         if raw["cmd"] == "pair" {
             let data = json!({"device": dev, "hostname": crate::server::hostname()});
@@ -240,6 +245,18 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                     info
                 });
                 let _ = tx.force(protocol::reply(id, res));
+            }
+            HostCmd::AgentSend { .. } if raw["args"]["command_id"].is_string() => {
+                let command = raw["args"]["command_id"].as_str().unwrap_or_default();
+                let key = format!("{node} {command}");
+                let (hub, cmd, tx) = (hub.clone(), req.cmd, tx.clone());
+                tokio::spawn(async move {
+                    let once = hub.mobile.sends.clone();
+                    once.run(key, id, tx, |out| {
+                        crate::care::daemon::answer_guarded(hub, cmd, conn_id, id, out, None, line)
+                    })
+                    .await;
+                });
             }
             cmd => {
                 tokio::spawn(crate::care::daemon::answer_guarded(

@@ -16,7 +16,7 @@ fn find_root(start: &Path) -> Option<PathBuf> {
 /// Session-start context for an Atlas project, `None` outside one.
 pub(super) fn session_context(cwd: &Path) -> Option<String> {
     let root = find_root(cwd)?;
-    Some(match atlas_tui::status::live_status(&root) {
+    let mut said = match atlas_tui::status::live_status(&root) {
         Ok(table) => {
             let lines: Vec<&str> = table.trim().lines().collect();
             let shown = if lines.len() > MAX_STATUS_LINES {
@@ -38,7 +38,11 @@ pub(super) fn session_context(cwd: &Path) -> Option<String> {
             "atlas dev is NOT running for {}. If you need the stack, start it with the atlas MCP tool `atlas_up`. Never run `atlas dev` yourself; the atlas MCP tools and `atlas dev --status` are safe.",
             root.display()
         ),
-    })
+    };
+    if let Some(others) = atlas_work::status::session_note(cwd) {
+        said = format!("{said}\n{others}");
+    }
+    Some(said)
 }
 
 /// Denial reason when this PreToolUse input is a `Bash` call that starts the TUI.

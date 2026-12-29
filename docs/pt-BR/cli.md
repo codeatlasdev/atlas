@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "b63ffc1ee7254a623d76cb67b532c0964dfa1c65"
+source_sha: "e95342a896452ccf29dc65e3516ee6a9a6979552"
 translation: machine
 ---
 
@@ -38,6 +38,7 @@ Roda o comando como um **serviço ad-hoc** da stack da pasta atual (sua [raiz do
 | Comando | Finalidade |
 |---|---|
 | [`dev`](#atlas-dev) | inicia o ambiente de desenvolvimento (TUI, runner em segundo plano, headless, CI ou status) |
+| [`status`](#atlas-status) | cada worktree e pull request aberto, quem mais edita os mesmos arquivos e um próximo comando para cada |
 | [`down`](#atlas-down) | para o atlas em execução (runner em segundo plano ou TUI) e os serviços dele |
 | [`init`](#atlas-init) | cria o `atlas.yaml` |
 | [`init`](#atlas-init) | cria o `atlas.yaml` (também: salva o que o `atlas dev` detectou) |
@@ -181,6 +182,23 @@ Update now? [Y/n]
 - **Enter / `s`** roda a mesma lógica do [`atlas update`](#atlas-update) e depois reexecuta o novo binário com exatamente os mesmos argumentos, então o `atlas dev …` continua na nova versão. Se a atualização falha, o erro é impresso e o Atlas pergunta `Continuar com a v<current>? [S/n]`.
 - **`n`** continua com a versão atual e silencia essa versão por **24 horas** (salvo no cache; caches antigos sem o campo ainda carregam).
 - Nunca é perguntado com `--status`, `--ci`, `--headless`, `--detach` ou no runner, quando o stdin/stdout não é um terminal, ou com `ATLAS_NO_UPDATE_PROMPT=1`. Em um build linkado ou de debug (`atlas link`), o Atlas só imprime uma dica de uma linha e nunca substitui o binário.
+
+## `atlas status`
+
+```text
+atlas status [--all] [--json]
+```
+
+O que está acontecendo no repositório da pasta atual, uma linha por worktree do git e por pull request aberto sem worktree. Cada linha diz quem detém a worktree (a sessão de agente, a pessoa ou o Atlas da trava) e se está lá, o que os agentes dentro dela estão fazendo, os arquivos sem commit e os commits sem push, quanto está atrás da branch base, o pull request e o CI dele, **quem mais altera os mesmos arquivos** e **um próximo comando**. Linhas marcadas com `!` precisam de uma pessoa: são suas, ou quem as detinha sumiu.
+
+A tabela cabe numa tela, em grupos: **a sua worktree** por inteiro; **em andamento** (tem alguém lá), uma linha cada, com um aviso quando quem está lá daria conflito ou tem o mesmo arquivo sem commit; **precisa de você**, no máximo oito; depois quantas estão **paradas** (ninguém para agir nelas, ou sem mudança há 7 dias e nada só neste disco) e quantas **podem ser removidas**. Uma branch cujo commit está contido num pull request já integrado à branch base (um lote, um squash com outro nome) já entrou. `--all` imprime todas as linhas por inteiro; `--json` sempre traz todas, com `group` e `last_activity`. (`atlas dev --status` é outra coisa: a stack em execução.)
+
+- **Mesmos arquivos.** Só entre worktrees com alguém ou mexidas nos últimos 7 dias, e ainda não integradas. Aquelas cujas mudanças (commits desde o merge base, mais arquivos sem commit) compartilham um arquivo citam uma à outra. O `git merge-tree` então testa se os dois commits conflitariam, sem tocar em nenhuma pasta; arquivos sem commit aparecem como não testados.
+- **Lido ao vivo.** Só o que dois commits dizem um do outro (nunca muda) fica em cache, pelos ids, em `.git/atlas-status-cache.json`. As fontes: git, processos, hostd (quando está rodando; ele nunca é iniciado), GitHub pelo `gh`, a fila pesada, o disco e os serviços com falha do `atlas dev`. Uma fonte que não pode ser lida é listada (`missing` no JSON) e o resto aparece mesmo assim. O git não faz fetch: o "atrás" é o do seu último fetch.
+- **Código de saída** `0`, a não ser que o próprio repositório não possa ser lido (`1`, `{ok: false, code: "status.no_repository", ...}`).
+- **`--json`** imprime um documento com chaves estáveis, `{ok, base, rows[], machine, missing[]}`; cada linha tem `next`, `why`, `why_code` e `needs_person`. A ferramenta MCP [`atlas_work_status`](mcp.md#atlas_work_status) devolve o mesmo documento.
+
+Uma sessão de agente que começa numa worktree com mudanças é avisada, em no máximo cinco linhas, sobre até três worktrees (com alguém, ou mexidas no último dia) que alteram arquivos nas mesmas pastas. Ela tem 300 ms para isso e não diz nada se não terminar a tempo.
 
 ## `atlas down`
 

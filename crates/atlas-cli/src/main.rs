@@ -26,6 +26,10 @@ enum Commands {
     /// Start the development environment TUI
     Dev(commands::dev::DevArgs),
 
+    /// Every worktree and open pull request of this repository: who holds it, what is only on this disk, who else
+    /// changes the same files, and one next command (`atlas dev --status` is the running stack)
+    Status(commands::status::StatusArgs),
+
     /// Stop the running atlas (runner or TUI) and every service it started
     Down(commands::down::DownArgs),
 
@@ -343,6 +347,7 @@ async fn run() -> Result<()> {
             | Commands::Cache { .. }
             | Commands::Heavy { .. }
             | Commands::Machine { .. }
+            | Commands::Status(_)
             | Commands::Proxy { .. }
             | Commands::Url(_)
             | Commands::Share(_)
@@ -354,6 +359,7 @@ async fn run() -> Result<()> {
 
     match command {
         Commands::Dev(args) => args.run().await?,
+        Commands::Status(args) => args.run().await?,
         Commands::Down(args) => args.run().await?,
         Commands::Doctor(args) => args.run().await?,
         Commands::Init(args) => args.run().await?,

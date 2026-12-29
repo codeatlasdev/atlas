@@ -26,6 +26,7 @@ mod protocol;
 mod replaced;
 mod running;
 mod socket;
+mod work_status;
 
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 const RPC_TIMEOUT: Duration = HANG;

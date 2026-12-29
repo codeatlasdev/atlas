@@ -107,6 +107,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_hygiene`](#atlas_hygiene) | none | no |
 | [`atlas_projects_tidy`](#atlas_projects_tidy) | `apply`, `projects`, `undo` | no |
 | [`atlas_wait_ready`](#atlas_wait_ready) | `service?`, `timeout_s?` | live heartbeat |
+| [`atlas_work_status`](#atlas_work_status) | none | no |
 | [`atlas_machine_why`](#atlas_machine_why) | none | no |
 | [`atlas_heavy_status`](#atlas_heavy_status) | none | no |
 | [`atlas_heavy_submit`](#atlas_heavy_submit--atlas_heavy_wait) | `action`, `confirmed?` | no |
@@ -363,6 +364,10 @@ Results:
 - atlas not running: error `atlas dev is not running; start it with atlas_up`.
 
 > **Client timeouts.** MCP clients cancel a call that takes too long. OMP's default is 30 s per request, so a `timeout_s` above about 25 will be cut off by the client. Either keep `timeout_s` ≤ 25 and call again, or raise the client timeout (OMP: `"timeout": 120000` in the server entry, up to cover the 600 s maximum if you need it). Atlas itself answers every control request within 30 s.
+
+### `atlas_work_status`
+
+Read-only; starts nothing. What is going on in the repository: every worktree and open pull request, who else changes the same files, and one next command each. It is the document of [`atlas status --json`](cli.md#atlas-status). Read it before you start or remove work.
 
 ### `atlas_machine_why`
 

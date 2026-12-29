@@ -1,5 +1,8 @@
 //! The incremental reader and what `agent_sessions` answers over it (#1567).
 
+#[cfg(unix)]
+#[path = "reader_fault_tests.rs"]
+mod faults;
 #[cfg(target_os = "macos")]
 #[path = "reader_measure_tests.rs"]
 mod measure;
@@ -30,7 +33,7 @@ fn append(path: &Path, text: &str) {
 fn texts(readers: &Readers, path: &Path) -> (Vec<String>, u64) {
     let stat = Stat::of(&std::fs::metadata(path).unwrap());
     let (entry, reading) = readers
-        .refresh(path, stat, true, &mut Budget::all())
+        .refresh(path, stat, true, &mut Budget::all(), true)
         .unwrap();
     assert!(!reading);
     let e = entry.lock();

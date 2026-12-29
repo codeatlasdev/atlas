@@ -149,6 +149,7 @@ fn common_dir(root: &Path) -> Option<PathBuf> {
 pub(super) fn main_checkout(root: &Path) -> Option<PathBuf> {
     let common = common_dir(root)?;
     let main = common.parent()?;
+    // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)
     match root.canonicalize() {
         Ok(r) if r == main => Some(root.to_path_buf()),
         _ => Some(main.to_path_buf()),

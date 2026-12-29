@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use atlas_core::clock::Clock;
+
 use parking_lot::Mutex;
 use serde_json::Value;
 
@@ -30,7 +32,9 @@ const MAX_LINE: usize = 32 << 20;
 /// How much of what was read is compared again to see that a file grew rather than was rewritten.
 const CHECK: usize = 64;
 /// An entry nobody asked about for this long is released.
-const IDLE: Duration = Duration::from_secs(600);
+pub(crate) const IDLE: Duration = Duration::from_secs(600);
+/// How long a caller that must not wait (the overview) waits for a file another thread holds.
+pub(crate) const GLANCE: Duration = Duration::from_millis(1);
 
 /// A new number for every transcript read from its start, unique across restarts of hostd.
 pub(crate) fn epoch() -> u64 {
@@ -51,6 +55,7 @@ pub struct Stat {
 }
 
 impl Stat {
+    // tree-access: reads a `Metadata` already taken: no path is touched here
     pub fn of(m: &std::fs::Metadata) -> Self {
         Self {
             len: m.len(),
@@ -122,7 +127,10 @@ impl Entry {
         if replaced || now.len < self.offset || !self.still_there(&mut file)? {
             self.restart(self.timeline.is_some());
         }
-        file.seek(SeekFrom::Start(self.offset))?;
+        // Where the check above left it; a pipe has no position and is read as it comes.
+        if file.stream_position().is_ok_and(|at| at != self.offset) {
+            file.seek(SeekFrom::Start(self.offset))?;
+        }
         let mut lines = BufReader::with_capacity(64 << 10, file);
         let mut line = Vec::new();
         let start = self.offset;
@@ -189,6 +197,7 @@ impl Entry {
     }
 
     /// Whether what was read last is still where it was read.
+    // tree-access: the descriptor `advance` opened: no path is touched here
     fn still_there(&mut self, file: &mut std::fs::File) -> std::io::Result<bool> {
         if self.seen.is_empty() {
             return Ok(true);
@@ -226,6 +235,15 @@ struct Slot {
 struct Files {
     open: HashMap<PathBuf, Slot>,
     swept: Option<Instant>,
+    /// A [`release_idle`](Readers::release_idle) task is running.
+    releasing: bool,
+}
+
+impl Files {
+    fn sweep(&mut self, now: Instant) {
+        self.swept = Some(now);
+        self.open.retain(|_, s| now - s.used < IDLE);
+    }
 }
 
 /// The readers of one hostd.
@@ -234,18 +252,52 @@ pub struct Readers(Arc<Inner>);
 
 #[derive(Default)]
 struct Inner {
+    clock: Clock,
     files: Mutex<Files>,
     queue: Mutex<VecDeque<(PathBuf, Arc<Mutex<Entry>>)>>,
     working: AtomicBool,
 }
 
 impl Readers {
+    pub fn with_clock(clock: Clock) -> Self {
+        Self(Arc::new(Inner {
+            clock,
+            ..Inner::default()
+        }))
+    }
+
+    /// Release what nobody asked about for [`IDLE`] even when no further request comes: a task that looks once a
+    /// minute while anything is held, one at a time.
+    pub fn release_idle(&self) -> Option<impl Future<Output = ()> + Send + use<>> {
+        let mut files = self.0.files.lock();
+        if files.releasing || files.open.is_empty() {
+            return None;
+        }
+        files.releasing = true;
+        let readers = self.clone();
+        Some(async move {
+            loop {
+                readers.0.clock.sleep(IDLE / 10).await;
+                let mut files = readers.0.files.lock();
+                files.sweep(readers.0.clock.now());
+                if files.open.is_empty() {
+                    files.releasing = false;
+                    return;
+                }
+            }
+        })
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn held(&self) -> usize {
+        self.0.files.lock().open.len()
+    }
+
     fn entry(&self, path: &Path) -> Arc<Mutex<Entry>> {
         let mut files = self.0.files.lock();
-        let now = Instant::now();
+        let now = self.0.clock.now();
         if files.swept.is_none_or(|at| now - at > IDLE / 4) {
-            files.swept = Some(now);
-            files.open.retain(|_, s| now - s.used < IDLE);
+            files.sweep(now);
         }
         if let Some(s) = files.open.get_mut(path) {
             s.used = now;
@@ -269,22 +321,31 @@ impl Readers {
     pub fn peek(&self, path: &Path) -> Option<Arc<Mutex<Entry>>> {
         let mut files = self.0.files.lock();
         let s = files.open.get_mut(path)?;
-        s.used = Instant::now();
+        s.used = self.0.clock.now();
         Some(s.entry.clone())
     }
 
     /// The reader of `path`, brought up to date with what `now` says of the file, and whether it still has a backlog
-    /// (then the background thread has it). `timeline` also keeps its conversation.
+    /// (then the background thread has it). `timeline` also keeps its conversation. Without `wait` a file another
+    /// thread is reading is not waited for: it counts as still being read.
     pub fn refresh(
         &self,
         path: &Path,
         now: Stat,
         timeline: bool,
         budget: &mut Budget,
+        wait: bool,
     ) -> std::io::Result<(Arc<Mutex<Entry>>, bool)> {
         let entry = self.entry(path);
         let reading = {
-            let mut e = entry.lock();
+            let locked = if wait {
+                Some(entry.lock())
+            } else {
+                entry.try_lock_for(GLANCE)
+            };
+            let Some(mut e) = locked else {
+                return Ok((entry.clone(), true));
+            };
             if timeline && e.timeline.is_none() {
                 if e.offset == 0 {
                     e.timeline = Some(Timeline::default());

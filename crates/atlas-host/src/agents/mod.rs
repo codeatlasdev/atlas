@@ -982,17 +982,6 @@ impl AgentHub {
         self.panes.lock().clone()
     }
 
-    /// The panes whose agent still runs: neither its session ended nor its program exited.
-    pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
-        let ended = self.ended.lock().clone();
-        self.panes
-            .lock()
-            .iter()
-            .filter(|(pane, _)| !ended.contains(*pane))
-            .map(|(pane, st)| (pane.clone(), st.clone()))
-            .collect()
-    }
-
     pub fn set_crewmate_pane_can_answer(&self, f: CrewmateAnswerFn) {
         *self.crewmate_pane_can_answer.lock() = Some(f);
     }

@@ -908,7 +908,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         }
     }
     let (lsp_tx, lsp_rx) = mpsc::channel(512);
-    let agents = Arc::new(crate::agents::AgentHub::default());
+    let agents = Arc::new(crate::agents::AgentHub::with_clock(opts.clock.clone()));
     let mobile = Arc::new(
         crate::mobile::Mobile::load(dir, !opts.no_mobile_relay)?
             .loopback_only(opts.mobile_loopback),
@@ -1530,7 +1530,10 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
         HostCmd::AgentTree { .. } | HostCmd::AgentHistory { .. } | HostCmd::AgentsOverview { .. }
     ) {
         let reply = match crate::crew::members::authorize(hub, conn_id, &cmd) {
-            Ok(()) => crate::agents::serve::answer(hub, cmd, conn_id, || tx.is_closed()).await,
+            Ok(()) => {
+                let left = || tx.is_closed() || !hub.subscribers.lock().contains_key(&conn_id);
+                crate::agents::serve::answer(hub, cmd, conn_id, left).await
+            }
             Err(f) => Err(f),
         };
         let _ = tx.force(protocol::reply_failure(id, reply));

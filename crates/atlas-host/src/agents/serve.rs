@@ -10,13 +10,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use atlas_core::clock::Clock;
+
 use atlas_core::progress::Coded;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use super::history;
-use super::reader::{Budget, Entry, Readers, Stat};
+use super::reader::{Budget, Entry, GLANCE, Readers, Stat};
 use super::timeline::Timeline;
 use super::tree::{self, Depth, Tree, Walk};
 use super::{AgentHub, AgentStatus, State, place};
@@ -32,6 +34,8 @@ const TAIL_BYTES: u64 = 2 << 20;
 /// Sessions read at once, and calls that may wait for their turn.
 const AT_ONCE: usize = 2;
 const WAITING: usize = 32;
+/// What the overview may read on its own thread, over all the agents of one request: it waits for no first read.
+const GLANCE_BYTES: u64 = 256 << 10;
 /// A session asked for this recently is watched and its changes pushed, this often at most.
 const WATCHED: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_millis(500);
@@ -47,31 +51,64 @@ pub struct Sessions {
     waiting: AtomicUsize,
     watches: Mutex<HashMap<Key, Watch>>,
     ticking: AtomicBool,
+    clock: Clock,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
+        Self::with_clock(Clock::default())
+    }
+}
+
+impl Sessions {
+    pub fn with_clock(clock: Clock) -> Self {
         Self {
-            readers: Readers::default(),
+            readers: Readers::with_clock(clock.clone()),
             gate: Semaphore::new(AT_ONCE),
             waiting: AtomicUsize::new(0),
             watches: Mutex::default(),
             ticking: AtomicBool::new(false),
+            clock,
         }
     }
 }
 
 /// A pane and, for a subagent's own conversation, its id.
 type Key = (String, Option<String>);
-/// A watched session with the revisions last seen of its history and its tree.
-type Seen = (Key, Option<String>, Option<String>);
 
-/// A session some client asked for: who, and the revision last seen of its history and its tree.
+/// A session some client asked for.
 struct Watch {
     asked: Instant,
-    conns: HashSet<u64>,
+    conns: HashMap<u64, Seen>,
+}
+
+/// The revisions one connection has of a session's history and tree: its own, so that what one client just read
+/// is still pushed to another.
+#[derive(Clone, Default)]
+struct Seen {
     history: Option<String>,
     tree: Option<String>,
+}
+
+impl AgentHub {
+    /// A hub whose session readers tell time by `clock` (tests drive it by hand).
+    pub(crate) fn with_clock(clock: atlas_core::clock::Clock) -> Self {
+        Self {
+            sessions: Sessions::with_clock(clock),
+            ..Self::default()
+        }
+    }
+
+    /// The panes whose agent still runs: neither its session ended nor its program exited.
+    pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
+        let ended = self.ended.lock().clone();
+        self.panes
+            .lock()
+            .iter()
+            .filter(|(pane, _)| !ended.contains(*pane))
+            .map(|(pane, st)| (pane.clone(), st.clone()))
+            .collect()
+    }
 }
 
 fn coded(code: &'static str, pane: &str, sub: Option<&str>, message: impl Into<String>) -> Failure {
@@ -218,7 +255,7 @@ fn direct(sessions: &Sessions, st: &AgentStatus, file: &Path) -> Tree {
 }
 
 fn subagents(tree: &Tree) -> Value {
-    let mut list = tree::direct_children(&tree.render());
+    let mut list = tree::direct_children(&tree.render_subagents());
     let mut size: usize = list.iter().map(|s| s.to_string().len()).sum();
     for s in list.iter_mut().rev() {
         if size <= SUBAGENT_BYTES {
@@ -269,8 +306,11 @@ fn current(
     let stat = Stat::of(&std::fs::metadata(&path).map_err(|e| io_failure(pane, sub, &path, &e))?);
     let (entry, reading) = sessions
         .readers
-        .refresh(&path, stat, true, &mut Budget::default())
+        .refresh(&path, stat, true, &mut Budget::default(), true)
         .map_err(|e| io_failure(pane, sub, &path, &e))?;
+    // Gone while it was read: what was read is not the session any more.
+    // tree-access: the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    std::fs::metadata(&path).map_err(|e| io_failure(pane, sub, &path, &e))?;
     let subs = sub.is_none().then(|| direct(sessions, &st, &file));
     let subs_stamp = subs.as_ref().map_or(0, Tree::stamp_of_children);
     Ok(Current {
@@ -419,6 +459,12 @@ fn gather(sessions: &Sessions, agents: &AgentHub, pane: &str) -> Result<Tree, Fa
     let (st, file) = session_of(agents, pane)?;
     let mut tree = Walk::new(&sessions.readers, Budget::default(), Depth::All)
         .session(&file, &st.agent, st.state, None);
+    // Gone while it was read counts too.
+    // tree-access: the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    let gone = std::fs::metadata(&file).err();
+    if let Some(e) = tree.error.take().or(gone) {
+        return Err(io_failure(pane, None, &file, &e));
+    }
     let kept = sessions.readers.peek(&file).and_then(|e| {
         let e = e.lock();
         e.is_read().then(|| e.head_title.clone())
@@ -446,8 +492,27 @@ fn shrink(v: &mut Value) {
             }
         }
     }
+    // Still too large: a finished agent keeps who it is and how it ended, so none goes missing.
+    if size(v) <= REPLY_BYTES - 256 {
+        return;
+    }
+    for n in v["nodes"].as_array_mut().into_iter().flatten().skip(1) {
+        if n["status"] != "running"
+            && let Some(n) = n.as_object_mut()
+        {
+            n.retain(|k, _| {
+                matches!(
+                    k.as_str(),
+                    "id" | "parent" | "name" | "status" | "updated_at"
+                )
+            });
+        }
+    }
+    if size(v) <= REPLY_BYTES - 256 {
+        return;
+    }
     if let Some(nodes) = v["nodes"].as_array_mut() {
-        nodes.truncate(600);
+        nodes.truncate(3000);
         v["truncated"] = json!(true);
     }
 }
@@ -494,11 +559,19 @@ fn overview_reply(sessions: &Sessions, agents: &AgentHub, rev: Option<&str>) -> 
         .collect();
     let mut panes: Vec<(String, AgentStatus)> = agents.live();
     panes.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut left = GLANCE_BYTES;
+    // Agents of one folder ask git's files once.
+    let mut places: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
     let list: Vec<Value> = panes
         .into_iter()
         .map(|(pane, st)| {
             let dir = st.work_dir.as_deref().or(st.cwd.as_deref());
-            let (project, worktree) = dir.map_or((None, None), place_of);
+            let (project, worktree) = dir.map_or((None, None), |d| {
+                places
+                    .entry(d.to_string())
+                    .or_insert_with(|| place_of(d))
+                    .clone()
+            });
             let needs = if approvals.contains(&pane) || st.state == State::Blocked {
                 Some("approval")
             } else {
@@ -516,20 +589,17 @@ fn overview_reply(sessions: &Sessions, agents: &AgentHub, rev: Option<&str>) -> 
             let Some(file) = st.session_file.as_deref() else {
                 return a;
             };
-            let tree = Walk::new(&sessions.readers, Budget::default(), Depth::Listed).session(
-                Path::new(file),
-                &st.agent,
-                st.state,
-                None,
-            );
+            let mut walk = Walk::new(&sessions.readers, Budget(left), Depth::Listed);
+            let tree = walk.session(Path::new(file), &st.agent, st.state, None);
+            left = walk.left();
             let [running, waiting, done, failed] = tree.counts();
             a["subs"] =
                 json!({"running": running, "waiting": waiting, "done": done, "failed": failed});
             if tree.reading {
                 a["reading"] = json!(true);
             }
-            if let Some(e) = sessions.readers.peek(Path::new(file)) {
-                let e = e.lock();
+            let entry = sessions.readers.peek(Path::new(file));
+            if let Some(e) = entry.as_ref().and_then(|e| e.try_lock_for(GLANCE)) {
                 let h = e.sum.headline();
                 if a["title"].is_null() {
                     a["title"] = json!(e.head_title);
@@ -567,6 +637,25 @@ fn overview_reply(sessions: &Sessions, agents: &AgentHub, rev: Option<&str>) -> 
     v
 }
 
+/// One of the [`AT_ONCE`] turns to read, unless too many already wait for one.
+async fn turn<'a>(
+    sessions: &'a Sessions,
+    pane: &str,
+) -> Result<tokio::sync::SemaphorePermit<'a>, Failure> {
+    if sessions.waiting.fetch_add(1, Ordering::SeqCst) >= WAITING {
+        sessions.waiting.fetch_sub(1, Ordering::SeqCst);
+        return Err(coded(
+            BUSY,
+            pane,
+            None,
+            "too many sessions are being read: ask again",
+        ));
+    }
+    let permit = sessions.gate.acquire().await;
+    sessions.waiting.fetch_sub(1, Ordering::SeqCst);
+    permit.map_err(|e| Failure::from(e.to_string()))
+}
+
 /// Answer one of the three commands for connection `conn`, off the runtime, a few at a time. `gone` says the client
 /// left while the call waited for its turn: it is then not worked on.
 pub(crate) async fn answer(
@@ -580,18 +669,11 @@ pub(crate) async fn answer(
         HostCmd::AgentTree { pane, .. } | HostCmd::AgentHistory { pane, .. } => pane.clone(),
         _ => String::new(),
     };
-    if sessions.waiting.fetch_add(1, Ordering::SeqCst) >= WAITING {
-        sessions.waiting.fetch_sub(1, Ordering::SeqCst);
-        return Err(coded(
-            BUSY,
-            &pane,
-            None,
-            "too many sessions are being read: ask again",
-        ));
-    }
-    let permit = sessions.gate.acquire().await;
-    sessions.waiting.fetch_sub(1, Ordering::SeqCst);
-    let _permit = permit.map_err(|e| Failure::from(e.to_string()))?;
+    // The overview reads nothing big and takes no turn: it answers while others read.
+    let _turn = match cmd {
+        HostCmd::AgentsOverview { .. } => None,
+        _ => Some(turn(sessions, &pane).await?),
+    };
     if gone() {
         return Err("the client left".into());
     }
@@ -634,6 +716,9 @@ pub(crate) async fn answer(
     })
     .await
     .map_err(|e| Failure::from(e.to_string()))?;
+    if let Some(release) = sessions.readers.release_idle() {
+        tokio::spawn(release);
+    }
     let (reply, watch) = done;
     if let (Ok(v), Some((pane, sub, tree))) = (&reply, watch) {
         let rev = v["rev"].as_str().unwrap_or_default().to_string();
@@ -647,90 +732,120 @@ fn watched(hub: &Arc<Hub>, conn: u64, key: Key, tree: bool, rev: String) {
     let sessions = &hub.agents.sessions;
     {
         let mut watches = sessions.watches.lock();
+        let now = sessions.clock.now();
         let w = watches.entry(key).or_insert_with(|| Watch {
-            asked: Instant::now(),
-            conns: HashSet::new(),
-            history: None,
-            tree: None,
+            asked: now,
+            conns: HashMap::new(),
         });
-        w.asked = Instant::now();
-        w.conns.insert(conn);
-        *(if tree { &mut w.tree } else { &mut w.history }) = Some(rev);
+        w.asked = now;
+        let seen = w.conns.entry(conn).or_default();
+        *(if tree {
+            &mut seen.tree
+        } else {
+            &mut seen.history
+        }) = Some(rev);
     }
     if !sessions.ticking.swap(true, Ordering::SeqCst) {
         tokio::spawn(tick(Arc::downgrade(hub)));
     }
 }
 
-/// Push `agent_session` for each watched session that changed; ends when nothing is watched.
+/// The watched sessions, without what left or was not asked about lately; `None` when nothing is left.
+fn watching(hub: &Hub) -> Option<Vec<(Key, bool, bool)>> {
+    let sessions = &hub.agents.sessions;
+    let now = sessions.clock.now();
+    let live = hub.subscribers.lock();
+    let mut watches = sessions.watches.lock();
+    watches.retain(|_, w| {
+        w.conns.retain(|c, _| live.contains_key(c));
+        now.saturating_duration_since(w.asked) < WATCHED && !w.conns.is_empty()
+    });
+    if watches.is_empty() {
+        sessions.ticking.store(false, Ordering::SeqCst);
+        return None;
+    }
+    let wanted = |w: &Watch, of: fn(&Seen) -> bool| w.conns.values().any(of);
+    Some(
+        watches
+            .iter()
+            .map(|(k, w)| {
+                (
+                    k.clone(),
+                    wanted(w, |s| s.history.is_some()),
+                    wanted(w, |s| s.tree.is_some()),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Tell each connection watching `key` what it has not seen. A connection too full to take the push keeps its old
+/// revision, so the next tick tries again: the last change is never the one lost.
+fn push(hub: &Hub, key: &Key, history: Option<&String>, tree: Option<&String>) {
+    let live = hub.subscribers.lock();
+    let mut watches = hub.agents.sessions.watches.lock();
+    let Some(w) = watches.get_mut(key) else {
+        return;
+    };
+    let news = |seen: &Option<String>, now: Option<&String>| {
+        now.filter(|now| seen.as_ref().is_some_and(|s| s != *now))
+            .cloned()
+    };
+    for (conn, seen) in &mut w.conns {
+        let (h, t) = (news(&seen.history, history), news(&seen.tree, tree));
+        let Some(rev) = h.as_ref().or(t.as_ref()) else {
+            continue;
+        };
+        let mut ev = json!({"ev": "agent_session", "pane": key.0, "rev": rev});
+        if let Some(sub) = &key.1 {
+            ev["sub"] = json!(sub);
+        }
+        if live
+            .get(conn)
+            .is_some_and(|out| out.send(ev.to_string()).is_ok())
+        {
+            seen.history = h.or(seen.history.take());
+            seen.tree = t.or(seen.tree.take());
+        }
+    }
+}
+
+/// Push `agent_session` for each watched session that changed, at most once each [`TICK`]; ends when nothing is
+/// watched.
 async fn tick(hub: std::sync::Weak<Hub>) {
     loop {
-        tokio::time::sleep(TICK).await;
+        let Some(clock) = hub.upgrade().map(|h| h.agents.sessions.clock.clone()) else {
+            return;
+        };
+        clock.sleep(TICK).await;
         let Some(hub) = hub.upgrade() else { return };
-        let sessions = &hub.agents.sessions;
-        let watched: Vec<Seen> = {
-            let live = hub.subscribers.lock();
-            let mut watches = sessions.watches.lock();
-            watches.retain(|_, w| {
-                w.conns.retain(|c| live.contains_key(c));
-                w.asked.elapsed() < WATCHED && !w.conns.is_empty()
-            });
-            if watches.is_empty() {
-                sessions.ticking.store(false, Ordering::SeqCst);
-                return;
-            }
-            watches
-                .iter()
-                .map(|(k, w)| (k.clone(), w.history.clone(), w.tree.clone()))
-                .collect()
+        let Some(watched) = watching(&hub) else {
+            return;
         };
         let agents = hub.agents.clone();
-        let changed = tokio::task::spawn_blocking(move || {
+        let now = tokio::task::spawn_blocking(move || {
             let sessions = &agents.sessions;
-            let mut changed = Vec::new();
-            for (key, history, tree) in watched {
-                let (pane, sub) = (&key.0, key.1.as_deref());
-                let history_now = history.as_ref().and_then(|seen| {
-                    let now = current(sessions, &agents, pane, sub).ok()?.rev();
-                    (!now.is_empty() && &now != seen).then_some(now)
-                });
-                let tree_now = tree.as_ref().and_then(|seen| {
-                    let now = format!("{:x}", gather(sessions, &agents, pane).ok()?.stamp());
-                    (&now != seen).then_some(now)
-                });
-                if history_now.is_some() || tree_now.is_some() {
-                    changed.push((key, history_now, tree_now));
-                }
-            }
-            changed
+            watched
+                .into_iter()
+                .map(|(key, history, tree)| {
+                    let (pane, sub) = (&key.0, key.1.as_deref());
+                    let history = history
+                        .then(|| current(sessions, &agents, pane, sub).ok())
+                        .flatten()
+                        .map(|c| c.rev())
+                        .filter(|rev| !rev.is_empty());
+                    let tree = tree
+                        .then(|| gather(sessions, &agents, pane).ok())
+                        .flatten()
+                        .map(|t| format!("{:x}", t.stamp()));
+                    (key, history, tree)
+                })
+                .collect::<Vec<_>>()
         })
         .await
         .unwrap_or_default();
-        for (key, history, tree) in changed {
-            let conns = {
-                let mut watches = sessions.watches.lock();
-                let Some(w) = watches.get_mut(&key) else {
-                    continue;
-                };
-                if history.is_some() {
-                    w.history.clone_from(&history);
-                }
-                if tree.is_some() {
-                    w.tree.clone_from(&tree);
-                }
-                w.conns.clone()
-            };
-            let mut ev = json!({"ev": "agent_session", "pane": key.0, "rev": history.or(tree)});
-            if let Some(sub) = &key.1 {
-                ev["sub"] = json!(sub);
-            }
-            let line = ev.to_string();
-            let live = hub.subscribers.lock();
-            for c in conns {
-                if let Some(out) = live.get(&c) {
-                    let _ = out.send(line.clone());
-                }
-            }
+        for (key, history, tree) in now {
+            push(&hub, &key, history.as_ref(), tree.as_ref());
         }
     }
 }

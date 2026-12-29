@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::State;
-use super::reader::{Budget, Entry, Readers, Stat};
+use super::reader::{Budget, Entry, GLANCE, Readers, Stat};
 use super::summary::{Facts, Kids, Progress};
 
 /// A transcript that changed this recently, without a lock file to say otherwise, is alive.
@@ -279,6 +279,8 @@ pub(crate) struct Tree {
     root: Option<Arc<Mutex<Entry>>>,
     subs: Vec<Plan>,
     pub reading: bool,
+    /// Why the root transcript could not be read.
+    pub(crate) error: Option<std::io::Error>,
 }
 
 impl<'a> Walk<'a> {
@@ -291,13 +293,36 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn read(&mut self, file: &Path, stat: Stat, timeline: bool) -> Option<Arc<Mutex<Entry>>> {
-        let (entry, reading) = self
-            .readers
-            .refresh(file, stat, timeline, &mut self.budget)
-            .ok()?;
+    fn read(
+        &mut self,
+        file: &Path,
+        stat: Stat,
+        timeline: bool,
+    ) -> std::io::Result<Arc<Mutex<Entry>>> {
+        let (entry, reading) = self.readers.refresh(
+            file,
+            stat,
+            timeline,
+            &mut self.budget,
+            self.depth != Depth::Listed,
+        )?;
         self.reading |= reading;
-        Some(entry)
+        Ok(entry)
+    }
+
+    /// What `take` says of an entry; a listing does not wait for one that is being read.
+    fn look<T: Default>(&self, entry: &Mutex<Entry>, take: impl FnOnce(&Entry) -> T) -> T {
+        let locked = if self.depth == Depth::Listed {
+            entry.try_lock_for(GLANCE)
+        } else {
+            Some(entry.lock())
+        };
+        locked.map(|e| take(&e)).unwrap_or_default()
+    }
+
+    /// What may still be read on this thread.
+    pub(crate) fn left(&self) -> u64 {
+        self.budget.0
     }
 
     /// The root transcript and every subagent under it.
@@ -309,11 +334,19 @@ impl<'a> Walk<'a> {
         title: Option<String>,
     ) -> Tree {
         // tree-access: omp's session files of the user's own agents (a crewmate's hook cannot name a session file: hook_auth::scrub)
-        let stat = std::fs::metadata(file).ok().map(|m| Stat::of(&m));
-        let root = stat.and_then(|s| self.read(file, s, true));
+        let meta = std::fs::metadata(file);
+        let stat = meta.as_ref().ok().map(Stat::of);
+        let mut error = meta.err();
+        let root = stat.and_then(|s| match self.read(file, s, true) {
+            Ok(entry) => Some(entry),
+            Err(e) => {
+                error = Some(e);
+                None
+            }
+        });
         let kids = root
             .as_ref()
-            .map(|e| e.lock().sum.kids.clone())
+            .map(|e| self.look(e, |e| e.sum.kids.clone()))
             .unwrap_or_default();
         let dir = session_dir(file.to_str().unwrap_or_default()).to_path_buf();
         let mut subs = Vec::new();
@@ -330,6 +363,7 @@ impl<'a> Walk<'a> {
             root,
             subs,
             reading: self.reading,
+            error,
         }
     }
 
@@ -338,7 +372,51 @@ impl<'a> Walk<'a> {
         if self.depth == Depth::Listed {
             return self.readers.peek(file);
         }
-        self.read(file, stat, false)
+        self.read(file, stat, false).ok()
+    }
+
+    /// The subagents of one directory, on disk or only announced: `(on disk, its figures, id)`, newest first.
+    fn child_ids(
+        &self,
+        listing: &Listing,
+        parent_id: &str,
+        parent: &Kids,
+    ) -> Vec<(bool, Option<Stat>, String)> {
+        // A listing only counts: how one that reported or has a verdict ended does not depend on its file.
+        let settled = |stem: &str| {
+            let short = stem.rsplit('.').next().unwrap_or(stem);
+            listing.reports.contains(stem)
+                || parent.finished.contains_key(short)
+                || parent.finished.contains_key(stem)
+        };
+        let mut ids: Vec<(bool, Option<Stat>, String)> = listing
+            .transcripts
+            .iter()
+            .filter_map(|(stem, file)| {
+                if self.depth == Depth::Listed && settled(stem) {
+                    return Some((true, None, stem.clone()));
+                }
+                let stat = stat_of(file)?;
+                Some((true, Some(stat), stem.clone()))
+            })
+            .collect();
+        // Spawn order is unknown on disk; newest transcript first reads best on a phone.
+        ids.sort_by(|a, b| {
+            let at = |s: &Option<Stat>| s.and_then(|s| s.modified).and_then(epoch_ms);
+            at(&b.1).cmp(&at(&a.1)).then_with(|| a.2.cmp(&b.2))
+        });
+        // Subagents announced by a `task` call whose transcript is not on disk yet.
+        for (name, _, _) in &parent.assigned {
+            let full = if parent_id.is_empty() {
+                name.clone()
+            } else {
+                format!("{parent_id}.{name}")
+            };
+            if !ids.iter().any(|(_, _, s)| *s == full) && segment_ok(name) {
+                ids.push((false, None, full));
+            }
+        }
+        ids
     }
 
     /// The children of `parent_id` (`""` = root), whose transcripts sit in `holder`; recurses
@@ -355,48 +433,31 @@ impl<'a> Walk<'a> {
             };
             want && !stem.starts_with('_') && stem.split('.').all(segment_ok)
         });
-        let mut ids: Vec<(Option<Stat>, String)> = listing
-            .transcripts
-            .into_iter()
-            .map(|(stem, stat)| (Some(stat), stem))
-            .collect();
-        // Spawn order is unknown on disk; newest transcript first reads best on a phone.
-        ids.sort_by(|a, b| {
-            let at = |s: &Option<Stat>| s.and_then(|s| s.modified).and_then(epoch_ms);
-            at(&b.0).cmp(&at(&a.0)).then_with(|| a.1.cmp(&b.1))
-        });
-        // Subagents announced by a `task` call whose transcript is not on disk yet.
-        for (name, _, _) in &parent.assigned {
-            let full = if parent_id.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent_id}.{name}")
-            };
-            if !ids.iter().any(|(_, s)| *s == full) && segment_ok(name) {
-                ids.push((None, full));
-            }
-        }
+        let ids = self.child_ids(&listing, parent_id, parent);
         let tasks: HashMap<&str, (&str, Option<&str>)> = parent
             .assigned
             .iter()
             .map(|(n, t, a)| (n.as_str(), (t.as_str(), a.as_deref())))
             .collect();
-        for (stat, id) in ids {
+        for (on_disk, stat, id) in ids {
             let short = id.rsplit('.').next().unwrap_or(&id).to_string();
             let file = holder.join(format!("{id}.jsonl"));
             let entry = stat.and_then(|s| self.child(&file, s));
-            let (stop, first_user, own_agent, started, kids) =
-                entry.as_ref().map_or_else(Default::default, |e| {
-                    let e = e.lock();
-                    let s = &e.sum;
-                    (
-                        s.facts.stop.clone(),
-                        s.facts.first_user.clone(),
-                        s.facts.agent.clone(),
-                        s.started.clone(),
-                        s.kids.clone(),
-                    )
-                });
+            let (stop, first_user, own_agent, started, kids) = entry
+                .as_ref()
+                .map(|e| {
+                    self.look(e, |e| {
+                        let s = &e.sum;
+                        (
+                            s.facts.stop.clone(),
+                            s.facts.first_user.clone(),
+                            s.facts.agent.clone(),
+                            s.started.clone(),
+                            s.kids.clone(),
+                        )
+                    })
+                })
+                .unwrap_or_default();
             let (task, agent) = tasks.get(short.as_str()).copied().unzip();
             let task = task
                 .filter(|t| !t.is_empty())
@@ -409,19 +470,17 @@ impl<'a> Walk<'a> {
                 .or_else(|| parent.finished.get(&id));
             let (status, mut duration) = match verdict {
                 Some((s, d)) => (norm_status(s), d.as_deref().and_then(duration_ms)),
-                None => match stat {
-                    None => ("pending", None),
-                    Some(s) => (
-                        status_from_files(
-                            s.modified,
-                            reported,
-                            listing.locks.contains(&id),
-                            false,
-                            stop.as_deref(),
-                        ),
-                        None,
+                None if !on_disk => ("pending", None),
+                None => (
+                    status_from_files(
+                        stat.and_then(|s| s.modified),
+                        reported,
+                        listing.locks.contains(&id),
+                        false,
+                        stop.as_deref(),
                     ),
-                },
+                    None,
+                ),
             };
             let updated = stat.and_then(|s| s.modified).and_then(epoch_ms);
             // Without the parent's figure, how long the transcript has been written to.
@@ -457,17 +516,25 @@ impl<'a> Walk<'a> {
         let listing = Listing::of(&holder, |stem| {
             stem.starts_with("agent-") && segment_ok(stem)
         });
-        let mut found = listing.transcripts;
+        let mut found: Vec<(String, Stat)> = listing
+            .transcripts
+            .iter()
+            .filter_map(|(stem, file)| Some((stem.clone(), stat_of(file)?)))
+            .collect();
         found.sort_by(|a, b| {
             let at = |s: &Stat| s.modified.and_then(epoch_ms);
             at(&b.1).cmp(&at(&a.1)).then_with(|| a.0.cmp(&b.0))
         });
         for (id, stat) in found {
             let entry = self.child(&holder.join(format!("{id}.jsonl")), stat);
-            let (stop, first_user) = entry.as_ref().map_or_else(Default::default, |e| {
-                let e = e.lock();
-                (e.sum.facts.stop.clone(), e.sum.facts.first_user.clone())
-            });
+            let (stop, first_user) = entry
+                .as_ref()
+                .map(|e| {
+                    self.look(e, |e| {
+                        (e.sum.facts.stop.clone(), e.sum.facts.first_user.clone())
+                    })
+                })
+                .unwrap_or_default();
             out.push(Plan {
                 meta: Some(holder.join(format!("{id}.meta.json"))),
                 report: None,
@@ -495,7 +562,8 @@ impl<'a> Walk<'a> {
 /// What one directory of a session holds, from a single listing.
 #[derive(Default)]
 struct Listing {
-    transcripts: Vec<(String, Stat)>,
+    // tree-access: entries of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    transcripts: Vec<(String, std::fs::DirEntry)>,
     /// Ids with a final report (`<id>.md`), with a writer's lock, and with children of their own.
     reports: HashSet<String>,
     locks: HashSet<String>,
@@ -511,11 +579,8 @@ impl Listing {
                 continue;
             };
             if let Some(stem) = file.strip_suffix(".jsonl") {
-                if !stem.starts_with('.')
-                    && wanted(stem)
-                    && let Ok(m) = e.metadata()
-                {
-                    l.transcripts.push((stem.to_string(), Stat::of(&m)));
+                if !stem.starts_with('.') && wanted(stem) {
+                    l.transcripts.push((stem.to_string(), e));
                 }
             } else if let Some(stem) = file.strip_suffix(".md") {
                 l.reports.insert(stem.to_string());
@@ -524,12 +589,19 @@ impl Listing {
                 .and_then(|f| f.strip_suffix(".jsonl.lock.os"))
             {
                 l.locks.insert(id.to_string());
+            // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
             } else if e.file_type().is_ok_and(|t| t.is_dir()) {
                 l.dirs.insert(file);
             }
         }
         l
     }
+}
+
+// tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+fn stat_of(entry: &std::fs::DirEntry) -> Option<Stat> {
+    // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    Some(Stat::of(&entry.metadata().ok()?))
 }
 
 /// The first `max` bytes of a small file beside a transcript.
@@ -593,6 +665,11 @@ impl Tree {
             }] += 1;
         }
         n
+    }
+
+    /// The subagents alone. Takes no lock of the root's entry, which a caller may hold.
+    pub(crate) fn render_subagents(&self) -> Value {
+        json!({"nodes": self.subs.iter().map(Plan::render).collect::<Vec<_>>()})
     }
 
     /// `{nodes: [...]}`, root first.

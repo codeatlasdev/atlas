@@ -43,11 +43,26 @@ async fn computer_daemon(dir: &Path) -> HostClient {
 }
 
 async fn daemon_as(dir: &Path, socket: std::path::PathBuf, crew_host: bool) -> HostClient {
+    daemon_timed(dir, socket, crew_host, Default::default()).await
+}
+
+/// [`daemon`] telling time by `clock`.
+pub(crate) async fn daemon_clocked(dir: &Path, clock: atlas_core::clock::Clock) -> HostClient {
+    daemon_timed(dir, dir.join("no-desktop.sock"), true, clock).await
+}
+
+async fn daemon_timed(
+    dir: &Path,
+    socket: std::path::PathBuf,
+    crew_host: bool,
+    clock: atlas_core::clock::Clock,
+) -> HostClient {
     let d = dir.to_path_buf();
     let opts = crate::server::ServeOpts {
         no_mobile_relay: true,
         mobile_loopback: true,
         crew_host,
+        clock,
         desktop: Some(atlas_core::desktop_ctl::Endpoint {
             token: socket.with_extension("token"),
             socket,

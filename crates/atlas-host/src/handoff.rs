@@ -180,7 +180,7 @@ pub fn recv_with_fds(sock: RawFd, buf: &mut [u8]) -> io::Result<(usize, Vec<Owne
     msg.msg_controllen = space as _;
     let n = loop {
         // SAFETY: `msg` describes live buffers.
-        let n = unsafe { libc::recvmsg(sock, &mut msg, 0) };
+        let n = unsafe { atlas_core::sys::recvmsg_cloexec(sock, &mut msg) };
         if n >= 0 {
             break n as usize;
         }

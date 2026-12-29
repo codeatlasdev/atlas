@@ -66,6 +66,20 @@ pub fn kill_tree(root: u32) {
     let _ = kill_group(root, SIGKILL);
 }
 
+/// `recvmsg(2)` for a message that may carry descriptors: on Linux they arrive close-on-exec, so no child forked in between
+/// inherits one. macOS has no such flag: the caller sets it on each.
+///
+/// # Safety
+/// `msg` must describe live buffers.
+pub unsafe fn recvmsg_cloexec(sock: std::os::fd::RawFd, msg: &mut libc::msghdr) -> isize {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let flags = libc::MSG_CMSG_CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let flags = 0;
+    // SAFETY: the caller's.
+    unsafe { libc::recvmsg(sock, msg, flags) }
+}
+
 /// Set the file creation mask and return the previous one. Async-signal-safe: usable in a `pre_exec` hook.
 pub fn set_umask(mask: u32) -> u32 {
     // SAFETY: umask(2) cannot fail.

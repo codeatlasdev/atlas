@@ -228,10 +228,14 @@ impl Held {
             });
         }
         let session = self.record.lock().helper;
-        let oom = self.own.clone().zip(session).map(|((helper, _), session)| {
-            Box::new(move || oom_cap_of(&helper, session))
-                as Box<dyn FnOnce() -> Option<Oom> + Send>
-        });
+        let oom = self
+            .own
+            .clone()
+            .zip(session)
+            .map(|((helper, ..), session)| {
+                Box::new(move || oom_cap_of(&helper, session))
+                    as Box<dyn FnOnce() -> Option<Oom> + Send>
+            });
         Ok(Rpc {
             writer: Box::new(writer),
             reader: Box::new(reader),

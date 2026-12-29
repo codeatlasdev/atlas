@@ -114,9 +114,9 @@ pub use crate::sys_install::{
 #[cfg(unix)]
 pub use crate::sys_unix::{
     PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, ignore_sigpipe,
-    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec,
-    set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either, wait_readable,
-    wait_to_write, write_nowait,
+    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, recvmsg_cloexec,
+    set_cloexec, set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either,
+    wait_readable, wait_to_write, write_nowait,
 };
 
 #[cfg(windows)]

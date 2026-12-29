@@ -114,7 +114,7 @@ fn take_up(
     }
     // The helper still has this very process (one that restarted numbers its sessions again), and no other task of the
     // crewmate runs: ending an old turn of one could take every process of the user, this one too.
-    if let Some((helper, _)) = &own
+    if let Some((helper, ..)) = &own
         && (helper.session_pid(record.helper?).ok()? != record.pid
             || hub
                 .crew
@@ -210,7 +210,8 @@ pub(super) fn recover(hub: &Hub) -> Recovered {
             if let Some(task) = e.id.strip_prefix(held::PREFIX)
                 && !found.taken.contains(task)
             {
-                held::end_kept(k, &e.id, e.exited.is_none().then_some(e.pid));
+                // Not a child of the keeper: the helper's, which `end_old_isolated_turns` ends.
+                held::end_kept(k, &e.id, (e.child && e.exited.is_none()).then_some(e.pid));
             }
         }
     }
@@ -262,7 +263,17 @@ pub(super) fn drop_taken(hub: &Hub, task_id: &str) -> bool {
 fn own(hub: &Hub, crewmate: &str) -> Option<held::Own> {
     let setup = hub.crew.store.isolation()?;
     let user = hub.crew.store.isolated(crewmate)?.user;
-    Some((Client::at(&setup.socket), user))
+    // A hostd that cannot look at its terminals takes it that there is one.
+    let (arc, id) = (hub.crew.hub_arc(), crewmate.to_string());
+    let terminals = move || {
+        arc.as_ref()
+            .is_none_or(|h| super::recover::has_terminal(h, &id))
+    };
+    Some((
+        Client::at(&setup.socket),
+        user,
+        held::Terminals(std::sync::Arc::new(terminals)),
+    ))
 }
 
 /// What a turn of `crewmate` must never leave on disk.
@@ -289,7 +300,13 @@ pub(super) fn hold(
         Some(iso) => iso.hook_endpoint(),
         None => task_hooks::write_endpoint(store, &crewmate.id, &task.id, hook.0, hook.1).ok()?,
     };
-    let secrets = hidden(hub, &crewmate.id, hook.1, &record.secret);
+    let hide = hidden(hub, &crewmate.id, hook.1, &record.secret);
+    let named = hub.crew.audit.secret_pairs(&crewmate.id);
+    let unnamed = |s: &&String| named.iter().all(|(_, value)| value != *s);
+    let secrets = held::Secrets {
+        unnamed: hide.iter().filter(unnamed).cloned().collect(),
+        hide,
+    };
     Some(Held::new(
         keeper,
         turn_record::dir(store, &crewmate.id),

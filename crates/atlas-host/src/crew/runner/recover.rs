@@ -327,15 +327,7 @@ fn end_old_isolated_turns(
             && !crate::crew::runner::tree::uses_main_tree(hub, crewmate, t)
             && client.end_task(&iso.user, &t.id).is_ok();
     }
-    let mine = crate::crew::pane::key(&crewmate.id, "");
-    let has_terminal = hub.sessions.lock().values().any(|s| {
-        s.exited().is_none()
-            && s.meta
-                .scope
-                .pane_key
-                .as_deref()
-                .is_some_and(|k| k.starts_with(&mine))
-    });
+    let has_terminal = has_terminal(hub, &crewmate.id);
     if !ended
         && !has_terminal
         && let Err(e) = client.reap(&iso.user)
@@ -346,6 +338,20 @@ fn end_old_isolated_turns(
             crewmate.id
         );
     }
+}
+
+/// Whether a terminal of one of the crewmate's panes is alive.
+#[cfg(unix)]
+pub(super) fn has_terminal(hub: &Hub, crewmate_id: &str) -> bool {
+    let mine = crate::crew::pane::key(crewmate_id, "");
+    hub.sessions.lock().values().any(|s| {
+        s.exited().is_none()
+            && s.meta
+                .scope
+                .pane_key
+                .as_deref()
+                .is_some_and(|k| k.starts_with(&mine))
+    })
 }
 
 /// End the terminal agent a live upgrade handed over for `task` (the one session of its pane that is still alive), and say why in

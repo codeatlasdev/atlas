@@ -56,6 +56,7 @@ impl State {
         let text = match o.open(&log) {
             Ok(mut f) => {
                 let mut text = String::new();
+                // tree-access: the same file
                 std::io::Read::read_to_string(&mut f, &mut text)?;
                 text
             }

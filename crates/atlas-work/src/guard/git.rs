@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::checkouts::{foreign_checkout, of_git_directory};
 use super::files::{State, unresolved_verdict, write_block};
-use super::{Action, Ctx, Refusal, Verdict, worktree};
-use super::{Action, Ctx, Verdict, protected, worktree};
+use super::{Action, Ctx, Refusal, Verdict, protected, worktree};
 
 /// Git subcommands that change the files of the checkout they run in.
 const MUTATES_TREE: &[&str] = &[

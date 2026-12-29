@@ -198,11 +198,13 @@ fn spawn_pty(
     let reader = pair.master.try_clone_reader().context("pty reader")?;
     // i18n-ignore: context of an error chain (the syscall that failed), read in logs
     #[cfg(windows)]
+    // i18n-ignore: error context of a failed `pty_create`: clients show it as the cause, nothing parses it
     let writer = pair.master.take_writer().context("pty writer")?;
     let master = Master::Pty(pair.master);
     // Not `take_writer`: dropping its writer types an end-of-file, and waits for room to do so.
     // i18n-ignore: context of an error chain (the syscall that failed), read in logs
     #[cfg(unix)]
+    // i18n-ignore: error context of a failed `pty_create`: clients show it as the cause, nothing parses it
     let writer = master.dup_file().context("pty writer")?;
     Ok(Child {
         reader,

@@ -13,7 +13,8 @@ import { ruleText } from "./ruleText.ts";
 import { inputOmitted } from "./taskView.ts";
 
 /** The task a held call belongs to. */
-export const taskOf = (crewmate: string, pa: PendingApproval) => pa.pane_key.slice(`crew:${crewmate}:`.length);
+export const taskOf = (crewmate: string, pa: PendingApproval) =>
+	pa.pane_key.slice(`crew:${crewmate}:`.length);
 
 /** Every held call of the crewmate, in the order of its tasks and of each run's events (hostd lists them in none). */
 export function heldCalls(
@@ -25,7 +26,10 @@ export function heldCalls(
 	const at = (pa: PendingApproval): [number, number] => {
 		const task = taskOf(crewmate.id, pa);
 		const items = runs.get(task)?.items ?? [];
-		return [tasks.findIndex((t) => t.id === task), items.findIndex((i) => i.kind === "approval" && i.id === pa.req)];
+		return [
+			tasks.findIndex((t) => t.id === task),
+			items.findIndex((i) => i.kind === "approval" && i.id === pa.req),
+		];
 	};
 	return held.length < 2
 		? held
@@ -54,7 +58,9 @@ function callCard(pa: PendingApproval, known: Known): Waiting {
 	if (pa.suspended)
 		notes.push(m.crew_permission_suspended({ time: pa.expires_at ? dateTime(pa.expires_at * 1000) : "-" }));
 	if (omitted) {
-		notes.push(m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) }));
+		notes.push(
+			m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) }),
+		);
 		if (whole?.input === undefined)
 			notes.push(whole?.failed ? m.crew_chat_approval_input_failed() : m.crew_chat_approval_input_loading());
 	}

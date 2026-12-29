@@ -7,8 +7,11 @@
 	import type { ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 
-	let { approval: pa, chat, hostKey }: { approval: PendingApproval; chat: ChatState; hostKey: string } =
-		$props();
+	let {
+		approval: pa,
+		chat,
+		hostKey,
+	}: { approval: PendingApproval; chat: ChatState; hostKey: string } = $props();
 
 	// One card per request: the microphone is this call's.
 	const voice = untrack(() =>

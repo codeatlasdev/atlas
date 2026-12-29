@@ -34,9 +34,7 @@ const settle = async () => {
 const render = async () => {
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() =>
-		mount(HeldExtra, { target, props: { approval: fx, chat: new ChatState() } }),
-	);
+	const app = flushSync(() => mount(HeldExtra, { target, props: { approval: fx, chat: new ChatState() } }));
 	done = () => (unmount(app), target.remove());
 	await settle();
 	// The wording loads when a card has failed conditions (lazily, so the startup bundle does not carry it): wait for it.

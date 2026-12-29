@@ -105,13 +105,17 @@ function show({ held = [], tasks = [task("t1")], device }: any = {}) {
 		...(held.length ? { pending_approval: held[0] } : {}),
 		...(held.length > 1 ? { pending_approvals: held } : {}),
 	};
-	crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [mate], paused: false, ...(device ? { device } : {}) }];
+	crew.servers = [
+		{ key: "", name: "Here", ok: true, crewmates: [mate], paused: false, ...(device ? { device } : {}) },
+	];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 	crew.tasks = tasks;
 	const chat = new ChatState();
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() => mount(CrewChatView, { target, props: { tasks, crewmate: mate, hostKey: "", chat } }));
+	const app = flushSync(() =>
+		mount(CrewChatView, { target, props: { tasks, crewmate: mate, hostKey: "", chat } }),
+	);
 	done = () => (unmount(app), target.remove());
 	return { target, chat };
 }
@@ -149,7 +153,12 @@ describe("a crewmate's held push", () => {
 		press(box(target), "Enter");
 		await settle();
 		expect(sent("agent_approve")).toEqual([
-			expect.objectContaining({ pane: "crew:c1:t1", req: "r1", allow: false, comment: "push to a new branch" }),
+			expect.objectContaining({
+				pane: "crew:c1:t1",
+				req: "r1",
+				allow: false,
+				comment: "push to a new branch",
+			}),
 		]);
 		expect(sent("crewmate_task")).toEqual([]);
 		expect(dock(target)).toBeNull();
@@ -219,7 +228,10 @@ describe("a crewmate's held push", () => {
 	test("answered by another person, the card leaves and the thread says who", async () => {
 		// hostd's own event (testdata/crew, written by its test).
 		const event = JSON.parse(
-			readFileSync(new URL("../../../../../../testdata/crew/approval_done_answered_by.json", import.meta.url), "utf8"),
+			readFileSync(
+				new URL("../../../../../../testdata/crew/approval_done_answered_by.json", import.meta.url),
+				"utf8",
+			),
 		);
 		const other = answeredByOther(event)!;
 		const { target } = show({ held: [push(other.req)] });
@@ -253,7 +265,9 @@ describe("a crewmate's question", () => {
 		type(target, "SQLite for now");
 		press(box(target), "Enter");
 		await settle();
-		expect(sent("crewmate_answer")).toEqual([expect.objectContaining({ ask_id: "a1", text: "SQLite for now" })]);
+		expect(sent("crewmate_answer")).toEqual([
+			expect.objectContaining({ ask_id: "a1", text: "SQLite for now" }),
+		]);
 	});
 
 	test("that takes no free text is not answered by words", async () => {
@@ -273,7 +287,11 @@ describe("what only the crew knows of a held call", () => {
 			held: [
 				{
 					...push("r1"),
-					rule: { id: "org.no-push", label: "Asks before pushing to main", reason: "Releases stay with people" },
+					rule: {
+						id: "org.no-push",
+						label: "Asks before pushing to main",
+						reason: "Releases stay with people",
+					},
 					reasked_after_restart: true,
 				},
 			],
@@ -317,9 +335,7 @@ describe("what only the crew knows of a held call", () => {
 		later();
 		press(box(target), "1");
 		await settle();
-		expect(sent("agent_approve")).toEqual([
-			expect.objectContaining({ req: pending.req, allow: true }),
-		]);
+		expect(sent("agent_approve")).toEqual([expect.objectContaining({ req: pending.req, allow: true })]);
 	});
 });
 

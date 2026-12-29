@@ -245,14 +245,16 @@
 		{@render extra?.()}
 		{#if onallow || ondeny}
 			<div class="actions">
-				<Button size="sm" variant={rest ? "outlined" : "filled"}
-					disabled={held?.waiting}
-					onclick={onallow}
+				<Button size="sm" variant={rest ? "outlined" : "filled"} disabled={held?.waiting} onclick={onallow}
 					>{allowText}{#if !rest}<kbd>1</kbd>{/if}</Button
 				>
 				{#if onalways && (rules.length || held?.always_label) && act.kind !== "plan"}
-					<Button size="sm" variant="outlined" tone="neutral" disabled={rest || held?.waiting} onclick={onalways}
-						>{held?.always_label ?? m.chat_allow_session()}<kbd>2</kbd></Button
+					<Button
+						size="sm"
+						variant="outlined"
+						tone="neutral"
+						disabled={rest || held?.waiting}
+						onclick={onalways}>{held?.always_label ?? m.chat_allow_session()}<kbd>2</kbd></Button
 					>
 				{/if}
 				{#if act.kind === "plan" && onchanges}

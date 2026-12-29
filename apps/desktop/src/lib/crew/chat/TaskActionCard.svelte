@@ -204,7 +204,9 @@
 			</div>
 			<div class="action-reason">{m.crew_chat_task_action_card_sign_in_hint({ engine: action.engine })}</div>
 			<div class="action-btns">
-				<Button size="sm" disabled={submitting} onclick={() => answer("done")}>{m.common_action_done()}</Button>
+				<Button size="sm" disabled={submitting} onclick={() => answer("done")}
+					>{m.common_action_done()}</Button
+				>
 				<Button variant="ghost" size="sm" onclick={cancel}>{m.common_action_cancel()}</Button>
 			</div>
 		{:else if action.kind === "add_trigger"}
@@ -231,11 +233,17 @@
 				{m.crew_chat_task_action_card_approval_body({ time: dateTime(action.expires_at * 1000) })}
 			</div>
 			<div class="action-btns">
-				<Button variant="ghost" size="sm" onclick={cancel}>{m.crew_chat_task_action_card_cancel_task()}</Button>
+				<Button variant="ghost" size="sm" onclick={cancel}
+					>{m.crew_chat_task_action_card_cancel_task()}</Button
+				>
 			</div>
 		{:else if action.kind === "unattended_engine"}
-			<div class="action-title">{m.crew_chat_task_action_card_unattended_title({ engine: action.engine })}</div>
-			<div class="action-reason">{m.crew_chat_task_action_card_unattended_hint({ engine: action.engine })}</div>
+			<div class="action-title">
+				{m.crew_chat_task_action_card_unattended_title({ engine: action.engine })}
+			</div>
+			<div class="action-reason">
+				{m.crew_chat_task_action_card_unattended_hint({ engine: action.engine })}
+			</div>
 			<div class="action-btns">
 				<Button size="sm" disabled={submitting} onclick={() => answer("retry")}>
 					{m.common_action_retry()}

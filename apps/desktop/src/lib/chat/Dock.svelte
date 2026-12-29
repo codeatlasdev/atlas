@@ -319,8 +319,8 @@
 					{/if}
 					{#if decisions.dismiss}
 						<Button size="sm" variant="ghost" tone="neutral" onclick={dismiss}
-						>{m.common_action_cancel()}</Button
-					>
+							>{m.common_action_cancel()}</Button
+						>
 					{/if}
 				</div>
 			{/if}

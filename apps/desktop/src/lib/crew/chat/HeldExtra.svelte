@@ -24,8 +24,11 @@
 {/each}
 {#if chat.wholeInputs[pa.req]?.failed}
 	<div>
-		<Button size="sm" variant="outlined" tone="neutral" onclick={() => void chat.readInput(pa.pane_key, pa.req)}
-			>{m.crew_chat_approval_input_retry()}</Button
+		<Button
+			size="sm"
+			variant="outlined"
+			tone="neutral"
+			onclick={() => void chat.readInput(pa.pane_key, pa.req)}>{m.crew_chat_approval_input_retry()}</Button
 		>
 	</div>
 {/if}

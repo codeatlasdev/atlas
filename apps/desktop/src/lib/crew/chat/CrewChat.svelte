@@ -408,13 +408,15 @@
 {#snippet turnAfter(id: string)}
 	{@const t = byId.get(id)}
 	{#if t}
-		<div {@attach seen(id)} data-task-id={id}><TurnAfter
+		<div {@attach seen(id)} data-task-id={id}>
+			<TurnAfter
 				task={t}
 				{crewmate}
 				{hostKey}
 				{chat}
 				docked={t.action?.kind === "approval" && asks.some((a) => a.id === (t.action as { req: string }).req)}
-			/></div>
+			/>
+		</div>
 	{/if}
 {/snippet}
 

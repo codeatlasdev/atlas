@@ -25,6 +25,7 @@ pub(crate) struct Sends {
 
 impl Sends {
     pub(super) fn load(file: PathBuf) -> Self {
+        // tree-access: hostd's own file (`<dir>/mobile/sends.json`)
         let done = std::fs::read_to_string(&file)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())

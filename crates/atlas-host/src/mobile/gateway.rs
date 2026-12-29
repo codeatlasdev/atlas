@@ -100,6 +100,7 @@ impl Mobile {
         // The ports of the last run first (IPv4, IPv6): a phone still holding the dead connection sends a new dial
         // there (iroh keeps the path it had), and its pairing hints name them. Taken: any others.
         let saved = mobile_dir(&self.dir).join("ports");
+        // tree-access: hostd's own file (`<dir>/mobile/ports`)
         let had = std::fs::read_to_string(&saved).ok().and_then(|t| {
             let (v4, v6) = t.trim().split_once(' ')?;
             Some((v4.parse().ok()?, v6.parse().ok()?))

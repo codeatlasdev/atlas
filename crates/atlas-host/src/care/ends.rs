@@ -18,7 +18,7 @@ pub struct Run {
     pub beat_ms: u64,
     /// Ended on purpose: idle, `--stop`, `shutdown` or a hand-over to a new version.
     pub clean: bool,
-    /// The main loop panicked.
+    /// The daemon left on a panic or an error of its own.
     pub panicked: bool,
     /// The last panic that only turned a part off: its crash report is not an end.
     pub caught_ms: u64,

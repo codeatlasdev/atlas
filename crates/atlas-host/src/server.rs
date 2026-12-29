@@ -837,6 +837,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     } else {
         begin_care(dir, &registry, takeover.is_some())
     };
+    // Only the daemon itself (its output is its log): a test that serves in-process keeps its own panic hook.
+    if log_capture.is_some() {
+        care::watch_panics(&care);
+    }
     let _crashed = Crashed(care.clone());
     // Read the login shell's environment now, off the runtime, while the first client connects: the
     // first terminal or `exec` otherwise pays for the shell's rc files (0.3 s for fish, 6 s+ when
@@ -1541,11 +1545,12 @@ fn begin_care(dir: &Path, registry: &Path, takeover: bool) -> Arc<Care> {
     care
 }
 
-/// Marks the record when the daemon unwinds from a panic of its own.
+/// Marks the record when the daemon leaves by a panic or by an error of its own: every way out on purpose has said
+/// so first.
 struct Crashed(Arc<Care>);
 impl Drop for Crashed {
     fn drop(&mut self) {
-        if std::thread::panicking() {
+        if !self.0.report().run.clean {
             self.0.ending(false);
         }
     }

@@ -265,7 +265,11 @@ impl Mobile {
 
     fn save(&self, devices: &[Device]) -> Result<(), String> {
         let text = serde_json::to_string_pretty(devices).map_err(|e| e.to_string())?;
-        paths::write_private(&mobile_dir(&self.dir).join("devices.json"), text.as_bytes())
+        let file = mobile_dir(&self.dir).join("devices.json");
+        // The good copy `crate::care::state` falls back to follows every save: an older one would let a removed
+        // phone back in.
+        paths::write_private(&file.with_extension("json.good"), text.as_bytes())
+            .and_then(|()| paths::write_private(&file, text.as_bytes()))
             .map_err(|e| e.to_string())
     }
 

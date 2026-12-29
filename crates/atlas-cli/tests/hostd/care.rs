@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 use crate::common::{BIN, Daemon, wait_for};
 
+/// A crew server: only one answers the crew's commands.
+const CREW: (&str, &str) = ("ATLAS_CREW_HOST", "1");
+
 /// hostd of `dir`, its own HOME under it, writing to `hostd.log`.
 fn spawn(dir: &Path, env: &[(&str, &str)]) -> Daemon {
     let home = dir.join("home");
@@ -67,7 +70,7 @@ fn write(dir: &Path, file: &str, data: &[u8]) {
 
 async fn a_terminal_works(c: &HostClient, dir: &Path) {
     let p = c
-        .call("pty_open", json!({"cwd": dir, "argv": ["/bin/cat"], "cols": 80, "rows": 24}))
+        .call("pty_create", json!({"cwd": dir, "argv": ["/bin/cat"], "cols": 80, "rows": 24}))
         .await
         .unwrap();
     let id = p["pty"].as_str().unwrap().to_string();
@@ -92,7 +95,7 @@ async fn folders_of_records_are_not_crewmates_and_a_broken_one_is_said_once() {
         write(d.path(), &format!("crew/gone-{n}/audit.jsonl"), b"{}\n");
     }
     write(d.path(), "crew/broken/crewmate.json", br#"{"id":"broken"}"#);
-    let (_h, c) = start(d.path(), &[]).await;
+    let (_h, c) = start(d.path(), &[CREW]).await;
     for _ in 0..20 {
         c.call("crewmate_list", json!({})).await.unwrap();
     }
@@ -100,8 +103,11 @@ async fn folders_of_records_are_not_crewmates_and_a_broken_one_is_said_once() {
     wait_for("the pid file to go", || !paths::pid(d.path()).exists()).await;
     let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
     let said: Vec<&str> = log.lines().filter(|l| l.contains("skipped, unreadable")).collect();
-    assert_eq!(said.len(), 1, "{} lines: {:?}", said.len(), &said[..said.len().min(3)]);
-    assert!(said[0].contains("crewmate broken"));
+    // Once in full, and once with how many more times.
+    assert_eq!(said.len(), 2, "{} lines: {:?}", said.len(), &said[..said.len().min(3)]);
+    assert!(said[0].starts_with("atlas crew: crewmate broken"), "{}", said[0]);
+    assert!(said[1].contains(" more times: "), "{}", said[1]);
+    assert!(!log.contains("gone-"), "a folder of records was called a crewmate");
 }
 
 #[tokio::test]
@@ -165,7 +171,7 @@ async fn a_clean_exit_a_kill_a_crash_and_a_reboot_give_four_causes() {
 #[tokio::test]
 async fn a_crew_that_panics_at_start_leaves_terminals_and_is_named() {
     let d = tempfile::tempdir().unwrap();
-    let (_h, c) = start(d.path(), &[("ATLAS_HOSTD_BREAK", "crew")]).await;
+    let (_h, c) = start(d.path(), &[CREW, ("ATLAS_HOSTD_BREAK", "crew")]).await;
     a_terminal_works(&c, d.path()).await;
     let off = check(d.path())["parts_off"].clone();
     assert_eq!(off[0]["part"], "crew", "{off}");
@@ -181,7 +187,7 @@ async fn after_three_ends_in_a_minute_only_terminals_start_and_the_rest_comes_ba
         let (h, _c) = start(d.path(), &[]).await;
         drop(h);
     }
-    let (_h, c) = start(d.path(), &[("ATLAS_HOSTD_LOOP_STEP_MS", "1500")]).await;
+    let (_h, c) = start(d.path(), &[CREW, ("ATLAS_HOSTD_LOOP_STEP_MS", "1500")]).await;
     let report = check(d.path());
     assert_eq!(report["crash_loop"], true, "{report}");
     assert_eq!(report["parts_off"].as_array().unwrap().len(), 4, "{report}");

@@ -177,7 +177,11 @@ impl Care {
         f(&mut report);
         self.any_off
             .store(!report.parts_off.is_empty(), Ordering::Release);
-        let Some(file) = &self.file else { return };
+        // A daemon whose folder was removed (it is leaving for that) must not make it again.
+        let dir = self.file.as_deref().and_then(|f| f.parent()?.parent());
+        let Some(file) = self.file.as_ref().filter(|_| dir.is_some_and(Path::is_dir)) else {
+            return;
+        };
         let written = serde_json::to_vec(&*report)
             .map_err(std::io::Error::other)
             .and_then(|b| atlas_core::fs::write_atomic(file, &b, atlas_core::fs::Mode::OwnerOnly));
@@ -257,6 +261,40 @@ impl Care {
     }
 }
 
+/// The part whose code a source file is.
+fn part_of_source(file: &str) -> Option<Part> {
+    let file = file.replace('\\', "/");
+    let under = |folder: &str| file.contains(folder);
+    if under("atlas-host/src/crew/") {
+        Some(Part::Crew)
+    } else if under("atlas-host/src/chat/") {
+        Some(Part::Chat)
+    } else if under("atlas-host/src/mobile/") {
+        Some(Part::Phone)
+    } else if under("atlas-lsp/src/") || under("atlas-host/src/lsp.rs") {
+        Some(Part::LanguageServers)
+    } else {
+        None
+    }
+}
+
+/// A panic anywhere in a part, its background tasks too, turns that part off. Once per process: the daemon's own.
+pub fn watch_panics(care: &std::sync::Arc<Care>) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let care = std::sync::Arc::downgrade(care);
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            // The crash report first: the record below says this panic was survived.
+            before(info);
+            let part = info.location().and_then(|l| part_of_source(l.file()));
+            if let Some((part, care)) = part.zip(care.upgrade()) {
+                care.caught(part, &panic_text(info.payload()));
+            }
+        }));
+    });
+}
+
 static FULL: AtomicBool = AtomicBool::new(false);
 
 pub fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
@@ -331,6 +369,15 @@ mod tests {
         let plan = loop_plan(&care.report());
         assert_eq!(plan[&Part::Phone], false);
         assert_eq!(plan[&Part::Crew], true);
+    }
+
+    /// The path a panic names is the one the compiler was given, on either kind of separator.
+    #[test]
+    fn a_panic_is_charged_to_the_part_its_file_is_in() {
+        assert_eq!(part_of_source(file!()), None);
+        assert_eq!(part_of_source("crates/atlas-host/src/crew/hub.rs"), Some(Part::Crew));
+        assert_eq!(part_of_source("crates\\atlas-lsp\\src\\server.rs"), Some(Part::LanguageServers));
+        assert_eq!(part_of_source("crates/atlas-host/src/pty/mod.rs"), None);
     }
 
     #[test]

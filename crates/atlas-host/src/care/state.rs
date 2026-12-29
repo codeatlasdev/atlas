@@ -33,8 +33,10 @@ enum Shape {
 
 /// A bigger file is not state: it is left alone.
 const MOST: u64 = 64 << 20;
-/// Secrets get no second copy: a removed secret would stay on disk.
-const NO_COPY: [&str; 6] = [
+/// No second copy: a removed secret would stay on disk, and an old list of who may get in would let them in again.
+const NO_COPY: [&str; 8] = [
+    "members.json",
+    "invites.json",
     "secrets.json",
     "vault.json",
     "secret-meta.json",
@@ -166,7 +168,11 @@ fn check(file: &Path, shape: Shape, mend: Option<u64>) {
     let secret = file
         .file_name()
         .is_some_and(|n| NO_COPY.iter().any(|s| n == *s))
-        || matches!(shape, Shape::Token);
+        || matches!(shape, Shape::Token)
+        // A terminal's description is deleted with it and read without it: a copy would only pile up.
+        || file
+            .parent()
+            .is_some_and(|d| d.ends_with("hostd/scrollback"));
     if reads(&bytes, shape) {
         let stale = std::fs::metadata(&good)
             .and_then(|g| g.modified())
@@ -236,12 +242,12 @@ mod tests {
     const FILES: [&str; 8] = [
         "crew.json",
         "mobile/devices.json",
-        "members/members.json",
+        "crew/policy/crew.json",
         "engine-accounts/index.json",
         "crew/c1/crewmate.json",
         "crew/c1/session.json",
         "groups/g1.json",
-        "hostd/scrollback/s1.json",
+        "hostd/other.json",
     ];
 
     #[test]

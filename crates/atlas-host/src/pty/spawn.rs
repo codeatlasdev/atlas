@@ -405,7 +405,15 @@ fn hold(scroll_dir: &Path, id: &str, child: &Child) {
     if let (Some(pid), Some(fd)) = (child.pid, child.master.as_ref().and_then(Master::raw_fd))
         && crate::keeper::socket(&base).exists()
     {
-        let _ = crate::keeper::Keeper::at(&base).park(id, pid, &[fd]);
+        // A failure here is put right by the watcher.
+        if crate::keeper::Keeper::at(&base)
+            .park(id, pid, &[fd])
+            .is_ok()
+        {
+            let reg = atlas_core::hygiene::Registry::in_existing(&base);
+            let owner = super::lifecycle::owner(crate::keeper::pid(&base));
+            let _ = reg.set_owner(&[id.to_string()], owner);
+        }
     }
 }
 
@@ -465,6 +473,8 @@ impl Session {
         #[cfg(not(unix))] _as_user: Option<()>,
     ) -> Result<Arc<Session>> {
         let id = crate::paths::new_id();
+        // Before the keeper hears of it: the watcher must never take this one for a predecessor's.
+        super::note(&id);
         let argv = if req.argv.is_empty() {
             default_argv()
         } else {

@@ -26,7 +26,7 @@ pub(crate) use daemon::serve_in_thread;
 /// The first argument that makes `atlas` the keeper of a hostd dir and nothing else.
 pub const ARG: &str = "__keeper";
 
-pub const PROTO: u16 = 1;
+pub use atlas_core::keeper_wire::PROTO;
 /// Bumped when the keeper's own code has a fix worth replacing a running keeper for (`replace`).
 pub const REVISION: u16 = 1;
 /// The largest frame: an argv and an environment (`ARG_MAX` is 1 MiB on macOS) with room to spare.
@@ -41,7 +41,7 @@ pub(crate) mod op {
     pub const HELLO: u8 = 1;
     pub const SPAWN: u8 = 2;
     pub const PARK: u8 = 3;
-    pub const LIST: u8 = 4;
+    pub const LIST: u8 = atlas_core::keeper_wire::LIST;
     pub const TAKE: u8 = 5;
     pub const SIGNAL: u8 = 6;
     pub const FORGET: u8 = 7;
@@ -58,13 +58,7 @@ pub(crate) const REFUSED: u8 = 2;
 /// How long hostd waits for an answer: a sick keeper never blocks the start.
 pub const ANSWER: Duration = Duration::from_secs(2);
 
-pub fn socket(dir: &Path) -> PathBuf {
-    dir.join("keeper.sock")
-}
-/// Locked while a keeper runs for `dir`; holds its pid.
-pub fn lock_file(dir: &Path) -> PathBuf {
-    dir.join("keeper.lock")
-}
+pub use atlas_core::keeper_wire::{lock_file, pid, socket};
 
 /// A frame being written.
 pub(crate) struct Frame(Vec<u8>);
@@ -138,6 +132,25 @@ impl<'a> Cursor<'a> {
     pub fn id(&mut self) -> Option<&'a str> {
         let b = self.bytes()?;
         (b.len() <= MAX_ID).then(|| std::str::from_utf8(b).ok())?
+    }
+}
+
+/// See [`Keeper::watch`].
+pub struct Watch(UnixStream);
+
+impl Watch {
+    /// Wait up to `tick` for the keeper to end.
+    pub fn ended(&mut self, tick: Duration) -> bool {
+        if self.0.set_read_timeout(Some(tick)).is_err() {
+            return true;
+        }
+        match self.0.read(&mut [0u8; 1]) {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ),
+        }
     }
 }
 
@@ -220,6 +233,28 @@ fn sick(dir: &Path) -> bool {
     let mut list = SICK.lock().unwrap_or_else(|e| e.into_inner());
     list.retain(|(_, at)| at.elapsed() < ANSWER);
     list.iter().any(|(d, _)| d == dir)
+}
+
+/// Fault injection of debug builds, for the tests that need a slow or broken keeper:
+/// `ATLAS_TEST_KEEPER_<what>=<n>` or `<n>:<times>`. `None` once used up, and always in a release build.
+pub(crate) fn fault(what: &str) -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    static USED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let value = std::env::var(format!("ATLAS_TEST_KEEPER_{what}")).ok()?;
+    let (n, times) = match value.split_once(':') {
+        Some((n, times)) => (n, times.parse().ok()?),
+        None => (value.as_str(), usize::MAX),
+    };
+    let mut used = USED.lock().unwrap_or_else(|e| e.into_inner());
+    if used.iter().filter(|u| *u == what).count() >= times {
+        return None;
+    }
+    if times != usize::MAX {
+        used.push(what.to_string());
+    }
+    n.parse().ok()
 }
 
 /// hostd's side. Every call opens its own connection, so there is no state to share or to lose.
@@ -442,13 +477,10 @@ impl Keeper {
     }
 
     /// A connection that ends when the keeper does. While it is open the keeper knows a hostd is there.
-    pub fn watch(&self) -> io::Result<impl FnOnce() + Send + use<>> {
+    pub fn watch(&self) -> io::Result<Watch> {
         let mut s = self.connect()?;
         s.write_all(&Frame::new(op::WATCH).done())?;
-        s.set_read_timeout(None)?;
-        Ok(move || {
-            let _ = s.read(&mut [0u8; 1]);
-        })
+        Ok(Watch(s))
     }
 
     /// Ask the keeper to end; refused while a program it holds still runs.
@@ -495,6 +527,9 @@ pub fn ensure(dir: &Path, program: &Path) -> io::Result<Hello> {
 /// to the processes its app is responsible for, and a keeper kept across an app update answers to a process that is
 /// gone: what it would start would lose those permissions.
 pub fn same_identity(dir: &Path) -> bool {
+    if fault("STALE").is_some() {
+        return false;
+    }
     let me = atlas_core::sys::responsible_pid(std::process::id());
     pid(dir).is_none_or(|k| atlas_core::sys::responsible_pid(k) == me)
 }
@@ -502,7 +537,13 @@ pub fn same_identity(dir: &Path) -> bool {
 /// End every program the keeper of `dir` holds, and the keeper (an uninstall after a hostd that crashed).
 pub fn end(dir: &Path) {
     let k = Keeper::at(dir);
-    let Ok(held) = k.list() else { return };
+    let Ok(held) = k.list() else {
+        // It hangs: ending it closes every master it holds.
+        if let Some(pid) = pid(dir) {
+            atlas_core::sys::force_kill(pid);
+        }
+        return;
+    };
     for e in held {
         // A parked one is not its child: closing the master hangs it up. A program in pipes has nothing that
         // hangs it up, so it is killed.
@@ -515,16 +556,6 @@ pub fn end(dir: &Path) {
         let _ = k.forget(&e.id, false);
     }
     let _ = k.quit();
-}
-
-/// The pid in the keeper's lock file, when that process runs.
-pub fn pid(dir: &Path) -> Option<u32> {
-    let pid = std::fs::read_to_string(lock_file(dir))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()?;
-    atlas_core::sys::pid_alive(pid).then_some(pid)
 }
 
 /// A keeper ran for `dir` and ended without saying so (a clean end empties its lock file).

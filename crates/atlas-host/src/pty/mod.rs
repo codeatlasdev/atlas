@@ -106,6 +106,38 @@ pub(super) struct Saved {
     pub iso: Option<IsoRef>,
 }
 
+impl Saved {
+    /// A terminal whose file is missing or unreadable.
+    #[cfg(unix)]
+    fn unknown() -> Self {
+        Self {
+            meta: Meta {
+                cwd: String::new(),
+                argv: Vec::new(),
+                scope: Scope::default(),
+                created_at: 0,
+                created_ms: 0,
+            },
+            title: String::new(),
+            pid: None,
+            iso: None,
+        }
+    }
+}
+
+/// Every session id this daemon ever had: spawned, adopted or restored. The keeper's others predate it.
+static HAD: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn note(id: &str) {
+    HAD.lock().insert(id.to_string());
+}
+
+#[cfg(unix)]
+pub(crate) fn had(id: &str) -> bool {
+    HAD.lock().contains(id)
+}
+
 #[cfg(unix)]
 fn saved(dir: &Path, id: &str) -> Option<Saved> {
     serde_json::from_slice(&std::fs::read(meta_path(dir, id)).ok()?).ok()
@@ -228,6 +260,7 @@ struct Init {
 
 impl Session {
     fn new(init: Init, dir: &Path) -> Arc<Self> {
+        note(&init.id);
         Arc::new(Self {
             id: init.id,
             meta: init.meta,

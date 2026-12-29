@@ -150,7 +150,7 @@ impl Service {
         // `OOMPolicy=continue`: a build in a terminal that the kernel ends for memory must not stop the unit.
         format!(
             "[Unit]\nDescription=Atlas terminal host\nStartLimitIntervalSec=0\n\n[Service]\nExecStart={}\n{env}\
-             Restart=on-failure\nRestartSec=1\nKillMode=process\nOOMPolicy=continue\n\
+             Restart=on-failure\nRestartSec=1\nKillMode=process\nOOMPolicy=continue\nLimitNOFILE=10240\n\
              StandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
             exec.join(" ")
         )
@@ -437,6 +437,8 @@ pub struct KeeperReport {
     pub pid: Option<u32>,
     /// Terminals it holds.
     pub held: Option<u32>,
+    /// Those the running hostd is still to take back (they run on and are not shown as ended).
+    pub missing: Option<u64>,
     /// `unsupported` (Windows: a crash of hostd ends its terminals) | `not_running` | `not_answering` | null.
     pub problem: Option<&'static str>,
 }
@@ -449,6 +451,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
             running: true,
             pid: Some(h.pid),
             held: Some(h.held),
+            missing: None,
             problem: None,
         },
         Err(_) => {
@@ -457,6 +460,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
                 running: false,
                 pid,
                 held: None,
+                missing: None,
                 problem: match pid {
                     Some(_) => Some("not_answering"),
                     None => hostd.then_some("not_running"),
@@ -472,6 +476,7 @@ pub fn keeper_report(_dir: &std::path::Path, _hostd: bool) -> KeeperReport {
         running: false,
         pid: None,
         held: None,
+        missing: None,
         problem: Some("unsupported"),
     }
 }

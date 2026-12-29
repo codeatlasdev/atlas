@@ -315,6 +315,10 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
         .is_some_and(|s| atlas_host::upgrade::skew_reason(&s.info, bundled).is_none());
     let service =
         atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
+    let mut keeper = atlas_host::service::keeper_report(dir, snap.is_some());
+    keeper.missing = snap
+        .as_ref()
+        .and_then(|s| s.info["keeper_missing"].as_u64());
     println!(
         "{}",
         json!({
@@ -325,7 +329,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "pid": pid,
             "live_ptys": snap.as_ref().map(super::hostd_reconcile::Snapshot::live),
             "service": service,
-            "keeper": atlas_host::service::keeper_report(dir, snap.is_some()),
+            "keeper": keeper,
         })
     );
     match (snap.is_some(), current) {
@@ -394,6 +398,11 @@ impl AtlasCommand for HostdArgs {
         let (isolation, isolation_fault) = atlas_host::server::detect_isolation(crew_host);
         if self.is_service_command() {
             return self.service_command(&dir).await;
+        }
+        // Some forty terminals pass the 256 open files a process gets outside a service.
+        #[cfg(unix)]
+        if !(self.check || self.status || self.stop) {
+            atlas_core::sys::raise_file_limit();
         }
         // How this command line's daemon serves.
         let daemon = || atlas_host::server::ServeOpts {

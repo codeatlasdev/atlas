@@ -165,6 +165,37 @@ pub fn wait_readable(
     Ok(())
 }
 
+/// Room for `bytes` that the peer of this socket has not read yet.
+pub fn set_send_buffer(fd: std::os::fd::RawFd, bytes: i32) {
+    // SAFETY: an int option with its own size.
+    unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            (&raw const bytes).cast(),
+            std::mem::size_of::<i32>() as libc::socklen_t,
+        );
+    }
+}
+
+/// The soft limit of open files up to 10240 (what hostd's service sets), within the hard one. A process started
+/// outside a service gets 256 on macOS, too few for some forty terminals.
+pub fn raise_file_limit() {
+    const WANT: libc::rlim_t = 10240;
+    let mut l = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit and setrlimit on a live struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 && l.rlim_cur < WANT {
+            l.rlim_cur = WANT.min(l.rlim_max);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &l);
+        }
+    }
+}
+
 /// [`wait_readable`] for two descriptors, without allocating: a terminal reader calls it before every read.
 pub fn wait_either(
     a: std::os::fd::RawFd,

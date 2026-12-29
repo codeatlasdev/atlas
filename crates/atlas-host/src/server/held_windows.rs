@@ -26,7 +26,5 @@ impl Held {
 
     pub(super) fn watch(&mut self, _hub: &Arc<Hub>) {}
 
-    pub(super) fn before_sweep(&self, _hub: &Hub) {}
-
     pub(super) fn quit(&self) {}
 }

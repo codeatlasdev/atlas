@@ -180,12 +180,17 @@ impl Session {
                 .file
                 .as_ref()
                 .and_then(|f| f.metadata().ok())
-                .map_or(0, |m| m.len());
+                .map(|m| m.len());
+            // No file to read back (it could not be opened): the ring is what there is.
+            let held = match end {
+                Some(_) => Vec::new(),
+                None => [b.ring_bytes(), bytes.to_vec()].concat(),
+            };
             let epoch = b.epoch;
             b.trim = Some(Vec::new());
             let s = self.clone();
             std::thread::spawn(move || {
-                let tail = tail(&bin_path(&s.dir, &s.id), end);
+                let tail = end.map_or(held, |end| tail(&bin_path(&s.dir, &s.id), end));
                 s.rewrite_scrollback(&tail, epoch);
             });
         }

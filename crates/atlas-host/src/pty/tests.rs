@@ -1181,6 +1181,31 @@ async fn output_past_the_file_cap_trims_the_scrollback_to_the_ring() {
     assert_eq!(s.buf.lock().file_len, "fresh-output".len() as u64);
 }
 
+/// Review 10 of #1568: with no scrollback file open (a full disk, no descriptor left), the rewrite replaced the
+/// one on disk with what it read of it: nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rewrite_without_an_open_file_writes_what_the_ring_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = quiet_session_with_scrollback(dir.path(), b"");
+    let bin = super::bin_path(dir.path(), &s.id);
+    let _ = s.output(b"kept;");
+    {
+        let mut b = s.buf.lock();
+        b.file = None;
+        b.file_len = super::stream::FILE_MAX;
+    }
+    let _ = s.output(b"fresh;");
+    for _ in 0..6000 {
+        if s.buf.lock().trim.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    s.signal("KILL").unwrap();
+    assert_eq!(std::fs::read(&bin).unwrap(), b"kept;fresh;");
+}
+
 /// Review of #413: `PtyKill` removes `<id>.bin` while a scrollback rewrite is in flight; the rewrite's rename
 /// (and `open_append`) then recreated it and the next hostd start cold-restored a ghost terminal. The rewrite
 /// is paused here between its write and its locked finish, which is where the kill lands.

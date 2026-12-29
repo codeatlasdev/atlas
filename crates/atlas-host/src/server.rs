@@ -93,6 +93,11 @@ pub(crate) struct Hub {
     /// Held (shared) by whoever spawns an agent across its spawn and `register_session`, so [`Hub::sessions_to_hand`] never
     /// sees the one in between. Never held across an await.
     pub(crate) spawning: parking_lot::RwLock<()>,
+    /// Terminals the keeper holds that are still to be taken back (`info.keeper_missing`).
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) keeper_missing: std::sync::atomic::AtomicU32,
+    /// Set once the terminals are being handed to a successor: no new one starts here.
+    pub(crate) handing: AtomicBool,
     /// Signalled once the successor has taken the ptys: `serve` returns without killing.
     handed_off: Arc<Notify>,
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
@@ -170,6 +175,8 @@ impl Hub {
             stop: Notify::new(),
             closing: AtomicBool::new(false),
             spawning: parking_lot::RwLock::new(()),
+            keeper_missing: Default::default(),
+            handing: Default::default(),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
             upgrading: Default::default(),
@@ -234,6 +241,7 @@ impl Hub {
         let mut info = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "proto": protocol::PROTO,
+            "keeper_missing": self.keeper_missing.load(Ordering::Relaxed),
             "caps": protocol::caps(self.crew_host),
             "pid": std::process::id(),
             "uptime_s": self.started.elapsed().as_secs(),
@@ -292,6 +300,7 @@ impl Hub {
     #[cfg(unix)]
     pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
         let _no_spawn_between = self.spawning.write();
+        self.handing.store(true, Ordering::SeqCst);
         self.sessions_snapshot()
     }
 
@@ -947,6 +956,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         stop: Notify::new(),
         closing: AtomicBool::new(false),
         spawning: parking_lot::RwLock::new(()),
+        keeper_missing: Default::default(),
+        handing: Default::default(),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
         upgrading: Default::default(),
@@ -1155,9 +1166,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
-                let reg = reg.clone();
+                // What this daemon has live is never an orphan, whatever a record that could not be written says.
+                let live = hub.sessions_snapshot().into_iter().filter(|s| s.exited().is_none());
+                let reg = reg.clone().keeping(live.map(|s| s.id.clone()));
                 let busy = sweeping.clone();
-                held.before_sweep(&hub);
                 // Detached: a reap waits out its SIGTERM grace and must not stall the accept loop;
                 // one at a time, so a slow reap is never doubled up by the next tick.
                 tokio::task::spawn_blocking(move || {
@@ -1486,6 +1498,33 @@ fn watch(
     });
     watchers.insert(wid, w);
     Ok(json!({}))
+}
+
+/// Start a terminal and register it, as one thing: a live upgrade waits for it instead of leaving it to two readers,
+/// and a daemon that is stopping ends it instead of leaving it behind. Off the runtime: the first spawn of a daemon
+/// whose probe has not finished waits for the login shell's rc files, and forking a pty blocks too.
+pub(crate) async fn start_session(
+    hub: &Arc<Hub>,
+    req: crate::protocol::PtyCreate,
+) -> Result<Arc<Session>, String> {
+    let hub = hub.clone();
+    tokio::task::spawn_blocking(move || {
+        let _in_flight = hub.spawning.read();
+        if hub.handing.load(Ordering::SeqCst) {
+            // i18n-ignore: the text of a failed reply of a daemon that is being replaced; the client asks the new one
+            return Err("hostd is updating: ask again".to_string());
+        }
+        let s = Session::spawn(req, &hub.scroll_dir).map_err(|e| format!("{e:#}"))?;
+        idle_agent_on_exit(&hub, &s);
+        if !hub.register_session(s.id.clone(), s.clone()) {
+            let _ = s.signal("KILL");
+            // i18n-ignore: the text of a failed reply of a daemon that is stopping
+            return Err("hostd is stopping".to_string());
+        }
+        Ok(s)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// When the program in an agent's pane exits, the agent goes idle: hostd sees the exit
@@ -1875,16 +1914,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                     .entry("ATLAS_HOOK_ENDPOINT".into())
                     .or_insert(endpoint);
             }
-            // Off the runtime: the first spawn of a daemon whose probe has not finished waits for the
-            // login shell's rc files, and forking a pty blocks too; neither may stall other requests.
-            let scroll = hub.scroll_dir.clone();
-            let s = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(e)?;
-            let id = s.id.clone();
-            idle_agent_on_exit(hub, &s);
-            hub.sessions.lock().insert(id.clone(), s);
+            let id = start_session(hub, req).await?.id.clone();
             Ok(json!({"pty": id}))
         }
         HostCmd::PtyDetach { pty } => {
@@ -2450,7 +2480,7 @@ fn agent_interrupt(hub: &Hub, pane: &str) -> Result<Value, String> {
 /// closed hostd starts the terminal itself (see [`crate::agents::launch_plan`]) and the agent's hooks report
 /// under its pane. A desktop that answers with an error is not "closed": the error is returned, never retried here.
 async fn agent_launch(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     project: &str,
     agent: &str,
     prompt: Option<String>,
@@ -2507,14 +2537,7 @@ async fn agent_launch(
         prompt.as_deref(),
     )?;
     hook_env(hub, &mut req);
-    let scroll = hub.scroll_dir.clone();
-    let session = tokio::task::spawn_blocking(move || Session::spawn(req, &scroll))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))?;
-    let pty = session.id.clone();
-    idle_agent_on_exit(hub, &session);
-    hub.sessions.lock().insert(pty.clone(), session);
+    let pty = start_session(hub, req).await?.id.clone();
     Ok(json!({"pane": pane, "pty": pty}))
 }
 

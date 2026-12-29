@@ -4,10 +4,13 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::protocol::HostCmd;
 use crate::pty::Out;
+use crate::server::Hub;
 
 const KEPT: usize = 128;
 
@@ -31,7 +34,7 @@ impl Sends {
 
     /// Answers request `id` on `tx`: with `ok` when `key` was already done, else with what `send` answers. Only a
     /// send that succeeded is remembered.
-    pub(super) async fn run<F: Future<Output = ()>>(
+    async fn run<F: Future<Output = ()>>(
         &self,
         key: String,
         id: u64,
@@ -61,4 +64,28 @@ impl Sends {
         }
         let _ = tx.force(line);
     }
+}
+
+/// Answers the `agent_send` of phone `node` in `line`, which carries a `command_id`, off the session's loop.
+pub(super) fn spawn(
+    hub: &Arc<Hub>,
+    node: &str,
+    cmd: HostCmd,
+    conn_id: u64,
+    id: u64,
+    tx: &Out,
+    line: String,
+) {
+    let raw: Value = serde_json::from_str(&line).unwrap_or_default();
+    let command = raw["args"]["command_id"].as_str().unwrap_or_default();
+    let key = format!("{node} {command}");
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        let sends = hub.mobile.sends.clone();
+        sends
+            .run(key, id, tx, |out| {
+                crate::care::daemon::answer_guarded(hub, cmd, conn_id, id, out, None, line)
+            })
+            .await;
+    });
 }

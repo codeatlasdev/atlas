@@ -131,6 +131,30 @@ fn cannot_run(mut o: Outcome, setup: Option<&str>, message: String) -> Outcome {
     o
 }
 
+/// Runs `command` to its end. What a queued job takes tells the queue what fits beside it next time.
+fn wait_for(
+    command: &mut std::process::Command,
+    ticket: Option<Ticket>,
+) -> std::io::Result<(ExitStatus, Option<Ticket>)> {
+    let mut child = command.spawn()?;
+    let Some(mut ticket) = ticket else {
+        return Ok((child.wait()?, None));
+    };
+    let mut sampled = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok((status, Some(ticket)));
+        }
+        if sampled.elapsed() >= Duration::from_secs(2) {
+            sampled = Instant::now();
+            if let Some(bytes) = atlas_core::procs::tree_footprint(child.id()) {
+                let _ = ticket.sample(bytes);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 impl Context<'_> {
     pub(super) fn run(&self, check: &AffectedCheck, mut o: Outcome) -> Outcome {
         let setup = check.setup.as_deref();
@@ -186,25 +210,7 @@ impl Context<'_> {
             command.envs(heavy::job_env_now(self.queue.slots));
         }
         let started = Instant::now();
-        let status = command.spawn().and_then(|mut child| match ticket {
-            None => child.wait().map(|s| (s, None)),
-            Some(mut ticket) => {
-                // What the job takes tells the queue what fits beside it next time.
-                let mut sampled = Instant::now();
-                loop {
-                    if let Some(status) = child.try_wait()? {
-                        break Ok((status, Some(ticket)));
-                    }
-                    if sampled.elapsed() >= Duration::from_secs(2) {
-                        sampled = Instant::now();
-                        if let Some(bytes) = atlas_core::procs::tree_footprint(child.id()) {
-                            let _ = ticket.sample(bytes);
-                        }
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-            }
-        });
+        let status = wait_for(&mut command, ticket);
         o.seconds = secs(started);
         let (status, ticket) = match status {
             Ok(s) => s,

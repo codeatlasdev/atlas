@@ -59,6 +59,8 @@ enum Entry {
         n: u64,
         frame: String,
     },
+    /// A write of the frame starts. With no `Sent` after it, nobody knows whether its bytes went.
+    Writing(u64),
     Sent {
         n: u64,
         bytes: usize,
@@ -139,6 +141,10 @@ pub(crate) struct Journal {
     /// Frames not wholly written, with how much of each went.
     unsent: BTreeMap<u64, (String, usize)>,
     next_frame: u64,
+    /// The frame being written now.
+    writing: Option<u64>,
+    /// A person's message was being written when hostd died: it is not sent again.
+    unsure: bool,
 }
 
 fn base_file(dir: &Path) -> PathBuf {
@@ -154,6 +160,16 @@ fn files(dir: &Path, n: u64) -> (PathBuf, PathBuf) {
 
 fn append(path: &Path) -> std::io::Result<std::fs::File> {
     atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true)).open(path)
+}
+
+/// The most a write to a pipe takes whole or not at all (`PIPE_BUF`, the smallest of the systems).
+const ATOMIC: usize = 512;
+
+/// Whether the frame gives the engine words of the person: claude, omp and codex.
+fn is_message(frame: &str) -> bool {
+    let v: Value = serde_json::from_str(frame).unwrap_or_default();
+    matches!(v["type"].as_str(), Some("user" | "prompt" | "steer"))
+        || matches!(v["method"].as_str(), Some("turn/start" | "turn/steer"))
 }
 
 #[cfg(unix)]
@@ -247,6 +263,8 @@ impl Journal {
             at: 0,
             open: Vec::new(),
             did: 0,
+            unsure: false,
+            writing: None,
             frames: unsent.values().map(|(f, _)| f.clone()).collect(),
             next_frame: unsent.keys().next_back().map_or(0, |n| n + 1),
             unsent,
@@ -263,6 +281,7 @@ impl Journal {
         let (mut applied, mut dids, mut done) = (0, Vec::new(), HashSet::new());
         let (mut frames, mut unsent) = (HashSet::new(), BTreeMap::new());
         let (mut did, mut next_frame) = (0, 0);
+        let mut writing = None;
         // A line cut by the death of hostd is the last, and is not one.
         for entry in logged
             .split(|b| *b == b'\n')
@@ -282,13 +301,17 @@ impl Journal {
                     frames.insert(frame.clone());
                     unsent.insert(n, (frame, 0));
                 }
-                Entry::Sent { n, bytes } => match unsent.get_mut(&n) {
-                    Some((frame, _)) if bytes >= frame.len() => {
-                        unsent.remove(&n);
+                Entry::Writing(n) => writing = Some(n),
+                Entry::Sent { n, bytes } => {
+                    writing = None;
+                    match unsent.get_mut(&n) {
+                        Some((frame, _)) if bytes >= frame.len() => {
+                            unsent.remove(&n);
+                        }
+                        Some((_, sent)) => *sent = bytes,
+                        None => {}
                     }
-                    Some((_, sent)) => *sent = bytes,
-                    None => {}
-                },
+                }
             }
         }
         let mut steps = VecDeque::new();
@@ -318,23 +341,36 @@ impl Journal {
         // What was read and never applied comes out of `next_line`.
         let pending = output_read[at as usize..].to_vec();
         let driver = base.driver.clone();
-        Some((
-            Self {
-                dir: dir.to_path_buf(),
-                out: output(&out_path, output_read.len()).ok()?,
-                log: append(&log_path).ok()?,
-                pending,
-                at,
-                open: Vec::new(),
-                did,
-                frames,
-                unsent,
-                next_frame,
-                base,
-            },
-            driver,
-            steps,
-        ))
+        // The write that was under way may or may not have reached the engine. A message is not risked twice; anything
+        // else answers or asks by an id the engine takes once.
+        let mut torn = false;
+        let unsure = writing.is_some_and(|n| {
+            let message = unsent.get(&n).is_some_and(|(f, _)| is_message(f));
+            if message && let Some((frame, _)) = unsent.remove(&n) {
+                torn = frame.len() > ATOMIC;
+            }
+            message
+        });
+        let mut journal = Self {
+            dir: dir.to_path_buf(),
+            out: output(&out_path, output_read.len()).ok()?,
+            log: append(&log_path).ok()?,
+            pending,
+            at,
+            open: Vec::new(),
+            did,
+            frames,
+            unsent,
+            next_frame,
+            writing: None,
+            unsure,
+            base,
+        };
+        // Part of a long frame may be in the engine's input: its line is ended, so the next one stands alone.
+        if torn {
+            journal.frame("\n");
+        }
+        Some((journal, driver, steps))
     }
 
     pub(crate) fn epoch(&self) -> u64 {
@@ -424,6 +460,16 @@ impl Journal {
         Some(n)
     }
 
+    /// Whether a person's message was being written when the last hostd died.
+    pub(crate) fn unsure(&self) -> bool {
+        self.unsure
+    }
+
+    pub(crate) fn writing(&mut self, n: u64) {
+        self.writing = Some(n);
+        self.log(&Entry::Writing(n));
+    }
+
     /// What is still to be written, oldest first.
     pub(crate) fn unsent(&self) -> Vec<u64> {
         self.unsent.keys().copied().collect()
@@ -437,6 +483,7 @@ impl Journal {
 
     /// `bytes` of frame `n` have gone.
     pub(crate) fn sent(&mut self, n: u64, bytes: usize) {
+        self.writing = None;
         self.log(&Entry::Sent { n, bytes });
         if let Some((frame, sent)) = self.unsent.get_mut(&n) {
             *sent = bytes;
@@ -456,7 +503,12 @@ impl Journal {
         let old = files(&self.dir, self.base.r#gen);
         let pending = std::mem::take(&mut self.pending);
         match Self::begin(&self.dir, base, pending.clone(), self.unsent.clone()) {
-            Ok(next) => {
+            Ok(mut next) => {
+                // A turn may end before the write of its message is on record: the new journal must not take it
+                // for one never tried.
+                if let Some(n) = self.writing.filter(|n| next.unsent.contains_key(n)) {
+                    next.writing(n);
+                }
                 *self = next;
                 let _ = std::fs::remove_file(old.0);
                 let _ = std::fs::remove_file(old.1);

@@ -11,9 +11,9 @@ use parking_lot::Mutex;
 
 #[cfg(unix)]
 use super::driver::Answer;
-#[cfg(unix)]
-use super::driver::Out;
 use super::driver::Outs;
+#[cfg(unix)]
+use super::driver::{Out, Outcome};
 use super::engine::{Engine, News};
 use super::handoff;
 use super::journal::{self, Input};
@@ -21,12 +21,18 @@ use super::journal::{self, Input};
 use super::journal::{Journal, Step};
 use super::record;
 #[cfg(unix)]
+use super::record::SendState;
+#[cfg(unix)]
 use super::session::driver_for;
 use super::session::{Cx, Inner};
 #[cfg(unix)]
 use crate::crew::run_events::RunEvent;
 #[cfg(unix)]
 use crate::server::Hub;
+
+/// How long an engine has to say it took a message nobody knows was written.
+#[cfg(unix)]
+const ECHO: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Inner {
     /// The journal of an engine the keeper holds.
@@ -100,6 +106,7 @@ impl Inner {
             return false;
         };
         let epoch = journal.epoch();
+        let unsure = journal.unsure();
         let journal = Arc::new(Mutex::new(journal));
         let (hub, chat) = (cx.hub.clone(), cx.chat.clone());
         let Some(engine) = Engine::take(
@@ -141,7 +148,50 @@ impl Inner {
             out.append(&mut set);
         }
         self.resume(cx, prompted, out);
+        if unsure {
+            self.wait_for_echo(cx);
+        }
         true
+    }
+
+    /// A message was being written when the last hostd died. The engine says it took it, or the person is told that
+    /// nobody knows: it is never written again.
+    #[cfg(unix)]
+    fn wait_for_echo(&mut self, cx: &Cx<'_>) {
+        let Some(running) = self.record.running.clone() else {
+            return;
+        };
+        let pending: Vec<String> = std::iter::once(running.clone())
+            .chain(self.steering.iter().cloned())
+            .filter(|id| self.record.state_of(id) == Some(SendState::Accepted))
+            .collect();
+        let chat = cx.chat.clone();
+        let hub = cx.hub.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(ECHO).await;
+            chat.with(&hub, |inner, cx, out| {
+                let unheard: Vec<&String> = pending
+                    .iter()
+                    .filter(|id| inner.record.state_of(id) == Some(SendState::Accepted))
+                    .collect();
+                if unheard.is_empty() || inner.record.running.as_ref() != Some(&running) {
+                    return;
+                }
+                for id in unheard {
+                    // A steer that may be in the turn does not wait to be sent again.
+                    inner.steering.retain(|s| s != id);
+                    inner.record.queue.retain(|m| &m.client_id != id);
+                    inner.mark(cx.hub, id, SendState::Unknown);
+                }
+                inner.queue_changed(cx.hub);
+                if inner.record.state_of(&running) == Some(SendState::Unknown) {
+                    if let Some(engine) = inner.take_engine() {
+                        engine.kill();
+                    }
+                    out.push_back(Out::Turn(Outcome::Failed(String::new())));
+                }
+            });
+        });
     }
 
     /// The journal's steps in the order they happened. Answers whether it held the running turn's message, and the

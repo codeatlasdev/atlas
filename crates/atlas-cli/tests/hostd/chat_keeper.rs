@@ -117,13 +117,24 @@ impl Rig {
         std::fs::write(self.path(name), "").unwrap();
     }
 
+    /// A hostd that kills itself at a write to an engine (`ATLAS_TEST_CHAT_DIE`).
+    async fn start_dying(&mut self, at: &str) -> HostClient {
+        self.daemon = Some(self.spawn_with_env(&[("ATLAS_TEST_CHAT_DIE", at)]));
+        connect_when_up(&self.hostd()).await
+    }
+
     fn spawn(&self) -> Daemon {
+        self.spawn_with_env(&[])
+    }
+
+    fn spawn_with_env(&self, more: &[(&str, &str)]) -> Daemon {
         let hostd = self.hostd();
         let mut env = write_home(self.tmp.path());
         env.push((paths::DIR_ENV, hostd.to_string_lossy().into_owned()));
         env.push(("ATLAS_MOBILE_RELAY", "0".into()));
         env.push(("ATLAS_MOBILE_LOOPBACK", "1".into()));
-        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        env.extend_from_slice(more);
         spawn_with(&hostd, &env)
     }
 
@@ -605,31 +616,86 @@ async fn an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing() {
     }
 }
 
-/// `kill -9` at whatever byte the engine is writing, over and over: a fixed seed, so a failure repeats.
+/// How many bytes of the engines' output hostd had on record: where in the stream it was killed.
+fn journaled(hostd: &std::path::Path) -> usize {
+    let chats = std::fs::read_dir(hostd.join("chat")).into_iter().flatten();
+    chats
+        .flatten()
+        .flat_map(|c| std::fs::read_dir(c.path()).into_iter().flatten().flatten())
+        .filter(|f| f.path().extension().is_some_and(|x| x == "out"))
+        .map(|f| {
+            let held = std::fs::read(f.path()).unwrap_or_default();
+            held.iter().position(|b| *b == 0).unwrap_or(held.len())
+        })
+        .sum()
+}
+
+/// `kill -9` at whatever byte the engine is writing, over and over, at times of a fixed seed. Every round that fails is
+/// counted and named. `ATLAS_TEST_KILL_ROUNDS` asks for that many.
 async fn random_kills(e: Engine) {
     let (script, text) = stream(e, 60, &["!trickle".to_string()], &[]);
+    let asked: Option<u32> = std::env::var("ATLAS_TEST_KILL_ROUNDS")
+        .ok()
+        .and_then(|n| n.parse().ok());
     let mut seed: u64 = 0x1574;
     let began = std::time::Instant::now();
-    let mut round = 0;
-    while round < 40 && (round < 8 || began.elapsed() < Duration::from_secs(45)) {
+    let (mut round, mut unknown, mut failed) = (0, 0, Vec::new());
+    while match asked {
+        Some(n) => round < n,
+        None => round < 40 && (round < 8 || began.elapsed() < Duration::from_secs(45)),
+    } {
         round += 1;
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
+        let delay = seed % 700;
         let mut rig = Rig::new();
         rig.script(&script);
         let c = rig.start().await;
         let chat = open(&rig, &c, e).await;
         send(&c, &chat, "m1", "go").await;
-        tokio::time::sleep(Duration::from_millis(seed % 700)).await;
+        tokio::time::sleep(Duration::from_millis(delay)).await;
         rig.kill();
+        let case = format!(
+            "{e:?} seed 0x1574 round {round}: killed {delay} ms after the send, {} bytes on record",
+            journaled(&rig.hostd())
+        );
         let c = rig.start().await;
-        let t = done(&c, &chat).await;
-        assert_eq!(said(&t), text, "{e:?} round {round}");
-        assert_once(&t, &text);
-        assert_eq!(rig.engines().len(), 1, "{e:?} round {round}");
-        assert_eq!(rig.prompts(e), 1, "{e:?} round {round}");
+        let ended = |l: &Value| l["event"]["phase"] == "done" || l["event"]["phase"] == "failed";
+        let mut t = Vec::new();
+        for _ in 0..800 {
+            t = thread(&c, &chat).await;
+            if t.iter().any(ended) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let sent = rig.prompts(e);
+        let gave_up = t.iter().any(|l| l["event"]["phase"] == "failed");
+        // Only a message nobody knows was written may end so, and the person is told.
+        if gave_up && sent <= 1 && t.iter().any(|l| l["event"]["params"]["state"] == "unknown") {
+            unknown += 1;
+            println!("{case}: ended as unknown, sent {sent}");
+            continue;
+        }
+        let shown = t
+            .iter()
+            .filter(|l| l["prompt"]["client_id"] == "m1")
+            .count();
+        let engines = rig.engines().len();
+        let done = !gave_up && t.iter().any(ended);
+        if !done || said(&t) != text || sent != 1 || shown != 1 || engines != 1 {
+            failed.push(format!(
+                "{case}: done {done}, sent {sent}, shown {shown}, engines {engines}, said {:?}",
+                said(&t)
+            ));
+        }
     }
+    println!(
+        "kill-loop {e:?}: {round} rounds, {} failed, {unknown} unknown",
+        failed.len()
+    );
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -650,6 +716,61 @@ async fn kill_9_at_random_bytes_of_opencode_loses_and_doubles_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn kill_9_at_random_bytes_of_claude_loses_and_doubles_nothing() {
     random_kills(Engine::Claude).await;
+}
+
+/// The two sides of the moment between a write to an engine and its record. The word is in no other frame
+/// (omp's "negotiate_protocol" holds a "go").
+async fn die_at_the_write(e: Engine, when: &str) {
+    const WORD: &str = "quokka";
+    let mut rig = Rig::new();
+    let (script, text) = stream(e, 4, &[], &[]);
+    rig.script(&script);
+    let c = rig.start_dying(&format!("{when}:{WORD}")).await;
+    let chat = open(&rig, &c, e).await;
+    // hostd dies while it takes the message: the reply may or may not arrive.
+    let _ = c
+        .call(
+            "chat_send",
+            json!({"conversation": chat, "client_id": "m1", "text": WORD}),
+        )
+        .await;
+    wait_for("hostd to die", || {
+        atlas_host::client::live_hostd_pid(&rig.hostd()).is_none()
+    })
+    .await;
+    rig.kill();
+    let c = rig.start().await;
+    if when == "after" {
+        let t = done(&c, &chat).await;
+        assert_once(&t, &text);
+        assert_eq!(rig.prompts(e), 1, "{e:?}: written once, not again");
+    } else {
+        let what = format!("{e:?}: the turn given up");
+        let t = until(&c, &chat, &what, |l| l["event"]["phase"] == "failed").await;
+        assert!(
+            t.iter().any(|l| l["event"]["params"]["state"] == "unknown"),
+            "{e:?}: {t:#?}"
+        );
+        assert_eq!(
+            rig.prompts(e),
+            0,
+            "{e:?}: nobody knows, so nothing is written"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_written_and_not_recorded_is_not_written_again() {
+    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
+        die_at_the_write(e, "after").await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_nobody_knows_was_written_is_given_back_as_unknown() {
+    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
+        die_at_the_write(e, "before").await;
+    }
 }
 
 fn hello() -> String {

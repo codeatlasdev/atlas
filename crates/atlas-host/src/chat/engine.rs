@@ -390,6 +390,27 @@ mod keep {
     }
 }
 
+/// For the tests of the moments around a write: `ATLAS_TEST_CHAT_DIE=before:<text>` or `after:<text>` ends this
+/// process there, on the first frame holding `<text>`.
+#[cfg(debug_assertions)]
+fn die_here(when: &str, frame: &[u8]) {
+    let Ok(wanted) = std::env::var("ATLAS_TEST_CHAT_DIE") else {
+        return;
+    };
+    if let Some((at, text)) = wanted.split_once(':')
+        && at == when
+        && String::from_utf8_lossy(frame).contains(text)
+    {
+        // Long enough for the engine to have read what was written.
+        std::thread::sleep(Duration::from_millis(200));
+        atlas_core::sys::signal_pid(std::process::id(), atlas_core::sys::SIGKILL);
+        // The signal may land after `kill` returns: nothing is written meanwhile.
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
 /// Write what is sent to `pipe`, a journaled frame with how much of it went after every write.
 fn writer(
     mut pipe: impl AsyncWrite + Unpin + Send + 'static,
@@ -412,9 +433,14 @@ fn writer(
                     };
                     let mut rest = &rest[..];
                     while !rest.is_empty() {
+                        journal.lock().writing(n);
+                        #[cfg(debug_assertions)]
+                        die_here("before", rest);
                         let Ok(n_bytes @ 1..) = pipe.write(rest).await else {
                             return;
                         };
+                        #[cfg(debug_assertions)]
+                        die_here("after", rest);
                         sent += n_bytes;
                         rest = &rest[n_bytes..];
                         journal.lock().sent(n, sent);

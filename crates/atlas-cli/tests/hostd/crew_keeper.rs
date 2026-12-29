@@ -62,6 +62,11 @@ echo '{"type":"result","session_id":"s1","result":"words","is_error":false,"usag
 
 impl Rig {
     async fn new(turn: &str) -> (Self, HostClient) {
+        Self::with("claude", turn).await
+    }
+
+    /// A hostd whose `engine` is the script `turn` (`$R`: the test's dir).
+    async fn with(engine: &str, turn: &str) -> (Self, HostClient) {
         // Short: a unix socket path has about 100 bytes.
         let tmp = tempfile::Builder::new()
             .prefix("crk")
@@ -71,13 +76,13 @@ impl Rig {
         let (bin, hostd) = (root.join("bin"), root.join("hostd"));
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(hostd.join("agent-env")).unwrap();
-        let claude = bin.join("claude");
+        let program = bin.join(engine);
         std::fs::write(
-            &claude,
+            &program,
             format!("#!/bin/sh\nR={}\n{turn}\n", root.display()),
         )
         .unwrap();
-        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(
             hostd.join("agent-env/claude.env"),
             format!("ANTHROPIC_API_KEY={SECRET}\n"),
@@ -155,8 +160,12 @@ impl Rig {
 }
 
 async fn new_task(c: &HostClient, approval: &str) -> (String, String) {
-    let p = json!({"name": "Keep", "role": "r", "agent": "claude", "approval": approval,
-                   "engine": {"kind": "claude"}});
+    new_task_of(c, "claude", approval).await
+}
+
+async fn new_task_of(c: &HostClient, engine: &str, approval: &str) -> (String, String) {
+    let p = json!({"name": "Keep", "role": "r", "agent": engine, "approval": approval,
+                   "engine": {"kind": engine}});
     let id = c.call("crewmate_create", p).await.unwrap()["id"]
         .as_str()
         .unwrap()
@@ -534,6 +543,21 @@ async fn a_cancel_ends_a_turn_that_was_taken_up() {
     assert_eq!(ended(&c, &id, &task).await["state"], "cancelled");
 }
 
+/// The request id of the card `task` waits on.
+async fn card(c: &HostClient, id: &str, task: &str) -> String {
+    for _ in 0..400 {
+        let t = task_of(c, id, task).await;
+        if let Some(req) = t["run"]["waiting_on"]["ref"]
+            .as_str()
+            .or_else(|| t["waiting_on"]["ref"].as_str())
+        {
+            return req.to_string();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no card: {}", task_of(c, id, task).await);
+}
+
 /// A turn that asks to run a command, over the real MCP server, and says what it was told.
 const ASKS: &str = r#"if [ "$1" = auth ]; then echo '{"loggedIn": true}'; exit 0; fi
 echo $$ >> $R/pids
@@ -548,25 +572,12 @@ echo '{"type":"result","session_id":"s1","result":"'$said'","is_error":false}'"#
 async fn a_pending_permission_is_the_same_card_after_a_restart() {
     let (mut rig, c) = Rig::new(&format!("ATLAS={BIN}\n{ASKS}")).await;
     let (id, task) = new_task(&c, "ask").await;
-    let waiting = |c: HostClient, id: String, task: String| async move {
-        for _ in 0..400 {
-            let t = task_of(&c, &id, &task).await;
-            if let Some(req) = t["run"]["waiting_on"]["ref"]
-                .as_str()
-                .or_else(|| t["waiting_on"]["ref"].as_str())
-            {
-                return (c, req.to_string());
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        panic!("no card: {}", task_of(&c, &id, &task).await);
-    };
-    let (_, before) = waiting(c, id.clone(), task.clone()).await;
+    let before = card(&c, &id, &task).await;
     rig.kill();
     let c = rig.start().await;
     // The card is up again once the engine has asked again.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let (c, after) = waiting(c, id.clone(), task.clone()).await;
+    let after = card(&c, &id, &task).await;
     assert_eq!(before, after);
     c.call(
         "agent_approve",
@@ -579,15 +590,197 @@ async fn a_pending_permission_is_the_same_card_after_a_restart() {
     assert_eq!(rig.engines().len(), 1);
 }
 
-// The acceptance loop: `kill -9` at moments spread over the turn. Every task ends once, one engine at a time, words once.
+// ─── omp: one process that is written to (RPC) ────────────────────────────────
+
+/// What a fake omp answers before the RPC: the probes and the sign-in.
+const OMP_PROBES: &str = r#"case "$1" in --help) echo "  --only-mcp"; exit 0;; --version) echo 16.0.0; exit 0;; models) echo '{"models":[{"provider":"anthropic","id":"m"}]}'; exit 0;; esac
+for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+echo $$ >> $R/pids
+line() { IFS= read -r l && printf '%s\n' "$l" >> $R/input; }
+echo '{"type":"ready"}'
+line
+line"#;
+
+/// The end of a fake omp turn: the reply, then the session when asked, then it waits to be ended.
+const OMP_ENDS: &str = r#"echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"words"}],"usage":{"input":7,"output":3},"stopReason":"stop"}}'
+echo '{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"words"}]}]}'
+echo '{"type":"prompt_result","id":"r1","status":"ok"}'
+line
+echo '{"type":"response","id":"g","success":true,"data":{"sessionFile":"/tmp/s.jsonl"}}'
+while line; do :; done
+sleep 600"#;
+
+fn omp_turn() -> String {
+    format!(
+        r#"{OMP_PROBES}
+echo '{{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{{"command":"ls"}}}}'
+echo '{{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":"a","isError":false}}'
+while [ ! -f $R/go ]; do sleep 0.05; done
+{OMP_ENDS}"#
+    )
+}
+
+impl Rig {
+    /// The first omp turn has run its tool call and hostd has recorded it.
+    async fn omp_mid_turn(&self, c: &HostClient) -> (String, String) {
+        let (id, task) = new_task_of(c, "omp", "auto").await;
+        for _ in 0..400 {
+            if audit(c, &id, "tool_call").await == 1 {
+                return (id, task);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("no tool call: {}", task_of(c, &id, &task).await);
+    }
+
+    /// Lines the engine was sent that hold `what`.
+    fn sent(&self, what: &str) -> usize {
+        self.lines("input")
+            .iter()
+            .filter(|l| l.contains(what))
+            .count()
+    }
+}
+
 #[tokio::test]
-async fn kill_loop_every_task_ends_once_with_its_words_once() {
+async fn a_killed_hostd_takes_an_omp_turn_up_again() {
+    let (mut rig, c) = Rig::with("omp", &omp_turn()).await;
+    let (id, task) = rig.omp_mid_turn(&c).await;
+    rig.kill();
+    let engine = rig.engines()[0];
+    assert!(alive(engine));
+    let c = rig.start().await;
+    assert_eq!(audit(&c, &id, "adopted").await, 1);
+    assert_went_on(&rig, &c, &id, &task).await;
+    // What the old hostd wrote is not written again.
+    assert_eq!(
+        rig.sent("\"type\":\"prompt\""),
+        1,
+        "{:?}",
+        rig.lines("input")
+    );
+    assert_eq!(rig.sent("get_state"), 1);
+    wait_for("the engine to be ended with its turn", || !alive(engine)).await;
+}
+
+#[tokio::test]
+async fn an_update_leaves_an_omp_turn_running() {
+    let (rig, c) = Rig::with("omp", &omp_turn()).await;
+    let (id, task) = rig.omp_mid_turn(&c).await;
+    let old = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c = connect_retry(&rig.path("hostd"), old).await;
+    assert!(alive(rig.engines()[0]), "the update ended the engine");
+    assert_went_on(&rig, &c, &id, &task).await;
+}
+
+// Condition a: a line that was on its way to the engine when hostd died. Nobody knows whether it has it.
+#[tokio::test]
+async fn an_omp_line_that_was_on_its_way_ends_the_old_turn_first() {
+    let (mut rig, c) = Rig::with("omp", &omp_turn()).await;
+    let (id, task) = rig.omp_mid_turn(&c).await;
+    rig.kill();
+    let engine = rig.engines()[0];
+    let sent = rig.turns(&id).join(format!("{task}.sent"));
+    let mut torn = 3u64.to_le_bytes().to_vec();
+    torn.extend(2u64.to_le_bytes());
+    std::fs::write(sent, torn).unwrap();
+    let c = rig.start().await;
+    wait_for("the old engine to be ended", || !alive(engine)).await;
+    assert_eq!(audit(&c, &id, "adopted").await, 0);
+    rig.open_gate();
+    assert_eq!(ended(&c, &id, &task).await["restarts"], 1);
+    assert_eq!(rig.lines("overlap"), Vec::<String>::new());
+}
+
+// Condition a: a call held for a person ends the run after a while (omp is asked to stop), and hostd died before the turn
+// ended. That line has no fixed place among the others, so the turn is not taken up: it would pass over the wrong one and
+// wait for an answer it never asked for.
+#[tokio::test]
+async fn an_omp_turn_that_was_asked_to_stop_is_ended_and_not_taken_up() {
+    let turn = format!(
+        r#"{OMP_PROBES}
+if [ ! -f $R/go ]; then
+echo '{{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{{"command":"git push --force"}}}}'
+echo '{{"type":"extension_ui_request","id":"q1","method":"select","title":"Allow tool: bash","options":["Approve","Deny"],"approval":true}}'
+while line; do :; done
+fi
+{OMP_ENDS}"#
+    );
+    let (mut rig, c) = Rig::with("omp", &turn).await;
+    let policy = rig.path("hostd").join("crew/policy");
+    std::fs::create_dir_all(&policy).unwrap();
+    std::fs::write(policy.join("approvals.json"), r#"{"suspend_after_s":0}"#).unwrap();
+    let (id, task) = new_task_of(&c, "omp", "ask").await;
+    wait_for("omp to be asked to stop", || rig.sent("\"abort\"") == 1).await;
+    rig.kill();
+    let engine = rig.engines()[0];
+    assert!(alive(engine));
+    rig.open_gate();
+    let c = rig.start().await;
+    wait_for("the old engine to be ended", || !alive(engine)).await;
+    assert_eq!(audit(&c, &id, "adopted").await, 0);
+    let t = ended(&c, &id, &task).await;
+    assert_eq!((&t["result"], &t["restarts"]), (&json!("words"), &json!(1)));
+    assert_eq!(rig.lines("overlap"), Vec::<String>::new());
+}
+
+// The question omp itself asks over the RPC: still open after a restart, the same card, answered once.
+#[tokio::test]
+async fn an_omp_approval_is_the_same_card_after_a_restart() {
+    let turn = format!(
+        r#"{OMP_PROBES}
+echo '{{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{{"command":"git push --force"}}}}'
+echo '{{"type":"extension_ui_request","id":"q1","method":"select","title":"Allow tool: bash","options":["Approve","Deny"],"approval":true}}'
+line
+{OMP_ENDS}"#
+    );
+    let (mut rig, c) = Rig::with("omp", &turn).await;
+    let (id, task) = new_task_of(&c, "omp", "ask").await;
+    let before = card(&c, &id, &task).await;
+    rig.kill();
+    let c = rig.start().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(card(&c, &id, &task).await, before);
+    c.call(
+        "agent_approve",
+        json!({"pane": format!("crew:{id}:{task}"), "req": before, "allow": true}),
+    )
+    .await
+    .unwrap();
+    let t = ended(&c, &id, &task).await;
+    assert_eq!(t["result"], "words", "{t}");
+    assert_eq!(
+        rig.sent("extension_ui_response"),
+        1,
+        "{:?}",
+        rig.lines("input")
+    );
+    assert_eq!(rig.sent("Approve"), 1);
+    assert_eq!(
+        rig.sent("\"type\":\"prompt\""),
+        1,
+        "{:?}",
+        rig.lines("input")
+    );
+    assert_eq!(rig.engines().len(), 1);
+}
+
+#[tokio::test]
+async fn kill_loop_of_omp_turns() {
+    let turn = omp_turn().replace("while [ ! -f $R/go ]; do sleep 0.05; done", "sleep 0.15");
+    kill_loop("omp", &turn).await;
+}
+
+// The acceptance loop: `kill -9` at moments spread over the turn. Every task ends once, one engine at a time, words once.
+async fn kill_loop(engine: &str, turn: &str) {
     const ROUNDS: u64 = 60;
-    let turn = TURN.replace("while [ ! -f $R/go ]; do sleep 0.05; done", "sleep 0.15");
-    let (mut rig, mut c) = Rig::new(&turn).await;
+    let (mut rig, mut c) = Rig::with(engine, turn).await;
     let mut unknown = 0;
     for round in 0..ROUNDS {
-        let (id, task) = new_task(&c, "auto").await;
+        let (id, task) = new_task_of(&c, engine, "auto").await;
         // Spread over start, output, exit and the end of the task.
         tokio::time::sleep(Duration::from_millis(round * 7 % 400)).await;
         rig.kill();
@@ -613,7 +806,7 @@ async fn kill_loop_every_task_ends_once_with_its_words_once() {
         assert_chain(&c, &id).await;
         c.call("crewmate_delete", json!({"id": id})).await.unwrap();
     }
-    eprintln!("kill loop: {ROUNDS} rounds, {unknown} ended as unknown");
+    eprintln!("kill loop ({engine}): {ROUNDS} rounds, {unknown} ended as unknown");
     // Only a kill inside the few writes that end a task leaves its delivery unknown.
     assert!(
         unknown <= ROUNDS / 8,
@@ -622,4 +815,10 @@ async fn kill_loop_every_task_ends_once_with_its_words_once() {
     for pid in rig.engines() {
         assert!(!alive(pid), "an engine was left running");
     }
+}
+
+#[tokio::test]
+async fn kill_loop_every_task_ends_once_with_its_words_once() {
+    let turn = TURN.replace("while [ ! -f $R/go ]; do sleep 0.05; done", "sleep 0.15");
+    kill_loop("claude", &turn).await;
 }

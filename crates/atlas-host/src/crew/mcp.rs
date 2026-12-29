@@ -498,7 +498,7 @@ async fn post_hook(
 }
 
 /// How long a held turn's permission request waits for a hostd that went away.
-const HOSTD_AWAY: std::time::Duration = std::time::Duration::from_secs(120);
+pub(crate) const HOSTD_AWAY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// An MCP tool result holding one text block.
 fn text_result(text: impl Into<String>) -> Value {

@@ -7,7 +7,9 @@
 //! * `<task>.applied`: how far that output was applied. A line is marked before what it does outside memory, so a replay
 //!   repeats nothing.
 //!
-//! All three are hostd's user's alone (0600, no link followed), hold the crewmate's secrets only as `*`, and go with the turn.
+//! * `<task>.sent`: for an engine that is written to (omp), how many lines of its input are on their way and have gone.
+//!
+//! All four are hostd's user's alone (0600, no link followed), hold the crewmate's secrets only as `*`, and go with the turn.
 //! Anything unsure ends the engine first and leaves the task to what recovery does without this module (`runner::recover`).
 
 use std::io::{self, BufRead, Read};
@@ -15,7 +17,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atlas_core::sys::MappedAppend;
@@ -42,7 +44,7 @@ const PIPES: Duration = Duration::from_secs(2);
 
 /// The engines whose turn the keeper holds. The others run as before: the next hostd ends and resumes them.
 pub(crate) fn holds_engine(kind: &str) -> bool {
-    kind == "claude"
+    matches!(kind, "claude" | "omp")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,7 +178,7 @@ pub(crate) fn clear(keeper: Option<&Path>, turns: &Path, task: &str) {
     }
     end_left(turns, task);
     if record.is_some() {
-        for what in ["held", "out", "applied"] {
+        for what in ["held", "out", "applied", "sent"] {
             // tree-access: hostd's own file in its store
             let _ = std::fs::remove_file(file(turns, task, what));
         }
@@ -200,12 +202,16 @@ pub(crate) fn journaled(turns: &Path, task: &str) -> io::Result<(Vec<u8>, u64)> 
     if at > bytes.len() || (at > 0 && bytes[at - 1] != b'\n') {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    // A line that was on its way when hostd died: nobody knows whether the engine has it.
+    rpc::sent(turns, task)?;
     Ok((bytes, applied))
 }
 
 /// hostd's ends of an engine an earlier hostd started, taken from the keeper before any worker runs.
 #[derive(Debug)]
 pub(crate) struct Kept {
+    /// `None` once closed: the engine is one that is sent nothing.
+    pub stdin: Option<OwnedFd>,
     pub stdout: OwnedFd,
     pub stderr: OwnedFd,
     pub exited: Option<Option<i32>>,
@@ -220,16 +226,24 @@ impl Kept {
             .ok()?
             .into_iter()
             .find(|e| e.id == name && e.pid == pid && e.child && e.pipes && e.has_fd)?;
-        let Stdio::Pipes { stdout, stderr, .. } = keeper.take(&name).ok()? else {
+        let Stdio::Pipes {
+            stdin,
+            stdout,
+            stderr,
+        } = keeper.take(&name).ok()?
+        else {
             return None;
         };
         Some(Self {
+            stdin,
             stdout,
             stderr,
             exited: entry.exited,
         })
     }
 }
+
+mod rpc;
 
 /// One turn to run under the keeper, or to take up from it.
 #[derive(Debug)]
@@ -244,6 +258,11 @@ pub(crate) struct Held {
     pub endpoint: String,
     /// The line being read was applied by an earlier hostd: only memory is rebuilt from it.
     replaying: AtomicBool,
+    /// The keeper has the RPC engine of this turn.
+    holding: AtomicBool,
+    /// Lines of the engine's input this turn has written or passed over, and how many an earlier hostd had written.
+    written: AtomicU64,
+    recorded: AtomicU64,
 }
 
 impl Exec {
@@ -268,7 +287,7 @@ impl Exec {
     }
 }
 
-struct Journal<'a> {
+struct Journal {
     out: MappedAppend,
     rewrite: std::fs::File,
     mark: std::fs::File,
@@ -277,7 +296,7 @@ struct Journal<'a> {
     done: u64,
     applied: u64,
     kept: String,
-    held: &'a Held,
+    held: Arc<Held>,
 }
 
 /// Write `*` over every secret of `line`. `true` when there was one.
@@ -297,34 +316,41 @@ fn redact(line: &mut [u8], secrets: &[String]) -> bool {
     found
 }
 
-impl Journal<'_> {
+impl Journal {
+    /// The next whole line on record, without its newline (`last`: also one the engine never ended), and whether it had
+    /// one. It is marked applied, and `replaying` says whether an earlier hostd had applied it.
+    fn next_line(&mut self, last: bool) -> Option<(Vec<u8>, bool)> {
+        let (len, newline) = match self.pending.iter().position(|b| *b == b'\n') {
+            Some(i) => (i + 1, true),
+            None if last && !self.pending.is_empty() => (self.pending.len(), false),
+            None => return None,
+        };
+        let mut line: Vec<u8> = self.pending.drain(..len).collect();
+        let end = self.done + len as u64;
+        if redact(&mut line, &self.held.secrets)
+            && let Err(e) = self.rewrite.write_all_at(&line, self.done)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew: cannot redact a turn's journal: {e}");
+        }
+        self.done = end;
+        let replay = end <= self.applied;
+        // Before what the line does: a hostd killed in between does not do it twice.
+        if !replay && let Err(e) = self.mark.write_all_at(&end.to_le_bytes(), 0) {
+            // i18n-ignore: log
+            eprintln!("atlas crew: cannot mark a turn's journal: {e}");
+        }
+        self.held.replaying.store(replay, Ordering::SeqCst);
+        line.truncate(len - usize::from(newline));
+        Some((line, newline))
+    }
+
     fn lines(&mut self, on_line: &mut Option<&mut LineSink<'_>>, last: bool) {
-        loop {
-            let (len, newline) = match self.pending.iter().position(|b| *b == b'\n') {
-                Some(i) => (i + 1, 1),
-                None if last && !self.pending.is_empty() => (self.pending.len(), 0),
-                None => return,
-            };
-            let mut line: Vec<u8> = self.pending.drain(..len).collect();
-            let end = self.done + len as u64;
-            if redact(&mut line, &self.held.secrets)
-                && let Err(e) = self.rewrite.write_all_at(&line, self.done)
-            {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot redact a turn's journal: {e}");
-            }
-            self.done = end;
-            let replay = end <= self.applied;
-            // Before what the line does: a hostd killed in between does not do it twice.
-            if !replay && let Err(e) = self.mark.write_all_at(&end.to_le_bytes(), 0) {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot mark a turn's journal: {e}");
-            }
-            self.held.replaying.store(replay, Ordering::SeqCst);
-            let text = String::from_utf8_lossy(&line[..len - newline]);
+        while let Some((line, newline)) = self.next_line(last) {
+            let text = String::from_utf8_lossy(&line);
             if on_line.as_deref_mut().is_none_or(|f| f(&text)) {
                 self.kept.push_str(&text);
-                if newline == 1 {
+                if newline {
                     self.kept.push('\n');
                 }
             }
@@ -360,6 +386,9 @@ impl Held {
             secrets,
             endpoint,
             replaying: AtomicBool::new(false),
+            holding: AtomicBool::new(false),
+            written: AtomicU64::new(0),
+            recorded: AtomicU64::new(0),
         })
     }
 
@@ -402,7 +431,7 @@ impl Held {
         let tree = Path::new(cwd);
         // tree-access: hostd's own store
         std::fs::create_dir_all(&self.turns).ok()?;
-        for what in ["out", "applied"] {
+        for what in ["out", "applied", "sent"] {
             open(&file(&self.turns, &record.task, what), true).ok()?;
         }
         let intent = turn_record::intent(&self.turns, &record.task, tree);
@@ -419,14 +448,24 @@ impl Held {
         let started = match spawned {
             Ok(s) => {
                 let note = turn_record::write(&self.turns, &record.task, s.pid, tree);
-                // Nothing is sent: the engine reads the end of its input at once.
-                let _ = k.shut_input(&name);
+                // Nothing is sent to it: the engine reads the end of its input at once.
+                if record.kind != "omp" {
+                    let _ = k.shut_input(&name);
+                }
                 record.pid = s.pid;
                 record.start = atlas_core::procs::start_time(s.pid).unwrap_or(0);
                 match (s.io, note.is_some() && save(&self.turns, &record).is_ok()) {
-                    (Stdio::Pipes { stdout, stderr, .. }, true) => Some((
+                    (
+                        Stdio::Pipes {
+                            stdin,
+                            stdout,
+                            stderr,
+                        },
+                        true,
+                    ) => Some((
                         s.pid,
                         Kept {
+                            stdin,
                             stdout,
                             stderr,
                             exited: None,
@@ -518,8 +557,25 @@ impl Held {
         let _ = tokio::task::spawn_blocking(move || end_left(&turns, &task)).await;
     }
 
+    /// The journal of this turn, to go on from what is on record.
+    fn journal(self: &Arc<Self>, on_record: Option<(Vec<u8>, u64)>) -> io::Result<Journal> {
+        let task = self.record.lock().task.clone();
+        let (pending, applied) = on_record.unwrap_or_default();
+        let at = |what| open(&file(&self.turns, &task, what), false);
+        Ok(Journal {
+            out: MappedAppend::new(at("out")?, pending.len())?,
+            rewrite: at("out")?,
+            mark: at("applied")?,
+            pending,
+            done: 0,
+            applied,
+            kept: String::new(),
+            held: self.clone(),
+        })
+    }
+
     async fn follow(
-        &self,
+        self: &Arc<Self>,
         pid: u32,
         kept: Kept,
         on_record: Option<(Vec<u8>, u64)>,
@@ -533,20 +589,7 @@ impl Held {
         };
         let name = id(&task);
         let failed = |e: io::Error| format!("{label}: {e}");
-        let (before, applied) = on_record.unwrap_or_default();
-        let out = open(&file(&self.turns, &task, "out"), false)
-            .and_then(|f| MappedAppend::new(f, before.len()))
-            .map_err(failed)?;
-        let mut journal = Journal {
-            out,
-            rewrite: open(&file(&self.turns, &task, "out"), false).map_err(failed)?,
-            mark: open(&file(&self.turns, &task, "applied"), false).map_err(failed)?,
-            pending: before,
-            done: 0,
-            applied,
-            kept: String::new(),
-            held: self,
-        };
+        let mut journal = self.journal(on_record).map_err(failed)?;
         journal.lines(on_line, false);
         let stdout = pipe::Receiver::from_owned_fd(kept.stdout).map_err(failed)?;
         let mut stderr = pipe::Receiver::from_owned_fd(kept.stderr).map_err(failed)?;
@@ -701,8 +744,8 @@ mod tests {
 
     // Codex and opencode keep what a killed hostd's turn always had: the next one ends it and resumes the task.
     #[test]
-    fn only_claudes_turns_are_held() {
-        assert!(holds_engine("claude"));
+    fn only_claudes_and_omps_turns_are_held() {
+        assert!(holds_engine("claude") && holds_engine("omp"));
         for kind in ["codex", "opencode", "agui"] {
             assert!(!holds_engine(kind), "{kind}");
         }

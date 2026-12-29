@@ -4,8 +4,9 @@ use super::checkouts::delete_verdict;
 use super::files::{
     State, first_delete, refers_to_loop, under_temp, unresolved, unresolved_verdict, write_verdict,
 };
+use super::inline::{inline_code, is_script};
 use super::shell;
-use super::walk::{cmd_name, shell_c, unwrap};
+use super::walk::{cmd_name, code_verdict, shell_c, unwrap};
 use super::{Ctx, Verdict};
 
 /// Commands whose arguments are files they create, change or delete. `true`: only the destination.
@@ -53,7 +54,7 @@ pub(super) const EXEC_WRITERS: &[&str] = &[
 ];
 pub(super) const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash"];
 
-pub(super) fn writer_paths<'a>(cmd: &str, args: &'a [String]) -> Vec<&'a str> {
+fn writer_paths<'a>(cmd: &str, args: &'a [String]) -> Vec<&'a str> {
     let last = writer(cmd) == Some(true);
     let mut paths = Vec::new();
     let mut target = None;
@@ -166,13 +167,7 @@ pub(super) fn rsync(ctx: &Ctx, args: &[String], state: &State) -> Verdict {
 }
 
 /// A recursive, glob or loop delete whose target cannot be told: it may be a checkout that is not yours.
-pub(super) fn bulk(
-    ctx: &Ctx,
-    cmd: &str,
-    args: &[String],
-    paths: &[&str],
-    state: &State,
-) -> Verdict {
+fn bulk(ctx: &Ctx, cmd: &str, args: &[String], paths: &[&str], state: &State) -> Verdict {
     if !REMOVERS.contains(&cmd) {
         return None;
     }
@@ -302,7 +297,7 @@ pub(super) fn tool(
 }
 
 /// The files `sed -i` / `perl -i` edit: the positional arguments after the script.
-pub(super) fn in_place_files<'a>(cmd: &str, args: &'a [String]) -> Vec<&'a str> {
+fn in_place_files<'a>(cmd: &str, args: &'a [String]) -> Vec<&'a str> {
     let mut files = Vec::new();
     let mut scripted = false;
     let mut it = args.iter();
@@ -408,4 +403,88 @@ pub(super) fn find(ctx: &Ctx, args: &[String], state: &State) -> Verdict {
         }
     }
     None
+}
+
+/// Commands judged by the files they name.
+pub(super) fn file_verdict(ctx: &Ctx, cmd: &str, args: &[String], state: &State) -> Verdict {
+    let lower = cmd.to_ascii_lowercase();
+    let lc = lower.as_str();
+    if PERMISSION.contains(&lc) {
+        permission_verdict(ctx, cmd, args, state)
+    } else if cmd == "sed" || cmd == "perl" {
+        edit_verdict(ctx, cmd, args, state)
+    } else if is_script(cmd) {
+        let (code, lang) = inline_code(cmd, args)?;
+        code_verdict(ctx, &code, &lang, state)
+    } else if writer(cmd).is_some() || DELETERS.contains(&lc) {
+        remove_verdict(ctx, cmd, lc, args, state)
+    } else {
+        None
+    }
+}
+
+/// A recursive `chmod` / `chown`.
+fn permission_verdict(ctx: &Ctx, cmd: &str, args: &[String], state: &State) -> Verdict {
+    let recursive = args.iter().any(|a| {
+        a == "--recursive"
+            || a.strip_prefix('-').is_some_and(|f| {
+                f.chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .any(|c| c == 'r' || c == 'R')
+            })
+    });
+    if !recursive {
+        return None;
+    }
+    let paths = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .skip(1);
+    first_delete(ctx, paths, &state.cwd, &format!("{cmd} -R on"))
+}
+
+/// `sed` and `perl`: the program they run, or the files they edit in place.
+fn edit_verdict(ctx: &Ctx, cmd: &str, args: &[String], state: &State) -> Verdict {
+    let in_place = args.iter().any(|a| {
+        (cmd == "sed" && a.starts_with("--in-place"))
+            || a.strip_prefix('-').is_some_and(|f| {
+                f.chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .any(|c| c == 'i')
+            })
+    });
+    inline_code(cmd, args)
+        .and_then(|(code, lang)| code_verdict(ctx, &code, &lang, state))
+        .or_else(|| {
+            if !in_place {
+                return None;
+            }
+            in_place_files(cmd, args)
+                .into_iter()
+                .find_map(|p| write_verdict(ctx, p, &state.cwd))
+        })
+}
+
+/// Writers and removers.
+fn remove_verdict(ctx: &Ctx, cmd: &str, lc: &str, args: &[String], state: &State) -> Verdict {
+    let paths = writer_paths(cmd, args);
+    bulk(ctx, lc, args, &paths, state)
+        .or_else(|| {
+            writer(cmd)?;
+            paths.iter().find_map(|p| write_verdict(ctx, p, &state.cwd))
+        })
+        .or_else(|| {
+            if !DELETERS.contains(&lc) {
+                return None;
+            }
+            // `mv a b` removes `a`; with `-t` every path is a source.
+            let moves = lc == "mv" || lc == "move-item";
+            let keep = paths.len() - usize::from(moves && !paths.is_empty());
+            let target = (moves && args.iter().any(|a| a == "-t"))
+                .then(|| paths.last().copied())
+                .flatten();
+            let gone = paths[..keep].iter().copied().chain(target);
+            first_delete(ctx, gone, &state.cwd, cmd)
+        })
 }

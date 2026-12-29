@@ -242,11 +242,16 @@ fn arguments<'a>(code: &[u8], lits: &'a [Lit], open: usize, paren: bool) -> &'a 
 }
 
 pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
-    let code = source.as_bytes();
-    let lits = scan(code, lang);
+    let lits = scan(source.as_bytes(), lang);
+    command_lines(source, &lits, hooks)
+        .or_else(|| argv_runs(source, &lits, hooks))
+        .or_else(|| file_calls(source, &lits, hooks))
+}
 
-    // 1. command lines. A multi-line literal is data (a document being written) unless it is handed to a shell call.
-    for l in &lits {
+/// Literals that are command lines. A multi-line one is data (a document being written) unless it is handed to a shell
+/// call.
+fn command_lines(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
+    for l in lits {
         if l.text.trim().is_empty() {
             continue;
         }
@@ -263,7 +268,11 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
             return v;
         }
     }
-    // 2. argv runs: "git", "-C", "/x", "clean"
+    None
+}
+
+/// Adjacent literals: `"git", "-C", "/x", "clean"`.
+fn argv_runs(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
     let mut k = 0;
     while k < lits.len() {
         let mut e = k;
@@ -278,7 +287,12 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
         }
         k = e + 1;
     }
-    // 3. calls that delete, move or write a literal path
+    None
+}
+
+/// Calls that delete, move or write a literal path.
+fn file_calls(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
+    let code = source.as_bytes();
     let mut i = 0;
     while i < code.len() {
         if !is_ident(code[i]) {
@@ -290,57 +304,15 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
             i += 1;
         }
         let name = &source[at..i];
-        let known = call_kind(name);
-        if known.is_none() && name != "replace" {
-            continue;
-        }
-        if lits.iter().any(|l| at > l.start && at < l.end) {
-            continue;
-        }
-        let spaced = i + source[i..].len() - source[i..].trim_start().len();
-        let paren = code.get(spaced) == Some(&b'(');
-        let open = if paren {
-            spaced
-        } else {
-            spaced.min(code.len())
-        };
-        let args = arguments(code, &lits, open, paren);
-        let mut kind = known;
-        let mut paths: Vec<&str> = args.iter().map(|l| l.text.as_str()).collect();
-        let method = at > 0 && code[at - 1] == b'.';
-        // `stream.write(text)` and `p.write_text(text)` take content, not a path (`Bun.write(path, data)` takes one).
-        if method
-            && (name == "write_text"
-                || name == "write_bytes"
-                || (name == "write" && !code[..at].ends_with(b"Bun.")))
+        if (call_kind(name).is_none() && name != "replace")
+            || lits.iter().any(|l| at > l.start && at < l.end)
         {
-            kind = None;
-        }
-        if method && let Some(k) = path_method(name) {
-            // `Path("/x").write_text(…)`: the path is in the constructor call earlier on the same line.
-            let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
-            if let Some(from) = source[line..at].rfind("Path(") {
-                kind = Some(k);
-                paths = arguments(code, &lits, line + from + 4, true)
-                    .iter()
-                    .map(|l| l.text.as_str())
-                    .collect();
-            }
-        }
-        let Some(kind) = kind else { continue };
-        if kind == Kind::Open && !args.iter().any(|l| write_mode(&l.text)) {
             continue;
         }
-        let named: Vec<&str> = paths
-            .into_iter()
-            .filter(|s| matches(&PATHLIKE, s) && !matches(&URL, s))
-            .collect();
-        let targets = match kind {
-            Kind::Copy => &named[named.len().saturating_sub(1)..],
-            Kind::Delete => &named[..],
-            _ => &named[..named.len().min(1)],
+        let Some((kind, paths)) = call_paths(source, lits, at, i) else {
+            continue;
         };
-        for p in targets {
+        for p in paths {
             let v = if kind == Kind::Delete {
                 hooks.delete(p)
             } else {
@@ -352,6 +324,60 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
         }
     }
     None
+}
+
+/// What the call named at `at..end` does, and the literal paths it does it to.
+fn call_paths<'a>(
+    source: &str,
+    lits: &'a [Lit],
+    at: usize,
+    end: usize,
+) -> Option<(Kind, Vec<&'a str>)> {
+    let code = source.as_bytes();
+    let name = &source[at..end];
+    let spaced = end + source[end..].len() - source[end..].trim_start().len();
+    let paren = code.get(spaced) == Some(&b'(');
+    let open = if paren {
+        spaced
+    } else {
+        spaced.min(code.len())
+    };
+    let args = arguments(code, lits, open, paren);
+    let mut kind = call_kind(name);
+    let mut paths: Vec<&str> = args.iter().map(|l| l.text.as_str()).collect();
+    let method = at > 0 && code[at - 1] == b'.';
+    // `stream.write(text)` and `p.write_text(text)` take content, not a path (`Bun.write(path, data)` takes one).
+    if method
+        && (name == "write_text"
+            || name == "write_bytes"
+            || (name == "write" && !code[..at].ends_with(b"Bun.")))
+    {
+        kind = None;
+    }
+    if method && let Some(k) = path_method(name) {
+        // `Path("/x").write_text(…)`: the path is in the constructor call earlier on the same line.
+        let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
+        if let Some(from) = source[line..at].rfind("Path(") {
+            kind = Some(k);
+            paths = arguments(code, lits, line + from + 4, true)
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect();
+        }
+    }
+    let kind = kind?;
+    if kind == Kind::Open && !args.iter().any(|l| write_mode(&l.text)) {
+        return None;
+    }
+    paths.retain(|s| matches(&PATHLIKE, s) && !matches(&URL, s));
+    match kind {
+        Kind::Copy => {
+            paths.drain(..paths.len().saturating_sub(1));
+        }
+        Kind::Delete => {}
+        _ => paths.truncate(1),
+    }
+    Some((kind, paths))
 }
 
 pub(super) fn is_script(w: &str) -> bool {

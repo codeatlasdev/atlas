@@ -744,8 +744,8 @@ mod tests {
 
     // Codex and opencode keep what a killed hostd's turn always had: the next one ends it and resumes the task.
     #[test]
-    fn only_claudes_turns_are_held() {
-        assert!(holds_engine("claude"));
+    fn only_claudes_and_omps_turns_are_held() {
+        assert!(holds_engine("claude") && holds_engine("omp"));
         for kind in ["codex", "opencode", "agui"] {
             assert!(!holds_engine(kind), "{kind}");
         }

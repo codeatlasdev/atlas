@@ -14,7 +14,7 @@ mod supervisor;
 pub use handle::TunnelHandle;
 pub use plan::{
     PidRecord, is_ssh_name, next_backoff, read_pid_record, should_reconnect_on_net_change,
-    should_reuse, ssh_args, ssh_bin,
+    should_reuse, ssh_args,
 };
 pub use supervisor::Tunnel;
 
@@ -26,8 +26,6 @@ pub const LOG_NAME: &str = "tunnel";
 pub const ALERT_NAME: &str = "tunnel";
 /// Pid record of a tunnel intentionally left running on exit.
 pub const PID_FILE: &str = ".tunnel.pid";
-/// Env var overriding the ssh binary (tests only — see docs/runtime.md).
-pub const SSH_BIN_ENV: &str = "ATLAS_SSH_BIN";
 
 /// Snapshot published to the status file / MCP.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1110,7 +1110,7 @@ services:
 "#,
     );
     let (mut cfg, _) = load_checked(dir.path()).unwrap();
-    crate::config::apply_port_offset(&mut cfg, 100);
+    crate::apply_port_offset(&mut cfg, 100);
     let api = &cfg.services["api"];
     assert_eq!(api.port, Some(3100));
     assert_eq!(api.health.as_deref(), Some("http://localhost:3100/health"));
@@ -1166,7 +1166,7 @@ fn a_remote_service_runs_an_ssh_forward_of_its_final_port_and_restarts_on_drop()
     );
     let mut cfg = load(dir.path()).unwrap();
     // Atlas Desktop shifts a worktree's ports AFTER loading: the forward must follow.
-    crate::config::apply_port_offset(&mut cfg, 100);
+    crate::apply_port_offset(&mut cfg, 100);
     let db = &cfg.services["db"];
     assert!(db.command.is_none(), "the config itself is not rewritten");
     let cmd = db.run_command().unwrap();
@@ -1175,10 +1175,7 @@ fn a_remote_service_runs_an_ssh_forward_of_its_final_port_and_restarts_on_drop()
         cmd.contains("BatchMode=yes") && cmd.contains("ExitOnForwardFailure=yes"),
         "{cmd}"
     );
-    assert_eq!(
-        db.restart_policy(),
-        crate::config::project::RestartPolicy::Always
-    );
+    assert_eq!(db.restart_policy(), crate::project::RestartPolicy::Always);
     // A local service is untouched.
     let api = &cfg.services["api"];
     assert_eq!(api.run_command().as_deref(), Some("true"));
@@ -1287,7 +1284,7 @@ fn json_schema_documents_the_agents_block() {
     }
 }
 
-fn worktree_of(yaml: &str) -> crate::config::project::WorktreeConfig {
+fn worktree_of(yaml: &str) -> crate::project::WorktreeConfig {
     let dir = TempDir::new().unwrap();
     write_config(&dir, "atlas.yaml", yaml);
     let (cfg, errs) = load_checked(dir.path()).unwrap();
@@ -1468,7 +1465,7 @@ fn test_worktree_package_store_defaults_on_and_false_opts_out() {
     let base = "name: t\nservices:\n  a:\n    command: x\nworktree:\n  setup: bun install\n";
     assert!(worktree_of(base).package_store);
     assert!(!worktree_of(&format!("{base}  package_store: false\n")).package_store);
-    let none = crate::config::project::WorktreeConfig::default();
+    let none = crate::project::WorktreeConfig::default();
     assert!(none.package_store);
     assert_eq!(none.setup_timeout, 600);
 }
@@ -1593,7 +1590,7 @@ fn port_auto_gets_a_stable_port_of_its_own_that_the_offset_leaves_alone() {
         "same port on every load"
     );
 
-    crate::config::apply_port_offset(&mut cfg, 100);
+    crate::apply_port_offset(&mut cfg, 100);
     assert_eq!(
         cfg.services["api"].port,
         Some(api),
@@ -1800,7 +1797,7 @@ fn the_published_schema_is_the_schema_of_this_build() {
         std::fs::read_to_string(&path).expect("missing: run with UPDATE_FIXTURES=1 to create it");
     assert!(
         committed == fresh,
-        "site/public/schema/atlas.json is stale: re-run with UPDATE_FIXTURES=1 cargo test -p atlas-tui published_schema"
+        "site/public/schema/atlas.json is stale: re-run with UPDATE_FIXTURES=1 cargo test -p atlas-config published_schema"
     );
     assert!(
         atlas_core::domain::project::SCHEMA_URL.ends_with("/schema/atlas.json"),
@@ -1836,24 +1833,19 @@ fn a_route_is_addressable_by_reference_by_peer_env_and_by_atlas_url() {
     );
     let (cfg, errors) = load_checked(dir.path()).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
-    let addresses = crate::runtime::manager::addresses_of(&cfg);
+    let addresses = cfg.addresses();
     assert_eq!(
-        crate::config::refs::expand(
+        crate::refs::expand(
             cfg.services["api"].command.as_deref().unwrap(),
             Some("api"),
             &addresses
         ),
         "mail --smtp http://localhost:8025"
     );
-    let env: std::collections::HashMap<_, _> = crate::config::refs::peer_env("api", &addresses)
+    let env: std::collections::HashMap<_, _> = crate::refs::peer_env("api", &addresses)
         .into_iter()
         .collect();
     assert_eq!(env["ATLAS_URL_MAILPIT"], "http://localhost:8025");
-    let url = crate::status::service_url(dir.path(), "mailpit").unwrap();
-    assert_eq!(
-        (url.hostname.as_deref(), url.port),
-        (Some("mailpit.shop.localhost"), Some(8025))
-    );
 
     write_config(
         &dir,
@@ -1870,7 +1862,7 @@ fn a_route_is_addressable_by_reference_by_peer_env_and_by_atlas_url() {
 #[test]
 fn the_repos_own_atlas_yaml_passes_validation() {
     let dir = TempDir::new().unwrap();
-    write_config(&dir, "atlas.yaml", include_str!("../../../../atlas.yaml"));
+    write_config(&dir, "atlas.yaml", include_str!("../../../atlas.yaml"));
     let (_, errors) = load_checked(dir.path()).unwrap();
     assert!(
         errors.is_empty(),

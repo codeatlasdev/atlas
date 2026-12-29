@@ -6,8 +6,8 @@ use std::process::Command;
 use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
+use atlas_config::DeployConfig;
 use atlas_i18n::t;
-use atlas_tui::config::DeployConfig;
 use sha2::{Digest, Sha256};
 
 use super::ctx::next_release_id;
@@ -206,11 +206,17 @@ pub fn package(
         eprintln!("▸ {}", t!("cmd_deploy_step_build", command = build));
         // The project's own build command, in this machine's shell (`cmd` on Windows).
         let queued;
-        let build = if cfg.build_heavy {
-            queued = atlas_core::heavy::queued("deploy build", build);
-            queued.as_str()
-        } else {
-            build
+        let build = match cfg.build_heavy.then(atlas_core::heavy::atlas_cli) {
+            Some(Some(atlas)) => {
+                queued = atlas_core::heavy::wrap_command(&atlas, "deploy build", build);
+                queued.as_str()
+            }
+            // A CI machine with `atlas-deploy` alone has no queue to join: the build runs as written.
+            Some(None) => {
+                eprintln!("▸ {}", t!("cmd_deploy_step_no_queue"));
+                build
+            }
+            None => build,
         };
         let st = atlas_core::sys::shell(build)
             .envs(atlas_core::login_env::vars())

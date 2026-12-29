@@ -140,7 +140,7 @@ fn wait_for<T>(
                 t!(
                     "cmd_desktop_agent_helper_exited",
                     program = what,
-                    status = crate::chrome::exit_text(status),
+                    status = atlas_i18n::chrome::exit_text(status),
                     output = tail.trim()
                 )
             );

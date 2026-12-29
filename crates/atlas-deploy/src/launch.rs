@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::ctx::{Ctx, die, step};
 use super::package;
-use super::remote::shq;
 use super::words::phase_label;
+use atlas_core::ssh::shq;
 
 const DRIVER: &str = include_str!("driver.sh");
 /// Give up following after this long without a successful poll.
@@ -62,7 +62,8 @@ pub(super) async fn launch_and_follow(
         step(&t!(
             "cmd_deploy_step_driver_running",
             host = host,
-            target = &ctx.name
+            target = &ctx.name,
+            command = crate::command()
         ));
         return Ok(());
     }
@@ -72,7 +73,11 @@ pub(super) async fn launch_and_follow(
         _ = tokio::signal::ctrl_c() => {
             eprintln!(
                 "\n{}",
-                t!("cmd_deploy_launch_detached", target = &ctx.name)
+                t!(
+                    "cmd_deploy_launch_detached",
+                    target = &ctx.name,
+                    command = crate::command()
+                )
             );
             std::process::exit(130);
         }
@@ -254,7 +259,8 @@ async fn follow(ctx: &Ctx, run: &str, json: bool) -> Result<i32> {
                 &t!(
                     "cmd_deploy_launch_lost_contact",
                     host = host,
-                    target = &ctx.name
+                    target = &ctx.name,
+                    command = crate::command()
                 ),
             ),
             _ => {}

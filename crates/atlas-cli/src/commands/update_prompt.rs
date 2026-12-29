@@ -187,14 +187,14 @@ where
         Err(e) => {
             eprintln!(
                 "{} {}",
-                crate::chrome::error(),
-                t!("update_failed", error = crate::chrome::error_text(&e))
+                atlas_i18n::chrome::error(),
+                t!("update_failed", error = atlas_i18n::chrome::error_text(&e))
             );
             for cause in e.chain().skip(1) {
                 eprintln!(
                     "  {} {}",
-                    crate::chrome::caused_by(),
-                    crate::chrome::cause_text(cause)
+                    atlas_i18n::chrome::caused_by(),
+                    atlas_i18n::chrome::cause_text(cause)
                 );
             }
             if ask(
@@ -256,7 +256,7 @@ pub(crate) async fn preflight(interactive_path: bool) -> Flow {
                         let e = reexec();
                         eprintln!(
                             "{} {}",
-                            crate::chrome::error(),
+                            atlas_i18n::chrome::error(),
                             atlas_i18n::t!("update_restart_failed", error = e.to_string())
                         );
                     },
@@ -303,14 +303,14 @@ pub(crate) async fn run_on_exit_update() {
         Err(e) => {
             eprintln!(
                 "{} {}",
-                crate::chrome::error(),
-                t!("update_failed", error = crate::chrome::error_text(&e))
+                atlas_i18n::chrome::error(),
+                t!("update_failed", error = atlas_i18n::chrome::error_text(&e))
             );
             for cause in e.chain().skip(1) {
                 eprintln!(
                     "  {} {}",
-                    crate::chrome::caused_by(),
-                    crate::chrome::cause_text(cause)
+                    atlas_i18n::chrome::caused_by(),
+                    atlas_i18n::chrome::cause_text(cause)
                 );
             }
             eprintln!(

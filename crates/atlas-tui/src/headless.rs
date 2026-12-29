@@ -5,7 +5,6 @@ use anyhow::Result;
 use tokio::signal;
 use tokio::sync::mpsc;
 
-use crate::config;
 use crate::runner::{lock_or_err, term_signals};
 use crate::runtime::deps::{DepsOutcome, ensure_deps};
 use crate::runtime::manager::{ManagerEvent, ServiceManager};
@@ -35,17 +34,18 @@ fn min_wait(value: Option<&str>) -> Duration {
 pub async fn run_ci(
     root_dir: &Path,
     timeout_secs: u64,
-    select: &config::SelectionRequest,
+    select: &atlas_config::SelectionRequest,
 ) -> Result<()> {
     // A pipeline or an agent reads a `--ci` failure: the config's problems are English whatever the display language.
-    let (cfg, source) = config::load_or_detect_in(root_dir, atlas_core::lang::DEFAULT)?;
-    if source == config::ConfigSource::Detected {
+    let (cfg, source) = atlas_config::load_or_detect_in(root_dir, atlas_core::lang::DEFAULT)?;
+    if source == atlas_config::ConfigSource::Detected {
         eprintln!(
             "{}",
-            config::detected_notice_in(&cfg, atlas_core::lang::DEFAULT)
+            atlas_config::detected_notice_in(&cfg, atlas_core::lang::DEFAULT)
         );
     }
-    let selection = config::resolve_selection(&cfg, select).map_err(|e| anyhow::anyhow!(e))?;
+    let selection =
+        atlas_config::resolve_selection(&cfg, select).map_err(|e| anyhow::anyhow!(e))?;
     let _lock = lock_or_err(root_dir)?;
     // i18n-ignore: `--ci` output is read by pipelines and agents, never translated
     eprintln!(
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn test_headless_requires_config() {
         let dir = tempfile::TempDir::new().unwrap();
-        assert!(config::load(dir.path()).is_err());
+        assert!(atlas_config::load(dir.path()).is_err());
     }
 
     #[test]

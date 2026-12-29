@@ -12,7 +12,7 @@ use crate::runtime::logs::LogStream;
 #[derive(Debug, Clone)]
 pub struct SessionPlan {
     seq: u64,
-    action: crate::config::ActionConfig,
+    action: atlas_config::ActionConfig,
     /// Services it paused, started again when it ends.
     resume: Vec<String>,
     device_id_hint: Option<String>,
@@ -47,7 +47,7 @@ impl ServiceManager {
 
     async fn run_session_action(
         &mut self,
-        action: crate::config::ActionConfig,
+        action: atlas_config::ActionConfig,
         device_id_hint: Option<String>,
     ) -> Option<String> {
         let label = action.label.clone();
@@ -95,7 +95,7 @@ impl ServiceManager {
             .collect();
         let ios = matches!(
             plan.action.platform,
-            Some(crate::config::SessionPlatform::Ios)
+            Some(atlas_config::SessionPlatform::Ios)
         );
         let root = self.root_dir.clone();
         // host_mode: tell the dev server which host to advertise to the device.
@@ -208,7 +208,7 @@ impl ServiceManager {
         // Inject APPLE_DEVELOPMENT_TEAM from mobile.ios.team_id — this is the
         // env var Tauri reads to set DEVELOPMENT_TEAM in the generated .xcodeproj.
         // Each dev sets their own team_id in atlas.local.yaml (never committed).
-        if let Some(crate::config::SessionPlatform::Ios) = &action.platform
+        if let Some(atlas_config::SessionPlatform::Ios) = &action.platform
             && let Some(ios) = &self.config_mobile.ios
             && let Some(team_id) = &ios.team_id
         {
@@ -282,7 +282,7 @@ impl ServiceManager {
         &self,
         stream: impl tokio::io::AsyncRead + Unpin + Send + 'static,
         label: &str,
-        platform: Option<crate::config::SessionPlatform>,
+        platform: Option<atlas_config::SessionPlatform>,
         kind: LogStream,
     ) -> tokio::task::JoinHandle<()> {
         let tx = self.event_tx.clone();

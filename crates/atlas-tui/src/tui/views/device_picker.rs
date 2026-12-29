@@ -2,11 +2,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::super::widgets::spinner;
-use crate::config::SessionPlatform;
 use crate::theme;
 use crate::tui::app::Message;
 use crate::tui::clicks::{ClickMap, Target, Wheel};
 use crate::tui::widgets::modal::Modal;
+use atlas_config::SessionPlatform;
 use atlas_i18n::t;
 
 /// Render the device picker modal overlay.

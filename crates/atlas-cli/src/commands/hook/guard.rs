@@ -10,7 +10,7 @@ use serde_json::Value;
 const MAX_STATUS_LINES: usize = 25;
 
 fn find_root(start: &Path) -> Option<PathBuf> {
-    atlas_tui::config::find_root(start)
+    atlas_config::find_root(start)
 }
 
 /// Session-start context for an Atlas project, `None` outside one.

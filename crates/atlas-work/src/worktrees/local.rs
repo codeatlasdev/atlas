@@ -483,11 +483,7 @@ pub type Stop<'a> = &'a (dyn Fn(PathBuf) -> Pin<Box<dyn Future<Output = ()> + Se
 /// touched. A worktree made before Atlas locked its trees has no lock and is removed as always.
 ///
 /// `stop` ends the `atlas dev` of the worktree, which this crate does not know how to do.
-pub async fn remove(
-    base: &Path,
-    id: &str,
-    stop: Stop<'_>,
-) -> Result<Value, Failure> {
+pub async fn remove(base: &Path, id: &str, stop: Stop<'_>) -> Result<Value, Failure> {
     let all = load_local(base)?;
     let e = all
         .iter()
@@ -562,7 +558,7 @@ mod tests {
         id: String,
     }
 
-    const NOTHING_RUNS: Stop<'static> = &|_| Box::pin(async {});
+    const NOTHING_RUNS: Stop<'static> = &|_| std::boxed::Box::pin(async {});
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let o = Command::new("git")
@@ -1069,9 +1065,13 @@ mod tests {
     #[tokio::test]
     async fn remove_never_touches_a_main_checkout_or_an_unknown_id() {
         let b = sandbox();
-        assert!(String::from(remove(&b.base, &b.id, NOTHING_RUNS).await.unwrap_err()).contains("main checkout"));
         assert!(
-            String::from(remove(&b.base, "nope", NOTHING_RUNS).await.unwrap_err()).contains("unknown worktree")
+            String::from(remove(&b.base, &b.id, NOTHING_RUNS).await.unwrap_err())
+                .contains("main checkout")
+        );
+        assert!(
+            String::from(remove(&b.base, "nope", NOTHING_RUNS).await.unwrap_err())
+                .contains("unknown worktree")
         );
         assert!(b.repo.join("f.txt").is_file());
     }

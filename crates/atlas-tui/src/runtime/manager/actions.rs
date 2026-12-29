@@ -6,9 +6,9 @@ use tokio::sync::mpsc;
 
 use super::disk_log::{self, action_service_name, log_file_stem};
 use super::{ManagerEvent, ServiceManager};
-use crate::config::ActionConfig;
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::ServiceState;
+use atlas_config::ActionConfig;
 
 impl ServiceManager {
     /// Find the action bound to `key` (cloned).
@@ -44,7 +44,7 @@ impl ServiceManager {
         let paused = self.kills_done();
 
         // Run command in background; notify TUI when done
-        let command = crate::config::refs::expand(&action.spawn_command(), None, &self.addresses);
+        let command = atlas_config::refs::expand(&action.spawn_command(), None, &self.addresses);
         let root_dir = self.root_dir.clone();
         let tx = self.event_tx.clone();
         let label = action.label.clone();
@@ -122,7 +122,7 @@ impl ServiceManager {
     /// Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
     fn action_env(&self) -> HashMap<String, String> {
         let mut env = self.file_env.clone();
-        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
+        for (k, v) in atlas_config::refs::peer_env("", &self.addresses) {
             env.entry(k).or_insert(v);
         }
         env

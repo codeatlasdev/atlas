@@ -16,8 +16,8 @@ use tokio::sync::mpsc;
 
 use super::ServiceManager;
 use super::types::ManagerEvent;
-use crate::config::{DependsOn, ProjectConfig, RestartPolicy, ServiceDef};
 use crate::runtime::service::ServiceState;
+use atlas_config::{DependsOn, ProjectConfig, RestartPolicy, ServiceDef};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/engine_status.json");
 
@@ -239,7 +239,7 @@ async fn run_scenario() -> Value {
 
 /// The memory sentences: soft budget, `max_memory` (restart, stop, notify), a leak, and the budget clearing.
 async fn run_memory_scenario() -> Value {
-    use crate::config::OnMemoryMax;
+    use atlas_config::OnMemoryMax;
     const MB: u64 = 1 << 20;
     let dir = tempfile::tempdir().unwrap();
     let def = |tweak: &dyn Fn(&mut ServiceDef)| {

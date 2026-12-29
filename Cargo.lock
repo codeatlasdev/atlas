@@ -462,12 +462,15 @@ name = "atlas-cli"
 version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
+ "atlas-config",
  "atlas-core",
+ "atlas-deploy",
  "atlas-host",
  "atlas-i18n",
  "atlas-proxy",
  "atlas-skills",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "clap",
  "crossterm",
@@ -487,6 +490,21 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml_edit 0.25.21+spec-1.1.0",
+]
+
+[[package]]
+name = "atlas-config"
+version = "1.5.0-alpha.33"
+dependencies = [
+ "anyhow",
+ "atlas-core",
+ "atlas-i18n",
+ "regex",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
 ]
 
 [[package]]
@@ -517,15 +535,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-deploy"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "atlas-config",
+ "atlas-core",
+ "atlas-i18n",
+ "clap",
+ "flate2",
+ "hex",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "atlas-desktop"
 version = "1.5.0-alpha.33"
 dependencies = [
  "apollo-parser",
+ "atlas-config",
  "atlas-core",
  "atlas-host",
  "atlas-i18n",
  "atlas-term",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "biome_diagnostics",
  "biome_formatter",
@@ -596,10 +633,12 @@ name = "atlas-host"
 version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
+ "atlas-config",
  "atlas-core",
  "atlas-i18n",
  "atlas-lsp",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "croner",
  "ctor",
@@ -634,7 +673,9 @@ dependencies = [
 name = "atlas-i18n"
 version = "1.5.0-alpha.33"
 dependencies = [
+ "anyhow",
  "atlas-core",
+ "clap",
  "intl_pluralrules",
  "serde_json",
  "unic-langid",
@@ -727,6 +768,7 @@ name = "atlas-tui"
 version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
+ "atlas-config",
  "atlas-core",
  "atlas-i18n",
  "crossterm",
@@ -738,7 +780,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rustls",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "serde_norway",
@@ -746,6 +787,22 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-width",
+]
+
+[[package]]
+name = "atlas-work"
+version = "1.5.0-alpha.33"
+dependencies = [
+ "atlas-config",
+ "atlas-core",
+ "base64 0.23.1",
+ "dirs",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha1_smol",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -112,7 +112,7 @@ fn resolve_order_is_deterministic_and_dependency_first() {
     let mk = |deps: Option<Vec<&str>>| ServiceDef {
         command: Some("true".into()),
         depends_on: deps
-            .map(|d| crate::config::DependsOn::List(d.into_iter().map(String::from).collect())),
+            .map(|d| atlas_config::DependsOn::List(d.into_iter().map(String::from).collect())),
         ..Default::default()
     };
     let names = ["web", "api", "migrate", "crasher", "slowport", "db"];
@@ -350,7 +350,7 @@ async fn test_short_lived_service_detected_as_failed() {
         "name: short-test\nservices:\n  short:\n    command: \"true\"\n",
     )
     .unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
 
@@ -614,7 +614,7 @@ async fn an_idle_on_request_service_stops_unless_a_request_or_a_running_dependen
         "name: t\nservices:\n  api:\n    command: sleep 30\n    port: 24713\n    autostart: on_request\n    idle_stop: 1\n  web:\n    command: sleep 30\n    autostart: false\n    depends_on: [api]\n",
     )
     .unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     let (tx, _rx) = mpsc::unbounded_channel();
     let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
     mgr.start_service("api").await;
@@ -654,7 +654,7 @@ fn idle_stop_and_on_request_without_what_they_need_are_config_errors() {
     let errors = |yaml: &str| {
         let dir = tempfile::TempDir::new().unwrap();
         std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
-        let (_, errors) = crate::config::load_checked(dir.path()).unwrap();
+        let (_, errors) = atlas_config::load_checked(dir.path()).unwrap();
         errors.into_iter().map(|e| e.code).collect::<Vec<_>>()
     };
     assert_eq!(

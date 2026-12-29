@@ -107,7 +107,7 @@ mod imp {
         let input = fs::File::open(from)?;
         let output = fs::File::options().write(true).create_new(true).open(to)?;
         // SAFETY: both fds are open for the call; FICLONE takes the source fd as its argument.
-        if unsafe { libc::ioctl(output.as_raw_fd(), FICLONE, input.as_raw_fd()) } != 0 {
+        if unsafe { libc::ioctl(output.as_raw_fd(), FICLONE as _, input.as_raw_fd()) } != 0 {
             let e = io::Error::last_os_error();
             return Err(match e.raw_os_error() {
                 // No reflink on this file system (ext4, tmpfs), another volume, or not a regular file.

@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/atlas-core",
+    "crates/atlas-config",
+    "crates/atlas-deploy",
     "crates/atlas-tui",
     "crates/atlas-cli",
     "crates/atlas-skills",
@@ -19,6 +21,8 @@ members = [
 # `--workspace` (on Linux that needs WebKitGTK: see docs/installation.md, "Build from source").
 default-members = [
     "crates/atlas-core",
+    "crates/atlas-config",
+    "crates/atlas-deploy",
     "crates/atlas-tui",
     "crates/atlas-cli",
     "crates/atlas-skills",
@@ -96,3 +100,13 @@ debug = "full"
 # addresses plus the build id, and `scripts/symbols.ts` resolves them against the symbols extracted from the shipped
 # binary (docs/release.md, "Symbols"). Line tables only: no variable or type info, a fraction of `debug = "full"`.
 debug = "line-tables-only"
+
+# `atlas-deploy` alone, for CI machines: size over speed (it waits on ssh). `cargo build -p atlas-deploy --profile deploy`.
+[profile.deploy]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false

@@ -42,7 +42,7 @@ pub struct ShareArgs {
 impl AtlasCommand for ShareArgs {
     async fn run(self) -> Result<()> {
         let dir = PathBuf::from(expand_tilde(&self.dir));
-        let root = atlas_tui::config::find_root(&dir).unwrap_or(dir);
+        let root = atlas_config::find_root(&dir).unwrap_or(dir);
         if self.stop {
             return stop(&root, &self.service);
         }

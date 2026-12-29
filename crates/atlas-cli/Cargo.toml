@@ -34,6 +34,8 @@ flate2 = { workspace = true }
 tar = "0.4"
 atlas-tui = { path = "../atlas-tui" }
 atlas-proxy = { path = "../atlas-proxy" }
+atlas-config = { path = "../atlas-config" }
+atlas-deploy = { path = "../atlas-deploy" }
 atlas-core = { path = "../atlas-core" }
 atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }

@@ -11,8 +11,7 @@ use atlas_i18n::t;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use atlas_core::ssh::shq;
-use atlas_core::ssh::{SshTarget, Use};
+use atlas_core::ssh::{SshTarget, Use, shq};
 
 pub struct Remote {
     pub host: String,

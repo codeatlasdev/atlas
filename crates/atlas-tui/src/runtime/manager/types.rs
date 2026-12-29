@@ -8,7 +8,7 @@ use tokio::process::Child;
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::{ServiceState, ServiceStatus};
 
-use crate::config::{Condition, RestartPolicy};
+use atlas_config::{Condition, RestartPolicy};
 
 use super::policy::RestartTracker;
 use crate::runtime::memory::{Budget, BudgetMachine, LeakDetector, Limits, Series};
@@ -18,7 +18,7 @@ use crate::runtime::note::Note;
 /// watch. The rules live in `runtime::memory`; `mem_watch.rs` applies them to a sample.
 pub(crate) struct MemWatch {
     pub(crate) limits: Limits,
-    pub(crate) on_max: crate::config::OnMemoryMax,
+    pub(crate) on_max: atlas_config::OnMemoryMax,
     pub(crate) series: Series,
     pub(crate) budget: BudgetMachine,
     pub(crate) leak: LeakDetector,
@@ -36,8 +36,8 @@ pub(crate) struct MemWatch {
 pub(crate) const USAGE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl MemWatch {
-    pub(crate) fn from_def(def: &crate::config::ServiceDef) -> Self {
-        let size = |v: &Option<String>| v.as_deref().and_then(crate::runtime::usage::parse_size);
+    pub(crate) fn from_def(def: &atlas_config::ServiceDef) -> Self {
+        let size = |v: &Option<String>| v.as_deref().and_then(atlas_config::parse_size);
         Self {
             limits: Limits {
                 warn: size(&def.memory_warn),
@@ -310,8 +310,8 @@ pub(crate) struct Probes {
     pub(crate) timeout: std::time::Duration,
     /// Misses in a row before `unhealthy` (`failure_threshold`).
     pub(crate) threshold: u32,
-    pub(crate) ready: Option<crate::config::ReadyProbe>,
-    pub(crate) on_unhealthy: crate::config::OnUnhealthy,
+    pub(crate) ready: Option<atlas_config::ReadyProbe>,
+    pub(crate) on_unhealthy: atlas_config::OnUnhealthy,
     pub(crate) live: crate::runtime::probe::Liveness,
     /// Shared with this spawn's log pumps: the last lines and the repeated-error detector.
     pub(crate) ctx: crate::runtime::probe::SharedContext,
@@ -342,7 +342,7 @@ pub(crate) struct Unhealthy {
 }
 
 impl Probes {
-    pub(crate) fn from_def(def: &crate::config::ServiceDef) -> Self {
+    pub(crate) fn from_def(def: &atlas_config::ServiceDef) -> Self {
         Self {
             timeout: def.health_timeout(),
             threshold: def.failure_threshold(),
@@ -426,7 +426,7 @@ impl Sched {
         self.lost_docker = false;
     }
 
-    pub(crate) fn from_def(def: &crate::config::ServiceDef) -> Self {
+    pub(crate) fn from_def(def: &atlas_config::ServiceDef) -> Self {
         Self {
             restart: def.restart_policy(),
             max_restarts: def.max_restarts,
@@ -464,7 +464,7 @@ impl Sched {
 }
 
 /// A service whose port is opened in a browser and has nothing better to be judged by.
-fn web_address(def: &crate::config::ServiceDef) -> bool {
+fn web_address(def: &atlas_config::ServiceDef) -> bool {
     def.health.as_deref().is_none_or(str::is_empty)
         && match def.open_url.as_deref() {
             Some(url) => url.starts_with("http://") || url.starts_with("https://"),

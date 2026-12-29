@@ -635,10 +635,9 @@ impl HostHub {
         host: &str,
         root: &str,
         offset: u16,
-    ) -> Result<atlas_tui::config::ProjectConfig, String> {
-        use atlas_tui::config;
+    ) -> Result<atlas_config::ProjectConfig, String> {
         let mut cfg = if host == LOCAL {
-            config::load(std::path::Path::new(root)).map_err(|e| format!("{e:#}"))?
+            atlas_config::load(std::path::Path::new(root)).map_err(|e| format!("{e:#}"))?
         } else {
             let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
             for f in ["atlas.yaml", "atlas.local.yaml"] {
@@ -646,10 +645,10 @@ impl HostHub {
                     std::fs::write(tmp.path().join(f), t).map_err(|e| e.to_string())?;
                 }
             }
-            config::load(tmp.path()).map_err(|e| format!("{e:#}"))?
+            atlas_config::load(tmp.path()).map_err(|e| format!("{e:#}"))?
         };
         if offset > 0 {
-            config::apply_port_offset(&mut cfg, offset);
+            atlas_config::apply_port_offset(&mut cfg, offset);
         }
         Ok(cfg)
     }

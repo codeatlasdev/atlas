@@ -996,7 +996,7 @@ fn reconcile_host_with_new_binary(exe: &std::path::Path) {
                 "{}",
                 warn(&t!(
                     "cmd_update_host_check_failed",
-                    status = crate::chrome::exit_text(st)
+                    status = atlas_i18n::chrome::exit_text(st)
                 ))
             );
         }
@@ -1024,7 +1024,7 @@ fn sync_desktop_with_new_binary(exe: &std::path::Path) -> Result<()> {
             "{}",
             t!(
                 "cmd_update_desktop_sync_failed",
-                status = crate::chrome::exit_text(st)
+                status = atlas_i18n::chrome::exit_text(st)
             )
         )
     }
@@ -1077,7 +1077,7 @@ fn run_self_with(exe: &std::path::Path, args: &[&str]) {
             warn(&t!(
                 "cmd_update_step_failed_status",
                 args = args.join(" "),
-                status = crate::chrome::exit_text(st)
+                status = atlas_i18n::chrome::exit_text(st)
             ))
         ),
         Err(e) => eprintln!(

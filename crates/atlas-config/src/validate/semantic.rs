@@ -7,11 +7,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde_json::{Value, json};
 
 use super::{BUILTIN_KEYS, ConfigError, code, suggest};
-use crate::config::project::{Condition, ProjectConfig};
+use crate::project::{Condition, ProjectConfig};
 
 /// Services by name: sorted for deterministic output (`HashMap` iteration
 /// order is random).
-fn sorted_services(config: &ProjectConfig) -> BTreeMap<&str, &crate::config::project::ServiceDef> {
+fn sorted_services(config: &ProjectConfig) -> BTreeMap<&str, &crate::project::ServiceDef> {
     config
         .services
         .iter()
@@ -152,8 +152,7 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
             }
         }
         fn size(v: &Option<String>) -> Option<(&str, Option<u64>)> {
-            v.as_deref()
-                .map(|m| (m, crate::runtime::usage::parse_size(m)))
+            v.as_deref().map(|m| (m, crate::parse_size(m)))
         }
         let (max, warn) = (size(&def.max_memory), size(&def.memory_warn));
         for (key, v) in [("max_memory", max), ("memory_warn", warn)] {
@@ -297,9 +296,9 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         texts.push((format!("actions[{i}].command"), None, &a.command));
     }
     for (path, own, text) in &texts {
-        for r in crate::config::refs::references(text) {
+        for r in crate::refs::references(text) {
             let target = match (r.service.as_str(), own) {
-                (crate::config::refs::SELF, Some(o)) => *o,
+                (crate::refs::SELF, Some(o)) => *o,
                 (s, _) => s,
             };
             // A `routes:` entry is addressable like a service with that port (#881).
@@ -316,16 +315,16 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
                     continue;
                 }
             };
-            if !crate::config::refs::FIELDS.contains(&r.field.as_str()) {
+            if !crate::refs::FIELDS.contains(&r.field.as_str()) {
                 errors.push(err(
                     path.clone(),
                     code::REFERENCE_FIELD,
-                    json!({ "reference": r.text, "field": r.field, "fields": crate::config::refs::FIELDS.join(", ") }),
+                    json!({ "reference": r.text, "field": r.field, "fields": crate::refs::FIELDS.join(", ") }),
                     format!(
                         "{} asks for '{}': a reference gives {}",
                         r.text,
                         r.field,
-                        crate::config::refs::FIELDS.join(", ")
+                        crate::refs::FIELDS.join(", ")
                     ),
                 ));
             } else if r.field != "host" && port.is_none() {
@@ -400,7 +399,7 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
 
     // `{{action: X}}` in `worktree.setup` must name an action.
     if let Some(setup) = config.worktree.as_ref().and_then(|w| w.setup.as_deref()) {
-        for reference in crate::config::worktree_setup::unknown_refs(setup, &config.actions) {
+        for reference in crate::worktree_setup::unknown_refs(setup, &config.actions) {
             errors.push(err(
                 "worktree.setup".into(),
                 code::WORKTREE_SETUP_UNKNOWN_ACTION,
@@ -471,7 +470,7 @@ fn unknown_service(
 /// `affected:` — a rule must say which files it is about, with globs that parse, and may only
 /// name actions that exist (labels match case-insensitively, like MCP).
 fn affected_rules(
-    a: &crate::config::AffectedConfig,
+    a: &crate::AffectedConfig,
     config: &ProjectConfig,
     errors: &mut Vec<ConfigError>,
 ) {
@@ -533,8 +532,8 @@ fn bad_globs(globs: &[String], rule: usize) -> Option<(&'static str, Value, Stri
     Some((code::AFFECTED_BAD_GLOB, args, message))
 }
 
-fn deploy_rules(d: &crate::config::project::DeployConfig, errors: &mut Vec<ConfigError>) {
-    use crate::config::project::DeployKind;
+fn deploy_rules(d: &crate::project::DeployConfig, errors: &mut Vec<ConfigError>) {
+    use crate::project::DeployKind;
     let mut e = |path: String, code: &'static str, args: Value, message: &str| {
         errors.push(ConfigError::new(path, code, args, message))
     };
@@ -671,7 +670,7 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
         if def.port.is_none() {
             continue;
         }
-        let var = format!("ATLAS_URL_{}", crate::config::refs::env_suffix(name));
+        let var = format!("ATLAS_URL_{}", crate::refs::env_suffix(name));
         if let Some(other) = by_env.get(&var) {
             out.push(warn(
                 format!("services.{name}"),
@@ -739,7 +738,7 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
 /// such port in it; `atlas config migrate` rewrites them all.
 fn literal_ports(
     config: &ProjectConfig,
-    sorted: &BTreeMap<&str, &crate::config::project::ServiceDef>,
+    sorted: &BTreeMap<&str, &crate::project::ServiceDef>,
     out: &mut Vec<ConfigError>,
 ) {
     let mut owners: BTreeMap<u16, Vec<&str>> = BTreeMap::new();
@@ -749,12 +748,13 @@ fn literal_ports(
         }
     }
     let mut check = |path: String, text: &str| {
-        let owner = crate::config::migrate::host_ports(text)
-            .into_iter()
-            .find_map(|(.., port)| match owners.get(&port).map(Vec::as_slice) {
-                Some([service]) => Some((*service, port)),
-                _ => None,
-            });
+        let owner =
+            crate::migrate::host_ports(text)
+                .into_iter()
+                .find_map(|(.., port)| match owners.get(&port).map(Vec::as_slice) {
+                    Some([service]) => Some((*service, port)),
+                    _ => None,
+                });
         if let Some((service, port)) = owner {
             let reference = format!("${{{service}.port}}");
             out.push(ConfigError::new(
@@ -785,7 +785,7 @@ fn literal_ports(
 /// First dependency cycle (as a closed path `a -> b -> a`), if any. Edges to
 /// unknown services are ignored (reported separately).
 fn find_cycle(
-    services: &BTreeMap<&str, &crate::config::project::ServiceDef>,
+    services: &BTreeMap<&str, &crate::project::ServiceDef>,
     names: &BTreeSet<&str>,
 ) -> Option<Vec<String>> {
     #[derive(Clone, Copy, PartialEq)]
@@ -795,7 +795,7 @@ fn find_cycle(
     }
     fn visit<'a>(
         n: &'a str,
-        services: &BTreeMap<&'a str, &'a crate::config::project::ServiceDef>,
+        services: &BTreeMap<&'a str, &'a crate::project::ServiceDef>,
         names: &BTreeSet<&'a str>,
         marks: &mut HashMap<&'a str, Mark>,
         stack: &mut Vec<&'a str>,

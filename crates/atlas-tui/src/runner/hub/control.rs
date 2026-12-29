@@ -3,10 +3,10 @@
 use serde_json::json;
 
 use super::Hub;
-use crate::config::ProjectConfig;
-use crate::config::adhoc;
 use crate::control::{ControlCmd, ControlRequest, ControlResponse, Resolved, resolve};
 use crate::runtime::manager::ServiceManager;
+use atlas_config::ProjectConfig;
+use atlas_config::adhoc;
 
 impl Hub {
     /// Handle one control request on the runner. Returns `true` for `shutdown`.
@@ -68,7 +68,7 @@ impl Hub {
     ) -> ControlResponse {
         // A program reads this: English, whatever the display language.
         let mut new =
-            match crate::config::load_or_detect_in(&manager.root_dir, atlas_core::lang::DEFAULT) {
+            match atlas_config::load_or_detect_in(&manager.root_dir, atlas_core::lang::DEFAULT) {
                 Ok((new, _)) => new,
                 Err(e) => {
                     return ControlResponse::err(format!(

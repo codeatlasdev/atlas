@@ -28,7 +28,7 @@ impl App {
     /// recent first, then project actions/open, then built-ins, then per-service ops.
     pub(super) fn palette_commands(&self) -> Vec<PaletteCommand> {
         let mut actions = Vec::new();
-        for (group, members) in crate::config::grouped_actions(&self.config.actions) {
+        for (group, members) in atlas_config::grouped_actions(&self.config.actions) {
             for action in members {
                 let mut c = cmd(
                     format!("action:{}", action.key),

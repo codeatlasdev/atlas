@@ -312,7 +312,7 @@ async fn atlas_json(cwd: Option<&Path>, args: &[&str]) -> ToolResult {
 /// `atlas_heavy_submit`: a declared action into the queue, under the same rules as running it.
 async fn heavy_submit_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
     let name = opt_str(args, "action")?.ok_or("'action' is required")?;
-    let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (cfg, _) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| format!("{e:#}"))?;
     let action = super::affected::find_action(&cfg, name).ok_or_else(|| {
         let labels: Vec<&str> = cfg.actions.iter().map(|a| a.label.as_str()).collect();
@@ -330,7 +330,7 @@ async fn heavy_submit_tool(root: &Path, args: &Value, caller: &Caller) -> ToolRe
     }
     if caller.is_agent() {
         let key = action.key.to_string();
-        if let crate::config::Verdict::Denied(msg) =
+        if let atlas_config::Verdict::Denied(msg) =
             cfg.agents
                 .decide("run_action", name, &[&key, &action.label])
         {
@@ -647,7 +647,7 @@ fn status_json(root: &Path) -> Value {
 /// The project's `routes:` (#881) as `{name, hostname, url, port}`: backends Atlas names but does not run, so they have
 /// no state. Empty when the config cannot be read (the services part of the status says why).
 fn routes_json(root: &Path) -> Value {
-    let Ok((mut cfg, _)) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT) else {
+    let Ok((mut cfg, _)) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT) else {
         return json!([]);
     };
     crate::runtime::proxy::adopt(&mut cfg, root);
@@ -862,14 +862,14 @@ fn last_result_in(cache: &atlas_core::taskcache::Cache, args: &Value) -> ToolRes
 /// `atlas_config_explain`: the resolved config with the source of every value.
 pub(crate) fn explain_tool(root: &Path, args: &Value) -> ToolResult {
     let service = opt_str(args, "service")?;
-    match crate::config::explain::explain(root, service) {
+    match crate::explain::explain(root, service) {
         Ok(v) => Ok(serde_json::to_string_pretty(&v).unwrap_or_default()),
-        Err(crate::config::explain::ExplainError::Unknown { known }) => Err(format!(
+        Err(crate::explain::ExplainError::Unknown { known }) => Err(format!(
             "unknown service '{}'. Known services: {}",
             service.unwrap_or_default(),
             known.join(", ")
         )),
-        Err(crate::config::explain::ExplainError::Config(e)) => Err(e),
+        Err(crate::explain::ExplainError::Config(e)) => Err(e),
     }
 }
 
@@ -898,7 +898,7 @@ async fn share_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
                 &crate::runtime::log_dir(root),
                 &AuditEntry::new(
                     caller,
-                    crate::config::SHARE_POLICY,
+                    atlas_config::SHARE_POLICY,
                     service,
                     args,
                     result,
@@ -909,10 +909,10 @@ async fn share_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
     };
     if caller.is_agent() && !stop {
         // English: a program reads this.
-        let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+        let (cfg, _) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
             .map_err(|e| format!("{e:#}"))?;
-        if let crate::config::Verdict::Denied(msg) =
-            cfg.agents.decide(crate::config::SHARE_POLICY, service, &[])
+        if let atlas_config::Verdict::Denied(msg) =
+            cfg.agents.decide(atlas_config::SHARE_POLICY, service, &[])
         {
             record(Outcome::Denied, Some(msg.clone()));
             return Err(msg);
@@ -949,7 +949,7 @@ async fn share_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
 
 pub(crate) fn config_tool(root: &Path) -> ToolResult {
     // MCP is read by a program: a config error is English, whatever the display language.
-    let (mut cfg, source) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (mut cfg, source) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| format!("{e:#}"))?;
     crate::runtime::proxy::adopt(&mut cfg, root);
     let scope = cfg.address_scope();
@@ -989,8 +989,8 @@ pub(crate) fn config_tool(root: &Path) -> ToolResult {
         .collect();
     // `source`: "file" (atlas.yaml) or "detected" (no file; inferred from the project, `atlas init` saves it).
     let source = match source {
-        crate::config::ConfigSource::File(_) => "file",
-        crate::config::ConfigSource::Detected => "detected",
+        atlas_config::ConfigSource::File(_) => "file",
+        atlas_config::ConfigSource::Detected => "detected",
     };
     let v =
         json!({ "project": cfg.name, "source": source, "services": services, "actions": actions });
@@ -1119,10 +1119,10 @@ async fn start_stack(
         );
     };
     // English: a program reads this.
-    let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (cfg, _) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| format!("{e:#}"))?;
     if caller.is_agent()
-        && let crate::config::Verdict::Denied(msg) = cfg.agents.decide(control::UP, "stack", &[])
+        && let atlas_config::Verdict::Denied(msg) = cfg.agents.decide(control::UP, "stack", &[])
     {
         record(Outcome::Denied, Some(msg.clone()));
         return Err(msg);
@@ -1408,7 +1408,7 @@ mod tests {
     #[tokio::test]
     async fn call_is_the_developer_and_call_with_an_agent_is_denied_by_the_same_policy() {
         let d = tempfile::TempDir::new().unwrap();
-        let cfg: crate::config::ProjectConfig = serde_norway::from_str(
+        let cfg: atlas_config::ProjectConfig = serde_norway::from_str(
             "name: p\nservices:\n  api: { command: x }\nagents: { control: deny }\n",
         )
         .unwrap();
@@ -1499,7 +1499,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut m = crate::runtime::ServiceManager::new(
             d.path().to_path_buf(),
-            &crate::config::ProjectConfig {
+            &atlas_config::ProjectConfig {
                 name: "t".into(),
                 ..Default::default()
             },
@@ -1615,14 +1615,14 @@ mod tests {
     /// JSON on either side of the contract.
     fn real_status(
         dir: &Path,
-        ready: Option<crate::config::ReadyProbe>,
+        ready: Option<atlas_config::ReadyProbe>,
         set: impl FnOnce(&mut crate::runtime::ServiceManager),
     ) {
-        let cfg = crate::config::ProjectConfig {
+        let cfg = atlas_config::ProjectConfig {
             name: "t".into(),
             services: std::collections::HashMap::from([(
                 "api".to_string(),
-                crate::config::ServiceDef {
+                atlas_config::ServiceDef {
                     command: Some("sleep 30".into()),
                     port: Some(3000),
                     ready,
@@ -1637,8 +1637,8 @@ mod tests {
         m.write_status_file();
     }
 
-    fn http_ready() -> Option<crate::config::ReadyProbe> {
-        Some(crate::config::ReadyProbe {
+    fn http_ready() -> Option<atlas_config::ReadyProbe> {
+        Some(atlas_config::ReadyProbe {
             http: Some("/ready".into()),
             status: None,
             command: None,

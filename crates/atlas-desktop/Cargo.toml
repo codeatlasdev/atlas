@@ -35,6 +35,7 @@ color_quant = "2"
 png = "0.18"
 window-vibrancy = "0.8"
 atlas-tui = { path = "../atlas-tui" }
+atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
 atlas-work = { path = "../atlas-work" }
 atlas-host = { path = "../atlas-host" }

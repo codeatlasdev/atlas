@@ -5,8 +5,8 @@ use serde_json::json;
 use serde_norway::Value as Yaml;
 
 use super::{ConfigError, code, suggest};
-use crate::config::loader::LocalOverride;
-use crate::config::project::ProjectConfig;
+use crate::loader::LocalOverride;
+use crate::project::ProjectConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {

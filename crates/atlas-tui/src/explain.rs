@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::ProjectConfig;
+use atlas_config::ProjectConfig;
 
 /// Where a value came from.
 const FROM_YAML: &str = "atlas.yaml";
@@ -26,7 +26,7 @@ pub enum ExplainError {
 
 /// The resolved config of every service (or only `service`), each value with its source.
 pub fn explain(root: &Path, service: Option<&str>) -> Result<Value, ExplainError> {
-    let (mut cfg, source) = super::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (mut cfg, source) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| ExplainError::Config(format!("{e:#}")))?;
     crate::runtime::proxy::adopt(&mut cfg, root);
     let texts = Texts {
@@ -56,8 +56,8 @@ pub fn explain(root: &Path, service: Option<&str>) -> Result<Value, ExplainError
         })
         .collect();
     let source = match source {
-        super::ConfigSource::File(_) => "file",
-        super::ConfigSource::Detected => "detected",
+        atlas_config::ConfigSource::File(_) => "file",
+        atlas_config::ConfigSource::Detected => "detected",
     };
     Ok(
         json!({ "project": cfg.name, "source": source, "port_offset": cfg.port_offset, "services": services }),
@@ -212,7 +212,7 @@ fn one(
     file_env: &std::collections::HashMap<String, String>,
 ) -> Value {
     let def = &cfg.services[name];
-    let addresses = crate::runtime::manager::addresses_of(cfg);
+    let addresses = cfg.addresses();
     let field = |key: &str, value: Value| {
         let source = source_of(base, local, name, key);
         json!({ "value": value, "source": source, "line": texts.line(source, &["services", name, key]) })
@@ -228,7 +228,7 @@ fn one(
         .as_ref()
         .map_or_else(|| root.to_path_buf(), |d| root.join(d));
     let runs = def.command.as_ref().map(|c| {
-        let c = super::refs::expand(c, Some(name), &addresses);
+        let c = atlas_config::refs::expand(c, Some(name), &addresses);
         match def.port {
             Some(p) if cfg.auto_ports.contains(name) => {
                 crate::runtime::frameworks::adapt(&c, p, &work_dir)
@@ -245,7 +245,7 @@ fn one(
             (ca.display().to_string(), FROM_ATLAS),
         );
     }
-    for (k, v) in super::refs::peer_env(name, &addresses) {
+    for (k, v) in atlas_config::refs::peer_env(name, &addresses) {
         env.insert(k, (v, FROM_ATLAS));
     }
     for (k, v) in file_env {
@@ -263,7 +263,7 @@ fn one(
         };
         env.insert(
             k.clone(),
-            (super::refs::expand(v, Some(name), &addresses), from),
+            (atlas_config::refs::expand(v, Some(name), &addresses), from),
         );
     }
     // The spawner's order: `env:` and `port_env` share one layer, then what atlas always sets.
@@ -312,7 +312,7 @@ fn one(
         "autostart": field(
             "autostart",
             match def.autostart {
-                Some(super::Autostart::OnRequest) => json!("on_request"),
+                Some(atlas_config::Autostart::OnRequest) => json!("on_request"),
                 _ => json!(def.is_autostart()),
             },
         ),

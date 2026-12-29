@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::layout::{INSTALL_DIR, WHICH_USER};
 use super::{SshPort, transfer};
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::shq;
+use atlas_core::ssh::shq;
 
 mod accept;
 mod export;

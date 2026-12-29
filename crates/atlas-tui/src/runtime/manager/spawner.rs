@@ -127,13 +127,13 @@ impl ServiceManager {
         }
 
         // `${api.url}` and friends (#873), from this run's addresses: a worktree, a reload or the proxy changes them.
-        let command = crate::config::refs::expand(&command, Some(name), &self.addresses);
+        let command = atlas_config::refs::expand(&command, Some(name), &self.addresses);
         let extra_env: std::collections::HashMap<String, String> = extra_env
             .iter()
             .map(|(k, v)| {
                 (
                     k.clone(),
-                    crate::config::refs::expand(v, Some(name), &self.addresses),
+                    atlas_config::refs::expand(v, Some(name), &self.addresses),
                 )
             })
             .collect();
@@ -169,7 +169,7 @@ impl ServiceManager {
             cmd.env(crate::runtime::proxy::NODE_CA_ENV, ca);
         }
         cmd.envs(login);
-        cmd.envs(crate::config::refs::peer_env(name, &self.addresses));
+        cmd.envs(atlas_config::refs::peer_env(name, &self.addresses));
         cmd.envs(crate::runtime::envfile::layered_env(
             &self.file_env,
             &extra_env,

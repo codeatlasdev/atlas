@@ -4,7 +4,7 @@
 
 use atlas_core::crew::{LEGACY_USER, USER};
 
-use crate::commands::deploy::remote::shq;
+use atlas_core::ssh::shq;
 
 /// Binary dir. The old `/usr/local/lib/atlas-bot` is removed by the migration.
 pub const INSTALL_DIR: &str = "/usr/local/lib/atlas-crew";

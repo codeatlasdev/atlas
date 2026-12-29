@@ -34,7 +34,7 @@ fn infra_project(pg: u16, redis: u16) -> (tempfile::TempDir, ProjectConfig) {
         ),
     )
     .unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     (dir, cfg)
 }
 
@@ -216,7 +216,7 @@ async fn a_service_that_cannot_be_spawned_says_why_in_card_and_log() {
         "name: t\nservices:\n  api:\n    command: echo hi\n    dir: does/not/exist\n",
     )
     .unwrap();
-    let cfg = crate::config::load(dir.path()).unwrap();
+    let cfg = atlas_config::load(dir.path()).unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
 

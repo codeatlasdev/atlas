@@ -1,6 +1,6 @@
-use crate::config::SessionPlatform;
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::ServiceState;
+use atlas_config::SessionPlatform;
 
 // --- Service Menu Action ---
 #[derive(Debug, Clone, PartialEq, Eq)]

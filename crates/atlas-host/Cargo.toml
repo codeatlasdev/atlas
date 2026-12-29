@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 serde_norway = { workspace = true }
 anyhow = { workspace = true }
 dirs = { workspace = true }
+atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
 atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }

@@ -1,4 +1,4 @@
-//! `atlas deploy` — local controller. Builds and uploads, then launches the
+//! `atlas deploy` and the standalone `atlas-deploy` — local controller. Builds and uploads, then launches the
 //! driver (driver.sh) on the host detached from ssh and only tails its log:
 //! the host owns the transaction, so Ctrl-C / CI cancel / a dropped
 //! connection never leave `current` unverified. See docs/deploy.md.
@@ -17,17 +17,28 @@ mod inspect;
 mod launch;
 mod package;
 mod plan;
-pub(crate) mod remote;
+pub mod remote;
 mod words;
 
 use anyhow::{Result, bail};
 use atlas_i18n::t;
 use clap::{Args, Subcommand};
 
-use super::AtlasCommand;
 use ctx::{Ctx, deploy_user, step, valid_release_id};
 use launch::{RunOpts, launch_and_follow};
 use plan::{Plan, render_plan};
+
+static COMMAND: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+
+/// How the person invoked this, for the commands the messages tell them to run next.
+pub(crate) fn command() -> &'static str {
+    COMMAND.get().copied().unwrap_or("atlas deploy")
+}
+
+/// The standalone binary says its own name ([`command`]).
+pub fn set_command(name: &'static str) {
+    let _ = COMMAND.set(name);
+}
 
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -104,8 +115,8 @@ pub enum DeployAction {
     },
 }
 
-impl AtlasCommand for DeployArgs {
-    async fn run(self) -> Result<()> {
+impl DeployArgs {
+    pub async fn run(self) -> Result<()> {
         match self.action {
             None => deploy(&self).await,
             Some(DeployAction::Rollback {
@@ -153,7 +164,8 @@ async fn rollback(
         bail!(t!(
             "cmd_deploy_invalid_release_id",
             id = id,
-            target = &ctx.name
+            target = &ctx.name,
+            command = crate::command()
         ));
     }
     let run_id = format!("rb-{}", atlas_core::time::utc_compact_now());

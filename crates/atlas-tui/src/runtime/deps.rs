@@ -8,7 +8,7 @@ use serde_json::json;
 use tracing::info;
 
 use super::note::Note;
-use crate::config::PreCommandWhen;
+use atlas_config::PreCommandWhen;
 
 /// Combined stdout+stderr of the last run, relative to the log dir.
 pub const SETUP_LOG: &str = "setup.log";

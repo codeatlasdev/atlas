@@ -257,7 +257,7 @@ pub fn apply_port_offset(config: &mut ProjectConfig, n: u16) {
 /// `${api.port}` and friends in `health:` and `open_url:`, filled once the ports are final: with `port: auto` a
 /// reference is the only way to name one.
 fn expand_url_references(config: &mut ProjectConfig) {
-    let addresses = crate::runtime::manager::addresses_of(config);
+    let addresses = config.addresses();
     for (name, svc) in config.services.iter_mut() {
         for url in [svc.health.as_mut(), svc.open_url.as_mut()]
             .into_iter()

@@ -28,7 +28,7 @@ use atlas_i18n::t;
 use clap::{Args, Subcommand};
 
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::{Output, Remote};
+use atlas_deploy::remote::{Output, Remote};
 
 use super::apt;
 use super::layout::WHICH_USER;

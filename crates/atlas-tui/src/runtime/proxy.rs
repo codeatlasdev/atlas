@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use atlas_core::proxy::{Route, Routes};
 use atlas_i18n::t;
 
-use crate::config::ProjectConfig;
+use atlas_config::ProjectConfig;
 
 /// Set once this process published routes: only then does a reload publish again (a test process that reloads
 /// while a developer's proxy runs must not put its routes on it).
@@ -223,11 +223,11 @@ mod tests {
         Routes::machine()
             .publish(
                 std::process::id(),
-                routes(&crate::config::load(&shop).unwrap(), &shop, 0),
+                routes(&atlas_config::load(&shop).unwrap(), &shop, 0),
             )
             .unwrap();
 
-        let mut cfg = crate::config::load(&other).unwrap();
+        let mut cfg = atlas_config::load(&other).unwrap();
         assert_eq!(
             cfg.proxy_state, None,
             "the loader never points URLs at a proxy"
@@ -239,7 +239,7 @@ mod tests {
             Some("http://localhost:3001")
         );
 
-        let mut cfg = crate::config::load(&shop).unwrap();
+        let mut cfg = atlas_config::load(&shop).unwrap();
         adopt(&mut cfg, &shop);
         assert_eq!(cfg.proxy_state, Some(state));
         assert_eq!(

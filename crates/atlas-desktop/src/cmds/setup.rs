@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use atlas_tui::config;
 use atlas_tui::runtime::{self, deps};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -15,7 +14,7 @@ use super::{load_for, root_of};
 /// The dependency-install step: effective command (auto-detected when no
 /// `pre_command`), schedule and whether it is auto-detected. `command` is null
 /// when there is nothing to run (`pre_command: ""`, or no `package.json`).
-pub(super) fn setup_info(root: &Path, cfg: &config::ProjectConfig) -> Value {
+pub(super) fn setup_info(root: &Path, cfg: &atlas_config::ProjectConfig) -> Value {
     let pre = cfg.pre_command.as_deref();
     let command = match pre {
         Some("") => None,
@@ -23,8 +22,8 @@ pub(super) fn setup_info(root: &Path, cfg: &config::ProjectConfig) -> Value {
         None => deps::detect_install_command(root).map(str::to_string),
     };
     let when = match deps::effective_when(pre, cfg.pre_command_when) {
-        config::PreCommandWhen::Always => "always",
-        config::PreCommandWhen::Lockfile => "lockfile",
+        atlas_config::PreCommandWhen::Always => "always",
+        atlas_config::PreCommandWhen::Lockfile => "lockfile",
     };
     json!({ "command": command, "when": when, "auto": pre.is_none() })
 }
@@ -93,7 +92,7 @@ pub async fn setup_run(app: AppHandle, id: String) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    fn cfg(yaml: &str) -> config::ProjectConfig {
+    fn cfg(yaml: &str) -> atlas_config::ProjectConfig {
         serde_norway::from_str(&format!("name: t\nservices: {{}}\n{yaml}")).unwrap()
     }
 

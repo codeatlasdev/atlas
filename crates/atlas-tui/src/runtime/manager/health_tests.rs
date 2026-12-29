@@ -11,9 +11,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{OnUnhealthy, ProjectConfig, ReadyProbe, ServiceDef};
 use crate::runtime::health::listen_ipv6_only;
 use crate::runtime::service::ServiceState;
+use atlas_config::{OnUnhealthy, ProjectConfig, ReadyProbe, ServiceDef};
 
 /// 0 = accept and never answer (hung event loop), holding the connection until the client drops
 /// it, so only the probe's own timeout can end a call; otherwise the status code to send.

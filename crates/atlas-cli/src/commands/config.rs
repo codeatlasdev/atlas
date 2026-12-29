@@ -161,14 +161,14 @@ impl ConfigCommands {
         match self {
             Self::Lang { tag, unset, json } => lang(tag, unset, json),
             Self::Schema => {
-                println!("{}", atlas_tui::config::json_schema());
+                println!("{}", atlas_config::json_schema());
                 Ok(())
             }
             Self::Migrate { dry_run, json, dir } => {
                 let root = PathBuf::from(expand_tilde(&dir));
-                let root = atlas_tui::config::find_root(&root).unwrap_or(root);
-                let plan = atlas_tui::config::migrate::plan(&root).map_err(anyhow::Error::msg)?;
-                let written = !dry_run && atlas_tui::config::migrate::apply(&plan)?;
+                let root = atlas_config::find_root(&root).unwrap_or(root);
+                let plan = atlas_config::migrate::plan(&root).map_err(anyhow::Error::msg)?;
+                let written = !dry_run && atlas_config::migrate::apply(&plan)?;
                 let file = plan.file.display().to_string();
                 if json {
                     let out = serde_json::json!({
@@ -187,7 +187,7 @@ impl ConfigCommands {
                 for s in &plan.skipped {
                     eprintln!(
                         "{} {}",
-                        crate::chrome::warning(),
+                        atlas_i18n::chrome::warning(),
                         t!(
                             "cmd_misc_config_migrate_skipped",
                             line = s.line.to_string(),
@@ -219,11 +219,11 @@ impl ConfigCommands {
             }
             Self::Explain { service, json, dir } => {
                 let root = PathBuf::from(expand_tilde(&dir));
-                let root = atlas_tui::config::find_root(&root).unwrap_or(root);
-                match atlas_tui::config::explain::explain(&root, service.as_deref()) {
+                let root = atlas_config::find_root(&root).unwrap_or(root);
+                match atlas_tui::explain::explain(&root, service.as_deref()) {
                     Ok(v) if json => println!("{}", serde_json::to_string_pretty(&v)?),
                     Ok(v) => print_explain(&v),
-                    Err(atlas_tui::config::explain::ExplainError::Unknown { known }) => {
+                    Err(atlas_tui::explain::ExplainError::Unknown { known }) => {
                         eprintln!(
                             "{}",
                             t!(
@@ -234,16 +234,16 @@ impl ConfigCommands {
                         );
                         std::process::exit(3);
                     }
-                    Err(atlas_tui::config::explain::ExplainError::Config(e)) => anyhow::bail!(e),
+                    Err(atlas_tui::explain::ExplainError::Config(e)) => anyhow::bail!(e),
                 }
                 Ok(())
             }
             Self::Check { dir } => {
                 let root = PathBuf::from(expand_tilde(&dir));
-                let (config, errors) = atlas_tui::config::load_checked(&root)?;
+                let (config, errors) = atlas_config::load_checked(&root)?;
                 if errors.is_empty() {
-                    for w in atlas_tui::config::warnings(&config) {
-                        eprintln!("{} {}", crate::chrome::warning(), w.render());
+                    for w in atlas_config::warnings(&config) {
+                        eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
                     }
                     println!(
                         "{}",
@@ -272,10 +272,7 @@ impl ConfigCommands {
                     }
                     return Ok(());
                 }
-                eprintln!(
-                    "{}",
-                    atlas_tui::config::render_errors(&errors, "atlas.yaml")
-                );
+                eprintln!("{}", atlas_config::render_errors(&errors, "atlas.yaml"));
                 std::process::exit(1);
             }
         }

@@ -12,6 +12,17 @@ const rejected = async (e: unknown): Promise<never> => {
 export const invokeHost = <T = unknown>(cmd: string, args: Record<string, unknown> = {}) =>
 	invoke<T>("host_call", { cmd, args }).catch(rejected);
 /** Raw passthrough to `atlas hostd` (see crates/atlas-host/src/protocol.rs). */
+/** hostd's `pty_running` (`crates/atlas-host/src/close.rs`). `known: false`: something could not be read. */
+export interface PtyRunning {
+	loses: boolean;
+	known: boolean;
+	name: string | null;
+	busy: boolean;
+	helpers: number;
+	commands: string[];
+	command_count?: number;
+}
+
 export const hostCall = <T = unknown>(cmd: string, args: Record<string, unknown> = {}) => {
 	// Command name only: arguments can hold file contents and paths.
 	if (!/^(fs_read|pty_write)/.test(cmd)) crumbs.add(`host ${cmd}`);
@@ -51,7 +62,7 @@ export interface PtySummary {
 	scope: PtyScope;
 	title: string;
 	created_at: number;
-	exited: { code: number | null } | null;
+	exited: { code: number | null; by?: string; signal?: string } | null;
 	pid: number | null;
 	/** The host that runs it (`host_pty_list` adds it: "local", or a crew server's key). */
 	host?: string;
@@ -97,6 +108,11 @@ export const host = {
 		queued(pty, () => hostCall("pty_write", { pty, data: b64encode(text) })),
 	ptyResize: (pty: string, cols: number, rows: number) => hostCall("pty_resize", { pty, cols, rows }),
 	ptyKill: (pty: string) => hostCall("pty_kill", { pty }),
+	/** End it in `holdMs`, unless `ptyRestore` comes first. */
+	ptyClose: (pty: string, holdMs: number) => hostCall("pty_close", { pty, hold_ms: holdMs }),
+	ptyRestore: (pty: string) => hostCall("pty_restore", { pty }),
+	/** What ending the terminal would end. */
+	ptyRunning: (pty: string) => hostCall<PtyRunning>("pty_running", { pty }),
 	/** Terminals of every connected host (local + SSH). */
 	ptyList: () => invoke<PtySummary[]>("host_pty_list").catch(rejected),
 	/** `fg` (the foreground program) is only in `pty_info`: `pty_list` no longer forks `ps` per session. */

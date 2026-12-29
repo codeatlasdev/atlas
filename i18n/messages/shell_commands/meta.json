@@ -10,8 +10,6 @@
 	"shell_commands_close_other_tabs": "Command palette and shortcut list entry that closes every tab of the pane except the active one.",
 	"shell_commands_close_tab": "Command palette and shortcut list entry that closes the active tab; also the confirm button when the tab still runs a program.",
 	"shell_commands_close_tabs": "Confirm button that closes several tabs",
-	"shell_commands_closing_ends_it": "Body of the confirmation when closing a terminal tab whose foreground program is running.",
-	"shell_commands_closing_ends_them": "Body of the question before closing several tabs with running programs",
 	"shell_commands_command_palette": "Command palette and shortcut list entry that opens the command palette.",
 	"shell_commands_config": "Label of the Config tab the panel opens.",
 	"shell_commands_copy_service_url": "Palette entry that copies the URL of a service of the project. {name} is the service name from atlas.yaml.",
@@ -45,6 +43,36 @@
 	"shell_commands_jump": "Command palette and shortcut list entry that opens the jump palette (worktrees, recent terminals).",
 	"shell_commands_keyboard_shortcuts": "Command palette and shortcut list entry that opens the Settings section with the keyboard shortcuts.",
 	"shell_commands_logs": "Label of the Logs tab the panel and the Activity drawer open, and of the logs button of a service card.",
+	"shell_commands_loss_can_undo": {
+		"description": "Last line of the close question."
+	},
+	"shell_commands_loss_closed": {
+		"description": "Notice after closing a terminal whose program is still held, with Undo."
+	},
+	"shell_commands_loss_closed_many": {
+		"description": "Notice after closing several terminals, with Undo. Always 2 or more."
+	},
+	"shell_commands_loss_commands": {
+		"description": "Part of the close question: background commands under a terminal. Never used with 0."
+	},
+	"shell_commands_loss_ends_now": {
+		"description": "Last line of a question whose yes ends a program at once (restart, stop, remove)."
+	},
+	"shell_commands_loss_has": {
+		"description": "Title of the close question: {name} is a program or agent, {what} is the list of helpers and commands."
+	},
+	"shell_commands_loss_helpers": {
+		"description": "Part of the close question: subagents of an agent that still run. Never used with 0."
+	},
+	"shell_commands_loss_keep": {
+		"description": "The safe answer of the close question."
+	},
+	"shell_commands_loss_many": {
+		"description": "Title of the close question when several terminals have work. Always 2 or more."
+	},
+	"shell_commands_loss_too_late": {
+		"description": "Error when Undo comes after the program ended."
+	},
 	"shell_commands_new_agent_session": "Command palette and shortcut list entry that starts the default coding agent in a new tab.",
 	"shell_commands_new_browser_tab": "Command palette and shortcut list entry that opens a browser tab.",
 	"shell_commands_new_terminal": "Command palette and shortcut list entry that opens a terminal tab.",
@@ -87,7 +115,6 @@
 	"shell_commands_split_right": "Command palette and shortcut list entry that splits the pane and puts the active tab on the right.",
 	"shell_commands_start_stack": "Command palette and shortcut list entry that starts every service of the project.",
 	"shell_commands_still_running": "Title of the confirmation when closing a terminal tab whose foreground program is running. {name} is the program's name.",
-	"shell_commands_still_running_many": "Title of the question before closing several tabs; {names} lists the programs and agents running in them",
 	"shell_commands_stop_stack": "Command palette and shortcut list entry that stops every service of the project.",
 	"shell_commands_switch_branch": "Command palette and shortcut list entry that opens the branch picker. The ellipsis marks that it asks for input.",
 	"shell_commands_switch_to_older_tab": "Command palette and shortcut list entry that switches to the tab used before the previous one.",

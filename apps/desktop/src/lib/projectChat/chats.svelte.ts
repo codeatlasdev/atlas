@@ -14,6 +14,7 @@ import { host, hostCall } from "#lib/host.ts";
 import { hostEvents } from "#lib/hostEventsApp.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
+import { confirmLoss, lossesOf } from "#lib/shell/loses.ts";
 import { choiceDialog } from "#lib/stores/ask.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
@@ -252,6 +253,13 @@ async function endTerminal(tab: Tab) {
 
 /** The same tab, the same session, in the other place: the chat. */
 export async function toChat(tab: Tab): Promise<void> {
+	// The terminal ends for the chat to take the session: its helpers and commands end with it.
+	const losses = (await lossesOf([tab])).filter((l) => !l.known || l.helpers || l.commandCount);
+	const ok = await confirmLoss(losses, {
+		confirmLabel: m.shell_commands_close_tab(),
+		after: m.shell_commands_loss_ends_now(),
+	});
+	if (!ok) return;
 	const agent = tab.agent!;
 	const status = agents.status[tab.id];
 	const session = status?.session_id ?? undefined;

@@ -8,8 +8,6 @@
 	"shell_commands_close_other_tabs": "Fechar as outras abas",
 	"shell_commands_close_tab": "Fechar aba",
 	"shell_commands_close_tabs": "Fechar abas",
-	"shell_commands_closing_ends_it": "Fechar a aba encerra esse programa.",
-	"shell_commands_closing_ends_them": "Fechar as abas encerra esses processos.",
 	"shell_commands_command_palette": "Paleta de comandos",
 	"shell_commands_config": "Config",
 	"shell_commands_copy_service_url": "Copiar URL de {name}",
@@ -39,6 +37,50 @@
 	"shell_commands_jump": "Ir para worktree ou terminal",
 	"shell_commands_keyboard_shortcuts": "Atalhos de teclado",
 	"shell_commands_logs": "Logs",
+	"shell_commands_loss_can_undo": "Você pode desfazer por {seconds} segundos.",
+	"shell_commands_loss_closed": "{name} fechado",
+	"shell_commands_loss_closed_many": "{count} terminais fechados",
+	"shell_commands_loss_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countExact=*, countPlural=*": "{count} comandos rodando",
+				"countExact=*, countPlural=one": "{count} comando rodando",
+				"countExact=0, countPlural=*": "nenhum comando rodando"
+			},
+			"selectors": [
+				"countExact",
+				"countPlural"
+			]
+		}
+	],
+	"shell_commands_loss_ends_now": "O programa é encerrado quando você confirmar.",
+	"shell_commands_loss_has": "{name} tem {what}",
+	"shell_commands_loss_helpers": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countExact=*, countPlural=*": "{count} ajudantes trabalhando",
+				"countExact=*, countPlural=one": "{count} ajudante trabalhando",
+				"countExact=0, countPlural=*": "nenhum ajudante trabalhando"
+			},
+			"selectors": [
+				"countExact",
+				"countPlural"
+			]
+		}
+	],
+	"shell_commands_loss_keep": "Manter rodando",
+	"shell_commands_loss_many": "{count} terminais têm trabalho que seria encerrado",
+	"shell_commands_loss_too_late": "Era tarde demais: o programa já tinha sido encerrado",
 	"shell_commands_new_agent_session": "Nova sessão de agente",
 	"shell_commands_new_browser_tab": "Nova aba de navegador",
 	"shell_commands_new_terminal": "Novo terminal",
@@ -73,7 +115,6 @@
 	"shell_commands_split_right": "Dividir para a direita",
 	"shell_commands_start_stack": "Iniciar stack",
 	"shell_commands_still_running": "{name} ainda está em execução",
-	"shell_commands_still_running_many": "Ainda em execução: {names}",
 	"shell_commands_stop_stack": "Parar stack",
 	"shell_commands_switch_branch": "Trocar de branch…",
 	"shell_commands_switch_to_older_tab": "Ir para a aba recente anterior",

@@ -163,7 +163,10 @@ export class NativeView {
 				}
 				return "stop";
 			},
-			reload: () => this.call("term_reload", { tab: this.ids().tab }),
+			reload: async () => {
+				// `true`: the view was stuck and is gone; the next sync opens a new one on the same pty.
+				if (await this.call("term_reload", { tab: this.ids().tab })) await this.#surface.sync();
+			},
 		});
 	}
 

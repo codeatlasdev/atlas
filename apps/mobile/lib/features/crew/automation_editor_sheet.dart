@@ -17,6 +17,7 @@ import 'package:atlas_mobile/features/crew/automation_editor/limits_fields.dart'
 import 'package:atlas_mobile/features/crew/automation_editor/schedule_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/session_field.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/source_fields.dart';
+import 'package:atlas_mobile/features/crew/automations.dart';
 
 /// Show the automation editor sheet and return the resulting [Trigger], or null
 /// if the user cancelled.  Pass [existing] to edit an existing trigger.
@@ -122,33 +123,52 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
               ),
             ),
 
-            // Kind picker
+            // Kind picker: a kind the phone cannot change shows its name instead, so it never turns into another.
             FieldLabel(
               context
                   .l10n
                   .mobile_crew_automations_automation_editor_sheet_trigger,
             ),
             const SizedBox(height: Space.sm),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final k in AutomationKind.values)
-                  ChoiceChip(
-                    label: Text(
-                      k.labelIn(context.l10n),
-                      style: Theme.of(context).textTheme.bodySmall!
-                          .copyWith(color: AtlasColors.of(context).text),
-                    ),
-                    selected: _draft.kind == k,
-                    onSelected: (_) {
-                      _draft.kind = k;
-                      _refresh();
-                    },
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-              ],
-            ),
+            if (_draft.kind == AutomationKind.other) ...[
+              Text(
+                describeTrigger(
+                  context.l10n,
+                  widget.existing!.kind,
+                  unknown: context.l10n.mobile_crew_unknown_update,
+                ),
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                context
+                    .l10n
+                    .mobile_crew_automations_automation_editor_sheet_rest_on_computer,
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: AtlasColors.of(context).muted),
+              ),
+            ] else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final k in AutomationKind.values)
+                    if (k != AutomationKind.other)
+                      ChoiceChip(
+                        label: Text(
+                          k.labelIn(context.l10n),
+                          style: Theme.of(context).textTheme.bodySmall!
+                              .copyWith(color: AtlasColors.of(context).text),
+                        ),
+                        selected: _draft.kind == k,
+                        onSelected: (_) {
+                          _draft.kind = k;
+                          _refresh();
+                        },
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                ],
+              ),
             const SizedBox(height: Space.lg),
 
             // Kind-specific fields
@@ -177,6 +197,7 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
                 draft: _draft,
                 onChanged: _refresh,
               ),
+              AutomationKind.other => const SizedBox.shrink(),
             },
 
             const SizedBox(height: Space.lg),

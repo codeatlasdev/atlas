@@ -8,6 +8,7 @@
 	"mobile_crew_automations_automation_editor_sheet_edit_automation": "Edit automation",
 	"mobile_crew_automations_automation_editor_sheet_new_automation": "New automation",
 	"mobile_crew_automations_automation_editor_sheet_prompt": "Prompt",
+	"mobile_crew_automations_automation_editor_sheet_rest_on_computer": "The rest of this automation is edited on the computer.",
 	"mobile_crew_automations_automation_editor_sheet_trigger": "Trigger",
 	"mobile_crew_automations_automation_editor_sheet_what_should_do_when": "What should {crewmateName} do when this fires?",
 	"mobile_crew_automations_automations_at": "{dayLabel} at {timeLabel}{tzNote}",

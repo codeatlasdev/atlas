@@ -125,10 +125,8 @@ pub async fn feed<R, S>(
 {
     let mut head = vec![REPLAY];
     head.extend((seen as u32).to_le_bytes());
-    if replayed == 0 {
-        if !sink.send(std::mem::replace(&mut head, vec![DATA])) {
-            return;
-        }
+    if replayed == 0 && !sink.send(std::mem::replace(&mut head, vec![DATA])) {
+        return;
     }
     // Read into one buffer per stream; a frame is a right-sized copy, so a quiet terminal's frames stay small.
     let mut buf = vec![0u8; FRAME_BYTES];

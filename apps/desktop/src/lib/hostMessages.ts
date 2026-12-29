@@ -171,10 +171,17 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_busy();
 		case "hostd.too_many_clients":
 			return m.hostd_wire_too_many_clients();
-		case "hostd.part_off": {
-			const part = s("part");
-			return part === undefined ? undefined : m.hostd_wire_part_off({ part });
-		}
+		case "hostd.part_off":
+			switch (s("part")) {
+				case "chat":
+					return m.hostd_notice_chat_off();
+				case "crew":
+					return m.hostd_notice_crew_off();
+				case "phone":
+					return m.hostd_notice_phone_off();
+				default:
+					return m.hostd_wire_part_off();
+			}
 		case "crew.github_app.exists":
 			return m.hostd_wire_github_app_exists();
 		case "crew.github_app.code_expired":

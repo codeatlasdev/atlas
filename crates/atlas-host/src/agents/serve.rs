@@ -164,7 +164,7 @@ fn io_failure(pane: &str, sub: Option<&str>, path: &Path, e: &std::io::Error) ->
 /// The last lines of a transcript, for the first reply while the whole of it is being read.
 fn tail(path: &Path, len: u64) -> std::io::Result<Timeline> {
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::fs::open_regular(path)?;
     let from = len.saturating_sub(TAIL_BYTES);
     file.seek(SeekFrom::Start(from))?;
     let mut lines = BufReader::new(file);
@@ -187,7 +187,7 @@ fn tail(path: &Path, len: u64) -> std::io::Result<Timeline> {
 /// The items `[want.., before)`, read again from the mark before them.
 fn older(path: &Path, mark: (usize, u64), before: usize) -> std::io::Result<Timeline> {
     // tree-access: omp's session file of an agent the owner runs (a crewmate's hook cannot name one: hook_auth::scrub)
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::fs::open_regular(path)?;
     file.seek(SeekFrom::Start(mark.1))?;
     let mut lines = BufReader::new(file);
     let mut line = Vec::new();

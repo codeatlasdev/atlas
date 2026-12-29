@@ -142,9 +142,8 @@ fn why(row: &Row, files_shown: usize) -> String {
         Why::Draft => t!("cmd_status_why_draft"),
         Why::Behind(n) => t!("cmd_status_why_behind", n = *n),
         Why::Ready => t!("cmd_status_why_ready"),
-        Why::CiUnread => t!("cmd_status_why_ci_unread"),
-        Why::GreenNoPr => t!("cmd_status_why_green_no_pr"),
-        Why::NoCi => t!("cmd_status_why_no_ci"),
+        Why::Proven => t!("cmd_status_why_proven"),
+        Why::Unproven => t!("cmd_status_why_unproven"),
         Why::Nothing => String::new(),
     }
 }

@@ -1,5 +1,6 @@
 //! `atlas wt done`: a worktree goes only with proof that nothing is lost, and the branch stays.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -30,6 +31,8 @@ pub(super) struct Verdict {
     pub(super) proof: Proof,
     modified: Vec<String>,
     deleted: Vec<String>,
+    /// Ignored paths that go to the journal, so they stay on the disk.
+    pub(super) kept: Vec<String>,
 }
 
 /// The pull request of `branch`: `(state, head)`; `None` when `gh` cannot say.
@@ -49,8 +52,81 @@ async fn succeeds(dir: &Path, args: &[&str]) -> bool {
     git(dir, args).await.is_ok()
 }
 
-/// The processes whose working directory is inside `dir`.
-pub(super) fn processes_inside(dir: &Path) -> Result<Vec<u32>, String> {
+/// What GitHub says of every branch, asked once for a whole `gc`.
+#[derive(Default)]
+pub(super) struct Hub {
+    /// The newest open, else merged, pull request of a branch: `(state, head)`.
+    pulls: HashMap<String, (String, String)>,
+    /// Worktree heads a merged pull request contains.
+    landed: HashSet<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    head_ref_name: String,
+    head_ref_oid: String,
+    base_ref_name: String,
+}
+
+/// `None` when `gh` cannot say: an answer that is missing only takes a proof away.
+async fn listed(ctx: &Ctx, state: &str) -> Option<Vec<Listed>> {
+    let fields = "headRefName,headRefOid,baseRefName";
+    let args = [
+        "pr", "list", "--state", state, "--limit", "200", "--json", fields,
+    ];
+    let o = (ctx.gh)(args.map(str::to_string).to_vec()).await.ok()?;
+    serde_json::from_str(&o.stdout)
+        .ok()
+        .filter(|_| o.code == Some(0))
+}
+
+/// Of `heads`, those with commits the base lacks that a pull request merged into it contains: a batch, or a squash
+/// under another name. A head already on the base proves nothing by being in one (a new worktree is).
+async fn batched(repo: &Repo, merged: &[Listed], heads: &[&str]) -> HashSet<String> {
+    let base = default_base(&repo.root).await;
+    let into = base.trim_start_matches("origin/");
+    let merged: Vec<&str> = merged
+        .iter()
+        .filter(|p| p.base_ref_name == into)
+        .map(|p| p.head_ref_oid.as_str())
+        .collect();
+    let mut own = Vec::new();
+    for head in heads {
+        if !succeeds(&repo.root, &["merge-base", "--is-ancestor", head, &base]).await {
+            own.push(*head);
+        }
+    }
+    crate::merged::landed(&repo.root, &own, &merged)
+        .await
+        .unwrap_or_default()
+}
+
+impl Hub {
+    pub(super) async fn read(ctx: &Ctx, repo: &Repo) -> Self {
+        let (open, merged) = tokio::join!(listed(ctx, "open"), listed(ctx, "merged"));
+        let merged = merged.unwrap_or_default();
+        let heads: Vec<&str> = repo.trees.iter().map(|t| t.head.as_str()).collect();
+        let landed = batched(repo, &merged, &heads).await;
+        let mut pulls = HashMap::new();
+        let open = open.unwrap_or_default();
+        let all = open
+            .iter()
+            .map(|p| ("OPEN", p))
+            .chain(merged.iter().map(|p| ("MERGED", p)));
+        for (state, p) in all {
+            pulls
+                .entry(p.head_ref_name.clone())
+                .or_insert_with(|| (state.to_string(), p.head_ref_oid.clone()));
+        }
+        Self { pulls, landed }
+    }
+}
+
+/// The working directory of every other process.
+pub(super) type Cwds = Result<Vec<(u32, PathBuf)>, String>;
+
+pub(super) fn working_dirs() -> Cwds {
     // Windows cannot read another process's directory, and itself refuses to delete one that is in use.
     if cfg!(windows) {
         return Ok(Vec::new());
@@ -59,12 +135,22 @@ pub(super) fn processes_inside(dir: &Path) -> Result<Vec<u32>, String> {
     if table.is_empty() {
         return Err("the process list cannot be read".into());
     }
-    let dir = atlas_core::paths::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
     Ok(table
         .iter()
         .filter(|p| p.pid != std::process::id())
-        .filter(|p| atlas_core::procs::cwd(p.pid).is_some_and(|c| c.starts_with(&dir)))
-        .map(|p| p.pid)
+        .filter_map(|p| Some((p.pid, atlas_core::procs::cwd(p.pid)?)))
+        .collect())
+}
+
+/// The processes whose working directory is inside `dir`.
+pub(super) fn processes_inside(dir: &Path, cwds: &Cwds) -> Result<Vec<u32>, String> {
+    let dir = atlas_core::paths::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
+    Ok(cwds
+        .as_ref()
+        .map_err(String::clone)?
+        .iter()
+        .filter(|(_, cwd)| cwd.starts_with(&dir))
+        .map(|(pid, _)| *pid)
         .collect())
 }
 
@@ -135,9 +221,9 @@ async fn changes(t: &Tree) -> Result<Changes, Refusal> {
     Ok(c)
 }
 
-/// Every reason to keep `t`, or what proves it can go. Changes nothing.
-pub(super) async fn judge(ctx: &Ctx, repo: &Repo, t: &Tree) -> Result<Verdict, Refusal> {
-    let (path, name) = (t.path.display(), t.name());
+/// Somebody else's, or in use: who is there is asked before anything git says of it.
+fn in_use(ctx: &Ctx, repo: &Repo, t: &Tree, cwds: &Cwds) -> Result<(), Refusal> {
+    let path = t.path.display();
     let refuse =
         |code, message: String, next: Option<String>| Err(Refusal::new(code, message, next));
     if t.main {
@@ -163,7 +249,7 @@ pub(super) async fn judge(ctx: &Ctx, repo: &Repo, t: &Tree) -> Result<Verdict, R
             Some(format!("atlas wt done {}", nested.name())),
         );
     }
-    let inside = processes_inside(&t.path).map_err(|e| {
+    let inside = processes_inside(&t.path, cwds).map_err(|e| {
         Refusal::new(
             "wt.process",
             format!("cannot tell whether a process is inside {path}: {e}"),
@@ -178,9 +264,25 @@ pub(super) async fn judge(ctx: &Ctx, repo: &Repo, t: &Tree) -> Result<Verdict, R
             None,
         );
     }
-    let pr = match &t.branch {
-        Some(b) => pull_request(ctx, b).await,
-        None => None,
+    Ok(())
+}
+
+/// Every reason to keep `t`, or what proves it can go. Changes nothing.
+pub(super) async fn judge(
+    ctx: &Ctx,
+    repo: &Repo,
+    t: &Tree,
+    hub: Option<&Hub>,
+    cwds: &Cwds,
+) -> Result<Verdict, Refusal> {
+    in_use(ctx, repo, t, cwds)?;
+    let (path, name) = (t.path.display(), t.name());
+    let refuse =
+        |code, message: String, next: Option<String>| Err(Refusal::new(code, message, next));
+    let pr = match (&t.branch, hub) {
+        (Some(b), Some(hub)) => hub.pulls.get(b).cloned(),
+        (Some(b), None) => pull_request(ctx, b).await,
+        (None, _) => None,
     };
     if pr.as_ref().is_some_and(|(state, _)| state == "OPEN") {
         return refuse(
@@ -210,11 +312,22 @@ pub(super) async fn judge(ctx: &Ctx, repo: &Repo, t: &Tree) -> Result<Verdict, R
     }
     let dirty = !(modified.is_empty() && deleted.is_empty() && untracked.is_empty());
     modified.extend(untracked.iter().cloned());
-    if let Some(proof) = proof(repo, t, pr, dirty).await? {
+    let merged = pr.as_ref().is_some_and(|(state, _)| state == "MERGED");
+    let batch = match hub {
+        Some(hub) => hub.landed.contains(&t.head),
+        // Asked only when the branch's own pull request cannot prove it.
+        None if !dirty && !merged => {
+            let merged = listed(ctx, "merged").await.unwrap_or_default();
+            batched(repo, &merged, &[&t.head]).await.contains(&t.head)
+        }
+        None => false,
+    };
+    if let Some(proof) = proof(repo, t, pr, batch, dirty).await? {
         return Ok(Verdict {
             proof,
             modified,
             deleted,
+            kept: found.keep,
         });
     }
     let save_it = Some(format!("atlas wt save {name}"));
@@ -237,6 +350,7 @@ async fn proof(
     repo: &Repo,
     t: &Tree,
     pr: Option<(String, String)>,
+    batch: bool,
     dirty: bool,
 ) -> Result<Option<Proof>, Refusal> {
     let head = git(&t.path, &["rev-parse", "HEAD"])
@@ -251,6 +365,9 @@ async fn proof(
     .trim()
         != "0";
     if !dirty {
+        if batch {
+            return Ok(Some(Proof::MergedPr));
+        }
         if let Some((state, sha)) = &pr
             && state == "MERGED"
             && succeeds(&t.path, &["merge-base", "--is-ancestor", &head, sha]).await
@@ -325,7 +442,7 @@ pub async fn done(ctx: &Ctx, repo: &Repo, name: &str, dry_run: bool) -> Result<D
     if !dry_run {
         journal::recover(&ctx.base, &repo.root, &t.path).await?;
     }
-    let verdict = judge(ctx, repo, t).await?;
+    let verdict = judge(ctx, repo, t, None, &working_dirs()).await?;
     let out = Done {
         name: t.name(),
         path: t.path.to_string_lossy().into_owned(),

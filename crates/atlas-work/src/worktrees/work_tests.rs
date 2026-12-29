@@ -350,7 +350,7 @@ async fn gc_changes_nothing_without_apply_and_removes_only_what_landed() {
 
     let repo = w.open().await;
     git(&w.repo, &["fetch", "-q", "origin"]);
-    let rows = gc::gc(&w.ctx, &repo, false, std::time::Duration::ZERO)
+    let rows = gc::gc(&w.ctx, &repo, false, std::time::Duration::ZERO, &|_| {})
         .await
         .unwrap();
     let seen: Vec<_> = rows.iter().map(|r| (r.name.as_str(), r.action)).collect();
@@ -360,7 +360,7 @@ async fn gc_changes_nothing_without_apply_and_removes_only_what_landed() {
     );
     assert!(landed.is_dir() && idle.join("node_modules/x/index.js").is_file());
 
-    gc::gc(&w.ctx, &repo, true, std::time::Duration::ZERO)
+    gc::gc(&w.ctx, &repo, true, std::time::Duration::ZERO, &|_| {})
         .await
         .unwrap();
     assert!(!landed.exists());
@@ -389,4 +389,61 @@ async fn adopt_moves_a_worktree_made_elsewhere_into_the_home() {
     let (_, rows) = adopt::adopt(&w.ctx, &repo, false, false).await.unwrap();
     assert!(rows[0].moved, "{:?}", rows[0].reasons);
     assert!(w.root.join("worktrees/shop/old/kept.txt").is_file());
+}
+
+/// A branch that went in inside one batch pull request: never on the remote under its own name, and git sees unmerged
+/// commits. The merged head that contains it is the proof, for `done` and for `gc`.
+#[tokio::test]
+async fn a_branch_inside_a_merged_batch_is_done() {
+    let mut w = world();
+    let part = w.make("part").await;
+    let fresh = w.make("fresh").await;
+    write(&part, "kept.txt", "part\n");
+    git(&part, &["commit", "-qam", "part"]);
+    let batch = w.make("batch").await;
+    git(&batch, &["merge", "-q", "--no-edit", "part"]);
+    write(&batch, "kept.txt", "fixed in the batch\n");
+    git(&batch, &["commit", "-qam", "batch"]);
+    let head = git(&batch, &["rev-parse", "HEAD"]).trim().to_string();
+    git(&w.repo, &["merge", "-q", "--squash", "batch"]);
+    git(&w.repo, &["commit", "-qm", "batch"]);
+    write(&w.repo, "kept.txt", "changed again\n");
+    git(&w.repo, &["commit", "-qam", "later"]);
+    git(&w.repo, &["push", "-q", "origin", "main"]);
+    assert_eq!(w.done("part").await.unwrap_err().code, "wt.unpushed");
+
+    let merged =
+        json!([{"headRefName": "batch", "headRefOid": head, "baseRefName": "main"}]).to_string();
+    w.ctx.gh = Box::new(move |args| {
+        let (code, stdout) = match (args[1].as_str(), args.contains(&"merged".into())) {
+            ("list", true) => (0, merged.clone()),
+            ("list", false) => (0, "[]".into()),
+            _ => (1, String::new()),
+        };
+        Box::pin(async move {
+            Ok(Out {
+                code: Some(code),
+                stdout,
+                stderr: String::new(),
+            })
+        })
+    });
+    let repo = w.open().await;
+    let rows = gc::gc(
+        &w.ctx,
+        &repo,
+        false,
+        std::time::Duration::from_secs(3600),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let action = |name: &str| rows.iter().find(|r| r.name == name).unwrap().action;
+    assert_eq!(action("part"), gc::Action::Remove);
+    // In the history of the batch too, but it has nothing of its own to have landed.
+    assert_eq!(action("fresh"), gc::Action::Keep);
+    assert!(fresh.is_dir());
+    let gone = w.done("part").await.unwrap();
+    assert_eq!(gone.proof, done::Proof::MergedPr);
+    assert!(!part.exists());
 }

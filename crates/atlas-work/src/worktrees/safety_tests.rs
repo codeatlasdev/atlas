@@ -163,7 +163,7 @@ async fn gc_trims_only_what_nobody_worked_in_for_a_day() {
     write(&wt, "new.txt", "work");
     let day = Duration::from_secs(24 * 3600);
     let repo = w.open().await;
-    let rows = gc::gc(&w.ctx, &repo, true, day).await.unwrap();
+    let rows = gc::gc(&w.ctx, &repo, true, day, &|_| {}).await.unwrap();
     assert_eq!(rows[0].action, gc::Action::Keep);
     assert!(wt.join("node_modules/x/index.js").is_file());
 
@@ -176,7 +176,7 @@ async fn gc_trims_only_what_nobody_worked_in_for_a_day() {
     ] {
         age(&path, 30);
     }
-    let rows = gc::gc(&w.ctx, &repo, false, day).await.unwrap();
+    let rows = gc::gc(&w.ctx, &repo, false, day, &|_| {}).await.unwrap();
     assert_eq!(rows[0].action, gc::Action::Trim);
     assert!(rows[0].last_used.is_some());
 }

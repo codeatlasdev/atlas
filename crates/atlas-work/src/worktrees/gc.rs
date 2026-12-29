@@ -1,5 +1,6 @@
 //! `atlas wt gc`: landed worktrees go through [`done`](super::done); idle ones give back only what their tools rebuild.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +26,8 @@ pub struct Row {
     pub action: Action,
     /// The code of what keeps it (`done`'s), when something does.
     pub reason: Option<&'static str>,
+    /// What makes it safe to remove.
+    pub proof: Option<Proof>,
     /// Physical bytes this frees; blocks shared with a clone are not counted.
     pub bytes: u64,
     /// What `trim` deletes, relative to the worktree.
@@ -72,6 +75,24 @@ async fn landed(t: &Tree, proof: Proof) -> bool {
 
 /// `CACHEDIR.TAG` folders and `node_modules`, none holding a tracked file.
 async fn rebuildable(wt: &Path) -> Vec<String> {
+    let root = wt.to_path_buf();
+    let found = tokio::task::spawn_blocking(move || marked(&root))
+        .await
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for rel in found {
+        if git(wt, &["ls-files", "--", &rel])
+            .await
+            .is_ok_and(|s| s.is_empty())
+        {
+            out.push(rel);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn marked(wt: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut todo = vec![wt.to_path_buf()];
     while let Some(dir) = todo.pop() {
@@ -92,87 +113,154 @@ async fn rebuildable(wt: &Path) -> Vec<String> {
             }
         }
     }
-    let mut out = Vec::new();
-    for rel in found {
-        if git(wt, &["ls-files", "--", &rel])
-            .await
-            .is_ok_and(|s| s.is_empty())
-        {
-            out.push(rel);
-        }
-    }
-    out.sort();
-    out
+    found
 }
 
-pub async fn gc(ctx: &Ctx, repo: &Repo, apply: bool, idle: Duration) -> Result<Vec<Row>, Refusal> {
+/// Every worktree but the primary, judged at once; with `apply`, what can go goes, one at a time, and `done` hears of
+/// each as it happens. What fails for one stays with that one.
+pub async fn gc(
+    ctx: &Ctx,
+    repo: &Repo,
+    apply: bool,
+    idle: Duration,
+    done: &dyn Fn(&Row),
+) -> Result<Vec<Row>, Refusal> {
+    let mut broken = HashMap::new();
     if apply {
         let _ = git(&repo.root, &["fetch", "-q", "--prune", "origin"]).await;
         journal::expire(&ctx.base, &repo.root);
-    }
-    let mut rows = Vec::new();
-    for t in repo.trees.iter().filter(|t| !t.main && t.path.is_dir()) {
-        let mut row = Row {
-            name: t.name(),
-            path: t.path.to_string_lossy().into_owned(),
-            action: Action::Keep,
-            reason: None,
-            bytes: 0,
-            folders: Vec::new(),
-            last_used: None,
-        };
         // A removal that was killed left its files in the journal: they go back before anything is judged.
-        if apply && let Err(e) = journal::recover(&ctx.base, &repo.root, &t.path).await {
-            row.reason = Some(e.code);
-            rows.push(row);
-            continue;
+        for t in &repo.trees {
+            if let Err(e) = journal::recover(&ctx.base, &repo.root, &t.path).await {
+                broken.insert(t.path.clone(), e.code);
+            }
         }
-        let used = last_used(t).await;
-        row.last_used = used.and_then(|at| Some(at.duration_since(UNIX_EPOCH).ok()?.as_secs()));
-        let verdict = done::judge(ctx, repo, t).await;
-        let remove = match &verdict {
-            Ok(v) => landed(t, v.proof).await,
-            Err(e) => {
-                row.reason = Some(e.code);
-                false
-            }
-        };
-        if remove {
-            row.action = Action::Remove;
-            // What goes to the journal stays on the disk for 14 days.
-            let moved = super::ignored::ignored(Some(&repo.root), &t.path)
-                .await?
-                .keep;
-            let kept: u64 = moved.iter().map(|rel| physical(&t.path.join(rel))).sum();
-            row.bytes = physical(&t.path).saturating_sub(kept);
-            if apply
-                && let Ok(v) = verdict
-                && let Err(e) = done::remove(ctx, repo, t, v).await
-            {
-                (row.action, row.reason, row.bytes) = (Action::Keep, Some(e.code), 0);
-            }
-        } else if !matches!(row.reason, Some("wt.locked" | "wt.process" | "wt.nested"))
-            // Unknown is not idle.
-            && used.is_some_and(|at| at.elapsed().unwrap_or_default() >= idle)
-        {
-            // Idle: nobody inside, nobody else's lock and no work for a while.
-            row.folders = rebuildable(&t.path).await;
-            if !row.folders.is_empty() {
-                row.action = Action::Trim;
-                for rel in &row.folders {
-                    let dir = t.path.join(rel);
-                    row.bytes += physical(&dir);
-                    if apply && let Err(e) = std::fs::remove_dir_all(&dir) {
-                        return Err(format!("{}: {e}", dir.display()).into());
-                    }
-                }
-            }
+    }
+    let hub = done::Hub::read(ctx, repo).await;
+    let cwds = done::working_dirs();
+    let cores = std::thread::available_parallelism().map_or(8, std::num::NonZero::get);
+    let turns = tokio::sync::Semaphore::new(cores * 2);
+    let others = repo.trees.iter().filter(|t| !t.main && t.path.is_dir());
+    let looked = crate::status::all(others.map(|t| {
+        let (turns, hub, cwds, broken) = (&turns, &hub, &cwds, &broken);
+        async move {
+            let _turn = turns.acquire().await;
+            let row = match broken.get(&t.path) {
+                Some(code) => Row {
+                    reason: Some(code),
+                    ..Row::new(t)
+                },
+                None => look(ctx, repo, t, idle, hub, cwds).await,
+            };
+            (t, row)
+        }
+    }))
+    .await;
+    let mut rows = Vec::with_capacity(looked.len());
+    for (t, mut row) in looked {
+        if apply && row.action != Action::Keep {
+            act(ctx, repo, t, &hub, &mut row).await;
+            done(&row);
         }
         rows.push(row);
     }
     // Landed ones go first, then the biggest.
     rows.sort_by_key(|r| (r.action != Action::Remove, std::cmp::Reverse(r.bytes)));
     Ok(rows)
+}
+
+impl Row {
+    fn new(t: &Tree) -> Self {
+        Self {
+            name: t.name(),
+            path: t.path.to_string_lossy().into_owned(),
+            action: Action::Keep,
+            reason: None,
+            proof: None,
+            bytes: 0,
+            folders: Vec::new(),
+            last_used: None,
+        }
+    }
+}
+
+/// What would happen to `t`. Changes nothing; bytes are measured only for what would be removed or trimmed.
+async fn look(
+    ctx: &Ctx,
+    repo: &Repo,
+    t: &Tree,
+    idle: Duration,
+    hub: &done::Hub,
+    cwds: &done::Cwds,
+) -> Row {
+    let mut row = Row::new(t);
+    let used = last_used(t).await;
+    row.last_used = used.and_then(|at| Some(at.duration_since(UNIX_EPOCH).ok()?.as_secs()));
+    let verdict = done::judge(ctx, repo, t, Some(hub), cwds).await;
+    let mut kept = Vec::new();
+    let remove = match verdict {
+        Ok(v) if landed(t, v.proof).await => {
+            row.proof = Some(v.proof);
+            kept = v.kept;
+            true
+        }
+        Ok(_) => false,
+        Err(e) => {
+            row.reason = Some(e.code);
+            false
+        }
+    };
+    if remove {
+        // What goes to the journal stays on the disk for 14 days.
+        row.action = Action::Remove;
+        let all = measure(vec![t.path.clone()]).await;
+        let kept = kept.iter().map(|rel| t.path.join(rel)).collect();
+        row.bytes = all.saturating_sub(measure(kept).await);
+    } else if !matches!(row.reason, Some("wt.locked" | "wt.process" | "wt.nested"))
+        // Unknown is not idle.
+        && used.is_some_and(|at| at.elapsed().unwrap_or_default() >= idle)
+    {
+        // Idle: nobody inside, nobody else's lock and no work for a while.
+        row.folders = rebuildable(&t.path).await;
+        if !row.folders.is_empty() {
+            row.action = Action::Trim;
+            row.bytes = measure(row.folders.iter().map(|rel| t.path.join(rel)).collect()).await;
+        }
+    }
+    row
+}
+
+/// Size walks at once: more only fight over the file system (measured: 24 took twice the CPU for no less time).
+static WALKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+async fn measure(paths: Vec<PathBuf>) -> u64 {
+    let _turn = WALKS.acquire().await;
+    tokio::task::spawn_blocking(move || paths.iter().map(|p| physical(p)).sum())
+        .await
+        .unwrap_or_default()
+}
+
+/// Does what [`look`] said, after asking again: somebody may have come in since.
+async fn act(ctx: &Ctx, repo: &Repo, t: &Tree, hub: &done::Hub, row: &mut Row) {
+    let cwds = done::working_dirs();
+    let failed = match row.action {
+        Action::Remove => match done::judge(ctx, repo, t, Some(hub), &cwds).await {
+            Ok(v) => done::remove(ctx, repo, t, v).await.err().map(|e| e.code),
+            Err(e) => Some(e.code),
+        },
+        Action::Trim => match done::processes_inside(&t.path, &cwds) {
+            Ok(inside) if inside.is_empty() => row
+                .folders
+                .iter()
+                .any(|rel| std::fs::remove_dir_all(t.path.join(rel)).is_err())
+                .then_some("wt.unknown"),
+            _ => Some("wt.process"),
+        },
+        Action::Keep => None,
+    };
+    if failed.is_some() {
+        (row.action, row.reason, row.bytes) = (Action::Keep, failed, 0);
+    }
 }
 
 /// The newest sign of work: the index, the reflog of HEAD and the changed files.

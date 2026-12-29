@@ -34,6 +34,30 @@ pub(crate) fn proven_in(repo: &Repo, tree: &str) -> bool {
     proof::Proofs::new(repo).gate_is_fresh(tree)
 }
 
+/// A whole run of one tree: who ran it, when, and whether it still counts.
+#[derive(Debug, Clone, Serialize)]
+pub struct Proven {
+    pub at: String,
+    pub by: String,
+    pub fresh: bool,
+}
+
+/// The proof of each of `trees` in the clone holding `root`, in their order.
+pub fn proofs(root: &std::path::Path, trees: &[&str]) -> Vec<Option<Proven>> {
+    let proofs = git::Repo::open(root).ok().map(|r| proof::Proofs::new(&r));
+    trees
+        .iter()
+        .map(|tree| {
+            let by = proofs.as_ref()?.gate(tree)?;
+            Some(Proven {
+                fresh: by.fresh(),
+                at: by.at,
+                by: by.by,
+            })
+        })
+        .collect()
+}
+
 /// What to run and where.
 pub struct Request<'a> {
     /// The folder of the project's `atlas.yaml`.

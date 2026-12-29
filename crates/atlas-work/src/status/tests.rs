@@ -322,15 +322,8 @@ async fn pushed_work_is_decided_by_its_pull_request_and_ci() {
         ("ready", Some("atlas land 8 --dry-run"), true)
     );
     assert!(row(&d, "remote-only").worktree.is_none());
-    assert_eq!(
-        said(&d, "green"),
-        (
-            "green_no_pr",
-            Some("gh pr create --draft --fill --head green"),
-            false
-        )
-    );
-    assert_eq!(said(&d, "noci"), ("no_ci", Some("atlas check"), false));
+    assert_eq!(said(&d, "green"), ("unproven", Some("atlas check"), false));
+    assert_eq!(said(&d, "noci"), ("unproven", Some("atlas check"), false));
 
     r.answer("annotations", serde_json::json!([{"annotation_level": "failure", "message": "Process completed with exit code 1."}]));
     commit(&r.main, "moved.txt", "m\n");
@@ -341,14 +334,6 @@ async fn pushed_work_is_decided_by_its_pull_request_and_ci() {
     assert_eq!(
         said(&d, "ready"),
         ("green_behind", Some("atlas land 7"), false)
-    );
-
-    // The runs alone unread: a pushed branch with no pull request does not know its CI.
-    std::fs::write(r.at().join("answers/runs"), "not json").unwrap();
-    let d = r.status().await;
-    assert_eq!(
-        said(&d, "green"),
-        ("ci_unread", Some("gh run list --branch green"), false)
     );
 
     // GitHub down: unread, never "no pull request".
@@ -727,4 +712,40 @@ fn a_subagent_is_the_session_that_started_it() {
     assert_eq!(holder::root_session("child".into(), Some(&child)), "root");
     assert_eq!(holder::root_session("root".into(), Some(&root)), "root");
     assert_eq!(holder::root_session("x".into(), None), "x");
+}
+
+/// A whole `atlas check` of the tree of HEAD turns "check it" into "land it", for as long as it counts.
+#[tokio::test]
+async fn a_proved_tree_is_ready_to_land() {
+    let r = Repo::new();
+    let (dir, _) = r.pushed("proved", "p.txt");
+    let tree = git(&dir, &["rev-parse", "HEAD^{tree}"]);
+    let ask = || async {
+        let mut opts = Options::new(Ok(Vec::new()), Ok(Vec::new()));
+        opts.gh = r.at().join("gh");
+        opts.home = r.at();
+        status(&dir, opts).await.unwrap()
+    };
+    let d = ask().await;
+    assert_eq!(said(&d, "proved"), ("unproven", Some("atlas check"), false));
+
+    let proofs = r.main.join(".git/atlas-proofs");
+    std::fs::create_dir(&proofs).unwrap();
+    let write = |at: std::time::SystemTime| {
+        let at = atlas_core::time::utc_rfc3339(at);
+        let body = serde_json::json!({"by": dir, "at": at, "id": "x"});
+        std::fs::write(proofs.join(format!("gate-{tree}.json")), body.to_string()).unwrap();
+    };
+    write(std::time::SystemTime::now());
+    let d = ask().await;
+    assert_eq!(
+        said(&d, "proved"),
+        ("proven", Some("atlas land proved"), false)
+    );
+    assert!(row(&d, "proved").proof.as_ref().unwrap().fresh);
+
+    write(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86400));
+    let d = ask().await;
+    assert_eq!(said(&d, "proved").0, "unproven");
+    assert!(!row(&d, "proved").proof.as_ref().unwrap().fresh);
 }

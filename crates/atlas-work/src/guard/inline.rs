@@ -242,11 +242,15 @@ fn arguments<'a>(code: &[u8], lits: &'a [Lit], open: usize, paren: bool) -> &'a 
 }
 
 pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
-    let code = source.as_bytes();
-    let lits = scan(code, lang);
+    let lits = scan(source.as_bytes(), lang);
+    command_lines(source, &lits, hooks)
+        .or_else(|| argv_runs(source, &lits, hooks))
+        .or_else(|| path_calls(source, &lits, hooks))
+}
 
+fn command_lines(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
     // 1. command lines. A multi-line literal is data (a document being written) unless it is handed to a shell call.
-    for l in &lits {
+    for l in lits {
         if l.text.trim().is_empty() {
             continue;
         }
@@ -263,6 +267,10 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
             return v;
         }
     }
+    None
+}
+
+fn argv_runs(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
     // 2. argv runs: "git", "-C", "/x", "clean"
     let mut k = 0;
     while k < lits.len() {
@@ -278,6 +286,11 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
         }
         k = e + 1;
     }
+    None
+}
+
+fn path_calls(source: &str, lits: &[Lit], hooks: &dyn Hooks) -> Verdict {
+    let code = source.as_bytes();
     // 3. calls that delete, move or write a literal path
     let mut i = 0;
     while i < code.len() {
@@ -304,7 +317,7 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
         } else {
             spaced.min(code.len())
         };
-        let args = arguments(code, &lits, open, paren);
+        let args = arguments(code, lits, open, paren);
         let mut kind = known;
         let mut paths: Vec<&str> = args.iter().map(|l| l.text.as_str()).collect();
         let method = at > 0 && code[at - 1] == b'.';
@@ -321,7 +334,7 @@ pub(super) fn verdict(source: &str, lang: &Lang, hooks: &dyn Hooks) -> Verdict {
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
             if let Some(from) = source[line..at].rfind("Path(") {
                 kind = Some(k);
-                paths = arguments(code, &lits, line + from + 4, true)
+                paths = arguments(code, lits, line + from + 4, true)
                     .iter()
                     .map(|l| l.text.as_str())
                     .collect();

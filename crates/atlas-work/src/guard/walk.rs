@@ -408,176 +408,219 @@ fn cd(ctx: &Ctx, args: &[String], state: &mut State) -> Verdict {
 fn walk(ctx: &Ctx, segments: &[Segment], state: &mut State) -> Verdict {
     for (k, segment) in segments.iter().enumerate() {
         let before = k.checked_sub(1).map(|b| &segments[b]);
-        for target in &segment.writes {
-            let v = write_verdict(ctx, &expand(ctx, state, target), &state.cwd);
-            if v.is_some() {
-                return v;
-            }
-        }
-        let expanded: Vec<String> = segment
-            .words
-            .iter()
-            .map(|w| expand(ctx, state, w))
-            .collect();
-        let (words, env) = unwrap(&expanded);
-        let Some((first, args)) = words.split_first() else {
-            // A bare `GIT_DIR=x` lasts for the rest of the script.
-            state
-                .env
-                .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-            continue;
-        };
-        // The script this command runs sees the variables so far and its own.
-        let inner = || {
-            let mut inner = state.clone();
-            inner
-                .env
-                .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-            inner
-        };
-        let cmd = cmd_name(first);
-        let lower = cmd.to_ascii_lowercase();
-        let lc = lower.as_str();
-        let input = fed_input(segment, before);
-        let program = input.as_ref().and_then(|_| stdin_program(cmd, args));
-        let code_of = |code: &str, lang: &Lang| inline::verdict(code, lang, &Code { ctx, state });
-        // `bun run pr:merge` runs `gh pr merge` in a subprocess the command text never shows.
-        let merges = matches!(
-            cmd,
-            "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn" | "node" | "tsx"
-        ) && args
-            .iter()
-            .flat_map(|a| a.split_whitespace())
-            .any(|w| w == "pr:merge" || w.contains("pr-merge.ts"))
-            && !args.iter().any(|a| a == "--dry-run");
-        let v = if merges && ctx.strict(&state.cwd) {
-            ctx.deny(Action::Merge, MERGE_REFUSED.into())
-        } else if let (Some(program), Some(input)) = (&program, &input) {
-            match program {
-                Program::Shell => walk(ctx, &shell::parse(input), &mut inner()),
-                Program::Code(lang) => code_of(input, lang),
-            }
-        } else {
-            match cmd {
-                "cd" | "pushd" => cd(ctx, args, state),
-                "export" | "local" | "readonly" | "declare" => {
-                    for (name, value) in args.iter().filter_map(|a| assignment(a)) {
-                        state.env.insert(name.to_string(), value.to_string());
-                    }
-                    None
-                }
-                "for" => {
-                    let name = args.first().cloned().unwrap_or_default();
-                    state.env.insert(name, LOOP.to_string());
-                    None
-                }
-                "read" => {
-                    for a in args {
-                        if assignment(&format!("{a}=")).is_some() {
-                            state.env.insert(a.clone(), LOOP.to_string());
-                        }
-                    }
-                    None
-                }
-                "lsp" | "ast_edit" => tool(ctx, cmd, args, segment.stdin.as_deref(), state),
-                "git" => {
-                    let lookup = |name: &str| {
-                        env.iter()
-                            .rev()
-                            .find(|(k, _)| *k == name)
-                            .map(|(_, v)| v.to_string())
-                            .or_else(|| state.env.get(name).cloned())
-                    };
-                    git::verdict(ctx, args, state, &lookup)
-                }
-                "gh" => git::gh_verdict(ctx, args, &state.cwd),
-                c if SHELLS.contains(&c) => args
-                    .iter()
-                    .position(|a| shell_c(a))
-                    .and_then(|c| args.get(c + 1))
-                    .and_then(|script| walk(ctx, &shell::parse(script), &mut inner())),
-                "eval" => walk(ctx, &shell::parse(&args.join(" ")), &mut inner()),
-                "dd" => args
-                    .iter()
-                    .filter_map(|a| a.strip_prefix("of="))
-                    .find_map(|a| write_verdict(ctx, a, &state.cwd)),
-                "find" => find(ctx, args, state),
-                "rsync" => rsync(ctx, args, state),
-                "xargs" | "parallel" => xargs(ctx, cmd, args, before, state),
-                _ if PERMISSION.contains(&lc) => {
-                    let recursive = args.iter().any(|a| {
-                        a == "--recursive"
-                            || a.strip_prefix('-').is_some_and(|f| {
-                                f.chars()
-                                    .take_while(char::is_ascii_alphabetic)
-                                    .any(|c| c == 'r' || c == 'R')
-                            })
-                    });
-                    recursive
-                        .then(|| {
-                            let paths = args
-                                .iter()
-                                .map(String::as_str)
-                                .filter(|a| !a.starts_with('-'))
-                                .skip(1);
-                            first_delete(ctx, paths, &state.cwd, &format!("{cmd} -R on"))
-                        })
-                        .flatten()
-                }
-                "sed" | "perl" => {
-                    let in_place = args.iter().any(|a| {
-                        (cmd == "sed" && a.starts_with("--in-place"))
-                            || a.strip_prefix('-').is_some_and(|f| {
-                                f.chars()
-                                    .take_while(char::is_ascii_alphabetic)
-                                    .any(|c| c == 'i')
-                            })
-                    });
-                    inline_code(cmd, args)
-                        .and_then(|(code, lang)| code_of(&code, &lang))
-                        .or_else(|| {
-                            in_place
-                                .then(|| {
-                                    in_place_files(cmd, args)
-                                        .into_iter()
-                                        .find_map(|p| write_verdict(ctx, p, &state.cwd))
-                                })
-                                .flatten()
-                        })
-                }
-                c if is_script(c) => {
-                    inline_code(cmd, args).and_then(|(code, lang)| code_of(&code, &lang))
-                }
-                _ if writer(cmd).is_some() || DELETERS.contains(&lc) => {
-                    let paths = writer_paths(cmd, args);
-                    bulk(ctx, lc, args, &paths, state)
-                        .or_else(|| {
-                            writer(cmd).and_then(|_| {
-                                paths.iter().find_map(|p| write_verdict(ctx, p, &state.cwd))
-                            })
-                        })
-                        .or_else(|| {
-                            if !DELETERS.contains(&lc) {
-                                return None;
-                            }
-                            // `mv a b` removes `a`; with `-t` every path is a source.
-                            let moves = lc == "mv" || lc == "move-item";
-                            let keep = paths.len() - usize::from(moves && !paths.is_empty());
-                            let target = (moves && args.iter().any(|a| a == "-t"))
-                                .then(|| paths.last().copied())
-                                .flatten();
-                            let gone = paths[..keep].iter().copied().chain(target);
-                            first_delete(ctx, gone, &state.cwd, cmd)
-                        })
-                }
-                _ => None,
-            }
-        };
+        let v = one(ctx, segment, before, state);
         if v.is_some() {
             return v;
         }
     }
     None
+}
+
+/// One simple command: where it writes, then what it runs.
+fn one(ctx: &Ctx, segment: &Segment, before: Option<&Segment>, state: &mut State) -> Verdict {
+    for target in &segment.writes {
+        let v = write_verdict(ctx, &expand(ctx, state, target), &state.cwd);
+        if v.is_some() {
+            return v;
+        }
+    }
+    let expanded: Vec<String> = segment
+        .words
+        .iter()
+        .map(|w| expand(ctx, state, w))
+        .collect();
+    let (words, env) = unwrap(&expanded);
+    let Some((first, args)) = words.split_first() else {
+        // A bare `GIT_DIR=x` lasts for the rest of the script.
+        state
+            .env
+            .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        return None;
+    };
+    // The script this command runs sees the variables so far and its own.
+    let inner = || {
+        let mut inner = state.clone();
+        inner
+            .env
+            .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        inner
+    };
+    let cmd = cmd_name(first);
+    let input = fed_input(segment, before);
+    let program = input.as_ref().and_then(|_| stdin_program(cmd, args));
+    let code_of = |code: &str, lang: &Lang| inline::verdict(code, lang, &Code { ctx, state });
+    // `bun run pr:merge` runs `gh pr merge` in a subprocess the command text never shows.
+    let merges = matches!(
+        cmd,
+        "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn" | "node" | "tsx"
+    ) && args
+        .iter()
+        .flat_map(|a| a.split_whitespace())
+        .any(|w| w == "pr:merge" || w.contains("pr-merge.ts"))
+        && !args.iter().any(|a| a == "--dry-run");
+    if merges && ctx.strict(&state.cwd) {
+        ctx.deny(Action::Merge, MERGE_REFUSED.into())
+    } else if let (Some(program), Some(input)) = (&program, &input) {
+        match program {
+            Program::Shell => walk(ctx, &shell::parse(input), &mut inner()),
+            Program::Code(lang) => code_of(input, lang),
+        }
+    } else {
+        let call = Call {
+            cmd,
+            args,
+            env: &env,
+            segment,
+            before,
+        };
+        run(ctx, &call, state)
+    }
+}
+
+struct Call<'a> {
+    cmd: &'a str,
+    args: &'a [String],
+    env: &'a [(&'a str, &'a str)],
+    segment: &'a Segment,
+    before: Option<&'a Segment>,
+}
+
+/// What the command itself does.
+fn run(ctx: &Ctx, call: &Call, state: &mut State) -> Verdict {
+    let &Call {
+        cmd,
+        args,
+        env,
+        segment,
+        before,
+    } = call;
+    let lower = cmd.to_ascii_lowercase();
+    let lc = lower.as_str();
+    // The script this command runs sees the variables so far and its own.
+    let inner = || {
+        let mut inner = state.clone();
+        inner
+            .env
+            .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        inner
+    };
+    let code_of = |code: &str, lang: &Lang| inline::verdict(code, lang, &Code { ctx, state });
+    match cmd {
+        "cd" | "pushd" => cd(ctx, args, state),
+        "export" | "local" | "readonly" | "declare" => {
+            for (name, value) in args.iter().filter_map(|a| assignment(a)) {
+                state.env.insert(name.to_string(), value.to_string());
+            }
+            None
+        }
+        "for" => {
+            let name = args.first().cloned().unwrap_or_default();
+            state.env.insert(name, LOOP.to_string());
+            None
+        }
+        "read" => {
+            for a in args {
+                if assignment(&format!("{a}=")).is_some() {
+                    state.env.insert(a.clone(), LOOP.to_string());
+                }
+            }
+            None
+        }
+        "lsp" | "ast_edit" => tool(ctx, cmd, args, segment.stdin.as_deref(), state),
+        "git" => {
+            let lookup = |name: &str| {
+                env.iter()
+                    .rev()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+                    .or_else(|| state.env.get(name).cloned())
+            };
+            git::verdict(ctx, args, state, &lookup)
+        }
+        "gh" => git::gh_verdict(ctx, args, &state.cwd),
+        c if SHELLS.contains(&c) => args
+            .iter()
+            .position(|a| shell_c(a))
+            .and_then(|c| args.get(c + 1))
+            .and_then(|script| walk(ctx, &shell::parse(script), &mut inner())),
+        "eval" => walk(ctx, &shell::parse(&args.join(" ")), &mut inner()),
+        "dd" => args
+            .iter()
+            .filter_map(|a| a.strip_prefix("of="))
+            .find_map(|a| write_verdict(ctx, a, &state.cwd)),
+        "find" => find(ctx, args, state),
+        "rsync" => rsync(ctx, args, state),
+        "xargs" | "parallel" => xargs(ctx, cmd, args, before, state),
+        _ if PERMISSION.contains(&lc) => permission(ctx, cmd, args, state),
+        "sed" | "perl" => editor(ctx, cmd, args, state),
+        c if is_script(c) => inline_code(cmd, args).and_then(|(code, lang)| code_of(&code, &lang)),
+        _ if writer(cmd).is_some() || DELETERS.contains(&lc) => writers(ctx, cmd, lc, args, state),
+        _ => None,
+    }
+}
+
+fn permission(ctx: &Ctx, cmd: &str, args: &[String], state: &State) -> Verdict {
+    let recursive = args.iter().any(|a| {
+        a == "--recursive"
+            || a.strip_prefix('-').is_some_and(|f| {
+                f.chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .any(|c| c == 'r' || c == 'R')
+            })
+    });
+    if !recursive {
+        return None;
+    }
+    let paths = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .skip(1);
+    first_delete(ctx, paths, &state.cwd, &format!("{cmd} -R on"))
+}
+
+/// `sed` and `perl`: a program in the arguments, or files edited in place.
+fn editor(ctx: &Ctx, cmd: &str, args: &[String], state: &State) -> Verdict {
+    let in_place = args.iter().any(|a| {
+        (cmd == "sed" && a.starts_with("--in-place"))
+            || a.strip_prefix('-').is_some_and(|f| {
+                f.chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .any(|c| c == 'i')
+            })
+    });
+    inline_code(cmd, args)
+        .and_then(|(code, lang)| inline::verdict(&code, &lang, &Code { ctx, state }))
+        .or_else(|| {
+            if !in_place {
+                return None;
+            }
+            in_place_files(cmd, args)
+                .into_iter()
+                .find_map(|p| write_verdict(ctx, p, &state.cwd))
+        })
+}
+
+/// What writes, moves or removes the paths it is given.
+fn writers(ctx: &Ctx, cmd: &str, lc: &str, args: &[String], state: &State) -> Verdict {
+    let paths = writer_paths(cmd, args);
+    bulk(ctx, lc, args, &paths, state)
+        .or_else(|| {
+            writer(cmd).and_then(|_| paths.iter().find_map(|p| write_verdict(ctx, p, &state.cwd)))
+        })
+        .or_else(|| {
+            if !DELETERS.contains(&lc) {
+                return None;
+            }
+            // `mv a b` removes `a`; with `-t` every path is a source.
+            let moves = lc == "mv" || lc == "move-item";
+            let keep = paths.len() - usize::from(moves && !paths.is_empty());
+            let target = (moves && args.iter().any(|a| a == "-t"))
+                .then(|| paths.last().copied())
+                .flatten();
+            let gone = paths[..keep].iter().copied().chain(target);
+            first_delete(ctx, gone, &state.cwd, cmd)
+        })
 }
 
 pub(super) fn command(ctx: &Ctx, command: &str, cwd: &Path) -> Verdict {

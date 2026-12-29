@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::done::processes_inside;
+use super::done::{processes_inside, working_dirs};
 use super::git::{git, run};
 use super::local;
 use super::naming::slug;
@@ -95,7 +95,7 @@ fn volume(_: &Path) -> Option<u64> {
 /// Who holds `t` where it is: a process inside, somebody's lock.
 async fn held(ctx: &Ctx, user_home: &Path, t: &Tree, dead_sessions: bool) -> Vec<String> {
     let mut reasons = Vec::new();
-    match processes_inside(&t.path) {
+    match processes_inside(&t.path, &working_dirs()) {
         Err(e) => reasons.push(format!("cannot tell whether a process is inside: {e}")),
         Ok(p) if !p.is_empty() => reasons.push(format!("{} process(es) inside it", p.len())),
         Ok(_) => {}

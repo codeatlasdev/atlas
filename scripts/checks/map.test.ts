@@ -102,8 +102,11 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 
 	test("macOS runs unless a dispatch turns it off, and only the macOS job reads that", () => {
 		expect(raw.on.workflow_dispatch.inputs.macos.default).toBe(true);
-		expect(jobs["rust-macos"]!.if).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
-		for (const j of jobNames.filter((x) => x !== "rust-macos")) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
+		// Every job that takes a macOS runner, and no other: they are what such a run is meant to leave alone.
+		const onMac = jobNames.filter((j) => JSON.stringify(jobs[j]).includes("macos-latest"));
+		expect(onMac).toContain("rust-macos");
+		for (const j of onMac) expect(String(jobs[j]!.if)).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
+		for (const j of jobNames.filter((x) => !onMac.includes(x))) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
 	});
 
 	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.ts read", () => {

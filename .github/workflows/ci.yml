@@ -970,7 +970,7 @@ jobs:
   ui-gallery:
     name: UI gallery (${{ matrix.shard }}/4)
     needs: [plan, gate]
-    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     strategy:

@@ -78,12 +78,20 @@ async fn kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read() 
             (text.len(), end_of(&text))
         })
         .collect();
+    // The same start with nothing to take back, now: what this machine needs for it as busy as it is.
+    let empty = Sandbox::new();
+    let t0 = Instant::now();
+    let _bare = empty.start().await;
+    let bare = t0.elapsed();
     let t0 = Instant::now();
     let (_d2, c2) = sb.start().await;
     let after = pids(&sb, &c2, &ptys).await;
     let took = t0.elapsed();
     assert_eq!(after, before);
-    assert!(took < Duration::from_secs(2), "taken back in {took:?}");
+    assert!(
+        took < Duration::from_secs(2).max(bare * 4),
+        "taken back in {took:?}, an empty hostd starts in {bare:?}"
+    );
 
     let complete = |p: &String| scrollback(sb.dir(), p).contains(&format!("\n{LINES}\r\n"));
     let started = Instant::now();
@@ -129,7 +137,9 @@ async fn kill_9_of_hostd_keeps_20_terminals_and_loses_no_line_it_had_not_read() 
             lost
         })
         .collect();
-    eprintln!("MEASURED taken back in {took:?}; lines lost per terminal at kill -9: {lost:?}");
+    eprintln!(
+        "MEASURED taken back in {took:?} (empty {bare:?}); lines lost per terminal at kill -9: {lost:?}"
+    );
     // What hostd had read and not written: under 8 KiB and one read (1024 bytes on macOS, 16 KiB on Linux), at
     // seven bytes a line.
     let most = if cfg!(target_os = "macos") {

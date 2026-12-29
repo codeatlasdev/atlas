@@ -116,7 +116,7 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 			id: held.req,
 			ord: Number.MAX_SAFE_INTEGER - 200,
 			tool: held.tool_name,
-			expiresAt: 0,
+			expiresAt: held.expires_at && !held.suspended ? held.expires_at * 1000 : 0,
 			heldAt: task.started_at ?? task.ts,
 		};
 		items = [...items, item];
@@ -126,7 +126,13 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 		items = items.map((i) => {
 			const a = i.kind === "approval" && !i.decision ? ctx.answered(i.id) : undefined;
 			return a
-				? { ...(i as ApprovalItem), decision: a.allow ? "allow" : "deny", source: "person", resolvedAt: a.at }
+				? {
+						...(i as ApprovalItem),
+						decision: a.allow ? "allow" : "deny",
+						source: "person",
+						resolvedAt: a.at,
+						...(a.comment ? { reason: a.comment } : {}),
+					}
 				: i;
 		});
 	// Only the answer of a call was seen: its line still says what it was about.
@@ -224,6 +230,7 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 
 	const reply = ctx.full && task.reply_full ? task.reply_full : (task.result ?? task.reply);
 	if (task.state === "done") input.reply = reply ?? m.crew_chat_task_reply_done();
+	if (task.reply_full) input.whole = task.reply_full;
 
 	const ask = task.ask;
 	const answered = ask?.answered ?? (ask ? ctx.sentAnswer : undefined);

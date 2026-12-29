@@ -27,9 +27,10 @@
 	onOpenChange={(o) => !o && dismiss()}
 	title={req?.title}
 	description={req?.description}
-	size="sm"
+	size={req?.art ? "md" : "sm"}
 	class="ask-dialog"
 >
+	{#if req?.art}<req.art />{/if}
 	{#if req?.input !== undefined}
 		<form
 			onsubmit={(e) => {

@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { inLocale } from "../../../test/locale.ts";
+import * as fx from "./fixtures.ts";
 import { applyChunk, applyLine, emptyThread, type Thread } from "./model.ts";
 import { viewTurn, type Block, type TurnInput, type ViewOptions } from "./view.ts";
 import { parseChunk, parseLine } from "./wire.ts";
@@ -213,7 +214,8 @@ describe("T6 the fold", () => {
 		const v = view(settled);
 		expect(kinds(v.blocks)).toEqual(["message", "message", "fold", "message", "files"]);
 		const fold = v.blocks[2] as Extract<Block, { kind: "fold" }>;
-		expect(fold).toMatchObject({ steps: 4, files: { count: 1, added: 12, removed: 3 } });
+		expect(fold).toMatchObject({ steps: 4 });
+		expect(v.blocks.at(-1)).toMatchObject({ kind: "files", total: { count: 1, added: 12, removed: 3 } });
 		expect(kinds(fold.blocks)).toEqual(["group", "call"]);
 		expect(v.blocks[3]).toMatchObject({ item: { id: "m2" } });
 	});
@@ -274,7 +276,7 @@ describe("a cut turn (amendment 1, C)", () => {
 });
 
 describe("a folder not trusted yet (amendment 3)", () => {
-	test("the message waits under a card that lists what would run, and the turn needs the person", () => {
+	test("the message waits under a card that lists what would run, and only the card says it waits", () => {
 		const trust = { folder: "/p/shop", runs: [{ kind: "hook", name: "PreToolUse", command: "./x.sh" }] };
 		const v = viewTurn(undefined, {
 			id: "t1",
@@ -283,8 +285,28 @@ describe("a folder not trusted yet (amendment 3)", () => {
 			trust,
 		});
 		expect(kinds(v.blocks)).toEqual(["sent", "trust"]);
-		expect(v.live).toEqual({ kind: "needs", what: "trust" });
-		expect(liveText(v.live!, 0)).toBe("Waiting for you to trust the folder");
+		expect(v.live).toBeUndefined();
+	});
+
+	test("a later message behind the same trust has no second card", () => {
+		const trust = { folder: "/p/shop", runs: [] };
+		const v = viewTurn(undefined, { id: "t1", sent: { text: "oi" }, trust, trustBelow: true });
+		expect(kinds(v.blocks)).toEqual(["sent"]);
+	});
+});
+
+describe("before the first word", () => {
+	test("a first message with nothing ahead starts the engine, it is not queued", () => {
+		for (const input of [
+			{ stage: { code: "checking_engine" }, sent: { text: "oi", state: "queued" as const } },
+			{ sent: { text: "oi", state: "sending" as const } },
+		]) {
+			const v = viewTurn(undefined, { id: "t1", phase: "queued", engine: "Claude Code", ...input });
+			expect(v.live).toEqual({ kind: "starting", engine: "Claude Code" });
+			expect(liveText(v.live!, 0)).toBe("Starting Claude Code");
+			const bubble = v.blocks.find((b) => b.kind === "sent");
+			expect(bubble?.kind === "sent" && bubble.sent.state).not.toBe("queued");
+		}
 	});
 });
 
@@ -400,4 +422,44 @@ test("who answered is you on this computer, the device elsewhere, a name only fo
 		{ type: "approval_resolved", req: "r1", decision: "allow", source: "person", by: "phone:abc" },
 	]);
 	expect(blocks.find((b) => b.kind === "approval")).toMatchObject({ item: { by: "phone:abc" } });
+});
+
+test("a denied call is its receipt alone, and only that call's row goes", () => {
+	const call = (id, ok) => [
+		{ type: "tool_started", call_id: id, tool: "Bash", summary: id },
+		{ type: "tool_ended", call_id: id, tool: "Bash", ok },
+	];
+	const events = [
+		{ type: "phase", phase: "running" },
+		{ type: "tool_started", call_id: "push", tool: "Bash", summary: "git push" },
+		{ type: "tool_started", call_id: "test", tool: "Bash", summary: "bun test" },
+		{ type: "approval_held", req: "r", tool: "Bash", ask: { id: "r", call_id: "push" } },
+		{ type: "approval_resolved", req: "r", decision: "deny", source: "person" },
+		{ type: "tool_ended", call_id: "push", tool: "Bash", ok: false },
+		{ type: "tool_ended", call_id: "test", tool: "Bash", ok: false },
+	];
+	let thread = emptyThread();
+	events.forEach((event, i) => {
+		thread = applyLine(thread, parseLine({ turn: "t", seq: i + 1, ts: 100 + i, event })).thread;
+	});
+	const { blocks } = viewTurn(thread.turns[0], { id: "t" });
+	expect(blocks.flatMap((b) => (b.kind === "call" ? [b.call.callId] : b.kind))).toEqual(["test", "approval"]);
+	expect(blocks[1].subject).toBe("git push");
+});
+
+// Seen in the app on 2026-12-28: a question left open by Stop stood there with no word of what became of it.
+test("a question the person stopped at says it was not answered; one still open does not", () => {
+	const input = {
+		id: "t1",
+		sent: { text: "x" },
+		questions: [{ question: "Which?", options: [{ key: "a", title: "A" }] }],
+	};
+	const asked = [fx.running, fx.waiting("question")];
+	const at = (events) => {
+		const [t] = fx.turns({ input, events });
+		return viewTurn(t.turn, t.input).blocks.find((b) => b.kind === "question");
+	};
+	expect(at([...asked, fx.cancelled])).toMatchObject({ open: false, unanswered: true });
+	expect(at(asked)).toMatchObject({ open: true });
+	expect(at(asked).unanswered).toBeUndefined();
 });

@@ -50,6 +50,7 @@ export const DEFAULT_KEYMAP: Record<string, string> = {
 	"cmd-shift-a": "atlas::NewAgentSession",
 	"alt-cmd-a": "atlas::NewAgentChat",
 	"alt-cmd-j": "atlas::ToggleChatTerminal",
+	"alt-cmd-n": "atlas::NextWaitingChat",
 	// Tabs: close, reopen, switch (⌘1…8 by position, ⌘9 last; ⌃Tab most recent). ⇧⌘W closes the tab as well (Chrome's
 	// window close, never "close all": that is palette/menu only); off macOS Ctrl+Shift+T/W are in OFF_MAC_EXTRA.
 	"cmd-w": "pane::CloseActiveItem",

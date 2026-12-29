@@ -34,7 +34,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
+const { default: HeldVoice } = await import("./HeldVoice.svelte");
 const { default: TaskActionCard } = await import("./TaskActionCard.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
@@ -73,11 +73,11 @@ function card(kind: "approval" | "choose") {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(kind === "approval" ? ApprovalPrompt : TaskActionCard, {
+		mount(kind === "approval" ? HeldVoice : TaskActionCard, {
 			target,
 			props:
 				kind === "approval"
-					? { approval, name: "Ana", chat, hostKey: "", answered: undefined, onanswer: () => {} }
+					? { approval, chat, hostKey: "" }
 					: {
 							action: {
 								kind: "choose",
@@ -123,12 +123,14 @@ describe("an approval card", () => {
 		expect(sent("agent_approve")).toHaveLength(0);
 	});
 
-	test("a comment verdict fills the note and decides nothing", async () => {
+	test("a comment verdict goes to the message box and decides nothing", async () => {
 		verdict = fx.approve.comment;
 		const { target, chat } = card("approval");
+		const written: string[] = [];
+		chat.box = { prepend: (words) => written.push(words) };
 		await settle();
 		await speak(target);
-		expect(target.querySelector(".approval-note input").value).toBe(fx.approve.comment.comment);
+		expect(written).toEqual([fx.approve.comment.comment]);
 		expect(chat.answeredReqs.r1).toBeUndefined();
 		expect(target.querySelector("[data-voice-message]").textContent).toContain("Tap Allow or Deny");
 	});

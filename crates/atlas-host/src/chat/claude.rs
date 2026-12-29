@@ -14,6 +14,7 @@ use super::driver::{
     tool_started, uuid, write,
 };
 use super::trust::{self, Source};
+use crate::crew::engine::claude::usage_reset;
 use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 use crate::crew::run_plan;
 
@@ -230,11 +231,15 @@ impl Claude {
             }
             "compact_boundary" => notice(out, "compaction", &[]),
             "api_retry" => out.push_back(Out::Event(RunEvent::Retrying {
-                why: text(&v["error"]).into(),
+                why: if v["usage_limit"].is_object() {
+                    "usage_limit".into()
+                } else {
+                    text(&v["error"]).into()
+                },
                 attempt: num(&v["attempt"]),
                 max: num(&v["max_retries"]),
                 delay_ms: num(&v["retry_delay_ms"]),
-                resets_at: None,
+                resets_at: usage_reset(v),
             })),
             "task_started" if v["is_backgrounded"] == true => {
                 background(out, v, ItemState::Running);
@@ -439,6 +444,8 @@ impl Claude {
             json!({
                 "title": r["description"].as_str().map(Into::into).or_else(|| summary_of(input)),
                 "input": input,
+                "call_id": r["tool_use_id"],
+                "takes_reason": true,
                 "always": !rules(r).is_empty(),
                 "rules": rules(r).iter().flat_map(|s| {
                     s["rules"].as_array().into_iter().flatten().map(|rule| {
@@ -489,6 +496,24 @@ impl Claude {
             Outcome::Done
         }));
         self.control(out, json!({"subtype": "get_context_usage"}));
+    }
+}
+
+/// `rate_limit_info` of a `rate_limit_event`: said only when requests are refused (`rejected`, with no paid usage
+/// covering it) and claude says when the window resets.
+fn limit(info: &Value, out: &mut Outs) {
+    let covered = text(&info["overageStatus"]).starts_with("allowed");
+    if info["status"] != "rejected" || covered {
+        return;
+    }
+    if let Some(resets_at) = info["resetsAt"].as_u64() {
+        out.push_back(Out::Event(RunEvent::Retrying {
+            why: "usage_limit".into(),
+            attempt: 0,
+            max: 0,
+            delay_ms: 0,
+            resets_at: Some(resets_at),
+        }));
     }
 }
 
@@ -564,6 +589,7 @@ impl Driver for Claude {
                 }
             }
             "system" => self.system(v, out),
+            "rate_limit_event" => limit(&v["rate_limit_info"], out),
             "stream_event" => self.stream(v, out),
             "assistant" => self.assistant(v, out),
             "user" => self.results(v, out),
@@ -624,7 +650,11 @@ impl Driver for Claude {
             }
             r
         } else {
-            json!({"behavior": "deny", "message": "The person said no."})
+            let message = answer.why().map_or_else(
+                || "The person said no.".to_string(),
+                |why| format!("The person said no: {why}"),
+            );
+            json!({"behavior": "deny", "message": message})
         };
         write(
             out,

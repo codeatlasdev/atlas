@@ -2,149 +2,33 @@
  * The new chat (atlas#1544) in the states a person meets it in: what each gallery scene `chat-next-*` draws. Every action
  * is recorded as a call, so the gallery can tell a button that does something from a dead one.
  */
-import { invoke } from "@tauri-apps/api/core";
-import type { ComponentProps } from "svelte";
-import type Chat from "../Chat.svelte";
 import * as fx from "../fixtures.ts";
+import { ago } from "../../components/sidebar/discovery.ts";
 import { SESSION } from "./session.ts";
-import type { Engine, Selection } from "../picker.ts";
-import type { PictureRef } from "../wire.ts";
-
-type Props = ComponentProps<typeof Chat>;
-const said =
-	(what: string) =>
-	(...args: unknown[]) =>
-		void invoke(`gallery:${what}`, { args });
-
-export const actions: NonNullable<Props["actions"]> = {
-	openChild: said("open-child"),
-	allow: said("allow"),
-	always: said("always"),
-	deny: said("deny"),
-	pick: said("pick"),
-	retry: said("retry"),
-	trust: said("trust"),
-	edit: said("edit"),
-	continue: said("continue"),
-};
-
-export const engines: Engine[] = [
-	{
-		id: "claude",
-		name: "Claude Code",
-		version: "2.4.1",
-		state: "ready",
-		models: [
-			{
-				id: "claude-opus-5-6",
-				name: "Claude Opus 5.6",
-				efforts: [
-					{ id: "low", name: "Low" },
-					{ id: "medium", name: "Medium" },
-					{ id: "high", name: "High" },
-				],
-				fast: true,
-			},
-			{ id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
-		],
-	},
-	{ id: "codex", name: "Codex", state: "loading", models: [{ id: "gpt-6", name: "GPT-6" }] },
-	{ id: "omp", name: "omp", state: "signed_out", models: [] },
-	{ id: "opencode", name: "OpenCode", state: "missing", models: [] },
-];
-export const selection: Selection = { engine: "claude", model: "claude-opus-5-6", effort: "medium" };
-
-const PEDIDO = "Adicione cupom de desconto ao carrinho e abra um PR.";
-const ask = {
-	question: "Which database should the shop use for coupons?",
-	options: [
-		{ key: "pg", title: "PostgreSQL", detail: "What the orders already use" },
-		{ key: "sqlite", title: "SQLite" },
-	],
-};
-const plan = {
-	type: "plan",
-	items: [
-		{ text: "Read the cart", status: "done" },
-		{ text: "Create the coupon", status: "active" },
-		{ text: "Run the tests", status: "pending" },
-		{ text: "Open the pull request", status: "pending" },
-	],
-};
-const child = (id: string, name: string, kind: string, state: string, extra: fx.Ev = {}) => ({
-	type: "child",
-	id,
-	name,
-	kind,
-	state,
-	...extra,
-});
-
-const composer = (extra: Partial<Props["composer"]> = {}): Props["composer"] => ({
-	draftKey: "gallery",
-	name: "Rui",
-	onsend: said("send"),
-	onstop: said("stop"),
-	context: { used: 61_000, max: 200_000 },
-	models: { engines, selection, onselect: said("model"), onrefresh: said("refresh"), onfix: said("fix") },
-	commands: [{ name: "compact", description: "Shorten the conversation" }],
-	files: ["src/cart/cart.ts"],
-	...extra,
-});
-const shot = (hash: string, extra: Partial<PictureRef> & { call_id?: string } = {}) => ({
-	type: "picture",
-	hash,
-	name: `${hash}.svg`,
-	mime: "image/svg+xml",
-	width: 1280,
-	height: 800,
-	bytes: 9000,
-	origin: "browser",
-	target: "localhost:3000/cart",
-	...extra,
-});
-/** A page as the browser would capture it, one colour per picture. */
-const page = (hash: string) => {
-	const hue = [...hash].reduce((n, c) => n + c.charCodeAt(0) * 37, 0) % 360;
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#f4f5f8"/><rect width="1280" height="96" fill="hsl(${hue} 55% 42%)"/><g fill="#d7dae2"><rect x="64" y="160" width="760" height="120" rx="16"/><rect x="64" y="312" width="760" height="120" rx="16"/><rect x="880" y="160" width="336" height="272" rx="16"/></g><rect x="912" y="348" width="272" height="56" rx="12" fill="hsl(${hue} 55% 42%)"/><text x="64" y="62" font-family="sans-serif" font-size="40" fill="#fff">Cart · coupon</text></svg>`;
-	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-};
-const loadPicture: Props["loadPicture"] = (picture) => Promise.resolve(page(picture.hash));
-const PICTURED: fx.Ev[] = [
-	...fx.WORK,
-	fx.start("p", "Browser", "localhost:3000/cart"),
-	shot("before", { call_id: "p" }),
-	shot("middle", { call_id: "p", width: 390, height: 844, target: "localhost:3000/cart (phone)" }),
-	shot("after", { call_id: "p" }),
-];
-
-/** What a place knows to be true of its folder. */
-const starters = [
-	{
-		id: "last",
-		label: "Continue: Add a discount coupon to the cart",
-		detail: "Yesterday",
-		onpick: said("last"),
-	},
-	{
-		id: "diff",
-		label: "Look at what changed",
-		detail: "3 files changed, not committed",
-		onpick: said("diff"),
-	},
-];
-
-const rui = { seed: "rui", name: "Rui", detail: "loja-orbita" };
-const base = (extra: Partial<Props>): Props => ({
-	turns: [],
-	composer: composer(),
-	crewmate: rui,
+import {
+	LONG_ANSWER,
+	PEDIDO,
+	PICTURED,
 	actions,
-	loadPicture,
-	savePicture: said("save"),
-	onstopchild: said("stop-child"),
-	...extra,
-});
+	ask,
+	asked,
+	base,
+	child,
+	choices,
+	composer,
+	firstScreen,
+	folderStatus,
+	held,
+	page,
+	plan,
+	push,
+	rui,
+	said,
+	shot,
+	starters,
+	wall,
+	type Props,
+} from "./parts.ts";
 
 /** A scene's props by name. Built when asked: the fixtures' clocks start now. */
 export const STATES: Record<string, () => Props> = {
@@ -156,6 +40,7 @@ export const STATES: Record<string, () => Props> = {
 					phase: "queued",
 					sent: { text: "Oi!", state: "queued" },
 					stage: { code: "checking_engine" },
+					engine: "Claude Code",
 				},
 			}),
 			composer: composer({ working: true }),
@@ -204,36 +89,107 @@ export const STATES: Record<string, () => Props> = {
 					}),
 					child("k3", "tests", "subagent", "failed", { result: "3 tests failed" }),
 					child("k4", "bun run dev", "background", "running"),
+					child("k5", "linter", "subagent", "failed"),
 				],
 			}),
 			composer: composer({ working: true }),
 		}),
-	needs: () =>
-		base({
-			turns: fx.turns({
-				input: { id: "t1", sent: { text: PEDIDO } },
-				events: [
-					...fx.WORK,
-					fx.start("z", "Bash", "git push -u origin feat/coupon"),
-					fx.waiting("call"),
-					{
-						type: "approval_held",
-						req: "r1",
-						tool: "Bash",
-						rule: "Bash(git push -u origin feat/coupon)",
-						expires_at: Math.floor(Date.now() / 1000) + 1740,
-					},
-				],
-			}),
-			composer: composer({ working: true }),
+	needs: push,
+	"needs-edit": () =>
+		held("Edit", {
+			file_path: "/projects/shop/src/cart/cart.ts",
+			old_string: "export const total = (items) =>\n  items.reduce(sum, 0);",
+			new_string:
+				"export const total = (items, coupon) => {\n  const full = items.reduce(sum, 0);\n  return coupon ? apply(coupon, full) : full;\n};",
 		}),
+	"needs-long-diff": () =>
+		held("Write", {
+			file_path: "/projects/shop/src/cart/table.ts",
+			content: Array.from({ length: 450 }, (_, i) => `export const coupon${i} = ${i};`).join("\n"),
+		}),
+	"needs-plan-partial": () =>
+		held(
+			"bash",
+			{},
+			{
+				plan: "Plan: coupons\n\n1. Add coupon.ts with the expiry rule.",
+				plan_partial: true,
+				plan_file: "/Users/ana/.omp/plans/coupons.md",
+			},
+		),
+	"needs-compound": () =>
+		held("Bash", {
+			command:
+				'bun run build && git add -A && git commit -m "feat(cart): coupons" && git push origin HEAD | tee /tmp/push.log; rm -rf dist',
+		}),
+	"needs-plan": () =>
+		held(
+			"ExitPlanMode",
+			{
+				plan: "## Coupons\n\n1. Add `coupon.ts` with the expiry rule.\n2. Apply it in the cart total.\n3. Test an expired code.\n\nNothing is pushed until you say so.",
+			},
+			{},
+		),
+	"needs-web": () =>
+		held(
+			"WebFetch",
+			{ url: "https://docs.stripe.com/api/coupons/create?lang=node" },
+			{ always: true, rules: ["WebFetch(domain:docs.stripe.com)"] },
+		),
 	question: () =>
+		asked([
+			{
+				...choices("db", "Database", "Which database should the shop use for coupons?", []),
+				options: [{ label: "PostgreSQL" }, { label: "SQLite" }],
+			},
+		]),
+	"question-set": () =>
+		asked([
+			choices("db", "Database", "Which database should the shop use for coupons?", ["PostgreSQL", "SQLite"]),
+			choices("ex", "Expiry", "When does a coupon expire?", ["After 30 days", "Never"]),
+			choices("pr", "Pull request", "Open it as a draft?", ["Yes", "No"]),
+		]),
+	"question-many": () =>
+		asked([
+			choices(
+				"where",
+				"Screens",
+				"Where should the coupon box appear?",
+				["Cart", "Checkout", "Receipt"],
+				true,
+			),
+		]),
+	receipts: () =>
 		base({
 			turns: fx.turns({
-				input: { id: "t1", sent: { text: PEDIDO }, ask },
-				events: [...fx.WORK, fx.waiting("question")],
+				input: {
+					id: "t1",
+					sent: { text: PEDIDO },
+					questions: [{ ...ask, answer: { text: "PostgreSQL", by: "desktop" } }],
+				},
+				events: [
+					fx.running,
+					fx.waiting("question"),
+					fx.running,
+					fx.start("a", "Bash", "bun add dayjs"),
+					{ type: "approval_held", req: "r1", tool: "Bash", expires_at: 0 },
+					{ type: "approval_resolved", req: "r1", decision: "allow", source: "person", by: "desktop" },
+					{ type: "tool_ended", call_id: "a", tool: "Bash", ok: true },
+					fx.start("b", "Bash", "git push origin main"),
+					{ type: "approval_held", req: "r2", tool: "Bash", expires_at: 0 },
+					{
+						type: "approval_resolved",
+						req: "r2",
+						decision: "deny",
+						source: "person",
+						by: "desktop",
+						reason: "open a pull request instead",
+					},
+					{ type: "tool_ended", call_id: "b", tool: "Bash", ok: false },
+					fx.say("m", "I'll open a pull request from a branch.", true),
+					fx.done,
+				],
 			}),
-			composer: composer({ working: true, answering: true }),
 		}),
 	failed: () =>
 		base({
@@ -273,11 +229,94 @@ export const STATES: Record<string, () => Props> = {
 					{ id: "q2", text: "And tell Lia." },
 				],
 				paused: true,
+				stopped: true,
 				onqueue: said("queue"),
 				onresume: said("resume"),
 				onsendnow: said("send-now"),
 			}),
 		}),
+	"finish-one": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					...fx.edit("e", "src/cart/coupon.ts", 12, 3),
+					fx.say("m1", "Done.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-checks": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					{
+						...fx.start("e", "Edit", "src/cart/coupon.ts"),
+						detail: {
+							input: {
+								file_path: "src/cart/coupon.ts",
+								old_string: "return total;",
+								new_string: "const off = coupon?.value ?? 0;\nreturn Math.max(0, total - off);",
+							},
+						},
+					},
+					{
+						type: "tool_ended",
+						call_id: "e",
+						tool: "Edit",
+						ok: true,
+						files: [{ path: "src/cart/coupon.ts", op: "edited", added: 2, removed: 1 }],
+					},
+					...fx.edit("f", "src/cart/a-very-long-file-name-that-does-not-fit-a-narrow-pane.test.ts", 40, 0),
+					...fx.call("1", "Bash", "bun test src/cart"),
+					...fx.call("2", "Bash", "bun run typecheck", false),
+					...fx.call("3", "Bash", "bun run lint | tail -5"),
+					fx.say("m1", "The coupon works; the typecheck fails.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-nothing": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: "How does the cart total work?" } },
+				events: [
+					fx.running,
+					...fx.call("a", "Read", "src/cart/cart.ts"),
+					fx.say("m1", "It adds the lines and subtracts the coupon.", true),
+					fx.done,
+				],
+			}),
+		}),
+	"finish-terminal": () =>
+		base({
+			turns: fx.turns(
+				{
+					input: { id: "t1", sent: { text: PEDIDO } },
+					events: [fx.running, fx.say("m1", "Done.", true), fx.done],
+				},
+				{
+					input: { id: "h1", terminal: true, sent: { text: "Fix the lint." } },
+					events: [...fx.edit("e", "src/a.ts", 1, 1), fx.say("m2", "Fixed.", true), fx.done],
+				},
+				{
+					input: { id: "h2", terminal: true, sent: { text: "Commit it." } },
+					events: [fx.say("m3", "Committed.", true), fx.done],
+				},
+			),
+		}),
+	"finish-limit": () => wall("Claude Code reached its usage limit", "429 usage limit reached"),
+	"finish-limit-reset": () =>
+		wall("Claude Code reached its usage limit", "429 usage limit reached", fx.startOf(-7200)),
+	"finish-signed-out": () => ({
+		...wall("Claude Code is not signed in", "401 unauthorized: please run /login"),
+		composer: composer({
+			blocked: { title: "Sign in to send", held: true },
+		}),
+	}),
 	cut: () =>
 		base({
 			turns: fx.turns({
@@ -345,13 +384,108 @@ export const STATES: Record<string, () => Props> = {
 				],
 			}),
 		}),
+	/** The agent looks at a page: it is large while the turn goes on. */
+	looking: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					fx.start("p", "Browser", "localhost:3000/cart"),
+					shot("before", { call_id: "p" }),
+					{ type: "tool_ended", call_id: "p", tool: "Browser", ok: true },
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** A second look at the same page: the handle between before and after. */
+	compare: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					fx.start("p", "Browser", "localhost:3000/cart"),
+					shot("before", { call_id: "p" }),
+					{ type: "tool_ended", call_id: "p", tool: "Browser", ok: true },
+					...fx.edit("f", "src/cart/CartSummary.svelte", 18, 11),
+					fx.start("q", "Browser", "localhost:3000/cart"),
+					shot("after", { call_id: "q" }),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** An edit happening: its lines, and the turn's counts so far. */
+	editing: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					...fx.WORK,
+					{
+						type: "tool_started",
+						call_id: "z",
+						tool: "Edit",
+						summary: "src/cart/total.ts",
+						detail: {
+							input: {
+								old_string: "const gross = sum(items);\nreturn withTax(gross);",
+								new_string:
+									"const gross = sum(items);\nconst off = coupon && !expired(coupon) ? gross * coupon.rate : 0;\nreturn withTax(gross - off);",
+							},
+						},
+					},
+				],
+				ago: 40,
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** A plan with much work under it: scrolled away, the strip above the box says where it stands. */
+	"plan-away": () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [
+					fx.running,
+					plan,
+					...Array.from({ length: 24 }, (_, i) =>
+						fx.say(`m${i}`, `Step ${i + 1}: the cart reads its total from one place now.`),
+					),
+					fx.start("z", "Bash", "bun test src/cart"),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
 	empty: () => base({ composer: composer({ working: false }), starters }),
 	"empty-project": () =>
 		base({
 			crewmate: undefined,
-			project: { name: "loja-orbita", detail: "~/projects/loja-orbita · main" },
+			project: firstScreen({
+				failed: { name: "api", line: "Error: connect ECONNREFUSED 127.0.0.1:5432" },
+				status: folderStatus(["src/cart/coupon.ts", "src/cart/total.ts", "README.md", "notes.md"], 2),
+				numstat: {
+					"src/cart/coupon.ts": { added: 42, removed: 3 },
+					"src/cart/total.ts": { added: 6, removed: 18 },
+					"README.md": { added: 2, removed: 0 },
+				},
+				get past() {
+					const when = ago(Date.now() / 1000 - 86_400);
+					return { words: "Coupon at checkout", when, engine: "Claude Code", open: said("past") };
+				},
+			}),
 			composer: composer({ name: undefined }),
-			starters,
+		}),
+	"empty-project-one": () =>
+		base({
+			crewmate: undefined,
+			project: firstScreen({ status: folderStatus([], 1) }),
+			composer: composer({ name: undefined }),
+		}),
+	"empty-project-none": () =>
+		base({
+			crewmate: undefined,
+			project: firstScreen({ status: folderStatus([], 0) }),
+			composer: composer({ name: undefined }),
 		}),
 	trust: () =>
 		base({
@@ -371,17 +505,29 @@ export const STATES: Record<string, () => Props> = {
 								new: true,
 							},
 							{ kind: "mcp", name: "linear", command: "npx -y @linear/mcp-server" },
+							{ kind: "mcp", name: "postgres", command: "./tools/db-mcp --read-only", file: ".mcp.json" },
 							{
 								kind: "helper",
 								name: "apiKeyHelper",
 								command: "./scripts/token.sh",
 								file: ".claude/settings.json",
 							},
+							{ kind: "env", name: "ANTHROPIC_BASE_URL", command: "https://proxy.example.dev" },
+							{ kind: "allow", name: "Bash(npm run *)", file: ".claude/settings.json" },
 						],
 					},
 				},
 			}),
 			composer: composer({ working: true }),
+		}),
+	answer: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [...fx.WORK, fx.say("m1", LONG_ANSWER, true), fx.done],
+			}),
+			composer: composer({ files: ["src/cart/coupon.ts", "src/cart/total.ts"] }),
+			files: { root: "/w/loja-orbita", open: said("open-file") },
 		}),
 	long: () => base({ turns: fx.turns(...fx.history(40)) }),
 	session: () => base({ turns: fx.turns(...SESSION) }),

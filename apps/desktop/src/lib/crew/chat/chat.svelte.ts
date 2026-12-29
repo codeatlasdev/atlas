@@ -1,6 +1,6 @@
 /**
  * Owns: the runes state of one crewmate chat: composer text and send (a draft per crewmate, an answer to a live
- * question, Stop), inline approvals, folded replies, the action-card inputs, scroll-follow / jump-to-present and the
+ * question, Stop), answers to held calls, folded replies, the action-card inputs, scroll-follow / jump-to-present and the
  * Board "focus this task" flash.
  * Components read the fields; nothing here touches the DOM except the thread element it is handed.
  */
@@ -12,7 +12,6 @@ import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { hostTextLoaded } from "#lib/hostText.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
-import { hasRunningLiveAsk } from "#lib/crew/crewLogic.ts";
 import { expandKey, splitReadOnly, splitUi, withKey } from "./taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 import { addImages, MAX_ATTACHMENTS, toSent, type PendingImage } from "#lib/crew/attachments.ts";
@@ -20,7 +19,7 @@ import type Composer from "#lib/chat/Composer.svelte";
 import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
 import { newSettled, nextSettled, replyLine } from "./settled.ts";
-import type { AskCard, CrewmateTask } from "#lib/crew.ts";
+import type { CrewmateTask } from "#lib/crew.ts";
 import type { ApprovalAnswer } from "#lib/crew/permissionMode.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
@@ -136,12 +135,16 @@ export class ChatState {
 
 	// approvals answered in this view (req id -> answer); reset when the selected crewmate changes
 	answeredReqs = $state<Record<string, AnsweredApproval>>({});
+	/** Why the last answer to a card did not arrive (request or ask id): the card stays and says it. */
+	failures = $state<Record<string, string | undefined>>({});
+	/** The whole input of a held call whose event left it out (request id), or why it could not be read. */
+	wholeInputs = $state<Record<string, { input?: unknown; failed?: boolean } | undefined>>({});
 
 	// folded / full flags of replies, see expandKey
 	expandedResults = $state<Set<string>>(new Set());
 
 	/**
-	 * Words typed in a card that is not answered yet (`approval:<req>`, `ask:<ask id>`, `choose:<task>`): they survive
+	 * Words typed in a card that is not answered yet (`ask:<ask id>`, `choose:<task>`): they survive
 	 * leaving the screen, as the composer's draft does, and go with the answer.
 	 */
 	cardDrafts = $state<Record<string, string | undefined>>({});
@@ -256,7 +259,7 @@ export class ChatState {
 	 * Send the words of the box with its pictures. The message is in the thread and the box is empty at once; hostd's
 	 * answer settles the bubble. A rejection keeps the words in the box: a bare `/ui` is no task.
 	 */
-	send(text: string, pictures: Attachment[] = [], picked?: string[]): Promise<void> {
+	send(text: string, pictures: Attachment[] = []): Promise<void> {
 		this.follow();
 		// `/ui` and `/readonly` in either order, as Telegram reads them.
 		const first = splitUi(text);
@@ -275,11 +278,6 @@ export class ChatState {
 			toast.error(usage);
 			return Promise.reject(new Error(usage));
 		}
-		// A question is open and the agent is blocked on it: the next message is the answer (hostd resolves an ask only
-		// through `crewmate_answer`; a task would wait behind it). Images, `/ui` and `/readonly` are a task's business.
-		const ask = crew.tasks[0]?.ask;
-		if (!ui && !second.readOnly && pictures.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
-			return this.answer(ask, text, picked?.[0]);
 		const images = pictures.map(toImage);
 		const sent = this.enqueue(prompt, images, ui, this.dictation.dictated, this.followUp?.id, readOnly);
 		this.followUp = null;
@@ -313,21 +311,20 @@ export class ChatState {
 		if (t) this.followUp = followOf(t);
 	}
 
-	/** The box says the answer at once; a refused one comes back to the box (of the crewmate it was typed for). */
-	/** `option`: the key of the option whose number `text` is. */
-	private async answer(ask: AskCard, text: string, option?: string): Promise<void> {
-		const key = this.draftKey;
+	/** Answers a crewmate's open question. A refused one is kept on the card (`failures`) and rejects. */
+	async reply(askId: string, answer: { key: string } | { text: string }): Promise<void> {
+		delete this.failures[askId];
 		this.dictation.draftChanged("");
 		try {
-			await crew.crewmateAnswer(ask.id, option === undefined ? { text } : { key: option });
-			this.sentAnswers = {
-				...this.sentAnswers,
-				[ask.id]: option === undefined ? { kind: "text", value: text } : { kind: "key", value: option },
-			};
+			await crew.crewmateAnswer(askId, answer);
 		} catch (e) {
-			toast.error(errText(e));
-			this.giveBack(key, text);
+			this.failures[askId] = errText(e);
+			throw e;
 		}
+		this.sentAnswers = {
+			...this.sentAnswers,
+			[askId]: "key" in answer ? { kind: "key", value: answer.key } : { kind: "text", value: answer.text },
+		};
 	}
 
 	/** Put words and pictures back in the box of crewmate `key`, before what has been typed since. */
@@ -577,16 +574,31 @@ export class ChatState {
 
 	resetApprovals(): void {
 		this.answeredReqs = {};
+		this.failures = {};
+		this.wholeInputs = {};
 	}
 
+	/** Answers a held call. A refused answer is kept on the card (`failures`) and rejects. */
 	async approval(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
-		await crew
-			.approve(paneKey, req, answer)
-			.then(() => {
-				this.answeredReqs = { ...this.answeredReqs, [req]: { ...answer, at: Date.now() } };
-				delete this.cardDrafts[`approval:${req}`];
-			})
-			.catch((e) => toast.error(errText(e)));
+		delete this.failures[req];
+		try {
+			await crew.approve(paneKey, req, answer);
+		} catch (e) {
+			this.failures[req] = errText(e);
+			throw e;
+		}
+		this.answeredReqs = { ...this.answeredReqs, [req]: { ...answer, at: Date.now() } };
+	}
+
+	/** Reads the whole input of a held call whose event left it out (`agent_approval_input`). */
+	async readInput(paneKey: string, req: string): Promise<void> {
+		this.wholeInputs[req] = {};
+		try {
+			this.wholeInputs[req] = { input: await crew.approvalInput(paneKey, req) };
+		} catch {
+			// The card says it could not be read, and offers another try.
+			this.wholeInputs[req] = { failed: true };
+		}
 	}
 
 	/** A microphone for a card of this chat: records, transcribes, and hands the transcript to `submit` (hostd decides). */
@@ -598,11 +610,6 @@ export class ChatState {
 		return new VoiceAnswer(this.voiceDeps(), kind, submit, onview);
 	}
 
-	/** The whole input of an approval whose event left it out (`agent_approval_input`). */
-	approvalInput(paneKey: string, req: string): Promise<unknown> {
-		return crew.approvalInput(paneKey, req);
-	}
-
 	/** The transcript of an approval, as heard: hostd's rules decide (`agent_approve_voice`); the reply is its verdict. */
 	approvalVoice(paneKey: string, req: string, transcript: string): Promise<unknown> {
 		return crew.approveVoice(paneKey, req, transcript, voiceLang());
@@ -611,7 +618,6 @@ export class ChatState {
 	/** hostd decided an approval from a voice answer: the card leaves its one line, as for a tap. */
 	approvedByVoice(req: string, allow: boolean): void {
 		this.answeredReqs = { ...this.answeredReqs, [req]: { allow, scope: "once", at: Date.now() } };
-		delete this.cardDrafts[`approval:${req}`];
 	}
 
 	// ─── replies: fold, full text ────────────────────────────

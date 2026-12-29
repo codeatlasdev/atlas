@@ -53,17 +53,34 @@ export function resolveRelative(dir: string, rel: string): string {
 	return out.join("/");
 }
 
-/** The copy glyph of a code block's button (lucide `copy`): the markup is a string, so no component can draw it. */
-const COPY_ICON =
-	'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+/** Lucide glyphs of the buttons of a reply: the markup is a string, so no component can draw them. */
+const icon = (paths: string) =>
+	`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const COPY_ICON = icon(
+	'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+);
+const WRAP_ICON = icon(
+	'<path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/>',
+);
 
-/** A fenced block: syntax highlighted, with its language on the `<code>`; `copy` adds a copy button (its label). */
-function codeBlock({ text: code, lang }: Tokens.Code, copy?: string): string {
-	const l = (lang ?? "").split(/\s/)[0];
-	const button = copy
-		? `<button type="button" class="code-copy" aria-label="${esc(copy)}" title="${esc(copy)}">${COPY_ICON}</button>`
-		: "";
-	return `<pre class="code">${button}<code${l ? ` data-lang="${esc(l)}"` : ""}>${highlightToHtml(code, l)}</code></pre>\n`;
+const button = (cls: string, label: string, glyph: string, extra = "") =>
+	`<button type="button" class="${cls}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${glyph}</button>`;
+
+const fenceLang = (lang: string | undefined) => (lang ?? "").split(/\s/)[0]!;
+
+/** A fenced block: syntax highlighted, with its language on the `<code>`. */
+function codeBlock({ text: code, lang }: Tokens.Code): string {
+	const l = fenceLang(lang);
+	return `<pre class="code"><code${l ? ` data-lang="${esc(l)}"` : ""}>${highlightToHtml(code, l)}</code></pre>\n`;
+}
+
+/** The same block in a reply: a line with its language, the wrap toggle and copy above it. */
+function replyCode(token: Tokens.Code): string {
+	const l = fenceLang(token.lang);
+	const tools =
+		button("code-wrap", m.chat_answer_code_wrap(), WRAP_ICON, ' aria-pressed="false"') +
+		button("code-copy", m.crew_chat_code_copy(), COPY_ICON);
+	return `<div class="code-block"><div class="code-head"><span class="code-lang">${esc(l)}</span>${tools}</div>${codeBlock(token)}</div>\n`;
 }
 
 /**
@@ -110,11 +127,25 @@ const NETWORK_TEXT = {
  * block carries a copy button; `onReplyClick` (crew/chat/replyClicks.ts) handles it and opens the links in the browser.
  */
 export function renderReply(text: string): string {
-	const copy = m.crew_chat_code_copy();
+	const marked = new Marked({ async: false, gfm: true, renderer: { ...NETWORK_TEXT, code: replyCode } });
+	// Raw HTML is text and code is escaped, so every `<table>` here is one the renderer made.
+	const table = `<div class="table-block">${button("table-copy", m.chat_answer_table_copy(), COPY_ICON)}<table>`;
+	return (marked.parse(text) as string).replaceAll("<table>", table).replaceAll("</table>", "</table></div>");
+}
+
+/**
+ * What a crewmate wrote, as the clipboard's rich text: the same safe rules as `renderReply`, with no classes and no
+ * buttons. A checkbox is a character, since an editor drops an `<input>` it is pasted.
+ */
+export function renderClean(text: string): string {
 	const marked = new Marked({
 		async: false,
 		gfm: true,
-		renderer: { ...NETWORK_TEXT, code: (token: Tokens.Code) => codeBlock(token, copy) },
+		renderer: {
+			...NETWORK_TEXT,
+			code: ({ text: code }: Tokens.Code) => `<pre><code>${esc(code)}</code></pre>\n`,
+			checkbox: ({ checked }: Tokens.Checkbox) => (checked ? "\u2611 " : "\u2610 "),
+		},
 	});
 	return marked.parse(text) as string;
 }

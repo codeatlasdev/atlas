@@ -12,13 +12,18 @@ export interface TurnData {
 }
 
 export type Row = { key: string; turn: string; quiet?: boolean } & (
-	{ kind: "header"; header: Header } | { kind: "block"; block: Block } | { kind: "live"; live: Live }
+	| { kind: "header"; header: Header }
+	| { kind: "block"; block: Block }
+	| { kind: "live"; live: Live }
+	| { kind: "band"; band: { turns: number; files: number } }
 );
 
 interface Held {
 	turn: Turn | undefined;
 	keepOpen: boolean;
 	offline: boolean;
+	docked: boolean;
+	folder: string | undefined;
 	rows: Row[];
 }
 
@@ -54,11 +59,20 @@ export function createRows(): (turns: readonly TurnData[], o: ViewOptions) => Ro
 	return (turns, o) => {
 		const keepOpen = o.keepOpen === true;
 		const offline = o.offline === true;
+		const docked = o.docked === true;
+		const { folder } = o;
 		const out: Row[] = [];
 		for (const data of turns) {
 			let h = held.get(data.input);
-			if (!h || h.turn !== data.turn || h.keepOpen !== keepOpen || h.offline !== offline) {
-				h = { turn: data.turn, keepOpen, offline, rows: rowsOf(data, o) };
+			if (
+				!h ||
+				h.turn !== data.turn ||
+				h.keepOpen !== keepOpen ||
+				h.offline !== offline ||
+				h.docked !== docked ||
+				h.folder !== folder
+			) {
+				h = { turn: data.turn, keepOpen, offline, docked, folder, rows: rowsOf(data, o) };
 				held.set(data.input, h);
 			}
 			for (const row of h.rows) out.push(row);

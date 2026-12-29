@@ -59,6 +59,8 @@ interface Inbox {
 	/** The agent's or terminal's own words; empty when `state` says it all. */
 	body: string;
 	read: boolean;
+	/** A chat's question or decision: what the body says in place of the last words. */
+	ask?: "asks" | "decision";
 }
 
 /** Hooks are authoritative; the title fallback only applies after this much hook silence. */
@@ -266,7 +268,43 @@ class Agents {
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
 	}
 
-	inboxBody(n: Pick<Inbox, "state" | "body">): string {
+	/** A project chat's news, to a person who is not looking at it: the inbox, the dot and the banner of a terminal agent. */
+	chatNotice(tab: Tab, agent: string, kind: "finished" | "asks" | "decision", said: string) {
+		const w = ws.worktree(tab.worktreeId);
+		if (!w) return;
+		const visible =
+			ws.appMode === "ide" &&
+			ws.view === "worktree" &&
+			ws.doc.selected === w.id &&
+			ws.group(tab.groupId)?.activeTab === tab.id;
+		if (this.focused && visible) return;
+		w.unread = true;
+		const state = kind === "finished" ? ("done" as const) : ("needs_you" as const);
+		const cue = agentSound(kind === "finished" ? "done" : "blocked");
+		if (cue) sound.play(cue);
+		const entry = {
+			id: uid(),
+			ts: Date.now(),
+			worktreeId: w.id,
+			tabId: tab.id,
+			title: `${w.name} · ${agent}`,
+			state,
+			...(kind === "finished" ? {} : { ask: kind }),
+			body: said.replace(/\s+/g, " ").trim().slice(0, 120),
+			read: false,
+		};
+		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
+		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible: visible }))
+			void invoke("agent_notify", {
+				title: entry.title,
+				body: this.inboxBody(entry),
+				sound: this.notify.sound,
+			}).catch(() => {});
+	}
+
+	inboxBody(n: Pick<Inbox, "state" | "body" | "ask">): string {
+		if (n.ask === "asks") return m.chat_finish_asks();
+		if (n.ask === "decision") return m.chat_finish_decide();
 		if (n.state === "needs_you") return m.crew_chat_header_needs_you();
 		return n.body || (n.state === "done" ? m.crew_chat_task_reply_done() : "");
 	}

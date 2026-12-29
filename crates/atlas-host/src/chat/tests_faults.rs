@@ -517,6 +517,81 @@ async fn an_idle_engine_is_ended_and_the_next_message_resumes() {
     assert!(rig.log("argv.log")[1].to_string().contains("--resume"));
 }
 
+async fn starts(rig: &Rig, n: usize) {
+    for _ in 0..500 {
+        if rig.log("argv.log").len() == n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{n} starts, not {:?}", rig.log("argv.log"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engine_starts_while_the_person_writes_and_takes_the_message_it_waited_for() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let draft = |text: &str| json!({"conversation": chat, "text": text});
+    rig.ok("chat_draft", draft("")).await;
+    assert!(rig.log("argv.log").is_empty(), "nothing is written");
+    rig.ok("chat_draft", draft("g")).await;
+    starts(&rig, 1).await;
+    rig.ok("chat_draft", draft("go")).await;
+    let given = rig.log("in.log");
+    assert!(given.iter().all(|l| l["type"] != "user"), "{given:?}");
+    assert!(rig.thread(&chat).await.is_empty(), "nothing was said yet");
+    rig.send(&chat, "m1", "go").await;
+    rig.ask(&chat).await;
+    assert_eq!(rig.log("argv.log").len(), 1, "one engine for both");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_started_for_words_never_sent_ends_like_an_idle_one() {
+    let rig = Rig::new();
+    *rig.hub.chat.idle.lock() = Some(Duration::from_millis(300));
+    rig.script("claude", APPROVAL);
+    let chat = rig.open("claude").await;
+    let draft = json!({"conversation": chat, "text": "g"});
+    rig.ok("chat_draft", draft.clone()).await;
+    starts(&rig, 1).await;
+    let pid = engine_pid_or_none(&rig, &chat).unwrap();
+    assert!(gone(pid).await);
+    // Written again later: started again.
+    rig.ok("chat_draft", draft).await;
+    starts(&rig, 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_dies_at_once_is_not_started_at_every_pause_of_the_writing() {
+    let rig = Rig::new();
+    rig.script("claude", "!die");
+    let chat = rig.open("claude").await;
+    for text in ["g", "go", "go o"] {
+        rig.ok("chat_draft", json!({"conversation": chat, "text": text}))
+            .await;
+        starts(&rig, 1).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(rig.log("argv.log").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn writing_in_a_folder_not_trusted_starts_nothing() {
+    let rig = Rig::new();
+    rig.script("claude", APPROVAL);
+    let settings = rig.path("work/.claude/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let hook =
+        json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "x"}]}]}});
+    std::fs::write(&settings, hook.to_string()).unwrap();
+    let chat = rig.open("claude").await;
+    rig.ok("chat_draft", json!({"conversation": chat, "text": "g"}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(rig.log("argv.log").is_empty(), "{:?}", rig.log("argv.log"));
+}
+
 fn engine_pid_or_none(rig: &Rig, chat: &str) -> Option<u32> {
     let kept = std::fs::read_to_string(rig.hub.dir.join("chat").join(chat).join("engine.pid"));
     kept.ok()?.split_whitespace().next()?.parse().ok()

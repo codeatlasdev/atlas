@@ -20,12 +20,17 @@
 	const space = useSpace();
 	let p = $derived(space.project);
 	// The Panel says it in its own top block and the config editor lists every problem: elsewhere, this banner does.
-	let tab = $derived(space.worktree ? ws.focusedTab(space.worktree.id)?.kind : undefined);
+	let focused = $derived(space.worktree ? ws.focusedTab(space.worktree.id) : undefined);
+	let tab = $derived(focused?.kind);
 	// One agent's integration at a time. "Not now" hides it on this computer; Settings → Integrations → Agent hooks
 	// still turns it on.
 	let hidden = $state(new Set<string>());
 	let offer = $derived(
-		promptFor(agents.integrations, (id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1"),
+		promptFor(
+			agents.integrations,
+			(id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1",
+			focused?.kind === "chat" ? (focused.agent ?? "") : undefined,
+		),
 	);
 	function dismiss(id: string) {
 		localStorage.setItem(dismissedKey(id), "1");

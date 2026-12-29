@@ -14,3 +14,10 @@ test("a dismissed or unknown integration is never offered", () => {
 	expect(promptFor([a("omp", "missing")], (id) => id === "omp")).toBeNull();
 	expect(promptFor([a("omp", "unknown")], () => false)).toBeNull();
 });
+
+test("over a chat only the chat's own integration is offered", () => {
+	const omp = { id: "omp", label: "omp", setup: "omp", state: "missing" as const };
+	expect(promptFor([omp], () => false, "claude")).toBeNull();
+	expect(promptFor([omp], () => false, "omp")).toBe(omp);
+	expect(promptFor([omp], () => false)).toBe(omp);
+});

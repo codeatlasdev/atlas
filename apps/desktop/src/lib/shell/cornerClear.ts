@@ -57,6 +57,9 @@ export function keepClearOfCorner(node: HTMLElement, shown: boolean) {
 /** The widest a chat's centred column is: cards beside it, in a wide pane, cover nothing. */
 const COLUMN_WIDTH = 776;
 
+/** The height of a suggestion with its two actions, and three lines of the conversation under it. */
+const SUGGESTION_HEIGHT = 150 + 72;
+
 /** The places that must show all of themselves, and what to call when each goes. */
 const places = new Set<HTMLElement>();
 
@@ -95,11 +98,20 @@ const onScreen = (node: HTMLElement, r: DOMRect) =>
 	r.right > 0 &&
 	(node.checkVisibility?.({ visibilityProperty: true }) ?? true);
 
+const threadOf = (node: HTMLElement) => node.querySelector<HTMLElement>("[data-corner-scroll]");
+const roomOf = (node: HTMLElement) => parseFloat(node.style.getPropertyValue("--corner-room")) || 0;
+
+/** Judged without the band the cards have now: a card that leaves must not be a reason to come back. */
+function tooLow(node: HTMLElement): boolean {
+	const thread = threadOf(node);
+	return !!thread && thread.clientHeight + roomOf(node) < SUGGESTION_HEIGHT;
+}
+
 /** A band of `room` px at the top of `node`. What is being read in it stays where it is on screen. */
 function setRoom(node: HTMLElement, room: number) {
-	const was = parseFloat(node.style.getPropertyValue("--corner-room")) || 0;
+	const was = roomOf(node);
 	if (was === room) return;
-	const scroller = node.querySelector("[data-corner-scroll]");
+	const scroller = threadOf(node);
 	const read = scroller?.scrollTop ?? 0;
 	node.style.setProperty("--corner-room", `${room}px`);
 	// The view's top moved, its bottom did not: scrolling by as much leaves every line in place.
@@ -118,7 +130,9 @@ function arrange() {
 		.filter(({ node, r }) => onScreen(node, r));
 	// Judged by the width of a card, not by what is up: folding the checklist must not be a reason to open it again.
 	const edge = window.innerWidth - CORNER_MARGIN - CORNER_WIDTH;
-	coordinator.crowded = shown.some(({ r }) => words(r).right > edge);
+	const under = shown.filter(({ r }) => words(r).right > edge);
+	coordinator.crowded = under.length > 0;
+	coordinator.cramped = under.some(({ node }) => tooLow(node));
 	const size = shown.length ? cardsIn(column) : undefined;
 	const lift = Math.max(CORNER_MARGIN, ...lifts.values());
 	let host: DOMRect | undefined;
@@ -170,12 +184,18 @@ function watchColumn() {
 
 /**
  * Svelte action: sets `--corner-room` on `node`, the height at its top the corner's cards stand in; 0 when they fit
- * beside it. Nothing under the person's fingers moves when a card comes or goes.
+ * beside it. Nothing under the person's fingers moves when a card comes or goes. `hasThread`: the conversation is drawn
+ * (its first message came), so that its height is watched.
  */
-export function makeRoomForCorner(node: HTMLElement) {
+export function makeRoomForCorner(node: HTMLElement, _hasThread?: boolean) {
 	places.add(node);
 	watchColumn();
 	const ro = new ResizeObserver(() => (watchColumn(), arrange()));
+	const watchThread = () => {
+		const thread = threadOf(node);
+		if (thread) ro.observe(thread);
+	};
+	watchThread();
 	ro.observe(node);
 	ro.observe(node.parentElement!);
 	// A tab or a space that is shown or hidden changes no size.
@@ -185,6 +205,10 @@ export function makeRoomForCorner(node: HTMLElement) {
 	window.addEventListener("resize", arrange);
 	arrange();
 	return {
+		update(_hasThread?: boolean) {
+			watchThread();
+			arrange();
+		},
 		destroy() {
 			ro.disconnect();
 			mo.disconnect();

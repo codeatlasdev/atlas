@@ -47,6 +47,9 @@ pub struct Answer {
     /// With `always`: save those rules for good, where the engine says where.
     #[serde(default)]
     pub save: bool,
+    /// With a no: the person's words, for an engine whose card says `takes_reason`. An older client sends none.
+    #[serde(default)]
+    pub reason: Option<String>,
     /// A question: its id → the label(s) or the text.
     #[serde(default)]
     pub answers: Map<String, Value>,
@@ -59,6 +62,14 @@ impl Answer {
     /// Whether this lets the engine go on: a question is answered unless refused, a call only on a yes.
     pub(crate) fn allows(&self, question: bool) -> bool {
         !self.cancel && (self.allow == Some(true) || (question && self.allow.is_none()))
+    }
+}
+
+impl Answer {
+    /// The words that go with a no, if any were written.
+    pub(crate) fn why(&self) -> Option<&str> {
+        let why = self.reason.as_deref().map(str::trim)?;
+        (self.allow != Some(true) && !self.cancel && !why.is_empty()).then(|| cap(why))
     }
 }
 

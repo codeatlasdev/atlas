@@ -7,12 +7,10 @@ import { mockModule } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
-// The task rows of the thread as a person uses them, against the real `TaskMessage`, `ChatState` and store: a held call
-// answered from its card, replies that never navigate the app, the words a crewmate wrote before it was stopped, the
+// The task rows of the thread as a person uses them, against the real `TaskMessage`, `ChatState` and store: replies that never navigate the app, the words a crewmate wrote before it was stopped, the
 // queue's own buttons, one Copy and one Retry per task, and long messages folded by how tall they are.
 const fixture = (name) =>
 	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../../testdata/crew", name), "utf8"));
-const suspended = fixture("crew_approval_suspended_codex.json");
 const chunks = fixture("crew_text_chunks.json");
 
 const motion = await import("#lib/crew/motion.ts");
@@ -106,39 +104,6 @@ beforeEach(() => {
 });
 afterEach(() => (done?.(), (done = undefined)));
 
-describe("a held call is answered from the task it belongs to", () => {
-	test("a suspended task (nothing runs) offers Allow and Deny on its card, bound to the call's hash", async () => {
-		crewmate.pending_approval = suspended.pending;
-		const t = show(suspended.task);
-		await settle();
-		expect(!!button(t, "Allow once")).toBe(true);
-		button(t, "Allow once").click();
-		await until(() => clicks(calls, "agent_approve").length === 1, "the answer reaching hostd");
-		expect(clicks(calls, "agent_approve")[0].args).toMatchObject({
-			pane: suspended.pending.pane_key,
-			req: suspended.pending.req,
-			allow: true,
-		});
-	});
-
-	test("with two tasks running, the prompt is under the task the call belongs to, not the oldest", async () => {
-		crewmate.running_task = { id: "first" };
-		crewmate.state = "working";
-		crewmate.pending_approval = {
-			...suspended.pending,
-			suspended: false,
-			pane_key: "crew:crewmate-working:second",
-		};
-		const first = show({ ...base, id: "first", state: "running", started_at: T0 });
-		await settle();
-		expect(!!button(first, "Allow once")).toBe(false);
-		done();
-		const second = show({ ...base, id: "second", state: "running", started_at: T0 });
-		await settle();
-		expect(!!button(second, "Allow once")).toBe(true);
-	});
-});
-
 describe("what a crewmate writes is shown as untrusted text", () => {
 	const reply = [
 		"Opened [the PR](https://github.com/o/r/pull/1) and [bad](javascript:alert(1)).",
@@ -174,7 +139,7 @@ describe("what a crewmate writes is shown as untrusted text", () => {
 	test("every code block has a Copy that puts its code on the clipboard", async () => {
 		const t = show(doneTask());
 		await settle();
-		const copy = t.querySelector("pre.code button");
+		const copy = t.querySelector(".code-block .code-copy");
 		expect(copy).not.toBeNull();
 		expect(copy.getAttribute("aria-label")).toBe("Copy code");
 		copy.click();
@@ -234,7 +199,7 @@ describe("one Copy and one Retry per task, and no silent re-run", () => {
 		const t = show(finished);
 		await settle();
 		expect(!!button(t, "Retry")).toBe(false);
-		const copies = [...t.querySelectorAll("button")].filter((b) => /copy/i.test(b.textContent + b.ariaLabel));
+		const copies = [...t.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Copy");
 		expect(copies).toHaveLength(1);
 		copies[0].click();
 		await until(() => written.length === 1, "the reply being copied");

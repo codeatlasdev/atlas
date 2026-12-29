@@ -24,6 +24,37 @@ afterAll(() => {
 	delete agents.status.n1;
 });
 
+test("a chat tells only a person who is not looking at it", () => {
+	ws.doc.worktrees = [{ id: "shop", repoId: "shop", path: "/shop", name: "shop", isMain: true }];
+	const tab = { id: "c1", worktreeId: "shop", groupId: "g", kind: "chat", agent: "claude" };
+	ws.doc.tabs = [tab];
+	const { group } = ws;
+	const { view, selected } = { view: ws.view, selected: ws.doc.selected };
+	ws.group = () => ({ activeTab: "c1" });
+	ws.view = "worktree";
+	ws.doc.selected = "shop";
+	agents.inbox = [];
+	banners.length = 0;
+	agents.notify = { enabled: true, sound: false, suppressWhenFocused: false };
+	try {
+		agents.focused = true;
+		agents.chatNotice(tab, "claude", "finished", "Done.");
+		expect([agents.inbox.length, banners.length]).toEqual([0, 0]);
+		agents.focused = false;
+		agents.chatNotice(tab, "claude", "asks", "Which?");
+		agents.chatNotice(tab, "claude", "decision", "Bash");
+		agents.chatNotice(tab, "claude", "finished", "Done.");
+		expect(banners).toEqual(["Asks you a question", "Needs your decision", "Done."]);
+		expect(agents.inbox.map((n) => n.tabId)).toEqual(["c1", "c1", "c1"]);
+	} finally {
+		ws.group = group;
+		ws.view = view;
+		ws.doc.selected = selected;
+		agents.inbox = [];
+		banners.length = 0;
+	}
+});
+
 test("an inbox entry is a state, read in the language on screen", async () => {
 	ws.doc.worktrees = [{ id: "shop", repoId: "shop", path: "/shop", name: "shop", isMain: true }];
 	ws.doc.tabs = [{ id: "n1", worktreeId: "shop", kind: "terminal", agent: "omp" }];

@@ -23,6 +23,7 @@ mod models;
 mod omp;
 mod opencode;
 pub(crate) mod pictures;
+mod plan;
 mod record;
 mod request;
 mod session;

@@ -21,10 +21,18 @@ export function dismissedKey(id: string): string {
 	return id === "omp" ? "atlas.ompPromptDismissed" : `atlas.integrationPromptDismissed.${id}`;
 }
 
-/** The integration to offer in the workspace: the first missing one not dismissed, or `null`. */
+/**
+ * The integration to offer in the workspace: the first missing one not dismissed, or `null`. Over a chat only the one
+ * of the chat's own engine (`chatAgent`) is offered.
+ */
 export function promptFor(
 	integrations: AgentIntegration[],
 	dismissed: (id: string) => boolean,
+	chatAgent?: string,
 ): AgentIntegration | null {
-	return integrations.find((a) => a.state === "missing" && !dismissed(a.id)) ?? null;
+	return (
+		integrations.find(
+			(a) => a.state === "missing" && !dismissed(a.id) && (chatAgent === undefined || a.id === chatAgent),
+		) ?? null
+	);
 }

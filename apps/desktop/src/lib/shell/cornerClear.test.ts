@@ -151,3 +151,38 @@ test("a conversation the open checklist would stand on folds it to its header, a
 	release();
 	corner.reset();
 });
+
+// Gallery, 2026-12-28: over a held permission in a low split pane a suggestion left the conversation no height at all.
+test("a suggestion waits while the conversation it would stand on has no height for both", () => {
+	const release = corner.claim("tip", "suggestion");
+	const el = pane(300);
+	const thread = document.createElement("div");
+	thread.setAttribute("data-corner-scroll", "");
+	let height = 400;
+	Object.defineProperty(thread, "clientHeight", { get: () => height - room(el) });
+	const action = makeRoomForCorner(el, false);
+	expect(corner.plan.suggestion).toBe("tip");
+	// The first message: the thread is there now.
+	el.append(thread);
+	action.update(true);
+	const slot = card();
+	moved();
+	expect(corner.plan.suggestion).toBe("tip");
+	expect(room(el)).toBeGreaterThan(0);
+	// A card held for the person takes the height.
+	height = 180;
+	resized(thread);
+	expect(corner.plan.suggestion).toBeNull();
+	expect(corner.plan.queued).toEqual(["tip"]);
+	// Gone from the corner, its band is back, and that alone does not bring it in again.
+	slot.remove();
+	resized(thread);
+	expect(room(el)).toBe(0);
+	expect(corner.plan.suggestion).toBeNull();
+	height = 400;
+	resized(thread);
+	expect(corner.plan.suggestion).toBe("tip");
+	action.destroy();
+	release();
+	corner.reset();
+});

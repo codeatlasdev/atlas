@@ -65,7 +65,6 @@
 	"crew_workspace_crewmate_editor_tool": "Heading and accessible name of the tool options (compass, wrench) in the crewmate editor.",
 	"crew_workspace_crewmate_list_row_more_options_for_name": "Accessible name of the … button of a crewmate row; {name} is the crewmate.",
 	"crew_workspace_crewmate_list_row_unread_messages": "Accessible name of the dot that marks unread messages on a crewmate row and on the first mate.",
-	"crew_workspace_crewmate_view_answer_placeholder": "Placeholder of the task box while the crewmate waits for an answer to its question card.",
 	"crew_workspace_crewmate_view_empty": "Empty state of the crewmate pane when no crewmate is open.",
 	"crew_workspace_crewmate_view_message_placeholder": "Placeholder of the task box in a crewmate's chat; {name} is the crewmate. The ellipsis invites typing.",
 	"crew_workspace_demo_page_back_to_the_crew": "Button of the crew demo page (a development page): leaves the editor.",

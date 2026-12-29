@@ -187,6 +187,14 @@ function chatCommands(): Command[] {
 			when: hasLocalWt,
 		},
 		{
+			id: "atlas::NextWaitingChat",
+			label: () => m.chat_decision_next_command(),
+			run: () =>
+				void import("#lib/projectChat/chats.svelte.ts").then((c) =>
+					c.nextWaiting(ws.tab(ws.focusedGroup(ws.selected?.id ?? "")?.activeTab)?.conversation),
+				),
+		},
+		{
 			id: "atlas::ToggleChatTerminal",
 			label: () => m.project_chat_toggle(),
 			// The view of the tab (the chat's header, the line above an agent terminal) asks what it must first.

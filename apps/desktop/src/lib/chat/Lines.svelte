@@ -1,9 +1,9 @@
-<!-- The last lines of a command, an edit or a search, as an event carried them. -->
+<!-- The lines of a command, an edit or a search, as an event carried them. -->
 <script lang="ts">
-	let { lines }: { lines: string[] } = $props();
+	let { lines, wrap = false }: { lines: string[]; wrap?: boolean } = $props();
 </script>
 
-<div class="lines ca-selectable">
+<div class="lines ca-selectable" class:wrap>
 	{#each lines as line, i (i)}
 		<div data-mark={line.startsWith("+ ") ? "add" : line.startsWith("- ") ? "cut" : undefined}>
 			{line || " "}
@@ -26,6 +26,10 @@
 		overflow: hidden;
 		white-space: pre;
 		text-overflow: ellipsis;
+	}
+	.wrap > div {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 	[data-mark="add"] {
 		color: color-mix(in oklab, var(--ca-semantic-success) 75%, var(--ca-text-primary));

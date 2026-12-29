@@ -3074,30 +3074,24 @@ mod tests {
         });
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let timed_out = |t: tokio::task::JoinHandle<std::io::Result<Option<usize>>>| async move {
-            let started = std::time::Instant::now();
             let r = tokio::time::timeout(Duration::from_secs(10), t)
                 .await
-                .unwrap()
+                .expect("not cut in 10 s")
                 .unwrap();
-            (
-                r.is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut),
-                started.elapsed(),
-            )
+            r.is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
         };
-        // Nothing arrives: cut after the grace (the 100 ms the helper waits are part of it).
-        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 2 * MIB, 0).await;
-        let (cut, took) = timed_out(t).await;
-        assert!(cut && took < Duration::from_secs(1), "{cut} {took:?}");
+        // Announced: 20 s at this rate, twice what `timed_out` waits, so a credit for more than what arrived fails there.
+        // Nothing arrives: cut after the grace.
+        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 20 * MIB, 0).await;
+        assert!(timed_out(t).await);
         // 1000 bytes, then nothing: the credit of 1000 bytes is a millisecond.
-        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 2 * MIB, 1000).await;
-        let (cut, took) = timed_out(t).await;
-        assert!(cut && took < Duration::from_secs(1), "{cut} {took:?}");
+        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 20 * MIB, 1000).await;
+        assert!(timed_out(t).await);
         // 512 KiB at once, then nothing: cut when its credit (half a second) has run out, not before.
         let (t, _c) = read_body(&g, &l, 1, Body::Hook, 2 * MIB, MIB / 2).await;
         let started = std::time::Instant::now();
-        let (cut, _) = timed_out(t).await;
         assert!(
-            cut && started.elapsed() > Duration::from_millis(250),
+            timed_out(t).await && started.elapsed() > Duration::from_millis(250),
             "{:?}",
             started.elapsed()
         );

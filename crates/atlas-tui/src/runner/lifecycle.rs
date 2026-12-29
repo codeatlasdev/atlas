@@ -298,7 +298,7 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
         ManagerEvent::Offloop(finished) => {
             manager.settle(finished).await;
         }
-        ManagerEvent::DockerSeen { up } => manager.docker_seen(up),
+        ManagerEvent::DockerSeen { seen } => manager.docker_seen(seen),
         ManagerEvent::LogReady { name } => manager.mark_log_ready(&name),
         ManagerEvent::TunnelState { state } => {
             eprintln!(

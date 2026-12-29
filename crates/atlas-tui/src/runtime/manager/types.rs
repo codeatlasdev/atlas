@@ -168,7 +168,7 @@ pub enum ManagerEvent {
     },
     /// What the Docker watcher saw: every event loop hands it to `ServiceManager::docker_seen`.
     DockerSeen {
-        up: bool,
+        seen: Result<(), crate::runtime::docker::Miss>,
     },
     /// Signal from OS (SIGTERM/SIGHUP) — triggers graceful quit.
     Quit,

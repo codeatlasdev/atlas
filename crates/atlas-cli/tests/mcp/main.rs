@@ -19,6 +19,7 @@ mod common;
 use common::{WEB_SERVER, free_port, libc_kill, wait_for};
 
 mod agents;
+mod docker;
 mod lifecycle;
 mod not_running;
 mod protocol;

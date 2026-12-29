@@ -42,7 +42,7 @@ mod tunnel_ctl;
 mod types;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use disk_log::{append_mark, log_file_stem, open_stream_log, rotate_stream_log};
 

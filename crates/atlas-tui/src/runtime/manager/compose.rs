@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use super::offloop::Finished;
 use super::types::{INFRA_PORT_WAIT, ManagerEvent};
 use super::{ManagedService, ServiceManager};
-use crate::runtime::docker::UpError;
+use crate::runtime::docker::{Miss, UpError};
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
@@ -61,7 +61,8 @@ impl ServiceManager {
                         Some(_) => Vec::new(),
                         None => wanted.iter().map(|(n, ..)| n.clone()).collect(),
                     };
-                    docker.up(&services, &mut cancel).await
+                    let ports: Vec<u16> = wanted.iter().filter_map(|w| w.2).collect();
+                    docker.up(&services, &ports, &mut cancel).await
                 }
                 None => Ok(()),
             };
@@ -166,12 +167,19 @@ impl ServiceManager {
         }
     }
 
-    /// What the watcher saw of the daemon (`ManagerEvent::DockerSeen`). Down: the compose services that were
-    /// up fail with that reason. Up: those that failed only for it are started again.
-    pub fn docker_seen(&mut self, up: bool) {
-        let before = self.docker_up.replace(up);
+    /// What the watcher saw of the daemon (`ManagerEvent::DockerSeen`). Gone: the compose services that were
+    /// up fail with its reason. Silent: only those whose own probe already failed do, since a slow daemon says
+    /// nothing about a container that answers. Up: those that failed for either are started again.
+    pub fn docker_seen(&mut self, seen: Result<(), Miss>) {
+        let up = seen.is_ok();
+        let gone = matches!(seen, Err(Miss::Gone(_)));
+        // Silence is no word on the daemon: the last one stands.
+        let before = self.docker_up;
+        if up || gone {
+            self.docker_up = Some(up);
+        }
         // Said for every project: a service `command:` may run docker too.
-        if before == Some(!up) {
+        if (gone && before != Some(false)) || (up && before == Some(false)) {
             let code = if up {
                 "docker.recovered"
             } else {
@@ -190,22 +198,26 @@ impl ServiceManager {
             .iter()
             .filter(|n| {
                 self.services.get(*n).is_some_and(|s| {
-                    s.command.is_none()
-                        && s.compose.is_none()
-                        && if up {
-                            s.sched.lost_docker && s.status.state == ServiceState::Failed
-                        } else {
-                            // `Failed` with no reason: the probe saw its port close before the
-                            // watcher saw the daemon go.
-                            before != Some(false)
-                                && (matches!(
-                                    s.status.state,
-                                    ServiceState::Running
-                                        | ServiceState::Degraded
-                                        | ServiceState::Unhealthy
-                                ) || (s.status.state == ServiceState::Failed
-                                    && s.sched.fail_reason.is_none()))
+                    if s.command.is_some() || s.compose.is_some() {
+                        return false;
+                    }
+                    let failed = s.status.state == ServiceState::Failed;
+                    // `Failed` with no reason: its own probe saw the port close.
+                    let by_probe = failed && s.sched.fail_reason.is_none();
+                    match &seen {
+                        Ok(()) => failed && s.sched.lost_docker,
+                        Err(Miss::Silent) => by_probe,
+                        Err(Miss::Gone(_)) => {
+                            by_probe
+                                || (before != Some(false)
+                                    && matches!(
+                                        s.status.state,
+                                        ServiceState::Running
+                                            | ServiceState::Degraded
+                                            | ServiceState::Unhealthy
+                                    ))
                         }
+                    }
                 })
             })
             .cloned()
@@ -213,11 +225,11 @@ impl ServiceManager {
         if names.is_empty() {
             return;
         }
-        if up {
-            self.compose_start(names, true, None);
-            return;
-        }
-        let reason = Note::new("docker.daemon_down", json!({}));
+        let reason = match seen {
+            Ok(()) => return self.compose_start(names, true, None),
+            Err(Miss::Gone(reason)) => reason,
+            Err(Miss::Silent) => crate::runtime::docker::daemon_down(),
+        };
         self.record_failure(&names, &reason);
         for name in &names {
             if let Some(svc) = self.services.get_mut(name) {

@@ -8,7 +8,7 @@ use crate::runtime::logs::LogStream;
 use crate::runtime::service::ServiceState;
 
 mod action_runs;
-mod docker_down;
+pub(crate) mod docker_down;
 mod infra_start;
 #[cfg(unix)]
 mod login_path;

@@ -9,6 +9,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::process::Command;
 use tokio::sync::watch;
 
+use super::health;
 use super::note::Note;
 
 /// How long the daemon gets to answer before it counts as down: a project whose Docker is off says so
@@ -51,18 +52,25 @@ impl DockerManager {
     }
 
     /// `docker compose up -d` for `services` (all of the project when empty, or when one of them is not a
-    /// compose service). `cancel` resolves when its senders are gone: the compose tree is then ended.
+    /// compose service). A daemon that is only slow is not waited out when `ports` (theirs) all answer.
+    /// `cancel` resolves when its senders are gone: the compose tree is then ended.
     /// Never prints: callers run inside the TUI's alternate screen.
     pub async fn up(
         &self,
         services: &[String],
+        ports: &[u16],
         cancel: &mut watch::Receiver<()>,
     ) -> Result<(), UpError> {
         let _one = tokio::select! {
             guard = self.lock.lock() => guard,
             _ = cancel.changed() => return Err(UpError::Cancelled),
         };
-        probe().await.map_err(UpError::NoDaemon)?;
+        match probe().await {
+            Ok(()) => {}
+            Err(Miss::Gone(reason)) => return Err(UpError::NoDaemon(reason)),
+            Err(Miss::Silent) if all_answer(ports).await => {}
+            Err(Miss::Silent) => return Err(UpError::NoDaemon(daemon_down())),
+        }
         let services = self.compose_services(services).await;
 
         let mut last_err = Note::plain("");
@@ -132,24 +140,48 @@ impl DockerManager {
     }
 }
 
-/// Whether a daemon answers, within [`PROBE_TIMEOUT`]; else why not, in words that name the fix.
-pub async fn probe() -> Result<(), Note> {
+/// Why no daemon can be counted on right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Miss {
+    /// Docker answered that there is none to use (down, not installed, not allowed).
+    Gone(Note),
+    /// Nothing within [`PROBE_TIMEOUT`]: a hung daemon, or a loaded machine. On its own this fails nothing
+    /// that still answers.
+    Silent,
+}
+
+/// What a person is told once silence does mean down: the port is closed too.
+pub fn daemon_down() -> Note {
+    Note::new("docker.daemon_down", json!({}))
+}
+
+/// Whether a daemon answers, within [`PROBE_TIMEOUT`]; else why not.
+pub async fn probe() -> Result<(), Miss> {
     let mut cmd = docker_command();
     cmd.args(["version", "--format", "{{.Server.Version}}"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let down = || Note::new("docker.daemon_down", json!({}));
     match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
-        Err(_) => Err(down()),
-        Ok(Err(e)) => Err(diagnose_spawn_failure(&e, &login_path())),
+        Err(_) => Err(Miss::Silent),
+        Ok(Err(e)) => Err(Miss::Gone(diagnose_spawn_failure(&e, &login_path()))),
         Ok(Ok(out)) if out.status.success() => Ok(()),
         Ok(Ok(out)) => match hint(&String::from_utf8_lossy(&out.stderr)) {
-            Some("docker.permission") => Err(Note::new("docker.permission", json!({}))),
-            _ => Err(down()),
+            Some("docker.permission") => Err(Miss::Gone(Note::new("docker.permission", json!({})))),
+            _ => Err(Miss::Gone(daemon_down())),
         },
     }
+}
+
+/// Every one of `ports` answers, and there is at least one: the containers are there.
+async fn all_answer(ports: &[u16]) -> bool {
+    for &port in ports {
+        if !health::check_port("127.0.0.1", port, Duration::from_secs(2)).await {
+            return false;
+        }
+    }
+    !ports.is_empty()
 }
 
 /// Run `cmd` in a tree of its own, keeping its stderr. `None`: cancelled, and the whole tree ended (the
@@ -339,8 +371,8 @@ fn diagnose_spawn_failure(e: &std::io::Error, path: &str) -> Note {
     }
 }
 
-/// Background task: asks the daemon every 5 s and tells the manager (`ServiceManager::docker_seen`). "Down"
-/// takes two misses in a row, so one slow answer on a loaded machine fails nothing.
+/// Background task: asks the daemon every 5 s and tells the manager (`ServiceManager::docker_seen`). A miss
+/// counts only the second time in a row, so one odd answer on a loaded machine changes nothing.
 /// Does NOT attempt to restart the daemon: restarting the runtime (`orb restart docker`) has crashed OrbStack.
 pub async fn watch_daemon(
     event_tx: tokio::sync::mpsc::UnboundedSender<super::manager::ManagerEvent>,
@@ -348,11 +380,15 @@ pub async fn watch_daemon(
     let mut misses = 0u32;
     loop {
         tokio::time::sleep(Duration::from_secs(5)).await;
-        let up = probe().await.is_ok();
-        misses = if up { 0 } else { misses.saturating_add(1) };
-        if (up || misses >= 2)
+        let seen = probe().await;
+        misses = if seen.is_ok() {
+            0
+        } else {
+            misses.saturating_add(1)
+        };
+        if (seen.is_ok() || misses >= 2)
             && event_tx
-                .send(super::manager::ManagerEvent::DockerSeen { up })
+                .send(super::manager::ManagerEvent::DockerSeen { seen })
                 .is_err()
         {
             return;

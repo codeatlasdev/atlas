@@ -21,7 +21,7 @@ struct Stack {
     _env: Option<Installed>,
 }
 
-fn fake_docker(dir: &Path) -> Installed {
+pub(crate) fn fake_docker(dir: &Path) -> Installed {
     #[cfg(unix)]
     let (path, script) = {
         let at = dir.display();
@@ -51,9 +51,9 @@ exit 0
             format!(r"{at};{root}\System32"),
             format!(
                 "@echo off\r\n\
-                 echo %*>>\"{at}\\calls\"\r\n\
-                 if \"%1\"==\"version\" goto version\r\n\
-                 if \"%4\"==\"up\" if exist \"{at}\\slow\" ping -n 60 127.0.0.1 >nul\r\n\
+                 >>\"{at}\\calls\" echo %*\r\n\
+                 if \"%~1\"==\"version\" goto version\r\n\
+                 if \"%~4\"==\"up\" if exist \"{at}\\slow\" ping -n 60 127.0.0.1 >nul\r\n\
                  exit /b 0\r\n\
                  :version\r\n\
                  if exist \"{at}\\hang\" ping -n 60 127.0.0.1 >nul\r\n\
@@ -158,6 +158,27 @@ impl Stack {
         }
     }
 
+    /// One look of the watcher, after the two misses it takes.
+    async fn watcher_looks(&mut self) {
+        let seen = crate::runtime::docker::probe().await;
+        self.mgr.docker_seen(seen);
+    }
+
+    /// The containers stop answering on their port.
+    fn close_port(&mut self) {
+        self.port = None;
+    }
+
+    async fn up_and_running() -> Self {
+        let mut s = stack(&["up"]);
+        s.mgr.start_all().await;
+        s.until("postgres and api up", |s| {
+            s.state("postgres") == ServiceState::Running && alive(s.state("api"))
+        })
+        .await;
+        s
+    }
+
     async fn started_with_docker_down() -> Self {
         let mut s = stack(&[]);
         s.mgr.start_all().await;
@@ -227,7 +248,7 @@ async fn start_and_restart_of_a_compose_service_run_compose_up_and_bring_its_dep
 async fn docker_coming_back_starts_what_failed_only_for_it() {
     let mut s = Stack::started_with_docker_down().await;
     s.flag("up", true);
-    s.mgr.docker_seen(true);
+    s.mgr.docker_seen(Ok(()));
     s.until("postgres and api up", |s| {
         s.state("postgres") == ServiceState::Running && alive(s.state("api"))
     })
@@ -249,7 +270,7 @@ async fn docker_dying_later_is_said_and_recovered_from_unless_the_service_was_st
     s.port = None;
     s.mgr.check_health().await;
     assert_eq!(s.state("postgres"), ServiceState::Failed);
-    s.mgr.docker_seen(false);
+    s.watcher_looks().await;
     assert_eq!(s.state("postgres"), ServiceState::Failed);
     let note = s.mgr.service_note("postgres").unwrap_or_default();
     assert!(note.contains("Docker is not running"), "{note}");
@@ -257,16 +278,16 @@ async fn docker_dying_later_is_said_and_recovered_from_unless_the_service_was_st
     let port = s.mgr.services["postgres"].status.port.unwrap();
     s.port = Some(TcpListener::bind(("127.0.0.1", port)).unwrap());
     s.flag("up", true);
-    s.mgr.docker_seen(true);
+    s.mgr.docker_seen(Ok(()));
     s.until("postgres up again", |s| {
         s.state("postgres") == ServiceState::Running
     })
     .await;
 
-    s.mgr.docker_seen(false);
+    s.watcher_looks().await;
     s.mgr.stop_service_disabled("postgres").await;
     let ups = s.calls().matches(" up -d").count();
-    s.mgr.docker_seen(true);
+    s.mgr.docker_seen(Ok(()));
     s.until("quiet", |_| true).await;
     assert_eq!(s.state("postgres"), ServiceState::Disabled);
     assert_eq!(s.calls().matches(" up -d").count(), ups, "{}", s.calls());
@@ -300,16 +321,51 @@ async fn stop_while_compose_up_runs_ends_it_and_the_service_stays_stopped() {
     drop(s.project);
 }
 
-/// A half started Docker Desktop answers nothing at all.
+/// A loaded machine: `docker version` takes over 3 s while the database answers on its port.
 #[tokio::test]
-async fn a_docker_that_hangs_counts_as_down() {
+async fn a_slow_docker_fails_nothing_that_still_answers() {
+    let mut s = Stack::up_and_running().await;
+    s.flag("hang", true);
+    s.watcher_looks().await;
+    s.watcher_looks().await;
+    s.mgr.check_health().await;
+    assert_eq!(s.state("postgres"), ServiceState::Running);
+    assert!(s.mgr.fail_reason("postgres").is_none());
+    assert!(alive(s.state("api")));
+
+    // Starting by hand then is not held up by the slow answer either.
+    s.mgr.restart_service("postgres").await;
+    s.until("postgres up again", |s| {
+        s.state("postgres") == ServiceState::Running
+    })
+    .await;
+    s.mgr.stop_all().await;
+}
+
+/// A half started Docker Desktop answers nothing at all, and nothing listens.
+#[tokio::test]
+async fn a_docker_that_hangs_with_the_port_closed_counts_as_down_at_start() {
     let mut s = stack(&["hang"]);
+    s.close_port();
     s.mgr.start_all().await;
     // `until` gives up after 30 s; the old wait for the daemon alone took 15 s, then `compose up` hung on.
     s.until("postgres failed", |s| {
         s.state("postgres") == ServiceState::Failed
     })
     .await;
+    let note = s.mgr.service_note("postgres").unwrap_or_default();
+    assert!(note.contains("Docker is not running"), "{note}");
+    s.mgr.stop_all().await;
+}
+
+#[tokio::test]
+async fn a_docker_that_hangs_later_is_down_once_the_port_closes() {
+    let mut s = Stack::up_and_running().await;
+    s.flag("hang", true);
+    s.close_port();
+    s.mgr.check_health().await;
+    s.watcher_looks().await;
+    assert_eq!(s.state("postgres"), ServiceState::Failed);
     let note = s.mgr.service_note("postgres").unwrap_or_default();
     assert!(note.contains("Docker is not running"), "{note}");
     s.mgr.stop_all().await;
@@ -336,11 +392,13 @@ async fn docker_installed_later_starts_what_it_was_missing_for() {
     assert!(note.contains("docker not found"), "{note}");
 
     std::fs::rename(&away, &program).unwrap();
-    s.mgr.docker_seen(true);
+    s.mgr.docker_seen(Ok(()));
     s.until("postgres up", |s| {
         s.state("postgres") == ServiceState::Running
     })
     .await;
+    // Not the health probe finding its port open: the start it was missing.
+    assert!(s.calls().contains(" up -d"), "{}", s.calls());
     s.mgr.stop_all().await;
 }
 

@@ -133,7 +133,7 @@ impl App {
                 );
                 self.deps_done();
             }
-            ManagerEvent::DockerSeen { up } => self.manager.docker_seen(up),
+            ManagerEvent::DockerSeen { seen } => self.manager.docker_seen(seen),
             ManagerEvent::InfraReady { app_names } => {
                 if self.deps_pending {
                     self.held_app_start = Some(app_names);

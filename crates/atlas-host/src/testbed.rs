@@ -197,14 +197,25 @@ mod unix {
             let _ = std::fs::remove_dir_all(root);
             return;
         }
+        let real = std::env::var_os(REAL_ENGINES).is_some();
+        let mut failed = false;
         for pid in &left {
             let what = atlas_core::sys::command_line(*pid).unwrap_or_default();
+            // The real omp's per-user daemon outlives its clients on purpose and leaves by itself.
+            if real && what.contains("__omp_worker_daemon") {
+                atlas_core::sys::suite::kill_one(*pid);
+                continue;
+            }
+            failed = true;
             // i18n-ignore: test output
             eprintln!("LEFT BEHIND by a test: {pid} {what}");
             // An exact pid that holds this suite's own file or variable.
             atlas_core::sys::suite::kill_one(*pid);
         }
-        atlas_core::sys::suite::exit_now(101);
+        if failed {
+            atlas_core::sys::suite::exit_now(101);
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 

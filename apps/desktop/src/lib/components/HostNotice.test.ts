@@ -62,6 +62,25 @@ test("another part being off says nothing here, and a crash loop brings it back 
 });
 
 // Seen in the real app: a card in the corner covered the line, and "nothing new is saved" could not be read.
+// Seen in the real app: the line lay over the chat's Send button.
+test("the disk line takes a row from the window while it is there, and gives it back", async () => {
+	const css = document.documentElement.style;
+	const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 31 });
+	try {
+		await show("crew", off("crew", "panic"));
+		expect(css.getPropertyValue("--bottom-line")).toBe("");
+		done();
+		await show("disk", { unwritable: { at_ms: 1, error: "full" } });
+		expect(css.getPropertyValue("--bottom-line")).toBe("31px");
+	} finally {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", real);
+	}
+	done();
+	done = undefined;
+	expect(css.getPropertyValue("--bottom-line")).toBe("");
+});
+
 test("the disk line keeps its place in the corner: the cards stand above it", async () => {
 	const { CORNER_ID } = await import("#lib/shell/cornerStack.ts");
 	const column = Object.assign(document.createElement("div"), { id: CORNER_ID });

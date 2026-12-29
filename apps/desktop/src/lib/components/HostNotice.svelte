@@ -15,6 +15,20 @@
 
 	$effect(() => hostHealth.watch());
 
+	/** The line of the whole window takes a row of its own under everything (`.app`), so it covers no control. */
+	function row(node: HTMLElement) {
+		if (part !== "disk") return;
+		const root = document.documentElement.style;
+		const measure = () => root.setProperty("--bottom-line", `${node.offsetHeight}px`);
+		const ro = new ResizeObserver(measure);
+		ro.observe(node);
+		measure();
+		return () => {
+			ro.disconnect();
+			root.removeProperty("--bottom-line");
+		};
+	}
+
 	const off = $derived(hostHealth.off.find((o) => o.part === part));
 	const text = $derived.by(() => {
 		if (part === "disk") return hostHealth.unwritable ? m.hostd_notice_unwritable() : "";
@@ -35,9 +49,10 @@
 {#if text}
 	<div
 		class="host-notice"
-		class:floating={part === "disk"}
+		class:bottom={part === "disk"}
 		role="status"
 		use:keepClearOfCorner={part === "disk"}
+		{@attach row}
 	>
 		<TriangleAlert size={13} aria-hidden="true" />
 		<span>{text}</span>
@@ -57,13 +72,12 @@
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		user-select: text;
 	}
-	/* The disk concerns every screen: it floats over whichever one is open. */
-	.floating {
+	/* The disk concerns every screen: its line is under whichever one is open. */
+	.bottom {
 		position: fixed;
-		inset: auto 16px 16px auto;
-		max-width: 420px;
+		inset: auto 0 0;
 		z-index: 40;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 8px;
+		border-top: 0.5px solid var(--ca-outline-subtle);
+		border-bottom: 0;
 	}
 </style>

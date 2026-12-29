@@ -7,6 +7,9 @@ pub(crate) fn who(client: &str, env: impl Fn(&str) -> Option<String>) -> String 
     if let Some(id) = env("ATLAS_CREWMATE_ID").filter(|v| !v.is_empty()) {
         return format!("crewmate:{id}");
     }
+    if client.starts_with("crewmate:") {
+        return client.to_string();
+    }
     if client != "desktop" && atlas_core::agents::inside_agent(env) {
         return format!("agent:{client}");
     }
@@ -41,6 +44,11 @@ mod tests {
         }
         assert_eq!(
             named("desktop", &[("ATLAS_CREWMATE_ID", "c1")]),
+            "crewmate:c1"
+        );
+        // A name that already lowers what the connection may do is never replaced by one that lowers it less.
+        assert_eq!(
+            named("crewmate:c1", &[pane, ("ATLAS_AGENT", "omp")]),
             "crewmate:c1"
         );
     }

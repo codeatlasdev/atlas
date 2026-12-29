@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: 348c1bdd4823fb053ac38f0c29fece3ceb29e92d
+source_sha: "79a2562e12b57e9355a39e4a5cad6cd1c6396562"
 translation: machine
 ---
 
@@ -57,6 +57,8 @@ Os terminais usam xterm.js no Windows; instâncias de agente, o Atlas Lab e o es
 ## O gate
 
 **O CI está desligado enquanto o Atlas está em alpha** (decisão do mantenedor, 2026-12-29). Em um pull request, a verificação obrigatória `CI` só diz que nada foi testado, então o gate local é o gate: rode `bun run check:changed` antes de cada push e `bun run check` antes de um lançamento. Para rodar o CI inteiro à mão, em todos os sistemas: `gh workflow run CI --ref <branch>`. Os workflows agendados e de teste estão desativados no GitHub (`gh workflow list --all`; `gh workflow enable <arquivo>` traz um de volta).
+
+O `bun run check:changed` é o gate do dia a dia: as verificações que a sua mudança toca, com os testes do que mudou e de quem chama isso diretamente no lugar das suítes inteiras (`scripts/changed-tests.ts`: nextest filtrado nesses módulos; no desktop, a checagem de tipos, a formatação e os arquivos de teste cujos imports alcançam a mudança). Uma execução que passa sobre os bytes commitados é a **prova local** (`scripts/checks/proof.ts`, 24 h), e o `bun run pr:merge` recusa uma árvore de head sem ela. Nem `--only`, nem uma execução que falhou, nem edições sem commit, nem um `--base` dentro da sua branch produzem uma. O que a execução por mudança deixa para o `bun run check`: as suítes inteiras de Rust e do desktop (com a ordem invertida e os casos de vazamento), o bundle do desktop, e o `hostd:faults` para mudanças fora de `keeper`, `server`, `service`, `care` e `upgrade`.
 
 ```bash
 bun run check

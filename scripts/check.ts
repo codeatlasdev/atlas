@@ -18,7 +18,7 @@ if (args.includes("--json")) {
 	console.log(JSON.stringify({ commands: p.commands.map(({ id, area, cmd }) => ({ id, area, cmd })), ciOnly: ciOnly(), last: readState(root).last ?? null, proofs: readProofs(root), queue: heavyQueue() }, null, 2));
 	process.exit(0);
 }
-const { code } = await run(p.commands, { cwd: root, gate: "bun run check", dry: args.includes("--dry-run"), resume: args.includes("--resume"), only: onlyOf(args) });
+const { code } = await run(p.commands, { cwd: root, gate: "bun run check", proves: { base: null }, dry: args.includes("--dry-run"), resume: args.includes("--resume"), only: onlyOf(args) });
 if (code === 0) {
 	console.log(`CI also runs, on machines this one is not: ${ciOnly().map((k) => k.id).join(", ")} (bun run check --json says why)`);
 }

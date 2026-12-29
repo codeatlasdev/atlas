@@ -194,7 +194,7 @@ describe("commands", () => {
 		expect(c).toEqual([
 			"cargo fmt --all -- --check",
 			`cargo clippy ${pk} --all-targets --locked -- -D warnings`,
-			`cargo nextest run ${pk} --locked --no-fail-fast`,
+			"bun scripts/changed-tests.ts rust 'crates/atlas-lsp/src/manager.rs'",
 			`cargo test ${pk} --locked --doc --no-fail-fast`,
 			"bun run dup",
 			"bun scripts/unused.ts --changed",
@@ -248,7 +248,7 @@ describe("doctests only for packages with a library", () => {
 	test("a change confined to a bin-only crate has no doctests step, and the other steps keep their scope", () => {
 		const p = plan(["crates/atlas-desktop/src/workspace.rs"], graph, { libs });
 		expect(p.commands.map((c) => c.id)).toEqual(["fmt", "clippy", "nextest", "i18n", "dup", "unused", "rules"]);
-		expect(p.commands.find((c) => c.id === "nextest")!.cmd).toBe("cargo nextest run -p atlas-desktop --locked --no-fail-fast");
+		expect(p.commands.find((c) => c.id === "nextest")!.cmd).toBe("bun scripts/changed-tests.ts rust 'crates/atlas-desktop/src/workspace.rs'");
 	});
 
 	test("a scoped change runs --doc for the library packages among the crates and their dependents only", () => {

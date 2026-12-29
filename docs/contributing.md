@@ -56,6 +56,8 @@ Terminals use xterm.js on Windows; agent instances, Atlas Lab and the mirror are
 
 **CI is off while Atlas is in alpha** (maintainer decision, 2026-12-29). On a pull request the required check `CI` only says that nothing was tested, so the local gate is the gate: run `bun run check:changed` before every push and `bun run check` before a release. To run the whole CI by hand, on every system: `gh workflow run CI --ref <branch>`. The scheduled and test workflows are disabled in GitHub (`gh workflow list --all`; `gh workflow enable <file>` brings one back).
 
+`bun run check:changed` is the everyday gate: the checks your change touches, with the tests of what changed and of its direct callers in place of the whole suites (`scripts/changed-tests.ts`: nextest filtered to those modules; the desktop's type check, format and the test files whose imports reach the change). A run that passes on the committed bytes is the **local proof** (`scripts/checks/proof.ts`, 24 h), and `bun run pr:merge` refuses a head tree without one. Neither `--only`, a failed run, edits left uncommitted nor a `--base` inside your branch makes one. What the changed run leaves to `bun run check`: the whole Rust and desktop suites (with the reversed order and the leak cases), the desktop bundle, and `hostd:faults` for changes outside `keeper`, `server`, `service`, `care` and `upgrade`.
+
 ```bash
 bun run check
 ```

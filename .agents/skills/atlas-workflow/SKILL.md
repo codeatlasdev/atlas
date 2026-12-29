@@ -27,7 +27,7 @@ More than one agent or issue at once: one pull request and one full gate, not on
 0. `bun run wt:new <type/short-desc>` makes the locked worktree ready to work in (dependencies, icons, messages, a cloned `target/`); `bun run wt:done <branch>` removes it, only with proof that nothing is lost. `bun run status` says what every worktree and pull request needs next (`--json`; `--mine`): run it after a restart instead of looping over git and gh.
 1. Each agent owns a topic branch `type/short-desc` and its files. No pull request, no merge, no merging `main` just to be up to date. Commit and push after every working step; run its own tests while editing and `bun run check:changed` before handing over the branch and head sha.
 2. One integrator owns the batch branch and runs `bun run batch <branch…> --dry-run`, then without `--dry-run`: it merges the topic branches, resolves the pt-BR `source_sha:` conflict, regenerates the generated files, and lists each branch it left out with the conflicted files. It resolves those by hand.
-3. The integrator alone runs the full `bun run check` on the batch head, opens the one pull request and gets CI green.
+3. The integrator alone runs the full `bun run check` on the batch head and opens the one pull request. CI is off while Atlas is in alpha: that local run is the gate and the proof `pr:merge` demands.
 
 ## The gate
 
@@ -55,9 +55,9 @@ A topic branch checks itself on CI without taking a macOS runner: `gh workflow r
 
 ## Releases
 
-Only maintainers cut releases, and only from a green CI on the exact commit. `bun run release alpha` (needs a green CI on HEAD; pushes the tag; watches the GitHub Release run, ~30–40 min; run with no timeout or a long one). Every other command, the flow per channel, recovery (`bun run release:publish vX.Y.Z`) and verification: `docs/release.md`; what the channels mean: `docs/versioning.md`.
+Only maintainers cut releases. `bun run release alpha` (CI off: needs a local proof of HEAD's tree from `bun run check` or `check:changed`, and says nothing was tested on GitHub; other channels need a dispatched full CI; pushes the tag; watches the GitHub Release run, ~30–40 min; run with no timeout or a long one). Every other command, the flow per channel, recovery (`bun run release:publish vX.Y.Z`) and verification: `docs/release.md`; what the channels mean: `docs/versioning.md`.
 
-Default choice: `alpha` from `main` for new work; `beta` once a feature set should become the next stable; `stable` only after the soak (avoid `--force-soak`). Always `--dry-run` first, and before the real release run **`gh workflow run CI --ref main`** and read every job: a docs-only `HEAD` reports a green CI with everything skipped (`docs/release.md`, Prerequisites).
+Default choice: `alpha` from `main` for new work; `beta` once a feature set should become the next stable; `stable` only after the soak (avoid `--force-soak`). Always `--dry-run` first, and for beta, rc or stable run **`gh workflow run CI --ref main`** first and read every job (`docs/release.md`, Prerequisites).
 
 **The daily release** (`docs/release.md`, "The daily release"; off until the variable `DAILY_RELEASE` is `on`) builds the next alpha into a draft from a release commit off `main`, with no tag. Publishing it is the owner's act: `bun run release:publish` (`--dry-run --json` checks it, any agent may run that). Never publish a draft, run `release:yank` without `--dry-run` or set `DAILY_RELEASE` unless the maintainer asks for that. Plan without writing: `gh workflow run daily-release.yml -f dry_run=true`.
 

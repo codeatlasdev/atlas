@@ -4,7 +4,7 @@
 // Usage: bun scripts/ci-full.ts <owner/repo> <sha> <branch>     (GH overrides the gh binary, for tests)
 // Exit 0 and the run's URL; exit 1 and the dispatch that would make one (also on any API error).
 import { ghOut } from "./gh";
-import { MACOS_LEFT_OUT } from "./pr-merge-decide";
+import { CI_OFF, MACOS_LEFT_OUT } from "./pr-merge-decide";
 
 /** Skipped on every pull request whatever it changes (ci.yml `rust-linux-arm64`): the release builds it again. */
 const NEVER_ON_PULL_REQUESTS = "Rust (Linux aarch64 CLI)";
@@ -20,7 +20,7 @@ export async function fullRun(repo: string, sha: string): Promise<string | undef
     );
     for (const run of runs.split("\n").filter(Boolean)) {
       const [id, url, title = ""] = run.split("\t");
-      if (title.includes(MACOS_LEFT_OUT)) continue;
+      if (title.includes(MACOS_LEFT_OUT) || title.includes(CI_OFF)) continue;
       const [total, ...jobs] = (await get(`actions/runs/${id}/jobs?filter=latest&per_page=100`, '.total_count, (.jobs[] | "\\(.conclusion)\\t\\(.name)")')).split("\n");
       const ran = jobs.map((j) => j.split("\t") as [string, string]);
       const whole = ran.every(([c, name]) => c === "success" || c === "neutral" || (c === "skipped" && event === "pull_request" && name === NEVER_ON_PULL_REQUESTS));

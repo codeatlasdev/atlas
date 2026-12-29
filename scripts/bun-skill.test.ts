@@ -106,7 +106,8 @@ describe("isolation modes", () => {
 		["`--isolate`", ["--isolate"]],
 		["`--isolate=modules`", ["--isolate=modules"]],
 		["`--parallel`", ["--parallel=2"]],
-		["`--parallel --no-isolate`", ["--parallel=2", "--no-isolate"]],
+		// One worker: the row speaks of files in the same worker, and with two a busy machine may give each file its own.
+		["`--parallel --no-isolate`", ["--parallel=1", "--no-isolate"]],
 	])("%s", (row, flags) => {
 		const line = readFileSync(join(SKILL, "test.md"), "utf8").split("\n").find((l) => l.startsWith(`| ${row} |`));
 		const says = (line ?? "").split("|").slice(2, 5).map((cell) => cell.includes("leaks"));

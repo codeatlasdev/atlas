@@ -50,7 +50,7 @@ describe("ci-tested.ts", () => {
 		[`repos/${R}/git/commits/squash`]: "TREE",
 		[`repos/${R}/commits/squash/pulls`]: "head",
 		[`repos/${R}/git/commits/head`]: "TREE",
-		[`repos/${R}/actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&status=success`]: "1",
+		[`repos/${R}/actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&status=success`]: "CI",
 	};
 	const tested = (answers: Record<string, string>) =>
 		run(["scripts/ci-tested.ts", R, "squash"], { GH: fakeGh(answers) });
@@ -65,7 +65,9 @@ describe("ci-tested.ts", () => {
 
 	test("no green CI run for the PR head: full run", () => {
 		const k = `repos/${R}/actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&status=success`;
-		expect(tested({ ...base, [k]: "0" }).out).toBe("false");
+		expect(tested({ ...base, [k]: "" }).out).toBe("false");
+		// A run while CI was off is green and tested nothing.
+		expect(tested({ ...base, [k]: "CI [off, nothing tested] 1/merge" }).out).toBe("false");
 	});
 
 	test("no merged PR (a direct push): full run", () => {
@@ -97,8 +99,8 @@ console.log(out);
 		);
 		return gh;
 	}
-	const passed = (answers: (string | null)[], polls = "5") =>
-		run(["scripts/ci-passed.ts", "o/r", "abc"], {
+	const passed = (answers: (string | null)[], polls = "5", ...tag: string[]) =>
+		run(["scripts/ci-passed.ts", "o/r", "abc", ...tag], {
 			GH: seqGh(answers),
 			CI_PASSED_POLL_SECS: "0",
 			CI_PASSED_MAX_POLLS: polls,
@@ -123,6 +125,24 @@ console.log(out);
 		const partial = `completed success ${URL} CI [macOS left out] main`;
 		expect(passed([partial], "2").code).toBe(1);
 		expect(passed([`${partial}\ncompleted success ${URL} CI`]).code).toBe(0);
+	});
+
+	const offRun = `completed success ${URL} CI [off, nothing tested] main`;
+
+	test("CI off: an alpha goes on and says nothing was tested, never that CI passed", () => {
+		const r = passed([offRun], "2", "v1.0.0-alpha.3");
+		expect(r.code).toBe(0);
+		expect(r.out).toBe("CI is off, nothing was tested on abc");
+	});
+
+	test.each([["v1.0.0-beta.1"], ["v1.0.0-rc.1"], ["v1.0.0"], [""]])("CI off: tag %p is refused, naming the dispatch", (tag) => {
+		const r = passed([offRun], "2", tag);
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("gh workflow run CI --repo o/r");
+	});
+
+	test("a dispatched run that failed stops an alpha although a newer run was off", () => {
+		expect(passed([`${offRun}\ncompleted failure ${URL} CI`], "2", "v1.0.0-alpha.3").code).toBe(1);
 	});
 
 	test("never a run: fails once the poll budget is spent", () => {

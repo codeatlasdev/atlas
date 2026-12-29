@@ -13,7 +13,7 @@
 #![cfg_attr(windows, allow(dead_code))]
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::driver::{Answer, Message, Setting};
+
+/// The least room offered to one read of the engine.
+const CHUNK: usize = 64 * 1024;
 
 pub(crate) type Shared = Arc<Mutex<Journal>>;
 
@@ -69,6 +72,42 @@ struct Base {
     driver: Value,
 }
 
+/// The engine's output, on record as it is taken from its pipe.
+#[cfg(unix)]
+type Output = atlas_core::sys::MappedAppend;
+#[cfg(windows)]
+type Output = NoOutput;
+#[cfg(windows)]
+struct NoOutput;
+
+/// `path` to go on from its first `len` bytes.
+#[cfg(unix)]
+fn output(path: &Path, len: usize) -> std::io::Result<Output> {
+    let file = atlas_core::sys::owner_only(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true),
+    )
+    .open(path)?;
+    Output::new(file, len)
+}
+#[cfg(windows)]
+fn output(_path: &Path, _len: usize) -> std::io::Result<Output> {
+    Ok(NoOutput)
+}
+
+/// What `path` holds of output: up to the first zero.
+fn written(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::io::BufReader::new(std::fs::File::open(path)?).read_until(0, &mut bytes)?;
+    if bytes.last() == Some(&0) {
+        bytes.pop();
+    }
+    Ok(bytes)
+}
+
 /// One step of the replay, in the order it first happened.
 pub(crate) enum Step {
     /// A line of output; `applied`: it was, wholly.
@@ -87,7 +126,7 @@ pub(crate) enum Step {
 pub(crate) struct Journal {
     dir: PathBuf,
     base: Base,
-    out: std::fs::File,
+    out: Output,
     log: std::fs::File,
     /// Output journaled and not yet given out as lines, and the byte of the file it starts at.
     pending: Vec<u8>,
@@ -115,6 +154,17 @@ fn files(dir: &Path, n: u64) -> (PathBuf, PathBuf) {
 
 fn append(path: &Path) -> std::io::Result<std::fs::File> {
     atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true)).open(path)
+}
+
+#[cfg(unix)]
+fn put(out: &mut Output, bytes: &[u8]) -> std::io::Result<()> {
+    out.spare(bytes.len().max(1))?[..bytes.len()].copy_from_slice(bytes);
+    out.advance(bytes.len());
+    Ok(())
+}
+#[cfg(windows)]
+fn put(_out: &mut Output, _bytes: &[u8]) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn line(entry: &Entry) -> Vec<u8> {
@@ -164,9 +214,9 @@ impl Journal {
         let (out_path, log_path) = files(dir, base.r#gen);
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&log_path);
-        let mut out = append(&out_path)?;
+        let mut out = output(&out_path, 0)?;
         let mut log = append(&log_path)?;
-        out.write_all(&pending)?;
+        put(&mut out, &pending)?;
         for (n, (frame, sent)) in &unsent {
             log.write_all(&line(&Entry::Out {
                 n: *n,
@@ -208,7 +258,7 @@ impl Journal {
     pub(crate) fn open(dir: &Path) -> Option<(Self, Value, VecDeque<Step>)> {
         let base: Base = serde_json::from_slice(&std::fs::read(base_file(dir)).ok()?).ok()?;
         let (out_path, log_path) = files(dir, base.r#gen);
-        let output = std::fs::read(&out_path).ok()?;
+        let output_read = written(&out_path).ok()?;
         let logged = std::fs::read(&log_path).ok()?;
         let (mut applied, mut dids, mut done) = (0, Vec::new(), HashSet::new());
         let (mut frames, mut unsent) = (HashSet::new(), BTreeMap::new());
@@ -243,7 +293,7 @@ impl Journal {
         }
         let mut steps = VecDeque::new();
         let mut at = 0;
-        let mut lines = output.split_inclusive(|b| *b == b'\n').peekable();
+        let mut lines = output_read.split_inclusive(|b| *b == b'\n').peekable();
         let mut upto = |end: u64, at: &mut u64, steps: &mut VecDeque<Step>| {
             while let Some(next) =
                 lines.next_if(|l| l.ends_with(b"\n") && *at + l.len() as u64 <= end)
@@ -266,12 +316,12 @@ impl Journal {
         }
         upto(applied, &mut at, &mut steps);
         // What was read and never applied comes out of `next_line`.
-        let pending = output[at as usize..].to_vec();
+        let pending = output_read[at as usize..].to_vec();
         let driver = base.driver.clone();
         Some((
             Self {
                 dir: dir.to_path_buf(),
-                out: append(&out_path).ok()?,
+                out: output(&out_path, output_read.len()).ok()?,
                 log: append(&log_path).ok()?,
                 pending,
                 at,
@@ -301,11 +351,18 @@ impl Journal {
         format!("{}.{}.{step}{n}", self.base.epoch, self.base.r#gen)
     }
 
-    /// Output as it was read.
-    pub(crate) fn read(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        self.out.write_all(bytes)?;
-        self.pending.extend_from_slice(bytes);
-        Ok(())
+    /// Take output with `read` straight onto the record. No moment lies between the bytes leaving the pipe and their
+    /// being kept, whatever kills hostd.
+    #[cfg(unix)]
+    pub(crate) fn fill(
+        &mut self,
+        read: impl FnOnce(&mut [u8]) -> std::io::Result<usize>,
+    ) -> std::io::Result<usize> {
+        let spare = self.out.spare(CHUNK)?;
+        let n = read(spare)?;
+        self.pending.extend_from_slice(&spare[..n]);
+        self.out.advance(n);
+        Ok(n)
     }
 
     /// The next whole line journaled, and the byte it ends at.

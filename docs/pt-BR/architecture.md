@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "acf1bbf2bca326f78af65625b303196bde67955f"
+source_sha: "bf8f3f140ad454356b8553e6a4e745d00da15f3f"
 translation: machine
 ---
 
@@ -113,7 +113,7 @@ Um só processo guardando todos os masters de PTY e todo o resto significava que
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
 - Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto usam isso (abaixo); os turnos headless do crew ainda não. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
-- **Chats de projeto.** O hostd inicia o motor de um chat no guardião, em pipes, e grava num diário, na pasta do chat, cada leitura da saída antes de interpretá-la, o que a pessoa fez (mensagem, resposta, parar) e cada quadro para a entrada do motor com quanto dele foi enviado. O hostd seguinte reconstrói o driver a partir do diário, aplica só o que não foi aplicado, termina um quadro escrito pela metade de onde parou e continua lendo o mesmo pipe. O diário recomeça no fim de cada turno. Um arquivo de saída no lugar do pipe não perderia nada nem no instante da morte, mas exigiria sondagem ou eventos de arquivo (custo em repouso), mais um caminho de escrita no motor e não poderia ser cortado enquanto o motor escreve nele; o diário custa uma escrita por leitura. O que resta perder é uma morte entre uma chamada de leitura ou escrita e a linha que a registra, a microssegundos uma da outra.
+- **Chats de projeto.** O hostd inicia o motor de um chat no guardião, em pipes, e lê a saída direto para um arquivo mapeado na pasta do chat, de modo que o que saiu do pipe fica registrado, seja o que for que mate o hostd, e anota no mesmo diário o que a pessoa fez (mensagem, resposta, parar) e cada quadro para a entrada do motor com quanto dele foi enviado. O hostd seguinte reconstrói o driver a partir do diário, aplica só o que não foi aplicado, termina um quadro escrito pela metade de onde parou e continua lendo o mesmo pipe. O diário recomeça no fim de cada turno. Um arquivo de saída no lugar do pipe não perderia nada nem no instante da morte, mas exigiria sondagem ou eventos de arquivo (custo em repouso), mais um caminho de escrita no motor e não poderia ser cortado enquanto o motor escreve nele; o diário custa uma escrita por leitura. O que resta é uma morte entre uma escrita para o motor e a linha que registra quanto foi, a microssegundos uma da outra: esse trecho seria enviado duas vezes.
 
   | Na memória do hostd durante um turno | Como volta |
   |---|---|

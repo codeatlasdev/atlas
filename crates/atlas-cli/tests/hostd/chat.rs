@@ -20,6 +20,17 @@ struct Rig {
     _hostd: Daemon,
 }
 
+// Stopped, not only killed: a hostd that is killed leaves its engines in the keeper for the next one.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let hostd = self.path("hostd");
+        hostd_cmd(&hostd, &["--stop"]);
+        if let Some(keeper) = atlas_host::keeper::pid(&hostd) {
+            atlas_core::sys::signal_pid(keeper, atlas_core::sys::SIGKILL);
+        }
+    }
+}
+
 fn script(path: PathBuf, body: &str) {
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();

@@ -53,6 +53,7 @@ enum Write {
 pub(crate) enum News {
     Line(String),
     /// The journal has more output.
+    #[cfg_attr(windows, allow(dead_code))]
     Journaled,
     Exit {
         success: bool,
@@ -140,7 +141,9 @@ impl Engine {
                 Err(_) => None,
             }
         };
-        watch_end(stdout, stderr, ended, done, None, news);
+        let news = shared(news);
+        let lines = tokio::spawn(read_lines(stdout, news.clone()));
+        watch_end(lines, stderr, ended, done, news);
         Ok(Self {
             pid,
             epoch,
@@ -362,14 +365,9 @@ mod keep {
                     }
                 })?;
             let ended = async move { ended_rx.await.ok().flatten() };
-            tasks.extend(watch_end(
-                Some(stdout),
-                Some(stderr),
-                ended,
-                done,
-                Some(keep.journal.clone()),
-                news,
-            ));
+            let news = shared(news);
+            let lines = tokio::spawn(read_journaled(stdout, keep.journal.clone(), news.clone()));
+            tasks.extend(watch_end(lines, Some(stderr), ended, done, news));
             Ok(Self {
                 pid: Some(pid),
                 epoch,
@@ -423,45 +421,58 @@ fn writer(
     (tx, task.abort_handle())
 }
 
-/// Read the pipes of an engine and report its end. With a journal, output is journaled and reported by
-/// [`News::Journaled`]; else line by line.
+type Said = std::sync::Arc<parking_lot::Mutex<Box<dyn Fn(News) + Send>>>;
+
+fn shared(news: impl Fn(News) + Send + 'static) -> Said {
+    std::sync::Arc::new(parking_lot::Mutex::new(Box::new(news)))
+}
+
+/// Report what an engine prints, line by line.
+async fn read_lines(stdout: Option<impl AsyncRead + Unpin>, news: Said) {
+    let Some(mut pipe) = stdout else { return };
+    let mut chunk = vec![0; 64 * 1024];
+    let mut line = Vec::new();
+    while let Ok(n @ 1..) = pipe.read(&mut chunk).await {
+        for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
+            line.extend_from_slice(part);
+            if line.ends_with(b"\n") || line.len() >= LINE_MAX {
+                news.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
+                line.clear();
+            }
+        }
+    }
+    if !line.is_empty() {
+        news.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
+    }
+}
+
+/// Journal what a held engine prints and say there is more.
+#[cfg(unix)]
+async fn read_journaled(pipe: tokio::net::unix::pipe::Receiver, journal: Shared, news: Said) {
+    while pipe.readable().await.is_ok() {
+        let read = journal.lock().fill(|spare| pipe.try_read(spare));
+        match read {
+            Ok(0) => return,
+            Ok(_) => news.lock()(News::Journaled),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas chat: cannot journal the engine's output: {e}");
+                return;
+            }
+        }
+    }
+}
+
+/// Report the end of an engine once its pipes were read.
 fn watch_end(
-    stdout: Option<impl AsyncRead + Unpin + Send + 'static>,
+    lines: tokio::task::JoinHandle<()>,
     stderr: Option<impl AsyncRead + Unpin + Send + 'static>,
     ended: impl Future<Output = Option<i32>> + Send + 'static,
     done: watch::Sender<bool>,
-    journal: Option<Shared>,
-    news: impl Fn(News) + Send + 'static,
+    news: Said,
 ) -> [tokio::task::AbortHandle; 3] {
     let errors = tokio::spawn(tail(stderr));
-    let news = std::sync::Arc::new(parking_lot::Mutex::new(news));
-    let said = news.clone();
-    let lines = tokio::spawn(async move {
-        let Some(mut pipe) = stdout else { return };
-        let mut chunk = vec![0; 64 * 1024];
-        let mut line = Vec::new();
-        while let Ok(n @ 1..) = pipe.read(&mut chunk).await {
-            if let Some(journal) = &journal {
-                // Journaled before anything can wait, so a death of hostd loses nothing it read.
-                if let Err(e) = journal.lock().read(&chunk[..n]) {
-                    // i18n-ignore: log
-                    eprintln!("atlas chat: cannot journal the engine's output: {e}");
-                }
-                said.lock()(News::Journaled);
-                continue;
-            }
-            for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
-                line.extend_from_slice(part);
-                if line.ends_with(b"\n") || line.len() >= LINE_MAX {
-                    said.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
-                    line.clear();
-                }
-            }
-        }
-        if !line.is_empty() {
-            said.lock()(News::Line(String::from_utf8_lossy(&line).into_owned()));
-        }
-    });
     let readers = [lines.abort_handle(), errors.abort_handle()];
     let waiter = tokio::spawn(async move {
         let code = ended.await;

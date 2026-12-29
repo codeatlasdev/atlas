@@ -1065,7 +1065,14 @@ mod tests {
     // crewmate's own that comes before it. Checked with omp 19.4.9.
     #[test]
     fn a_real_omp_takes_hostds_overlay_over_the_global_and_the_project_settings() {
-        let Ok(out) = std::process::Command::new("omp").arg("--version").output() else {
+        // Its own home: asking a version must not touch the person's.
+        let own = tempfile::tempdir().unwrap();
+        let Ok(out) = std::process::Command::new("omp")
+            .env("HOME", own.path())
+            .env("PI_CODING_AGENT_DIR", own.path())
+            .arg("--version")
+            .output()
+        else {
             return;
         };
         if !out.status.success() {

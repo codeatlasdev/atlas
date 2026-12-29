@@ -1,7 +1,6 @@
 //! `atlas chat` over a real hostd of the test's own, with fake engines that speak the frames a real claude printed. HOME,
 //! the login shell's PATH and the hostd dir are the test's: no engine of the person's runs and nothing is paid.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -31,11 +30,6 @@ impl Drop for Rig {
     }
 }
 
-fn script(path: PathBuf, body: &str) {
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 impl Rig {
     async fn start() -> Self {
         Self::start_with(&[]).await
@@ -45,10 +39,9 @@ impl Rig {
     async fn start_with(env: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let (home, bin) = (root.join("home"), root.join("bin"));
-        for d in [&home, &bin, &root.join("work"), &home.join(".config/fish")] {
-            std::fs::create_dir_all(d).unwrap();
-        }
+        // Before anything is started: no engine of the machine's owner can be.
+        let mut owned = fake_home(root);
+        std::fs::create_dir_all(root.join("work")).unwrap();
         std::fs::write(root.join("replay.mjs"), REPLAY).unwrap();
         let node = String::from_utf8(
             Command::new("sh")
@@ -60,43 +53,16 @@ impl Rig {
         .unwrap();
         let at = root.display();
         script(
-            bin.join("claude"),
+            &root.join("bin/claude"),
             &format!(
                 "exec {} {at}/replay.mjs {at}/claude.jsonl {at} \"$@\"",
                 node.trim()
             ),
         );
-        for other in ["omp", "codex", "opencode"] {
-            script(bin.join(other), "exit 1");
-        }
-        // hostd asks the account's login shell for the PATH: whichever it is, the fakes come first.
-        let posix = format!("export PATH=\"{at}/bin:$PATH\"\n");
-        for rc in [
-            ".zshrc",
-            ".zprofile",
-            ".profile",
-            ".bash_profile",
-            ".bashrc",
-        ] {
-            std::fs::write(home.join(rc), &posix).unwrap();
-        }
-        std::fs::write(
-            home.join(".config/fish/config.fish"),
-            format!("set -gx PATH {at}/bin $PATH\n"),
-        )
-        .unwrap();
-        let path = format!("{at}/bin:{}", std::env::var("PATH").unwrap_or_default());
         let hostd = root.join("hostd");
-        let (config, claude) = (home.join(".config"), home.join(".claude"));
-        let mut all = vec![
-            ("HOME", home.to_str().unwrap()),
-            ("XDG_CONFIG_HOME", config.to_str().unwrap()),
-            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
-            ("PATH", &path),
-            ("SHELL", "/bin/sh"),
-            ("ATLAS_MOBILE_RELAY", "0"),
-            ("ATLAS_MOBILE_LOOPBACK", "1"),
-        ];
+        owned.push(("ATLAS_MOBILE_RELAY", "0".into()));
+        owned.push(("ATLAS_MOBILE_LOOPBACK", "1".into()));
+        let mut all: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
         all.extend_from_slice(env);
         let daemon = spawn_with(&hostd, &all);
         connect_when_up(&hostd).await;

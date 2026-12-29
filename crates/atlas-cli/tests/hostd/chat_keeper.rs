@@ -94,21 +94,8 @@ impl Rig {
             std::fs::write(&program, run).unwrap();
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        // hostd asks the account's login shell for the PATH, whichever it is: every one of them puts the fakes first,
-        // so that no engine of the machine's owner is ever started.
-        std::fs::create_dir_all(root.join("home/.config/fish")).unwrap();
-        std::fs::write(
-            root.join("home/.config/fish/config.fish"),
-            format!("set -gx PATH {at}/bin $PATH\n"),
-        )
-        .unwrap();
-        for rc in [".profile", ".zshrc", ".zprofile", ".bash_profile"] {
-            std::fs::write(
-                root.join("home").join(rc),
-                format!("export PATH=\"{at}/bin:$PATH\"\n"),
-            )
-            .unwrap();
-        }
+        // Before anything is started: no engine of the machine's owner can be.
+        fake_home(&root);
         Self { tmp, daemon: None }
     }
 
@@ -131,29 +118,13 @@ impl Rig {
     }
 
     fn spawn(&self) -> Daemon {
-        let home = self.path("home");
-        let path = format!(
-            "{}:{}",
-            self.path("bin").display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
         let hostd = self.hostd();
-        spawn_with(
-            &hostd,
-            &[
-                ("HOME", home.to_str().unwrap()),
-                ("XDG_CONFIG_HOME", home.join(".config").to_str().unwrap()),
-                // Were a real engine found all the same, it has no account and no network.
-                ("CODEX_HOME", home.to_str().unwrap()),
-                ("https_proxy", "http://127.0.0.1:1"),
-                ("OPENAI_BASE_URL", "http://127.0.0.1:1"),
-                (paths::DIR_ENV, hostd.to_str().unwrap()),
-                ("PATH", &path),
-                ("SHELL", "/bin/sh"),
-                ("ATLAS_MOBILE_RELAY", "0"),
-                ("ATLAS_MOBILE_LOOPBACK", "1"),
-            ],
-        )
+        let mut env = write_home(self.tmp.path());
+        env.push((paths::DIR_ENV, hostd.to_string_lossy().into_owned()));
+        env.push(("ATLAS_MOBILE_RELAY", "0".into()));
+        env.push(("ATLAS_MOBILE_LOOPBACK", "1".into()));
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        spawn_with(&hostd, &env)
     }
 
     async fn start(&mut self) -> HostClient {

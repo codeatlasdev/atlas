@@ -681,6 +681,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-look"
+version = "1.5.0-alpha.33"
+dependencies = [
+ "anstyle-query",
+ "terminal_size",
+ "unicode-width",
+]
+
+[[package]]
 name = "atlas-lsp"
 version = "1.5.0-alpha.33"
 dependencies = [

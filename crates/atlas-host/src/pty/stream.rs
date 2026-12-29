@@ -279,7 +279,7 @@ impl Session {
     }
 
     /// Wait, not for long, for a scrollback rewrite in flight: the output that arrived during it reaches the file
-    /// only at its end, so a daemon that leaves first loses the newest of it.
+    /// only at its end, so a daemon that leaves first, or a successor that reads it, misses the newest of it.
     pub(crate) async fn rewritten(&self) {
         for _ in 0..300 {
             if self.buf.lock().trim.is_none() {

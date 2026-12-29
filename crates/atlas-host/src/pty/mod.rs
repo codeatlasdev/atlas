@@ -32,9 +32,9 @@ mod title;
 #[cfg(all(test, unix))]
 mod input_tests;
 #[cfg(test)]
-mod own_tests;
-#[cfg(test)]
 mod tests;
+#[cfg(all(test, unix))]
+mod tests_keeper;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;

@@ -190,7 +190,11 @@ async fn a_hostd_that_came_by_an_upgrade_still_restarts_itself() {
     let first = atlas_host::client::live_hostd_pid(sb.dir()).unwrap();
     c.call("upgrade", json!({"exe": BIN})).await.unwrap();
     let another = |old: u32| atlas_host::client::live_hostd_pid(sb.dir()).filter(|p| *p != old);
-    until("the successor", async || another(first).is_some()).await;
+    // The old one leaves a moment after its successor serves; until then it too would see `stall-now`.
+    until("the successor", async || {
+        another(first).is_some() && !alive(first)
+    })
+    .await;
     let second = another(first).unwrap();
     drop(connect_when_up(sb.dir()).await);
     std::fs::write(sb.dir().join("stall-now"), "").unwrap();

@@ -241,6 +241,7 @@ impl Session {
     }
 
     /// Also `true` when it cannot be told in `wait`.
+    #[cfg(unix)]
     pub(crate) fn may_be_live(&self, wait: std::time::Duration) -> bool {
         self.exited.try_lock_for(wait).is_none_or(|e| e.is_none())
     }

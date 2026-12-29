@@ -222,6 +222,7 @@ impl RunnerMap {
     }
 
     /// Whether some crewmate has a turn running; `None`: it cannot be asked.
+    #[cfg(unix)]
     pub(crate) fn try_any_running(&self, wait: std::time::Duration) -> Option<bool> {
         let runners = self.0.try_lock_for(wait)?;
         Some(runners.values().any(|r| !r.running.is_empty()))

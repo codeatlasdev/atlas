@@ -28,8 +28,6 @@ pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
 #[cfg(unix)]
 pub use imp::account_home;
-#[cfg(unix)]
-pub use imp::ignore_broken_pipe;
 /// Terminals are a tty only here; ConPTY takes Ctrl-C from its input pipe.
 #[cfg(unix)]
 pub use imp::interrupt_terminal;
@@ -105,9 +103,9 @@ pub use crate::sys_install::{
 /// here, its descendants there), the umask and Unix socket peers. For the unix-only crew modules. See `sys_unix`.
 #[cfg(unix)]
 pub use crate::sys_unix::{
-    PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, kill_group, kill_tree,
-    peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec, set_send_buffer, set_umask,
-    signal_pid, try_wait_pid, uid, wait_either, wait_readable,
+    PeerCred, SIGHUP, SIGKILL, SIGSTOP, SIGTERM, child_events, egid, euid, ignore_sigpipe,
+    kill_group, kill_tree, peer_closed, peer_cred, pty_size, raise_file_limit, set_cloexec,
+    set_send_buffer, set_umask, signal_pid, try_wait_pid, uid, wait_either, wait_readable,
 };
 
 #[cfg(windows)]

@@ -330,12 +330,6 @@ pub fn command_line(pid: u32) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-/// A write to a closed pipe is an error, not the end of this process.
-pub fn ignore_broken_pipe() {
-    // SAFETY: ignoring a signal has no preconditions.
-    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
-}
-
 pub fn detach(cmd: &mut std::process::Command) {
     // SAFETY: setsid is async-signal-safe and touches no parent state.
     unsafe {

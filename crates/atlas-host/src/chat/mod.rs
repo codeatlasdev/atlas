@@ -275,6 +275,7 @@ impl Chats {
     }
 
     /// Whether a turn is running, without waiting on a stuck chat; `None`: it cannot be asked.
+    #[cfg(unix)]
     pub(crate) fn try_running(&self, wait: std::time::Duration) -> Option<bool> {
         let chats: Vec<_> = self.open.try_lock_for(wait)?.values().cloned().collect();
         for c in chats {

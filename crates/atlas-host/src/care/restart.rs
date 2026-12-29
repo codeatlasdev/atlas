@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
+#[cfg(unix)]
 use std::time::Duration;
 
 use super::health::Sickness;
@@ -89,6 +90,11 @@ fn door(hub: &Hub, why: Sickness) -> Result<parking_lot::RwLockWriteGuard<'_, ()
     if !supervised(&hub.dir) {
         // i18n-ignore: log
         return Err("no supervisor would start the next one");
+    }
+    // It is leaving, and what it would record is the successor's now.
+    if hub.crew.handoff.is_over() {
+        // i18n-ignore: log
+        return Err("its successor serves");
     }
     let now = now_ms();
     let restarts = super::read(&hub.dir).map_or_else(Vec::new, |r| r.restarts);

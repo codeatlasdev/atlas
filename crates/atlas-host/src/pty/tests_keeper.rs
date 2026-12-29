@@ -1,7 +1,33 @@
-//! Who is recorded as holding a terminal ([`super::own_all`]).
+//! #1568: what the keeper's reviews found in the terminals.
+
+use std::time::Duration;
 
 use super::Session;
-use super::tests::sh;
+use super::tests::{quiet_session_with_scrollback, sh};
+
+// #1568: with no file open (full disk, no descriptor left) the rewrite replaced the one on disk with nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rewrite_without_an_open_file_writes_what_the_ring_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = quiet_session_with_scrollback(dir.path(), b"");
+    let bin = super::bin_path(dir.path(), &s.id);
+    let _ = s.output(b"kept;");
+    {
+        let mut b = s.buf.lock();
+        b.file = None;
+        b.file_len = super::stream::FILE_MAX;
+    }
+    let _ = s.output(b"fresh;");
+    for _ in 0..6000 {
+        if s.buf.lock().trim.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    s.signal("KILL").unwrap();
+    assert_eq!(std::fs::read(&bin).unwrap(), b"kept;fresh;");
+}
 
 // #1568, review N1: a program that ended while hostd was away left its pid to a stranger, which was then recorded as
 // the terminal's root and ended with it.

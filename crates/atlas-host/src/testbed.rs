@@ -133,12 +133,40 @@ mod unix {
                 .wait_with_output()
                 .map(|o| o.stdout)
                 .unwrap_or_default();
-            String::from_utf8_lossy(&out)
+            let mut found: Vec<u32> = String::from_utf8_lossy(&out)
                 .lines()
                 .filter_map(|l| l.trim().parse::<u32>().ok())
                 .filter(|pid| *pid != own && *pid != lsof_pid)
-                .collect()
+                .collect();
+            found.extend(children(own));
+            found
         }
+    }
+
+    /// A terminal closes the inherited file, so `lsof` does not see its program: the running children of `own` too.
+    /// A daemonized grandchild that also closed the file is still not seen.
+    #[cfg(not(target_os = "linux"))]
+    fn children(own: u32) -> Vec<u32> {
+        let Ok(ps) = std::process::Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,stat=,comm="])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            return Vec::new();
+        };
+        let ps_pid = ps.id();
+        let out = ps.wait_with_output().map(|o| o.stdout).unwrap_or_default();
+        String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|l| {
+                let mut field = l.split_whitespace();
+                let pid: u32 = field.next()?.parse().ok()?;
+                let parent: u32 = field.next()?.parse().ok()?;
+                let ended = field.next()?.starts_with('Z');
+                (parent == own && !ended && pid != ps_pid).then_some(pid)
+            })
+            .collect()
     }
 
     extern "C" fn leftovers() {

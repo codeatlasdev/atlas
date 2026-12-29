@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "9d301ec1a6278ea3e1a0e7cd243c6a0d60b5a229"
+source_sha: "f8d41dbcb9d817095fa71b931921269f4ba3814d"
 translation: machine
 ---
 
@@ -107,9 +107,10 @@ Os testes ficam em `crates/atlas-cli/tests/hostd/`: `moves_into…` é `a_hostd_
 
 #### O guardião
 
-Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
+Um só processo guardando todos os masters de PTY e todo o resto significava que um travamento do hostd encerrava todos os terminais. O **guardião** (`atlas __keeper --dir <dir>`, `atlas_host::keeper`) é o mesmo binário fazendo só isto: inicia os programas, fica com uma cópia de cada master e entrega outra ao hostd. A saída nunca passa por ele, então não há latência nem memória a mais por byte. É uma única thread dormindo em `poll`, sem runtime assíncrono, sem JSON e com limites fixos de quadro, e o protocolo é `spawn`, `park`, `list`, `take`, `signal`, `forget`, `wait`, `shut`, `replace` e `quit`, versionado para hostds mais antigos e mais novos conversarem com ele. Ele é o pai dos programas, então conhece os códigos de saída, inclusive dos que acabam enquanto o hostd está fora. Há um por pasta do hostd; o supervisor o inicia antes do hostd e, sem serviço, o hostd o inicia destacado.
 
 - Ao iniciar, o hostd pede `list`, pega todos os masters e retoma a leitura e o histórico em `<id>.bin`. Espera no máximo alguns segundos: um guardião travado nunca bloqueia o início, os terminais dele são adotados quando responder e, enquanto isso, terminais novos começam sem ele (`atlas hostd --check --json` mostra `keeper.problem`, e o `atlas doctor` avisa).
+- Um programa que fala por três pipes em vez de um pty (um protocolo de linhas) é guardado do mesmo jeito, com a saída de erro; `shut` fecha a cópia da entrada que o guardião tem, para que o fim da entrada chegue ao programa. Os chats de projeto e os turnos da crew ainda não usam isso. O que um leitor de pipes tinha lido e não escrito ao morrer se perde, pois pipes não repetem nada: quem chama grava cada leitura num diário antes de interpretá-la, o que deixa no máximo uma leitura; só um programa que escreve num arquivo em vez de um pipe não perde nada.
 - Com o hostd fora ninguém lê, então o programa espera com o buffer do terminal cheio e continua quando o hostd volta.
 - **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: a leitura escreve assim que o programa faz uma pausa, ou a cada 8 KiB enquanto ele continua imprimindo, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.

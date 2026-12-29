@@ -20,7 +20,7 @@ use super::{Io, Isolation, open_append, saved};
 #[cfg(unix)]
 use crate::handoff::{ExitWatch, SessionState};
 #[cfg(unix)]
-use crate::keeper::{Entry, Keeper};
+use crate::keeper::{Entry, Keeper, Stdio};
 use crate::protocol::Scope;
 
 /// How long `freeze` waits (10 ms ticks) for a scrollback rewrite in flight.
@@ -217,7 +217,11 @@ impl Session {
             return Ok(None);
         };
         // With a master, the output still in it is read first and the end follows, as for a live one.
-        let fd = if e.has_fd { Some(k.take(&e.id)?) } else { None };
+        let fd = match e.has_fd.then(|| k.take(&e.id)).transpose()? {
+            Some(Stdio::Pty(fd)) => Some(fd),
+            Some(Stdio::Pipes { .. }) => return Ok(None),
+            None => None,
+        };
         if fd.is_none() && e.exited.is_none() {
             return Ok(None);
         }
@@ -287,7 +291,7 @@ impl Session {
             .as_ref()
             .and_then(|io| io.master.as_ref()?.dup_file().ok());
         if let (Some(fd), Some(pid)) = (fd, self.pid)
-            && let Err(e) = k.park(&self.id, pid, fd.as_raw_fd())
+            && let Err(e) = k.park(&self.id, pid, &[fd.as_raw_fd()])
         {
             // i18n-ignore: log
             eprintln!("atlas hostd: keeper: could not hold {}: {e}", self.id);

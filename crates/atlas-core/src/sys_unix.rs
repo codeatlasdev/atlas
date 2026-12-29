@@ -122,19 +122,13 @@ pub fn set_cloexec(fd: std::os::fd::RawFd, on: bool) {
     unsafe { libc::fcntl(fd, libc::F_SETFD, if on { libc::FD_CLOEXEC } else { 0 }) };
 }
 
-/// The exit code of the child `pid` once it ended (a signal is 1, as `portable_pty` reports it); `None` while it
-/// runs or when it is not a child of this process.
-pub fn try_wait_pid(pid: u32) -> Option<i32> {
+/// How the child `pid` ended: `Some(None)` when a signal ended it. `None` while it runs or when it is not a child
+/// of this process.
+pub fn try_wait_pid(pid: u32) -> Option<Option<i32>> {
     let mut status = 0;
     // SAFETY: waitpid on one child, with a valid status pointer.
     let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-    (got == pid as libc::pid_t).then(|| {
-        if libc::WIFEXITED(status) {
-            libc::WEXITSTATUS(status)
-        } else {
-            1
-        }
-    })
+    (got == pid as libc::pid_t).then(|| libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status)))
 }
 
 /// Sleep until one of `fds` can be read (or its peer closed), or for `timeout_ms` (-1: no limit); `ready[i]` says
@@ -190,8 +184,8 @@ pub fn wait_either(
     Ok(polled.map(|p| p.revents != 0))
 }
 
-/// A socket that gets a byte whenever a child of this process ends. `SIGHUP`, `SIGINT` and `SIGPIPE` are ignored
-/// from here on: for a process that must outlive its terminal and its clients. Once per process.
+/// A socket that gets a byte whenever a child of this process ends. `SIGHUP`, `SIGINT` and `SIGPIPE` do nothing
+/// from here on (a handler, not ignored, so that programs started later get their default back): for a process that must outlive its terminal and its clients. Once per process.
 pub fn child_events() -> io::Result<UnixStream> {
     use std::os::fd::IntoRawFd;
     use std::sync::atomic::{AtomicI32, Ordering};
@@ -206,7 +200,8 @@ pub fn child_events() -> io::Result<UnixStream> {
     read.set_nonblocking(true)?;
     write.set_nonblocking(true)?;
     PIPE.store(write.into_raw_fd(), Ordering::Relaxed);
-    // SAFETY: a zeroed sigaction with a plain handler; the other signals are only ignored.
+    extern "C" fn nothing(_: libc::c_int) {}
+    // SAFETY: zeroed sigactions with plain handlers.
     unsafe {
         let mut a: libc::sigaction = std::mem::zeroed();
         a.sa_sigaction = on_child as *const () as usize;
@@ -214,8 +209,9 @@ pub fn child_events() -> io::Result<UnixStream> {
         if libc::sigaction(libc::SIGCHLD, &a, std::ptr::null_mut()) != 0 {
             return Err(io::Error::last_os_error());
         }
+        a.sa_sigaction = nothing as *const () as usize;
         for s in [libc::SIGHUP, libc::SIGINT, libc::SIGPIPE] {
-            libc::signal(s, libc::SIG_IGN);
+            libc::sigaction(s, &a, std::ptr::null_mut());
         }
     }
     Ok(read)

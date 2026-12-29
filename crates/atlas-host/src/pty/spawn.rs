@@ -333,6 +333,7 @@ fn spawn_kept(
         cols: size.0,
         rows: size.1,
         umask: umask(),
+        pipes: false,
     });
     let started = match started {
         Ok(s) => s,
@@ -342,14 +343,17 @@ fn spawn_kept(
             return None;
         }
     };
-    let dup = || started.master.try_clone().map(std::fs::File::from).ok();
+    let keeper::Stdio::Pty(master) = started.io else {
+        return None;
+    };
+    let dup = || master.try_clone().map(std::fs::File::from).ok();
     let (reader, writer) = (dup()?, dup()?);
     let pid = started.pid;
     Some((
         Child {
             reader: Box::new(reader),
             writer: Box::new(writer),
-            master: Some(Master::Fd(started.master)),
+            master: Some(Master::Fd(master)),
             pid: Some(pid),
             wait: super::lifecycle::waiter(&base, id, Some(pid)),
         },
@@ -401,7 +405,7 @@ fn hold(scroll_dir: &Path, id: &str, child: &Child) {
     if let (Some(pid), Some(fd)) = (child.pid, child.master.as_ref().and_then(Master::raw_fd))
         && crate::keeper::socket(&base).exists()
     {
-        let _ = crate::keeper::Keeper::at(&base).park(id, pid, fd);
+        let _ = crate::keeper::Keeper::at(&base).park(id, pid, &[fd]);
     }
 }
 

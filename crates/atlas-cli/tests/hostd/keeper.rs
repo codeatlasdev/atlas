@@ -783,3 +783,152 @@ async fn measure_echo_latency_and_throughput() {
     );
     c.call("shutdown", json!({})).await.unwrap();
 }
+
+/// The stand-in for the hostd that reads a program in pipes: a process of its own, so that it can be killed. It
+/// copies what it reads into `out` and `err` at once, and says `KPR_SAY` on the program's input.
+#[test]
+#[ignore = "the child of a_program_in_pipes_outlives_its_reader_and_hostd"]
+fn pipe_reader() {
+    let Some(dir) = std::env::var_os("KPR_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let (id, say) = (
+        std::env::var("KPR_ID").unwrap(),
+        std::env::var("KPR_SAY").unwrap(),
+    );
+    let k = atlas_host::keeper::Keeper::at(&dir);
+    let Ok(atlas_host::keeper::Stdio::Pipes {
+        stdin,
+        stdout,
+        stderr,
+    }) = k.take(&id)
+    else {
+        panic!("no pipes");
+    };
+    let copy = |from: std::os::fd::OwnedFd, name: &str| {
+        let to = dir.join(name);
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut from = std::fs::File::from(from);
+            let mut to = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(to)
+                .unwrap();
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = from.read(&mut buf) {
+                to.write_all(&buf[..n]).unwrap();
+            }
+        })
+    };
+    let readers = [copy(stdout, "out"), copy(stderr, "err")];
+    let mut input = std::fs::File::from(stdin.expect("the input is open"));
+    std::io::Write::write_all(&mut input, format!("{say}\n").as_bytes()).unwrap();
+    while !dir.join("end").exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(input);
+    k.shut_input(&id).unwrap();
+    for r in readers {
+        r.join().unwrap();
+    }
+}
+
+/// Numbered lines on stdout and stderr, each line of stdin echoed; exit 7 at the end of the input.
+const PIPED: &str = r#"
+$| = 1; my ($in, $r) = ("", ""); vec($r, 0, 1) = 1;
+sub hear { sysread(STDIN, $in, 4096, length $in) or exit 7; print "echo: $1\n" while $in =~ s/^(.*)\n// }
+for my $n (1 .. 40000) {
+    print "$n\n"; print STDERR "$n\n";
+    next if $n % 100;
+    select(undef, undef, undef, 0.002);
+    hear() if select(my $x = $r, undef, undef, 0);
+}
+print "done\n";
+hear() while select(my $x = $r, undef, undef, undef);
+"#;
+
+/// The numbers of `text` in order, and how many of 1..=40000 are not there. A number twice or out of order means
+/// bytes were read twice.
+fn absent(text: &str) -> usize {
+    let mut last = 0;
+    let mut seen = 0;
+    for n in text.lines().filter_map(|l| l.parse::<u32>().ok()) {
+        // A line cut at the boundary of a loss can read as a smaller number.
+        if n > last && n <= 40_000 {
+            last = n;
+            seen += 1;
+        } else {
+            assert!(n.to_string().len() < 5, "{n} after {last}");
+        }
+    }
+    assert_eq!(last, 40_000);
+    40_000 - seen
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_in_pipes_outlives_its_reader_and_hostd() {
+    let sb = Sandbox::new();
+    let (mut d, c) = sb.start().await;
+    let k = atlas_host::keeper::Keeper::at(sb.dir());
+    let argv: Vec<String> = ["perl", "-e", PIPED].map(String::from).into();
+    let env: Vec<_> = std::env::vars_os().collect();
+    let started = k
+        .spawn(&atlas_host::keeper::Spawn {
+            id: "piped",
+            argv: &argv,
+            cwd: sb.dir().to_str().unwrap(),
+            env: &env,
+            cols: 0,
+            rows: 0,
+            umask: 0o022,
+            pipes: true,
+        })
+        .unwrap();
+    let pid = sb.keep(started.pid.into());
+    // The keeper's copies are the only other ones: ours go.
+    drop(started);
+    let reader = |say: &str| {
+        Daemon(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["keeper::pipe_reader", "--exact", "--include-ignored"])
+                .env("KPR_DIR", sb.dir())
+                .env("KPR_ID", "piped")
+                .env("KPR_SAY", say)
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let text = |name: &str| std::fs::read_to_string(sb.dir().join(name)).unwrap_or_default();
+
+    let first = reader("first");
+    wait_for("output", || text("out").contains("echo: first\n")).await;
+    drop(first);
+    kill9(d.0.id());
+    d.0.wait().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(alive(pid), "the program died with its reader");
+
+    // A hostd that does not know the program leaves it alone, and a newer keeper takes it over.
+    let (_d2, c2) = sb.start().await;
+    drop(c);
+    assert!(list(&c2).await.is_empty(), "not a terminal");
+    k.replace(Path::new(BIN)).unwrap();
+    wait_for("the new image", || k.hello().is_ok_and(|h| h.held == 1)).await;
+    let e = k.list().unwrap().remove(0);
+    assert!(e.pipes && e.has_fd && e.exited.is_none(), "{e:?}");
+
+    let _second = reader("second");
+    wait_for("the end of the numbers", || {
+        text("out").contains("done\n") && text("out").contains("echo: second\n")
+    })
+    .await;
+    std::fs::write(sb.dir().join("end"), "").unwrap();
+    assert_eq!(k.wait("piped").unwrap(), Some(7));
+    wait_for("the last words", || text("err").ends_with("40000\n")).await;
+    let lost = (absent(&text("out")), absent(&text("err")));
+    eprintln!("MEASURED lines lost by a reader killed in pipes (stdout, stderr): {lost:?}");
+    // At most the one read it had not written: 4096 bytes of lines of six bytes.
+    assert!(lost.0 <= 700 && lost.1 <= 700, "{lost:?}");
+}

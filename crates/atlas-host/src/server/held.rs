@@ -66,7 +66,8 @@ pub(super) fn take_all(
     until: Instant,
 ) -> bool {
     for e in held {
-        if sessions.contains_key(&e.id) {
+        // A program in pipes is not a terminal: whoever started it takes it back.
+        if e.pipes || sessions.contains_key(&e.id) {
             continue;
         }
         if Instant::now() >= until {

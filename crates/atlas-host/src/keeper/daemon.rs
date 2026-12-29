@@ -7,9 +7,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use atlas_core::sys::{SIGKILL, peer_closed, set_cloexec, signal_pid, try_wait_pid};
+use atlas_core::sys::{SIGKILL, peer_closed, set_cloexec, set_umask, signal_pid, try_wait_pid};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use super::{
@@ -32,10 +33,27 @@ struct Term {
     pid: u32,
     child: bool,
     exited: Option<i32>,
-    master: Option<OwnedFd>,
+    pipes: bool,
+    /// The master of a pty alone, or the ends of stdin, stdout and stderr. Never read or written here.
+    fds: [Option<OwnedFd>; 3],
 }
 
 impl Term {
+    fn held(&self) -> bool {
+        self.fds.iter().any(Option::is_some)
+    }
+
+    /// Which of its descriptors are held, as a reply says it, and them.
+    fn ends(&self) -> (u8, Vec<RawFd>) {
+        let mask = self
+            .fds
+            .iter()
+            .enumerate()
+            .fold(0, |m, (i, f)| m | (u8::from(f.is_some()) << i));
+        let fds = self.fds.iter().flatten().map(AsRawFd::as_raw_fd).collect();
+        (mask, fds)
+    }
+
     /// The exit code once the program ended ([`NO_CODE`] when the OS never said).
     fn end(&self) -> Option<i32> {
         if self.exited.is_some() || self.child {
@@ -45,21 +63,117 @@ impl Term {
     }
 }
 
+/// A `spawn` request.
+struct Want {
+    id: String,
+    pipes: bool,
+    cols: u16,
+    rows: u16,
+    umask: u32,
+    cwd: OsString,
+    argv: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
+}
+
+impl Want {
+    fn read(p: &mut Cursor<'_>) -> Option<Self> {
+        let id = p.id()?.to_string();
+        let pipes = p.u8()? != 0;
+        let (cols, rows, umask) = (p.u16()?, p.u16()?, p.u32()?);
+        let cwd = p.os()?;
+        let argv = (0..p.u32()?).map(|_| p.os()).collect::<Option<Vec<_>>>()?;
+        let env = (0..p.u32()?)
+            .map(|_| p.os().zip(p.os()))
+            .collect::<Option<Vec<_>>>()?;
+        (!argv.is_empty()).then_some(Self {
+            id,
+            pipes,
+            cols,
+            rows,
+            umask,
+            cwd,
+            argv,
+            env,
+        })
+    }
+
+    fn in_pty(&self) -> Result<(u32, [Option<OwnedFd>; 3]), String> {
+        let mut cmd = CommandBuilder::from_argv(self.argv.clone());
+        cmd.env_clear();
+        for (k, v) in &self.env {
+            cmd.env(k, v);
+        }
+        cmd.cwd(&self.cwd);
+        cmd.umask(Some(self.umask as _));
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: self.rows.max(1),
+                cols: self.cols.max(1),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("openpty: {e:#}"))?;
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("{e:#}"))?;
+        drop(pair.slave);
+        let pid = child.process_id().ok_or("no pid")?;
+        let fd = pair.master.as_raw_fd().ok_or("no pty master")?;
+        // Our own copy: dropping `portable_pty`'s master closes only its descriptor (no writer was taken, so nothing
+        // is typed into the terminal).
+        // SAFETY: `fd` is open for as long as `pair.master` lives.
+        let master = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }
+            .try_clone_to_owned()
+            .map_err(|e| e.to_string())?;
+        Ok((pid, [Some(master), None, None]))
+    }
+
+    fn in_pipes(&self) -> Result<(u32, [Option<OwnedFd>; 3]), String> {
+        // `new_session` detaches it, which would replace a `no_window()`; the keeper is Unix only.
+        // ast-grep-ignore: child-without-no-window
+        let mut cmd = std::process::Command::new(&self.argv[0]);
+        cmd.args(&self.argv[1..])
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&self.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        crate::exec::new_session(&mut cmd);
+        // One thread: nobody else sees the mask meanwhile.
+        let ours = set_umask(self.umask);
+        let child = cmd.spawn();
+        set_umask(ours);
+        // Dropped without a wait: `reap` collects it.
+        let mut child = child.map_err(|e| e.to_string())?;
+        Ok((
+            child.id(),
+            [
+                child.stdin.take().map(OwnedFd::from),
+                child.stdout.take().map(OwnedFd::from),
+                child.stderr.take().map(OwnedFd::from),
+            ],
+        ))
+    }
+}
+
 struct Conn {
     s: UnixStream,
     buf: Vec<u8>,
-    /// A descriptor that arrived with the request being read.
-    fd: Option<OwnedFd>,
+    /// Descriptors that arrived with the request being read.
+    fds: Vec<OwnedFd>,
     waiting: Option<String>,
     dead: bool,
 }
 
 impl Conn {
-    fn reply(&mut self, frame: Frame, fd: Option<RawFd>) {
+    fn reply(&mut self, frame: Frame, fds: &[RawFd]) {
         let frame = frame.done();
-        let sent = match fd {
-            Some(fd) => send_with_fds(self.s.as_raw_fd(), &frame, &[fd]),
-            None => self.s.write_all(&frame),
+        let sent = if fds.is_empty() {
+            self.s.write_all(&frame)
+        } else {
+            send_with_fds(self.s.as_raw_fd(), &frame, fds)
         };
         self.dead |= sent.is_err();
     }
@@ -242,14 +356,16 @@ impl Keeper {
                 let child = c.u8()? != 0;
                 let ended = c.u8()? != 0;
                 let code = c.i32()?;
-                let fd = c.i32()?;
+                let pipes = c.u8()? != 0;
+                let fds = [c.i32()?, c.i32()?, c.i32()?];
                 Some(Term {
                     id,
                     pid,
                     child,
                     exited: ended.then_some(code),
-                    // SAFETY: a master the previous image left open.
-                    master: (fd >= 0).then(|| unsafe { owned(fd) }),
+                    pipes,
+                    // SAFETY: descriptors the previous image left open for this one.
+                    fds: fds.map(|fd| (fd >= 0).then(|| unsafe { owned(fd) })),
                 })
             })()
             .ok_or_else(bad)?;
@@ -283,7 +399,10 @@ impl Keeper {
                     .u8(t.child.into())
                     .u8(t.exited.is_some().into())
                     .i32(t.exited.unwrap_or(NO_CODE))
-                    .i32(t.master.as_ref().map_or(-1, AsRawFd::as_raw_fd));
+                    .u8(t.pipes.into());
+                for fd in &t.fds {
+                    out = out.i32(fd.as_ref().map_or(-1, AsRawFd::as_raw_fd));
+                }
             }
             // Past the frame header: `resume` reads the payload alone.
             f.write_all(&out.done()[7..])?;
@@ -299,11 +418,7 @@ impl Keeper {
             self.lock.as_raw_fd(),
         ]
         .into_iter()
-        .chain(
-            self.terms
-                .iter()
-                .filter_map(|t| t.master.as_ref().map(AsRawFd::as_raw_fd)),
-        )
+        .chain(self.terms.iter().flat_map(|t| t.ends().1))
         .collect();
         for &fd in &kept {
             set_cloexec(fd, false);
@@ -338,7 +453,7 @@ impl Keeper {
             self.conns.push(Conn {
                 s,
                 buf: Vec::new(),
-                fd: None,
+                fds: Vec::new(),
                 waiting: None,
                 dead: false,
             });
@@ -353,7 +468,8 @@ impl Keeper {
         match recv_with_fds(c.s.as_raw_fd(), &mut chunk) {
             Ok((n, fds)) if n > 0 => {
                 c.buf.extend_from_slice(&chunk[..n]);
-                c.fd = fds.into_iter().next().or(c.fd.take());
+                c.fds.extend(fds);
+                c.fds.truncate(3);
             }
             _ => {
                 c.dead = true;
@@ -382,43 +498,50 @@ impl Keeper {
         }
     }
 
-    /// `spawn`: its reply carries the master, and a program that cannot be told of is ended.
+    /// `spawn`: its reply carries the descriptors, and a program that cannot be told of is ended.
     fn start(&mut self, i: usize, p: &mut Cursor<'_>) {
         // A hostd that gave up and closed already would never learn of the program: do not start it.
         if peer_closed(&self.conns[i].s) {
             return;
         }
-        match self.spawn(p) {
-            Ok((pid, fd)) => {
-                let reply = Frame::new(OK).u32(pid).u32(std::process::id());
-                self.conns[i].reply(reply, Some(fd));
-                if self.conns[i].dead {
-                    signal_pid(pid, SIGKILL);
-                }
-            }
-            Err(why) => self.conns[i].reply(Frame::new(OK).str(why), None),
+        let started = self.spawn(p);
+        let Some(term) = started.as_ref().ok().and_then(|()| self.terms.last()) else {
+            let why = started.err().unwrap_or_default();
+            self.conns[i].reply(Frame::new(OK).str(why), &[]);
+            return;
+        };
+        let (mask, fds) = term.ends();
+        let pid = term.pid;
+        let reply = Frame::new(OK).u32(pid).u32(std::process::id()).u8(mask);
+        self.conns[i].reply(reply, &fds);
+        if self.conns[i].dead {
+            signal_pid(pid, SIGKILL);
         }
     }
 
     fn park(&mut self, i: usize, p: &mut Cursor<'_>) -> u8 {
-        let fd = self.conns[i].fd.take();
-        match (p.id(), p.u32(), fd) {
-            (Some(id), Some(pid), Some(fd)) if pid > 1 && self.room() => {
-                // A terminal it started itself stays its child: the parked copy changes nothing.
-                if !self.terms.iter().any(|t| t.id == id && t.pid == pid) {
-                    self.terms.retain(|t| t.id != id);
-                    self.terms.push(Term {
-                        id: id.to_string(),
-                        pid,
-                        child: false,
-                        exited: None,
-                        master: Some(fd),
-                    });
-                }
-                OK
-            }
-            _ => REFUSED,
+        let fds = std::mem::take(&mut self.conns[i].fds);
+        let (Some(id), Some(pid), Some(pipes)) = (p.id(), p.u32(), p.u8()) else {
+            return REFUSED;
+        };
+        let pipes = pipes != 0;
+        if pid <= 1 || fds.len() != if pipes { 3 } else { 1 } || !self.room() {
+            return REFUSED;
         }
+        // A terminal it started itself stays its child: the parked copy changes nothing.
+        if !self.terms.iter().any(|t| t.id == id && t.pid == pid) {
+            self.terms.retain(|t| t.id != id);
+            let mut fds = fds.into_iter();
+            self.terms.push(Term {
+                id: id.to_string(),
+                pid,
+                child: false,
+                exited: None,
+                pipes,
+                fds: [fds.next(), fds.next(), fds.next()],
+            });
+        }
+        OK
     }
 
     fn list(&self) -> Frame {
@@ -431,28 +554,38 @@ impl Keeper {
                 .u8(t.child.into())
                 .u8(end.is_some().into())
                 .i32(end.unwrap_or(NO_CODE))
-                .u8(t.master.is_some().into());
+                .u8(t.held().into())
+                .u8(t.pipes.into());
         }
         f
     }
 
     fn handle(&mut self, i: usize, code: u8, payload: &[u8]) {
         let mut p = Cursor(payload);
-        let refused = || (Frame::new(REFUSED), None);
-        let done = || (Frame::new(OK), None);
-        let (reply, fd) = match code {
-            op::HELLO => (
-                Frame::new(OK)
-                    .u32(std::process::id())
-                    .u16(REVISION)
-                    .u32(self.terms.len() as u32),
-                None,
-            ),
+        let mut fds = Vec::new();
+        let refused = || Frame::new(REFUSED);
+        let done = || Frame::new(OK);
+        let reply = match code {
+            op::HELLO => Frame::new(OK)
+                .u32(std::process::id())
+                .u16(REVISION)
+                .u32(self.terms.len() as u32),
             op::SPAWN => return self.start(i, &mut p),
-            op::PARK => (Frame::new(self.park(i, &mut p)), None),
-            op::LIST => (self.list(), None),
-            op::TAKE => match p.id().and_then(|id| self.term(id)?.master.as_ref()) {
-                Some(fd) => (Frame::new(OK), Some(fd.as_raw_fd())),
+            op::PARK => Frame::new(self.park(i, &mut p)),
+            op::LIST => self.list(),
+            op::TAKE => match p.id().and_then(|id| self.term(id)).filter(|t| t.held()) {
+                Some(t) => {
+                    let (mask, ends) = t.ends();
+                    fds = ends;
+                    Frame::new(OK).u8(t.pipes.into()).u8(mask)
+                }
+                None => refused(),
+            },
+            op::SHUT => match p.id().and_then(|id| self.term(id)).filter(|t| t.pipes) {
+                Some(t) => {
+                    t.fds[0] = None;
+                    done()
+                }
                 None => refused(),
             },
             op::SIGNAL => {
@@ -472,7 +605,7 @@ impl Keeper {
                 Some((id, keep)) if self.term(id).is_some() => {
                     if keep != 0 {
                         if let Some(t) = self.term(id) {
-                            t.master = None;
+                            t.fds = [None, None, None];
                         }
                     } else {
                         self.terms.retain(|t| t.id != id);
@@ -483,7 +616,7 @@ impl Keeper {
             },
             op::WAIT => match p.id().and_then(|id| self.term(id)) {
                 Some(t) if t.child => match t.exited {
-                    Some(code) => (Frame::new(OK).i32(code), None),
+                    Some(code) => Frame::new(OK).i32(code),
                     None => {
                         let id = t.id.clone();
                         self.conns[i].waiting = Some(id);
@@ -497,14 +630,14 @@ impl Keeper {
                 if self.terms.iter().any(|t| t.end().is_none()) {
                     refused()
                 } else {
-                    self.conns[i].reply(Frame::new(OK), None);
+                    self.conns[i].reply(Frame::new(OK), &[]);
                     self.leave();
                 }
             }
             op::REPLACE => match p.os() {
                 Some(program) if Path::new(&program).is_file() => {
                     // Answered first: a successful exec closes the connection.
-                    self.conns[i].reply(Frame::new(OK), None);
+                    self.conns[i].reply(Frame::new(OK), &[]);
                     let e = self.replace(Path::new(&program));
                     // i18n-ignore: log (hostd.log)
                     eprintln!("atlas keeper: replace: {e}");
@@ -512,9 +645,9 @@ impl Keeper {
                 }
                 _ => refused(),
             },
-            _ => (Frame::new(UNKNOWN), None),
+            _ => Frame::new(UNKNOWN),
         };
-        self.conns[i].reply(reply, fd);
+        self.conns[i].reply(reply, &fds);
     }
 
     fn term(&mut self, id: &str) -> Option<&mut Term> {
@@ -528,64 +661,27 @@ impl Keeper {
         std::process::exit(0);
     }
 
-    /// Start a program exactly as hostd itself would (the same `portable_pty` path), with the environment, size
-    /// and umask hostd names.
-    fn spawn(&mut self, p: &mut Cursor<'_>) -> Result<(u32, RawFd), String> {
-        let bad = || String::from("bad spawn request");
-        let id = p.id().ok_or_else(bad)?.to_string();
-        let (cols, rows, umask) = (
-            p.u16().ok_or_else(bad)?,
-            p.u16().ok_or_else(bad)?,
-            p.u32().ok_or_else(bad)?,
-        );
-        let cwd = p.os().ok_or_else(bad)?;
-        let mut argv: Vec<OsString> = Vec::new();
-        for _ in 0..p.u32().ok_or_else(bad)? {
-            argv.push(p.os().ok_or_else(bad)?);
-        }
-        if argv.is_empty() {
-            return Err(bad());
-        }
-        let mut cmd = CommandBuilder::from_argv(argv);
-        cmd.env_clear();
-        for _ in 0..p.u32().ok_or_else(bad)? {
-            cmd.env(p.os().ok_or_else(bad)?, p.os().ok_or_else(bad)?);
-        }
+    /// Start a program exactly as hostd itself would (a pty: the same `portable_pty` path; pipes: a session of its
+    /// own, as a pipe terminal), with the environment, size and umask hostd names. On success it is the last term.
+    fn spawn(&mut self, p: &mut Cursor<'_>) -> Result<(), String> {
+        let want = Want::read(p).ok_or("bad spawn request")?;
         if !self.room() {
             return Err("too many terminals".into());
         }
-        cmd.cwd(cwd);
-        cmd.umask(Some(umask as _));
-        let pair = native_pty_system()
-            .openpty(PtySize {
-                rows: rows.max(1),
-                cols: cols.max(1),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| format!("openpty: {e:#}"))?;
-        let child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|e| format!("{e:#}"))?;
-        drop(pair.slave);
-        let pid = child.process_id().ok_or("no pid")?;
-        let fd = pair.master.as_raw_fd().ok_or("no pty master")?;
-        // Our own copy: dropping `portable_pty`'s master closes only its descriptor (no writer was taken, so nothing
-        // is typed into the terminal).
-        // SAFETY: `fd` is open for as long as `pair.master` lives.
-        let master = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }
-            .try_clone_to_owned()
-            .map_err(|e| e.to_string())?;
-        let raw = master.as_raw_fd();
+        let (pid, fds) = if want.pipes {
+            want.in_pipes()?
+        } else {
+            want.in_pty()?
+        };
         self.terms.push(Term {
-            id,
+            id: want.id,
             pid,
             child: true,
             exited: None,
-            master: Some(master),
+            pipes: want.pipes,
+            fds,
         });
-        Ok((pid, raw))
+        Ok(())
     }
 
     /// Collect every child that ended and answer whoever waits for it.
@@ -594,14 +690,17 @@ impl Keeper {
             if !t.child || t.exited.is_some() {
                 continue;
             }
-            let Some(code) = try_wait_pid(t.pid) else {
+            let Some(status) = try_wait_pid(t.pid) else {
                 continue;
             };
+            // Killed by a signal: a terminal reports 1, as `portable_pty` does; a program in pipes no code, as the
+            // standard library does.
+            let code = status.unwrap_or(if t.pipes { NO_CODE } else { 1 });
             t.exited = Some(code);
             for c in &mut self.conns {
                 if c.waiting.as_deref() == Some(&t.id) {
                     c.waiting = None;
-                    c.reply(Frame::new(OK).i32(code), None);
+                    c.reply(Frame::new(OK).i32(code), &[]);
                 }
             }
         }
@@ -613,7 +712,7 @@ impl Keeper {
             && let Some(i) = self
                 .terms
                 .iter()
-                .position(|t| t.master.is_none() && t.end().is_some())
+                .position(|t| !t.held() && t.end().is_some())
         {
             self.terms.remove(i);
         }

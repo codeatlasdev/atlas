@@ -1,6 +1,8 @@
 //! The keeper: a small process that starts the programs of hostd's terminals and holds one copy of each pty master,
 //! so that hostd may crash, be killed or be replaced without ending any of them (#1568). Output never passes through
 //! it. It is the programs' parent, so it knows their exit codes, also those of programs that end while hostd is away.
+//! A program talks through a pty, or through three pipes (a line protocol: the chat engines, a crew run); the keeper
+//! holds a copy of those ends the same way and never reads them.
 //! This module is the protocol and hostd's side of it; [`daemon`] is the process.
 //!
 //! Frames: `u32` length of the rest, `u16` protocol, `u8` operation (a reply: status), payload. A reader ignores
@@ -47,6 +49,7 @@ pub(crate) mod op {
     pub const WATCH: u8 = 9;
     pub const QUIT: u8 = 10;
     pub const REPLACE: u8 = 11;
+    pub const SHUT: u8 = 12;
 }
 pub(crate) const OK: u8 = 0;
 pub(crate) const UNKNOWN: u8 = 1;
@@ -156,8 +159,10 @@ pub struct Entry {
     pub child: bool,
     /// `None` while the program runs.
     pub exited: Option<Option<i32>>,
-    /// The master is still held (it goes once a hostd saw the end of the output).
+    /// Its descriptors are still held (they go once a hostd saw the end of the output).
     pub has_fd: bool,
+    /// It talks through three pipes, not a pty.
+    pub pipes: bool,
 }
 
 /// A program to start in a new terminal: everything that decides what the program sees.
@@ -170,12 +175,41 @@ pub struct Spawn<'a> {
     pub cols: u16,
     pub rows: u16,
     pub umask: u32,
+    /// Three pipes instead of a pty; `cols` and `rows` are then unused.
+    pub pipes: bool,
 }
 
 pub struct Spawned {
     pub pid: u32,
     pub keeper: u32,
-    pub master: OwnedFd,
+    pub io: Stdio,
+}
+
+/// hostd's ends of a program's input and output: copies, the keeper keeps its own.
+#[derive(Debug)]
+pub enum Stdio {
+    Pty(OwnedFd),
+    Pipes {
+        /// `None` once [`Keeper::shut_input`] closed it.
+        stdin: Option<OwnedFd>,
+        stdout: OwnedFd,
+        stderr: OwnedFd,
+    },
+}
+
+/// Which ends a reply carries: bit 0 to 2 of the mask, in order. A pty is one (the master).
+fn stdio(pipes: bool, mask: u8, fds: Vec<OwnedFd>) -> Option<Stdio> {
+    let mut fds = fds.into_iter();
+    let mut ends = [0, 1, 2].map(|i| (mask & (1 << i) != 0).then(|| fds.next()).flatten());
+    Some(if pipes {
+        Stdio::Pipes {
+            stdin: ends[0].take(),
+            stdout: ends[1].take()?,
+            stderr: ends[2].take()?,
+        }
+    } else {
+        Stdio::Pty(ends[0].take()?)
+    })
 }
 
 /// Keepers that just failed to answer: not asked again for [`ANSWER`], so one hung keeper costs one wait, not one
@@ -227,14 +261,15 @@ impl Keeper {
     fn exchange(
         s: &mut UnixStream,
         frame: &[u8],
-        fd: Option<RawFd>,
-    ) -> io::Result<(Vec<u8>, Option<OwnedFd>)> {
-        match fd {
-            Some(fd) => send_with_fds(s.as_raw_fd(), frame, &[fd])?,
-            None => s.write_all(frame)?,
+        fds: &[RawFd],
+    ) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
+        if fds.is_empty() {
+            s.write_all(frame)?;
+        } else {
+            send_with_fds(s.as_raw_fd(), frame, fds)?;
         }
         let mut reply = Vec::new();
-        let mut got = None;
+        let mut got = Vec::new();
         let mut buf = [0u8; 4096];
         loop {
             if reply.len() >= 4 {
@@ -251,7 +286,7 @@ impl Keeper {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             reply.extend_from_slice(&buf[..n]);
-            got = got.or_else(|| fds.into_iter().next());
+            got.extend(fds);
         }
         match reply[6] {
             OK => Ok((reply.split_off(7), got)),
@@ -260,8 +295,8 @@ impl Keeper {
         }
     }
 
-    fn send(&self, frame: &[u8], fd: Option<RawFd>) -> io::Result<(Vec<u8>, Option<OwnedFd>)> {
-        let got = Self::exchange(&mut self.connect()?, frame, fd);
+    fn send(&self, frame: &[u8], fds: &[RawFd]) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
+        let got = Self::exchange(&mut self.connect()?, frame, fds);
         if let Err(e) = &got
             && matches!(
                 e.kind(),
@@ -275,8 +310,8 @@ impl Keeper {
         got
     }
 
-    fn call(&self, frame: Frame) -> io::Result<(Vec<u8>, Option<OwnedFd>)> {
-        self.send(&frame.done(), None)
+    fn call(&self, frame: Frame) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
+        self.send(&frame.done(), &[])
     }
 
     pub fn hello(&self) -> io::Result<Hello> {
@@ -292,10 +327,11 @@ impl Keeper {
         .ok_or_else(bad)
     }
 
-    /// Start a program; the reply arrives only once the keeper holds the master.
+    /// Start a program; the reply arrives only once the keeper holds its descriptors.
     pub fn spawn(&self, s: &Spawn<'_>) -> io::Result<Spawned> {
         let mut f = Frame::new(op::SPAWN)
             .str(s.id)
+            .u8(s.pipes.into())
             .u16(s.cols)
             .u16(s.rows)
             .u32(s.umask)
@@ -315,25 +351,31 @@ impl Keeper {
                 "argv and environment too large for the keeper",
             ));
         }
-        let (p, fd) = self.send(&frame, None)?;
-        let mut c = Cursor(&p);
-        match (c.u32(), c.u32(), fd) {
-            (Some(pid), Some(keeper), Some(master)) => Ok(Spawned {
-                pid,
-                keeper,
-                master,
-            }),
-            // The program could not be started: the reason is the rest of the payload.
-            _ => Err(io::Error::other(
+        let (p, fds) = self.send(&frame, &[])?;
+        if fds.is_empty() {
+            // The program could not be started: the reason is the payload.
+            return Err(io::Error::other(
                 String::from_utf8_lossy(Cursor(&p).bytes().unwrap_or_default()).into_owned(),
-            )),
+            ));
         }
+        let mut c = Cursor(&p);
+        (|| {
+            let (pid, keeper) = (c.u32()?, c.u32()?);
+            let io = stdio(s.pipes, c.u8()?, fds)?;
+            Some(Spawned { pid, keeper, io })
+        })()
+        .ok_or_else(bad)
     }
 
-    /// Hold a terminal this process (or a predecessor) started itself. Its exit code stays unknown to the keeper.
-    pub fn park(&self, id: &str, pid: u32, master: RawFd) -> io::Result<()> {
-        let frame = Frame::new(op::PARK).str(id).u32(pid).done();
-        self.send(&frame, Some(master)).map(drop)
+    /// Hold a program this process (or a predecessor) started itself: the master of its pty, or its stdin, stdout
+    /// and stderr. Its exit code stays unknown to the keeper.
+    pub fn park(&self, id: &str, pid: u32, fds: &[RawFd]) -> io::Result<()> {
+        let frame = Frame::new(op::PARK)
+            .str(id)
+            .u32(pid)
+            .u8((fds.len() == 3).into())
+            .done();
+        self.send(&frame, fds).map(drop)
     }
 
     pub fn list(&self) -> io::Result<Vec<Entry>> {
@@ -349,12 +391,14 @@ impl Keeper {
                 let exited = c.u8()? != 0;
                 let code = c.i32()?;
                 let has_fd = c.u8()? != 0;
+                let pipes = c.u8()? != 0;
                 Some(Entry {
                     id,
                     pid,
                     child,
                     exited: exited.then_some((code != NO_CODE).then_some(code)),
                     has_fd,
+                    pipes,
                 })
             })()
             .ok_or_else(bad)?;
@@ -363,10 +407,18 @@ impl Keeper {
         Ok(out)
     }
 
-    /// A copy of the master of `id`.
-    pub fn take(&self, id: &str) -> io::Result<OwnedFd> {
-        let (_, fd) = self.call(Frame::new(op::TAKE).str(id))?;
-        fd.ok_or_else(bad)
+    /// Copies of all the descriptors of `id`. The one caller that reads them must be the only one: two readers
+    /// would each get a part of the output.
+    pub fn take(&self, id: &str) -> io::Result<Stdio> {
+        let (p, fds) = self.call(Frame::new(op::TAKE).str(id))?;
+        let mut c = Cursor(&p);
+        (|| stdio(c.u8()? != 0, c.u8()?, fds))().ok_or_else(bad)
+    }
+
+    /// Drop the keeper's copy of the input of a program in pipes, so that closing one's own is an end of file for
+    /// it. `Err` for a pty.
+    pub fn shut_input(&self, id: &str) -> io::Result<()> {
+        self.call(Frame::new(op::SHUT).str(id)).map(drop)
     }
 
     /// Signal a program the keeper started (never a recycled pid: it is the parent). `Err` for any other.
@@ -384,7 +436,7 @@ impl Keeper {
     pub fn wait(&self, id: &str) -> io::Result<Option<i32>> {
         let mut s = self.connect()?;
         s.set_read_timeout(None)?;
-        let (p, _) = Self::exchange(&mut s, &Frame::new(op::WAIT).str(id).done(), None)?;
+        let (p, _) = Self::exchange(&mut s, &Frame::new(op::WAIT).str(id).done(), &[])?;
         let code = Cursor(&p).i32().ok_or_else(bad)?;
         Ok((code != NO_CODE).then_some(code))
     }
@@ -452,8 +504,14 @@ pub fn end(dir: &Path) {
     let k = Keeper::at(dir);
     let Ok(held) = k.list() else { return };
     for e in held {
-        // A parked one is not its child: closing the master hangs it up.
-        let _ = k.signal(&e.id, atlas_core::sys::SIGHUP);
+        // A parked one is not its child: closing the master hangs it up. A program in pipes has nothing that
+        // hangs it up, so it is killed.
+        let sig = if e.pipes {
+            atlas_core::sys::SIGKILL
+        } else {
+            atlas_core::sys::SIGHUP
+        };
+        let _ = k.signal(&e.id, sig);
         let _ = k.forget(&e.id, false);
     }
     let _ = k.quit();

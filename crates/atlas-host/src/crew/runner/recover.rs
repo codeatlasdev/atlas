@@ -91,17 +91,36 @@ pub(crate) fn interrupted_for_fixture(t: Task) -> Task {
     interrupted(t)
 }
 
+/// The tasks whose held turn goes on, and those that were being ended, with the reply each had.
+type HeldTurns = (
+    std::collections::HashSet<String>,
+    std::collections::HashMap<String, Option<String>>,
+);
+
+fn held_turns(hub: &Hub) -> HeldTurns {
+    #[cfg(unix)]
+    {
+        let found = super::takeup::recover(hub);
+        (found.taken, found.unknown)
+    }
+    #[cfg(windows)]
+    {
+        let _ = hub;
+        HeldTurns::default()
+    }
+}
+
+/// The work was done and the task was being ended: whether anyone was told cannot be known, and it is not done again.
+fn result_unknown(hub: &Hub, crewmate: &Crewmate, t: &Task, words: Option<String>) {
+    let why = atlas_i18n::t_in!(hub.crew.telegram.lang(), "cmd_hostd_turn_result_unknown");
+    fail(hub, crewmate, t, why.to_string(), words);
+}
+
 /// Bring back the in-flight tasks of every crewmate. Runs once, when hostd starts.
 pub(crate) fn recover(hub: &Hub) {
     let store = &hub.crew.store;
     // The headless turns the keeper still holds: taken up, or ended before anything else looks at their tasks.
-    #[cfg(unix)]
-    let super::takeup::Recovered { taken, unknown } = super::takeup::recover(hub);
-    #[cfg(windows)]
-    let (taken, unknown) = <(
-        std::collections::HashSet<String>,
-        std::collections::HashSet<String>,
-    )>::default();
+    let (taken, unknown) = held_turns(hub);
     // The endpoint files a crash left for tasks whose tokens died with hostd (`task_hooks`); the resumed ones write theirs again.
     hub.crew.task_hooks.sweep(store);
     let mut kept: std::collections::HashSet<String> = Default::default();
@@ -129,12 +148,8 @@ pub(crate) fn recover(hub: &Hub) {
                         adopted.push(t);
                         continue;
                     }
-                    if unknown.contains(&t.id) {
-                        let why = atlas_i18n::t_in!(
-                            hub.crew.telegram.lang(),
-                            "cmd_hostd_turn_result_unknown"
-                        );
-                        fail(hub, crewmate, &t, why.to_string());
+                    if let Some(words) = unknown.get(&t.id) {
+                        result_unknown(hub, crewmate, &t, words.clone());
                         continue;
                     }
                     // An agent a live upgrade handed over (the terminals move to the new hostd, children untouched) with its
@@ -228,16 +243,19 @@ fn hold_back(hub: &Hub, crewmate: &Crewmate, t: &Task, pids: &[u32]) {
         "cmd_hostd_turn_may_still_run",
         pids = pids
     );
-    fail(hub, crewmate, t, error.to_string());
+    fail(hub, crewmate, t, error.to_string(), None);
 }
 
 /// End a `running` task as a restart leaves one it does not run again.
-fn fail(hub: &Hub, crewmate: &Crewmate, t: &Task, error: String) {
+fn fail(hub: &Hub, crewmate: &Crewmate, t: &Task, error: String, words: Option<String>) {
     let stored = hub.crew.store.update_task(&crewmate.id, &t.id, |stored| {
         if stored.state != TaskState::Running {
             return Err(NOT_RUNNING.to_string());
         }
         stored.state = TaskState::Failed;
+        if words.is_some() {
+            stored.reply = words.clone();
+        }
         stored.run.waiting_on = None;
         stored.action = None;
         stored.ask = None;
@@ -249,7 +267,18 @@ fn fail(hub: &Hub, crewmate: &Crewmate, t: &Task, error: String) {
         stored.finished_at = Some(now_s());
         Ok(())
     });
+    // The hostd before this one may have audited the end and died before it stored it.
+    let audited = || {
+        let query = crate::crew::audit::Query {
+            since: None,
+            limit: 1000,
+            kind: Some("task_finished".into()),
+        };
+        let lines = hub.crew.audit.read(Some(&crewmate.id), &query);
+        lines.iter().any(|l| l["task_id"] == t.id.as_str())
+    };
     if stored.is_ok()
+        && !audited()
         && let Some(ended) = hub.crew.store.task(&crewmate.id, &t.id)
     {
         super::outcome::audit_task(hub, &crewmate.id, "task_finished", &ended);

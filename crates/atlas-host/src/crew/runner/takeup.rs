@@ -2,7 +2,7 @@
 //! nothing about it is in doubt and the crewmate may still do what it could when the turn began; otherwise its engine is
 //! ended first and the task is left to the rest of `recover`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::slots::Slot;
 use crate::crew::engine::held::{self, Held, Kept, Record};
@@ -26,8 +26,8 @@ pub(super) struct TakenTurn {
 pub(super) struct Recovered {
     /// Tasks whose engine goes on: nothing else ends it or queues the task.
     pub taken: HashSet<String>,
-    /// Tasks whose engine had ended and whose result may or may not have gone out: they do not run again.
-    pub unknown: HashSet<String>,
+    /// Tasks that were being ended, whose result may or may not have gone out: they do not run again. With the reply each had.
+    pub unknown: HashMap<String, Option<String>>,
 }
 
 /// What `crewmate` may do, and who spoke to `task`: a digest of everything that decides what a turn of it is allowed.
@@ -49,7 +49,7 @@ pub(super) fn permissions(hub: &Hub, crewmate: &Crewmate, task: &Task) -> String
         "crewmate": now,
         "settings": store.load_crew_settings(),
         "group": group,
-        "secrets": store.secret_env(&crewmate.id),
+        "secrets": hub.crew.audit.secrets_digest(&crewmate.id),
         "members": members,
         "read_only": task.read_only,
         "account": task.run.account,
@@ -92,13 +92,15 @@ fn take_up(
         || hub.crew.dry_run().is_some()
         || !atlas_core::sys::same_boot(&record.boot, &atlas_core::sys::boot_id())
         || hub.crew.may_start(&crewmate.id).is_err()
-        || crate::crew::budget::exhausted(
-            hub,
-            &crewmate.id,
-            crate::crew::budget::now(),
-            Some(&task.id),
-        )
-        .is_some()
+        // The turn that was counted may be what used the day up.
+        || (!record.charged
+            && crate::crew::budget::exhausted(
+                hub,
+                &crewmate.id,
+                crate::crew::budget::now(),
+                Some(&task.id),
+            )
+            .is_some())
         || {
             let a = super::accounts::current(task);
             a != crate::crew::engine_accounts::DEFAULT && hub.crew.engine_accounts.get(a).is_none()
@@ -147,7 +149,7 @@ pub(super) fn recover(hub: &Hub) -> Recovered {
             let record = held::load(&turns, &task_id).and_then(Result::ok);
             if let (Some(task), Some(record)) = (&task, record) {
                 if record.settling {
-                    found.unknown.insert(task_id.clone());
+                    found.unknown.insert(task_id.clone(), record.words);
                 } else if let Some((k, _)) = &keeper
                     && let Some(taken) = take_up(hub, k, &crewmate, task, record)
                 {
@@ -173,14 +175,31 @@ pub(super) fn recover(hub: &Hub) -> Recovered {
 }
 
 /// The task left its worker, or waits with no engine: nothing of its turn is kept. A hostd that handed over leaves it all.
-pub(super) fn release(hub: &Hub, crewmate_id: &str, task_id: &str) {
+pub(super) async fn release(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    if let Some(clear) = clearing(hub, crewmate_id, task_id) {
+        let _ = tokio::task::spawn_blocking(clear).await;
+    }
+}
+
+/// The blocking part of [`release`], when there is anything to clear: the keeper and the processes are asked.
+fn clearing(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<impl FnOnce() + Send + use<>> {
     if hub.crew.handoff.is_over() {
-        return;
+        return None;
     }
     let turns = turn_record::dir(&hub.crew.store, crewmate_id);
-    if held::load(&turns, task_id).is_some() {
-        held::clear(hub.chat.keeper().as_deref(), &turns, task_id);
-    }
+    let _ = held::load(&turns, task_id)?;
+    let (keeper, task) = (hub.chat.keeper(), task_id.to_string());
+    Some(move || held::clear(keeper.as_deref(), &turns, &task))
+}
+
+/// The task is about to be ended (`held::settle`).
+pub(super) fn settle(hub: &Hub, crewmate_id: &str, task: &Task) {
+    let words = task.reply_full.as_deref().or(task.reply.as_deref());
+    held::settle(
+        &turn_record::dir(&hub.crew.store, crewmate_id),
+        &task.id,
+        words,
+    );
 }
 
 /// A cancel or a pause of a turn whose worker has not taken it up yet: its engine ends now.
@@ -189,7 +208,9 @@ pub(super) fn drop_taken(hub: &Hub, task_id: &str) -> bool {
         return false;
     };
     hub.crew.turn_cancels.lock().remove(task_id);
-    release(hub, &taken.crewmate, task_id);
+    if let Some(clear) = clearing(hub, &taken.crewmate, task_id) {
+        std::thread::spawn(clear);
+    }
     true
 }
 
@@ -207,7 +228,7 @@ pub(super) fn hold(
     let store = &hub.crew.store;
     let endpoint =
         task_hooks::write_endpoint(store, &crewmate.id, &task.id, hook.0, hook.1).ok()?;
-    let mut secrets = hub.crew.audit.secret_values(&crewmate.id);
+    let mut secrets = hub.crew.audit.values_to_hide(&crewmate.id);
     secrets.extend([hook.1.to_string(), record.secret.clone()]);
     Some(Held::new(
         keeper,
@@ -217,4 +238,15 @@ pub(super) fn hold(
         secrets,
         endpoint.to_string_lossy().into_owned(),
     ))
+}
+
+#[cfg(test)]
+pub(crate) fn permissions_for_test(hub: &Hub, crewmate: &Crewmate, task: &Task) -> String {
+    permissions(hub, crewmate, task)
+}
+
+/// Recovery's look at the held turns, for a test of what it ends.
+#[cfg(test)]
+pub(crate) fn take_up_for_test(hub: &Hub) -> HashSet<String> {
+    recover(hub).taken
 }

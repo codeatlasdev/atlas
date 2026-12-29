@@ -4,6 +4,10 @@
 
 use std::collections::BTreeMap;
 
+mod held;
+#[cfg(unix)]
+pub(super) use held::run_taken_up;
+
 use super::action::{answer_accepted, finish_unanswered, park_task, resolve_action, running_again};
 use super::gate::{Gate, gate_success};
 use super::isolation::Ctx;
@@ -220,121 +224,7 @@ pub(super) async fn run_one_conversational(
         format!("{full_prompt}{note}")
     };
     let ran = turn.run(&mut task, &first, &mut slot).await;
-    conclude(&turn, task, ran, slot).await;
-}
-
-/// A turn an earlier hostd began, whose engine the keeper held: its output so far is read again, and it goes on.
-#[cfg(unix)]
-pub(super) async fn run_taken_up(
-    hub: &Hub,
-    crewmate: &Crewmate,
-    engine_cfg: &EngineConfig,
-    mut task: Task,
-    taken: super::takeup::TakenTurn,
-) {
-    let super::takeup::TakenTurn {
-        record,
-        kept,
-        cancel,
-        slot,
-        ..
-    } = taken;
-    let pane_key = pane::key(&crewmate.id, &task.id);
-    let ctx = Ctx::of(hub, &crewmate.id);
-    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id, &task.id);
-    let tickets = super::suspend::TicketGuard::new(hub, &crewmate.id, &task.id, None);
-    let (work_dir, standing) = (record.work_dir.clone(), record.standing.clone());
-    // The minutes it already ran count against its wall limit.
-    hub.crew
-        .budget
-        .add_wall(&task.id, now_s().saturating_sub(record.started));
-    let turn = Turn {
-        hub,
-        crewmate,
-        engine_cfg,
-        work_dir: &work_dir,
-        pane_key: &pane_key,
-        hook: (hook_port, &hook_token),
-        ctx: &ctx,
-        pinned: parking_lot::Mutex::new(Some(record.session.clone())),
-        tickets: &tickets,
-        standing: &standing,
-        ran_tool: Default::default(),
-        limit_resets: Default::default(),
-        switched: Default::default(),
-        taken: parking_lot::Mutex::new(Some((record, kept, cancel))),
-    };
-    let mut slot = Some(slot);
-    // Read only by what starts a turn anew (a conversation the engine lost, another account).
-    let prompt = resume_prompt(&task.prompt);
-    let ran = turn.run(&mut task, &prompt, &mut slot).await;
-    conclude(&turn, task, ran, slot).await;
-}
-
-/// What follows a task's first turn in this hostd: a card, the reply, or the failure.
-async fn conclude(
-    turn: &Turn<'_>,
-    mut task: Task,
-    ran: Result<(String, BTreeMap<String, String>), String>,
-    mut slot: Option<super::slots::Slot>,
-) {
-    let (hub, crewmate, work_dir) = (turn.hub, turn.crewmate, turn.work_dir);
-    // This hostd handed over: the task is the successor's, and nothing of it is recorded or sent from here.
-    if hub.crew.handoff.is_over() {
-        return;
-    }
-    // The task waited for an engine account and ended there (stopped, cancelled): it is recorded, nothing more runs.
-    if matches!(&ran, Err(e) if e == super::accounts::ENDED) {
-        drop(slot);
-        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-        return;
-    }
-    // The run ended at a held call that waits for the owner with nothing running: the task is parked on its card.
-    match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot).await {
-        super::suspend::After::No => {}
-        super::suspend::After::Parked => return,
-        super::suspend::After::Ended => {
-            triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-            return;
-        }
-    }
-    match ran {
-        Ok((reply, env)) => {
-            // Check for ATLAS_ACTION in the reply.
-            let action = super::cards::parse(hub, crewmate, &task, &reply);
-            match (action, hub.crew.hub_arc()) {
-                (Some(action), Some(_)) => {
-                    match full_bypass::answers_card(hub, crewmate, &task, &action) {
-                        // Full bypass asks nobody and the agent has asked enough: what it said is the result.
-                        Card::Finish => {
-                            let said = super::action::visible_reply(&reply);
-                            finish_turn(turn, &mut task, Some((said, env)), &mut slot).await
-                        }
-                        card => {
-                            // Parked on a person, or answered at once (Full bypass): the slot goes back, so another
-                            // crewmate's agent can run meanwhile.
-                            drop(slot.take());
-                            let answered = match card {
-                                Card::Answer(a) => Some(a),
-                                _ => {
-                                    park_task(hub, crewmate, &mut task, action.clone());
-                                    None
-                                }
-                            };
-                            answer_action_turn(turn, &mut task, &action, answered).await;
-                        }
-                    }
-                }
-                _ => finish_turn(turn, &mut task, Some((reply, env)), &mut slot).await,
-            }
-        }
-        Err(e) => {
-            super::review::attach(hub, crewmate, &mut task, work_dir).await;
-            finish_task(hub, crewmate, &mut task, Err(e), vec![]);
-        }
-    }
-    drop(slot);
-    triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+    held::conclude(&turn, task, ran, slot).await;
 }
 
 /// The error of a turn that did not start because this hostd has handed over (never recorded: the successor resumes the task).
@@ -388,13 +278,7 @@ struct Turn<'a> {
     switched: std::sync::atomic::AtomicBool,
     /// The turn taken up from the keeper, until the attempt that is it.
     #[cfg(unix)]
-    taken: parking_lot::Mutex<
-        Option<(
-            crate::crew::engine::held::Record,
-            crate::crew::engine::held::Kept,
-            engine::TurnCancel,
-        )>,
-    >,
+    taken: parking_lot::Mutex<Option<held::Taken>>,
 }
 
 impl Turn<'_> {
@@ -478,15 +362,31 @@ impl Turn<'_> {
         }
     }
 
-    /// The next attempt is the engine that already runs.
-    fn is_taken_up(&self) -> bool {
-        #[cfg(unix)]
-        {
-            self.taken.lock().is_some()
+    /// Count what a turn used: the crewmate's day, a delegated task's carve and the usage log.
+    fn count(&self, task: &Task, task_id: &str, u: &crate::crew::store::UsageRecord) {
+        let (hub, crewmate) = (self.hub, self.crewmate);
+        // The counters of the day take the turn first, so a record that cannot be written still counts as spent. The
+        // turn that uses a limit up is told (audit, one notice a day); it is never cut short, and the task goes on to
+        // its end: the limit holds what comes next (`runner::budget`).
+        let now = crate::crew::budget::now();
+        if let Some(stop) = crate::crew::budget::record_usage(hub, &crewmate.id, now, u) {
+            crate::crew::budget::audit_reached(hub, &crewmate.id, &task_id, &stop, false);
+            crate::crew::budget::announce(hub, crewmate, &task_id, &stop, now);
         }
-        #[cfg(windows)]
-        {
-            false
+        // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
+        crate::crew::delegation::carve::spent(hub, task, u);
+        if let Err(e) = hub.crew.store.append_usage_of_task(
+            &crewmate.id,
+            &self.engine_cfg.kind,
+            now,
+            &task_id,
+            u,
+        ) {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {} ({}): cannot record usage: {e}",
+                crewmate.id, self.pane_key
+            );
         }
     }
 
@@ -632,14 +532,9 @@ impl Turn<'_> {
         // `cancel_with` stores `Cancelled` before it looks the handle up, so one that landed before
         // this registration is seen here instead of being lost.
         #[cfg(unix)]
-        let (record, kept, cancel) = match taken {
-            Some((record, kept, cancel)) => (Some(record), Some(kept), cancel),
-            None => (None, None, engine::TurnCancel::for_turn()),
-        };
+        let (cancel, held) = self.turn_handles(task, &session, taken);
         #[cfg(windows)]
         let cancel = engine::TurnCancel::for_turn();
-        #[cfg(unix)]
-        let held = self.held_turn(task, &session, &cancel, record, kept);
         // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
         hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());
@@ -684,40 +579,13 @@ impl Turn<'_> {
             ));
             cancel.fire();
         };
-        // A line an earlier hostd applied is read again to rebuild what only memory held: nothing is written or said of it.
-        let replaying = || {
-            #[cfg(unix)]
-            {
-                held.as_ref().is_some_and(|h| h.replaying())
-            }
-            #[cfg(windows)]
-            {
-                false
-            }
-        };
+        #[cfg(unix)]
+        let replaying = || held.as_ref().is_some_and(|h| h.replaying());
+        #[cfg(windows)]
+        let replaying = || false;
         let tools = |ev: engine::ToolEvent<'_>| {
             if replaying() {
-                match ev {
-                    engine::ToolEvent::Started { .. } => self
-                        .ran_tool
-                        .store(true, std::sync::atomic::Ordering::Relaxed),
-                    engine::ToolEvent::Finished {
-                        tool,
-                        input,
-                        output,
-                        failed,
-                        ..
-                    } => {
-                        self.ran_tool
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
-                        finished_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        hub.crew
-                            .tape
-                            .record_finished(&task_id, tool, input, output, failed);
-                    }
-                    _ => {}
-                }
-                return;
+                return self.replayed(&task_id, &finished_calls, ev);
             }
             if hub.crew.runs.engine(hub, &crewmate.id, &task_id, &ev) {
                 return;
@@ -994,14 +862,8 @@ impl Turn<'_> {
             standing: self.standing,
         })
         .await;
-        // Left running for the next hostd: nothing of the turn is recorded here.
         if cancel.is_left() {
             return Err(HANDING_OVER.into());
-        }
-        // From here on the turn's end is counted and sent: a hostd that dies now does not do it twice.
-        #[cfg(unix)]
-        if let Some(held) = &held {
-            held.settle();
         }
         if let Some(r) = &recorder {
             r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
@@ -1081,73 +943,17 @@ impl Turn<'_> {
             }
         }
         if let Some(u) = &turn.usage {
-            // The counters of the day take the turn first, so a record that cannot be written still counts as spent. The
-            // turn that uses a limit up is told (audit, one notice a day); it is never cut short, and the task goes on to
-            // its end: the limit holds what comes next (`runner::budget`).
-            let now = crate::crew::budget::now();
-            if let Some(stop) = crate::crew::budget::record_usage(hub, &crewmate.id, now, u) {
-                crate::crew::budget::audit_reached(hub, &crewmate.id, &task_id, &stop, false);
-                crate::crew::budget::announce(hub, crewmate, &task_id, &stop, now);
+            #[cfg(unix)]
+            if held.as_ref().is_none_or(|h| h.charge()) {
+                self.count(task, &task_id, u);
             }
-            // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
-            crate::crew::delegation::carve::spent(hub, task, u);
+            #[cfg(windows)]
+            self.count(task, &task_id, u);
             // The task's usage is every turn it took, not the last one: a task that asked a question or delegated and
             // waited is two or more turns (`Task::usage`).
             task.usage.get_or_insert_with(Default::default).add(u);
-            if let Err(e) = hub.crew.store.append_usage_of_task(
-                &crewmate.id,
-                &self.engine_cfg.kind,
-                now,
-                &task_id,
-                u,
-            ) {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {} ({}): cannot record usage: {e}",
-                    crewmate.id, self.pane_key
-                );
-            }
         }
         Ok((turn.reply, env))
-    }
-}
-
-#[cfg(unix)]
-impl Turn<'_> {
-    /// What the keeper runs, or goes on running, this turn under. `None`: the turn runs as a child of this hostd.
-    fn held_turn(
-        &self,
-        task: &Task,
-        session: &crate::crew::store::CrewmateSession,
-        cancel: &engine::TurnCancel,
-        record: Option<crate::crew::engine::held::Record>,
-        kept: Option<crate::crew::engine::held::Kept>,
-    ) -> Option<std::sync::Arc<crate::crew::engine::held::Held>> {
-        use crate::crew::engine::held;
-        let hub = self.hub;
-        if record.is_none()
-            && (!held::holds_engine(&self.engine_cfg.kind)
-                || self.ctx.isolated().is_some()
-                || hub.crew.dry_run().is_some())
-        {
-            return None;
-        }
-        let record = record.unwrap_or_else(|| held::Record {
-            v: held::VERSION,
-            task: task.id.clone(),
-            kind: self.engine_cfg.kind.clone(),
-            pid: 0,
-            start: 0,
-            boot: atlas_core::sys::boot_id(),
-            started: now_s(),
-            work_dir: self.work_dir.to_string(),
-            secret: cancel.secret().unwrap_or_default().to_string(),
-            session: session.clone(),
-            standing: self.standing.to_string(),
-            permissions: super::takeup::permissions(hub, self.crewmate, task),
-            settling: false,
-        });
-        super::takeup::hold(hub, self.crewmate, task, record, kept, self.hook)
     }
 }
 
@@ -1169,7 +975,7 @@ async fn answer_action_turn(
     loop {
         // The turn that asked is over, whatever becomes of the answer.
         #[cfg(unix)]
-        super::takeup::release(hub, &crewmate.id, &task.id);
+        super::takeup::release(hub, &crewmate.id, &task.id).await;
         let follow_up = match answered.take() {
             Some(automatic) => automatic,
             None => {
@@ -1271,7 +1077,7 @@ async fn finish_turn(
         // Waiting for another agent holds no slot: the child may need the one this agent had.
         drop(slot.take());
         #[cfg(unix)]
-        super::takeup::release(hub, &crewmate.id, &task.id);
+        super::takeup::release(hub, &crewmate.id, &task.id).await;
         let Some(follow_up) = super::delegated::wait(hub, crewmate, task, &child).await else {
             return;
         };

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe;
 
-use super::launch::{Cmd, Output, start_dir};
+use super::launch::{Cmd, Exec, Output, start_dir};
 use super::{LineSink, TurnCancel, turn_record, turn_timeout};
 use crate::crew::store::CrewmateSession;
 use crate::keeper::{self, Keeper, Stdio};
@@ -62,8 +62,14 @@ pub(crate) struct Record {
     pub standing: String,
     /// What the crewmate could do when the turn began: a difference ends the turn instead of taking it up.
     pub permissions: String,
-    /// The engine is done and what follows from it (usage, the result, what is sent out) may have begun.
+    /// The turn's usage was counted: a hostd that takes it up again does not count it twice.
+    #[serde(default)]
+    pub charged: bool,
+    /// The task is being ended: what is sent out from here may already be out.
     pub settling: bool,
+    /// The reply of a task that was being ended.
+    #[serde(default)]
+    pub words: Option<String>,
 }
 
 pub(crate) fn id(task: &str) -> String {
@@ -131,6 +137,30 @@ pub(crate) fn end_kept(keeper: &Keeper, name: &str, pid: Option<u32>) {
     let _ = keeper.forget(name, false);
 }
 
+/// The task of a held turn is about to be ended: a hostd that dies from here on does not do it again. `words`: its reply.
+pub(crate) fn settle(turns: &Path, task: &str, words: Option<&str>) {
+    let Some(Ok(mut record)) = load(turns, task) else {
+        return;
+    };
+    record.settling = true;
+    record.words = words.map(str::to_string);
+    if let Err(e) = save(turns, &record) {
+        // i18n-ignore: log
+        eprintln!("atlas crew: cannot note the end of a turn: {e}");
+    }
+}
+
+/// End what the engine of `task` left running, now that it is gone itself (`turn_record::end_left`).
+fn end_left(turns: &Path, task: &str) {
+    if let Some(crewmate) = turns
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+    {
+        turn_record::end_left(turns, crewmate, task);
+    }
+}
+
 /// The held turn of `task` is over, or must be: its engine is ended if it still runs and its files go.
 pub(crate) fn clear(keeper: Option<&Path>, turns: &Path, task: &str) {
     let record = load(turns, task);
@@ -144,6 +174,7 @@ pub(crate) fn clear(keeper: Option<&Path>, turns: &Path, task: &str) {
             .map(|e| e.pid);
         end_kept(&k, &id(task), pid);
     }
+    end_left(turns, task);
     if record.is_some() {
         for what in ["held", "out", "applied"] {
             // tree-access: hostd's own file in its store
@@ -213,6 +244,28 @@ pub(crate) struct Held {
     pub endpoint: String,
     /// The line being read was applied by an earlier hostd: only memory is rebuilt from it.
     replaying: AtomicBool,
+}
+
+impl Exec {
+    /// This executor, with the engine's process held by the keeper.
+    pub(crate) fn with_held(mut self, held: Option<Arc<Held>>) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// Run `cmd` under the keeper when it is the engine's own process, the one whose lines are read as they come (not a
+    /// probe of the same turn). `None`: the caller runs it.
+    pub(super) async fn run_held(
+        &self,
+        cmd: &Cmd,
+        cancel: &TurnCancel,
+        label: &str,
+        on_line: &mut Option<&mut LineSink<'_>>,
+    ) -> Option<Result<Output, String>> {
+        let held = self.held.as_ref()?;
+        let lines = on_line.as_mut().map(|f| &mut **f as &mut LineSink<'_>)?;
+        held.run(cmd, cancel, label, Some(lines)).await
+    }
 }
 
 struct Journal<'a> {
@@ -314,17 +367,20 @@ impl Held {
         self.replaying.load(Ordering::SeqCst)
     }
 
-    /// What follows from the engine's end is about to happen: a hostd that dies now must not do it again.
-    pub(crate) fn settle(&self) {
+    /// Note that the turn's usage is about to be counted. `false`: an earlier hostd did.
+    pub(crate) fn charge(&self) -> bool {
         let mut record = self.record.lock();
-        if record.pid == 0 {
-            return;
+        if record.charged {
+            return false;
         }
-        record.settling = true;
-        if let Err(e) = save(&self.turns, &record) {
-            // i18n-ignore: log
-            eprintln!("atlas crew: cannot note the end of a turn: {e}");
+        if record.pid != 0 {
+            record.charged = true;
+            if let Err(e) = save(&self.turns, &record) {
+                // i18n-ignore: log
+                eprintln!("atlas crew: cannot note a turn's usage: {e}");
+            }
         }
+        true
     }
 
     /// Start `cmd` in the keeper. `None`: it could not be held, and the caller starts it as before.
@@ -400,7 +456,7 @@ impl Held {
 
     /// Run the turn, or take it up, to its end. `None`: the keeper could not start it.
     pub(super) async fn run(
-        &self,
+        self: &Arc<Self>,
         cmd: &Cmd,
         cancel: &TurnCancel,
         label: &str,
@@ -416,13 +472,18 @@ impl Held {
                 match journaled(&self.turns, &task) {
                     Ok(on_record) => (pid, kept, Some(on_record)),
                     Err(e) => {
-                        end_kept(&Keeper::at(&self.keeper), &id(&task), Some(pid));
+                        self.end(pid).await;
                         return Some(Err(format!("{label}: the turn's journal: {e}")));
                     }
                 }
             }
+            // The keeper answers a spawn only once the program runs: a dead network mount would hold a worker thread.
             None => {
-                let (pid, kept) = self.start(cmd)?;
+                let (me, cmd) = (self.clone(), cmd.clone());
+                let (pid, kept) = tokio::task::spawn_blocking(move || me.start(&cmd))
+                    .await
+                    .ok()
+                    .flatten()?;
                 (pid, kept, None)
             }
         };
@@ -431,6 +492,30 @@ impl Held {
             self.follow(pid, kept, on_record, cancel, label, &mut on_line)
                 .await,
         )
+    }
+
+    /// End the engine, off the runtime's threads.
+    async fn end(&self, pid: u32) {
+        let (keeper, task) = (self.keeper.clone(), self.record.lock().task.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            end_kept(&Keeper::at(&keeper), &id(&task), Some(pid));
+        })
+        .await;
+    }
+
+    /// Ask for the engine's end without waiting for the keeper.
+    fn kill(&self, pid: u32, name: &str) {
+        atlas_core::sys::kill_tree(pid);
+        let (keeper, name) = (self.keeper.clone(), name.to_string());
+        tokio::task::spawn_blocking(move || {
+            let _ = Keeper::at(&keeper).signal(&name, atlas_core::sys::SIGKILL);
+        });
+    }
+
+    /// The engine is gone: a tool it left behind must not outlive the turn.
+    async fn end_left(&self) {
+        let (turns, task) = (self.turns.clone(), self.record.lock().task.clone());
+        let _ = tokio::task::spawn_blocking(move || end_left(&turns, &task)).await;
     }
 
     async fn follow(
@@ -447,7 +532,6 @@ impl Held {
             (r.task.clone(), r.started)
         };
         let name = id(&task);
-        let k = Keeper::at(&self.keeper);
         let failed = |e: io::Error| format!("{label}: {e}");
         let (before, applied) = on_record.unwrap_or_default();
         let out = open(&file(&self.turns, &task, "out"), false)
@@ -478,6 +562,10 @@ impl Held {
         let deadline = tokio::time::Instant::now() + left;
         let mut quiet = code.map(|_| tokio::time::Instant::now() + PIPES);
         let mut ended: Option<String> = None;
+        // It ended while no hostd was there.
+        if code.is_some() {
+            self.end_left().await;
+        }
         while code.is_none() || out_open || err_open {
             tokio::select! {
                 ready = stdout.readable(), if out_open => match ready.and_then(|()| journal.read(&stdout)) {
@@ -485,7 +573,7 @@ impl Held {
                     Ok(_) => journal.lines(on_line, false),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                     Err(e) => {
-                        end_kept(&k, &name, Some(pid));
+                        self.end(pid).await;
                         return Err(failed(e));
                     }
                 },
@@ -500,23 +588,19 @@ impl Held {
                 c = &mut exit, if code.is_none() => {
                     code = Some(c.unwrap_or(None));
                     quiet = Some(tokio::time::Instant::now() + PIPES);
-                    // A tool it left behind must not outlive the turn.
-                    atlas_core::sys::kill_tree(pid);
+                    self.end_left().await;
                 }
                 () = cancel.left() => return Err(LEFT.into()),
                 () = cancel.fired(), if ended.is_none() => {
                     ended = Some(format!("{label}: cancelled"));
                     if code.is_none() {
-                        atlas_core::sys::kill_tree(pid);
-                        let _ = k.signal(&name, atlas_core::sys::SIGKILL);
+                        self.kill(pid, &name);
                     }
                 }
-                () = tokio::time::sleep_until(deadline), if ended.is_none() => {
+                // The timeout is of the engine: one that ended is only read.
+                () = tokio::time::sleep_until(deadline), if ended.is_none() && code.is_none() => {
                     ended = Some(format!("{label}: timed out after 2 h"));
-                    if code.is_none() {
-                        atlas_core::sys::kill_tree(pid);
-                        let _ = k.signal(&name, atlas_core::sys::SIGKILL);
-                    }
+                    self.kill(pid, &name);
                 }
                 () = tokio::time::sleep_until(quiet.unwrap_or(deadline)), if quiet.is_some() => break,
             }

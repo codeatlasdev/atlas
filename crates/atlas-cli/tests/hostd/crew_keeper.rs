@@ -390,14 +390,68 @@ async fn a_keeper_that_died_too_leaves_no_second_engine() {
 async fn a_turn_killed_while_it_was_settled_is_not_run_again() {
     let (rig, c, id, task) = ended_first(|rig, id, task| {
         let record = rig.turns(id).join(format!("{task}.held"));
-        edit_json(&record, |v| v["settling"] = true.into());
+        edit_json(&record, |v| {
+            v["settling"] = true.into();
+            v["words"] = "words".into();
+        });
     })
     .await;
     let t = ended(&c, &id, &task).await;
     assert_eq!(t["state"], "failed", "{t}");
     assert!(t["error"].as_str().unwrap().contains("unknown"), "{t}");
+    assert_eq!(t["reply"], "words", "the answer was thrown away: {t}");
     assert_eq!(rig.engines().len(), 1);
     assert!(t["usage"].is_null(), "{t}");
+}
+
+// The summary of a long reply takes a model call: nothing has left hostd yet, so a kill there loses nothing. The whole
+// answer is in the journal, it is delivered once and its usage counted once.
+#[tokio::test]
+async fn a_hostd_killed_while_it_summarized_delivers_the_answer() {
+    let long = "w".repeat(900);
+    let turn = format!(
+        r#"case "$*" in *"Same language as the reply"*) touch $R/summarizing; while [ ! -f $R/summary ]; do sleep 0.05; done; exit 1;; esac
+{}"#,
+        TURN.replace(r#""result":"words""#, &format!(r#""result":"{long}""#))
+    );
+    let (mut rig, c) = Rig::new(&turn).await;
+    let (id, task) = rig.mid_turn(&c).await;
+    rig.open_gate();
+    wait_for("the summary", || rig.path("summarizing").exists()).await;
+    rig.kill();
+    let c = rig.start().await;
+    std::fs::write(rig.path("summary"), "").unwrap();
+    let t = ended(&c, &id, &task).await;
+    assert_eq!(t["state"], "done", "{t}");
+    assert_eq!(t["result"], long, "{t}");
+    assert_eq!(t["usage"]["input_tokens"], 7, "{t}");
+    let spent = c.call("crewmate_usage", json!({"id": id})).await.unwrap();
+    let records = spent["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "charged twice: {spent}");
+    assert_eq!(records[0]["input_tokens"], 7, "{spent}");
+    assert_eq!(rig.engines().len(), 1, "a second engine");
+    assert_eq!(audit(&c, &id, "task_finished").await, 1);
+}
+
+// A tool the engine left running does not outlive the turn, also when the engine ended while no hostd was there.
+#[tokio::test]
+async fn a_tool_left_by_an_engine_that_ended_while_hostd_was_away_is_ended() {
+    let turn = TURN.replace(
+        "echo $$ >> $R/pids",
+        "echo $$ >> $R/pids\nsleep 600 </dev/null >/dev/null 2>&1 & echo $! > $R/tool",
+    );
+    let (mut rig, c) = Rig::new(&turn).await;
+    let (id, task) = rig.mid_turn(&c).await;
+    rig.kill();
+    rig.open_gate();
+    let engine = rig.engines()[0];
+    wait_for("the engine to end", || !alive(engine)).await;
+    let tool: u32 = rig.lines("tool")[0].trim().parse().unwrap();
+    assert!(alive(tool));
+    let c = rig.start().await;
+    let t = ended(&c, &id, &task).await;
+    assert_eq!(t["state"], "done", "{t}");
+    wait_for("the tool to be ended", || !alive(tool)).await;
 }
 
 // Cancel reaches an engine this hostd did not start.
@@ -495,6 +549,11 @@ async fn kill_loop_every_task_ends_once_with_its_words_once() {
         c.call("crewmate_delete", json!({"id": id})).await.unwrap();
     }
     eprintln!("kill loop: {ROUNDS} rounds, {unknown} ended as unknown");
+    // Only a kill inside the few writes that end a task leaves its delivery unknown.
+    assert!(
+        unknown <= ROUNDS / 8,
+        "{unknown} of {ROUNDS} ended as unknown"
+    );
     for pid in rig.engines() {
         assert!(!alive(pid), "an engine was left running");
     }

@@ -27,6 +27,9 @@ use crate::crew::store::Crewmate;
 use crate::pty::Session;
 use crate::server::Hub;
 
+use super::{audit_task, cancelled, end_cancelled, update_task};
+use crate::crew::store::{CrewStore, TaskState};
+
 /// How long the old hostd waits for the turns it ended to be gone before it lets the successor go on.
 #[cfg(unix)]
 const TURNS_END_MAX: Duration = Duration::from_secs(5);
@@ -254,6 +257,39 @@ fn handoff_turns(hub: &Hub) -> HashSet<String> {
         .into_iter()
         .map(|(_, task)| task)
         .collect()
+}
+
+/// A cancel of a task no runner knows while hostd has not recovered yet (it is queued, on a card, or its
+/// agent runs): the store takes the cancel at once, and recovery then leaves the task alone. The kill of a running agent waits for
+/// recovery (`handoff`). `false` when nothing is held back or the task is not one the store holds as unfinished.
+pub(super) fn cancel_held(
+    hub: &Hub,
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    reason: Option<&str>,
+) -> bool {
+    if !hub.crew.handoff.is_holding() {
+        return false;
+    }
+    let Some(stored) = store.task(crewmate_id, task_id) else {
+        return false;
+    };
+    if !matches!(
+        stored.state,
+        TaskState::Running | TaskState::Queued | TaskState::WaitingAction
+    ) {
+        return false;
+    }
+    update_task(hub, store, crewmate_id, task_id, |t| {
+        cancelled(t, reason);
+        audit_task(hub, crewmate_id, "task_finished", t);
+    });
+    crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
+    if stored.state == TaskState::Running && !hub.crew.handoff.defer_kill(crewmate_id, task_id) {
+        end_cancelled(hub, crewmate_id, task_id);
+    }
+    true
 }
 
 /// [`recover`](super::recover) now, or once the old hostd has let go of the handoff when this one was handed over (its turns

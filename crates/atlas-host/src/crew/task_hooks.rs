@@ -72,6 +72,7 @@ impl TaskHooks {
     }
 
     /// Give task `task` the token its agent already holds (a turn taken up after a restart).
+    #[cfg(unix)]
     pub(crate) fn insert(&self, crewmate: &str, task: &str, token: &str) {
         self.tokens.lock().insert(
             task.to_string(),

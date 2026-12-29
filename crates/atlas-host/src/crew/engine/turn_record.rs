@@ -72,8 +72,7 @@ struct Note {
 
 /// The records of `crewmate_id`: regular files with a record's name and content. Anything else is left where it is, and
 /// no link is followed.
-fn notes(store: &CrewStore, crewmate_id: &str) -> Vec<Note> {
-    let dir = dir(store, crewmate_id);
+fn notes(dir: &Path) -> Vec<Note> {
     // tree-access: hostd's own records in its store
     if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
         return vec![];
@@ -147,6 +146,21 @@ fn end(pid: u32, pane: &str, note: &Note) {
     }
 }
 
+/// The engine of `task_id` is gone: end the members of its group that are proven to be of its turn, and drop its note.
+pub(super) fn end_left(dir: &Path, crewmate_id: &str, task_id: &str) {
+    let boot = atlas_core::sys::boot_id();
+    let pane = crate::crew::pane::key(crewmate_id, task_id);
+    for note in notes(dir).iter().filter(|n| n.task_id == task_id) {
+        if let Some(pid) = note.pid
+            && atlas_core::sys::same_boot(&note.boot, &boot)
+        {
+            end(pid, &pane, note);
+        }
+        // tree-access: hostd's own record in its store
+        let _ = std::fs::remove_file(&note.path);
+    }
+}
+
 /// End what an earlier hostd left running for this crewmate, whatever became of the task. What is returned could not be
 /// ended because it is only guessed: a process of a turn that was starting and was never noted.
 pub(crate) fn end_all(
@@ -155,7 +169,7 @@ pub(crate) fn end_all(
     keep: &std::collections::HashSet<String>,
 ) -> Vec<Held> {
     let boot = atlas_core::sys::boot_id();
-    let (mut notes, stale): (Vec<Note>, Vec<Note>) = notes(store, crewmate_id)
+    let (mut notes, stale): (Vec<Note>, Vec<Note>) = notes(&dir(store, crewmate_id))
         .into_iter()
         // A turn this hostd takes up (`held`) goes on, and its note stays for the hostd after it.
         .filter(|n| !keep.contains(&n.task_id))

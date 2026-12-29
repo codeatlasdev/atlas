@@ -231,11 +231,6 @@ impl Audit {
         v
     }
 
-    /// The values [`Audit::secrets`] holds, for what hides them by itself (a held turn's journal).
-    pub(crate) fn secret_values(&self, crewmate: &str) -> Vec<String> {
-        self.secrets(crewmate).into_iter().map(|(_, v)| v).collect()
-    }
-
     /// [`Audit::record`] that says whether the line is on disk: for what must not happen without a record (a secret
     /// read). The line is flushed before this returns.
     pub(crate) fn record_checked(

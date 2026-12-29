@@ -25,6 +25,10 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/engine/held.rs",
+        "the journal and record of a held turn, in the crewmate's own store directory (the task id is a plain name hostd made)",
+    ),
+    (
         "crew/agui/config.rs",
         "a crewmate's AG-UI settings, thread and status files in its own crew store directory (the path comes from the store, never from the crewmate)",
     ),

@@ -42,12 +42,23 @@ class ChatReader<T> {
   int _seen = 0;
   bool _hasNew = false;
 
+  bool _take = false;
+
+  /// The next [view] is drawn even while the reader is away from the end, and nothing in it counts as new:
+  /// for what they asked for themselves, older messages above what they are reading.
+  void takeNext() => _take = true;
+
   /// Something arrived below the reader since they left the end.
   bool get hasNew => _hasNew;
 
   /// The thread to draw: [live] at the end, else the one the reader left. [count] is how many messages [live] has.
   T view(T live, int count) {
     _live = live;
+    if (_take && _frozen != null) {
+      _frozen = live;
+      _seen = count;
+    }
+    _take = false;
     if (_atEnd) _seen = count;
     _hasNew = !_atEnd && count > _seen;
     return _frozen ?? live;

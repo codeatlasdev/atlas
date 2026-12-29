@@ -29,5 +29,71 @@
 	"mobile_agents_agent_launcher_start_agent": "Text returned or tabled in agent_launcher",
 	"mobile_agents_agent_launcher_starting": "Text returned or tabled in agent_launcher",
 	"mobile_agents_agent_launcher_where": "Text in agent_launcher",
-	"mobile_agents_agent_switcher_agents_computer": "Text in agent_switcher"
+	"mobile_agents_agent_switcher_agents_computer": "Text in agent_switcher",
+	"mobile_agents_error_busy": {
+		"description": "Refusal agent.busy"
+	},
+	"mobile_agents_error_session_missing": {
+		"description": "Refusal agent.session_missing"
+	},
+	"mobile_agents_error_session_unreadable": {
+		"description": "Refusal agent.session_unreadable"
+	},
+	"mobile_agents_tab_all_computers": {
+		"description": "Filter: every paired computer"
+	},
+	"mobile_agents_tab_all_projects": {
+		"description": "Filter: every project"
+	},
+	"mobile_agents_tab_assignment": {
+		"description": "What a subagent was asked to do"
+	},
+	"mobile_agents_tab_away": {
+		"description": "A computer that is not connected and was never read"
+	},
+	"mobile_agents_tab_away_since": {
+		"description": "A computer that is not connected; the rows below are from then"
+	},
+	"mobile_agents_tab_count_done": {
+		"description": "How many subagents finished"
+	},
+	"mobile_agents_tab_count_failed": {
+		"description": "How many subagents failed"
+	},
+	"mobile_agents_tab_count_waiting": {
+		"description": "How many subagents have not started yet"
+	},
+	"mobile_agents_tab_count_working": {
+		"description": "How many subagents are working"
+	},
+	"mobile_agents_tab_doing_read": {
+		"description": "Completes 'Couldn't …'"
+	},
+	"mobile_agents_tab_no_computer": {
+		"description": "Agents tab with nothing paired"
+	},
+	"mobile_agents_tab_not_updated": {
+		"description": "A later read failed"
+	},
+	"mobile_agents_tab_older": {
+		"description": "Button on top of a thread"
+	},
+	"mobile_agents_tab_pair_first": {
+		"description": "Agents tab with nothing paired"
+	},
+	"mobile_agents_tab_reading": {
+		"description": "The computer's first read of a long session is running"
+	},
+	"mobile_agents_tab_reconnecting": {
+		"description": "One line over content that stays on screen"
+	},
+	"mobile_agents_tab_subagent_of": {
+		"description": "Under a subagent's name: whose it is"
+	},
+	"mobile_agents_tab_subagents": {
+		"description": "Label before the counts of an agent's subagents"
+	},
+	"mobile_agents_tab_title": {
+		"description": "The tab listing every agent"
+	}
 }

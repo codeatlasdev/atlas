@@ -21,8 +21,6 @@ pub struct NativeConn {
     recv: Arc<Mutex<BufReader<RecvStream>>>,
     /// Kept alive so we can send a graceful CONNECTION_CLOSE on [close_conn].
     conn: iroh::endpoint::Connection,
-    /// Shared with [NativeEndpoint] so [close_conn] can await endpoint shutdown.
-    ep: Arc<Endpoint>,
 }
 
 /// Open a new iroh endpoint using the supplied 32-byte secret key (hex-encoded).
@@ -85,7 +83,6 @@ pub async fn connect(
         send: Arc::new(Mutex::new(send)),
         recv: Arc::new(Mutex::new(BufReader::new(recv))),
         conn,
-        ep: Arc::clone(&ep.inner),
     })
 }
 
@@ -116,10 +113,55 @@ pub async fn read_line(conn: &NativeConn) -> Result<Option<String>> {
 }
 
 /// Close the connection gracefully: sends QUIC CONNECTION_CLOSE so hostd
-/// learns immediately (no 55 s idle timeout), then waits for the endpoint to
-/// finish.
+/// learns immediately (no 55 s idle timeout). The endpoint stays: it is the
+/// app's one, and the next dial uses it.
 pub async fn close_conn(conn: &NativeConn) -> Result<()> {
     conn.conn.close(0u32.into(), b"bye");
-    conn.ep.close().await;
     Ok(())
+}
+
+/// The phone's network may have changed (the app is back from the background):
+/// rebind and probe the paths now.
+pub async fn network_change(ep: &NativeEndpoint) {
+    ep.inner.network_change().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every reconnect used to build a new endpoint, and closing a connection closed
+    // the endpoint with it: discovery and relay started from zero each time.
+    #[tokio::test]
+    async fn closing_a_connection_leaves_the_endpoint_able_to_dial_again() {
+        let server = Endpoint::builder(presets::Minimal)
+            .alpns(vec![b"atlas-mobile/1".to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let port = server.bound_sockets()[0].port();
+        let accepting = server.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = accepting.accept().await {
+                tokio::spawn(async move {
+                    if let Ok(conn) = incoming.await {
+                        conn.closed().await;
+                    }
+                });
+            }
+        });
+        let ep = open("07".repeat(32)).await.unwrap();
+        let dial = || {
+            connect(
+                &ep,
+                server.id().to_string(),
+                vec![format!("127.0.0.1:{port}")],
+                None,
+            )
+        };
+        let first = dial().await.unwrap();
+        close_conn(&first).await.unwrap();
+        let second = dial().await.expect("the same endpoint dials again");
+        close_conn(&second).await.unwrap();
+    }
 }

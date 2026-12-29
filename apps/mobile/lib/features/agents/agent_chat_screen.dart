@@ -6,13 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
-import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/timeline_blocks.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
+import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
@@ -29,23 +29,23 @@ import 'package:atlas_mobile/features/agents/chat/chat_strips.dart';
 import 'package:atlas_mobile/features/agents/chat/command_sheet.dart';
 import 'package:atlas_mobile/features/agents/chat/open_agent_terminal.dart';
 import 'package:atlas_mobile/features/agents/chat/pending_zone.dart';
-import 'package:atlas_mobile/features/agents/chat/same_json.dart';
+import 'package:atlas_mobile/features/agents/chat/assignment_card.dart';
+import 'package:atlas_mobile/features/agents/chat/stale_line.dart';
+import 'package:atlas_mobile/features/agents/chat/thread_skeleton.dart';
+import 'package:atlas_mobile/features/agents/session_feed.dart';
+import 'package:atlas_mobile/features/agents/answer_approval.dart';
+import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_blocks.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_list.dart';
-import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 
-/// How often the timeline is re-read while the agent can still add to it.
-const historyPoll = Duration(seconds: 2);
-
-/// One agent: its conversation as a timeline (read from its session file, polled while it
-/// works), its state (pushed live by hostd), the pending permission prompt, a box to send
-/// the next prompt, a Stop button while it works, and a button to its terminal.
+/// One agent: its conversation as a timeline (read from its session file, kept up to date while it
+/// works), what it is doing now, the pending permission prompt, a box to send the next prompt, a
+/// Stop button while it works, and a button to its terminal.
 ///
-/// Above the timeline sits the crew: the agent and its nested subagents (`agent_tree`,
-/// polled while anything runs). Focusing a node switches the timeline to that agent's
-/// transcript (`agent_history` with `sub`); only the main agent has a composer.
+/// Its subagents come from `agent_tree`. Focusing one switches the timeline to its own transcript
+/// (`agent_history` with `sub`), never anything of its parent's; only the main agent has a composer.
 class AgentChatScreen extends ConsumerStatefulWidget {
   const AgentChatScreen({
     super.key,
@@ -80,23 +80,37 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   bool _stopping = false;
   Object? _error;
 
-  AgentHistory _history = const AgentHistory();
-  bool _loaded = false;
-  String? _historyKey;
-
-  /// The last payloads as hostd sent them, to tell a poll that changed nothing.
-  Object? _historyRaw;
-  Object? _treeRaw;
-
   final _thread = ThreadBlocks();
   final _buzzer = ChatBuzzer();
-  Timer? _timer;
-  bool _inFlight = false;
 
-  /// The crew, refreshed by [_loadTree]; the map screen listens to it.
+  /// The transcript of each agent looked at, so going back to one draws it at once.
+  final _feeds = <String, SessionFeed>{};
+  late final SessionFeed _crew = SessionFeed(
+    mux: _link,
+    command: 'agent_tree',
+    pane: widget.paneKey,
+  )..addListener(_onCrew);
+  String? _statusKey;
+
+  /// The focused feed parsed, and what it was parsed from.
+  AgentHistory _history = const AgentHistory();
+  (String, int)? _parsed;
+  bool _toolRunning = false;
+
+  /// Where the thread on screen is anchored, decided by the first thing shown of this conversation: one
+  /// that opened on the hooks' last answer stays at the end, so that answer does not jump when the
+  /// history arrives above it; every other starts under the header (a prompt alone too: what arrives
+  /// goes under it).
+  (String, bool)? _anchor;
+
+  /// The first item held of each conversation at the last build: lower now means older ones arrived.
+  final _heldStart = <String, int>{};
+
+  /// A subagent's blocks without its first message, and the blocks they were cut from.
+  (List<TimelineBlock>, List<TimelineBlock>)? _withoutTask;
+
+  /// The crew, refreshed by [_crew]; the map screen listens to it.
   final _tree = ValueNotifier<AgentTree>(AgentTree.empty);
-  Timer? _treeTimer;
-  bool _treeInFlight = false;
 
   /// Which agent the timeline shows: `''` is the main one, else a dotted subagent id.
   late String _focus = widget.sub ?? '';
@@ -109,81 +123,55 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   @override
   void initState() {
     super.initState();
-    // The crew moves the strips, the polling and the hub button; a poll that brought
-    // the same crew never fires this.
-    _tree.addListener(_onTree);
+    // The crew moves the strips and the hub button; a read that brought the same crew never fires this.
+    _tree.addListener(_onChanged);
   }
 
-  void _onTree() {
+  void _onChanged() {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadHistory() async {
-    if (_inFlight) return;
-    final mux = liveMux(ref, widget.device);
-    if (mux == null) return;
-    _inFlight = true;
-    final asked = _focus;
-    try {
-      final resp = await mux.call('agent_history', {
-        'pane': widget.paneKey,
-        'limit': 200,
-        'sub': ?_sub,
-      });
-      if (!mounted || resp['ok'] != true) return;
-      // The user focused another agent while this was in flight: its reply is stale.
-      if (asked != _focus) return;
-      final raw = resp['data'];
-      // hostd sends no revision or cursor, so "new" means "differs by value". Nothing
-      // new: no parse, no rebuild.
-      if (_loaded && sameJson(raw, _historyRaw)) return;
-      final h = AgentHistory.fromJson((raw as Map).cast<String, dynamic>());
-      _historyRaw = raw;
-      setState(() {
-        _history = h;
-        _loaded = true;
-      });
-    } finally {
-      _inFlight = false;
-      // A focus change during the call left its own load waiting on this one.
-      if (mounted && asked != _focus) _loadHistory();
+  Multiplexer? _link() => mounted ? liveMux(ref, widget.device) : null;
+
+  SessionFeed get _feed => _feeds[_focus] ??= SessionFeed(
+    mux: _link,
+    command: 'agent_history',
+    pane: widget.paneKey,
+    sub: _sub,
+    limit: 200,
+  )..addListener(_onChanged);
+
+  void _onCrew() {
+    final data = _crew.data;
+    if (data != null) {
+      final t = AgentTree.fromJson(data);
+      _buzzer.onTree(t);
+      _tree.value = t;
     }
+    // A failure changes the line about staleness, not the tree.
+    _onChanged();
   }
 
-  Future<void> _loadTree() async {
-    if (_treeInFlight) return;
-    final mux = liveMux(ref, widget.device);
-    if (mux == null) return;
-    _treeInFlight = true;
-    try {
-      final resp = await mux.call('agent_tree', {'pane': widget.paneKey});
-      // An older hostd has no `agent_tree`: the crew stays empty, the chat works.
-      if (!mounted || resp['ok'] != true) return;
-      final raw = resp['data'];
-      if (sameJson(raw, _treeRaw)) return;
-      final t = AgentTree.fromJson((raw as Map).cast<String, dynamic>());
-      _treeRaw = raw;
-      _buzzer.onTree(t);
-      // Everything that shows the crew listens to this notifier.
-      _tree.value = t;
-    } finally {
-      _treeInFlight = false;
-    }
-  }
+  Future<void> _reload() => Future.wait([_feed.refresh(), _crew.refresh()]);
 
   /// Moves the timeline to [id] (`''` = the main agent).
   void _focusNode(String id) {
     if (id == _focus) return;
     HapticFeedback.selectionClick();
+    _feeds[_focus]?.setActive(false);
     setState(() {
       _focus = id;
-      _history = const AgentHistory();
-      _historyRaw = null;
-      _loaded = false;
       _reader.reset();
       _error = null;
     });
-    _loadHistory();
+    _feed.refresh();
+  }
+
+  /// One step up from a subagent: its parent, listed by the tree or read from its dotted id.
+  String get _parentOfFocus {
+    final dot = _focus.lastIndexOf('.');
+    return _tree.value.node(_focus)?.parent ??
+        (dot < 0 ? '' : _focus.substring(0, dot));
   }
 
   /// Swipe on the timeline: to the next or previous sibling of the focused agent.
@@ -197,31 +185,13 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     _focusNode(sibs[to].id);
   }
 
-  /// Poll while the agent (or the subagent being read) can still produce steps.
-  void _syncPolling(bool active) {
-    if (active && _timer == null) {
-      _timer = Timer.periodic(historyPoll, (_) => _loadHistory());
-    } else if (!active && _timer != null) {
-      _timer!.cancel();
-      _timer = null;
-    }
-  }
-
-  /// The crew is read while anything runs (and once more when it stops, to show the end).
-  void _syncTreePolling(bool active) {
-    if (active && _treeTimer == null) {
-      _treeTimer = Timer.periodic(historyPoll, (_) => _loadTree());
-    } else if (!active && _treeTimer != null) {
-      _treeTimer!.cancel();
-      _treeTimer = null;
-    }
-  }
-
   @override
   void dispose() {
-    _timer?.cancel();
-    _treeTimer?.cancel();
-    _tree.removeListener(_onTree);
+    for (final feed in _feeds.values) {
+      feed.dispose();
+    }
+    _crew.dispose();
+    _tree.removeListener(_onChanged);
     _tree.dispose();
     _msg.dispose();
     _composerFocus.dispose();
@@ -240,21 +210,27 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
       : context.l10n.mobile_agents_agent_chat_screen_tell(_sub!, text);
 
   Future<bool> _sendText(String text) async {
-    if (text.isEmpty) return false;
+    // Once: a link that is coming back keeps this waiting, and a second tap must not queue a second send.
+    if (text.isEmpty || _sending) return false;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
     final Multiplexer mux;
     try {
       mux = await requireMuxOf(ref, widget.device);
     } on DeviceUnavailable catch (e) {
       // Not sent: the composer keeps the draft, and the screen says why.
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = e.message;
+        });
+      }
       return false;
     }
     if (!mounted) return false;
     final steer = _status != null && canSteer(_status!);
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
     final resp = await mux.call('agent_send', {
       'pane': widget.paneKey,
       'text': _outgoing(text),
@@ -268,7 +244,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     });
     if (ok) {
       HapticFeedback.lightImpact();
-      _loadHistory();
+      _feed.refresh();
     }
     return ok;
   }
@@ -322,40 +298,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     await _sendText('$cmd $text');
   }
 
-  Future<void> _approve(AgentApproval a, bool allow) async {
-    final Multiplexer mux;
-    try {
-      mux = await requireMuxOf(ref, widget.device);
-    } on DeviceUnavailable catch (e) {
-      // The banner stays up: the agent is still waiting for this answer.
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-      return;
-    }
-    final resp = await withCommandId(
-      'approve:${widget.paneKey}:${a.req}',
-      (commandId) => mux.call('agent_approve', {
-        'pane': widget.paneKey,
-        'req': a.req,
-        'allow': allow,
-        // An Allow of a call whose input the event left out names the digest of the input that was shown first.
-        if (allow && a.inputOmitted != null)
-          'input_sha256': a.inputOmitted!.sha256,
-        'command_id': commandId,
-      }),
-    );
-    if (resp['ok'] != true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        problemSnackBar(
-          HostRefusal.fromReply(resp, computer: true),
-          computer: widget.device.name,
-        ),
-      );
-    }
-  }
-
   void _openHub(AgentStatus status) => pushScreen<void>(
     context,
     AgentHubScreen(
@@ -396,53 +338,69 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// Reads again on a new link and on a push about the session on screen.
+  void _listen() {
     ref.listen(connectionNotifierProvider(widget.device), (prev, next) {
-      if (prev?.value == null && next.value != null) {
-        _loadHistory();
-        _loadTree();
-      }
+      if (next.value != null && !identical(prev?.value, next.value)) _reload();
     });
-    final all =
-        ref.watch(agentStatusMapNotifierProvider(widget.device)).value ??
-        const <String, AgentStatus>{};
-    final status = all[widget.paneKey] ?? widget.initial;
-    // A new state (turn started or ended) may mean new turns in the session file.
+    ref.listen(devicePushEventsProvider(widget.device), (_, next) {
+      final e = next.value;
+      if (e?['ev'] != 'agent_session' || e?['pane'] != widget.paneKey) return;
+      if ((e?['sub'] ?? '') == _focus) _feed.refresh();
+      _crew.refresh();
+    });
+  }
+
+  /// A new state (turn started or ended) may mean new turns in the session file.
+  void _follow(AgentStatus status) {
     _status = status;
     final key = '${status.state}:${status.updatedAt}';
-    if (key != _historyKey) {
-      _historyKey = key;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadHistory();
-        _loadTree();
-      });
-    }
-    final tree = _tree.value;
-    final focusNode = tree.node(_focus);
-    // A subagent is read while it runs; the agent while it can still add steps.
+    if (key == _statusKey) return;
+    _statusKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reload();
+    });
+  }
+
+  /// The focused transcript, parsed once per change.
+  void _parse(SessionFeed feed) {
+    final at = (_focus, feed.version);
+    if (_parsed == at) return;
+    _parsed = at;
+    final data = feed.data;
+    _history = data == null
+        ? const AgentHistory()
+        : AgentHistory.fromJson(data);
+    _toolRunning = _history.items.any(
+      (i) => i is ToolItem && i.status == 'running',
+    );
+  }
+
+  /// A subagent is read while it runs; the agent while it can still add steps.
+  void _syncPolling(SessionFeed feed, AgentStatus status) {
+    final focusNode = _tree.value.node(_focus);
     final active = _sub != null
         ? (_history.items.isEmpty ||
               agentActive(status.state) ||
               (focusNode?.running ?? false) ||
-              _history.items.any((i) => i is ToolItem && i.status == 'running'))
+              _toolRunning)
         : agentActive(status.state);
-    final treeActive = agentActive(status.state) || tree.anyRunning;
+    final treeActive = agentActive(status.state) || _tree.value.anyRunning;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _syncPolling(active);
-      _syncTreePolling(treeActive);
+      feed.setActive(active);
+      _crew.setActive(treeActive);
     });
-    // Buzz when the main agent itself ends a turn or needs the user.
-    _buzzer.onStatus(status);
+  }
 
-    final approval = _readOnly
-        ? null
-        : ref.watch(
-            pendingApprovalNotifierProvider((widget.device, widget.paneKey)),
-          );
+  /// The blocks of the thread and, on a subagent, what it was asked to do.
+  (List<TimelineBlock>, String?) _threadOf(
+    SessionFeed feed,
+    AgentStatus status,
+  ) {
+    final focusNode = _tree.value.node(_focus);
     final turnOver = !agentActive(status.state);
-    final blocks = _thread.blocks(
+    var blocks = _thread.blocks(
       _history,
       recapLast: turnOver || _sub != null && !(focusNode?.running ?? false),
       lastDuration: _sub == null && status.stateStartedAt > 0 && turnOver
@@ -454,103 +412,242 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
             )
           : null,
     );
-    // Without session turns yet: what the hooks reported.
-    final fallback = <TimelineBlock>[
-      if (blocks.isEmpty && status.prompt != null)
-        ItemBlock(UserItem(status.prompt!)),
-      if (blocks.isEmpty &&
-          status.lastMessage != null &&
-          status.state != 'working')
-        ItemBlock(AssistantItem(status.lastMessage!)),
-    ];
-    final shown = blocks.isEmpty ? fallback : blocks;
+    // A subagent's first message is what it was asked: folded on top, not a wall of text in the thread.
+    String? assignment;
+    if (_sub != null) {
+      if (feed.start == 0) {
+        if (blocks.firstOrNull case ItemBlock(item: UserItem(:final text))) {
+          assignment = text;
+          // Cut once per thread, not on every build.
+          if (!identical(_withoutTask?.$1, blocks)) {
+            _withoutTask = (blocks, blocks.sublist(1));
+          }
+          blocks = _withoutTask!.$2;
+        }
+      }
+      assignment ??= focusNode?.task;
+    }
+    if (blocks.isNotEmpty || _sub != null) return (blocks, assignment);
+    // Without session turns yet: what the hooks reported. Those are the main agent's words, never a
+    // subagent's.
+    return (
+      [
+        if (status.prompt != null) ItemBlock(UserItem(status.prompt!)),
+        if (status.lastMessage != null && status.state != 'working')
+          ItemBlock(AssistantItem(status.lastMessage!)),
+      ],
+      assignment,
+    );
+  }
+
+  /// What the person knows the parent by: its subagent name, else the main conversation's title (never
+  /// a line of its transcript).
+  String _parentTitle(AgentStatus status) {
+    final parent = _parentOfFocus;
+    if (parent.isNotEmpty) return parent.split('.').last;
+    for (final title in [
+      _feeds['']?.data?['title'] as String?,
+      _tree.value.node('')?.name,
+      status.title,
+    ]) {
+      if (title != null && title.trim().isNotEmpty) return title.trim();
+    }
+    return agentLabel(context.l10n, status.agent);
+  }
+
+  PreferredSizeWidget _appBar(
+    AgentStatus status,
+    Map<String, AgentStatus> all,
+  ) => agentChatAppBar(
+    context,
+    status: status,
+    history: _history,
+    sub: _sub,
+    parent: _sub == null ? null : _parentTitle(status),
+    onSwitch: _sub == null && all.length > 1 ? () => _switch(all) : null,
+    onHub: _tree.value.subs.isEmpty ? null : () => _openHub(status),
+    onTerminal: _readOnly
+        ? null
+        : () => openAgentTerminal(
+            context,
+            ref,
+            device: widget.device,
+            paneKey: widget.paneKey,
+            title: widget.title,
+          ),
+  );
+
+  /// How old what is on screen is, when it is not fresh.
+  Widget? _notice(SessionFeed feed, HostRefusal? failure, bool unread) {
+    final connection = ref.watch(connectionNotifierProvider(widget.device));
+    if (connection.isLoading || (connection.value?.isClosed ?? true)) {
+      return StaleLine(
+        context.l10n.mobile_agents_tab_reconnecting(widget.device.name),
+      );
+    }
+    if (failure != null && !unread) {
+      return StaleLine(
+        context.l10n.mobile_agents_tab_not_updated,
+        onRetry: _reload,
+      );
+    }
+    return feed.reading
+        ? StaleLine(context.l10n.mobile_agents_tab_reading)
+        : null;
+  }
+
+  /// The thread, or the shape of it while it is on the way, or why it cannot be read.
+  Widget _timeline(
+    SessionFeed feed,
+    AgentStatus status,
+    List<TimelineBlock> shown,
+    String? assignment,
+    HostRefusal? failure,
+    bool unread,
+  ) {
+    if (unread && failure != null) {
+      return ProblemView(
+        problem: Problem.of(
+          context.l10n,
+          failure,
+          doing: context.l10n.mobile_agents_tab_doing_read,
+          computer: widget.device.name,
+        ),
+        onRetry: _reload,
+      );
+    }
+    if (unread) return const ThreadSkeleton();
+    // Older messages are what the reader asked for: drawn although they are away from the end.
+    final held = _heldStart[_focus];
+    if (held != null && feed.start < held) _reader.takeNext();
+    _heldStart[_focus] = feed.start;
     // What the list draws: the thread as the reader left it while they are away from the end.
     final view = _reader.view(
-      ChatThread(
-        shown,
-        status.state == 'working' && !_readOnly,
-        _history.truncated,
-      ),
+      ChatThread(shown, _history.truncated || feed.start > 0),
       shown.length,
     );
-    final onMessage = status.agent == 'omp' ? _messageAbout : null;
-
-    return Scaffold(
-      appBar: agentChatAppBar(
-        context,
-        status: status,
+    if (_anchor?.$1 != _focus && (shown.isNotEmpty || assignment != null)) {
+      final answerFirst =
+          feed.data == null &&
+          shown.lastOrNull is ItemBlock &&
+          (shown.last as ItemBlock).item is AssistantItem;
+      _anchor = (_focus, !answerFirst);
+    }
+    return ThreadList(
+      fromTop: _anchor?.$2 ?? true,
+      reader: _reader,
+      view: view,
+      empty: shown.isEmpty && assignment == null,
+      header: assignment == null || assignment.isEmpty
+          ? null
+          : AssignmentCard(assignment, key: ValueKey('assignment-$_focus')),
+      onLoadOlder: feed.canLoadOlder ? feed.loadOlder : null,
+      blockAt: (i) => _thread.widgetAt(
+        view.blocks,
+        i,
+        _tree.value.node(_focus)?.parent,
         history: _history,
-        sub: _sub,
-        onSwitch: _sub == null && all.length > 1 ? () => _switch(all) : null,
-        onHub: tree.subs.isEmpty ? null : () => _openHub(status),
-        onTerminal: _readOnly
-            ? null
-            : () => openAgentTerminal(
-                context,
-                ref,
-                device: widget.device,
-                paneKey: widget.paneKey,
-                title: widget.title,
-              ),
+        onOpenSubagent: _focusNode,
       ),
-      body: LayoutBuilder(
-        builder: (context, body) => Column(
-          children: [
-            ChatStrips(
-              bodyHeight: body.maxHeight,
-              treeNotifier: _tree,
-              focus: _focus,
-              status: status,
-              onFocus: _focusNode,
-              onMessage: onMessage,
-            ),
-            Expanded(
-              child: ThreadList(
-                reader: _reader,
-                view: view,
-                empty: shown.isEmpty && _loaded,
-                blockAt: (i) => _thread.widgetAt(
-                  view.blocks,
-                  i,
-                  focusNode?.parent,
-                  history: _history,
-                  onOpenSubagent: _focusNode,
-                ),
-                onRefresh: () async {
-                  await Future.wait([_loadHistory(), _loadTree()]);
-                },
-                onSwipe: _swipe,
+      onRefresh: _reload,
+      onSwipe: _swipe,
+    );
+  }
+
+  Widget _composer(AgentStatus status) => ChatComposer(
+    status: status,
+    sub: _sub,
+    controller: _msg,
+    focusNode: _composerFocus,
+    sending: _sending,
+    stopping: _stopping,
+    onSend: _send,
+    onStop: _stop,
+    onCommand: _command,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    _listen();
+    final all =
+        ref.watch(agentStatusMapNotifierProvider(widget.device)).value ??
+        const <String, AgentStatus>{};
+    final status = all[widget.paneKey] ?? widget.initial;
+    _follow(status);
+    final feed = _feed;
+    _parse(feed);
+    _syncPolling(feed, status);
+    // Buzz when the main agent itself ends a turn or needs the user.
+    _buzzer.onStatus(status);
+
+    final approval = _readOnly
+        ? null
+        : ref.watch(
+            pendingApprovalNotifierProvider((widget.device, widget.paneKey)),
+          );
+    final (shown, assignment) = _threadOf(feed, status);
+    // An older hostd has no `agent_tree`: the chat works without the crew.
+    final treeError = _crew.error?.text.contains('unknown variant') ?? false
+        ? null
+        : _crew.error;
+    final failure = feed.error ?? treeError;
+    // Nothing of this conversation to show, also while the computer is still on its first read.
+    final unread =
+        shown.isEmpty &&
+        (feed.data == null || feed.reading && _history.items.isEmpty);
+
+    return PopScope(
+      // Back from a subagent focused here goes to its parent first.
+      canPop: _focus == (widget.sub ?? ''),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _focusNode(_parentOfFocus);
+      },
+      child: Scaffold(
+        appBar: _appBar(status, all),
+        body: LayoutBuilder(
+          builder: (context, body) => Column(
+            children: [
+              ChatStrips(
+                bodyHeight: body.maxHeight,
+                treeNotifier: _tree,
+                focus: _focus,
+                status: status,
+                onFocus: _focusNode,
+                onHub: () => _openHub(status),
+                onMessage: status.agent == 'omp' ? _messageAbout : null,
+                notice: _notice(feed, failure, unread),
               ),
-            ),
-            PendingZone(
-              approval: approval,
-              error: _error,
-              computer: widget.device.name,
-              maxHeight: body.maxHeight * .25,
-              onAnswer: _approve,
-              loadInput: (pane, req) =>
-                  loadApprovalInput(ref, widget.device, pane, req),
-            ),
-            // Rigid when there is room, scrolls when there is not (large text with the
-            // keyboard up on a short phone): the field is always reachable.
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: body.maxHeight * .5),
-              child: SingleChildScrollView(
-                reverse: true,
-                child: ChatComposer(
-                  status: status,
-                  sub: _sub,
-                  controller: _msg,
-                  focusNode: _composerFocus,
-                  sending: _sending,
-                  stopping: _stopping,
-                  onSend: _send,
-                  onStop: _stop,
-                  onCommand: _command,
+              Expanded(
+                child: _timeline(
+                  feed,
+                  status,
+                  shown,
+                  assignment,
+                  failure,
+                  unread,
                 ),
               ),
-            ),
-          ],
+              PendingZone(
+                approval: approval,
+                error: _error,
+                computer: widget.device.name,
+                maxHeight: body.maxHeight * .25,
+                onAnswer: (a, allow) =>
+                    answerAgentApproval(context, ref, widget.device, a, allow),
+                loadInput: (pane, req) =>
+                    loadApprovalInput(ref, widget.device, pane, req),
+              ),
+              // Rigid when there is room, scrolls when there is not (large text with the
+              // keyboard up on a short phone): the field is always reachable.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: body.maxHeight * .5),
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: _composer(status),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

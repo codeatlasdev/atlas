@@ -88,11 +88,3 @@ String agoText(AppLocalizations l, int atMs, {int? nowMs}) {
   if (s < 86400) return l.mobile_agents_agent_info_h_ago(s ~/ 3600);
   return l.mobile_agents_agent_info_d_ago(s ~/ 86400);
 }
-
-/// `HH:MM:SS` of an epoch-ms instant in local time; empty when unknown.
-String clockText(int atMs) {
-  if (atMs <= 0) return '';
-  final d = DateTime.fromMillisecondsSinceEpoch(atMs);
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
-}

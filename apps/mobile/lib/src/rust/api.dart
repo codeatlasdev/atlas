@@ -41,10 +41,15 @@ Future<String?> readLine({required NativeConn conn}) =>
     RustLib.instance.api.crateApiReadLine(conn: conn);
 
 /// Close the connection gracefully: sends QUIC CONNECTION_CLOSE so hostd
-/// learns immediately (no 55 s idle timeout), then waits for the endpoint to
-/// finish.
+/// learns immediately (no 55 s idle timeout). The endpoint stays: it is the
+/// app's one, and the next dial uses it.
 Future<void> closeConn({required NativeConn conn}) =>
     RustLib.instance.api.crateApiCloseConn(conn: conn);
+
+/// The phone's network may have changed (the app is back from the background):
+/// rebind and probe the paths now.
+Future<void> networkChange({required NativeEndpoint ep}) =>
+    RustLib.instance.api.crateApiNetworkChange(ep: ep);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NativeConn>>
 abstract class NativeConn implements RustOpaqueInterface {}

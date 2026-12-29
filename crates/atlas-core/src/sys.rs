@@ -28,6 +28,9 @@ pub use crate::port_owner::{PortOwner, port_owner};
 pub use files::{file_identity, is_sticky_dir, non_blocking, owner_only, set_file_mode, try_lock};
 #[cfg(unix)]
 pub use imp::account_home;
+/// Terminals are a tty only here; ConPTY takes Ctrl-C from its input pipe.
+#[cfg(unix)]
+pub use imp::interrupt_terminal;
 #[cfg(target_os = "macos")]
 pub use imp::{boot_session_uuid, coalitions, responsible_pid};
 /// Only macOS groups processes into coalitions.

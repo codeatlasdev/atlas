@@ -388,3 +388,40 @@ async fn hostd_mobile_pair_prints_the_daemons_live_invite() {
         String::from_utf8_lossy(&down.stderr)
     );
 }
+
+// `atlas term kill` on a terminal with a program running: refused with exit 3 and a code, ended only with --force.
+#[tokio::test]
+async fn term_kill_refuses_a_terminal_with_work_until_forced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_d, c) = start(dir).await;
+    let pty = c
+        .call(
+            "pty_create",
+            json!({"cwd": dir, "argv": ["sh", "-c", "sleep 30; true"]}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let kill = |extra: &[&str]| {
+        Command::new(BIN)
+            .args(["term", "kill", &pty, "--json"])
+            .args(extra)
+            .env("ATLAS_HOSTD_DIR", dir)
+            .env("HOME", dir)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let refused = kill(&[]);
+    assert_eq!(refused.status.code(), Some(3), "{refused:?}");
+    let said: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(said["code"], "term.would_lose", "{said}");
+    assert_eq!(said["args"]["pty"], pty.as_str());
+    c.call("pty_info", json!({"pty": pty})).await.unwrap();
+    let forced = kill(&["--force"]);
+    assert_eq!(forced.status.code(), Some(0), "{forced:?}");
+    assert!(c.call("pty_info", json!({"pty": pty})).await.is_err());
+}

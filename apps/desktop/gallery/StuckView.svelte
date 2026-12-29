@@ -6,5 +6,6 @@
 </script>
 
 <StuckNotice {onReload} />
+<StuckNotice />
 <pre style="margin: 0; padding: 12px">$ bun test
 …</pre>

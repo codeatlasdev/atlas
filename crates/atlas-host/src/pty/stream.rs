@@ -294,6 +294,7 @@ impl Session {
 
     fn finish(&self, code: Option<i32>) {
         self.io.lock().take();
+        self.input.close();
         // `exited` is set and announced under the buf lock, the lock `attach` registers under: a listener
         // either is in the map when the exit is sent, or sees `exited` and is told on the spot. Never neither.
         let order = std::sync::atomic::Ordering::SeqCst;

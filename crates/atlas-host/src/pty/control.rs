@@ -1,7 +1,6 @@
 //! Driving and inspecting a live session: input, resize, signals, kill,
 //! scrollback maintenance, text/summary/cwd queries.
 
-use std::io::Write;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -11,15 +10,6 @@ use serde_json::{Value, json};
 use super::{Session, bin_path, meta_path, open_append};
 
 impl Session {
-    pub fn write(&self, data: &[u8]) -> Result<()> {
-        let mut io = self.io.lock();
-        // i18n-ignore: the text of a failed `pty_write` reply: clients ignore it or show it as the cause, nothing parses it
-        let io = io.as_mut().ok_or_else(|| anyhow!("exited"))?;
-        io.writer.write_all(data)?;
-        io.writer.flush()?;
-        Ok(())
-    }
-
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         *self.size.lock() = (cols, rows);
         if let Some(master) = self.io.lock().as_ref().and_then(|io| io.master.as_ref()) {
@@ -103,6 +93,8 @@ impl Session {
             }
         }
         self.reap_tagged().await;
+        // A writer still waiting on the program lets go now that nothing holds the terminal open.
+        self.input.close();
     }
 
     /// [`reap_tagged`](Self::reap_tagged) from a synchronous, non-async context (the session

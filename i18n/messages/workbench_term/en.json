@@ -27,6 +27,7 @@
 	"workbench_term_pane_gone": "Terminal is gone",
 	"workbench_term_pane_host_gone": "The terminal host went away, and this program with it.",
 	"workbench_term_pane_host_unreachable": "Terminal host not reachable",
+	"workbench_term_pane_input_waiting": "The program is not reading the keyboard. Your keys are kept.",
 	"workbench_term_pane_reload_view": "Reload the view",
 	"workbench_term_pane_restart_host": "Restart terminal host",
 	"workbench_term_pane_signal": "Ended by a signal: {signal}",

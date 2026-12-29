@@ -18,6 +18,7 @@
 
 mod attach;
 mod control;
+pub(crate) mod input;
 #[cfg(unix)]
 mod isolation;
 mod lifecycle;
@@ -28,6 +29,8 @@ mod stop;
 mod stream;
 mod title;
 
+#[cfg(all(test, unix))]
+mod input_tests;
 #[cfg(test)]
 mod tests;
 
@@ -174,6 +177,8 @@ pub struct Session {
     ended: Mutex<Option<crate::close::Ended>>,
     size: Mutex<(u16, u16)>,
     io: Mutex<Option<Io>>,
+    /// What was typed and the program has not been handed yet.
+    input: Arc<input::Input>,
     buf: Mutex<Buf>,
     dir: PathBuf,
     /// Set by `freeze`: the reader thread stops after its current read and the
@@ -212,6 +217,7 @@ impl Session {
             ended: Default::default(),
             size: Mutex::new(init.size),
             io: Mutex::new(init.io),
+            input: Default::default(),
             buf: Mutex::new(init.buf),
             dir: dir.to_path_buf(),
             stop: Arc::default(),

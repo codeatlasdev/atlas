@@ -63,6 +63,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_agent_session_missing();
 		case "agent.session_unreadable":
 			return m.hostd_wire_agent_session_unreadable();
+		case "pty.input_full":
+			return m.hostd_wire_input_full();
 		case "agent.busy":
 			return m.hostd_wire_agent_busy();
 		case "hostd.upgrade_failed": {

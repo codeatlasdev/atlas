@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toast } from "@codeatlasdev/ui";
+	import { listen } from "@tauri-apps/api/event";
 	import { reloadNativeSurface } from "#lib/native/surface.ts";
 	/** Body of a terminal tab: ended banner, then the GPU terminal or the xterm.js fallback. */
 	import { IconButton } from "@codeatlasdev/ui";
@@ -26,6 +27,16 @@
 	let { t, pty, active, focused }: { t: Tab; pty: string; active: boolean; focused: boolean } = $props();
 
 	const ended = $derived(ws.ended(t));
+	/** The program has not read what was typed for a while; hostd keeps it. */
+	let waiting = $state(false);
+	$effect(() => {
+		const id = pty;
+		waiting = false;
+		const off = listen<{ ev: string; pty?: string; waiting?: boolean }>("host://event", (e) => {
+			if (e.payload.ev === "pty_input" && e.payload.pty === id) waiting = !!e.payload.waiting;
+		});
+		return () => void off.then((u) => u());
+	});
 	/** The native view stopped showing what the program writes. */
 	let stuck = $state(false);
 	/** Who ended it, when the host says it was not the program leaving by itself. */
@@ -98,6 +109,8 @@
 	</PaneNotice>
 {:else if stuck}
 	<StuckNotice onReload={reloadView} />
+{:else if waiting}
+	<StuckNotice />
 {/if}
 <!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
 {#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}

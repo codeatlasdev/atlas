@@ -2,6 +2,94 @@
 
 use super::*;
 
+/// What a service started as `command` sees as `DOCKER_HOST`, with `env` in its `env:`.
+#[cfg(unix)]
+async fn docker_host_seen_by_a_service(env: &[(&str, &str)]) -> String {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    // Not beginning with `docker`: the CLI call sits behind a `cd`.
+    let mut cfg = one_service_cfg(
+        r#"cd . && printf '%s' "$DOCKER_HOST" > seen && : > done && sleep 30"#,
+        None,
+    );
+    cfg.services.get_mut("svc").unwrap().env = env
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    mgr.start_service("svc").await;
+    tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while !dir.path().join("done").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the service ran");
+    let seen = std::fs::read_to_string(dir.path().join("seen")).unwrap();
+    mgr.stop_service("svc").await;
+    seen
+}
+
+// #1575: only a command that began with `docker` got the detected Docker host.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_service_gets_the_detected_docker_host_however_its_command_starts() {
+    let detected = crate::runtime::docker::docker_host().unwrap_or_default();
+    assert_eq!(docker_host_seen_by_a_service(&[]).await, detected);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_docker_host_the_service_sets_is_left_alone() {
+    let mine = [("DOCKER_HOST", "tcp://127.0.0.1:1")];
+    assert_eq!(
+        docker_host_seen_by_a_service(&mine).await,
+        "tcp://127.0.0.1:1"
+    );
+}
+
+// #1575: a program whose parent had exited was cut loose from the tree and outlived Stop.
+#[cfg(windows)]
+#[tokio::test]
+async fn stop_ends_a_program_whose_parent_already_exited() {
+    let dir = tempfile::TempDir::new().unwrap();
+    // A copy of ping under a name of its own, so the process table names exactly this one.
+    let name = format!("left-{}.exe", std::process::id());
+    let ping =
+        std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\PING.EXE");
+    std::fs::copy(ping, dir.path().join(&name)).unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    // `start /b` from a shell that exits too: the program's parent is gone, nothing links it to us.
+    let mut cfg = one_service_cfg("exit 0", None);
+    cfg.services.get_mut("svc").unwrap().command = Some(format!(
+        "start /b cmd /d /c \"start /b {name} -n 120 127.0.0.1 >NUL\""
+    ));
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    let running = || {
+        atlas_core::sys::process_rows()
+            .into_iter()
+            .any(|r| r.exe.eq_ignore_ascii_case(&name))
+    };
+    mgr.start_service("svc").await;
+    tokio::time::timeout(atlas_core::scaling::HANG, async {
+        let root = mgr.services.get_mut("svc").unwrap().child.as_mut().unwrap();
+        root.wait().await.unwrap();
+        while !running() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the shell left the program running");
+    mgr.stop_service("svc").await;
+    tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while running() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("Stop left the program running");
+}
+
 #[test]
 fn test_manager_new_from_config() {
     let config = test_config();

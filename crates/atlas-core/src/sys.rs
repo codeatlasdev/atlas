@@ -21,6 +21,8 @@ mod process_tree;
 mod replace;
 mod signal;
 mod spawn;
+#[cfg(windows)]
+mod tasks;
 
 #[cfg_attr(unix, path = "sys/unix.rs")]
 #[cfg_attr(windows, path = "sys/windows.rs")]
@@ -93,6 +95,8 @@ pub use spawn::{
     CommandExt, detach, detach_tokio, no_new_privs, shell, shell_argv, shell_script, shell_tokio,
     spawn_detached,
 };
+#[cfg(windows)]
+pub use tasks::{adopt_task, ask_to_stop, end_tasks, own_group_tokio};
 
 /// Copy-on-write clone of a directory tree or of one file; `Unsupported` where the file system
 /// cannot (never a full copy). See `sys_clone`.

@@ -187,10 +187,8 @@ impl ServiceManager {
             .env_remove("NO_COLOR")
             .env("BROWSER", "none");
 
-        // Inject docker socket for commands that use docker/docker compose
-        if command.starts_with("docker") {
-            crate::runtime::docker::apply_docker_env(&mut cmd);
-        }
+        // Any command may reach docker (`cd api && docker compose up`, testcontainers).
+        crate::runtime::docker::apply_docker_env(&mut cmd);
 
         // Last, so a service `env:` can never retag its tree into another session.
         self.tag_spawn(&mut cmd, name);

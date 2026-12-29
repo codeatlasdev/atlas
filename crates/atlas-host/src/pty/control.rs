@@ -12,6 +12,7 @@ use super::{Session, bin_path, meta_path, open_append};
 impl Session {
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         *self.size.lock() = (cols, rows);
+        self.touch();
         if let Some(master) = self.io.lock().as_ref().and_then(|io| io.master.as_ref()) {
             master.resize(PtySize {
                 rows: rows.max(1),
@@ -21,6 +22,19 @@ impl Session {
             })?;
         }
         Ok(())
+    }
+
+    pub(crate) fn size(&self) -> (u16, u16) {
+        *self.size.lock()
+    }
+
+    pub(crate) fn title(&self) -> String {
+        self.title.lock().clone()
+    }
+
+    /// Bytes this terminal has in its scrollback file: a change says it printed.
+    pub(crate) fn output_len(&self) -> u64 {
+        self.buf.lock().file_len
     }
 
     /// Signal the child (session leader). Exact PID only, never a group.
@@ -135,13 +149,14 @@ impl Session {
         let _ = std::fs::remove_file(bin_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
+        super::back::remove(&self.dir, &self.id);
         drop(b);
         self.input.forget();
         self.unhold(false);
     }
 
     /// Tell the keeper to let go of the terminal; `keep_status`: the program ended and its code stays.
-    pub(super) fn unhold(&self, keep_status: bool) {
+    pub(crate) fn unhold(&self, keep_status: bool) {
         #[cfg(unix)]
         {
             let base = crate::paths::hygiene_base(&self.dir);
@@ -264,6 +279,15 @@ impl Session {
         });
         if self.input.lost() && self.exited().is_none() {
             v["input_lost"] = json!(true);
+        }
+        // Lost and not acted on: `restored` once a new shell runs where it was.
+        if let Some(back) = self.back() {
+            v["returned"] = json!({
+                "at_ms": back.at_ms,
+                "cwd": back.cwd,
+                "restored": self.exited().is_none(),
+                "command": back.command(),
+            });
         }
         v
     }

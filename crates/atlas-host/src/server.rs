@@ -28,11 +28,12 @@ use crate::pty::{Out, Session};
 
 #[path = "server/agent_input.rs"]
 mod agent_input;
-mod events;
 /// How often hostd records the descendants of its terminals and checks whether an owner died
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
 /// between two records escapes (`atlas_core::hygiene`).
+mod back;
+mod events;
 #[cfg_attr(windows, path = "server/held_windows.rs")]
 #[cfg_attr(unix, path = "server/held.rs")]
 mod held;
@@ -132,6 +133,7 @@ pub(crate) struct Hub {
     /// Who a connection is when it is not the desktop or the CLI: `phone:<node id>` for a paired phone's
     /// session. The crew audit names the answerer of an approval with it (`origin_of`).
     conn_origins: Mutex<HashMap<u64, String>>,
+    returns: back::Returns,
     /// Open LSP documents → the connection that opened them last. A connection that drops
     /// without `lsp_close` has its documents closed, so idle servers can shut down; a document
     /// re-opened by a reconnected client now belongs to the new connection.
@@ -199,6 +201,7 @@ impl Hub {
             wants: Mutex::new(HashMap::new()),
             lost: Mutex::new(Default::default()),
             conn_origins: Mutex::new(HashMap::new()),
+            returns: Default::default(),
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
@@ -366,6 +369,7 @@ impl Hub {
         self.wants.lock().remove(&id);
         self.lost.lock().remove(&id);
         self.conn_origins.lock().remove(&id);
+        self.returns.peers.lock().remove(&id);
         self.chat.gone(id);
         crate::crew::presence::gone(self, id);
     }
@@ -1001,6 +1005,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         wants: Mutex::new(HashMap::new()),
         lost: Mutex::new(Default::default()),
         conn_origins: Mutex::new(HashMap::new()),
+        returns: Default::default(),
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
         mobile,
@@ -1149,6 +1154,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     let flight = flight_recorder(&opts);
     let mut beat = tokio::time::interval(opts.probe.every);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
+    let mut recorder = tokio::time::interval(back::EVERY);
     let mut sweeps = 0u32;
     let broken = daemon::broken_main();
     tokio::pin!(broken);
@@ -1175,6 +1181,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             _ = beat.tick(), if flight.is_some() && hub.lab.is_none() => {
                 record_beat(flight.clone(), hub.clone());
             }
+            _ = recorder.tick(), if hub.lab.is_none() => back::record(&hub, clock.now()),
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
                 daemon::keep_copies(sweeps, dir, &registry);
@@ -1290,6 +1297,7 @@ impl Terminate {
 
 async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     let conn_id = hub.next_conn.fetch_add(1, Ordering::Relaxed);
+    let peer = ipc::peer_pid(&stream);
     let (r, w) = ipc::split(stream);
     let mut lines = BufReader::new(r);
     let (tx, rx) = crate::pty::out_channel();
@@ -1339,6 +1347,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     if client_name.starts_with("agent:") {
         hub.chat.name_agent(conn_id);
     }
+    hub.returns.connected(conn_id, peer);
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
     let mut shutdown = false;
@@ -1955,6 +1964,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             v["cwd_now"] = json!(s.cwd_now().await);
             Ok(v)
         }
+        HostCmd::PtyResumeWith { pty, argv } => back::resume_with(hub, conn_id, &pty, argv),
+        HostCmd::PtyReturn { pty } => back::bring_back(hub, &pty).await,
+        HostCmd::PtyResume { pty, dismiss } => back::resume(hub, &pty, dismiss).await,
         HostCmd::PtyRead { pty, lines } => Ok(json!({"text": hub.get(&pty)?.read_text(lines)})),
         HostCmd::PtyClear { pty } => {
             hub.get(&pty)?.clear();

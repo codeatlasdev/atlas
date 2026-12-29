@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "da8587b4c3a66079021d9839923b7be6dc75e0cb"
+source_sha: "0d75dfd1201a5f762a59b6addb2142b977796c6f"
 translation: machine
 ---
 
@@ -115,9 +115,21 @@ O app é substituído do mesmo jeito em todo sistema: o app anterior fica até o
 
 ## Arquitetura
 
-Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH. No macOS e no Linux com systemd quem o executa é o sistema, não o app, então forçar o encerramento do Atlas também não os encerra. O que os encerra: o próprio hostd travar ou ser morto, sair da sessão e reiniciar (o histórico fica). A tabela completa está em [Arquitetura](architecture.md#hostd).
+Os terminais vivem no **`atlas hostd`**, um daemon por usuário (`~/.atlas/hostd.sock`, token `~/.atlas/hostd.token`) que o app inicia ao abrir. Ele é dono dos PTYs, do `exec` de uma execução só, do acesso a arquivos e do scrollback, então terminais e agentes continuam rodando quando o app sai, trava ou é atualizado; ao reabrir, as abas voltam com o scrollback. O mesmo daemon roda nos hosts SSH. No macOS e no Linux com systemd quem o executa é o sistema, não o app, então forçar o encerramento do Atlas também não os encerra. O que os encerra: sair da sessão e reiniciar; os terminais então [voltam](#depois-de-reiniciar). A tabela completa está em [Arquitetura](architecture.md#hostd).
 
 `atlas hostd --check --json` diz quem executa o host (`service.run_by` é `service` ou `detached`) e o `atlas doctor` diz o que está errado e o comando que corrige. No macOS 13 em diante o sistema avisa que o Atlas adicionou um item em segundo plano; desativá-lo nos Itens de Início deixa o hostd ser iniciado pelo app, e aí um Forçar Encerrar o encerra.
+
+### Depois de reiniciar
+
+Reiniciar, faltar energia ou perder o host de terminais junto com o guardião dele encerra todos os programas. O hostd mantém um registro pequeno ao lado do scrollback de cada terminal (pasta, tamanho, título, o comando em primeiro plano) e só escreve quando algo muda. Depois, cada terminal de uma aba aberta ganha um shell novo na mesma pasta, abaixo da tela antiga, com uma linha que diz o que houve. Uma linha por worktree diz quantos terminais voltaram e oferece as conversas que podem continuar, com cada comando mostrado por inteiro. Nada roda até você apertar o botão.
+
+Continua o que um programa registrou de dentro do próprio terminal com `atlas term resume-with -- <comando>` (`--clear` apaga). Os hooks que o Atlas instala fazem isso pelo omp, Claude Code e Codex; qualquer outro programa pode fazer o mesmo. Um comando que estava em primeiro plano e não registrou nada é digitado no prompt sem Enter. Só um processo rodando dentro do terminal consegue registrar, e a saída (uma sequência de escape) nunca consegue. O comando some quando o programa que o registrou sai.
+
+Sair da sessão, e parar o host você mesmo (`atlas hostd --stop`), encerra os programas do mesmo jeito: os terminais são oferecidos de novo na próxima vez que o hostd rodar, e nada roda até você mandar. Fechar um terminal (a aba, ou `atlas term kill`) é o que faz o Atlas esquecê-lo.
+
+Sem o app: `atlas term return` lista o que foi perdido, `atlas term return --all` traz de volta e roda os comandos registrados, `--dry-run --json` não muda nada.
+
+O que não volta: o que um programa tinha na memória, um comando pela metade, conexões abertas. O terminal de uma tarefa é recuperado pelo crew, não por aqui. No Windows não dá para ler de outro processo a pasta nem o comando em primeiro plano: o terminal volta na pasta em que começou, e só os comandos registrados são oferecidos.
 
 ### Conferir um Forçar Encerrar
 

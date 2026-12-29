@@ -60,13 +60,11 @@ impl Sandbox {
 
     /// `atlas <args> --dir <dir>` of this sandbox, with `env`.
     pub(crate) fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Daemon {
-        let home = self.dir().join("home");
-        std::fs::create_dir_all(&home).unwrap();
         let child = Command::new(BIN)
             .args(args)
             .arg("--dir")
             .arg(self.dir())
-            .env("HOME", &home)
+            .envs(fake_home(self.dir()))
             .env(paths::DIR_ENV, self.dir())
             .envs(env.iter().copied())
             .stdin(Stdio::null())
@@ -463,7 +461,11 @@ async fn probe(sb: &Sandbox, with_keeper: bool) -> String {
     // A held lock: no keeper can start, so hostd starts the program itself, as before #1568.
     let lock = std::fs::File::create(atlas_host::keeper::lock_file(sb.dir())).unwrap();
     if !with_keeper {
-        assert!(atlas_core::sys::try_lock(&lock).unwrap());
+        // A keeper that just left empties the file before it ends, and holds the lock until it has.
+        wait_for("the lock of the keeper that left", || {
+            atlas_core::sys::try_lock(&lock).unwrap()
+        })
+        .await;
     } else {
         drop(lock);
     }

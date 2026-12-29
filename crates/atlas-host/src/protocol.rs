@@ -60,6 +60,9 @@ use atlas_core::progress::Coded;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod values;
+pub use values::{Mode, Scope, SecretText};
+
 /// A field that is present (`null` included) is `Some`; only a missing one is `None` (via `#[serde(default)]`).
 fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
@@ -105,6 +108,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "agents",
         // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
         "agent_sessions",
+        "term_return",
         "push",
         "update",
         "push_wants",
@@ -273,16 +277,6 @@ pub struct Request {
     pub cmd: HostCmd,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct Scope {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worktree_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane_key: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PtyCreate {
     pub cwd: String,
@@ -304,14 +298,6 @@ pub struct PtyCreate {
     pub mode: Mode,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    #[default]
-    Pty,
-    Pipe,
-}
-
 fn yes() -> bool {
     true
 }
@@ -327,12 +313,6 @@ fn default_exec_timeout() -> u64 {
 fn default_lines() -> u32 {
     200
 }
-/// The value of a secret in a command: the string itself on the wire, and `[redacted]` in any `Debug` (a log line, a panic
-/// message, a failed assertion), so a future `{cmd:?}` cannot leak it.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
-#[serde(transparent)]
-pub struct SecretText(pub String);
-
 /// A pull request and the head commit whoever merges it was shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrAt {
@@ -462,6 +442,23 @@ pub enum HostCmd {
         worktree: Option<String>,
         #[serde(default)]
         crewmate: Option<String>,
+    },
+    /// The command that continues this terminal after a reboot (#1569). Empty `argv` drops it. Taken only from
+    /// a process running inside the terminal; hostd stores it and runs it only on `pty_resume`.
+    PtyResumeWith {
+        pty: String,
+        #[serde(default)]
+        argv: Vec<String>,
+    },
+    /// A new shell where a lost terminal was (`pty_list` says `returned`), same id and screen. Runs nothing.
+    PtyReturn {
+        pty: String,
+    },
+    /// Run the registered command of a terminal that came back, or `dismiss` the offer.
+    PtyResume {
+        pty: String,
+        #[serde(default)]
+        dismiss: bool,
     },
     PtyList {},
     PtyInfo {

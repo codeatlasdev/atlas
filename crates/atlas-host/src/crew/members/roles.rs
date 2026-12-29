@@ -415,6 +415,9 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::Chat(_)
         | C::PtyOpen { .. }
         | C::PtyRead { .. }
+        | C::PtyResumeWith { .. }
+        | C::PtyReturn { .. }
+        | C::PtyResume { .. }
         | C::PtyClear { .. }
         | C::Exec { .. }
         | C::FsList { .. }

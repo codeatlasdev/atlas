@@ -83,6 +83,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::PtyClear { .. } | C::PtyResize { .. } => {
             Route::Refuse("lab hostd mirrors terminals, it never creates, kills or resizes one")
         }
+        C::PtyResumeWith { .. } => Route::Refuse("lab hostd has no terminals of its own to continue"),
+        C::PtyReturn { .. } | C::PtyResume { .. } => Route::Main,
         C::PtyAttachRaw { .. } => Route::Refuse("lab hostd has no raw terminal attach"),
         C::AgentBind { .. } | C::AgentPaneExited { .. } => {
             Route::Refuse("lab hostd mirrors agents from main, it is not told about panes")

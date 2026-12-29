@@ -28,10 +28,16 @@ pub fn uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// How often a group is killed again before it is left alone: one that takes 20 ms to die is not being started.
+const MOST_KILLS: usize = 40;
+
 /// Send `sig` to the process group that `leader` leads (`kill(-leader)`): the process and everything it started
 /// that did not leave the group. The caller started `leader` with its own group (`process_group(0)` or `setsid`).
 /// `leader` 0 and 1 are refused: `kill(-0)` is our own group and `kill(-1)` every process we may signal. So is a
 /// number that is not a `pid_t`. Otherwise the OS's answer (`ESRCH` when the group is gone).
+///
+/// macOS signals the members one by one, so a program being started meanwhile is missed: `SIGKILL` is sent again until
+/// nobody is left to take it (Linux holds the group still while it signals it).
 pub fn kill_group(leader: u32, sig: i32) -> io::Result<()> {
     if !(2..=i32::MAX as u32).contains(&leader) {
         return Err(io::Error::new(
@@ -40,11 +46,19 @@ pub fn kill_group(leader: u32, sig: i32) -> io::Result<()> {
         ));
     }
     // SAFETY: kill(2) with an exact negative pid has no memory preconditions.
-    if unsafe { libc::kill(-(leader as libc::pid_t), sig) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
+    let send = || unsafe { libc::kill(-(leader as libc::pid_t), sig) } == 0;
+    if !send() {
+        return Err(io::Error::last_os_error());
     }
+    if cfg!(target_os = "macos") && sig == SIGKILL {
+        for _ in 0..MOST_KILLS {
+            std::thread::sleep(std::time::Duration::from_micros(500));
+            if !send() {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// End `root` and everything in the group it leads, now. Nothing to report: a group that is already gone is the goal.
@@ -375,6 +389,33 @@ mod tests {
         );
         // Already reaped: nothing to do, nothing to panic about.
         kill_tree(leader.id());
+    }
+
+    // CI run 52456461176 (macOS): the `sleep` an engine was starting when its group was killed went on running.
+    #[test]
+    fn a_program_started_while_its_group_is_killed_does_not_get_away() {
+        let mut left = 0;
+        for round in 0..40 {
+            let mut leader = Command::new("sh")
+                .args(["-c", "while :; do sleep 30 & done"])
+                .process_group(0)
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let pid = leader.id();
+            std::thread::sleep(std::time::Duration::from_millis(5 + round % 7));
+            kill_tree(pid);
+            leader.wait().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            if kill_group(pid, 0).is_ok() {
+                left += 1;
+                for _ in 0..50 {
+                    let _ = kill_group(pid, SIGKILL);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+        }
+        assert_eq!(left, 0, "rounds of 40 with a survivor");
     }
 
     #[test]

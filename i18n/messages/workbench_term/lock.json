@@ -18,6 +18,14 @@
     "workbench_term_pane_signal": "5f2f458a2ae2",
     "workbench_term_pane_view_stuck": "57c409e184ed",
     "workbench_term_paste_denied": "677bc0635e69",
+    "workbench_term_returned_ask": "a86399dc9e42",
+    "workbench_term_returned_dismiss": "a2bd204e93e9",
+    "workbench_term_returned_go_on": "1b94f7dd1ecd",
+    "workbench_term_returned_label": "2358897ce026",
+    "workbench_term_returned_lost": "9a7653af3438",
+    "workbench_term_returned_resume": "40d073242522",
+    "workbench_term_returned_session": "4628b44162f9",
+    "workbench_term_returned_terminals": "5c4b9c3e494a",
     "workbench_term_scrollback": "50cc021e1af6",
     "workbench_term_search_label": "ee71578e5001"
   }

@@ -5,11 +5,16 @@
 //! now waits in a queue of its terminal, in order and whole, and a thread of its own writes it. The thread exists
 //! only while there is input, and ends [`LINGER`] after the last of it.
 //!
+//! On Unix that thread never sleeps in `write`: Linux does not wake such a write when the program ends, and closing the
+//! terminal would leave the thread and its fd for good. It sleeps in `poll`, on the terminal and on a wake pipe.
+//!
 //! The queue is memory only: a hostd that dies or is replaced loses it. `<id>.unsent` is there while input waits, so
 //! that the next hostd can say that it may not have arrived (`input_lost`). It is never typed again.
 
 use std::collections::VecDeque;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
+#[cfg(windows)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +27,8 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 
 use super::Session;
+#[cfg(unix)]
+use super::stop::Stop;
 use crate::protocol::Failure;
 use crate::server::Hub;
 
@@ -47,7 +54,11 @@ pub(crate) fn full(pty: &str) -> Coded {
     )
 }
 
-type Writer = Box<dyn Write + Send>;
+/// What input is written to: the pty master, or the program's stdin in pipe mode.
+#[cfg(unix)]
+pub(super) type Writer = std::fs::File;
+#[cfg(windows)]
+pub(super) type Writer = Box<dyn Write + Send>;
 
 pub(super) struct Input {
     state: Mutex<State>,
@@ -67,6 +78,9 @@ struct State {
     since: Option<Instant>,
     /// Moves when what was queued is dropped.
     epoch: u64,
+    /// Ends the writer's wait for room, while it runs.
+    #[cfg(unix)]
+    wake: Option<Arc<Stop>>,
     watched: bool,
     closed: bool,
     /// `mark` is on disk for what this hostd queued.
@@ -81,6 +95,10 @@ impl State {
         self.bytes = 0;
         self.since = None;
         self.epoch += 1;
+        #[cfg(unix)]
+        if let Some(wake) = &self.wake {
+            wake.set();
+        }
     }
 
     fn waited(&self, long: Duration) -> bool {
@@ -139,8 +157,63 @@ impl Input {
     }
 }
 
+/// The thread's end of a terminal: where it writes, and how it is woken while the program takes nothing.
+struct Hand {
+    writer: Writer,
+    #[cfg(unix)]
+    wake: Arc<Stop>,
+    /// Writes in a row that took nothing although there was said to be room.
+    #[cfg(unix)]
+    refused: u32,
+}
+
+impl Hand {
+    /// Hand the program what it takes of `piece` now. `None`: nothing went, look at the queue again.
+    #[cfg(unix)]
+    fn put(&mut self, piece: &[u8]) -> std::io::Result<Option<usize>> {
+        use std::os::fd::AsRawFd;
+        let fd = self.writer.as_raw_fd();
+        let [_, woken] = atlas_core::sys::wait_to_write(fd, self.wake.wake_fd())?;
+        if woken {
+            self.wake.drain();
+            return Ok(None);
+        }
+        match atlas_core::sys::write_nowait(fd, piece) {
+            Ok(n) if n > 0 => {
+                self.refused = 0;
+                Ok(Some(n))
+            }
+            Err(e) if e.kind() != ErrorKind::WouldBlock => Err(e),
+            // Room was announced and nothing taken (a line discipline with a full line): wait, do not spin.
+            _ => {
+                self.refused = (self.refused + 1).min(7);
+                let mut ready = Vec::new();
+                atlas_core::sys::wait_readable(
+                    &[self.wake.wake_fd()],
+                    1 << self.refused,
+                    &mut ready,
+                )?;
+                self.wake.drain();
+                Ok(None)
+            }
+        }
+    }
+
+    /// ConPTY's pipe: closing the console ends a write that waits.
+    #[cfg(windows)]
+    fn put(&mut self, piece: &[u8]) -> std::io::Result<Option<usize>> {
+        match self.writer.write(piece)? {
+            0 => Err(ErrorKind::WriteZero.into()),
+            n => {
+                let _ = self.writer.flush();
+                Ok(Some(n))
+            }
+        }
+    }
+}
+
 /// The thread of one terminal. A write that fails means the terminal is gone.
-fn drain(input: &Input, mut writer: Writer) {
+fn drain(input: &Input, mut hand: Hand) {
     let mut s = input.state.lock();
     loop {
         if s.closed {
@@ -152,9 +225,8 @@ fn drain(input: &Input, mut writer: Writer) {
                 input.forget();
             }
             if input.more.wait_for(&mut s, LINGER).timed_out() && s.queue.is_empty() && !s.closed {
-                s.writer = Some(writer);
-                s.writing = false;
-                return;
+                s.writer = Some(hand.writer);
+                break;
             }
             continue;
         };
@@ -162,30 +234,30 @@ fn drain(input: &Input, mut writer: Writer) {
         let mut rest = &piece[..];
         while !rest.is_empty() && s.epoch == epoch {
             let wrote = parking_lot::MutexGuard::unlocked(&mut s, || {
-                writer.write(&rest[..rest.len().min(CHUNK)])
+                hand.put(&rest[..rest.len().min(CHUNK)])
             });
             match wrote {
-                Ok(n) if n > 0 => {
+                Ok(Some(n)) => {
                     rest = &rest[n..];
                     if s.epoch == epoch {
                         s.bytes -= n;
                         s.since = Some(Instant::now());
                     }
                 }
+                Ok(None) => {}
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                _ => {
+                Err(_) => {
                     s.closed = true;
                     s.drop_queued();
                 }
             }
         }
-        parking_lot::MutexGuard::unlocked(&mut s, || {
-            let _ = writer.flush();
-        });
     }
     s.writing = false;
-    drop(s);
-    drop(writer);
+    #[cfg(unix)]
+    {
+        s.wake = None;
+    }
 }
 
 impl Session {
@@ -212,14 +284,27 @@ impl Session {
                 // terminal anything.
                 None => {
                     let mut io = self.io.lock();
-                    let io = io.as_mut().ok_or_else(exited)?;
-                    std::mem::replace(&mut io.writer, Box::new(std::io::sink()))
+                    io.as_mut()
+                        .and_then(|io| io.writer.take())
+                        .ok_or_else(exited)?
                 }
             };
+            #[cfg(unix)]
+            let hand = {
+                let wake = Arc::new(Stop::default());
+                s.wake = Some(wake.clone());
+                Hand {
+                    writer,
+                    wake,
+                    refused: 0,
+                }
+            };
+            #[cfg(windows)]
+            let hand = Hand { writer };
             let input = self.input.clone();
             std::thread::Builder::new()
                 .name(format!("pty-in-{}", &self.id[..self.id.len().min(8)]))
-                .spawn(move || drain(&input, writer))?;
+                .spawn(move || drain(&input, hand))?;
             s.writing = true;
         }
         s.bytes += data.len();
@@ -327,11 +412,10 @@ mod tests {
     use super::*;
     use crate::protocol::PtyCreate;
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn closing_a_terminal_whose_writer_waits_leaves_no_thread_and_no_fd() {
-        let dir = tempfile::tempdir().unwrap();
-        let req = PtyCreate {
-            cwd: dir.path().to_string_lossy().into_owned(),
+    /// A terminal whose program never reads.
+    fn deaf(dir: &std::path::Path) -> PtyCreate {
+        PtyCreate {
+            cwd: dir.to_string_lossy().into_owned(),
             argv: ["/bin/sh", "-c", "stty raw -echo; sleep 30"]
                 .map(String::from)
                 .to_vec(),
@@ -341,8 +425,13 @@ mod tests {
             scope: Default::default(),
             title: None,
             mode: Default::default(),
-        };
-        let s = Session::spawn(req, dir.path()).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_a_terminal_whose_writer_waits_leaves_no_thread_and_no_fd() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Session::spawn(deaf(dir.path()), dir.path()).unwrap();
         s.write(&vec![b'x'; 1 << 20]).unwrap();
         assert!(!s.input.idle());
         s.kill().await;
@@ -353,5 +442,24 @@ mod tests {
         })
         .await
         .expect("the writer never let go");
+    }
+
+    // The close must not depend on the program dying: on Linux its end does not wake a write either.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_the_input_frees_the_writer_while_the_program_lives_and_reads_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Session::spawn(deaf(dir.path()), dir.path()).unwrap();
+        s.write(&vec![b'x'; 1 << 20]).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        s.input.close();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !s.input.idle() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the writer waits on the program");
+        assert!(s.exited().is_none(), "the program was not touched");
+        s.kill().await;
     }
 }

@@ -189,7 +189,7 @@ impl Session {
             buf.file = open_append(&bin_path(scroll_dir, &st.id));
             io = Some(Io {
                 master: Some(Master::Fd(fd)),
-                writer: Box::new(writer),
+                writer: Some(writer),
             });
             run = Some(reader);
         }

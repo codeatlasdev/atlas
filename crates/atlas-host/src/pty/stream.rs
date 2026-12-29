@@ -443,6 +443,8 @@ fn read_loop(
         #[cfg(windows)]
         let _ = poll_fd;
         let n = match reader.read(&mut chunk[unsaved..unsaved + READ_BYTES]) {
+            // The writer asks not to wait for a moment (`pty::input`), and this end shares the flag.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };

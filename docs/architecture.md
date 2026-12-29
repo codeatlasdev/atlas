@@ -110,8 +110,11 @@ hostd reports what is wrong with itself and keeps the terminals working. It does
 | A state file is truncated or garbage | It is moved to `<file>.corrupt-<ms>` and the last good copy (`<file>.good`, at most 5 minutes old; the list of paired phones is copied at every save) takes its place. Tokens and invites get no copy; the files their own readers answer for (members, secrets, Telegram, push tokens) are left to them. The phone's `key` is never removed: without a good copy the phone link stays off. |
 | Crew, chat, phone or language servers panic or fail to load | That part is off and its commands answer `hostd.part_off`. Terminals work. |
 | 3 unclean ends in 60 s | Only terminals start. The other parts come back one at a time, 30 s apart; one hostd dies on stays off. |
+| hostd cannot write its folder (full disk, permissions) | Terminals and chats go on, nothing new is saved. It is logged once, the app shows it, and it clears by itself when writing works again (tried every 10 s). |
 | The runtime stops answering for 10 s | A stack sample is kept in `hostd/stuck-<ms>.txt` (macOS and Linux). |
 | The footprint passes 512 MB | Caches are dropped and it is recorded, again at 2 GB. |
+
+The app names a part that is off on its screen (Crew, a chat, the mobile settings). After a crash loop it comes back by itself; otherwise `atlas hostd --upgrade` brings it back with the terminals open.
 
 At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck` and `memory`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
 

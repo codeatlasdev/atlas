@@ -159,6 +159,7 @@ impl Session {
         if bytes.is_empty() {
             return;
         }
+        self.touch();
         let mut b = self.buf.lock();
         b.file_len += bytes.len() as u64;
         // Not while a rewrite runs: writing every byte to the file that is about to be replaced, beside its fsync, cost
@@ -223,6 +224,12 @@ impl Session {
             Buf::broadcast(&self.id, &mut b.attachers, &line);
         }
         raw
+    }
+
+    /// Bytes hostd itself puts on the screen.
+    pub(super) fn append(self: &Arc<Self>, bytes: &[u8]) {
+        self.persist(bytes);
+        self.publish(bytes);
     }
 
     /// Both halves of a chunk of output, as the reader and the coalescer do them.
@@ -299,6 +306,7 @@ impl Session {
             }
             cur.clone_from(&t);
         }
+        self.touch();
         let line = json!({"ev": "pty_title", "pty": self.id, "title": t}).to_string();
         self.buf.lock().notify(&self.id, &line);
     }
@@ -356,6 +364,7 @@ impl Session {
         // In a thread of its own: a hung keeper must not stall the runtime.
         let me = self.clone();
         std::thread::spawn(move || me.unhold(true));
+        self.touch();
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();

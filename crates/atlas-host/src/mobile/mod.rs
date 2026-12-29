@@ -691,7 +691,11 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::PtyRead { .. }
         // The command lines of what runs in it.
         | C::PtyRunning { .. } => Scope::TermRead,
-        C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,
+        // Bringing a lost terminal back starts a shell, and resuming types into it.
+        C::PtyWrite { .. } | C::PtySignal { .. } | C::PtyReturn { .. } | C::PtyResume { .. } => {
+            Scope::TermWrite
+        }
+        C::PtyResumeWith { .. } => return Err("only a program inside the terminal registers it"),
         C::CrewmateList {}
         | C::CrewmateTasks { .. }
         // The attention list names a held call by request id and tool, never what it is for; the run events of a task

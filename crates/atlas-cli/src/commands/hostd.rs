@@ -776,6 +776,8 @@ pub enum TermCommands {
         #[arg(long)]
         enter: bool,
     },
+    #[command(flatten)]
+    Back(super::term_return::Back),
     /// Stop a terminal (TERM, then KILL after 3 s) and drop its scrollback
     Kill {
         pty: String,
@@ -805,6 +807,10 @@ pub struct TermArgs {
 
 impl AtlasCommand for TermArgs {
     async fn run(self) -> Result<()> {
+        // These speak to hostd itself, also with the app open.
+        if let TermCommands::Back(back) = &self.command {
+            return back.run(self.json).await;
+        }
         // With the app open, go through it: it routes to SSH hosts and knows agent state.
         if super::wt::desktop_running() {
             return self.via_desktop();
@@ -858,6 +864,7 @@ impl AtlasCommand for TermArgs {
                     .await?;
                 out(&json!({}), &|_| {});
             }
+            TermCommands::Back(_) => unreachable!(),
             TermCommands::Kill { pty, force } => {
                 if !*force {
                     // An unknown terminal fails here, before anything is judged.
@@ -935,6 +942,7 @@ impl TermArgs {
                 )?;
                 print(&json!({}), &|_| {});
             }
+            TermCommands::Back(_) => unreachable!(),
             TermCommands::Kill { pty, force } => {
                 if !*force {
                     let running = call("terminal_running", json!({"pty": pty}), t)?;

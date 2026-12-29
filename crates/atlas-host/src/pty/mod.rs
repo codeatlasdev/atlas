@@ -17,6 +17,7 @@
 //! - [`out`]: a connection's outgoing queue, bounded in bytes (a client that stops reading is dropped, not buffered)
 
 mod attach;
+pub(crate) mod back;
 mod control;
 pub(crate) mod input;
 #[cfg(unix)]
@@ -249,6 +250,9 @@ pub struct Session {
     input: Arc<input::Input>,
     buf: Mutex<Buf>,
     dir: PathBuf,
+    /// What brings this terminal back after a reboot (`back`), and whether something happened since the last look.
+    track: Mutex<back::Track>,
+    dirty: std::sync::atomic::AtomicU8,
     /// Set by `freeze`: the reader thread stops after its current read and the
     /// coalescer flushes and signals `frozen` instead of finishing the session.
     stop: Arc<stop::Stop>,
@@ -274,6 +278,7 @@ struct Init {
 
 impl Session {
     fn new(init: Init, dir: &Path) -> Arc<Self> {
+        let init_id = init.id.clone();
         note(&init.id);
         let input = Arc::new(input::Input::new(dir, &init.id));
         Arc::new(Self {
@@ -296,6 +301,8 @@ impl Session {
             input,
             buf: Mutex::new(init.buf),
             dir: dir.to_path_buf(),
+            track: Mutex::new(back::Track::read(dir, &init_id)),
+            dirty: Default::default(),
             stop: Arc::default(),
             frozen: Mutex::new(None),
             #[cfg(unix)]

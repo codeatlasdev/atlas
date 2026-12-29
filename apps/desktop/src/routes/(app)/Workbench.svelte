@@ -7,6 +7,7 @@
 	import SourceControl from "#lib/components/SourceControl.svelte";
 	import Welcome from "#lib/components/Welcome.svelte";
 	import SearchDock from "#lib/search/SearchDock.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import RightDock from "#lib/shell/RightDock.svelte";
 	import { docks, showExplorerOnce } from "#lib/stores/docks.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
@@ -31,6 +32,8 @@
 		if (id && wt?.plain && space.current) untrack(() => showExplorerOnce(id));
 	});
 
+	/** A terminal here was lost to a reboot or a crash and is still to be acted on. */
+	let returned = $derived(!!wt && ws.tabsOf(wt.id).some((t) => !!t.pty && !!ws.ptys[t.pty]?.returned));
 	/** No tab in the main pane tree (the bottom dock has its own group). */
 	let empty = $derived(!!layout && leaves(layout).every((id) => !ws.group(id)?.order.length));
 	/** A plain folder: the Changes panel has nothing to show, so it says why instead of failing on `git status`. */
@@ -71,6 +74,12 @@
 				{@render dockPanel(wt.id, "left")}
 			{/if}
 			<div class="center">
+				{#if returned}
+					<Lazy
+						load={() => import("#lib/components/terminal/ReturnedLine.svelte")}
+						props={{ worktreeId: wt.id }}
+					/>
+				{/if}
 				<div class="tree" class:centered={docks.centered && !docks.zoomed}>
 					{#if empty}
 						<Welcome worktreeId={wt.id} />

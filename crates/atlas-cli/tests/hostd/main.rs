@@ -19,4 +19,5 @@ mod pty;
 mod restart_keeps;
 #[cfg(target_os = "macos")]
 mod service;
+mod term_return;
 mod upgrade;

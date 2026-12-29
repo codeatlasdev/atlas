@@ -87,6 +87,7 @@ pub(super) fn waiter(dir: &Path, id: &str, pid: Option<u32>) -> Waiter {
 impl Session {
     /// Restore an exited session from a scrollback file left by a previous daemon.
     pub fn cold(id: &str, scroll_dir: &Path) -> Option<Arc<Session>> {
+        let lost = Session::lost(scroll_dir, id)?;
         let data = std::fs::read(bin_path(scroll_dir, id)).ok()?;
         let meta = std::fs::read(meta_path(scroll_dir, id))
             .ok()
@@ -103,21 +104,31 @@ impl Session {
                 created_ms: 0,
             });
         let (ring, file_len) = ring_tail(&data);
-        Some(Session::new(
+        let mut meta = meta;
+        let (mut size, mut title, mut track) = ((80, 24), String::new(), None);
+        // Lost while running: the folder, size and title it had then, not those it started with.
+        if let Some(l) = lost {
+            (size, title, meta.cwd, track) = (l.size, l.title, l.cwd, Some(l.track));
+        }
+        let s = Session::new(
             Init {
                 id: id.to_string(),
                 meta,
                 pid: None,
-                title: String::new(),
+                title,
                 exited: Some(None),
-                size: (80, 24),
+                size,
                 io: None,
                 buf: Buf::new(ring, None, file_len),
                 #[cfg(unix)]
                 iso: None,
             },
             scroll_dir,
-        ))
+        );
+        if let Some(t) = track {
+            *s.track.lock() = t;
+        }
+        Some(s)
     }
 
     /// Take over a session frozen by the previous daemon (see `handoff`). A live one

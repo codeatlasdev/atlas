@@ -5,6 +5,7 @@
 // Atlas Desktop terminal (ATLAS_HOOK_ENDPOINT set). The endpoint file is re-read
 // on every event, so it survives app restarts. Never throws; 1s timeout.
 
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 interface Ctx {
@@ -101,6 +102,27 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 	return p;
 }
 
+/**
+ * Say how this conversation continues after a reboot (`atlas term resume-with`). Only the session a person is
+ * talking to (`hasUI`: not a subagent's, not `omp -p`), once it has a prompt, and again when it changes.
+ */
+function registerResume(pi: Api): void {
+	if (!process.env.ATLAS_PTY_ID) return;
+	let told: string | undefined;
+	pi.on("before_agent_start", (_event, ctx) => {
+		try {
+			const file = ctx.sessionManager?.getSessionFile?.();
+			if (ctx.hasUI && file && file !== told) {
+				told = file;
+				spawn("atlas", ["term", "resume-with", "--", "omp", "--resume", file], { stdio: "ignore", windowsHide: true })
+					.on("error", () => {})
+					.unref();
+			}
+		} catch {}
+		return undefined;
+	});
+}
+
 /** The version that wrote this file as it is on disk now; `atlas update` rewrites it under open sessions. */
 const HEADER = /^\/\/ managed by atlas setup — atlas (\S+)/;
 const LOADED = "__ATLAS_VERSION__";
@@ -122,6 +144,7 @@ function notifyWhenUpdated(pi: Api): void {
 
 export default function atlasStatus(pi: Api): void {
 	notifyWhenUpdated(pi);
+	registerResume(pi);
 	if (!ENDPOINT) return;
 	for (const name of EVENTS) {
 		pi.on(name, (event, ctx) => {

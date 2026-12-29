@@ -44,6 +44,8 @@ class Workspace {
 	/** Live titles per pty. */
 	titles = $state<Record<string, string>>({});
 	exited = $state<Record<string, number | null>>({});
+	/** Bumped when another client gave a pty a new shell: its view is mounted again. */
+	restored = $state<Record<string, number>>({});
 	/** Who ended each exited pty (hostd `close::Ended`). */
 	endedBy = $state<Record<string, { by: string; signal?: string }>>({});
 	hostError = $state<string | null>(null);
@@ -108,6 +110,11 @@ class Workspace {
 			this.exited[pty] = e.code ?? null;
 			if (e.by) this.endedBy[pty] = { by: e.by, signal: e.signal };
 		}
+		if (e.ev === "pty_returned") {
+			delete this.exited[pty];
+			delete this.endedBy[pty];
+			void this.syncPtys().then(() => (this.restored[pty] = (this.restored[pty] ?? 0) + 1));
+		}
 	}
 
 	/** A terminal's tab is gone and its pty is being killed: drop what the store knows about it (unless another tab shows it). */
@@ -123,7 +130,7 @@ class Workspace {
 
 	async syncPtys() {
 		try {
-			const all = await host.ptyList();
+			const all = await this.#bringBack(await host.ptyList());
 			// A killed pty the host still lists must not come back, and one it no longer lists has no event left to wait for.
 			const listed = new Set(all.map((p) => p.pty));
 			for (const pty of this.#closing) if (!listed.has(pty)) this.#closing.delete(pty);
@@ -133,6 +140,7 @@ class Workspace {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;
 				if (p.exited?.by) this.endedBy[p.pty] = { by: p.exited.by, signal: p.exited.signal };
+				else if (p.returned) delete this.exited[p.pty];
 			}
 			this.ptysKnown = true;
 			this.hostError = null;
@@ -145,6 +153,12 @@ class Workspace {
 			this.hostDown = true;
 			void errors.captureHost(this.hostError);
 		}
+	}
+
+	/** Loaded only when the host says a terminal was lost. */
+	async #bringBack(list: PtySummary[]): Promise<PtySummary[]> {
+		if (!list.some((p) => p.returned && !p.returned.restored)) return list;
+		return (await import("#lib/components/terminal/returned.ts")).bringBack(this.doc.tabs, list);
 	}
 
 	/** Tab whose pty is gone from hostd, or cold (restored after a hostd restart). Null while unknown (`ptysKnown`). */

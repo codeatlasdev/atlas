@@ -259,8 +259,12 @@ async fn the_real_codex_prints_the_tokens_of_a_turn_that_calls_a_tool() {
     if !have("codex") || !have("node") {
         return;
     }
+    // Its own home: asking a version must not touch the person's.
+    let own = tempfile::tempdir().unwrap();
     let version = String::from_utf8(
         Command::new("codex")
+            .env("HOME", own.path())
+            .env("CODEX_HOME", own.path())
             .arg("--version")
             .output()
             .unwrap()

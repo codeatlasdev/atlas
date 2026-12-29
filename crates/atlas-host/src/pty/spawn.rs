@@ -424,11 +424,41 @@ fn hold(scroll_dir: &Path, id: &str, child: &Child) {
     }
 }
 
+/// The screen a session starts with: the one of the terminal it brings back.
+fn screen(lost: Option<&Session>, file: Option<std::fs::File>) -> Buf {
+    match lost {
+        Some(l) => {
+            let b = l.buf.lock();
+            Buf::new(b.ring.clone(), file, b.file_len)
+        }
+        None => Buf::new(Default::default(), file, 0),
+    }
+}
+
+/// Whether this is a person's terminal: not a task's (its recovery is the crew's) and not a line protocol.
+fn comes_back(req: &PtyCreate, terminal: bool) -> bool {
+    terminal
+        && req.mode != Mode::Pipe
+        && !req
+            .scope
+            .pane_key
+            .as_deref()
+            .is_some_and(crate::crew::pane::is_crewmate_pane)
+}
+
 /// The session's files, written before the program starts: a hostd killed in the middle of the spawn finds it in
 /// the keeper and knows what it is.
-fn announce(req: &PtyCreate, argv: &[String], scroll_dir: &Path, id: &str) -> Result<super::Saved> {
+fn announce(
+    req: &PtyCreate,
+    argv: &[String],
+    scroll_dir: &Path,
+    id: &str,
+    fresh: bool,
+) -> Result<super::Saved> {
     std::fs::create_dir_all(scroll_dir)?;
-    let _ = std::fs::remove_file(bin_path(scroll_dir, id));
+    if fresh {
+        let _ = std::fs::remove_file(bin_path(scroll_dir, id));
+    }
     let saved = super::Saved {
         meta: Meta {
             cwd: req.cwd.clone(),
@@ -452,6 +482,34 @@ impl Session {
         Self::spawn_as(req, scroll_dir, None)
     }
 
+    /// A new shell where `lost` was, under its old screen (#1569). Nothing of the old command line is run.
+    pub fn spawn_back(req: PtyCreate, scroll_dir: &Path, lost: &Session) -> Result<Arc<Session>> {
+        Self::spawn_inner(req, scroll_dir, None, Some(lost))
+    }
+
+    /// The visible line between the old screen and the new shell. What a replay cannot undo goes back first: a
+    /// terminal lost inside a full-screen program must not come back in its screen, mouse or paste modes.
+    fn came_back(self: &Arc<Self>) {
+        const RESET: &str = "\x1b[?1047l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1l\x1b>\x1b[r\x1b[0m\x1b[999;1H";
+        let text = atlas_i18n::t!("cmd_hostd_term_came_back");
+        let line = format!("{RESET}\r\n\x1b[2m── {text} ──\x1b[0m\r\n");
+        self.append(line.as_bytes());
+    }
+
+    /// Before the reader starts, so that the line of a return stands between the old screen and the new output.
+    fn start_tracking(self: &Arc<Self>, lost: Option<&Session>, comes_back: bool) {
+        if lost.is_some() {
+            self.came_back();
+        }
+        if !comes_back {
+            return super::back::remove(&self.dir, &self.id);
+        }
+        self.track_start();
+        if let Some(l) = lost {
+            self.carry_back(l);
+        }
+    }
+
     /// [`spawn`](Self::spawn), as a crewmate's own Linux user when `as_user` names the helper and the
     /// user (`atlas-cm-<slug>`). The crew runner asks for it when isolation is on; terminals a person
     /// opens never do.
@@ -461,7 +519,7 @@ impl Session {
         scroll_dir: &Path,
         as_user: Option<(&crate::crew::spawn::client::Client, &str)>,
     ) -> Result<Arc<Session>> {
-        Self::spawn_inner(req, scroll_dir, as_user)
+        Self::spawn_inner(req, scroll_dir, as_user, None)
     }
 
     #[cfg(not(unix))]
@@ -470,7 +528,7 @@ impl Session {
         scroll_dir: &Path,
         _as_user: Option<()>,
     ) -> Result<Arc<Session>> {
-        Self::spawn_inner(req, scroll_dir, None)
+        Self::spawn_inner(req, scroll_dir, None, None)
     }
 
     fn spawn_inner(
@@ -478,8 +536,10 @@ impl Session {
         scroll_dir: &Path,
         #[cfg(unix)] as_user: Option<(&crate::crew::spawn::client::Client, &str)>,
         #[cfg(not(unix))] _as_user: Option<()>,
+        lost: Option<&Session>,
     ) -> Result<Arc<Session>> {
-        let id = crate::paths::new_id();
+        // A terminal that comes back keeps its id and its screen.
+        let id = lost.map_or_else(crate::paths::new_id, |l| l.id.clone());
         // Before the keeper hears of it: the watcher must never take this one for a predecessor's.
         super::note(&id);
         let argv = if req.argv.is_empty() {
@@ -523,7 +583,7 @@ impl Session {
         let isolated = as_user.filter(|_| req.mode != Mode::Pipe);
         #[cfg(not(unix))]
         let isolated: Option<()> = None;
-        let mut saved = announce(&req, &argv, scroll_dir, &id)?;
+        let mut saved = announce(&req, &argv, scroll_dir, &id, lost.is_none())?;
         let started = if let Some(target) = isolated {
             #[cfg(unix)]
             {
@@ -543,7 +603,9 @@ impl Session {
         let (child, keeper) = match started {
             Ok(c) => c,
             Err(e) => {
-                let _ = std::fs::remove_file(super::meta_path(scroll_dir, &id));
+                if lost.is_none() {
+                    let _ = std::fs::remove_file(super::meta_path(scroll_dir, &id));
+                }
                 return Err(e);
             }
         };
@@ -570,6 +632,8 @@ impl Session {
         }
         let meta = saved.meta;
         let file = open_append(&bin_path(scroll_dir, &id));
+        let buf = screen(lost, file);
+        let comes_back = comes_back(&req, child.master.is_some() && register_it);
         let s = Session::new(
             Init {
                 id,
@@ -582,12 +646,13 @@ impl Session {
                     master: child.master,
                     writer: child.writer,
                 }),
-                buf: Buf::new(Default::default(), file, 0),
+                buf,
                 #[cfg(unix)]
                 iso,
             },
             scroll_dir,
         );
+        s.start_tracking(lost, comes_back);
         s.run(child.reader, child.wait);
         Ok(s)
     }

@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
+import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -23,6 +24,14 @@ export async function restartTab(tabId: string): Promise<string | null> {
 		});
 		if (!ok) return null;
 	}
+	// Back after a reboot: nothing is allowed that the person did not allow again.
+	const lost = !!(t?.pty && ws.ptys[t.pty]?.returned);
+	// Lost with a command registered: that continues it under its old screen; a new tab's command would not.
+	if (t?.pty && !t.watch && ws.ptys[t.pty]?.returned?.command.kind === "resume") {
+		await host.ptyResume(t.pty).catch((e) => ws.fail(e));
+		await ws.syncPtys();
+		return null;
+	}
 	let notMoved: string | null = null;
 	if (t?.agent && !t.watch && !ws.hostDown) {
 		// Only a tab the user took to another worktree moves its session, and not once the agent left there too:
@@ -41,6 +50,7 @@ export async function restartTab(tabId: string): Promise<string | null> {
 				worktreeId: t.worktreeId,
 				prompt: null,
 				resume: t.session ?? null,
+				...(lost && { ask: true }),
 				cwd: (move && cwd) || null,
 			});
 			notMoved = cmd.notMoved ?? null;

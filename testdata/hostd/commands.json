@@ -1756,6 +1756,28 @@
         "pty"
       ]
     },
+    "pty_resume": {
+      "optional": [
+        "dismiss"
+      ],
+      "required": [
+        "pty"
+      ]
+    },
+    "pty_resume_with": {
+      "optional": [
+        "argv"
+      ],
+      "required": [
+        "pty"
+      ]
+    },
+    "pty_return": {
+      "optional": [],
+      "required": [
+        "pty"
+      ]
+    },
     "pty_running": {
       "optional": [],
       "required": [

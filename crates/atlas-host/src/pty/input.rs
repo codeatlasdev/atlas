@@ -191,6 +191,7 @@ fn drain(input: &Input, mut writer: Writer) {
 impl Session {
     /// Queue `data` for the program. It never blocks on the program.
     pub fn write(&self, data: &[u8]) -> Result<()> {
+        self.touch();
         #[cfg(unix)]
         if self.interrupted(data) {
             return Ok(());

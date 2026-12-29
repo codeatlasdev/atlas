@@ -41,6 +41,16 @@ pub enum Mode {
     Deny,
 }
 
+/// How much the agent guard (`atlas hook`) refuses.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardLevel {
+    /// Only what would lose somebody's work.
+    Default,
+    /// Also: writes outside one's own worktree, protected branches, merging.
+    Strict,
+}
+
 /// One tool's rule: a bare `allow`/`deny`, or the same with a list of targets
 /// (services for the service tools, action keys or labels for `run_action`).
 #[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -88,6 +98,9 @@ pub struct AgentsPolicy {
     /// `atlas_share`: open a public URL to a service (#882). **Denied unless allowed here** (`allow`, or
     /// `{ allow: [web] }`): a share puts the service on the internet, so `control:` does not open it.
     pub share: Option<Rule>,
+    /// What the agent guard refuses of the agent's own tools: `default` (only what would lose somebody's work) or
+    /// `strict` (also writes outside one's own worktree, protected branches and merging).
+    pub guard: Option<GuardLevel>,
 }
 
 /// Outcome of [`AgentsPolicy::decide`].

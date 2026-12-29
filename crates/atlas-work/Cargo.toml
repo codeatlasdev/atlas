@@ -18,8 +18,11 @@ atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
 base64 = { workspace = true }
 dirs = { workspace = true }
+globset = "0.4"
+regex = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_norway = { workspace = true }
 sha1_smol = "1"
 tokio = { workspace = true }
 

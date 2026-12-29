@@ -144,7 +144,7 @@ impl AtlasCommand for HeavyCommands {
             Self::Check { json, command } => {
                 let in_job = std::env::var_os(heavy::ENV_JOB).is_some();
                 let dir = std::env::current_dir()?;
-                let queued = super::hook::heavy::queued_form(&command, &dir, in_job);
+                let queued = atlas_work::guard::heavy::queued_form(&command, &dir, in_job);
                 if json {
                     let v = serde_json::json!({
                         "queued": queued.as_ref().map(|q| &q.command),

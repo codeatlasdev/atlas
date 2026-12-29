@@ -50,6 +50,10 @@ const fn reg(
     }
 }
 
+/// The file-writing tools go to the guard alone (`Bash` reaches it through `pre-tool-use`).
+const CLAUDE_GUARD: &str = "Write|Edit|MultiEdit|NotebookEdit|PowerShell|Monitor";
+const CODEX_GUARD: &str = "apply_patch";
+
 /// `PermissionRequest` is blocking in both harnesses and lets a hook answer the prompt
 /// (Atlas Mobile approvals); Claude also reports prompts as `Notification`.
 const COMMON: [Registration; 6] = [
@@ -60,7 +64,9 @@ const COMMON: [Registration; 6] = [
     reg(Event::Stop, "Stop", None),
     reg(Event::PermissionRequest, "PermissionRequest", None),
 ];
-const CLAUDE_ONLY: [Registration; 3] = [
+const CODEX_ONLY: [Registration; 1] = [reg(Event::Guard, "PreToolUse", Some(CODEX_GUARD))];
+const CLAUDE_ONLY: [Registration; 4] = [
+    reg(Event::Guard, "PreToolUse", Some(CLAUDE_GUARD)),
     reg(Event::Notification, "Notification", None),
     reg(Event::StopFailure, "StopFailure", None),
     reg(Event::SessionEnd, "SessionEnd", None),
@@ -69,7 +75,9 @@ const CLAUDE_ONLY: [Registration; 3] = [
 fn registrations(harness: Harness) -> impl Iterator<Item = &'static Registration> {
     let extra: &'static [Registration] = match harness {
         Harness::ClaudeCode => &CLAUDE_ONLY,
-        Harness::Codex => &[],
+        Harness::Codex => &CODEX_ONLY,
+        // Not registered here: omp has its own plugin, git its own hooks folder.
+        Harness::Omp | Harness::Git => &[],
     };
     COMMON.iter().chain(extra)
 }
@@ -368,9 +376,15 @@ mod tests {
         assert_eq!(v["model"], "opus");
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "echo stop");
         let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
-        assert_eq!(pre.len(), 2);
+        assert_eq!(pre.len(), 3);
         assert_eq!(pre[0]["hooks"][0]["command"], "echo mine");
         assert_eq!(pre[1]["matcher"], "Bash");
+        // The tools that write files reach the guard too.
+        assert_eq!(pre[2]["matcher"], CLAUDE_GUARD);
+        assert_eq!(
+            pre[2]["hooks"][0]["command"],
+            "atlas hook claude-code guard 2>/dev/null || true"
+        );
         let keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["permissions", "hooks", "model"]);
     }
@@ -390,7 +404,8 @@ mod tests {
             g["hooks"][1]["command"],
             "atlas hook claude-code pre-tool-use 2>/dev/null || true"
         );
-        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        // Only the guard's own group is added.
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
     }
 
     #[test]

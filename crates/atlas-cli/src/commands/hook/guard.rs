@@ -1,11 +1,14 @@
-//! The two things the hook says to the harness: the session-start context for an
-//! Atlas project, and the denial of `Bash` commands that would start the
-//! interactive `atlas dev` TUI (including `bun|npm|pnpm|yarn dev` when that script is it).
+//! What the hook says to the harness: the session-start context for an Atlas project, the denial of `Bash` commands
+//! that would start the interactive `atlas dev` TUI (including `bun|npm|pnpm|yarn dev` when that script is it), and
+//! the agent guard's answer.
 
-use super::heavy;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use atlas_work::guard::{self, Call, Ctx};
 use serde_json::Value;
+
+use super::Harness;
 
 const MAX_STATUS_LINES: usize = 25;
 
@@ -41,21 +44,82 @@ pub(super) fn session_context(cwd: &Path) -> Option<String> {
     })
 }
 
-/// Denial reason when this PreToolUse input is a `Bash` call that starts the TUI.
-pub(super) fn pre_tool_use_denial(input: &Value, cwd: &Path) -> Option<String> {
-    if input.get("tool_name").and_then(Value::as_str) != Some("Bash") {
-        return None;
+/// Said to the person when the guard itself fails and the call goes through.
+pub(super) const BROKEN: &str = "atlas guard: internal error, this call was not checked"; // i18n-ignore: hook protocol
+
+/// What the guard says: a refusal, nothing, or [`BROKEN`].
+pub(super) type Answer = Result<Option<String>, &'static str>;
+
+/// Denial reason of a `PreToolUse` input: the TUI first, then the guard.
+pub(super) fn pre_tool_use_denial(input: &Value, cwd: &Path) -> Answer {
+    let tool_input = input.get("tool_input");
+    let text = |key: &str| tool_input.and_then(|i| i.get(key)).and_then(Value::as_str);
+    if input.get("tool_name").and_then(Value::as_str) == Some("Bash")
+        && let Some(command) = text("command")
+    {
+        let run_dir = text("cwd").map_or_else(|| cwd.to_path_buf(), PathBuf::from);
+        if let Some(reason) = block_reason(command, &run_dir) {
+            return Ok(Some(reason));
+        }
     }
-    let tool_input = input.get("tool_input")?;
-    let command = tool_input.get("command").and_then(Value::as_str)?;
-    let run_dir = tool_input
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map_or_else(|| cwd.to_path_buf(), PathBuf::from);
-    block_reason(command, &run_dir).or_else(|| {
-        let in_job = std::env::var_os(atlas_core::heavy::ENV_JOB).is_some();
-        heavy::queued_form(command, &run_dir, in_job).map(|q| q.refusal)
+    guard_denial(Harness::ClaudeCode, input, cwd)
+}
+
+/// The agent guard's refusal of this tool call. A bug in the guard must not lock the agent out of every tool: the call
+/// goes through and the person is told (the registered command discards stderr).
+pub(super) fn guard_denial(harness: Harness, input: &Value, cwd: &Path) -> Answer {
+    catch_unwind(AssertUnwindSafe(|| refusal(harness, input, cwd))).map_err(|_| BROKEN)
+}
+
+fn refusal(harness: Harness, input: &Value, cwd: &Path) -> Option<String> {
+    let (call, session) = if harness == Harness::Omp {
+        let own = input.get("session_id").and_then(Value::as_str);
+        let session = own.map(|id| guard::root_session(id, input.get("session_header")));
+        (guard::from_omp(input)?, session)
+    } else {
+        let mut call = guard::from_hook(input)?;
+        if let Call::Bash { cwd, .. } = &mut call {
+            *cwd = input
+                .get("tool_input")
+                .and_then(|i| i.get("cwd"))
+                .and_then(Value::as_str)
+                .map(PathBuf::from);
+        }
+        (call, guard::hook_session(input).map(str::to_string))
+    };
+    let ctx = context(cwd, session.as_deref());
+    let refusal = guard::decide(&call, &ctx);
+    warn(&ctx);
+    refusal.map(|r| r.message)
+}
+
+fn warn(ctx: &Ctx) {
+    for warning in ctx.warnings() {
+        eprintln!("{warning}");
+    }
+}
+
+fn context(cwd: &Path, session: Option<&str>) -> Ctx {
+    let env = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
+    Ctx::read(cwd, env, session)
+}
+
+/// git's `pre-push`: `Err` refuses the push, and so does anything that stops the guard from answering.
+pub(super) fn pre_push(refs: &str) -> Result<(), String> {
+    catch_unwind(|| {
+        let cwd = std::env::current_dir().map_err(|e| format!("refused: {e}"))?;
+        let ctx = context(&cwd, None);
+        let refs = guard::parse_push_lines(refs);
+        let refusal = guard::decide_push(&refs, &ctx, &|a, b| ctx.is_ancestor(a, b));
+        warn(&ctx);
+        match refusal {
+            Some(r) => Err(r.message),
+            None => Ok(()),
+        }
     })
+    .unwrap_or_else(|_| Err("refused: the pre-push guard failed".into())) // i18n-ignore: for the agent
 }
 
 const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev --status`. If it is not running, start it with the MCP tool `atlas_up`.";

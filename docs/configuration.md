@@ -630,6 +630,13 @@ agents:
 | `chat` | `allow` \| `deny` | `atlas_chat_send`, `atlas_chat_queue` (changing it) and `atlas_chat_stop`: drive the [project chats](cli.md#atlas-chat). Allowed unless `control: deny` or this entry says otherwise. No entry lets an agent answer a permission request. |
 | `share` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | `atlas_share`: a public URL to a service. **Denied unless this entry allows it**, whatever `control:` says, because the URL puts the service on the internet. Closing a share is always allowed. |
 
+`guard` is not about MCP: it sets what the [agent guard](contributing.md#agent-guards) (`atlas hook`) refuses of an agent's own commands and edits. `default` refuses what would lose somebody's work; `strict` also refuses writes outside the agent's own worktree, pushes to protected branches and merges. Without the key the level is `default`, except in a repository that trusts a guard of its own ([details](contributing.md#agent-guards)). An `atlas` older than the native guard refuses the key.
+
+```yaml
+agents:
+  guard: strict
+```
+
 Precedence: the tool's own entry, then `control`, then allow. An empty `allow: []` refuses everything for that tool; an empty `deny: []` refuses nothing.
 
 ```yaml

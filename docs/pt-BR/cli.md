@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "763c7d477a62e31faa80eb4b5f1a4643b5422e11"
+source_sha: "d9164985c0d30d608c8b3f8f09f6f18294d12939"
 translation: machine
 ---
 
@@ -536,25 +536,42 @@ Controla um build de **debug** em execução por `$ATLAS_DEBUG_SOCK` (padrão `~
 ## `atlas wt`
 
 ```text
-atlas wt ls [--repo NAME] [--json]
-atlas wt create --repo <name|id|path> [--name N] [--base REF] [--agent omp|claude|codex|blank] [--prompt TEXT] [--pr N] [--no-setup] [--json]
-atlas wt rm <id|name|path> [--force]
+atlas wt new <name> [--from REF] [--open [--agent omp|claude|codex|blank] [--prompt TEXT]] [--dry-run]
+atlas wt ls
+atlas wt path <name>
+atlas wt save [<name>] [--local] [--dry-run]
+atlas wt done <name> [--dry-run]
+atlas wt restore <name> [--dry-run]
+atlas wt gc [--apply] [--idle HOURS]
+atlas wt adopt [--dry-run] [--dead-sessions]
 atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
-atlas wt tidy [--apply] [--projects] [--json]
-atlas wt untidy [--json]
+atlas wt tidy [--apply] [--projects]
+atlas wt untidy
 atlas wt seed --from <checkout> --to <worktree>
 ```
 
-O `seed` clona o `target/` de um checkout para outro, com copy-on-write, sem os builds do código dele ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime JSON (`seeded`, `skipped`, `ms`) e funciona com o Atlas Desktop fechado.
+Todos aceitam `--json`; de `new` a `adopt` também aceitam `--repo <caminho|nome|id>` (padrão: o repositório da pasta atual). Só `set`, `current` e `new --open` precisam do Atlas Desktop.
 
-O `tidy` mantém a lista de projetos e worktrees fiel ao git e ao disco. Sem `--apply` ele só mostra o que faria, e só altera os registros do Atlas: nenhuma pasta, branch ou worktree do git é apagada. Uma worktree sai quando o repositório dela responde, o git não a lista mais (ou a lista como prunable) e a pasta sumiu. Volumes desmontados, pastas sem permissão de leitura, worktrees travadas e checkouts SSH são mantidos (a CLI não consulta hosts SSH; o Atlas Desktop consulta). Worktrees listadas sob um projeto de subpasta passam para o projeto da raiz do repositório. `--projects` também remove projetos cuja pasta sumiu com certeza. `untidy` desfaz a última execução aplicada. Os dois funcionam com o Atlas Desktop fechado.
+O `new` cria uma worktree pronta para trabalhar e imprime o caminho dela: a branch, `worktree.shared`, `worktree.seed`, o próximo offset de portas livre e `worktree.setup`. Ele usa todos os núcleos no checkout e só faz fetch de `origin` quando o último tem mais de 5 minutos (a resposta diz a idade). **O `wt new` roda a instalação do projeto.** Sem `worktree.setup`, ele roda `bun install --frozen-lockfile` ou `pnpm install --frozen-lockfile` (o `restore` também) em cada pasta com lockfile rastreado onde outro checkout tem `node_modules`, todas ao mesmo tempo, quando o gerenciador tem armazenamento compartilhado (pnpm, o global store do Bun); scripts de ciclo de vida e um `.npmrc` do repositório valem como no seu próprio checkout. Uma instalação que falha aparece na resposta (`setup: {ok, folders, message}`) e a worktree continua. Sem armazenamento compartilhado (npm, yarn), o `node_modules` é clonado. Um `setup` declarado roda sozinho. `target/` é clonado do checkout com o build mais recente. Rodar de novo responde com a mesma (e a termina, se uma execução anterior falhou). Um `<name>` com `/`, ou de uma branch existente, é a branch; qualquer outro recebe o seu prefixo de branch. A worktree é bloqueada para quem chamou: `owner=session:<id>` para uma sessão de agente (omp, Claude Code, Codex), `human:<usuário>` para uma pessoa. O banco de dados não é isolado: todas as worktrees usam o mesmo.
 
-Os outros comandos precisam do Atlas Desktop em execução (socket de controle `~/.atlas/desktop.sock`). O `create` espera até a worktree existir e retorna os terminais dela (ids `pty`). O `rm` mantém uma branch não mesclada, a menos que haja `--force`.
+`<name>` é uma branch ou o nome da pasta de uma worktree. `ls` e `path` leem o git, então worktrees que o Atlas não criou também aparecem.
 
-**Para onde vão.** O `create` (e o celular) coloca a worktree em `~/.atlas/worktrees/<repo>/<name>`, ou na pasta de Configurações → Workspaces. Um segundo repositório com o mesmo nome de pasta ganha `<repo>-<id>`, um nome ocupado ganha `-2` e um volume com menos de 1 GB livre é recusado.
+O `save` envia o trabalho sem commit, inclusive arquivos não rastreados, para `refs/heads/backup/<branch>` no remoto `origin` por um índice temporário: HEAD, o índice e os arquivos não se movem. Arquivos que são segredos pelo nome e que o git não tem são nomeados e nunca enviados: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*` (menos `.pub`), `.npmrc`, `.netrc`, `.pypirc`, `credentials*.json`, `service-account*.json`. Qualquer outro arquivo não rastreado vai junto, então em um repositório público confira antes, ou use `--local`: a ref fica neste disco. O mesmo vale sem remoto, e a resposta diz isso.
 
-**Bloqueios.** O Atlas cria suas worktrees bloqueadas (`git worktree lock --reason "owner=app:atlas <nome>"`), então um `git worktree remove --force` feito por qualquer outra pessoa, inclusive um agente, é recusado pelo git. O `rm`, o Excluir do desktop, a limpeza automática e a exclusão pelo celular soltam o bloqueio do próprio Atlas sozinhos. Uma worktree bloqueada por outra pessoa (uma sessão de agente: `owner=session:<id>`, ou um bloqueio manual) nunca é removida, com ou sem `--force`: o `rm` falha com `worktree.locked: <caminho> ...` e a limpeza automática do desktop a pula (`kept: locked`, com o motivo). Quem mantém o bloqueio o solta com `git worktree unlock`. Worktrees criadas antes de o Atlas bloquear as suas não têm bloqueio e continuam funcionando; nada é migrado. As árvores de tarefa do Crew no clone de um crewmate são do hostd e não são bloqueadas.
+O `done` remove uma worktree só com prova, nesta ordem: está limpa e o HEAD está em um pull request mesclado ou no remoto; o conteúdo dela já está na base; ou um `save` guarda a mesma árvore. Ele recusa um pull request aberto (visto pelo `gh`, quando existe), um segredo que só existe ali (a lista acima), um processo dentro, o bloqueio de outra pessoa e outra worktree dentro. A branch continua. Arquivos ignorados que nenhum comando recria são movidos para `~/.atlas/work/<repo>/removed/` por 14 dias, e o `restore` os traz de volta junto com o resto. Só `node_modules`, `target`, `.svelte-kit`, `.astro`, `.turbo`, `__pycache__`, `.dart_tool` e pastas com `CACHEDIR.TAG` são apagados como saída de build; `dist` ou `.wrangler` são guardados como qualquer outro. Um `done` morto no meio é desfeito pelo `restore` ou pelo próximo `done`. Em um clone que nunca teve a worktree, o `restore` usa o `save`.
+
+O `gc` lista o que pode sair e quanto libera (blocos compartilhados com um clone não contam), e o `--apply` executa: worktrees cujo trabalho já chegou na base passam pelo `done`; as em que ninguém trabalhou por 24 horas (`--idle HOURS`) perdem só `node_modules` e pastas marcadas com `CACHEDIR.TAG`. O `adopt` move para a pasta padrão as worktrees criadas em outro lugar.
+
+Uma recusa sai com 1; com `--json` ela é `{"ok": false, "code": "wt.dirty", "message": "...", "next": "atlas wt save x"}`.
+
+O `seed` clona o `target/` de um checkout para outro, com copy-on-write, sem os builds do código dele ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime JSON (`seeded`, `skipped`, `ms`).
+
+O `tidy` mantém a lista de projetos e worktrees fiel ao git e ao disco. Sem `--apply` ele só mostra o que faria, e só altera os registros do Atlas: nenhuma pasta, branch ou worktree do git é apagada. Uma worktree sai quando o repositório dela responde, o git não a lista mais (ou a lista como prunable) e a pasta sumiu. Volumes desmontados, pastas sem permissão de leitura, worktrees travadas e checkouts SSH são mantidos (a CLI não consulta hosts SSH; o Atlas Desktop consulta). Worktrees listadas sob um projeto de subpasta passam para o projeto da raiz do repositório. `--projects` também remove projetos cuja pasta sumiu com certeza. `untidy` desfaz a última execução aplicada.
+
+**Para onde vão.** O `new` (e o celular) coloca a worktree em `~/.atlas/worktrees/<repo>/<name>`, ou na pasta de Configurações → Workspaces. Um segundo repositório com o mesmo nome de pasta ganha `<repo>-<id>`, um nome ocupado ganha `-2` e um volume com menos de 1 GB livre é recusado.
+
+**Bloqueios.** O Atlas Desktop e o celular criam worktrees bloqueadas como `owner=app:atlas <nome>`, e o `new` as bloqueia para quem chamou, então um `git worktree remove --force` feito por qualquer outra pessoa é recusado pelo git. O `done` de uma pessoa também solta o bloqueio do próprio Atlas; o de um agente não. Ninguém remove uma worktree bloqueada por outra pessoa: quem mantém o bloqueio o solta com `git worktree unlock`. Worktrees criadas antes de o Atlas bloquear as suas não têm bloqueio e continuam funcionando; nada é migrado. As árvores de tarefa do Crew no clone de um crewmate são do hostd e não são bloqueadas.
 
 ## `atlas term`
 

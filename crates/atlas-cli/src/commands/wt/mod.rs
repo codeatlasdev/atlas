@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 use super::AtlasCommand;
 
+mod work;
+
 pub use atlas_core::desktop_ctl::running as desktop_running;
 
 pub fn call(cmd: &str, args: Value, timeout: Duration) -> Result<Value> {
@@ -36,37 +38,102 @@ fn jprint(v: &Value, json: bool) {
 
 #[derive(Debug, Subcommand)]
 pub enum WtCommands {
-    /// List worktrees
+    /// List worktrees, the ones Atlas did not create too
     Ls {
+        /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
         repo: Option<String>,
     },
-    /// Create a worktree and open it in Atlas Desktop
-    Create {
-        /// Project (name, id or local path; added automatically if absent)
-        #[arg(long)]
-        repo: String,
-        #[arg(long, default_value = "")]
+    /// Make a worktree that is ready to work in, locked for the caller, and print its path
+    New {
+        /// Branch or folder name of the worktree
         name: String,
+        /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
-        base: Option<String>,
-        /// Agent to launch (`omp`, `claude`, `codex`, `blank`)
-        #[arg(long, default_value = "blank")]
+        repo: Option<String>,
+        /// Ref a new branch starts from
+        #[arg(long)]
+        from: Option<String>,
+        /// Say what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Show it in Atlas Desktop when that is running
+        #[arg(long)]
+        open: bool,
+        /// Agent to launch with --open (`omp`, `claude`, `codex`, `blank`)
+        #[arg(long, default_value = "blank", requires = "open")]
         agent: String,
-        #[arg(long)]
+        /// First message to the agent
+        #[arg(long, requires = "open")]
         prompt: Option<String>,
-        /// Skip running the `worktree.setup` script
-        #[arg(long)]
-        no_setup: bool,
-        /// Link to a GitHub PR number
-        #[arg(long)]
-        pr: Option<u64>,
     },
-    /// Delete a worktree (by id, name, branch or path)
-    Rm {
-        id: String,
+    /// Print the folder of a worktree
+    Path {
+        /// Branch or folder name of the worktree
+        name: String,
+        /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
-        force: bool,
+        repo: Option<String>,
+    },
+    /// Send the uncommitted work to `backup/<branch>` on the remote (origin); nothing in the worktree moves
+    Save {
+        /// Branch or folder name; default: the worktree of the current folder
+        name: Option<String>,
+        /// Repository (path, or a project's name or id); default: the one of the current folder
+        #[arg(long)]
+        repo: Option<String>,
+        /// Keep the save on this disk only, nothing is sent
+        #[arg(long)]
+        local: bool,
+        /// Say what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove a worktree, only with proof that nothing is lost; the branch stays
+    Done {
+        /// Branch or folder name of the worktree
+        name: String,
+        /// Repository (path, or a project's name or id); default: the one of the current folder
+        #[arg(long)]
+        repo: Option<String>,
+        /// Say what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Bring back a removed worktree, or a saved one
+    Restore {
+        /// Branch or folder name of the worktree
+        name: String,
+        /// Repository (path, or a project's name or id); default: the one of the current folder
+        #[arg(long)]
+        repo: Option<String>,
+        /// Say what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// What can go and what it frees
+    Gc {
+        /// Repository (path, or a project's name or id); default: the one of the current folder
+        #[arg(long)]
+        repo: Option<String>,
+        /// Do it
+        #[arg(long)]
+        apply: bool,
+        /// Hours without work before a worktree gives back its build folders
+        #[arg(long, default_value_t = 24)]
+        idle: u64,
+    },
+    /// Move worktrees created elsewhere into the home
+    Adopt {
+        /// Repository (path, or a project's name or id); default: the one of the current folder
+        #[arg(long)]
+        repo: Option<String>,
+        /// Say what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Also move those locked by an agent session that is proven not to be running
+        #[arg(long)]
+        dead_sessions: bool,
     },
     /// Update name, unread or comment
     Set {
@@ -113,7 +180,6 @@ pub struct WtArgs {
 impl AtlasCommand for WtArgs {
     async fn run(self) -> Result<()> {
         let j = self.json;
-        let timeout = Duration::from_secs(900);
         let v = match self.command {
             WtCommands::Tidy { apply, projects } => return tidy_cmd(apply, projects, j),
             WtCommands::Untidy => {
@@ -131,33 +197,6 @@ impl AtlasCommand for WtArgs {
                 let plan = atlas_core::seed::plan(&from, &to, Some(&target));
                 serde_json::to_value(atlas_core::seed::run(&from, &to, plan))?
             }
-            WtCommands::Ls { repo } => call(
-                "worktree_list",
-                json!({"repo": repo}),
-                Duration::from_secs(10),
-            )?,
-            WtCommands::Create {
-                repo,
-                name,
-                base,
-                agent,
-                prompt,
-                no_setup,
-                pr,
-            } => {
-                eprintln!("{}", t!("cmd_link_creating_worktree"));
-                call(
-                    "worktree_create",
-                    json!({"repo": repo, "name": name, "base": base, "agent": agent,
-                           "prompt": prompt, "setup": if no_setup {"skip"} else {"run"}, "pr": pr}),
-                    timeout,
-                )?
-            }
-            WtCommands::Rm { id, force } => call(
-                "worktree_remove",
-                json!({"id": id, "force": force}),
-                Duration::from_secs(30),
-            )?,
             WtCommands::Set {
                 id,
                 name,
@@ -180,6 +219,7 @@ impl AtlasCommand for WtArgs {
                     Duration::from_secs(10),
                 )?
             }
+            command => return work::run(command, j).await,
         };
         jprint(&v, j);
         Ok(())

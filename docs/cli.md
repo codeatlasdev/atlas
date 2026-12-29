@@ -534,25 +534,42 @@ Drives a running **debug** build through `$ATLAS_DEBUG_SOCK` (default `~/.atlas/
 ## `atlas wt`
 
 ```text
-atlas wt ls [--repo NAME] [--json]
-atlas wt create --repo <name|id|path> [--name N] [--base REF] [--agent omp|claude|codex|blank] [--prompt TEXT] [--pr N] [--no-setup] [--json]
-atlas wt rm <id|name|path> [--force]
+atlas wt new <name> [--from REF] [--open [--agent omp|claude|codex|blank] [--prompt TEXT]] [--dry-run]
+atlas wt ls
+atlas wt path <name>
+atlas wt save [<name>] [--local] [--dry-run]
+atlas wt done <name> [--dry-run]
+atlas wt restore <name> [--dry-run]
+atlas wt gc [--apply] [--idle HOURS]
+atlas wt adopt [--dry-run] [--dead-sessions]
 atlas wt set <id> [--name N] [--comment C] [--unread true|false]
 atlas wt current [PATH]
-atlas wt tidy [--apply] [--projects] [--json]
-atlas wt untidy [--json]
+atlas wt tidy [--apply] [--projects]
+atlas wt untidy
 atlas wt seed --from <checkout> --to <worktree>
 ```
 
-`seed` clones the `target/` of one checkout into another, copy-on-write, without the builds of its own code ([Seeding](configuration.md#seeding-seed)). It prints JSON (`seeded`, `skipped`, `ms`) and works with Atlas Desktop closed.
+All of them take `--json`; `new` to `adopt` also take `--repo <path|name|id>` (default: the repository of the current folder). Only `set`, `current` and `new --open` need Atlas Desktop.
 
-`tidy` keeps the list of projects and worktrees true to git and the disk. It is a dry run unless `--apply`, and it only edits Atlas's records: no folder, branch or git worktree is deleted. A worktree leaves when its repository answers, git no longer lists it (or lists it as prunable) and the folder is gone. Unmounted volumes, folders that cannot be read, locked worktrees and SSH checkouts are kept (the CLI does not ask SSH hosts; Atlas Desktop does). Worktrees listed under a subfolder project move to the repository's root project. `--projects` also drops projects whose folder is gone for sure. `untidy` takes back the last applied run. Both work with Atlas Desktop closed.
+`new` makes a worktree that is ready to work in and prints its path: the branch, `worktree.shared`, `worktree.seed`, the next free port offset and `worktree.setup`. It uses all cores for the checkout and fetches `origin` only when the last fetch is older than 5 minutes (the answer says how old it is). **`wt new` runs the project's install.** Without a `worktree.setup`, it runs `bun install --frozen-lockfile` or `pnpm install --frozen-lockfile` (also `restore`) in every folder with a tracked lockfile where another checkout has `node_modules`, all at once, when the manager has a shared store (pnpm, Bun's global store); lifecycle scripts and an in-tree `.npmrc` apply as in your own checkout. A failed install is in the answer (`setup: {ok, folders, message}`) and the worktree stays. Without a shared store (npm, yarn), `node_modules` is cloned. A declared `setup` runs alone. `target/` is cloned from the checkout with the most recent build. Running it again answers with the same one (and finishes it, if a run before failed). A `<name>` with a `/`, or of an existing branch, is the branch; any other gets your branch prefix. The worktree is locked for the caller: `owner=session:<id>` for an agent session (omp, Claude Code, Codex), `human:<user>` for a person. The database is not isolated: every worktree uses the same one.
 
-**Where they go.** `create` (and the phone) puts a worktree in `~/.atlas/worktrees/<repo>/<name>`, or in the folder of Settings → Workspaces. A second repository with the same folder name gets `<repo>-<id>`, a taken name gets `-2`, and a volume with under 1 GB free is refused.
+`<name>` is a branch or the folder name of a worktree. `ls` and `path` read git, so worktrees Atlas did not make show up too.
 
-The other commands need Atlas Desktop running (control socket `~/.atlas/desktop.sock`). `create` waits until the worktree exists and returns its terminals (`pty` ids). `rm` keeps an unmerged branch unless `--force`.
+`save` sends the uncommitted work, untracked files included, to `refs/heads/backup/<branch>` on the remote `origin` through a scratch index: HEAD, the index and the files do not move. Files that are secrets by name and that git does not have are named and never sent: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*` (not `.pub`), `.npmrc`, `.netrc`, `.pypirc`, `credentials*.json`, `service-account*.json`. Any other untracked file goes, so on a public repository look first, or use `--local`: the ref stays on this disk. So it does without a remote, and the answer says so.
 
-**Locks.** Atlas creates its worktrees locked (`git worktree lock --reason "owner=app:atlas <name>"`), so a `git worktree remove --force` run by anybody else, an agent included, is refused by git. `rm`, the desktop's Delete and auto clean-up and the phone's delete release Atlas's own lock themselves. A worktree locked by anyone else (an agent session: `owner=session:<id>`, or a person's lock) is never removed, `--force` or not: `rm` fails with `worktree.locked: <path> is held by <owner> (<reason>) ...` and the desktop's auto clean-up skips it (`kept: locked` with the reason). Whoever holds the lock releases it with `git worktree unlock`. Worktrees made before Atlas locked its trees have no lock and keep working; nothing is migrated. Crew task trees in a crewmate's own clone belong to hostd and are not locked.
+`done` removes a worktree only with proof, in this order: it is clean and HEAD is in a merged pull request or on the remote; its content is already on the base; or a `save` holds the same tree. It refuses an open pull request (seen through `gh`, when it is there), a secret that exists only there (the list above), a process inside, somebody else's lock and another worktree inside. The branch stays. Ignored files no command makes again are moved to `~/.atlas/work/<repo>/removed/` for 14 days, and `restore` brings them back with the rest. Only `node_modules`, `target`, `.svelte-kit`, `.astro`, `.turbo`, `__pycache__`, `.dart_tool` and `CACHEDIR.TAG` folders are deleted as output; `dist` or `.wrangler` are kept like any other. A `done` that was killed midway is put back by `restore` or by the next `done`. On a clone that never had the worktree, `restore` uses the save.
+
+`gc` lists what can go and what it frees (blocks shared with a clone are not counted), and `--apply` does it: landed worktrees go through `done`; those nobody worked in for 24 hours (`--idle HOURS`) only lose `node_modules` and folders tagged `CACHEDIR.TAG`. `adopt` moves worktrees made elsewhere into the home.
+
+A refusal exits 1; with `--json` it is `{"ok": false, "code": "wt.dirty", "message": "...", "next": "atlas wt save x"}`.
+
+`seed` clones the `target/` of one checkout into another, copy-on-write, without the builds of its own code ([Seeding](configuration.md#seeding-seed)). It prints JSON (`seeded`, `skipped`, `ms`).
+
+`tidy` keeps the list of projects and worktrees true to git and the disk. It is a dry run unless `--apply`, and it only edits Atlas's records: no folder, branch or git worktree is deleted. A worktree leaves when its repository answers, git no longer lists it (or lists it as prunable) and the folder is gone. Unmounted volumes, folders that cannot be read, locked worktrees and SSH checkouts are kept (the CLI does not ask SSH hosts; Atlas Desktop does). Worktrees listed under a subfolder project move to the repository's root project. `--projects` also drops projects whose folder is gone for sure. `untidy` takes back the last applied run.
+
+**Where they go.** `new` (and the phone) puts a worktree in `~/.atlas/worktrees/<repo>/<name>`, or in the folder of Settings → Workspaces. A second repository with the same folder name gets `<repo>-<id>`, a taken name gets `-2`, and a volume with under 1 GB free is refused.
+
+**Locks.** Atlas Desktop and the phone create worktrees locked as `owner=app:atlas <name>`, and `new` locks them for its caller, so a `git worktree remove --force` run by anybody else is refused by git. A person's `done` also releases Atlas's own lock; an agent's does not. Nobody removes a worktree locked by somebody else: whoever holds the lock releases it with `git worktree unlock`. Worktrees made before Atlas locked its trees have no lock and keep working; nothing is migrated. Crew task trees in a crewmate's own clone belong to hostd and are not locked.
 
 ## `atlas term`
 

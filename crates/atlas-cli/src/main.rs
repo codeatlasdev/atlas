@@ -132,7 +132,7 @@ enum Commands {
     /// What a change affects: the answer of the MCP tool `atlas_affected`
     Affected(commands::affected::AffectedArgs),
 
-    /// Manage Atlas Desktop worktrees: create, list, remove, set
+    /// Worktrees: make one ready, save it, remove it only with proof, bring it back
     Wt {
         #[command(subcommand)]
         command: commands::wt::WtCommands,

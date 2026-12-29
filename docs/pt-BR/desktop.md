@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "d59f7e86b56009a43878917a6d49f9ca3b506741"
+source_sha: "7f9944fe41b4bd4520df83e16ba9c1eb28ddf5ff"
 translation: machine
 ---
 
@@ -229,7 +229,7 @@ Os projetos (checkouts principais) ficam em `~/.atlas/desktop/projects.json`. Ad
 
 Cada projeto agrupa as suas **worktrees do git** na barra lateral. **Nova worktree** (⌘N, ou `+` no projeto) pede um nome (em branco = aleatório), um agente e um primeiro prompt opcional; uma URL de PR ou de issue do GitHub serve como nome. Avançado: nome da branch e ref base. Então o Atlas:
 
-1. cria `~/.atlas/worktrees/<repo>/<name>` na branch `<git user>/<name>` a partir de `origin/<default>` (`git worktree add`), registra a base (`branch.<b>.base`) e define `push.autoSetupRemote`; A pasta é a mesma para o app, o `atlas wt create`, o celular e o `wt:new` deste repositório; um segundo repositório com o mesmo nome de pasta ganha `<repo>-<id>` (checkouts locais), um nome ocupado ganha `-2` e um volume com menos de 1 GB livre é recusado;
+1. cria `~/.atlas/worktrees/<repo>/<name>` na branch `<git user>/<name>` a partir de `origin/<default>` (`git worktree add`), registra a base (`branch.<b>.base`) e define `push.autoSetupRemote`; A pasta é a mesma para o app, o `atlas wt new`, o celular e o `wt:new` deste repositório; um segundo repositório com o mesmo nome de pasta ganha `<repo>-<id>` (checkouts locais), um nome ocupado ganha `-2` e um volume com menos de 1 GB livre é recusado;
 2. aplica `worktree.shared`, **semeia** os diretórios pesados (`node_modules`, `target`) a partir do checkout principal por clone copy-on-write, para que a instalação e o build sejam incrementais (`worktree.seed`; ignorado, nunca copiado, onde o sistema de arquivos não sabe clonar), e roda o `worktree.setup` do `atlas.yaml` num terminal "Setup" ([configuração](configuration.md#worktree));
 3. dá à worktree um **deslocamento de portas** (100, 200, …) para que a stack dela rode ao lado da do checkout principal (`ATLAS_PORT_OFFSET`).
 

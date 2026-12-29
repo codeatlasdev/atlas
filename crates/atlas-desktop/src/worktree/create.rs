@@ -82,7 +82,7 @@ pub fn worktree_create(
     Ok(json!({"creation_id": id}))
 }
 
-/// Shared by the UI command and the control socket (`atlas wt create`).
+/// Shared by the UI command and the control socket (`worktree_create`).
 pub(super) async fn create<R: tauri::Runtime>(
     app: &AppHandle<R>,
     hub: &Arc<HostHub>,

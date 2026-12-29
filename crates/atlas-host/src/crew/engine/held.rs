@@ -588,7 +588,9 @@ impl Held {
                 c = &mut exit, if code.is_none() => {
                     code = Some(c.unwrap_or(None));
                     quiet = Some(tokio::time::Instant::now() + PIPES);
-                    self.end_left().await;
+                    // Watched to its end: a tool it left behind must not outlive the turn. The whole group goes, as for
+                    // a child of hostd: its number is not given out while it has members, and this is at once.
+                    atlas_core::sys::kill_tree(pid);
                 }
                 () = cancel.left() => return Err(LEFT.into()),
                 () = cancel.fired(), if ended.is_none() => {

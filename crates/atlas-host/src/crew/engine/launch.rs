@@ -322,6 +322,7 @@ impl TurnCtx<'_> {
     }
 }
 
+#[cfg_attr(windows, allow(unused_imports))]
 pub(crate) use super::start_in::{HELPER_OUTDATED, START_IN, start_dir, start_outside};
 
 // tree-access: reached only for a crewmate that is not isolated; an isolated one runs through the spawn helper (`output_isolated`)

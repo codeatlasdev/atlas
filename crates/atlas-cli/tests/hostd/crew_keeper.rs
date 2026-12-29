@@ -454,6 +454,66 @@ async fn a_tool_left_by_an_engine_that_ended_while_hostd_was_away_is_ended() {
     wait_for("the tool to be ended", || !alive(tool)).await;
 }
 
+/// [`TURN`], leaving a tool that has moved out of the work tree.
+fn leaves_a_tool_outside_the_tree() -> String {
+    TURN.replace(
+        "echo $$ >> $R/pids",
+        "echo $$ >> $R/pids\n(cd / && exec sleep 600) </dev/null >/dev/null 2>&1 & echo $! > $R/tool",
+    )
+}
+
+// The engine ends while hostd holds its turn: its whole group goes, as for a turn that is a child of hostd. On macOS
+// nothing else says that a tool which left the tree was the turn's.
+#[tokio::test]
+async fn a_tool_that_left_the_tree_ends_with_the_turn_hostd_watched() {
+    let (rig, c) = Rig::new(&leaves_a_tool_outside_the_tree()).await;
+    let (id, task) = rig.mid_turn(&c).await;
+    let tool: u32 = rig.lines("tool")[0].trim().parse().unwrap();
+    assert!(alive(tool));
+    rig.open_gate();
+    assert_eq!(ended(&c, &id, &task).await["state"], "done");
+    wait_for("the tool to be ended", || !alive(tool)).await;
+}
+
+// The engine ended while no hostd was there: by now its number may be anyone's, so only what is proven to be of the turn
+// is signalled, and what is left alone is said.
+#[tokio::test]
+async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and_said() {
+    let (mut rig, c) = Rig::new(&leaves_a_tool_outside_the_tree()).await;
+    let (id, task) = rig.mid_turn(&c).await;
+    rig.kill();
+    rig.open_gate();
+    let engine = rig.engines()[0];
+    wait_for("the engine to end", || !alive(engine)).await;
+    let tool: u32 = rig.lines("tool")[0].trim().parse().unwrap();
+    let log = rig.path("hostd.err");
+    let out = std::fs::File::create(&log).unwrap();
+    let hostd = rig.path("hostd");
+    let child = std::process::Command::new(BIN)
+        .args(["hostd", "--dir"])
+        .arg(&hostd)
+        .envs(rig.env.iter().map(|(k, v)| (*k, v.as_str())))
+        .env("HOME", hostd.join("home"))
+        .env("CLAUDE_CONFIG_DIR", hostd.join("home").join(".claude"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(out)
+        .spawn()
+        .unwrap();
+    rig.daemon = Some(Daemon(child));
+    let c = connect_when_up(&hostd).await;
+    let t = ended(&c, &id, &task).await;
+    let still = alive(tool);
+    atlas_core::sys::signal_pid(tool, atlas_core::sys::SIGKILL);
+    assert_eq!(t["state"], "done", "{t}");
+    assert!(still, "a process that was only guessed was signalled");
+    let said = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        said.contains(&format!("process {tool} of the old turn's group {engine}")),
+        "{said}"
+    );
+}
+
 // Cancel reaches an engine this hostd did not start.
 #[tokio::test]
 async fn a_cancel_ends_a_turn_that_was_taken_up() {

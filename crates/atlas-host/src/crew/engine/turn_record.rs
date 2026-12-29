@@ -74,11 +74,11 @@ struct Note {
 /// no link is followed.
 fn notes(dir: &Path) -> Vec<Note> {
     // tree-access: hostd's own records in its store
-    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         return vec![];
     }
     // tree-access: hostd's own records in its store
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return vec![];
     };
     entries
@@ -146,6 +146,7 @@ fn end(pid: u32, pane: &str, note: &Note) {
     }
 }
 
+#[cfg(unix)]
 /// The engine of `task_id` is gone: end the members of its group that are proven to be of its turn, and drop its note.
 pub(super) fn end_left(dir: &Path, crewmate_id: &str, task_id: &str) {
     let boot = atlas_core::sys::boot_id();

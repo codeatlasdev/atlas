@@ -165,6 +165,12 @@ async fn counter(c: &HostClient, dir: &Path) -> (String, u32) {
 
 /// The numbers printed so far have no hole.
 async fn lines_are_whole(c: &HostClient, pty: &str) -> u64 {
+    lines_but_for(c, pty, 0).await
+}
+
+/// The numbers printed so far go up, with at most one hole for each of the `crashes` of hostd: what it had read and not
+/// yet written is lost with it (docs/architecture.md, "What a crash loses").
+async fn lines_but_for(c: &HostClient, pty: &str, crashes: usize) -> u64 {
     let v = c
         .call("pty_read", json!({"pty": pty, "lines": 5000}))
         .await
@@ -177,7 +183,9 @@ async fn lines_are_whole(c: &HostClient, pty: &str) -> u64 {
         .collect();
     // The last one may be half printed.
     let whole = &numbers[..numbers.len().saturating_sub(1)];
-    assert!(whole.windows(2).all(|w| w[1] == w[0] + 1), "{whole:?}");
+    assert!(whole.windows(2).all(|w| w[1] > w[0]), "{whole:?}");
+    let holes = whole.windows(2).filter(|w| w[1] != w[0] + 1).count();
+    assert!(holes <= crashes, "{holes} holes: {whole:?}");
     whole.last().copied().unwrap_or(0)
 }
 
@@ -323,9 +331,9 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
     let keeper = atlas_host::keeper::pid(&s.dir).expect("a keeper runs");
     assert_eq!(coalitions(keeper), Some(job));
     let (c, _, _) = s.info().await;
-    let before = lines_are_whole(&c, &pty).await;
+    let before = lines_but_for(&c, &pty, 2).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(lines_are_whole(&c, &pty).await > before, "it went on");
+    assert!(lines_but_for(&c, &pty, 2).await > before, "it went on");
 
     // The supervisor itself killed: launchd starts another, the hostd and its terminals stay.
     let supervisor = s.job_pid().unwrap();

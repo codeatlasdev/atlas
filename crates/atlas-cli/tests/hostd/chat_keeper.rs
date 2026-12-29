@@ -122,7 +122,7 @@ impl Rig {
     /// A hostd that kills itself at a write to an engine (`ATLAS_TEST_CHAT_DIE`).
     async fn start_dying(&mut self, at: &str) -> HostClient {
         self.daemon = Some(self.spawn_with_env(&[("ATLAS_TEST_CHAT_DIE", at)]));
-        connect_when_up(&self.hostd()).await
+        connect_when_up_as(&self.hostd(), "desktop").await
     }
 
     fn spawn(&self) -> Daemon {
@@ -145,7 +145,7 @@ impl Rig {
 
     async fn start(&mut self) -> HostClient {
         self.daemon = Some(self.spawn());
-        connect_when_up(&self.hostd()).await
+        connect_when_up_as(&self.hostd(), "desktop").await
     }
 
     /// `kill -9` of hostd.
@@ -913,7 +913,7 @@ async fn a_stuck_hostd_that_restarts_itself_keeps_the_turn() {
         ("ATLAS_HOSTD_BREAK", "stall_file"),
         ("ATLAS_HOSTD_STALL_MS", "500"),
     ]));
-    let c = connect_when_up(&rig.hostd()).await;
+    let c = connect_when_up_as(&rig.hostd(), "desktop").await;
     let chat = open(&rig, &c, Engine::Omp).await;
     send(&c, &chat, "m1", "go").await;
     until(&c, &chat, "text", |l| l["ev"] == "chat_text").await;
@@ -926,7 +926,7 @@ async fn a_stuck_hostd_that_restarts_itself_keeps_the_turn() {
     .await;
     // The next one must not find it and stall too.
     let _ = std::fs::remove_file(rig.hostd().join("stall-now"));
-    let c = connect_when_up(&rig.hostd()).await;
+    let c = connect_when_up_as(&rig.hostd(), "desktop").await;
     rig.open_gate("go");
     let t = done(&c, &chat).await;
     assert_once(&t, &text);
@@ -939,7 +939,7 @@ async fn an_engine_no_hostd_comes_back_for_is_ended() {
     let mut rig = Rig::new();
     rig.script(&format!("{}\n!hang\n", hello()));
     rig.daemon = Some(rig.spawn_with_env(&[("ATLAS_TEST_KEEPER_ORPHAN_SECS", "2")]));
-    let c = connect_when_up(&rig.hostd()).await;
+    let c = connect_when_up_as(&rig.hostd(), "desktop").await;
     let chat = open(&rig, &c, Engine::Claude).await;
     send(&c, &chat, "m1", "go").await;
     wait_for("the message to arrive", || {

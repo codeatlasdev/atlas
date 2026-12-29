@@ -140,8 +140,14 @@ pub async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
 /// and the token are ready, so "the file exists" raced into `connection refused` under load
 /// (it failed the v1.5.0-alpha.9 release run).
 pub async fn connect_when_up(dir: &Path) -> HostClient {
+    connect_when_up_as(dir, "test").await
+}
+
+/// [`connect_when_up`] under the name `client`. `desktop` is the person's own app wherever the tests run: any other name
+/// is an agent's when an agent runs them, and hostd refuses it what is the person's to decide.
+pub async fn connect_when_up_as(dir: &Path, client: &str) -> HostClient {
     for _ in 0..200 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, client).await {
             return c;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

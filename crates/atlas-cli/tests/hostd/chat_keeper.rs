@@ -1008,3 +1008,33 @@ async fn measure_twenty_chats_at_rest_first_word() {
         look()
     );
 }
+
+/// From `kill -9` to the thread of a running chat answered again, as the desktop does it: the connection closes, the
+/// app waits its 300 ms (`reconnect_pause` of a session that was stable), starts hostd and asks.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measure, not a check"]
+async fn measure_the_time_to_the_first_word_after_kill_9() {
+    let (script, _) = stream(Engine::Claude, 40, &[], &["!wait go"]);
+    let mut took = Vec::new();
+    for _ in 0..7 {
+        let mut rig = Rig::new();
+        rig.script(&script);
+        let c = rig.start().await;
+        let chat = open(&rig, &c, Engine::Claude).await;
+        send(&c, &chat, "m1", "go").await;
+        until(&c, &chat, "text", |l| l["ev"] == "chat_text").await;
+        let killed = std::time::Instant::now();
+        rig.kill();
+        c.closed().await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let c = rig.start().await;
+        call(&c, "chat_open", json!({"conversation": chat, "peek": true})).await;
+        assert!(!thread(&c, &chat).await.is_empty());
+        took.push(killed.elapsed().as_millis());
+    }
+    took.sort_unstable();
+    println!(
+        "first-word-after-kill: desktop median {} ms, worst {} ms",
+        took[3], took[6]
+    );
+}

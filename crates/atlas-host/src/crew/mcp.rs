@@ -95,6 +95,8 @@ struct Env {
     pane_key: String,
     /// This turn's own secret (`ATLAS_TURN_SECRET`): the decision route accepts the pane's calls only with it.
     turn_secret: String,
+    /// The turn outlives hostd (`engine::held`): it has a file to find hostd by.
+    held: bool,
 }
 
 impl Env {
@@ -110,6 +112,7 @@ impl Env {
                 .unwrap_or_else(|_| crewmate_id.to_string()),
             pane_key: std::env::var("ATLAS_PANE_KEY").unwrap_or_default(),
             turn_secret: std::env::var("ATLAS_TURN_SECRET").unwrap_or_default(),
+            held: std::env::var("ATLAS_HOOK_ENDPOINT").is_ok_and(|f| !f.is_empty()),
         }
     }
 
@@ -465,14 +468,24 @@ async fn post_hook(
     path: &str,
     body: &Value,
 ) -> Result<String, String> {
-    let (host, port, token) = env.endpoint();
-    let resp = client
-        .post(format!("http://{host}:{port}{path}"))
-        .header("X-Atlas-Hook-Token", token)
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| format!("{tool}: HTTP error: {e}"))?;
+    // A turn that outlives hostd (it has a file to find hostd by) asks again, the same call, until hostd is back: a
+    // restart is not a refusal. Only the permission channel: nothing else may be done twice.
+    let again = tool == "approve" && env.held;
+    let until = tokio::time::Instant::now() + HOSTD_AWAY;
+    let resp = loop {
+        let (host, port, token) = env.endpoint();
+        let sent = client
+            .post(format!("http://{host}:{port}{path}"))
+            .header("X-Atlas-Hook-Token", token)
+            .json(body)
+            .send()
+            .await;
+        // An answer, also a refusal, is hostd's: only one that cannot be reached is waited for.
+        if !(again && sent.is_err() && tokio::time::Instant::now() < until) {
+            break sent.map_err(|e| format!("{tool}: HTTP error: {e}"))?;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    };
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if status.is_success() {
@@ -483,6 +496,9 @@ async fn post_hook(
         .and_then(|v| v["error"].as_str().map(str::to_string))
         .unwrap_or_else(|| format!("{tool}: server returned {status}: {text}")))
 }
+
+/// How long a held turn's permission request waits for a hostd that went away.
+const HOSTD_AWAY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// An MCP tool result holding one text block.
 fn text_result(text: impl Into<String>) -> Value {
@@ -622,6 +638,7 @@ pub(crate) async fn call_frontend(
         pane_key: pane_key.to_string(),
         // A frontend tool never asks for a permission (`approve`): the turn secret is that route's.
         turn_secret: String::new(),
+        held: false,
     };
     let out = call_tool(name, args, &client, &env).await?;
     Ok(tool_text(&out))
@@ -831,6 +848,7 @@ fn env_for_test(
                 cancel.secret().map(str::to_string)
             })
             .unwrap_or_default(),
+        held: false,
     })
 }
 
@@ -921,6 +939,7 @@ mod tests {
             crewmate_id: "c".into(),
             pane_key: "p".into(),
             turn_secret: String::new(),
+            held: false,
         };
         let (host, port, token) = env.endpoint_in(file.to_str());
         assert_eq!(
@@ -956,6 +975,7 @@ mod tests {
             crewmate_id: "c1".into(),
             pane_key: "crew:c1:t1".into(),
             turn_secret: String::new(),
+            held: false,
         }
     }
 
@@ -1040,6 +1060,29 @@ mod tests {
         let mut gone = answering("200 OK", "{}").await;
         gone.hook_port = "1".into();
         assert_eq!(call(gone).await["behavior"], "deny");
+    }
+
+    // A revoked turn's token is refused at once by the hostd that is there: that is an answer, not a hostd that is away, and
+    // the engine is told so instead of waiting out a restart.
+    #[tokio::test]
+    async fn a_held_turn_does_not_wait_on_a_refused_token() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let mut env = answering("401 Unauthorized", "").await;
+        env.held = true;
+        let out = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            tool_approve(
+                json!({"tool_name": "Bash", "input": {"command": "ls"}}),
+                &reqwest::Client::new(),
+                &env,
+            ),
+        )
+        .await
+        .expect("still asking a hostd that refused it")
+        .unwrap();
+        let said: Value =
+            serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(said["behavior"], "deny", "{said}");
     }
 
     // #524 review of the same class: an approval nobody answered (no one could, or the 30 minutes ran out) came
@@ -1160,6 +1203,7 @@ mod tests {
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
             turn_secret: String::new(),
+            held: false,
         };
         let result = dispatch("initialize", Value::Null, &client, &env)
             .await
@@ -1179,6 +1223,7 @@ mod tests {
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
             turn_secret: String::new(),
+            held: false,
         };
         let result = dispatch("tools/list", Value::Null, &client, &env)
             .await
@@ -1210,6 +1255,7 @@ mod tests {
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
             turn_secret: String::new(),
+            held: false,
         };
         let result = dispatch("nonexistent/method", Value::Null, &client, &env).await;
         assert!(result.is_err());

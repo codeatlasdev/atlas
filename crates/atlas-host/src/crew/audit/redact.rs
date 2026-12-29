@@ -258,6 +258,20 @@ pub(super) fn holds_secret(v: &Value, secrets: &[(String, String)], hook_token: 
     }
 }
 
+#[cfg(unix)]
+impl super::Audit {
+    /// The values the crewmate's outputs must not carry now, for what hides them by itself (a held turn's journal).
+    pub(crate) fn values_to_hide(&self, crewmate: &str) -> Vec<String> {
+        self.secrets(crewmate).into_iter().map(|(_, v)| v).collect()
+    }
+
+    /// A digest of the secrets the crewmate was given: a change means one was set, replaced or revoked.
+    pub(crate) fn secrets_digest(&self, crewmate: &str) -> String {
+        let given = secrets_of(&self.store, crewmate, vec![]);
+        super::digest(&format!("{given:?}"))
+    }
+}
+
 #[cfg(test)]
 mod limit_tests {
     /// Over its limit, the file is still redacted from: skipping it whole would write its secrets out.

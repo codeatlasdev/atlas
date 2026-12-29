@@ -11,6 +11,8 @@ pub(crate) mod codex_home;
 pub mod dry;
 pub(crate) mod gate;
 pub mod gate_cli;
+#[cfg(unix)]
+pub(crate) mod held;
 pub(crate) mod launch;
 pub mod omp;
 mod omp_chat;
@@ -19,6 +21,7 @@ pub mod opencode;
 pub(crate) mod opencode_home;
 pub(crate) mod sealed_home;
 pub(crate) mod settings;
+mod start_in;
 pub(crate) mod turn_record;
 
 pub(crate) use launch::McpServer;
@@ -166,6 +169,10 @@ pub(crate) struct TurnCancel {
     /// The session the engine printed for this turn, as soon as it did (opencode), for the checks that a session named by
     /// the gate is this turn's own and nobody else's (`runner::suspend`).
     printed: std::sync::Arc<parking_lot::Mutex<Option<String>>>,
+    /// The keeper holds this turn's engine (`held`): an update leaves it running.
+    #[cfg_attr(windows, allow(dead_code))]
+    held: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    leave: tokio::sync::watch::Sender<bool>,
 }
 
 impl TurnCancel {
@@ -178,7 +185,44 @@ impl TurnCancel {
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             printed: std::sync::Arc::default(),
+            held: std::sync::Arc::default(),
+            leave: tokio::sync::watch::channel(false).0,
         }
+    }
+
+    #[cfg(unix)]
+    /// The handle of a turn an earlier hostd began, with the secret its engine already holds.
+    pub(crate) fn taken_up(secret: &str) -> Self {
+        Self {
+            secret: Some(secret.into()),
+            ..Self::new()
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn set_held(&self) {
+        self.held.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn is_held(&self) -> bool {
+        self.held.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[cfg(unix)]
+    /// Let go of the turn and leave its engine running, for the next hostd.
+    pub(crate) fn leave(&self) {
+        self.leave.send_replace(true);
+    }
+
+    pub(crate) fn is_left(&self) -> bool {
+        *self.leave.borrow()
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn left(&self) {
+        let mut rx = self.leave.subscribe();
+        let _ = rx.wait_for(|left| *left).await;
     }
 
     /// When the turn began, in unix milliseconds.

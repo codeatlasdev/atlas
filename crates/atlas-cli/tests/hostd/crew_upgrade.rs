@@ -35,7 +35,14 @@ fn crew_hostd(dir: &Path, bin: &Path, script: &str) -> Daemon {
     // A terminal agent starts with the login shell's `PATH`, not hostd's: the per-agent env file is what overrides it.
     std::fs::create_dir_all(dir.join("agent-env")).unwrap();
     std::fs::write(dir.join("agent-env/claude.env"), format!("PATH={path}\n")).unwrap();
-    spawn_with(dir, &[("ATLAS_CREW_HOST", "1"), ("PATH", &path)])
+    spawn_with(
+        dir,
+        &[
+            ("ATLAS_CREW_HOST", "1"),
+            ("PATH", &path),
+            ("ATLAS_TEST_KEEPER_STALE", "1"),
+        ],
+    )
 }
 
 async fn new_task(c: &HostClient, engine: Option<Value>) -> (String, String) {
@@ -394,6 +401,8 @@ wait"#
         let noted = Noted(run.join("pids"));
         let mut env = fake_home(root);
         env.push(("ATLAS_CREW_HOST", "1".into()));
+        // The fallback when the keeper cannot hold the turn (a keeper left from before an app update starts nothing).
+        env.push(("ATLAS_TEST_KEEPER_STALE", "1".into()));
 
         let old = spawn_with(&dir, &borrowed(&env));
         let c = connect_when_up(&dir).await;

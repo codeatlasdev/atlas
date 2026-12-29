@@ -270,6 +270,8 @@ pub(crate) fn finish_task(
     if hub.crew.handoff.is_over() {
         return;
     }
+    #[cfg(unix)]
+    super::takeup::settle(hub, &crewmate.id, task);
     task.finished_at = Some(now_s());
     // Every ending lands here: the commands of this run are no evidence for any other. What they created on GitHub
     // is kept first (`crew::created`): the tape is the only place that says so.

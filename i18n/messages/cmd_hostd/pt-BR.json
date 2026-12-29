@@ -252,6 +252,7 @@
 	"cmd_hostd_term_would_lose": "Não fechado: {name} tem trabalho em andamento (ajudantes: {helpers}, comandos: {commands}). Rode de novo com --force para encerrar mesmo assim.",
 	"cmd_hostd_terminal_untitled": "terminal",
 	"cmd_hostd_turn_may_still_run": "Não foi executada de novo: o agente do turno interrompido pode ainda estar rodando (processo {pids}). Encerre-o e envie a tarefa de novo.",
+	"cmd_hostd_turn_result_unknown": "O hostd parou enquanto o resultado desta tarefa era registrado e enviado, então não dá para saber se ele saiu. A tarefa não foi executada de novo.",
 	"cmd_hostd_upgrade_failed": "Não foi possível repassar os terminais ao novo host: {error}",
 	"cmd_hostd_upgrade_lost_terminals": "o host de terminais atualizado perdeu terminais ({before} -> {after})",
 	"cmd_hostd_upgrade_no_start": "o host de terminais atualizado não iniciou",

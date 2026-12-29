@@ -12,6 +12,7 @@
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import HostNotice from "#lib/components/HostNotice.svelte";
 	import DevLine from "#lib/components/DevLine.svelte";
 	import Palette from "#lib/components/Palette.svelte";
 	import LspPicker from "#lib/lsp/LspPicker.svelte";
@@ -126,6 +127,8 @@
 		</main>
 	{/if}
 </div>
+
+<HostNotice part="disk" />
 
 <Palette
 	bind:open={palettes.jump}

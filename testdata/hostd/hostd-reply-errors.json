@@ -1,5 +1,6 @@
 {
 	"codes": [
+		"hostd.file_too_large",
 		"hostd.part_off",
 		"fs.not_found",
 		"fs.io",
@@ -1010,6 +1011,14 @@
 			},
 			"code": "agent.busy",
 			"message": "too many sessions are being read: ask again"
+		},
+		{
+			"args": {
+				"file": "/home/u/.atlas/crew/c1/usage-19000.jsonl.gz",
+				"max": 67108864
+			},
+			"code": "hostd.file_too_large",
+			"message": "hostd.file_too_large: /home/u/.atlas/crew/c1/usage-19000.jsonl.gz is over the limit of 67108864 bytes"
 		},
 		{
 			"args": {

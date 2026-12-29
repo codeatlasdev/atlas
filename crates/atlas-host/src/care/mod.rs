@@ -70,6 +70,13 @@ pub struct Stuck {
     pub sample: Option<PathBuf>,
 }
 
+/// hostd cannot write its folder: a full disk, permissions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Unwritable {
+    pub at_ms: u64,
+    pub error: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Large {
     pub at_ms: u64,
@@ -89,6 +96,7 @@ pub struct Report {
     pub damaged: Vec<state::Damaged>,
     pub stuck: Option<Stuck>,
     pub memory: Option<Large>,
+    pub unwritable: Option<Unwritable>,
 }
 
 /// A running hostd's own record.
@@ -99,6 +107,7 @@ pub struct Care {
     report: Mutex<Report>,
     /// Some part is off: read before every command.
     any_off: AtomicBool,
+    on_change: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 fn file_in(dir: &Path) -> PathBuf {
@@ -123,6 +132,7 @@ impl Care {
             file: Some(file_in(dir)),
             report: Mutex::new(read(dir).unwrap_or_default()),
             any_off: AtomicBool::new(false),
+            on_change: Default::default(),
         }
     }
 
@@ -186,13 +196,8 @@ impl Care {
         let written = serde_json::to_vec(&*report)
             .map_err(std::io::Error::other)
             .and_then(|b| atlas_core::fs::write_atomic(file, &b, atlas_core::fs::Mode::OwnerOnly));
-        // A full disk: the terminals go on, and it is said once.
-        if let Err(e) = written
-            && !FULL.swap(true, Ordering::Relaxed)
-        {
-            // i18n-ignore: log
-            eprintln!("atlas hostd: cannot write {}: {e}", file.display());
-        }
+        // A full disk: the terminals go on; the health watch notices, says it once and says when it is over.
+        let _ = written;
     }
 
     pub fn beat(&self, at_ms: u64) {
@@ -216,6 +221,45 @@ impl Care {
         self.update(|r| r.memory = Some(Large { at_ms, bytes }));
     }
 
+    /// The result of the last try to write hostd's folder: said once when it starts failing, forgotten by itself
+    /// when it works again.
+    pub(crate) fn disk(&self, wrote: std::io::Result<()>) {
+        let was = self.report.lock().unwritable.is_some();
+        match (wrote, was) {
+            (Err(e), false) => {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas hostd: cannot write its folder ({e}): terminals and chats go on, unsaved"
+                );
+                self.update(|r| {
+                    r.unwritable = Some(Unwritable {
+                        at_ms: now_ms(),
+                        error: e.to_string(),
+                    });
+                });
+                self.changed();
+            }
+            (Ok(()), true) => {
+                // i18n-ignore: log
+                eprintln!("atlas hostd: its folder can be written again");
+                self.update(|r| r.unwritable = None);
+                self.changed();
+            }
+            _ => {}
+        }
+    }
+
+    /// Call `f` whenever what the person should be told changes.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_change.set(Box::new(f));
+    }
+
+    fn changed(&self) {
+        if let Some(f) = self.on_change.get() {
+            f();
+        }
+    }
+
     /// Turn `part` off, and say why.
     pub fn off(&self, part: Part, code: &str, detail: &str) {
         // i18n-ignore: log
@@ -228,10 +272,14 @@ impl Care {
                 detail: detail.into(),
             });
         });
+        self.changed();
     }
 
     pub fn on(&self, part: Part) {
-        self.update(|r| r.parts_off.retain(|o| o.part != part));
+        if self.is_off(part) {
+            self.update(|r| r.parts_off.retain(|o| o.part != part));
+            self.changed();
+        }
     }
 
     pub fn is_off(&self, part: Part) -> bool {
@@ -249,10 +297,24 @@ impl Care {
         self.off(part, "panic", detail);
     }
 
+    /// Debug builds only: `ATLAS_HOSTD_BREAK=<part>`, or that name in `<dir>/hostd/break`, makes that part panic when
+    /// it starts, for the tests of everything that happens after.
+    fn broken(&self, part: Part) {
+        let asked = fault().or_else(|| {
+            let file = self.file.as_ref()?.with_file_name("break");
+            cfg!(debug_assertions)
+                .then(|| std::fs::read_to_string(file).ok())
+                .flatten()
+        });
+        if asked.is_some_and(|a| a.trim() == part.name()) {
+            panic!("broken on purpose: {}", part.name());
+        }
+    }
+
     /// Run `start`, the start of `part`: a panic or an error turns the part off instead of ending hostd.
     pub fn start(&self, part: Part, start: impl FnOnce() -> Result<(), String>) {
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            broken(part);
+            self.broken(part);
             start()
         })) {
             Ok(Ok(())) => self.on(part),
@@ -296,21 +358,11 @@ pub fn watch_panics(care: &std::sync::Arc<Care>) {
     });
 }
 
-static FULL: AtomicBool = AtomicBool::new(false);
-
 pub fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
     p.downcast_ref::<&str>()
         .map(|s| (*s).to_string())
         .or_else(|| p.downcast_ref::<String>().cloned())
         .unwrap_or_default()
-}
-
-/// Debug builds only: `ATLAS_HOSTD_BREAK=<part>` makes that part panic when it starts, for the tests of everything
-/// that happens after.
-fn broken(part: Part) {
-    if fault() == Some(part.name().to_string()) {
-        panic!("ATLAS_HOSTD_BREAK={}", part.name());
-    }
 }
 
 /// The fault a test asked for (`ATLAS_HOSTD_BREAK`); never in a release build.

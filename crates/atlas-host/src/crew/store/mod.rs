@@ -1975,12 +1975,22 @@ impl CrewStore {
 
     /// Read usage records for aggregation. `crewmate_id = None` → all crewmates.
     pub fn read_usage(&self, crewmate_id: Option<&str>, since: u64) -> Vec<serde_json::Value> {
+        self.read_usage_over(crewmate_id, since).0
+    }
+
+    /// [`Self::read_usage`], saying when a file was over its limit and not counted whole.
+    pub fn read_usage_over(
+        &self,
+        crewmate_id: Option<&str>,
+        since: u64,
+    ) -> (Vec<serde_json::Value>, Option<atlas_core::progress::Coded>) {
+        let mut over = None;
         let mut out = Vec::new();
         let dirs: Vec<_> = if let Some(id) = crewmate_id {
             vec![self.crewmate_dir(id)]
         } else {
             let Ok(rd) = std::fs::read_dir(self.base.join(DIR)) else {
-                return out;
+                return (out, over);
             };
             rd.filter_map(|e| e.ok().map(|e| e.path()))
                 .filter(|p| {
@@ -1991,7 +2001,7 @@ impl CrewStore {
         };
         for d in dirs {
             let id_from_dir = d.file_name().map(|n| n.to_string_lossy().to_string());
-            for line in usage::read_lines(&d, since) {
+            for line in usage::read_lines(&d, since, &mut over) {
                 if let Ok(mut rec) = serde_json::from_str::<serde_json::Value>(&line)
                     && rec["ts"].as_u64().unwrap_or(0) >= since
                 {
@@ -2002,7 +2012,7 @@ impl CrewStore {
                 }
             }
         }
-        out
+        (out, over)
     }
 
     /// `<base>/crew/reviews.jsonl`: the reviews hostd saw each crewmate post (`reviewed`), the evidence of `review:

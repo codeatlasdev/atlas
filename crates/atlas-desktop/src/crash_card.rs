@@ -115,7 +115,10 @@ pub fn pending(base: &Path, crash_dir: &Path, started_ms: u64) -> Option<Card> {
         .map(|(at_ms, kind, detail)| Card {
             at_ms,
             kind,
-            summary: atlas_core::redact::redact(&detail),
+            summary: atlas_core::redact::redact(&atlas_host::care::ends::summary(
+                &detail,
+                atlas_i18n::lang(),
+            )),
             fingerprint: None,
         });
     match (crash, exit) {

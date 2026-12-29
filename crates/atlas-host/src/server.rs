@@ -258,9 +258,7 @@ impl Hub {
         if !unsealed.is_empty() {
             info["engine_unsealed"] = json!(unsealed);
         }
-        if self.care.any_off() {
-            info["parts_off"] = json!(self.care.report().parts_off);
-        }
+        care::daemon::tell(&self.care, &mut info);
         if let Some(upgrading) = crate::upgrade::announced(self) {
             info["upgrading"] = upgrading;
         }
@@ -1773,6 +1771,7 @@ pub(crate) async fn answer(
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
         cmd @ (HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewValue { .. }
@@ -2178,7 +2177,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAttentionDismiss { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
-        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
         | HostCmd::CrewAudit { .. }
         | HostCmd::EngineLimits {}
@@ -2271,6 +2269,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewValue { .. }
         | HostCmd::CrewDigestGet {}
         | HostCmd::CrewDigestSet { .. }

@@ -94,9 +94,31 @@ pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>)
         tokio::spawn(turn_back_on(Arc::downgrade(hub), held));
     }
     if hub.lab.is_none() {
+        let told = Arc::downgrade(hub);
+        hub.care.on_change(move || {
+            if let Some(hub) = told.upgrade() {
+                hub.broadcast(json!({"ev": "hostd_health"}).to_string());
+            }
+        });
         health::watch(dir, &hub.care, health_limits());
         break_for_a_test();
     }
+}
+
+/// What `info` says of hostd's health: nothing when nothing is wrong.
+pub(crate) fn tell(care: &Care, info: &mut Value) {
+    if care.any_off() {
+        info["parts_off"] = json!(care.report().parts_off);
+    }
+    if let Some(u) = care.report().unwritable {
+        info["unwritable"] = json!(u);
+    }
+}
+
+/// The refusal of the command `name` (as it came from a phone) when its part is off.
+pub(crate) fn refused_command(hub: &Hub, name: &str) -> Option<protocol::Failure> {
+    let part = Part::of_command(name)?;
+    hub.care.is_off(part).then(|| part_off(part))
 }
 
 /// The refusal of the command on `line` when its part is off.
@@ -253,6 +275,10 @@ fn health_limits() -> health::Limits {
     let mut limits = health::Limits::default();
     if let Some(stall) = test_millis("ATLAS_HOSTD_STALL_MS") {
         limits.stall = stall;
+    }
+    if let Some(every) = test_millis("ATLAS_HOSTD_DISK_MS") {
+        limits.every = every;
+        limits.disk_every = every;
     }
     limits
 }

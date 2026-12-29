@@ -192,6 +192,12 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         if scope != Scope::Read && scope != Scope::TermRead {
             m.audit(&node, raw["cmd"].as_str().unwrap_or_default(), &raw["args"]);
         }
+        // A part that is off refuses the phone as it refuses the desktop (`crate::care`).
+        let name = raw["cmd"].as_str().unwrap_or_default();
+        if let Some(failure) = crate::care::daemon::refused_command(&hub, name) {
+            let _ = tx.force(protocol::reply_failure(id, Err(failure)));
+            continue;
+        }
         // The lab lane (`atlas hostd --lab`): terminals and agent actions belong to the main
         // hostd, reached through this phone's own link; what `Route::Local` leaves runs here.
         if let Some(lab) = &hub.lab {
@@ -237,10 +243,15 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 let _ = tx.force(protocol::reply(id, res));
             }
             cmd => {
-                let (hub, tx) = (hub.clone(), tx.clone());
-                tokio::spawn(async move {
-                    crate::server::answer_line(&hub, cmd, conn_id, id, &tx).await;
-                });
+                tokio::spawn(crate::care::daemon::answer_guarded(
+                    hub.clone(),
+                    cmd,
+                    conn_id,
+                    id,
+                    tx.clone(),
+                    None,
+                    line,
+                ));
             }
         }
     }

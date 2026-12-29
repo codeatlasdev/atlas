@@ -124,6 +124,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		}
+		case "hostd.file_too_large": {
+			const file = s("file");
+			return file === undefined ? undefined : m.hostd_wire_file_too_large({ file });
+		}
 		case "hostd.part_off": {
 			const part = s("part");
 			return part === undefined ? undefined : m.hostd_wire_part_off({ part });

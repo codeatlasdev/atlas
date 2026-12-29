@@ -1,5 +1,11 @@
 {
   "pt-BR": {
+    "hostd_notice_bring_back": "32e13b4744a2",
+    "hostd_notice_chat_off": "46f9e356e518",
+    "hostd_notice_comes_back": "ee1543643c97",
+    "hostd_notice_crew_off": "b3baff76b5e7",
+    "hostd_notice_phone_off": "1034370422ad",
+    "hostd_notice_unwritable": "798695dea133",
     "hostd_wire_agent_busy": "19f448a67147",
     "hostd_wire_agent_session_missing": "1a888a9a8da2",
     "hostd_wire_agent_session_unreadable": "bdfbc467edaf",
@@ -29,6 +35,7 @@
     "hostd_wire_feature_agents": "cfb82570ab0e",
     "hostd_wire_feature_lsp": "b0925260b262",
     "hostd_wire_feature_pty_attach_raw": "f8bc60607b0e",
+    "hostd_wire_file_too_large": "48a303da4f15",
     "hostd_wire_fs_already_exists": "cec822e3c108",
     "hostd_wire_fs_is_a_directory": "16c9dd7d3097",
     "hostd_wire_fs_not_a_directory": "3d4713226da5",

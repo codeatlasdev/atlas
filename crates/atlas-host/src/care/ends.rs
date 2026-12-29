@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use atlas_core::machine::incidents::Incident;
+use atlas_i18n::t_in;
 use serde::{Deserialize, Serialize};
 
 /// What a running hostd keeps about itself, for whoever starts after it.
@@ -60,25 +61,42 @@ impl End {
         !matches!(self.cause, Cause::Clean | Cause::Reboot)
     }
 
-    /// The line for the app's card (`hostd-exited:` in `app.log`); `None` for an end nobody has to hear of.
+    /// The line for the app's card (`hostd-exited:` in `app.log`); `None` for an end nobody has to hear of. It
+    /// carries the end itself, so whoever shows it words it in the person's language ([`summary`]).
     pub fn incident(&self) -> Option<String> {
-        // i18n-ignore: log (app.log, which the card shows like every incident line)
-        let what = match self.cause {
-            Cause::Clean | Cause::Reboot => return None,
-            Cause::Crash => "the terminal host crashed".to_string(),
-            Cause::Signal => "the terminal host was ended from outside".to_string(),
-            Cause::OutOfMemory => "the computer ran out of memory".to_string(),
-        };
-        Some(match &self.held {
-            // i18n-ignore: log
-            Some(h) => format!(
-                "{what}; most of it was held by {} ({:.1} GB)",
-                h.name,
-                h.bytes as f64 / 1e9
+        if matches!(self.cause, Cause::Clean | Cause::Reboot) {
+            return None;
+        }
+        Some(format!("{END}{}", serde_json::to_string(self).ok()?))
+    }
+
+    /// What a person reads about this end, in `tag`; `None` when there is nothing to tell.
+    pub fn sentence(&self, tag: &str) -> Option<String> {
+        Some(match (self.cause, &self.held) {
+            (Cause::Clean | Cause::Reboot, _) => return None,
+            (Cause::Crash, _) => t_in!(tag, "cmd_hostd_end_crash"),
+            (Cause::Signal, _) => t_in!(tag, "cmd_hostd_end_signal"),
+            (Cause::OutOfMemory, Some(h)) => t_in!(
+                tag,
+                "cmd_hostd_end_memory_held",
+                name = h.name.clone(),
+                size = format!("{:.1} GB", h.bytes as f64 / 1e9)
             ),
-            None => what,
+            (Cause::OutOfMemory, None) => t_in!(tag, "cmd_hostd_end_memory"),
         })
     }
+}
+
+/// Starts the detail of an incident line that is an [`End`].
+const END: &str = "end=";
+
+/// What the card says for the detail of an incident line, in `tag`; a line that is not an end is shown as written.
+pub fn summary(detail: &str, tag: &str) -> String {
+    detail
+        .strip_prefix(END)
+        .and_then(|json| serde_json::from_str::<End>(json).ok())
+        .and_then(|end| end.sentence(tag))
+        .unwrap_or_else(|| detail.to_string())
 }
 
 /// An incident this close to the last sign of life is the one that ended it.
@@ -199,7 +217,6 @@ mod tests {
         assert_eq!(cause(&r, "9000", None, &[]), Cause::Reboot);
         let oom = classify(&r, "1000", None, &[short(r.beat_ms + 1000)]);
         assert_eq!(oom.cause, Cause::OutOfMemory);
-        assert!(oom.incident().unwrap().contains("bun (3.0 GB)"));
         assert_eq!(
             cause(&r, "1000", None, &[short(1)]),
             Cause::Signal,
@@ -214,6 +231,29 @@ mod tests {
             Cause::Signal,
             "that panic was survived"
         );
+    }
+
+    /// The app's card: from the line in `app.log` to the words, in both languages.
+    #[test]
+    fn how_the_terminal_host_ended_is_told_in_the_apps_language() {
+        let r = run();
+        let line = classify(&r, "1000", None, &[short(r.beat_ms)])
+            .incident()
+            .unwrap();
+        for tag in ["en", "pt-BR"] {
+            assert_eq!(
+                summary(&line, tag),
+                t_in!(
+                    tag,
+                    "cmd_hostd_end_memory_held",
+                    name = "bun",
+                    size = "3.0 GB"
+                ),
+                "{tag}"
+            );
+        }
+        assert_ne!(summary(&line, "en"), summary(&line, "pt-BR"));
+        assert_eq!(summary("hostd closed", "pt-BR"), "hostd closed");
     }
 
     #[test]

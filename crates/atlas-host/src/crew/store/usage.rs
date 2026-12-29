@@ -6,7 +6,7 @@
 //! one gzip), so a name is never overwritten. At most `keep` rotated files are kept; the oldest go.
 //! A reader sums the rotated files, oldest first, then the live one.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 
 use crate::paths;

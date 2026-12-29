@@ -1150,7 +1150,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = sweeper.tick(), if hub.lab.is_none() => {
                 sweeps = sweeps.wrapping_add(1);
-                if sweeps % COPY_EVERY == 0 {
+                if sweeps.is_multiple_of(COPY_EVERY) {
                     let (dir, registry) = (dir.to_path_buf(), registry.clone());
                     tokio::task::spawn_blocking(move || care::state::copy_good(&dir, &registry));
                 }

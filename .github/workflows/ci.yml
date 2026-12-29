@@ -1,72 +1,21 @@
 name: CI
-
-# Runs on pull requests (forks included: read-only token, no secrets are used) and on pushes to main and
-# release branches. The same gate runs locally with `bun run check`. The ruleset requires one check from this file, `CI` (the last job), so jobs can be renamed,
-# added or split without touching the ruleset.
 on:
-  pull_request:
-  push:
-    branches: [main, "release/**"]
   workflow_dispatch:
-    inputs:
-      macos:
-        description: "Run the macOS jobs. Turn off for a topic branch; such a run can never gate a merge or a release."
-        type: boolean
-        default: true
-
-# scripts/pr-merge-decide.ts and scripts/ci-passed.ts ignore a run with this marker. Empty: GitHub's own title.
-run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
-
 permissions:
   contents: read
-
-# A new push to a pull request cancels its older run, and a new dispatch on a topic branch the older one of its kind (with
-# or without macOS: one never cancels the other). Runs on main and release branches are never cancelled: they save the
-# caches every pull request restores. scripts/checks/map.test.ts evaluates both expressions.
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'no-macos' || 'full' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/')) }}
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-
 jobs:
-  menu:
-    name: Menu position (${{ matrix.variant }})
+  env-probe:
+    name: Can a process read another's environment here
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [probe]
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-      - name: Install dependencies
-        working-directory: apps/desktop
-        run: bun install --frozen-lockfile
-      - name: ui:check of the scene
-        working-directory: apps/desktop
-        env:
-          VARIANT: ${{ matrix.variant }}
+      - name: Probe
         run: |
-          sw_vers
-          echo "$VARIANT"
-          bun anchor-probe.ts
-          bun run ui:check chat-next-notices-split
-      - name: Keep the report and pictures
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: menu-${{ matrix.variant }}
-          path: apps/desktop/ui-out
-          if-no-files-found: ignore
-          retention-days: 7
+          sw_vers -productVersion
+          csrutil status || true
+          # As the test: an orphan `sleep` in a group whose leader has ended, that left its folder.
+          sh -c 'ATLAS_PANE_KEY=crew:a:b; export ATLAS_PANE_KEY; (cd / && exec sleep 60) </dev/null >/dev/null 2>&1 & echo $! > /tmp/tool'
+          sleep 1
+          P=$(cat /tmp/tool)
+          ps -o pid,ppid,pgid,command -p "$P"
+          ps eww -p "$P" | grep -o 'ATLAS_PANE_KEY=[^ ]*' || echo "environment hidden"

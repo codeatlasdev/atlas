@@ -425,6 +425,9 @@ async fn an_engine_gone_while_a_child_of_it_holds_a_pipe_still_ends_the_turn() {
         Some("unknown"),
         "{states:?}"
     );
+    // What held the pipe ends with the test, not with the suite.
+    let held = std::fs::read_to_string(rig.path("work").join("orphan.pid")).unwrap();
+    atlas_core::sys::kill_tree(held.parse().unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

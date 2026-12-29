@@ -68,6 +68,8 @@ async fn a_program_that_does_not_read_holds_up_nothing_else_on_the_connection() 
     .await;
     prompt(&c, "pty_signal", json!({"pty": stuck, "signal": "INT"})).await;
     prompt(&c, "pty_kill", json!({"pty": other})).await;
+    // The program ends with its terminal, not with the suite.
+    prompt(&c, "pty_kill", json!({"pty": stuck})).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

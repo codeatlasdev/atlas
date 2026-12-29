@@ -41,7 +41,10 @@ for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean
   }
   // It goes, and something it started keeps its stderr open.
   if (line === "!orphan") {
-    spawn("sleep", ["30"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref();
+    const held = spawn("sleep", ["30"], { detached: true, stdio: ["ignore", "ignore", "inherit"] });
+    // The test ends it: it is not of the engine's process group.
+    fs.writeFileSync("orphan.pid", String(held.pid));
+    held.unref();
     process.exit(1);
   }
   if (line.startsWith("!sleep ")) {

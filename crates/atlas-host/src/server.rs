@@ -2916,6 +2916,8 @@ mod tests {
             }
         }
         assert_eq!(got, want);
+        // The program ends with its terminal, not with the suite.
+        client.call("pty_kill", json!({"pty": pty})).await.unwrap();
     }
 
     /// RAM incident (#289, docs/perf/linux-webkit-round2.md): the desktop keeps ONE connection for its whole run and

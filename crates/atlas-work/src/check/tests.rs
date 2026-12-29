@@ -80,6 +80,7 @@ impl Project {
 
     fn run_with<'a>(&'a self, set: impl FnOnce(&mut Request<'a>)) -> Report {
         let mut req = Request {
+            light_until: None,
             root: &self.root,
             base: None,
             all: false,

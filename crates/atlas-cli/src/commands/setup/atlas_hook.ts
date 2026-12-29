@@ -9,7 +9,7 @@
 //      stash, force-push…), in any project. A directory with its own `.omp/extensions/agent-guard.ts` is left to it.
 // Never throws, no network, every exec has a 2s timeout.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -34,7 +34,8 @@ interface ExecResult {
 interface HookApi {
 	exec(command: string, args: string[], options?: { cwd?: string; timeout?: number }): Promise<ExecResult>;
 	on(event: "before_agent_start", handler: (event: unknown, ctx: HookContext) => Promise<unknown>): void;
-	on(event: "tool_call", handler: (event: unknown, ctx: HookContext) => Promise<unknown>): void;
+	on(event: "tool_call" | "tool_result" | "session_stop", handler: (event: unknown, ctx: HookContext) => Promise<unknown>): void;
+	sendMessage(message: { customType: string; content: string; display: boolean; attribution: string }, options: { deliverAs: "nextTurn" }): void;
 }
 
 function findRoot(start: string): string | undefined {
@@ -105,8 +106,55 @@ function guardRefusal(event: unknown, cwd: string, manager: SessionManager | und
 	return answer && typeof answer === "object" && "reason" in answer && typeof answer.reason === "string" ? answer.reason : undefined;
 }
 
+/** The budget `atlas hook omp stop` gives the light checks, plus room around it. */
+const STOP_TIMEOUT_MS = 25_000;
+
+/** What `atlas hook omp <event>` answers. Anything wrong is no answer: the agent is never held by a broken hook. */
+function ask(event: string, cwd: string, payload: object, timeout: number): Promise<Record<string, unknown> | undefined> {
+	const { promise, resolve: done } = Promise.withResolvers<Record<string, unknown> | undefined>();
+	try {
+		const child = spawn("atlas", ["hook", "omp", event], { cwd, timeout, stdio: ["pipe", "pipe", "ignore"] });
+		let out = "";
+		child.stdout.on("data", (d) => (out += d));
+		child.on("error", () => done(undefined));
+		child.on("close", () => {
+			try {
+				const answer: unknown = JSON.parse(out);
+				done(answer && typeof answer === "object" ? (answer as Record<string, unknown>) : undefined);
+			} catch {
+				done(undefined);
+			}
+		});
+		child.stdin.on("error", () => {});
+		child.stdin.end(JSON.stringify({ cwd, ...payload }));
+	} catch {
+		done(undefined);
+	}
+	return promise;
+}
+
 export default function atlasHook(pi: HookApi): void {
 	const seen = new Set<string>();
+
+	// The stop gate (main session only: omp never fires `session_stop` for a subagent). `continue` is capped by omp;
+	// atlas itself sends a turn back twice at most.
+	pi.on("session_stop", async (event, ctx) => {
+		const cwd = String(ctx?.cwd ?? process.cwd());
+		if (!findRoot(cwd)) return;
+		const e = event as { session_id?: unknown; session_file?: unknown; stop_hook_active?: unknown };
+		const answer = await ask("stop", cwd, { session_id: e.session_id, session_file: e.session_file, stop_hook_active: e.stop_hook_active }, STOP_TIMEOUT_MS);
+		if (answer?.decision === "block" && typeof answer.reason === "string") return { continue: true, additionalContext: answer.reason };
+		if (typeof answer?.systemMessage === "string") pi.sendMessage({ customType: "atlas-context", content: answer.systemMessage, display: true, attribution: "agent" }, { deliverAs: "nextTurn" });
+	});
+
+	pi.on("tool_result", async (_event, ctx) => {
+		const cwd = String(ctx?.cwd ?? process.cwd());
+		const root = findRoot(cwd);
+		// Only a project with a running stack has a status file to read.
+		if (!root || !existsSync(join(root, ".logs", ".tui-status.json"))) return;
+		const answer = await ask("post-tool-use", cwd, { session_id: ctx?.sessionManager?.getSessionId?.() }, EXEC_TIMEOUT_MS);
+		if (typeof answer?.additionalContext === "string") return { additionalContext: answer.additionalContext };
+	});
 
 	pi.on("before_agent_start", async (_event, ctx) => {
 		try {
@@ -115,6 +163,8 @@ export default function atlasHook(pi: HookApi): void {
 			const sid = String(ctx.sessionManager?.getSessionId?.() ?? "default");
 			if (seen.has(sid)) return;
 			seen.add(sid);
+			// The tree of now is what the first stop compares with.
+			await ask("session-start", root, { cwd: ctx.cwd ?? process.cwd(), session_id: sid }, EXEC_TIMEOUT_MS);
 
 			let body: string;
 			try {

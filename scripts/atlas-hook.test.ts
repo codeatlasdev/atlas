@@ -29,8 +29,11 @@ beforeAll(() => {
 	asked = join(tmp, "asked.json");
 	const bin = join(tmp, "bin");
 	mkdirSync(bin);
-	// Refuses a payload that says "forbidden", as `atlas hook omp guard` prints a refusal.
-	writeFileSync(join(bin, "atlas"), `#!/bin/sh\ncat > '${asked}'\ngrep -q forbidden '${asked}' && echo '{"block":true,"reason":"refused: forbidden"}'\nexit 0\n`);
+	// Refuses a payload that says "forbidden" and, as `atlas hook omp stop`, sends a session back that says "dirty".
+	writeFileSync(
+		join(bin, "atlas"),
+		`#!/bin/sh\ncat > '${asked}'\ngrep -q forbidden '${asked}' && echo '{"block":true,"reason":"refused: forbidden"}'\n[ "$3" = stop ] && grep -q dirty '${asked}' && echo '{"decision":"block","reason":"check lint failed"}'\nexit 0\n`,
+	);
 	chmodSync(join(bin, "atlas"), 0o755);
 	path = process.env.PATH;
 	process.env.PATH = `${bin}${delimiter}${path}`;
@@ -58,6 +61,16 @@ describe.skipIf(process.platform === "win32")("the agent guard", () => {
 		writeFileSync(join(repo, ".omp", "extensions", "agent-guard.ts"), "export default function () {}\n");
 		expect(await toolCall(bash("forbidden"), { cwd: repo })).toBeUndefined();
 		expect(existsSync(asked)).toBe(false);
+	});
+
+	test("`session_stop` continues the agent with atlas's words, and stops it when there are none", async () => {
+		const project = join(tmp, "gated");
+		mkdirSync(project, { recursive: true });
+		writeFileSync(join(project, "atlas.yaml"), "name: p\n");
+		const stop = handlers().session_stop as Handler;
+		expect<unknown>(await stop({ session_id: "s1", session_file: "dirty", stop_hook_active: false }, { cwd: project })).toEqual({ continue: true, additionalContext: "check lint failed" });
+		expect(JSON.parse(readFileSync(asked, "utf8"))).toEqual({ cwd: project, session_id: "s1", session_file: "dirty", stop_hook_active: false });
+		expect(await stop({ session_id: "s1", session_file: "clean" }, { cwd: project })).toBeUndefined();
 	});
 
 	test("malformed events and contexts never throw", async () => {

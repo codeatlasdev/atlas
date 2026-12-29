@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "c07b84127ff9d285818bebcafb8b2584af809427"
+source_sha: "f4349164becc7ae8bbf1179450c978c348fc5849"
 translation: machine
 ---
 
@@ -663,7 +663,7 @@ atlas hook claude-code|codex|omp guard # só a proteção para agentes
 atlas hook git pre-push <remote> <url> # a proteção como hook do git (refs no stdin, saída 1 recusa)
 ```
 
-O comando que o Claude Code e o Codex rodam para os hooks que o `atlas setup` registra. `session-start` e `pre-tool-use` respondem ao agente; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) e `permission-request` (Codex) só reportam o estado do agente ao Atlas Desktop quando ele roda em um dos terminais do app. Não é feito para rodar à mão (fica de fora do `--help`); `pre-tool-use` e `guard` também respondem com a [proteção para agentes](contributing.md#proteções-para-agentes). Fora o `pre-push`, sempre sai com 0 e não imprime nada quando não tem opinião. Veja [Configuração de agentes](agents.md#o-que-os-hooks-fazem), seção sobre o que os hooks fazem.
+O comando que o Claude Code e o Codex rodam para os hooks que o `atlas setup` registra. `session-start` e `pre-tool-use` respondem ao agente; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) e `permission-request` (Codex) só reportam o estado do agente ao Atlas Desktop quando ele roda em um dos terminais do app. Não é feito para rodar à mão (fica de fora do `--help`); `pre-tool-use` e `guard` também respondem com a [proteção para agentes](contributing.md#proteções-para-agentes). O `stop` é a [trava de parada](agents.md#a-trava-de-parada) e o `post-tool-use` também avisa o agente de um serviço que falhou. Fora o `pre-push`, sempre sai com 0 e não imprime nada quando não tem opinião. Veja [Configuração de agentes](agents.md#o-que-os-hooks-fazem), seção sobre o que os hooks fazem.
 
 ## `atlas skills`
 

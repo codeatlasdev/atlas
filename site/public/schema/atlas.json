@@ -383,6 +383,13 @@
             }
           ]
         },
+        "stop_gate": {
+          "description": "Send the agent back when a turn that edited files ends with a check failing or not proven. On when the\nproject declares checks (`affected`); `false` turns it off.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "stop_service": {
           "anyOf": [
             {

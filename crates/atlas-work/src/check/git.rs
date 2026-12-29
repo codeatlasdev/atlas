@@ -54,7 +54,7 @@ pub(super) fn changed(root: &Path, base: &str) -> Result<(Vec<String>, Option<St
 }
 
 /// The directories of one worktree.
-pub(super) struct Repo {
+pub(crate) struct Repo {
     pub top: PathBuf,
     /// This worktree's own git directory (logs, the scratch index).
     pub git_dir: PathBuf,
@@ -63,23 +63,41 @@ pub(super) struct Repo {
 }
 
 impl Repo {
-    pub(super) fn open(root: &Path) -> Result<Self, String> {
-        let dir = |flag: &str| {
-            run(root, &["rev-parse", flag], None).map(|s| {
-                // Relative to `root` when git says so.
-                root.join(s.trim_end())
-            })
+    /// The tree of `HEAD`.
+    pub(crate) fn head_tree(&self) -> Option<String> {
+        run(&self.top, &["rev-parse", "HEAD^{tree}"], None)
+            .ok()
+            .map(|s| s.trim().to_string())
+    }
+
+    pub(crate) fn open(root: &Path) -> Result<Self, String> {
+        // One process: a stop hook opens the repository on every turn.
+        let out = run(
+            root,
+            &[
+                "rev-parse",
+                "--show-toplevel",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+            None,
+        )?;
+        // Relative to `root` when git says so.
+        let mut dirs = out.lines().map(|l| root.join(l));
+        let mut next = || {
+            dirs.next()
+                .ok_or_else(|| "git rev-parse said too little".to_string())
         };
         Ok(Self {
-            top: dir("--show-toplevel")?,
-            git_dir: dir("--git-dir")?,
-            common_dir: dir("--git-common-dir")?,
+            top: next()?,
+            git_dir: next()?,
+            common_dir: next()?,
         })
     }
 
     /// The tree of the work tree as it is now (staged, unstaged and untracked, not ignored), built in a scratch index
     /// so the real one is not touched. `None` when git cannot say (a conflict, an unreadable file).
-    pub(super) fn tree(&self) -> Option<String> {
+    pub(crate) fn tree(&self) -> Option<String> {
         static SEQ: AtomicU32 = AtomicU32::new(0);
         let index = self.git_dir.join(format!(
             "atlas-checks.index.{}.{}",

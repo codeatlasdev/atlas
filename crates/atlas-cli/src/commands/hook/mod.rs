@@ -24,9 +24,11 @@
 //!
 //! * `guard`  — session context, the `atlas dev` denial rules and the call into the agent guard
 //! * `status` — event reporting to Atlas Desktop
+//! * `stop`   — the stop gate and the failed-service notice
 
 mod guard;
 mod status;
+mod stop;
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -160,7 +162,8 @@ impl AtlasCommand for HookArgs {
             }
             return Ok(());
         }
-        if self.event != Event::Guard {
+        // omp's own extension reports to Atlas Desktop (`atlas_status.ts`).
+        if self.event != Event::Guard && self.harness != Harness::Omp {
             report_status(self.harness, self.event, &raw);
             status::register_resume(self.harness, self.event, &raw).await;
         }
@@ -209,6 +212,12 @@ pub fn respond(harness: Harness, event: Event, stdin: &str) -> Option<String> {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())?;
+    match event {
+        Event::Stop => return stop::answer(harness, &input, &cwd),
+        Event::PostToolUse => return stop::service_notice(harness, &input, &cwd),
+        Event::SessionStart => stop::begin(&input, &cwd),
+        _ => {}
+    }
     let answer = match event {
         Event::SessionStart => Ok(Some(session_context(&cwd)?)),
         Event::PreToolUse => pre_tool_use_denial(&input, &cwd),

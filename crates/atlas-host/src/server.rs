@@ -503,6 +503,11 @@ impl Hub {
         true
     }
 
+    /// A live upgrade is under way, or done: the successor owns what this hostd held.
+    pub(crate) fn is_upgrading(&self) -> bool {
+        self.upgrading.lock().is_some()
+    }
+
     pub(crate) async fn kill_all(&self) {
         self.lsp.shutdown().await;
         // Their engines are no children of a terminal: nothing else ends them.
@@ -514,6 +519,7 @@ impl Hub {
             sessions.values().cloned().collect()
         };
         for s in all {
+            s.host_going();
             set.spawn(async move { s.kill().await });
         }
         set.join_all().await;

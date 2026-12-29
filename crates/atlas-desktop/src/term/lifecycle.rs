@@ -928,7 +928,9 @@ mod stream_tests {
             .as_str()
             .unwrap()
             .to_string();
-        let raw = atlas_host::client::attach_raw(&dir, &pty, true).await.unwrap();
+        let raw = atlas_host::client::attach_raw(&dir, &pty, true)
+            .await
+            .unwrap();
         // Nothing reads the stream until the program has printed past it: hostd gave the view up.
         tokio::time::timeout(Duration::from_secs(60), async {
             while !printed.exists() {

@@ -296,10 +296,12 @@ impl Session {
         self.io.lock().take();
         // `exited` is set and announced under the buf lock, the lock `attach` registers under: a listener
         // either is in the map when the exit is sent, or sees `exited` and is told on the spot. Never neither.
-        let ended = crate::close::Ended::of(
-            self.closing.load(std::sync::atomic::Ordering::SeqCst),
-            self.pid,
-        );
+        let order = std::sync::atomic::Ordering::SeqCst;
+        let ended = if self.host_going.load(order) {
+            crate::close::Ended::HostGone
+        } else {
+            crate::close::Ended::of(self.closing.load(order), self.pid)
+        };
         // i18n-ignore: log
         eprintln!("hostd: pty {} ended: {}", self.id, ended.line(code));
         let mut b = self.buf.lock();

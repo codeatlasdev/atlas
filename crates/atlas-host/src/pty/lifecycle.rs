@@ -126,6 +126,10 @@ impl Session {
             },
             scroll_dir,
         );
+        // It left while the previous hostd watched it: that is not the host going away.
+        if st.exited {
+            *s.ended.lock() = Some(crate::close::Ended::Exit);
+        }
         if let Some(reader) = run {
             // The child is not ours: no waitpid. Pty EOF, then the kqueue watch opened
             // now (while it is alive); the exit code is only known when the OS reports it.

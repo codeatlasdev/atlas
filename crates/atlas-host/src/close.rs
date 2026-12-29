@@ -136,6 +136,10 @@ fn arm(hub: &Arc<Hub>, pty: String, after: Duration) {
     let task = tokio::spawn(async move {
         tokio::time::sleep(after).await;
         let Some(hub) = weak.upgrade() else { return };
+        // A successor taking over ends it in its own time (`resume`); a failed hand-over leaves it to us.
+        while hub.is_upgrading() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
         // Restored meanwhile: nothing to do.
         if hub.held.0.lock().remove(&id).is_none() {
             return;
@@ -287,7 +291,11 @@ fn command_name(args: &[String]) -> String {
     };
     let first = program_of(first);
     let mut rest = words.peekable();
-    let name = if shell(first) && rest.peek().is_some_and(|a| a.starts_with('-') && a.ends_with('c')) {
+    let name = if shell(first)
+        && rest
+            .peek()
+            .is_some_and(|a| a.starts_with('-') && a.ends_with('c'))
+    {
         rest.next();
         rest.map(String::as_str).collect::<Vec<_>>().join(" ")
     } else {
@@ -347,8 +355,21 @@ pub(crate) fn running(hub: &Hub, s: &Session) -> Value {
     // prompt.
     let at_prompt = s.at_prompt()
         && s.meta.argv.first().is_none_or(|a| {
-            ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "powershell", "cmd"]
-                .contains(&program_of(a))
+            [
+                "sh",
+                "bash",
+                "zsh",
+                "fish",
+                "dash",
+                "ksh",
+                "tcsh",
+                "csh",
+                "nu",
+                "pwsh",
+                "powershell",
+                "cmd",
+            ]
+            .contains(&program_of(a))
         });
     // What the hooks of this terminal's agent said last, while that agent's session lives.
     let status = s
@@ -384,7 +405,9 @@ pub(crate) fn running(hub: &Hub, s: &Session) -> Value {
     let own = s.meta.argv.first().map(|a| program_of(a));
     // An agent may run as its interpreter (`node …/claude-code/cli.js`): its command line still names it.
     let is_agent = status.as_ref().is_some_and(|st| {
-        front.as_deref().is_none_or(|f| f == st.agent || Some(f) == own)
+        front
+            .as_deref()
+            .is_none_or(|f| f == st.agent || Some(f) == own)
             || rows.iter().flatten().any(|p| {
                 fg.as_ref().is_some_and(|(pid, _)| p.pid == *pid as u32)
                     && p.args.iter().take(2).any(|a| a.contains(&st.agent))
@@ -509,7 +532,10 @@ mod over_hostd {
         assert_eq!(v["busy"], false, "the reply is over: {v}");
         assert_eq!(v["loses"], true, "{v}");
         // What the desktop's close question reads, as hostd says it.
-        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/hostd/pty_running.json");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/hostd/pty_running.json"
+        );
         let text = serde_json::to_string_pretty(&v).unwrap() + "\n";
         if std::env::var_os("UPDATE_FIXTURES").is_some() {
             std::fs::write(fixture, &text).unwrap();
@@ -528,12 +554,16 @@ mod over_hostd {
         let pty = open(&c, tmp.path(), json!(["sh"])).await;
         let v = until(&c, &pty, |v| v["known"] == true && v["name"].is_null()).await;
         assert_eq!(v["loses"], false, "{v}");
-        c.call("pty_write", json!({"pty": pty, "data": "c2xlZXAgMzAK"})).await.unwrap();
+        c.call("pty_write", json!({"pty": pty, "data": "c2xlZXAgMzAK"}))
+            .await
+            .unwrap();
         let v = until(&c, &pty, |v| v["name"] == "sleep").await;
         assert_eq!(v["loses"], true, "{v}");
     }
 
-    async fn exit_of(events: &mut tokio::sync::broadcast::Receiver<crate::client::HostEvent>) -> Value {
+    async fn exit_of(
+        events: &mut tokio::sync::broadcast::Receiver<crate::client::HostEvent>,
+    ) -> Value {
         tokio::time::timeout(atlas_core::scaling::HANG, async {
             loop {
                 let ev = events.recv().await.unwrap();
@@ -550,22 +580,43 @@ mod over_hostd {
     async fn a_held_close_keeps_the_program_and_its_screen_until_restored_or_its_time() {
         let tmp = tempfile::tempdir().unwrap();
         let c = daemon(tmp.path()).await;
-        let pty = open(&c, tmp.path(), json!(["sh", "-c", "echo screen-$$; sleep 60"])).await;
+        let pty = open(
+            &c,
+            tmp.path(),
+            json!(["sh", "-c", "echo screen-$$; sleep 60"]),
+        )
+        .await;
         let mut events = c.events();
-        c.call("pty_attach", json!({"pty": pty, "output": false})).await.unwrap();
-        let held = c.call("pty_close", json!({"pty": pty, "hold_ms": 60_000})).await.unwrap();
+        c.call("pty_attach", json!({"pty": pty, "output": false}))
+            .await
+            .unwrap();
+        let held = c
+            .call("pty_close", json!({"pty": pty, "hold_ms": 60_000}))
+            .await
+            .unwrap();
         assert!(held["until_ms"].as_u64().is_some(), "{held}");
         let before = c.call("pty_info", json!({"pty": pty})).await.unwrap();
-        assert!(before["exited"].is_null(), "still running while held: {before}");
+        assert!(
+            before["exited"].is_null(),
+            "still running while held: {before}"
+        );
         c.call("pty_restore", json!({"pty": pty})).await.unwrap();
         let after = c.call("pty_info", json!({"pty": pty})).await.unwrap();
         assert_eq!(after["pid"], before["pid"]);
         let screen = c.call("pty_read", json!({"pty": pty})).await.unwrap();
-        assert!(screen["text"].as_str().unwrap().contains("screen-"), "{screen}");
-        let gone = c.call("pty_restore", json!({"pty": pty})).await.unwrap_err();
+        assert!(
+            screen["text"].as_str().unwrap().contains("screen-"),
+            "{screen}"
+        );
+        let gone = c
+            .call("pty_restore", json!({"pty": pty}))
+            .await
+            .unwrap_err();
         assert!(gone.to_string().contains("not waiting"), "{gone}");
 
-        c.call("pty_close", json!({"pty": pty, "hold_ms": 200})).await.unwrap();
+        c.call("pty_close", json!({"pty": pty, "hold_ms": 200}))
+            .await
+            .unwrap();
         let ev = exit_of(&mut events).await;
         assert_eq!(ev["by"], "closed", "{ev}");
         tokio::time::timeout(atlas_core::scaling::HANG, async {
@@ -583,18 +634,33 @@ mod over_hostd {
         let c = daemon(tmp.path()).await;
         let mut events = c.events();
         let left = open(&c, tmp.path(), json!(["sh", "-c", "sleep 0.3; exit 3"])).await;
-        c.call("pty_attach", json!({"pty": left, "output": false})).await.unwrap();
+        c.call("pty_attach", json!({"pty": left, "output": false}))
+            .await
+            .unwrap();
         let ev = exit_of(&mut events).await;
-        assert_eq!((ev["by"].as_str(), ev["code"].as_i64()), (Some("exit"), Some(3)), "{ev}");
+        assert_eq!(
+            (ev["by"].as_str(), ev["code"].as_i64()),
+            (Some("exit"), Some(3)),
+            "{ev}"
+        );
 
         let shot = open(&c, tmp.path(), json!(["sh", "-c", "sleep 60"])).await;
-        c.call("pty_attach", json!({"pty": shot, "output": false})).await.unwrap();
-        c.call("pty_signal", json!({"pty": shot, "signal": "HUP"})).await.unwrap();
+        c.call("pty_attach", json!({"pty": shot, "output": false}))
+            .await
+            .unwrap();
+        c.call("pty_signal", json!({"pty": shot, "signal": "HUP"}))
+            .await
+            .unwrap();
         let ev = exit_of(&mut events).await;
         assert_eq!(ev["by"], "signal", "{ev}");
         assert!(ev["signal"].as_str().is_some_and(|s| !s.is_empty()), "{ev}");
         let list = c.call("pty_list", json!({})).await.unwrap();
-        let entry = list["ptys"].as_array().unwrap().iter().find(|p| p["pty"] == shot.as_str()).unwrap();
+        let entry = list["ptys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pty"] == shot.as_str())
+            .unwrap();
         assert_eq!(entry["exited"]["by"], "signal", "{entry}");
     }
 }

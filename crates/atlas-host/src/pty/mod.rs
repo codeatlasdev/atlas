@@ -170,6 +170,7 @@ pub struct Session {
     exited: Mutex<Option<Option<i32>>>,
     /// Set before hostd ends the program itself, and who ended it once it has (`close`).
     closing: std::sync::atomic::AtomicBool,
+    host_going: std::sync::atomic::AtomicBool,
     ended: Mutex<Option<crate::close::Ended>>,
     size: Mutex<(u16, u16)>,
     io: Mutex<Option<Io>>,
@@ -207,6 +208,7 @@ impl Session {
             title: Mutex::new(init.title),
             exited: Mutex::new(init.exited),
             closing: Default::default(),
+            host_going: Default::default(),
             ended: Default::default(),
             size: Mutex::new(init.size),
             io: Mutex::new(init.io),
@@ -226,6 +228,12 @@ impl Session {
     /// The end that follows is one that was asked for.
     pub(crate) fn closing(&self) {
         self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The end that follows is this terminal host going away.
+    pub(crate) fn host_going(&self) {
+        self.host_going
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 

@@ -65,10 +65,13 @@ pub(super) const BELL: Duration = Duration::from_millis(120);
 /// The render thread inside one call this long is stuck.
 pub(super) const STUCK_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Told why nothing shows (`Shared::tell`).
+pub(super) type StuckHook = Box<dyn Fn(&str) + Send + Sync>;
+
 pub(super) struct Shared {
     /// Since when the render thread is inside one call, and whether the page was told (`check_stuck`).
     pub(super) busy: Mutex<Option<(Instant, bool)>>,
-    pub(super) on_stuck: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    pub(super) on_stuck: std::sync::OnceLock<StuckHook>,
     pub(super) vt: Vt,
     pub(super) state: Mutex<State>,
     /// OSC 52 policy (`allow` | `ask` | `deny`), live-updatable.
@@ -154,21 +157,22 @@ impl Shared {
     }
 
     /// The render thread goes into the GPU, or into the main thread for a new surface.
-    pub(super) fn busy_begins(&self) {
+    pub(super) fn busy<T>(&self, call: impl FnOnce() -> T) -> T {
         *self.busy.lock() = Some((Instant::now(), false));
-    }
-
-    pub(super) fn busy_ends(&self) {
+        let out = call();
         if self.busy.lock().take().is_some_and(|(_, told)| told) {
             self.tell("");
         }
+        out
     }
 
     /// Has the render thread been inside one call for [`STUCK_AFTER`]? Looked at when something arrives for it
     /// (output, a key), never on a timer: an idle or hidden terminal wakes nothing.
     fn check_stuck(&self) {
         let mut busy = self.busy.lock();
-        let Some((since, told)) = busy.as_mut() else { return };
+        let Some((since, told)) = busy.as_mut() else {
+            return;
+        };
         if *told || since.elapsed() < STUCK_AFTER {
             return;
         }
@@ -213,7 +217,9 @@ impl Shared {
     /// `scroll-to-bottom = keystroke`); output alone never moves the viewport (#97).
     pub(super) fn input(&self, bytes: &[u8]) {
         // Keys come from a pane the page shows: a view parked here is one it lost track of.
-        if !self.placement.lock().is_shown() && !self.ended.load(std::sync::atomic::Ordering::Relaxed) {
+        if !self.placement.lock().is_shown()
+            && !self.ended.load(std::sync::atomic::Ordering::Relaxed)
+        {
             self.tell("parked");
         }
         self.check_stuck();

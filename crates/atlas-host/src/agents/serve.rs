@@ -473,6 +473,14 @@ fn tree_reply(
 }
 
 impl AgentHub {
+    /// What the agent of `pane` last said, unless its session ended or its program exited.
+    pub(crate) fn live_status(&self, pane: &str) -> Option<AgentStatus> {
+        if self.ended.lock().contains(pane) {
+            return None;
+        }
+        self.status_of(pane)
+    }
+
     /// The helpers of `st`'s session that still run. `None`: its files were not all read, so nothing can be said.
     pub(crate) fn helpers_running(&self, st: &AgentStatus) -> Option<usize> {
         let Some(file) = st.session_file.as_deref() else {

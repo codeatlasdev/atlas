@@ -1683,6 +1683,13 @@
         "pty"
       ]
     },
+    "pty_close": {
+      "optional": [],
+      "required": [
+        "hold_ms",
+        "pty"
+      ]
+    },
     "pty_create": {
       "optional": [
         "argv",
@@ -1741,6 +1748,18 @@
         "cols",
         "pty",
         "rows"
+      ]
+    },
+    "pty_restore": {
+      "optional": [],
+      "required": [
+        "pty"
+      ]
+    },
+    "pty_running": {
+      "optional": [],
+      "required": [
+        "pty"
       ]
     },
     "pty_signal": {

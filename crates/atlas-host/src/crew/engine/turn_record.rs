@@ -13,6 +13,10 @@ use crate::crew::store::CrewStore;
 
 const STARTING: &str = "starting";
 
+/// How much earlier than the clock says a process may seem to have started: Linux counts whole seconds from a boot time
+/// that is itself cut to the second.
+const CLOCK_SLACK: u64 = 2;
+
 pub(crate) fn dir(store: &CrewStore, crewmate_id: &str) -> PathBuf {
     store.crewmate_dir(crewmate_id).join("turns")
 }
@@ -22,7 +26,8 @@ pub(super) fn intent(dir: &Path, task_id: &str, tree: &Path) -> Option<PathBuf> 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    put(dir, &format!("{task_id}.{STARTING}"), now, tree)
+    let since = now.saturating_sub(CLOCK_SLACK);
+    put(dir, &format!("{task_id}.{STARTING}"), since, tree)
 }
 
 /// The note of a started process, or `None` when it is already gone or cannot be written (said in the log).
@@ -129,6 +134,10 @@ fn proven(pid: u32, pane: &str, note: &Note) -> bool {
 fn end(pid: u32, pane: &str, note: &Note) {
     match atlas_core::procs::start_time(pid) {
         Some(start) if start == note.start => atlas_core::sys::kill_tree(pid),
+        // The clock was set since: the start no longer matches, but its own environment names the task (Linux).
+        Some(_) if atlas_core::procs::env_var(pid, "ATLAS_PANE_KEY").as_deref() == Some(pane) => {
+            atlas_core::sys::kill_tree(pid);
+        }
         // The number is another process's: the turn's group had emptied before it was given out again.
         Some(_) => {}
         None => {

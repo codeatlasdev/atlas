@@ -129,7 +129,7 @@ fn a_group_whose_leader_left_is_not_signalled_when_it_is_somebody_elses() {
 #[test]
 fn what_a_turn_left_in_its_tree_ends_when_its_leader_is_gone() {
     let mut rig = Rig::new();
-    let since = now();
+    let since = now() - CLOCK_SLACK;
     let (leader, member) = rig.orphans("tree");
     rig.note(
         &format!("t1.{leader}"),
@@ -177,7 +177,7 @@ fn links_and_names_that_are_no_record_are_left_alone() {
 fn an_intent_holds_its_task_only_when_a_process_of_that_turn_is_found() {
     let mut rig = Rig::new();
     let boot = atlas_core::sys::boot_id();
-    let since = now();
+    let since = now() - CLOCK_SLACK;
     rig.note("quiet.starting", &boot, since, &rig.path("tree"));
     assert_eq!(end_all(&rig.store, MATE), vec![]);
     let pid = rig.leader("tree");
@@ -193,4 +193,21 @@ fn an_intent_holds_its_task_only_when_a_process_of_that_turn_is_found() {
         !gone(pid),
         "an engine that was only guessed is not signalled"
     );
+}
+
+// Linux cuts a start time to the second: at any moment of one, an engine started after its intent is found by it.
+#[test]
+fn an_engine_is_never_older_than_its_intent() {
+    let mut rig = Rig::new();
+    let tree = rig.path("tree");
+    for i in 0..10 {
+        let task = format!("t{i}");
+        let path = intent(&rig.records(), &task, &tree).unwrap();
+        let pid = rig.leader("tree");
+        let note = std::fs::read_to_string(&path).unwrap();
+        let since: u64 = note.lines().nth(1).unwrap().parse().unwrap();
+        let start = atlas_core::procs::start_time(pid).unwrap();
+        assert!(start >= since, "started at {start}, intent says {since}");
+        std::thread::sleep(Duration::from_millis(110));
+    }
 }

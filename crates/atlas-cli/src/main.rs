@@ -122,7 +122,7 @@ enum Commands {
     /// Drive the project chats without the app: list, send, follow, answer, export
     Chat(commands::chat::ChatArgs),
 
-    /// Manage Atlas Desktop worktrees: create, list, remove, set
+    /// Worktrees: make one ready, save it, remove it only with proof, bring it back
     Wt {
         #[command(subcommand)]
         command: commands::wt::WtCommands,

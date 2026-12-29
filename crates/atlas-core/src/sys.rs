@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 mod boot;
 pub mod dirsize;
 mod files;
+#[cfg(unix)]
+mod private_size;
+#[cfg(unix)]
+pub use private_size::private_size;
 mod machine;
 #[cfg(unix)]
 mod mapped;

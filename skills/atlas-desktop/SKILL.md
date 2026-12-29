@@ -12,28 +12,30 @@ Atlas Desktop exposes worktree management, terminals, browser and file navigatio
 ## Rules
 
 - **Never kill a pty of another agent's session**: check `atlas term ls` first; tabs with an `agent` column belong to a running agent.
-- `atlas wt create` is long (up to 15 min for setup scripts); always pass `--json` and poll, or use `atlas term wait <pty> --for idle` once the terminal starts.
+- `atlas wt new` runs the setup script before it answers (it can take minutes). Worktrees work with the app closed.
 - `browser snapshot` → `browser click @eN` → `browser snapshot` is the safe loop; refs expire after each snapshot.
 - Verify changes by reading the file (`atlas file open`) or the terminal output, not by re-running the command.
 
 ## Worktrees
 
 ```bash
-# List all worktrees
+# List all worktrees of this repository (git's, so also the ones Atlas did not make)
 atlas wt ls --json
 
-# Create a worktree with omp, start with a prompt, wait until idle
-atlas wt create --repo /path/to/repo --name fix-login --agent omp --prompt "fix the login bug" --json
-# → {"id":"…","path":"…","terminals":[{"pty":"<pty>",…}]}
-atlas term wait <pty> --for idle
+# A ready worktree, locked for you, with an agent in the app
+atlas wt new fix-login --open --agent omp --prompt "fix the login bug" --json
+# → {"ok":true,"path":"…","branch":"…",…}
 
-# Resolve the worktree from inside a checkout
+# Resolve the worktree from inside a checkout (needs the app)
 atlas wt current --json     # or atlas wt current /path/to/file
 
-# Remove (preserves unmerged branch)
-atlas wt rm <id>
-atlas wt rm <id> --force    # deletes branch too
+# Back up uncommitted work, then remove (only with proof; the branch stays)
+atlas wt save fix-login
+atlas wt done fix-login
+atlas wt restore fix-login   # bring it back
 ```
+
+A refusal is `{"ok":false,"code":"…","next":"…"}`: run `next`, never remove the folder by hand.
 
 ## Terminals
 

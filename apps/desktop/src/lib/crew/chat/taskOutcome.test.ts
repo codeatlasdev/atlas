@@ -3,7 +3,7 @@ import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { failureSentence, finishedSteps, taskHasTerminal, workedMs } from "./taskOutcome.ts";
+import { failureOf, finishedSteps, taskHasTerminal, workedMs } from "./taskOutcome.ts";
 
 // Written by hostd's `engine_error_codes_fixture_is_every_code`: every code an engine failure can carry.
 const ENGINE_CODES: string[] = JSON.parse(
@@ -12,49 +12,50 @@ const ENGINE_CODES: string[] = JSON.parse(
 
 describe("what a failed task says", () => {
 	test("hostd's own codes are sentences, in words a person acts on", () => {
-		expect(failureSentence({ error_code: "crew.approval.expired", error: "x" })).toContain(
+		expect(failureOf({ error_code: "crew.approval.expired", error: "x" }).title).toContain(
 			"no one answered in time",
 		);
-		expect(failureSentence({ error_code: "crew.approval.session_gone", error: "x" })).toContain(
+		expect(failureOf({ error_code: "crew.approval.session_gone", error: "x" }).title).toContain(
 			"session could not be found",
 		);
-		expect(failureSentence({ error_code: "crew.card.expired", error: "x" })).toContain(
+		expect(failureOf({ error_code: "crew.card.expired", error: "x" }).title).toContain(
 			"started by an automation",
 		);
 		// A budget stop keeps its own wording.
-		expect(failureSentence({ error_code: "crew.budget.stopped", error: "stopped" })).toBe(
+		expect(failureOf({ error_code: "crew.budget.stopped", error: "stopped" }).title).toBe(
 			"Stopped from its budget card.",
 		);
 	});
 
-	test("every engine failure hostd can name is a sentence of its own, followed by what the engine said", () => {
+	test("every engine failure hostd can name is a sentence of its own, with what the engine said behind it", () => {
 		expect(ENGINE_CODES.length).toBeGreaterThan(0);
 		const said = "HTTP 402 credit balance is too low (anthropic, claude-sonnet)";
 		const sentences = new Set<string>();
 		for (const code of ENGINE_CODES) {
-			const bare = failureSentence({ error_code: code, error: "" });
-			expect(bare, code).not.toBe("Failed");
-			sentences.add(bare);
+			const bare = failureOf({ error_code: code, error: "" });
+			expect(bare.title, code).not.toBe("Failed");
+			sentences.add(bare.title);
 			// The time limit is hostd's own doing: its English words add nothing to the sentence.
 			if (code === "crew.engine.timeout") {
-				expect(failureSentence({ error_code: code, error: "omp: timed out after 2 h" })).toBe(bare);
+				expect(failureOf({ error_code: code, error: "omp: timed out after 2 h" })).toEqual(bare);
 				continue;
 			}
 			// The provider's own words stay: they name the model, the provider, the status.
-			expect(failureSentence({ error_code: code, error: said }), code).toBe(
-				`${bare} The engine said: ${said}`,
-			);
+			expect(failureOf({ error_code: code, error: said }), code).toEqual({ title: bare.title, detail: said });
 		}
 		expect(sentences.size, "one sentence per code").toBe(ENGINE_CODES.length);
-		expect(failureSentence({ error_code: "crew.engine.billing", error: "" })).toContain("out of credit");
+		expect(failureOf({ error_code: "crew.engine.billing", error: "" }).title).toContain("out of credit");
 	});
 
-	test("an error without a code is shown as it came, cut when it is a wall, and none is one plain word", () => {
-		expect(failureSentence({ error: " engine exited with 1 " })).toBe("engine exited with 1");
-		const wall = failureSentence({ error: "e".repeat(900) });
+	test("an error without a code is the detail, cut when it is a wall, and none is one plain word", () => {
+		expect(failureOf({ error: " engine exited with 1 " })).toEqual({
+			title: "Failed",
+			detail: "engine exited with 1",
+		});
+		const wall = failureOf({ error: "e".repeat(900) }).detail;
 		expect(wall.length).toBe(401);
 		expect(wall.endsWith("…")).toBe(true);
-		expect(failureSentence({})).toBe("Failed");
+		expect(failureOf({})).toEqual({ title: "Failed" });
 	});
 });
 

@@ -47,7 +47,6 @@
 	"crew_workspace_board_no_tasks_match_these_filters": "Nenhuma tarefa corresponde a esses filtros.",
 	"crew_workspace_board_queued": "Na fila",
 	"crew_workspace_board_queued_reason": "Na fila · {reason}",
-	"crew_workspace_board_queued_server_busy": "Na fila · servidor ocupado",
 	"crew_workspace_board_toolbar_7_days": "7 dias",
 	"crew_workspace_board_toolbar_done_range": "Período das concluídas",
 	"crew_workspace_board_toolbar_filter_by_crewmate": "Filtrar por crewmate",
@@ -154,13 +153,6 @@
 			}
 		}
 	],
-	"crew_workspace_queue_checking_engine": "Conferindo o agente",
-	"crew_workspace_queue_cleaning_previous": "Encerrando a tarefa anterior",
-	"crew_workspace_queue_cleanup_stuck": "Os serviços da tarefa anterior não pararam",
-	"crew_workspace_queue_getting_project": "Buscando o projeto",
-	"crew_workspace_queue_group_busy": "Na fila · grupo ocupado",
-	"crew_workspace_queue_preparing_workspace": "Preparando a pasta de trabalho",
-	"crew_workspace_queue_previous_gate": "Conferindo a tarefa anterior",
 	"crew_workspace_row_last_task": "Última tarefa {time}",
 	"crew_workspace_ssh_bad_port": "\"{port}\" não é uma porta. Use um número de 1 a 65535.",
 	"crew_workspace_ssh_close_ipv6": "Feche o endereço IPv6 com ]. Use user@[::1] ou user@[::1]:port.",

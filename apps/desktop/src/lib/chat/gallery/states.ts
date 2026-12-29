@@ -94,6 +94,28 @@ export const STATES: Record<string, () => Props> = {
 			}),
 			composer: composer({ working: true }),
 		}),
+	/** Sent and not taken: the task before it is still closing. */
+	held: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					phase: "queued",
+					sent: { text: PEDIDO, state: "queued" },
+					stage: { code: "cleaning_previous", since: Date.now() - 80_000 },
+				},
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** The provider refused and the engine waits to try again. */
+	retrying: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: PEDIDO } },
+				events: [fx.running, { type: "retrying", why: "overloaded", attempt: 2, max: 5, delay_ms: 60_000 }],
+			}),
+			composer: composer({ working: true }),
+		}),
 	needs: push,
 	"needs-edit": () =>
 		held("Edit", {

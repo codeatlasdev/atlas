@@ -15,9 +15,10 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { faceOf } from "#lib/crew/crewmateFace.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import { heldLine } from "#lib/crew/taskState.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
-	import { actionLabel, elapsed, finishedLabel, queuedLabel } from "#lib/crew/board/boardText.ts";
+	import { actionLabel, elapsed, finishedLabel } from "#lib/crew/board/boardText.ts";
 	import { attentionTitle } from "#lib/crew/run/attentionText.ts";
 	import type { BoardCard, ColumnId } from "#lib/crew/board.ts";
 	import { type DelegationLookup, delegatedByLine, waitingForLine } from "#lib/crew/delegation.ts";
@@ -82,7 +83,7 @@
 			marked("sent").success(m.crew_run_board_retry_sent({ name: card.crewmate.name }));
 		});
 
-	const queued = $derived(column === "queued" ? queuedLabel(card.task, now) : "");
+	const queued = $derived(column === "queued" ? heldLine(card.task, now) : "");
 </script>
 
 <div

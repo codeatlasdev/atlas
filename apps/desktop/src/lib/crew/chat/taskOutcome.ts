@@ -41,18 +41,25 @@ const ENGINE_FAILURES: Record<string, () => string> = {
 
 const clip = (text: string) => (text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text);
 
-/** What a failed task says: a sentence for a code hostd names, else the error it recorded, else one plain word. */
-export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "run">): string {
-	if (t.error_code === APPROVAL_EXPIRED) return m.crew_live_failed_approval_expired();
-	if (t.error_code === CARD_EXPIRED) return m.crew_live_failed_card_expired();
-	if (t.error_code === SESSION_GONE) return m.crew_live_failed_session_gone();
+/**
+ * What a failed task says: the app's own sentence, with the engine's text behind it. Only words this app chose are
+ * ever the title.
+ */
+export function failureOf(t: Pick<CrewmateTask, "error" | "error_code" | "run">): {
+	title: string;
+	detail?: string;
+} {
+	if (t.error_code === APPROVAL_EXPIRED) return { title: m.crew_live_failed_approval_expired() };
+	if (t.error_code === CARD_EXPIRED) return { title: m.crew_live_failed_card_expired() };
+	if (t.error_code === SESSION_GONE) return { title: m.crew_live_failed_session_gone() };
 	// The limit's own words are all there is to it: no detail follows.
-	if (t.error_code === "crew.engine.timeout") return m.crew_chat_engine_failed_timeout();
+	if (t.error_code === "crew.engine.timeout") return { title: m.crew_chat_engine_failed_timeout() };
 	const engine = t.error_code ? ENGINE_FAILURES[t.error_code] : undefined;
-	const text = taskError(t)?.trim();
-	if (engine) return text ? `${engine()} ${m.crew_chat_engine_said({ text: clip(text) })}` : engine();
-	if (!text) return m.crew_chat_task_message_failed();
-	return clip(text);
+	const said = taskError(t)?.trim();
+	// hostd's own endings come worded by `taskError`: that is the sentence.
+	if (!engine && said && taskError(t) !== t.error) return { title: said };
+	const title = engine ? engine() : m.crew_chat_task_message_failed();
+	return said ? { title, detail: clip(said) } : { title };
 }
 
 /** How many steps ended well before the task stopped: the run's calls that finished, else the steps an older server records. */

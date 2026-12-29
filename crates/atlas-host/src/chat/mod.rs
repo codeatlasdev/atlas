@@ -302,6 +302,17 @@ fn for_a_person(cmd: &Cmd) -> bool {
     )
 }
 
+/// Every engine a keeper should hold and `held` does not list is given to it.
+#[cfg(unix)]
+pub(crate) fn park(hub: &Hub, k: &crate::keeper::Keeper, held: &[crate::keeper::Entry]) {
+    let chats: Vec<_> = hub.chat.open.lock().values().cloned().collect();
+    for chat in chats {
+        if let Some(engine) = &chat.inner.lock().engine {
+            engine.park(k, held);
+        }
+    }
+}
+
 /// Read what a hostd that is gone left running.
 pub(crate) fn sweep(hub: &Arc<Hub>) {
     lifecycle::sweep(hub);

@@ -268,6 +268,7 @@ impl Watcher {
                 changed |= s.park(k);
             }
         }
+        crate::chat::park(hub, k, &held);
         if self.hidden && missing == 0 {
             self.restore_ended(&held, hub);
         }

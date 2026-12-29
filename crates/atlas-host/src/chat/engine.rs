@@ -37,6 +37,9 @@ struct Held {
     journal: Shared,
     keeper: PathBuf,
     id: String,
+    /// Its input, output and errors once more, for a keeper that takes over from one that died.
+    #[cfg(unix)]
+    ends: [Option<std::os::fd::OwnedFd>; 3],
     /// Left to the next hostd: its end is not this one's to clear.
     left: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The tasks on its pipes: ended to leave the engine to the next hostd.
@@ -168,6 +171,35 @@ impl Engine {
         let _ = tx.send(write);
     }
 
+    /// Give the keeper of now what it does not hold of this engine: the one that started it died. `false`: a crash of
+    /// hostd would end its turn, and the next look tries again.
+    #[cfg(unix)]
+    pub(crate) fn park(&self, k: &crate::keeper::Keeper, held: &[crate::keeper::Entry]) -> bool {
+        use std::os::fd::AsRawFd;
+        let (Some(mine), Some(pid)) = (&self.held, self.pid) else {
+            return true;
+        };
+        if *self.gone.borrow() || held.iter().any(|e| e.id == mine.id) {
+            return true;
+        }
+        let parked = (|| {
+            // An engine whose input was closed from the start still has three ends to hand over.
+            let null = std::fs::File::options().write(true).open("/dev/null")?;
+            let fds: Vec<_> = mine
+                .ends
+                .iter()
+                .map(|fd| fd.as_ref().map_or(null.as_raw_fd(), AsRawFd::as_raw_fd))
+                .collect();
+            k.park(&mine.id, pid, &fds)
+        })();
+        parked
+            .inspect_err(|e| {
+                // i18n-ignore: log
+                eprintln!("atlas chat: the new keeper did not take an engine: {e}");
+            })
+            .is_ok()
+    }
+
     pub(crate) fn journal(&self) -> Option<&Shared> {
         self.held.as_ref().map(|h| &h.journal)
     }
@@ -184,7 +216,8 @@ impl Engine {
     pub(crate) async fn end(mut self, grace: Duration) {
         self.stdin = None;
         #[cfg(unix)]
-        if let Some(held) = &self.held {
+        if let Some(held) = &mut self.held {
+            held.ends[0] = None;
             // The writer's copy and the keeper's: then it reads the end of its input.
             if let Some(writer) = held.tasks.first() {
                 writer.abort();
@@ -324,9 +357,14 @@ mod keep {
             news: impl Fn(News) + Send + 'static,
         ) -> std::io::Result<Self> {
             let mut tasks = Vec::new();
-            let stdin = match stdin {
-                Some(fd) => {
-                    let pipe = pipe::Sender::from_owned_fd(fd)?;
+            let ends = [
+                stdin.as_ref().map(OwnedFd::try_clone).transpose()?,
+                Some(stdout.try_clone()?),
+                Some(stderr.try_clone()?),
+            ];
+            // Parked after a keeper died, an engine whose input was closed from the start has `/dev/null` for it.
+            let stdin = match stdin.and_then(|fd| pipe::Sender::from_owned_fd(fd).ok()) {
+                Some(pipe) => {
                     let (tx, task) = writer(pipe, Some(keep.journal.clone()));
                     tasks.push(task);
                     // What the last hostd had not finished writing.
@@ -349,14 +387,17 @@ mod keep {
             std::thread::Builder::new()
                 .name("chat-wait".into())
                 .spawn(move || {
+                    // A keeper that replaces itself is asked again. One that died leaves nobody to say the code.
                     let code = exited.unwrap_or_else(|| {
-                        Keeper::at(&dir).wait(&name).unwrap_or_else(|_| {
-                            // The keeper is gone, or it did not start this one: nobody learns its code.
-                            while atlas_core::sys::pid_alive(pid) {
-                                std::thread::sleep(Duration::from_millis(200));
+                        loop {
+                            match Keeper::at(&dir).wait(&name) {
+                                Ok(code) => break code,
+                                Err(_) if atlas_core::sys::pid_alive(pid) => {
+                                    std::thread::sleep(Duration::from_millis(200));
+                                }
+                                Err(_) => break Keeper::at(&dir).wait(&name).unwrap_or(None),
                             }
-                            None
-                        })
+                        }
                     });
                     let _ = ended_tx.send(code);
                 })?;
@@ -382,6 +423,7 @@ mod keep {
                     journal: keep.journal,
                     keeper: keep.dir.to_path_buf(),
                     id,
+                    ends,
                     left,
                     tasks,
                 }),

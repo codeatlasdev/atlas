@@ -778,6 +778,49 @@ fn hello() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_keeper_takes_the_engine_and_a_later_kill_9_cuts_nothing() {
+    for e in [Engine::Omp, Engine::Claude, Engine::Opencode] {
+        let mut rig = Rig::new();
+        let (script, text) = stream(e, 4, &[], &["!wait go"]);
+        rig.script(&script);
+        let c = rig.start().await;
+        let chat = open(&rig, &c, e).await;
+        send(&c, &chat, "m1", "go").await;
+        wait_for("the message to arrive", || rig.prompts(e) == 1).await;
+        let engine = rig.engines();
+        let dir = rig.hostd();
+        let old = atlas_host::keeper::pid(&dir).unwrap();
+        kill9(old);
+        wait_for("a new keeper that holds the engine", || {
+            atlas_host::keeper::pid(&dir).is_some_and(|k| k != old)
+                && atlas_host::keeper::Keeper::at(&dir)
+                    .list()
+                    .is_ok_and(|l| l.iter().any(|t| t.id.starts_with("chat-")))
+        })
+        .await;
+        rig.kill();
+        rig.open_gate("go");
+        let c = rig.start().await;
+        // Nobody learns the exit code of a program whose keeper died: a run that is its own turn (opencode) is then
+        // told as failed, never guessed as done. Every word of it is there all the same.
+        let ends = if e == Engine::Opencode {
+            "failed"
+        } else {
+            "done"
+        };
+        let what = format!("{e:?}: {ends}");
+        let t = until(&c, &chat, &what, |l| l["event"]["phase"] == ends).await;
+        assert_eq!(said(&t), text, "{e:?}");
+        assert_eq!(
+            rig.engines(),
+            engine,
+            "{e:?}: the same process, and no other"
+        );
+        assert_eq!(rig.prompts(e), 1, "{e:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_half_written_when_hostd_dies_reaches_the_engine_whole_and_once() {
     let mut rig = Rig::new();
     let (script, text) = stream(Engine::Claude, 4, &[], &[]);

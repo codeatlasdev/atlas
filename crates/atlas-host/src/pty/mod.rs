@@ -139,7 +139,6 @@ fn note(id: &str) {
     HAD.lock().insert(id.to_string());
 }
 
-#[cfg(unix)]
 pub(crate) fn had(id: &str) -> bool {
     HAD.lock().contains(id)
 }

@@ -208,8 +208,8 @@ pub struct Registry {
     create_base: bool,
     /// How long a write waits for the lock before giving up; [`LOCK_WAIT`] outside tests.
     lock_wait: Duration,
-    /// Sessions the caller knows to be live ([`Registry::keeping`]).
-    keep: HashSet<String>,
+    /// The sessions the caller knows to be live ([`Registry::keeping`]).
+    keep: Option<spared::Keep>,
 }
 
 impl Registry {
@@ -234,7 +234,7 @@ impl Registry {
             dir: base.join("hygiene"),
             create_base: true,
             lock_wait: LOCK_WAIT,
-            keep: HashSet::new(),
+            keep: None,
         }
     }
 
@@ -246,14 +246,8 @@ impl Registry {
             dir: base.join("hygiene"),
             create_base: false,
             lock_wait: LOCK_WAIT,
-            keep: HashSet::new(),
+            keep: None,
         }
-    }
-
-    /// The caller's own live sessions (hostd's terminals): none of its sweeps ends them.
-    pub fn keeping(mut self, sessions: impl IntoIterator<Item = String>) -> Self {
-        self.keep = sessions.into_iter().collect();
-        self
     }
 
     /// A test's own lock budget: one that checks the lock holds (no lost update) must not also

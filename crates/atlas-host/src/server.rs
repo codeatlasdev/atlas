@@ -332,6 +332,15 @@ impl Hub {
         }
     }
 
+    /// Whether terminal `id` is this daemon's and may still run: in the hub and not ended, or had and not in it
+    /// (being started: its record is written before it is registered).
+    fn runs(&self, id: &str) -> bool {
+        match self.sessions.lock().get(id) {
+            Some(s) => s.exited().is_none(),
+            None => crate::pty::had(id),
+        }
+    }
+
     pub(crate) fn sessions_snapshot(&self) -> Vec<Arc<Session>> {
         self.sessions.lock().values().cloned().collect()
     }
@@ -1187,12 +1196,17 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 daemon::keep_copies(sweeps, dir, &registry);
                 let full = sweeps % FULL_SWEEP_EVERY == 1;
                 // What this daemon has live is never an orphan, whatever a record that could not be written says.
-                let live = hub.sessions_snapshot().into_iter().filter(|s| s.exited().is_none());
-                let reg = reg.clone().keeping(live.map(|s| s.id.clone()));
+                let own = Arc::downgrade(&hub);
+                let reg = reg.clone().keeping(move |id| own.upgrade().is_none_or(|hub| hub.runs(id)));
                 let busy = sweeping.clone();
                 // Detached: a reap waits out its SIGTERM grace and must not stall the accept loop;
                 // one at a time, so a slow reap is never doubled up by the next tick.
                 tokio::task::spawn_blocking(move || {
+                    // A machine slow to read.
+                    #[cfg(unix)]
+                    if let Some(ms) = crate::keeper::fault("SWEEP_MS") {
+                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                    }
                     // Record who runs under each live terminal first: a process seen under its
                     // shell is still known after it daemonizes (the tag is unreadable on macOS).
                     let _ = reg.track();

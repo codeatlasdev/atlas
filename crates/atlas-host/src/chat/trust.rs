@@ -343,10 +343,12 @@ fn scan(adapter: &dyn Adapter, folder: &Path, home: &Path) -> Vec<Run> {
     scan.runs
 }
 
+/// The most of an engine's own record that is read (`~/.claude.json` keeps a history per project).
+const MAX_RECORD: u64 = 32 << 20;
+
 /// Whether the engine's own record says the person trusted the repository or this folder. Only read.
 pub(crate) fn claude_trusts(home: &Path, folders: &[PathBuf]) -> bool {
-    let record: Value = std::fs::read(home.join(".claude.json"))
-        .ok()
+    let record: Value = crate::care::limits::read_or_say(&home.join(".claude.json"), MAX_RECORD)
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     folders
@@ -355,9 +357,8 @@ pub(crate) fn claude_trusts(home: &Path, folders: &[PathBuf]) -> bool {
 }
 
 pub(crate) fn codex_trusts(home: &Path, folders: &[PathBuf]) -> bool {
-    let Some(config) = std::fs::read_to_string(home.join(".codex/config.toml"))
-        .ok()
-        .and_then(|t| t.parse::<toml_edit::DocumentMut>().ok())
+    let Some(config) = crate::care::limits::read_or_say(&home.join(".codex/config.toml"), MAX_RECORD)
+        .and_then(|b| String::from_utf8(b).ok()?.parse::<toml_edit::DocumentMut>().ok())
     else {
         return false;
     };
@@ -440,4 +441,22 @@ pub(crate) fn grant(hostd: &Path, listing: &Listing) -> std::io::Result<()> {
         &serde_json::to_vec(&all)?,
         atlas_core::fs::Mode::OwnerOnly,
     )
+}
+
+#[cfg(test)]
+mod limit_tests {
+    /// Not read whole, whatever it says: the person is asked, and the log says why.
+    #[test]
+    fn an_engine_record_over_its_limit_is_not_taken_as_trust() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("repo");
+        std::fs::create_dir_all(d.path().join(".codex")).unwrap();
+        let record = format!(
+            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n#{}\n",
+            repo.display(),
+            " ".repeat(33 << 20)
+        );
+        std::fs::write(d.path().join(".codex/config.toml"), record).unwrap();
+        assert!(!super::codex_trusts(d.path(), &[repo]));
+    }
 }

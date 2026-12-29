@@ -182,7 +182,15 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         text
     } else {
         // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
-        let text = std::fs::read_to_string(&result_file).unwrap_or_default();
+        let text = match crate::care::limits::read_text(&result_file, MAX_REPLY) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
+                let _ = std::fs::remove_file(&result_file);
+                return Err(e.to_string());
+            }
+            Err(_) => String::new(),
+        };
         // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation)
         let _ = std::fs::remove_file(&result_file);
         text

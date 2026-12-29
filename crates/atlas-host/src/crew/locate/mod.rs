@@ -346,7 +346,8 @@ pub(crate) async fn handle_with(
         .ok_or("locate: the runner wrote no DOM report")?;
     let dom: DomReport = serde_json::from_slice(
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
-        &std::fs::read(dom_path).map_err(|e| format!("locate: cannot read the DOM report: {e}"))?,
+        &crate::care::limits::read(dom_path, 32 << 20)
+            .map_err(|e| format!("locate: cannot read the DOM report: {e}"))?,
     )
     .map_err(|e| format!("locate: the DOM report is not valid: {e}"))?;
 

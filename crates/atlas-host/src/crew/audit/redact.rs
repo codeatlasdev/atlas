@@ -127,9 +127,10 @@ pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)>
     }
     let mut v = vec![];
     for (path, _, _) in &files {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Some(bytes) = crate::care::limits::read_or_say(path, 4 << 20) else {
             continue;
         };
+        let text = String::from_utf8_lossy(&bytes);
         for line in text.lines().map(str::trim) {
             if line.starts_with('#') {
                 continue;
@@ -162,7 +163,7 @@ pub(super) fn guarded(mut v: Vec<(String, String)>, hook_token: &str) -> Vec<(St
 
 /// The hook token of this hostd run, from the endpoint file the hook server wrote (`""` when absent).
 pub(super) fn hook_token(base: &std::path::Path) -> String {
-    std::fs::read_to_string(crate::paths::hook_endpoint(base))
+    crate::care::limits::read_text(&crate::paths::hook_endpoint(base), 64 << 10)
         .unwrap_or_default()
         .lines()
         .find_map(|l| l.strip_prefix("ATLAS_HOOK_TOKEN="))

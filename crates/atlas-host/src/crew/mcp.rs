@@ -465,14 +465,28 @@ async fn post_hook(
     path: &str,
     body: &Value,
 ) -> Result<String, String> {
-    let (host, port, token) = env.endpoint();
-    let resp = client
-        .post(format!("http://{host}:{port}{path}"))
-        .header("X-Atlas-Hook-Token", token)
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| format!("{tool}: HTTP error: {e}"))?;
+    // A turn that outlives hostd (it has a file to find hostd by) asks again, the same call, until hostd is back: a
+    // restart is not a refusal. Only the permission channel: nothing else may be done twice.
+    let again =
+        tool == "approve" && std::env::var("ATLAS_HOOK_ENDPOINT").is_ok_and(|f| !f.is_empty());
+    let until = tokio::time::Instant::now() + HOSTD_AWAY;
+    let resp = loop {
+        let (host, port, token) = env.endpoint();
+        let sent = client
+            .post(format!("http://{host}:{port}{path}"))
+            .header("X-Atlas-Hook-Token", token)
+            .json(body)
+            .send()
+            .await;
+        let away = match &sent {
+            Ok(r) => r.status() == reqwest::StatusCode::UNAUTHORIZED,
+            Err(_) => true,
+        };
+        if !(again && away && tokio::time::Instant::now() < until) {
+            break sent.map_err(|e| format!("{tool}: HTTP error: {e}"))?;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    };
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if status.is_success() {
@@ -483,6 +497,9 @@ async fn post_hook(
         .and_then(|v| v["error"].as_str().map(str::to_string))
         .unwrap_or_else(|| format!("{tool}: server returned {status}: {text}")))
 }
+
+/// How long a held turn's permission request waits for a hostd that went away.
+const HOSTD_AWAY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// An MCP tool result holding one text block.
 fn text_result(text: impl Into<String>) -> Value {

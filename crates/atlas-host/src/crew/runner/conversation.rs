@@ -186,6 +186,8 @@ pub(super) async fn run_one_conversational(
         ran_tool: Default::default(),
         limit_resets: Default::default(),
         switched: Default::default(),
+        #[cfg(unix)]
+        taken: Default::default(),
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -218,6 +220,69 @@ pub(super) async fn run_one_conversational(
         format!("{full_prompt}{note}")
     };
     let ran = turn.run(&mut task, &first, &mut slot).await;
+    conclude(&turn, task, ran, slot).await;
+}
+
+/// A turn an earlier hostd began, whose engine the keeper held: its output so far is read again, and it goes on.
+#[cfg(unix)]
+pub(super) async fn run_taken_up(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    engine_cfg: &EngineConfig,
+    mut task: Task,
+    taken: super::takeup::TakenTurn,
+) {
+    let super::takeup::TakenTurn {
+        record,
+        kept,
+        cancel,
+        slot,
+        ..
+    } = taken;
+    let pane_key = pane::key(&crewmate.id, &task.id);
+    let ctx = Ctx::of(hub, &crewmate.id);
+    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id, &task.id);
+    let tickets = super::suspend::TicketGuard::new(hub, &crewmate.id, &task.id, None);
+    let (work_dir, standing) = (record.work_dir.clone(), record.standing.clone());
+    // The minutes it already ran count against its wall limit.
+    hub.crew
+        .budget
+        .add_wall(&task.id, now_s().saturating_sub(record.started));
+    let turn = Turn {
+        hub,
+        crewmate,
+        engine_cfg,
+        work_dir: &work_dir,
+        pane_key: &pane_key,
+        hook: (hook_port, &hook_token),
+        ctx: &ctx,
+        pinned: parking_lot::Mutex::new(Some(record.session.clone())),
+        tickets: &tickets,
+        standing: &standing,
+        ran_tool: Default::default(),
+        limit_resets: Default::default(),
+        switched: Default::default(),
+        taken: parking_lot::Mutex::new(Some((record, kept, cancel))),
+    };
+    let mut slot = Some(slot);
+    // Read only by what starts a turn anew (a conversation the engine lost, another account).
+    let prompt = resume_prompt(&task.prompt);
+    let ran = turn.run(&mut task, &prompt, &mut slot).await;
+    conclude(&turn, task, ran, slot).await;
+}
+
+/// What follows a task's first turn in this hostd: a card, the reply, or the failure.
+async fn conclude(
+    turn: &Turn<'_>,
+    mut task: Task,
+    ran: Result<(String, BTreeMap<String, String>), String>,
+    mut slot: Option<super::slots::Slot>,
+) {
+    let (hub, crewmate, work_dir) = (turn.hub, turn.crewmate, turn.work_dir);
+    // This hostd handed over: the task is the successor's, and nothing of it is recorded or sent from here.
+    if hub.crew.handoff.is_over() {
+        return;
+    }
     // The task waited for an engine account and ended there (stopped, cancelled): it is recorded, nothing more runs.
     if matches!(&ran, Err(e) if e == super::accounts::ENDED) {
         drop(slot);
@@ -243,7 +308,7 @@ pub(super) async fn run_one_conversational(
                         // Full bypass asks nobody and the agent has asked enough: what it said is the result.
                         Card::Finish => {
                             let said = super::action::visible_reply(&reply);
-                            finish_turn(&turn, &mut task, Some((said, env)), &mut slot).await
+                            finish_turn(turn, &mut task, Some((said, env)), &mut slot).await
                         }
                         card => {
                             // Parked on a person, or answered at once (Full bypass): the slot goes back, so another
@@ -256,15 +321,15 @@ pub(super) async fn run_one_conversational(
                                     None
                                 }
                             };
-                            answer_action_turn(&turn, &mut task, &action, answered).await;
+                            answer_action_turn(turn, &mut task, &action, answered).await;
                         }
                     }
                 }
-                _ => finish_turn(&turn, &mut task, Some((reply, env)), &mut slot).await,
+                _ => finish_turn(turn, &mut task, Some((reply, env)), &mut slot).await,
             }
         }
         Err(e) => {
-            super::review::attach(hub, crewmate, &mut task, &work_dir).await;
+            super::review::attach(hub, crewmate, &mut task, work_dir).await;
             finish_task(hub, crewmate, &mut task, Err(e), vec![]);
         }
     }
@@ -321,6 +386,15 @@ struct Turn<'a> {
     /// Whether the account of this attempt is not the one the task was on when `run` began (a move because a plan was used up):
     /// a conversation that cannot continue on the new account is said as that, not as a lost session.
     switched: std::sync::atomic::AtomicBool,
+    /// The turn taken up from the keeper, until the attempt that is it.
+    #[cfg(unix)]
+    taken: parking_lot::Mutex<
+        Option<(
+            crate::crew::engine::held::Record,
+            crate::crew::engine::held::Kept,
+            engine::TurnCancel,
+        )>,
+    >,
 }
 
 impl Turn<'_> {
@@ -359,6 +433,7 @@ impl Turn<'_> {
             // With several accounts for the engine the account is chosen again before every turn: one that came back is
             // used again, one at its limit is passed over, and a task waits here when none is left.
             if crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several())
+                && !self.is_taken_up()
             {
                 match super::accounts::select(hub, crewmate, task, &tried, Some(&mut *slot)).await {
                     super::accounts::Selection::Ready => {}
@@ -400,6 +475,18 @@ impl Turn<'_> {
                 }
                 message.to_string()
             });
+        }
+    }
+
+    /// The next attempt is the engine that already runs.
+    fn is_taken_up(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.taken.lock().is_some()
+        }
+        #[cfg(windows)]
+        {
+            false
         }
     }
 
@@ -484,6 +571,8 @@ impl Turn<'_> {
         if hub.crew.handoff.is_over() {
             return Err(HANDING_OVER.into());
         }
+        #[cfg(unix)]
+        let taken = self.taken.lock().take();
         let pinned = self.pinned.lock().take();
         let session = if fresh {
             crate::crew::store::CrewmateSession::default()
@@ -542,7 +631,15 @@ impl Turn<'_> {
         // Registered for the length of the turn: a cancel or a pause fires it (`runner::cancel_with`).
         // `cancel_with` stores `Cancelled` before it looks the handle up, so one that landed before
         // this registration is seen here instead of being lost.
+        #[cfg(unix)]
+        let (record, kept, cancel) = match taken {
+            Some((record, kept, cancel)) => (Some(record), Some(kept), cancel),
+            None => (None, None, engine::TurnCancel::for_turn()),
+        };
+        #[cfg(windows)]
         let cancel = engine::TurnCancel::for_turn();
+        #[cfg(unix)]
+        let held = self.held_turn(task, &session, &cancel, record, kept);
         // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
         hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());
@@ -587,7 +684,41 @@ impl Turn<'_> {
             ));
             cancel.fire();
         };
+        // A line an earlier hostd applied is read again to rebuild what only memory held: nothing is written or said of it.
+        let replaying = || {
+            #[cfg(unix)]
+            {
+                held.as_ref().is_some_and(|h| h.replaying())
+            }
+            #[cfg(windows)]
+            {
+                false
+            }
+        };
         let tools = |ev: engine::ToolEvent<'_>| {
+            if replaying() {
+                match ev {
+                    engine::ToolEvent::Started { .. } => self
+                        .ran_tool
+                        .store(true, std::sync::atomic::Ordering::Relaxed),
+                    engine::ToolEvent::Finished {
+                        tool,
+                        input,
+                        output,
+                        failed,
+                        ..
+                    } => {
+                        self.ran_tool
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        finished_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        hub.crew
+                            .tape
+                            .record_finished(&task_id, tool, input, output, failed);
+                    }
+                    _ => {}
+                }
+                return;
+            }
             if hub.crew.runs.engine(hub, &crewmate.id, &task_id, &ev) {
                 return;
             }
@@ -782,7 +913,11 @@ impl Turn<'_> {
             }
         };
         // The reply as the engine writes it, for the clients that asked (`crew::stream`).
-        let text = |ev: engine::TextEvent<'_>| hub.crew.runs.text(hub, &crewmate.id, &task_id, ev);
+        let text = |ev: engine::TextEvent<'_>| {
+            if !replaying() {
+                hub.crew.runs.text(hub, &crewmate.id, &task_id, ev)
+            }
+        };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
@@ -792,6 +927,8 @@ impl Turn<'_> {
             .exec()
             .with_recorder(recorder.clone())
             .with_turn_record(turn_record::dir(&hub.crew.store, &crewmate.id));
+        #[cfg(unix)]
+        let exec = exec.with_held(held.clone());
         // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
         // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
         // omp also reads a repository's own MCP servers unless it can be told to load only hostd's (`--only-mcp`): without
@@ -815,7 +952,9 @@ impl Turn<'_> {
         }
         crate::crew::capability::report_unavailable(hub, &crewmate.id, &task_id, &rendered);
         let health = |server: &str, status: &str| {
-            crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)
+            if !replaying() {
+                crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)
+            }
         };
         let agui_dir = hub.crew.store.crewmate_dir(&crewmate.id);
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
@@ -855,6 +994,15 @@ impl Turn<'_> {
             standing: self.standing,
         })
         .await;
+        // Left running for the next hostd: nothing of the turn is recorded here.
+        if cancel.is_left() {
+            return Err(HANDING_OVER.into());
+        }
+        // From here on the turn's end is counted and sent: a hostd that dies now does not do it twice.
+        #[cfg(unix)]
+        if let Some(held) = &held {
+            held.settle();
+        }
         if let Some(r) = &recorder {
             r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
         }
@@ -964,6 +1112,45 @@ impl Turn<'_> {
     }
 }
 
+#[cfg(unix)]
+impl Turn<'_> {
+    /// What the keeper runs, or goes on running, this turn under. `None`: the turn runs as a child of this hostd.
+    fn held_turn(
+        &self,
+        task: &Task,
+        session: &crate::crew::store::CrewmateSession,
+        cancel: &engine::TurnCancel,
+        record: Option<crate::crew::engine::held::Record>,
+        kept: Option<crate::crew::engine::held::Kept>,
+    ) -> Option<std::sync::Arc<crate::crew::engine::held::Held>> {
+        use crate::crew::engine::held;
+        let hub = self.hub;
+        if record.is_none()
+            && (!held::holds_engine(&self.engine_cfg.kind)
+                || self.ctx.isolated().is_some()
+                || hub.crew.dry_run().is_some())
+        {
+            return None;
+        }
+        let record = record.unwrap_or_else(|| held::Record {
+            v: held::VERSION,
+            task: task.id.clone(),
+            kind: self.engine_cfg.kind.clone(),
+            pid: 0,
+            start: 0,
+            boot: atlas_core::sys::boot_id(),
+            started: now_s(),
+            work_dir: self.work_dir.to_string(),
+            secret: cancel.secret().unwrap_or_default().to_string(),
+            session: session.clone(),
+            standing: self.standing.to_string(),
+            permissions: super::takeup::permissions(hub, self.crewmate, task),
+            settling: false,
+        });
+        super::takeup::hold(hub, self.crewmate, task, record, kept, self.hook)
+    }
+}
+
 /// Wait for the user's answer to `action` (the task is parked), then run it as the next turn. `answered`: Full bypass
 /// already answered it (`full_bypass::answers_card`): nothing is parked and nobody is waited for.
 async fn answer_action_turn(
@@ -980,6 +1167,9 @@ async fn answer_action_turn(
     // An agent may ask again after an answer (a remote agent with two interrupts, an agent with a second question): the
     // turn that carried the answer can park the task on the next card, as often as it asks.
     loop {
+        // The turn that asked is over, whatever becomes of the answer.
+        #[cfg(unix)]
+        super::takeup::release(hub, &crewmate.id, &task.id);
         let follow_up = match answered.take() {
             Some(automatic) => automatic,
             None => {
@@ -1080,6 +1270,8 @@ async fn finish_turn(
         };
         // Waiting for another agent holds no slot: the child may need the one this agent had.
         drop(slot.take());
+        #[cfg(unix)]
+        super::takeup::release(hub, &crewmate.id, &task.id);
         let Some(follow_up) = super::delegated::wait(hub, crewmate, task, &child).await else {
             return;
         };

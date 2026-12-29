@@ -56,6 +56,11 @@ pub(crate) struct Handoff {
     holding: AtomicBool,
     /// The terminal agents recovery found alive for a running task, by task id, until the worker takes them up.
     adopted: Mutex<std::collections::HashMap<String, Arc<Session>>>,
+    /// The headless turns recovery took up from the keeper (`takeup`), by task id, until the worker takes them up.
+    #[cfg(unix)]
+    turns: Mutex<std::collections::HashMap<String, super::takeup::TakenTurn>>,
+    /// Every task whose turn this hostd took up: a call it held before the restart is asked again as that call.
+    took_up: Mutex<std::collections::HashSet<String>>,
     /// What recovery waits for: the old hostd letting go of the handoff, which it does once its turns ended.
     hold: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     /// The kills of the cancels received while holding. Its lock also orders [`Handoff::defer_kill`] and the end of the hold, so a
@@ -77,6 +82,31 @@ impl Handoff {
     /// The agent recovery left running for `task`, if it still waits for its worker.
     pub(crate) fn take_adopted(&self, task: &str) -> Option<Arc<Session>> {
         self.adopted.lock().remove(task)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn hold_turn(&self, task: &str, taken: super::takeup::TakenTurn) {
+        self.took_up.lock().insert(task.to_string());
+        self.turns.lock().insert(task.to_string(), taken);
+    }
+
+    #[cfg(unix)]
+    pub(super) fn take_turn(&self, task: &str) -> Option<super::takeup::TakenTurn> {
+        self.turns.lock().remove(task)
+    }
+
+    /// The `(crewmate, task)` of every taken up turn no worker has yet.
+    #[cfg(unix)]
+    pub(super) fn waiting_turns(&self) -> Vec<(String, String)> {
+        self.turns
+            .lock()
+            .iter()
+            .map(|(task, t)| (t.crewmate.clone(), task.clone()))
+            .collect()
+    }
+
+    pub(crate) fn took_up(&self, task: &str) -> bool {
+        self.took_up.lock().contains(task)
     }
 
     /// Nothing starts a worker until recovery has run ([`end_hold`]).
@@ -179,6 +209,11 @@ pub(crate) async fn end_turns(hub: &Hub) {
             .map(|(task, cancel)| (task.clone(), cancel.clone()))
             .collect();
         for (task, cancel) in &turns {
+            // The keeper holds this one: the successor takes it up.
+            if cancel.is_held() {
+                cancel.leave();
+                continue;
+            }
             if audited.insert(task.clone()) {
                 let owner = crewmates
                     .iter()
@@ -191,7 +226,10 @@ pub(crate) async fn end_turns(hub: &Hub) {
             }
             cancel.fire();
         }
-        if turns.is_empty() && crate::crew::engine::launch::ending() == 0 {
+        let unstarted = handoff_turns(hub);
+        if turns.iter().all(|(task, _)| unstarted.contains(task))
+            && crate::crew::engine::launch::ending() == 0
+        {
             // Twice in a row: a turn that passed its check just before the switch registers within a few milliseconds.
             quiet += 1;
             if quiet >= 3 {
@@ -205,6 +243,17 @@ pub(crate) async fn end_turns(hub: &Hub) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The taken up turns no worker runs: left as they are, their handles never go.
+#[cfg(unix)]
+fn handoff_turns(hub: &Hub) -> HashSet<String> {
+    hub.crew
+        .handoff
+        .waiting_turns()
+        .into_iter()
+        .map(|(_, task)| task)
+        .collect()
 }
 
 /// [`recover`](super::recover) now, or once the old hostd has let go of the handoff when this one was handed over (its turns

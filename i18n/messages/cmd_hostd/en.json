@@ -249,6 +249,7 @@
 	"cmd_hostd_term_would_lose": "Not closed: {name} has work running (helpers: {helpers}, commands: {commands}). Run it again with --force to end it anyway.",
 	"cmd_hostd_terminal_untitled": "terminal",
 	"cmd_hostd_turn_may_still_run": "Not run again: the agent of the interrupted turn may still be running (process {pids}). End it, then send the task again.",
+	"cmd_hostd_turn_result_unknown": "hostd stopped while the result of this task was being recorded and sent, so whether it went out is unknown. It was not run again.",
 	"cmd_hostd_upgrade_failed": "Live upgrade of the terminal host failed: {error}",
 	"cmd_hostd_upgrade_lost_terminals": "the upgraded terminal host lost terminals ({before} -> {after})",
 	"cmd_hostd_upgrade_no_start": "the upgraded terminal host did not come up",

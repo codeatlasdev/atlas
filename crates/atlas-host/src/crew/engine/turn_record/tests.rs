@@ -122,7 +122,7 @@ fn a_group_whose_leader_left_is_not_signalled_when_it_is_somebody_elses() {
         now() - 60,
         &rig.path("tree"),
     );
-    end_all(&rig.store, MATE);
+    end_all(&rig.store, MATE, &Default::default());
     assert!(!gone(stranger), "a stranger's process was ended");
 }
 
@@ -137,7 +137,7 @@ fn what_a_turn_left_in_its_tree_ends_when_its_leader_is_gone() {
         since,
         &rig.path("tree"),
     );
-    end_all(&rig.store, MATE);
+    end_all(&rig.store, MATE, &Default::default());
     assert!(gone(member), "what the turn left runs on");
 }
 
@@ -149,7 +149,7 @@ fn a_record_of_another_boot_signals_nothing_and_goes() {
         let start = atlas_core::procs::start_time(pid).unwrap();
         let name = format!("t1.{pid}");
         rig.note(&name, boot, start, &rig.path("tree"));
-        end_all(&rig.store, MATE);
+        end_all(&rig.store, MATE, &Default::default());
         assert!(!gone(pid), "signalled on a record of boot {boot:?}");
         assert!(!rig.records().join(name).exists());
     }
@@ -166,7 +166,7 @@ fn links_and_names_that_are_no_record_are_left_alone() {
     std::os::unix::fs::symlink(rig.records().join("real"), &linked).unwrap();
     rig.note("t1.notanumber", &boot, start, &rig.path("tree"));
     rig.note("t1.0", &boot, start, &rig.path("tree"));
-    assert_eq!(end_all(&rig.store, MATE), vec![]);
+    assert_eq!(end_all(&rig.store, MATE, &Default::default()), vec![]);
     assert!(!gone(pid), "a link was followed");
     for name in ["real", "t1.notanumber", "t1.0"] {
         assert!(rig.records().join(name).exists(), "{name}");
@@ -179,11 +179,11 @@ fn an_intent_holds_its_task_only_when_a_process_of_that_turn_is_found() {
     let boot = atlas_core::sys::boot_id();
     let since = now();
     rig.note("quiet.starting", &boot, since, &rig.path("tree"));
-    assert_eq!(end_all(&rig.store, MATE), vec![]);
+    assert_eq!(end_all(&rig.store, MATE, &Default::default()), vec![]);
     let pid = rig.leader("tree");
     rig.note("t1.starting", &boot, since, &rig.path("tree"));
     assert_eq!(
-        end_all(&rig.store, MATE),
+        end_all(&rig.store, MATE, &Default::default()),
         vec![Held {
             task_id: "t1".into(),
             pids: vec![pid]

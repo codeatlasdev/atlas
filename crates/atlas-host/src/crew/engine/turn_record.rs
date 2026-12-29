@@ -149,10 +149,16 @@ fn end(pid: u32, pane: &str, note: &Note) {
 
 /// End what an earlier hostd left running for this crewmate, whatever became of the task. What is returned could not be
 /// ended because it is only guessed: a process of a turn that was starting and was never noted.
-pub(crate) fn end_all(store: &CrewStore, crewmate_id: &str) -> Vec<Held> {
+pub(crate) fn end_all(
+    store: &CrewStore,
+    crewmate_id: &str,
+    keep: &std::collections::HashSet<String>,
+) -> Vec<Held> {
     let boot = atlas_core::sys::boot_id();
     let (mut notes, stale): (Vec<Note>, Vec<Note>) = notes(store, crewmate_id)
         .into_iter()
+        // A turn this hostd takes up (`held`) goes on, and its note stays for the hostd after it.
+        .filter(|n| !keep.contains(&n.task_id))
         .partition(|n| !boot.is_empty() && atlas_core::sys::same_boot(&n.boot, &boot));
     // The noted processes first: an intent left beside one of them says nothing more.
     notes.sort_by_key(|n| n.pid.is_none());

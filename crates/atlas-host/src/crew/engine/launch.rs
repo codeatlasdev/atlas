@@ -82,6 +82,9 @@ pub struct Exec {
     rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
     /// Where the processes of a turn are written down while they run (`engine::turn_record`).
     turn: Option<std::sync::Arc<std::path::PathBuf>>,
+    /// The engine's own process of this turn is the keeper's (`engine::held`).
+    #[cfg(unix)]
+    held: Option<std::sync::Arc<super::held::Held>>,
 }
 
 impl Exec {
@@ -138,6 +141,23 @@ impl Exec {
     pub(crate) fn with_turn_record(mut self, dir: std::path::PathBuf) -> Self {
         self.turn = Some(std::sync::Arc::new(dir));
         self
+    }
+
+    /// This executor, with the engine's process held by the keeper.
+    #[cfg(unix)]
+    pub(crate) fn with_held(mut self, held: Option<std::sync::Arc<super::held::Held>>) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// The file a held turn's MCP server reads hostd's address from, for every call: it outlives the hostd that started it.
+    /// Empty otherwise.
+    fn hook_endpoint_file(&self) -> String {
+        #[cfg(unix)]
+        if let Some(held) = &self.held {
+            return held.endpoint.clone();
+        }
+        String::new()
     }
 
     /// The recorded turn of a dry run.
@@ -233,9 +253,9 @@ impl TurnCtx<'_> {
     /// approval extension and the MCP server all read them, so a crewmate secret must never replace them.
     pub fn atlas_env(&self) -> [(&'static str, String); 7] {
         [
-            // Never a file: what reads the endpoint file before the environment (the crew MCP server, the git helper) must find none
-            // here and use the per-task values below, whatever hostd inherited or a secret of the crewmate names.
-            ("ATLAS_HOOK_ENDPOINT", String::new()),
+            // What reads the endpoint file before the environment (the crew MCP server, the git helper) must find none here, or
+            // the task's own for a turn that outlives hostd: never what hostd inherited or a secret of the crewmate names.
+            ("ATLAS_HOOK_ENDPOINT", self.exec.hook_endpoint_file()),
             ("ATLAS_HOOK_PORT", self.hook_port.to_string()),
             ("ATLAS_HOOK_TOKEN", self.hook_token.to_string()),
             ("ATLAS_CREWMATE_ID", self.crewmate_id.to_string()),
@@ -449,7 +469,20 @@ async fn output_lines_to(
     if let Some((client, user)) = &exec.iso {
         return output_isolated(client, user, &cmd, cancel, name, on_line).await;
     }
-    let _ = exec;
+    // Only the engine's own process, the one whose lines are read as they come: not a probe of the same turn.
+    #[cfg(unix)]
+    let on_line = {
+        let mut on_line = on_line;
+        if let Some(held) = &exec.held
+            && on_line.is_some()
+        {
+            let lines = on_line.as_mut().map(|f| &mut **f as &mut LineSink<'_>);
+            if let Some(ran) = held.run(&cmd, cancel, name, lines).await {
+                return ran;
+            }
+        }
+        on_line
+    };
     let mut c = tokio_cmd(&cmd);
     // Nothing to send: a CLI that reads its stdin to the end before it starts (`omp -p`, `opencode run`, codex) gets its EOF at once
     // and not hostd's own stdin, which an open pipe or a terminal never ends (the reply summary hung on it, #1060). Through the

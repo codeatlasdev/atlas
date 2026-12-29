@@ -94,6 +94,14 @@ pub(crate) fn interrupted_for_fixture(t: Task) -> Task {
 /// Bring back the in-flight tasks of every crewmate. Runs once, when hostd starts.
 pub(crate) fn recover(hub: &Hub) {
     let store = &hub.crew.store;
+    // The headless turns the keeper still holds: taken up, or ended before anything else looks at their tasks.
+    #[cfg(unix)]
+    let super::takeup::Recovered { taken, unknown } = super::takeup::recover(hub);
+    #[cfg(windows)]
+    let (taken, unknown) = <(
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
+    )>::default();
     // The endpoint files a crash left for tasks whose tokens died with hostd (`task_hooks`); the resumed ones write theirs again.
     hub.crew.task_hooks.sweep(store);
     let mut kept: std::collections::HashSet<String> = Default::default();
@@ -101,7 +109,7 @@ pub(crate) fn recover(hub: &Hub) {
     // Before anything is queued: a worker started for one task must not find another's old engine in the tree.
     let mut held = std::collections::HashMap::new();
     for crewmate in &crewmates {
-        for h in end_old_turns(hub, crewmate) {
+        for h in end_old_turns(hub, crewmate, &taken) {
             held.insert(h.task_id, h.pids);
         }
     }
@@ -117,6 +125,18 @@ pub(crate) fn recover(hub: &Hub) {
                 TaskState::Queued if super::is_known(hub, &crewmate.id, &t.id) => {}
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
                 TaskState::Running => {
+                    if taken.contains(&t.id) {
+                        adopted.push(t);
+                        continue;
+                    }
+                    if unknown.contains(&t.id) {
+                        let why = atlas_i18n::t_in!(
+                            hub.crew.telegram.lang(),
+                            "cmd_hostd_turn_result_unknown"
+                        );
+                        fail(hub, crewmate, &t, why.to_string());
+                        continue;
+                    }
                     // An agent a live upgrade handed over (the terminals move to the new hostd, children untouched) with its
                     // hook token keeps running: the task stays `running` and its worker takes the agent up (`handoff`). No
                     // second agent starts and the task is not queued again.
@@ -185,8 +205,12 @@ pub(crate) fn recover(hub: &Hub) {
 /// it next writes to its dead pipe). Run as the crew user, each process was written down (`engine::turn_record`). Run as
 /// the crewmate's own user, the helper ends it: by task when the task has a cgroup of its own, and else with everything of
 /// that user, which only happens while no terminal of the crewmate is alive.
-fn end_old_turns(hub: &Hub, crewmate: &Crewmate) -> Vec<Held> {
-    let held = crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id);
+fn end_old_turns(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    taken: &std::collections::HashSet<String>,
+) -> Vec<Held> {
+    let held = crate::crew::engine::turn_record::end_all(&hub.crew.store, &crewmate.id, taken);
     #[cfg(unix)]
     end_old_isolated_turns(hub, crewmate);
     held
@@ -204,6 +228,11 @@ fn hold_back(hub: &Hub, crewmate: &Crewmate, t: &Task, pids: &[u32]) {
         "cmd_hostd_turn_may_still_run",
         pids = pids
     );
+    fail(hub, crewmate, t, error.to_string());
+}
+
+/// End a `running` task as a restart leaves one it does not run again.
+fn fail(hub: &Hub, crewmate: &Crewmate, t: &Task, error: String) {
     let stored = hub.crew.store.update_task(&crewmate.id, &t.id, |stored| {
         if stored.state != TaskState::Running {
             return Err(NOT_RUNNING.to_string());
@@ -220,6 +249,11 @@ fn hold_back(hub: &Hub, crewmate: &Crewmate, t: &Task, pids: &[u32]) {
         stored.finished_at = Some(now_s());
         Ok(())
     });
+    if stored.is_ok()
+        && let Some(ended) = hub.crew.store.task(&crewmate.id, &t.id)
+    {
+        super::outcome::audit_task(hub, &crewmate.id, "task_finished", &ended);
+    }
     if let Err(e) = stored
         && e != NOT_RUNNING
     {

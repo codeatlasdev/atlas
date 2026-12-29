@@ -1506,6 +1506,10 @@ async fn decide_call(
     can_approve: bool,
 ) -> Reply {
     let started = Instant::now();
+    // A call an engine makes again the moment hostd is back waits for recovery to say whose turn it is.
+    while hub.crew.handoff.is_holding() {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     // Subscribed before the first look: a change from here on wakes the wait below.
     let mut changes = hub.crew.approvals.changed.subscribe();
     changes.borrow_and_update();
@@ -1802,8 +1806,11 @@ async fn decide_call(
                 tool.clone(),
                 hash.clone(),
             );
-            let reasked = hub.crew.approvals.interrupted.lock().get(&key).cloned();
-            let Some(mut prompt) = hub.agents.open(
+            let mut reasked = hub.crew.approvals.interrupted.lock().get(&key).cloned();
+            // The turn went on through the restart and makes the same call again: it is the same card, under the same id.
+            let same = reasked.take_if(|_| hub.crew.handoff.took_up(&task_id));
+            let Some(mut prompt) = hub.agents.open_as(
+                same.as_deref(),
                 pane,
                 agent,
                 payload,

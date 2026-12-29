@@ -247,7 +247,7 @@ impl Chats {
     }
 
     #[cfg(unix)]
-    fn keeper(&self) -> Option<PathBuf> {
+    pub(crate) fn keeper(&self) -> Option<PathBuf> {
         self.keeper.lock().clone()
     }
     pub(crate) fn name_agent(&self, connection: u64) {

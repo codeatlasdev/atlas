@@ -68,6 +68,8 @@ pub(crate) mod oneshot;
 mod summary;
 pub(crate) use summary::Health as SummaryHealth;
 pub(crate) mod suspend;
+#[cfg(unix)]
+mod takeup;
 mod tape;
 pub(crate) mod tree;
 mod uncertain;
@@ -368,12 +370,16 @@ fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool, audited: bool) 
 /// `crew_pause`: cancel every running task with `reason` as its error. Queued tasks stay queued,
 /// and the workers stop at their next pop (`run_worker` checks the switch).
 pub(crate) fn cancel_all(hub: &Hub, reason: &str) {
-    let running: Vec<(String, String)> = {
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut running: Vec<(String, String)> = {
         let map = hub.crew.runners.0.lock();
         map.iter()
             .flat_map(|(c, r)| r.running.iter().map(|t| (c.clone(), t.clone())))
             .collect()
     };
+    // A turn recovery took up whose worker has not started runs too.
+    #[cfg(unix)]
+    running.extend(hub.crew.handoff.waiting_turns());
     for (crewmate_id, task_id) in running {
         if let Err(e) = cancel_with(hub, &hub.crew.store, &crewmate_id, &task_id, Some(reason)) {
             // i18n-ignore: log
@@ -482,8 +488,13 @@ pub(crate) fn cancel_with(
     // After the log's lock is let go: clearing a taint mark reads the log.
     crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
 
-    // An agent a live upgrade left running whose worker has not taken it up yet is the task's too.
-    let adopted = hub.crew.handoff.take_adopted(task_id).is_some();
+    // An agent a live upgrade left running whose worker has not taken it up yet is the task's too, and so is a turn recovery
+    // took up from the keeper.
+    #[cfg(unix)]
+    let turn = takeup::drop_taken(hub, task_id);
+    #[cfg(windows)]
+    let turn = false;
+    let adopted = hub.crew.handoff.take_adopted(task_id).is_some() || turn;
     if adopted {
         hub.crew.task_hooks.revoke(store, crewmate_id, task_id);
     }
@@ -872,10 +883,20 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, task: Task) {
         () = watchdog::tell_stalls(hub, &crewmate_id, &task_id) => {}
         () = tell_start(hub, &crewmate_id, &task_id) => {}
     }
+    #[cfg(unix)]
+    takeup::release(hub, &crewmate_id, &task_id);
     hub.crew.runs.forget_activity(&task_id);
 }
 
 async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
+    // A turn recovery took up from the keeper was admitted and started by the hostd before: only its run is taken up.
+    #[cfg(unix)]
+    if let Some(taken) = hub.crew.handoff.take_turn(&task.id)
+        && let Some(engine_cfg) = &crewmate.engine
+    {
+        conversation::run_taken_up(hub, crewmate, engine_cfg, task, taken).await;
+        return;
+    }
     // A task from GitHub answers there from the start, so a failure before the agent even runs
     // (project checkout, GitHub login) still edits a comment instead of leaving the issue silent.
     reporting::start(hub, crewmate, &mut task).await;

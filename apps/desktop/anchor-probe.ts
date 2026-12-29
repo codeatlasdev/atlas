@@ -12,6 +12,8 @@ const cases = {
 	innerhidden: box(`<div style="overflow:hidden;position:relative">${rows(40, 14)}</div>`),
 	padded: box(`<div id="p" style="overflow:hidden;position:relative">${rows(40, 14)}</div>`),
 	transformed: box(`<div style="position:relative;height:4000px"><div style="position:absolute;inset:0 0 auto 0;transform:translateY(0px)">${rows(40, 14)}</div></div>`),
+	translated: box(`<div style="position:relative;height:4000px;overflow:hidden"><div style="position:absolute;inset:0 0 auto 0;transform:translateY(1300px)">${rows(20, 1)}</div></div>`),
+	topped: box(`<div style="position:relative;height:4000px;overflow:hidden"><div style="position:absolute;inset:0 0 auto 0;top:1300px">${rows(20, 1)}</div></div>`),
 	noanchoroverflow: box(rows(40, 14), "overflow-anchor:none;"),
 };
 cases.windowed = box(`<div id="w" style="overflow:hidden;position:relative;margin-top:auto;flex:none"></div>`, "display:flex;flex-direction:column;overflow-anchor:none;") + `<script>

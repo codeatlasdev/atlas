@@ -254,7 +254,7 @@
 			style:height={tail ? undefined : `${total}px`}
 			style:padding-top={tail ? `${offset}px` : undefined}
 		>
-			<div class="win" style:transform={tail ? undefined : `translateY(${offset}px)`}>
+			<div class="win" style:top={tail ? undefined : `${offset}px`}>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"

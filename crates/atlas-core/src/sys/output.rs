@@ -85,6 +85,9 @@ mod imp {
         mine: [HANDLE; 2],
     }
 
+    // SAFETY: handles of the process, not of a thread: any thread may use or close them.
+    unsafe impl Send for Saved {}
+
     fn get(which: u32) -> HANDLE {
         // SAFETY: no preconditions.
         unsafe { GetStdHandle(which) }

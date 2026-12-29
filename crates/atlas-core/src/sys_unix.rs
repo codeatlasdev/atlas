@@ -185,6 +185,39 @@ pub fn wait_readable(
     Ok(())
 }
 
+/// Sleep until `fd` takes more, or `wake` can be read: `[writable, woken]`. A broken or hung-up `fd` counts as
+/// writable: the write says what is wrong.
+pub fn wait_to_write(fd: std::os::fd::RawFd, wake: std::os::fd::RawFd) -> io::Result<[bool; 2]> {
+    let mut polled = [(fd, libc::POLLOUT), (wake, libc::POLLIN)].map(|(fd, events)| libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    });
+    // SAFETY: two valid pollfds.
+    let n = unsafe { libc::poll(polled.as_mut_ptr(), 2, -1) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(polled.map(|p| p.revents != 0))
+}
+
+/// One `write` that does not wait, `WouldBlock` when nothing goes. `O_NONBLOCK` is taken back after it: the flag is
+/// of the open file, which a pty master shares with its reader, the keeper and whichever hostd takes it over.
+pub fn write_nowait(fd: std::os::fd::RawFd, bytes: &[u8]) -> io::Result<usize> {
+    // SAFETY: fcntl on a descriptor number; a bad one is an error.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    // SAFETY: as above.
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `bytes` is valid for its length.
+    let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+    let wrote = usize::try_from(n).map_err(|_| io::Error::last_os_error());
+    // SAFETY: as above.
+    unsafe { libc::fcntl(fd, libc::F_SETFL, flags) };
+    wrote
+}
+
 /// Room for `bytes` that the peer of this socket has not read yet.
 pub fn set_send_buffer(fd: std::os::fd::RawFd, bytes: i32) {
     // SAFETY: an int option with its own size.

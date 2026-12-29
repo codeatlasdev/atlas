@@ -38,7 +38,6 @@ mod tests;
 mod tests_keeper;
 
 use std::collections::{HashMap, VecDeque};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -160,7 +159,8 @@ fn save(dir: &Path, id: &str, what: &Saved) {
 struct Io {
     /// `None` in pipe mode (no terminal to resize).
     master: Option<Master>,
-    writer: Box<dyn Write + Send>,
+    /// `None` once the thread of `input` has it.
+    writer: Option<input::Writer>,
 }
 
 struct Buf {

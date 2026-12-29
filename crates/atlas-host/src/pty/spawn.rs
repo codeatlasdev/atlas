@@ -3,7 +3,7 @@
 use crate::crew::engine::launch::start_dir;
 #[cfg(unix)]
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ fn login_shell() -> String {
 /// A started child, before it becomes a [`Session`].
 struct Child {
     reader: Box<dyn Read + Send>,
-    writer: Box<dyn Write + Send>,
+    writer: super::input::Writer,
     /// `None` in pipe mode.
     master: Option<Master>,
     pid: Option<u32>,
@@ -101,6 +101,9 @@ fn spawn_pipe(argv: &[String], cwd: &str, env: Vec<(String, String)>) -> Result<
     let pid = Some(child.id());
     Ok(Child {
         reader: Box::new(stdout),
+        #[cfg(unix)]
+        writer: std::os::fd::OwnedFd::from(stdin).into(),
+        #[cfg(windows)]
         writer: Box::new(stdin),
         master: None,
         pid,
@@ -194,11 +197,17 @@ fn spawn_pty(
     // i18n-ignore: context of an error chain (the syscall that failed), read in logs
     let reader = pair.master.try_clone_reader().context("pty reader")?;
     // i18n-ignore: context of an error chain (the syscall that failed), read in logs
+    #[cfg(windows)]
     let writer = pair.master.take_writer().context("pty writer")?;
+    let master = Master::Pty(pair.master);
+    // Not `take_writer`: dropping its writer types an end-of-file, and waits for room to do so.
+    // i18n-ignore: context of an error chain (the syscall that failed), read in logs
+    #[cfg(unix)]
+    let writer = master.dup_file().context("pty writer")?;
     Ok(Child {
         reader,
         writer,
-        master: Some(Master::Pty(pair.master)),
+        master: Some(master),
         pid,
         wait: Box::new(move || {
             child.wait().ok().map(|st| {
@@ -264,7 +273,7 @@ fn spawn_isolated(
     Ok((
         Child {
             reader: Box::new(reader),
-            writer: Box::new(writer),
+            writer,
             master: Some(Master::Fd(fd)),
             pid: Some(sp.pid),
             wait: iso.waiter(),
@@ -359,7 +368,7 @@ fn spawn_kept(
     Some((
         Child {
             reader: Box::new(reader),
-            writer: Box::new(writer),
+            writer,
             master: Some(Master::Fd(master)),
             pid: Some(pid),
             wait: super::lifecycle::waiter(&base, id, Some(pid)),
@@ -644,7 +653,7 @@ impl Session {
                 size: (req.cols, req.rows),
                 io: Some(Io {
                     master: child.master,
-                    writer: child.writer,
+                    writer: Some(child.writer),
                 }),
                 buf,
                 #[cfg(unix)]

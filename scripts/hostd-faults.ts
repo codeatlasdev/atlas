@@ -38,7 +38,7 @@ export const FAULTS: Fault[] = [
 	{ id: "stuck-client", fault: "a client stops reading", tests: ["keeper_faults::a_client_that_never_reads_does_not_freeze_the_keeper"] },
 	{ id: "chat-turn", fault: "hostd is killed or updated while a chat's turn runs", tests: ["chat_keeper::kill_9_while_text_streams_keeps_every_engine_and_every_word_once", "chat_keeper::an_update_of_hostd_in_the_middle_of_a_turn_cuts_nothing"] },
 	{ id: "crew-turn", fault: "hostd is killed or updated while a crewmate's turn runs", tests: ["crew_keeper::a_killed_hostd_takes_the_turn_up_again", "crew_keeper::an_update_leaves_the_turn_running"] },
-	{ id: "budgets", fault: "hostd's memory, CPU, start and recovery with a few terminals", budgets: ["start_to_first_answer_ms", "footprint_4_terminals_mb", "footprint_per_terminal_mb", "idle_cpu_percent", "recover_20_terminals_ms"], tests: ["keeper::measure_hostd_budgets"] },
+	{ id: "budgets", fault: "hostd's memory, CPU, start and recovery with a few terminals", budgets: ["start_to_first_answer_ms", "footprint_4_terminals_mb", "footprint_per_terminal_mb", "idle_cpu_percent", "recover_20_terminals_ms"], tests: ["budgets::measure_hostd_budgets"] },
 	{ id: "300mb-transcript", fault: "a client reads a 300 MB session", long: true, budgets: ["big_session_growth_mb", "big_session_echo_p99_ms"], tests: ["host:agents/reader_measure::measure_big_session"] },
 	{ id: "measures", fault: "the other measurements", long: true, tests: ["host:agents/reader_measure::measure_overview", "keeper::measure_echo_latency_and_throughput", "chat_keeper::measure_the_time_to_the_first_word", "chat_keeper::measure_twenty_chats_at_rest_first_word", "chat_keeper::measure_the_time_to_the_first_word_after_kill_9"] },
 ];

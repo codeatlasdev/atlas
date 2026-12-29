@@ -247,6 +247,10 @@ mod tests {
             assert!(!text.is_empty());
         }
         w.look(d.path(), &care, Duration::from_secs(9), Some(150));
-        assert_eq!(care.report().stuck.unwrap().at_ms, stuck.at_ms, "once per episode");
+        assert_eq!(
+            care.report().stuck.unwrap().at_ms,
+            stuck.at_ms,
+            "once per episode"
+        );
     }
 }

@@ -96,8 +96,8 @@ mod imp {
     }
 
     pub fn redirect(to: &PipeWriter) -> io::Result<Saved> {
-        let mine = [to.try_clone()?, to.try_clone()?]
-            .map(|w| OwnedHandle::from(w).into_raw_handle());
+        let mine =
+            [to.try_clone()?, to.try_clone()?].map(|w| OwnedHandle::from(w).into_raw_handle());
         let saved = Saved {
             out: get(STD_OUTPUT_HANDLE),
             err: get(STD_ERROR_HANDLE),

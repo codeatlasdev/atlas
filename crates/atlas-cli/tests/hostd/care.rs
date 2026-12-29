@@ -70,7 +70,10 @@ fn write(dir: &Path, file: &str, data: &[u8]) {
 
 async fn a_terminal_works(c: &HostClient, dir: &Path) {
     let p = c
-        .call("pty_create", json!({"cwd": dir, "argv": ["/bin/cat"], "cols": 80, "rows": 24}))
+        .call(
+            "pty_create",
+            json!({"cwd": dir, "argv": ["/bin/cat"], "cols": 80, "rows": 24}),
+        )
         .await
         .unwrap();
     let id = p["pty"].as_str().unwrap().to_string();
@@ -80,7 +83,11 @@ async fn a_terminal_works(c: &HostClient, dir: &Path) {
 #[tokio::test]
 async fn a_log_over_its_limit_is_cut_at_start() {
     let d = tempfile::tempdir().unwrap();
-    write(d.path(), "hostd.log", "noise line\n".repeat(2 << 20).as_bytes());
+    write(
+        d.path(),
+        "hostd.log",
+        "noise line\n".repeat(2 << 20).as_bytes(),
+    );
     let (_h, _c) = start(d.path(), &[]).await;
     let len = |n: &str| std::fs::metadata(d.path().join(n)).map_or(0, |m| m.len());
     let total = len("hostd.log") + len("hostd.log.1");
@@ -102,12 +109,28 @@ async fn folders_of_records_are_not_crewmates_and_a_broken_one_is_said_once() {
     c.call("shutdown", json!({})).await.unwrap();
     wait_for("the pid file to go", || !paths::pid(d.path()).exists()).await;
     let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
-    let said: Vec<&str> = log.lines().filter(|l| l.contains("skipped, unreadable")).collect();
+    let said: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("skipped, unreadable"))
+        .collect();
     // Once in full, and once with how many more times.
-    assert_eq!(said.len(), 2, "{} lines: {:?}", said.len(), &said[..said.len().min(3)]);
-    assert!(said[0].starts_with("atlas crew: crewmate broken"), "{}", said[0]);
+    assert_eq!(
+        said.len(),
+        2,
+        "{} lines: {:?}",
+        said.len(),
+        &said[..said.len().min(3)]
+    );
+    assert!(
+        said[0].starts_with("atlas crew: crewmate broken"),
+        "{}",
+        said[0]
+    );
     assert!(said[1].contains(" more times: "), "{}", said[1]);
-    assert!(!log.contains("gone-"), "a folder of records was called a crewmate");
+    assert!(
+        !log.contains("gone-"),
+        "a folder of records was called a crewmate"
+    );
 }
 
 #[tokio::test]
@@ -194,7 +217,9 @@ async fn after_three_ends_in_a_minute_only_terminals_start_and_the_rest_comes_ba
     assert!(c.call("crewmate_list", json!({})).await.is_err());
     a_terminal_works(&c, d.path()).await;
     wait_for("every part back on", || {
-        check(d.path())["parts_off"].as_array().is_some_and(Vec::is_empty)
+        check(d.path())["parts_off"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
     })
     .await;
     c.call("crewmate_list", json!({})).await.unwrap();
@@ -205,7 +230,10 @@ async fn a_blocked_runtime_leaves_a_stack_sample_and_is_reported() {
     let d = tempfile::tempdir().unwrap();
     let mut h = spawn(
         d.path(),
-        &[("ATLAS_HOSTD_BREAK", "stall"), ("ATLAS_HOSTD_STALL_MS", "1500")],
+        &[
+            ("ATLAS_HOSTD_BREAK", "stall"),
+            ("ATLAS_HOSTD_STALL_MS", "1500"),
+        ],
     );
     wait_for("the report", || {
         paths::pid(d.path()).exists() && check(d.path())["stuck"]["sample"].is_string()

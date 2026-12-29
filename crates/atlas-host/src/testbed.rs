@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 /// Set by the sandbox: what runs under it (a test binary started again by a test) keeps it.
 const RUN: &str = "ATLAS_TEST_RUN";
 /// Never on the suite's PATH.
-const ENGINES: [&str; 6] = ["claude", "codex", "omp", "opencode", "gemini", "cursor-agent"];
+fn engines() -> impl Iterator<Item = &'static str> {
+    atlas_core::agents::all().iter().map(|a| a.bin.as_str())
+}
 
 #[ctor::ctor(unsafe)]
 fn sandbox() {
@@ -22,7 +24,9 @@ fn sandbox() {
     for d in [&home, &hostd] {
         std::fs::create_dir_all(d).expect("the suite's folders");
     }
-    let real = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let real = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = without_engines(&root, &path);
     // SAFETY: before `main`, this is the only thread.
@@ -49,9 +53,7 @@ fn sandbox() {
 /// `path`, with each folder that holds a coding agent replaced by one that links to everything else in it.
 fn without_engines(root: &Path, path: &std::ffi::OsStr) -> std::ffi::OsString {
     let folders = std::env::split_paths(path).enumerate().map(|(n, dir)| {
-        let has = ENGINES
-            .iter()
-            .any(|e| dir.join(atlas_core::paths::exe(e)).exists());
+        let has = engines().any(|e| dir.join(atlas_core::paths::exe(e)).exists());
         if !has {
             return dir;
         }
@@ -60,7 +62,7 @@ fn without_engines(root: &Path, path: &std::ffi::OsStr) -> std::ffi::OsString {
         #[cfg(unix)]
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = entry.file_name();
-            if !ENGINES.iter().any(|e| name == *e) {
+            if !engines().any(|e| name == e) {
                 let _ = std::os::unix::fs::symlink(entry.path(), shim.join(name));
             }
         }
@@ -72,7 +74,6 @@ fn without_engines(root: &Path, path: &std::ffi::OsStr) -> std::ffi::OsString {
 #[cfg(unix)]
 mod unix {
     use super::*;
-    use std::os::fd::IntoRawFd;
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
@@ -91,13 +92,10 @@ mod unix {
         let _ = std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700));
         atlas_core::login_env::set_override(Some(shell.to_string_lossy().into_owned()));
         if let Ok(f) = std::fs::File::create(root.join("alive")) {
-            let fd = f.into_raw_fd();
-            // SAFETY: an fd this process owns for good; clearing close-on-exec lets children keep it.
-            unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
+            atlas_core::sys::suite::give_to_children(f);
         }
         let _ = ROOT.set(root);
-        // SAFETY: the handler is a plain function that lives as long as the process.
-        unsafe { libc::atexit(leftovers) };
+        atlas_core::sys::suite::at_exit(leftovers);
     }
 
     fn holders(root: &Path) -> Vec<u32> {
@@ -131,7 +129,10 @@ mod unix {
                 return Vec::new();
             };
             let lsof_pid = lsof.id();
-            let out = lsof.wait_with_output().map(|o| o.stdout).unwrap_or_default();
+            let out = lsof
+                .wait_with_output()
+                .map(|o| o.stdout)
+                .unwrap_or_default();
             String::from_utf8_lossy(&out)
                 .lines()
                 .filter_map(|l| l.trim().parse::<u32>().ok())
@@ -157,11 +158,10 @@ mod unix {
             let what = atlas_core::sys::command_line(*pid).unwrap_or_default();
             // i18n-ignore: test output
             eprintln!("LEFT BEHIND by a test: {pid} {what}");
-            // SAFETY: an exact pid that holds this suite's own file or variable.
-            unsafe { libc::kill(*pid as libc::pid_t, libc::SIGKILL) };
+            // An exact pid that holds this suite's own file or variable.
+            atlas_core::sys::suite::kill_one(*pid);
         }
-        // SAFETY: ends the process with a failure from within `atexit`.
-        unsafe { libc::_exit(101) };
+        atlas_core::sys::suite::exit_now(101);
     }
 }
 
@@ -190,14 +190,17 @@ mod tests {
             .unwrap();
         let text = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(101), "{text}");
-        assert!(text.contains("LEFT BEHIND") && text.contains("sleep 60"), "{text}");
+        assert!(
+            text.contains("LEFT BEHIND") && text.contains("sleep 60"),
+            "{text}"
+        );
     }
 
     #[test]
     fn the_suite_has_its_own_home_and_no_coding_agent_on_the_path() {
         let home = std::env::var("HOME").unwrap();
         assert!(home.contains("atlas-host-tests-"), "{home}");
-        for e in ENGINES {
+        for e in engines() {
             assert_eq!(atlas_core::login_env::which(e), None, "{e}");
         }
     }

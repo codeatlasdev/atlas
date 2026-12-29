@@ -16,7 +16,10 @@ pub fn read(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
         return Err(std::io::Error::new(
             std::io::ErrorKind::FileTooLarge,
             // i18n-ignore: log
-            format!("{TOO_LARGE}: {} is over the limit of {max} bytes", path.display()),
+            format!(
+                "{TOO_LARGE}: {} is over the limit of {max} bytes",
+                path.display()
+            ),
         ));
     }
     Ok(out)

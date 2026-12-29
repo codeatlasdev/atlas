@@ -6,11 +6,13 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod boot;
 pub mod dirsize;
 mod files;
 mod machine;
 pub mod output;
-mod boot;
+#[cfg(unix)]
+pub mod suite;
 pub use boot::{boot_id, release_memory, same_boot};
 mod process;
 mod process_tree;

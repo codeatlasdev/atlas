@@ -278,15 +278,11 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
     });
 
     v.extend(f.service.as_ref().map(|svc| service_check(tag, svc)));
-    v.extend(f.care.as_ref().and_then(|care| {
-        let lines = super::hostd_care::lines(tag, care);
-        (!lines.is_empty()).then(|| Check {
-            name: "host health",
-            status: Status::Warn,
-            detail: lines.join(" "),
-            fix: Some("atlas hostd --check".into()),
-        })
-    }));
+    v.extend(
+        f.care
+            .as_ref()
+            .and_then(|c| super::hostd_care::check(tag, c)),
+    );
 
     v.push(match f.https {
         Https::Trusted => Check {

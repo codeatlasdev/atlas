@@ -27,10 +27,10 @@ pub mod protocol;
 #[cfg(test)]
 mod protocol_golden;
 mod pty;
-#[cfg(test)]
-mod testbed;
 pub mod server;
 pub mod service;
+#[cfg(test)]
+mod testbed;
 mod update;
 pub mod upgrade;
 pub mod worktrees;

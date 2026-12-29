@@ -3,6 +3,27 @@
 use atlas_host::care::{Report, ends};
 use atlas_i18n::t_in;
 
+use super::doctor_checks::{Check, Status};
+
+/// What `atlas hostd --check` prints before whether hostd runs.
+pub fn print(dir: &std::path::Path) {
+    let care = atlas_host::care::read(dir).unwrap_or_default();
+    for line in lines(atlas_i18n::lang(), &care) {
+        println!("{line}");
+    }
+}
+
+/// The doctor's row about hostd's own record; none when nothing is wrong.
+pub fn check(tag: &str, care: &Report) -> Option<Check> {
+    let lines = lines(tag, care);
+    (!lines.is_empty()).then(|| Check {
+        name: "host health",
+        status: Status::Warn,
+        detail: lines.join(" "),
+        fix: Some("atlas hostd --check".into()),
+    })
+}
+
 fn last_end(tag: &str, end: &ends::End) -> Option<String> {
     Some(match (end.cause, &end.held) {
         (ends::Cause::Clean | ends::Cause::Reboot, _) => return None,
@@ -35,7 +56,11 @@ pub fn lines(tag: &str, care: &Report) -> Vec<String> {
         )
     }));
     if let Some(s) = care.stuck.as_ref().and_then(|s| s.sample.as_ref()) {
-        out.push(t_in!(tag, "cmd_hostd_stuck", file = s.display().to_string()));
+        out.push(t_in!(
+            tag,
+            "cmd_hostd_stuck",
+            file = s.display().to_string()
+        ));
     }
     if let Some(m) = care.memory {
         out.push(t_in!(

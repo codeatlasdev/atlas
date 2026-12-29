@@ -135,7 +135,10 @@ pub fn crash_report(dir: &Path, pid: u32, since_ms: u64) -> Option<u64> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let mut parts = name.strip_prefix("crash-")?.strip_suffix(".toml")?.split('-');
+            let mut parts = name
+                .strip_prefix("crash-")?
+                .strip_suffix(".toml")?
+                .split('-');
             let at: u64 = parts.next()?.parse().ok()?;
             (parts.next()?.parse() == Ok(pid) && at >= since_ms).then_some(at)
         })
@@ -179,16 +182,38 @@ mod tests {
             classify(r, boot, crash, mem).cause
         };
         let r = run();
-        assert_eq!(cause(&Run { clean: true, ..run() }, "9000", None, &[]), Cause::Clean);
+        assert_eq!(
+            cause(
+                &Run {
+                    clean: true,
+                    ..run()
+                },
+                "9000",
+                None,
+                &[]
+            ),
+            Cause::Clean
+        );
         assert_eq!(cause(&r, "1000", Some(5), &[]), Cause::Crash);
         assert_eq!(cause(&r, "1000", None, &[]), Cause::Signal);
         assert_eq!(cause(&r, "9000", None, &[]), Cause::Reboot);
         let oom = classify(&r, "1000", None, &[short(r.beat_ms + 1000)]);
         assert_eq!(oom.cause, Cause::OutOfMemory);
         assert!(oom.incident().unwrap().contains("bun (3.0 GB)"));
-        assert_eq!(cause(&r, "1000", None, &[short(1)]), Cause::Signal, "long ago");
-        let part = Run { caught_ms: 9, ..run() };
-        assert_eq!(cause(&part, "1000", Some(9), &[]), Cause::Signal, "that panic was survived");
+        assert_eq!(
+            cause(&r, "1000", None, &[short(1)]),
+            Cause::Signal,
+            "long ago"
+        );
+        let part = Run {
+            caught_ms: 9,
+            ..run()
+        };
+        assert_eq!(
+            cause(&part, "1000", Some(9), &[]),
+            Cause::Signal,
+            "that panic was survived"
+        );
     }
 
     #[test]

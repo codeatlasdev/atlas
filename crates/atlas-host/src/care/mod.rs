@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod daemon;
 pub mod ends;
 pub mod health;
 pub mod limits;
@@ -375,8 +376,14 @@ mod tests {
     #[test]
     fn a_panic_is_charged_to_the_part_its_file_is_in() {
         assert_eq!(part_of_source(file!()), None);
-        assert_eq!(part_of_source("crates/atlas-host/src/crew/hub.rs"), Some(Part::Crew));
-        assert_eq!(part_of_source("crates\\atlas-lsp\\src\\server.rs"), Some(Part::LanguageServers));
+        assert_eq!(
+            part_of_source("crates/atlas-host/src/crew/hub.rs"),
+            Some(Part::Crew)
+        );
+        assert_eq!(
+            part_of_source("crates\\atlas-lsp\\src\\server.rs"),
+            Some(Part::LanguageServers)
+        );
         assert_eq!(part_of_source("crates/atlas-host/src/pty/mod.rs"), None);
     }
 
@@ -388,7 +395,10 @@ mod tests {
         care.start(Part::Chat, || Ok(()));
         let off = read(d.path()).unwrap().parts_off;
         assert_eq!(off.len(), 1);
-        assert_eq!((off[0].part, off[0].code.as_str(), off[0].detail.as_str()), (Part::Crew, "panic", "bad store"));
+        assert_eq!(
+            (off[0].part, off[0].code.as_str(), off[0].detail.as_str()),
+            (Part::Crew, "panic", "bad store")
+        );
         assert!(care.is_off(Part::Crew) && !care.is_off(Part::Chat));
         assert_eq!(Part::of_command("crewmate_list"), Some(Part::Crew));
         assert_eq!(Part::of_command("pty_open"), None);

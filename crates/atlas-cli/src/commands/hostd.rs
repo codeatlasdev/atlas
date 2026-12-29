@@ -432,10 +432,7 @@ impl AtlasCommand for HostdArgs {
             String::new()
         };
         if self.check {
-            let care = atlas_host::care::read(&dir).unwrap_or_default();
-            for line in super::hostd_care::lines(&atlas_i18n::lang(), &care) {
-                println!("{line}");
-            }
+            super::hostd_care::print(&dir);
             return match snapshot(&dir).await {
                 None => {
                     println!(

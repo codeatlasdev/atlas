@@ -21,9 +21,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::care::{self, Care, daemon};
 pub(crate) use crate::lines::{LongLine, read_line};
 use crate::lines::{read_request, too_long};
-use crate::care::{self, Care, Part};
 use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
@@ -36,6 +36,9 @@ const OWNER_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(2)
 /// Every Nth check is a full sweep (process table and registered dir caps) even with no orphan
 /// root: about once a minute. The first check is full too (a restart after a crash).
 const FULL_SWEEP_EVERY: u32 = 30;
+
+/// Every this many sweeps (about 5 minutes), the good copies of the state files are refreshed.
+const COPY_EVERY: u32 = 150;
 
 /// How long a new connection gets to send its hello. A client sends it at once; a socket that
 /// stays silent is closed, so idle connections cannot pile up (#304).
@@ -830,18 +833,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         .clone()
         .or_else(|| opts.lab.clone())
         .unwrap_or_else(|| dir.to_path_buf());
-    // Before anything is said: from here on the log has its limit.
-    let log_capture = care::log::capture(&paths::log(dir));
-    let care = if lab.is_some() {
-        Arc::new(Care::default())
-    } else {
-        begin_care(dir, &registry, takeover.is_some())
-    };
-    // Only the daemon itself (its output is its log): a test that serves in-process keeps its own panic hook.
-    if log_capture.is_some() {
-        care::watch_panics(&care);
-    }
-    let _crashed = Crashed(care.clone());
+    let (care, log_capture) = daemon::begin(dir, &registry, lab.is_some(), takeover.is_some());
+    let _crashed = daemon::Crashed(care.clone());
     // Read the login shell's environment now, off the runtime, while the first client connects: the
     // first terminal or `exec` otherwise pays for the shell's rc files (0.3 s for fish, 6 s+ when
     // one hangs). Later spawns read the cache.
@@ -933,19 +926,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     let (lsp_tx, lsp_rx) = mpsc::channel(512);
     let agents = Arc::new(crate::agents::AgentHub::default());
-    // Three unclean ends in a minute: terminals first, the rest one at a time.
-    let held = care::loop_plan(&care.report());
-    for part in held.keys() {
-        care.off(*part, "crash_loop", "");
-    }
-    let mobile = match crate::mobile::Mobile::load(dir, !opts.no_mobile_relay) {
-        Ok(m) => m.loopback_only(opts.mobile_loopback),
-        Err(e) => {
-            care.off(Part::Phone, "failed", &e.to_string());
-            crate::mobile::Mobile::off(dir)?
-        }
-    };
-    let mobile = Arc::new(mobile);
+    let held = daemon::held_back(&care);
+    let mobile = daemon::mobile(&care, dir, &opts)?;
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
     mobile.share_audit(crew.audit.clone());
     if opts.crew_host {
@@ -1003,21 +985,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         },
         None => None,
     };
-    let phone_off = care.is_off(Part::Phone);
-    if !phone_off {
-        care.start(Part::Phone, || {
-            start_part(&hub, Part::Phone);
-            Ok(())
-        });
-    }
-    // A chat whose turn or engine the last hostd left behind is settled now, not when someone opens it.
-    // A successor settles them once the old hostd has ended its turns (below): until then it writes their records.
-    if hub.lab.is_none() && takeover.is_none() && !care.is_off(Part::Chat) {
-        care.start(Part::Chat, || {
-            start_part(&hub, Part::Chat);
-            Ok(())
-        });
-    }
+    daemon::start_links(&hub, takeover.is_some());
     // Plain agents push to the phones' tokens (not on a lab: it mirrors the real hostd's agents,
     // which notifies for them). Subscribed here, before any hook can arrive.
     if hub.lab.is_none() {
@@ -1084,19 +1052,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
     // bound and rewritten it, a resumed agent posted its `done` to the previous daemon's dead port and the
     // task ended `failed: agent exited (code 0)`.
-    if !care.is_off(Part::Crew) {
-        care.start(Part::Crew, || {
-            start_part(&hub, Part::Crew);
-            Ok(())
-        });
-    }
-    if !held.is_empty() {
-        tokio::spawn(turn_back_on(Arc::downgrade(&hub), held));
-    }
-    if hub.lab.is_none() {
-        care::health::watch(dir, &care, health_limits());
-        break_for_a_test();
-    }
+    daemon::start_rest(&hub, dir, held);
     if let Some((l, _)) = lab {
         tokio::spawn(l.follow(Arc::downgrade(&hub), lab_first));
     }
@@ -1167,7 +1123,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     let mut beat = tokio::time::interval(opts.probe.every);
     let mut sweeper = tokio::time::interval(OWNER_CHECK_EVERY);
     let mut sweeps = 0u32;
-    let broken = broken_main();
+    let broken = daemon::broken_main();
     tokio::pin!(broken);
     let sweeping = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
@@ -1266,10 +1222,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     hub.crew.agui.flush();
     hub.kill_all().await;
-    if !crate::idle::dir_gone(dir) {
-        care.ending(true);
-        care::state::copy_good(dir, &registry);
-    }
+    daemon::ended(&care, dir, &registry);
     let _ = ipc::remove_stale(&sock);
     drop(listener);
     // The lock is held through the file: release it before removing the file (Windows refuses to
@@ -1393,11 +1346,8 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             }
         };
         let id = req.id;
-        if hub.care.any_off()
-            && let Some(part) = part_of(&line)
-            && hub.care.is_off(part)
-        {
-            let _ = tx.force(protocol::reply_failure(id, Err(part_off(part))));
+        if let Some(failure) = daemon::refused(&hub, &line) {
+            let _ = tx.force(protocol::reply_failure(id, Err(failure)));
             continue;
         }
         // The lab lane: forward to main, refuse, or relay a pty attach; `Route::Local` falls
@@ -1468,30 +1418,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 let tx = tx.clone();
                 // Only a phone can be named, and only on a connection that names nobody (never a crewmate's).
                 let via = req.via.filter(|v| v.starts_with("phone:"));
-                tokio::spawn(async move {
-                    let (h, out) = (hub.clone(), tx.clone());
-                    let work = tokio::spawn(async move {
-                        let work = answer_line(&h, cmd, conn_id, id, &out);
-                        match via {
-                            Some(via) => VIA.scope(via, work).await,
-                            None => work.await,
-                        }
-                    });
-                    // A panic in a part's command turns that part off and answers, instead of answering never.
-                    if let Err(e) = work.await
-                        && e.is_panic()
-                    {
-                        let why = care::panic_text(&*e.into_panic());
-                        let failure = match part_of(&line) {
-                            Some(part) => {
-                                hub.care.caught(part, &why);
-                                part_off(part)
-                            }
-                            None => why.into(),
-                        };
-                        let _ = tx.force(protocol::reply_failure(id, Err(failure)));
-                    }
-                });
+                tokio::spawn(daemon::answer_guarded(hub, cmd, conn_id, id, tx, via, line));
                 continue;
             }
         };
@@ -1509,133 +1436,6 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
     if shutdown {
         hub.stop.notify_one();
     }
-}
-
-/// The part of hostd the command on `line` belongs to.
-fn part_of(line: &str) -> Option<Part> {
-    Part::of_command(serde_json::from_str::<Value>(line).ok()?.get("cmd")?.as_str()?)
-}
-
-fn part_off(part: Part) -> protocol::Failure {
-    let name = part.name();
-    protocol::Failure::Coded(atlas_core::progress::Coded::new(
-        protocol::PART_OFF,
-        json!({"part": name}),
-        // i18n-ignore: protocol message (clients show the code's sentence)
-        format!("{name} is off: terminals work. See `atlas hostd --check`"),
-    ))
-}
-
-/// Read the last run's end, mend damaged files and start this run's record, before anything else reads the folder.
-fn begin_care(dir: &Path, registry: &Path, takeover: bool) -> Arc<Care> {
-    let damaged = care::state::sweep(dir, registry, care::now_ms());
-    let care = Arc::new(Care::open(dir));
-    let end = care.begin(takeover, &atlas_core::crash::crash_dir(), || {
-        atlas_core::machine::incidents::read().incidents
-    });
-    care.update(|r| r.damaged = damaged);
-    // The app shows it on its card at its next start.
-    if let Some(line) = end.and_then(|e| e.incident()) {
-        let log = paths::app_log(registry);
-        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(log) {
-            use std::io::Write;
-            let _ = writeln!(f, "{} hostd-exited: {line}", care::now_ms() / 1000);
-        }
-    }
-    care
-}
-
-/// Marks the record when the daemon leaves by a panic or by an error of its own: every way out on purpose has said
-/// so first.
-struct Crashed(Arc<Care>);
-impl Drop for Crashed {
-    fn drop(&mut self) {
-        if !self.0.report().run.clean {
-            self.0.ending(false);
-        }
-    }
-}
-
-fn start_part(hub: &Arc<Hub>, part: Part) {
-    match part {
-        Part::Phone => crate::mobile::start(hub),
-        Part::Chat => {
-            crate::chat::sweep(hub);
-        }
-        Part::Crew => {
-            hub.crew_relay.start(hub);
-            hub.crew.start(Arc::downgrade(hub));
-        }
-        // Lazy: nothing runs until a document is opened.
-        Part::LanguageServers => {}
-    }
-}
-
-/// The time between two parts coming back after a crash loop.
-const LOOP_STEP: Duration = Duration::from_secs(30);
-
-/// After a crash loop: one part at a time, each given a while to show it is not the one. The one being turned on is on
-/// record, so a hostd that dies now leaves it off at the next start.
-async fn turn_back_on(hub: std::sync::Weak<Hub>, plan: std::collections::BTreeMap<Part, bool>) {
-    let step = test_millis("ATLAS_HOSTD_LOOP_STEP_MS").unwrap_or(LOOP_STEP);
-    for part in Part::ALL.into_iter().filter(|p| plan.get(p) == Some(&true)) {
-        tokio::time::sleep(step).await;
-        let Some(hub) = hub.upgrade() else { return };
-        // A phone whose identity did not load stays off.
-        if part == Part::Phone && !hub.mobile.usable() {
-            continue;
-        }
-        hub.care
-            .update(|r| r.run.starting = Some(part.name().into()));
-        hub.care.start(part, || {
-            start_part(&hub, part);
-            Ok(())
-        });
-    }
-    tokio::time::sleep(step).await;
-    if let Some(hub) = hub.upgrade() {
-        hub.care.update(|r| {
-            r.run.starting = None;
-            r.ends.clear();
-        });
-    }
-}
-
-/// Every this many sweeps (about 5 minutes), the good copies of the state files are refreshed.
-const COPY_EVERY: u32 = 150;
-
-/// A duration a test sets through the environment; debug builds only.
-fn test_millis(var: &str) -> Option<Duration> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    std::env::var(var).ok()?.parse().ok().map(Duration::from_millis)
-}
-
-fn health_limits() -> care::health::Limits {
-    let mut limits = care::health::Limits::default();
-    if let Some(stall) = test_millis("ATLAS_HOSTD_STALL_MS") {
-        limits.stall = stall;
-    }
-    limits
-}
-
-/// Tests (`ATLAS_HOSTD_BREAK=stall`, debug builds): block every worker of the runtime.
-fn break_for_a_test() {
-    if care::fault().as_deref() == Some("stall") {
-        for _ in 0..256 {
-            tokio::spawn(async { std::thread::sleep(Duration::from_secs(30)) });
-        }
-    }
-}
-
-/// Tests (`ATLAS_HOSTD_BREAK=main`): the main loop panics a moment after it starts.
-async fn broken_main() {
-    if care::fault().as_deref() == Some("main") {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        panic!("ATLAS_HOSTD_BREAK=main");
-    }
-    std::future::pending::<()>().await;
 }
 
 fn watch(
@@ -1734,7 +1534,7 @@ pub(crate) fn hook_env(hub: &Hub, req: &mut crate::protocol::PtyCreate) {
 
 tokio::task_local! {
     /// The phone a command is forwarded for (`Request::via`), for the length of that command.
-    static VIA: String;
+    pub(crate) static VIA: String;
 }
 
 /// [`answer`] and queue its reply line on `tx`. The whole input of a held call (`agent_approval_input`) is serialized straight into

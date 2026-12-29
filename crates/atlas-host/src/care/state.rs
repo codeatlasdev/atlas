@@ -79,7 +79,10 @@ fn json_in(folder: PathBuf) -> (PathBuf, Files) {
 }
 
 fn named(folder: PathBuf, files: &[(&str, Shape)]) -> (PathBuf, Files) {
-    (folder, files.iter().map(|(n, s)| ((*n).to_string(), *s)).collect())
+    (
+        folder,
+        files.iter().map(|(n, s)| ((*n).to_string(), *s)).collect(),
+    )
 }
 
 /// The names of the folders, or of the plain files, directly in `folder`. A link is neither.
@@ -259,7 +262,11 @@ mod tests {
         }
         assert_eq!(sweep(d.path(), d.path(), 1), []);
         for (n, f) in FILES.iter().enumerate() {
-            let bad: &[u8] = if n % 2 == 0 { &good[..9] } else { b"\0\0garbage" };
+            let bad: &[u8] = if n % 2 == 0 {
+                &good[..9]
+            } else {
+                b"\0\0garbage"
+            };
             put(&d.path().join(f), bad);
         }
         let damaged = sweep(d.path(), d.path(), 2);
@@ -267,7 +274,11 @@ mod tests {
         for f in FILES {
             assert_eq!(std::fs::read(d.path().join(f)).unwrap(), good, "{f}");
         }
-        assert!(damaged.iter().all(|x| x.restored && x.at_ms == 2 && x.kept_as.exists()));
+        assert!(
+            damaged
+                .iter()
+                .all(|x| x.restored && x.at_ms == 2 && x.kept_as.exists())
+        );
     }
 
     #[test]
@@ -280,7 +291,10 @@ mod tests {
         assert_eq!(damaged.len(), 3, "{damaged:?}");
         assert!(!d.path().join("crew.json").exists());
         assert!(!d.path().join("hostd.token").exists(), "a new one is made");
-        assert_eq!(std::fs::read(d.path().join("mobile/key")).unwrap(), b"short");
+        assert_eq!(
+            std::fs::read(d.path().join("mobile/key")).unwrap(),
+            b"short"
+        );
         assert_eq!(sweep(d.path(), d.path(), 6).len(), 3, "not copied again");
     }
 

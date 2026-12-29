@@ -357,8 +357,15 @@ pub(crate) fn claude_trusts(home: &Path, folders: &[PathBuf]) -> bool {
 }
 
 pub(crate) fn codex_trusts(home: &Path, folders: &[PathBuf]) -> bool {
-    let Some(config) = crate::care::limits::read_or_say(&home.join(".codex/config.toml"), MAX_RECORD)
-        .and_then(|b| String::from_utf8(b).ok()?.parse::<toml_edit::DocumentMut>().ok())
+    let Some(config) =
+        crate::care::limits::read_or_say(&home.join(".codex/config.toml"), MAX_RECORD).and_then(
+            |b| {
+                String::from_utf8(b)
+                    .ok()?
+                    .parse::<toml_edit::DocumentMut>()
+                    .ok()
+            },
+        )
     else {
         return false;
     };

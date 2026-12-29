@@ -17,6 +17,12 @@ describe("the fault list", () => {
 		expect([r.ok, r.faults[0]!.status]).toEqual([false, "missing"]);
 	});
 
+	test("every number a fault reports has a limit on macOS and on Linux", () => {
+		const budgets = JSON.parse(readFileSync(join(root, "scripts/hostd-budgets.json"), "utf8"));
+		const reported = FAULTS.flatMap((f) => f.budgets ?? []).sort();
+		for (const os of ["macos", "linux"]) expect(Object.keys(budgets[os]).sort(), os).toEqual(reported);
+	});
+
 	for (const doc of ["docs/architecture.md", "docs/pt-BR/architecture.md"]) {
 		test(`${doc}: the table names only tests that exist, and every fault's`, () => {
 			const lines = readFileSync(join(root, doc), "utf8").split("\n");

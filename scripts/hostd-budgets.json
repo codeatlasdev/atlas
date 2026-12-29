@@ -1,1 +1,20 @@
-{ "macos": {} }
+{
+	"macos": {
+		"start_to_first_answer_ms": { "limit": 600, "last_good": 274, "unit": "ms" },
+		"footprint_4_terminals_mb": { "limit": 15, "last_good": 10, "unit": "MB" },
+		"footprint_per_terminal_mb": { "limit": 7, "last_good": 5.21, "unit": "MB" },
+		"idle_cpu_percent": { "limit": 2, "last_good": 0.75, "unit": "%" },
+		"recover_20_terminals_ms": { "limit": 2000, "last_good": 521, "unit": "ms" },
+		"big_session_growth_mb": { "limit": 50, "last_good": 8.5, "unit": "MB" },
+		"big_session_echo_p99_ms": { "limit": 50, "last_good": 37.1, "unit": "ms" }
+	},
+	"linux": {
+		"start_to_first_answer_ms": { "limit": 300, "last_good": 89, "unit": "ms" },
+		"footprint_4_terminals_mb": { "limit": 15, "last_good": 9.1, "unit": "MB" },
+		"footprint_per_terminal_mb": { "limit": 4, "last_good": 3.17, "unit": "MB" },
+		"idle_cpu_percent": { "limit": 1, "last_good": 0.3, "unit": "%" },
+		"recover_20_terminals_ms": { "limit": 2000, "last_good": 238, "unit": "ms" },
+		"big_session_growth_mb": { "limit": 50, "last_good": 45, "unit": "MB" },
+		"big_session_echo_p99_ms": { "limit": 50, "last_good": 12.1, "unit": "ms" }
+	}
+}

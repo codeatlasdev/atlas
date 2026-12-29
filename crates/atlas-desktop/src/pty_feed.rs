@@ -13,7 +13,8 @@
 //! read for `RAW_STALL` and the page then asks for a fresh replay (a [`DROPPED`] frame). Nothing is ever skipped
 //! silently: a byte is either delivered in order or the view is rebuilt from hostd's history.
 //!
-//! Frame: one kind byte, then payload ([`DATA`], [`REPLAY`]) or nothing ([`DROPPED`], [`ENDED`]).
+//! Frame: one kind byte, then payload ([`DATA`]; [`REPLAY`], after four bytes of its own) or nothing ([`DROPPED`],
+//! [`ENDED`]).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -25,14 +26,15 @@ use tokio::time::Instant;
 
 /// Output bytes: append to the terminal.
 pub const DATA: u8 = 0;
-/// Output bytes after a reset: the history hostd replays when a view attaches. Empty when there is none.
+/// Output bytes after a reset: the history hostd replays when a view attaches. Empty when there is none. Before them, as
+/// a little-endian `u32`: how many bytes of history, from its start and over all the frames that carry it, a view was
+/// given before. The page draws those and does not answer what the program asked in them.
 pub const REPLAY: u8 = 1;
 /// The raw stream closed while the program still runs (hostd dropped a reader that stalled): attach again.
 pub const DROPPED: u8 = 2;
 /// The program ended (or its host is gone): the view keeps its last screen.
 pub const ENDED: u8 = 3;
 
-const HEADER: usize = 1;
 /// Payload bytes of one frame at most: 4 frames fill the window, and xterm.js parses a frame in a few 12 ms slices.
 pub const FRAME_BYTES: usize = 512 * 1024;
 /// Bytes sent to the page and not yet parsed by xterm.js, at most. Memory held for a view is bounded by this plus one
@@ -109,10 +111,11 @@ pub enum Ending {
 
 /// Read `raw` until it ends and send what it yields to `sink` as frames. `replayed` is the number of bytes at the head
 /// of `raw` that are hostd's history; with none, the reset frame goes out at once (an empty history still resets the
-/// view). `ending` says why the stream closed.
+/// view). `seen` of them were given to a view before. `ending` says why the stream closed.
 pub async fn feed<R, S>(
     mut raw: R,
     replayed: usize,
+    seen: usize,
     sink: &S,
     credit: &Credit,
     ending: impl Future<Output = Ending>,
@@ -120,12 +123,12 @@ pub async fn feed<R, S>(
     R: AsyncRead + Unpin,
     S: FrameSink,
 {
-    let mut kind = REPLAY;
+    let mut head = vec![REPLAY];
+    head.extend((seen as u32).to_le_bytes());
     if replayed == 0 {
-        if !sink.send(vec![REPLAY]) {
+        if !sink.send(std::mem::replace(&mut head, vec![DATA])) {
             return;
         }
-        kind = DATA;
     }
     // Read into one buffer per stream; a frame is a right-sized copy, so a quiet terminal's frames stay small.
     let mut buf = vec![0u8; FRAME_BYTES];
@@ -153,14 +156,15 @@ pub async fn feed<R, S>(
                 None => break,
             }
         }
-        let mut frame = Vec::with_capacity(HEADER + n);
-        frame.push(kind);
+        let mut frame = Vec::with_capacity(head.len() + n);
+        frame.extend_from_slice(&head);
         frame.extend_from_slice(&buf[..n]);
-        credit.spend(frame.len() - HEADER);
+        credit.spend(n);
         if !sink.send(frame) {
             return;
         }
-        kind = DATA;
+        head.truncate(1);
+        head[0] = DATA;
         next = Instant::now() + FRAME_EVERY;
     }
     let last = match if drop_stream {
@@ -214,8 +218,13 @@ mod tests {
         }
     }
 
+    /// The output in a frame, without what comes before it.
+    fn output(frame: &[u8]) -> &[u8] {
+        &frame[if frame[0] == REPLAY { 5 } else { 1 }..]
+    }
+
     fn payload(frames: &[Vec<u8>]) -> Vec<u8> {
-        frames.iter().flat_map(|f| f[HEADER..].to_vec()).collect()
+        frames.iter().flat_map(|f| output(f).to_vec()).collect()
     }
 
     // Incident (linux-webkit-study, cause 3): a program printing flat out grew the web process from 205 to 1,153 MB
@@ -228,10 +237,12 @@ mod tests {
         let credit = Arc::new(Credit::default());
         let task = {
             let (p, f, c) = (produced.clone(), frames.clone(), credit.clone());
-            tokio::spawn(async move { feed(Flood(p), 0, &f, &c, async { Ending::Exited }).await })
+            tokio::spawn(
+                async move { feed(Flood(p), 0, 0, &f, &c, async { Ending::Exited }).await },
+            )
         };
         tokio::time::sleep(Duration::from_secs(5)).await;
-        let sent: usize = frames.0.lock().iter().map(|f| f.len() - HEADER).sum();
+        let sent: usize = frames.0.lock().iter().map(|f| output(f).len()).sum();
         assert!(
             (WINDOW..WINDOW + FRAME_BYTES).contains(&sent),
             "{sent} bytes sent to a page that acknowledged none (window {WINDOW})"
@@ -245,7 +256,7 @@ mod tests {
         // The page catches up: the flood resumes, and again stops one window later.
         credit.ack(credit.inflight());
         tokio::time::sleep(Duration::from_secs(5)).await;
-        let sent_after: usize = frames.0.lock().iter().map(|f| f.len() - HEADER).sum();
+        let sent_after: usize = frames.0.lock().iter().map(|f| output(f).len()).sum();
         assert!(
             (2 * WINDOW..2 * WINDOW + FRAME_BYTES).contains(&sent_after),
             "{sent_after} bytes after one ack of the whole window"
@@ -260,7 +271,8 @@ mod tests {
         let frames = Arc::new(Frames::default());
         let credit = Arc::new(Credit::default());
         let (f, c) = (frames.clone(), credit.clone());
-        let task = tokio::spawn(async move { feed(r, 0, &f, &c, async { Ending::Exited }).await });
+        let task =
+            tokio::spawn(async move { feed(r, 0, 0, &f, &c, async { Ending::Exited }).await });
         let total = 10 * WINDOW;
         let want: Vec<u8> = (0..total).map(|i| (i % 251) as u8).collect();
         let mut got = Vec::new();
@@ -274,8 +286,8 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
             for f in frames.take() {
                 if f[0] == DATA {
-                    credit.ack(f.len() - HEADER);
-                    got.extend_from_slice(&f[HEADER..]);
+                    credit.ack(output(&f).len());
+                    got.extend_from_slice(output(&f));
                 }
             }
         }
@@ -292,12 +304,17 @@ mod tests {
         let frames = Arc::new(Frames::default());
         let credit = Arc::new(Credit::default());
         let (f, c) = (frames.clone(), credit.clone());
-        let task = tokio::spawn(async move { feed(r, 7, &f, &c, async { Ending::Exited }).await });
+        let task =
+            tokio::spawn(async move { feed(r, 7, 5, &f, &c, async { Ending::Exited }).await });
         tokio::time::sleep(Duration::from_millis(50)).await;
         w.write_all(b"+live").await.unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         let got = frames.take();
-        assert_eq!(got[0][0], REPLAY);
+        assert_eq!(
+            got[0][..5],
+            [REPLAY, 5, 0, 0, 0],
+            "5 of its bytes were seen"
+        );
         assert!(got[1..].iter().all(|f| f[0] == DATA));
         assert_eq!(payload(&got), b"HISTORY+live");
         task.abort();
@@ -311,9 +328,10 @@ mod tests {
         let frames = Arc::new(Frames::default());
         let credit = Arc::new(Credit::default());
         let (f, c) = (frames.clone(), credit.clone());
-        let task = tokio::spawn(async move { feed(r, 0, &f, &c, async { Ending::Exited }).await });
+        let task =
+            tokio::spawn(async move { feed(r, 0, 0, &f, &c, async { Ending::Exited }).await });
         tokio::time::sleep(Duration::from_millis(1)).await;
-        assert_eq!(frames.take(), vec![vec![REPLAY]]);
+        assert_eq!(frames.take(), vec![vec![REPLAY, 0, 0, 0, 0]]);
         task.abort();
     }
 
@@ -324,7 +342,8 @@ mod tests {
         let frames = Arc::new(Frames::default());
         let credit = Arc::new(Credit::default());
         let (f, c) = (frames.clone(), credit.clone());
-        let task = tokio::spawn(async move { feed(r, 0, &f, &c, async { Ending::Exited }).await });
+        let task =
+            tokio::spawn(async move { feed(r, 0, 0, &f, &c, async { Ending::Exited }).await });
         tokio::time::sleep(Duration::from_secs(1)).await;
         frames.take();
         w.write_all(b"a").await.unwrap();
@@ -348,7 +367,7 @@ mod tests {
             drop(w);
             let frames = Arc::new(Frames::default());
             let credit = Credit::default();
-            feed(r, 0, &frames, &credit, async { ending }).await;
+            feed(r, 0, 0, &frames, &credit, async { ending }).await;
             let got = frames.take();
             assert_eq!(got.last().unwrap(), &vec![want]);
             assert_eq!(payload(&got[..got.len() - 1]), b"bye");
@@ -362,7 +381,7 @@ mod tests {
         let produced = Arc::new(AtomicUsize::new(0));
         let frames = Arc::new(Frames::default());
         let credit = Credit::default();
-        let done = feed(Flood(produced), 0, &frames, &credit, async {
+        let done = feed(Flood(produced), 0, 0, &frames, &credit, async {
             Ending::Exited
         });
         tokio::time::timeout(2 * ABANDONED, done)
@@ -376,13 +395,13 @@ mod tests {
     // `UPDATE_FIXTURES=1 cargo test -p atlas-desktop pty_frames_fixture` rewrites it.
     #[tokio::test(start_paused = true)]
     async fn pty_frames_fixture_is_what_rust_sends() {
-        async fn run(history: &[u8], live: &[u8], ending: Ending) -> Vec<Vec<u8>> {
+        async fn run(history: &[u8], seen: usize, live: &[u8], ending: Ending) -> Vec<Vec<u8>> {
             let (mut w, r) = tokio::io::duplex(64 * 1024);
             w.write_all(history).await.unwrap();
             w.write_all(live).await.unwrap();
             drop(w);
             let frames = Arc::new(Frames::default());
-            feed(r, history.len(), &frames, &Credit::default(), async {
+            feed(r, history.len(), seen, &frames, &Credit::default(), async {
                 ending
             })
             .await;
@@ -397,8 +416,8 @@ mod tests {
         // UTF-8 and a bare escape sequence: bytes, not text, must survive.
         let history = "PS> é\u{1b}[31m".as_bytes();
         let fixture = serde_json::json!({
-            "history_then_live_then_exit": hex(run(history, b"dir\r\n", Ending::Exited).await),
-            "empty_history_then_dropped": hex(run(b"", b"x", Ending::Dropped).await),
+            "history_then_live_then_exit": hex(run(history, 4, b"dir\r\n", Ending::Exited).await),
+            "empty_history_then_dropped": hex(run(b"", 0, b"x", Ending::Dropped).await),
             "history_utf8": String::from_utf8(history.to_vec()).unwrap(),
         });
         let mut buf = Vec::new();

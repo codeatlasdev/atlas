@@ -48,6 +48,13 @@ async fn open_raw(
     raw.map_err(|e| HostFail::Text(format!("{e:#}")))
 }
 
+/// The bytes of history `raw` starts with, and how many of them a view was given before (none, for an older hostd that
+/// does not say: the page answers all of it, as it did).
+fn history(raw: &atlas_host::client::RawPty) -> (usize, usize) {
+    let bytes = |key: &str| raw.info[key].as_u64().unwrap_or(0) as usize;
+    (bytes("replay"), bytes("seen"))
+}
+
 /// Why a stream that ended did: the program exited (or its host is gone, and `host://reconnected` brings the page
 /// back), or hostd cut this reader while the program runs.
 async fn why_ended(hub: &HostHub, host: &str, pty: &str) -> Ending {
@@ -85,7 +92,7 @@ pub async fn pty_stream(
         let _ = app.emit("host://event", ev);
     }
     let raw = open_raw(&app, &host, &pty).await?;
-    let replayed = raw.info["replay"].as_u64().unwrap_or(0) as usize;
+    let replayed = history(&raw);
     let id = on_frame.id();
     let credit = Arc::new(Credit::default());
     let mut streams = STREAMS.lock();
@@ -109,7 +116,7 @@ pub async fn pty_stream(
 #[allow(clippy::too_many_arguments)]
 fn spawn_feed<S: FrameSink + Send + Sync + 'static>(
     raw: atlas_host::client::RawPty,
-    replayed: usize,
+    (replayed, seen): (usize, usize),
     hub: Arc<HostHub>,
     host: String,
     pty: String,
@@ -122,7 +129,7 @@ fn spawn_feed<S: FrameSink + Send + Sync + 'static>(
         // the client is gone. (A task that only names `raw.reader` captures just that field, drops the rest when this
         // function returns, and every stream ended in EOF right after its replay.)
         let mut raw = raw;
-        feed(&mut raw.reader, replayed, &sink, &credit, async {
+        feed(&mut raw.reader, replayed, seen, &sink, &credit, async {
             why_ended(&hub, &host, &pty).await
         })
         .await;
@@ -211,7 +218,7 @@ mod tests {
         let raw = atlas_host::client::attach_raw(&dir, &pty, true)
             .await
             .unwrap();
-        let replayed = raw.info["replay"].as_u64().unwrap_or(0) as usize;
+        let replayed = history(&raw);
         let frames = Frames::default();
         let task = spawn_feed(
             raw,

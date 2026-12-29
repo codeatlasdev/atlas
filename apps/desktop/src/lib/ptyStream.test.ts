@@ -14,11 +14,11 @@ function fakeHost(history = "PS> ") {
 		onFrame: null,
 		emit: (f) => host.onFrame?.(f),
 		data: (s) => host.emit({ kind: "data", bytes: enc(s) }),
-		replay: (s) => host.emit({ kind: "replay", bytes: enc(s) }),
+		replay: (s) => host.emit({ kind: "replay", bytes: enc(s), seen: 0 }),
 		open: async (onFrame) => {
 			host.opens++;
 			host.onFrame = onFrame;
-			onFrame({ kind: "replay", bytes: enc(history) });
+			onFrame({ kind: "replay", bytes: enc(history), seen: 0 });
 			return { ack: (n) => host.acked.push(n), close: () => host.closed++ };
 		},
 	};
@@ -84,6 +84,29 @@ const start = async (history) => {
 };
 
 describe("ptyStream", () => {
+	// History larger than one frame: how much of it a view had before is said once, and counts over the frames.
+	test("each write says how many of its bytes a view was given before", async () => {
+		const wrote = [];
+		const p = ptyStream({
+			open: async (onFrame) => {
+				onFrame({ kind: "replay", bytes: enc("abc"), seen: 5 });
+				onFrame({ kind: "data", bytes: enc("defg") });
+				onFrame({ kind: "data", bytes: enc("h") });
+				return { ack: () => {}, close: () => {} };
+			},
+			attached: async () => {},
+			write: (b, _replay, done, seen) => (wrote.push([dec(b), seen]), done()),
+			reset: () => {},
+		});
+		await tick();
+		expect(wrote).toEqual([
+			["abc", 3],
+			["defg", 2],
+			["h", 0],
+		]);
+		p.dispose();
+	});
+
 	test("history resets the view, live output follows it in order", async () => {
 		const { h, x } = await start("PS> ");
 		h.data("dir\r\n");
@@ -162,7 +185,7 @@ describe("ptyStream", () => {
 		const x = xterm();
 		ptyStream({
 			open: (onFrame) => {
-				onFrame({ kind: "replay", bytes: enc("abc") });
+				onFrame({ kind: "replay", bytes: enc("abc"), seen: 0 });
 				onFrame({ kind: "data", bytes: enc("de") });
 				return new Promise((r) => (answer = r));
 			},
@@ -218,7 +241,7 @@ describe("ptyStream", () => {
 		const p = ptyStream({
 			open: async (onFrame) => {
 				opens++;
-				queueMicrotask(() => onFrame({ kind: "replay", bytes: enc("history") }));
+				queueMicrotask(() => onFrame({ kind: "replay", bytes: enc("history"), seen: 0 }));
 				queueMicrotask(() => onFrame({ kind: "dropped" }));
 				return { ack: () => {}, close: () => {} };
 			},

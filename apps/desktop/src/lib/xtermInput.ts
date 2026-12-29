@@ -29,6 +29,28 @@ import { SEED, restSink } from "#lib/components/terminal/sink.ts";
  * keeps it, and the reader announces its text.
  */
 
+/** What xterm says by itself: device attributes, status, modes, sizes, focus, colors and settings. Never a key. */
+const ANSWER = /^\x1b(?:\[[?>]?[\d;]*(?:\$y|[cnRt])|\[[IO]$|\]\d+;(?:\d+;)?rgb:|P[01]\$r)/;
+
+/**
+ * Writes history a view was given before without answering it again: what its program asked was answered then, and an
+ * answer now is typed into whatever runs. `answersAgain(d)` is true for such an answer; a key pressed while the history
+ * is read is not one.
+ */
+export function seenHistory(term: Terminal) {
+	let reading = false;
+	return {
+		write(bytes: Uint8Array, seen: number, done: () => void) {
+			if (!seen) return term.write(bytes, done);
+			// xterm parses later and in order: the edges travel with the bytes.
+			term.write("", () => (reading = true));
+			term.write(bytes.subarray(0, seen), () => (reading = false));
+			term.write(bytes.subarray(seen), done);
+		},
+		answersAgain: (data: string) => reading && ANSWER.test(data),
+	};
+}
+
 /** Longer than the second WebKit lets a timer inherit the user gesture that queued it. */
 export const REST_DELAY_MS = 1500;
 

@@ -164,6 +164,9 @@ struct Io {
 
 struct Buf {
     ring: VecDeque<u8>,
+    /// The last bytes of `ring` that no view was given. A view answers what a program asks of its terminal (its colors,
+    /// where the cursor is): what was shown was answered, and a view that attaches later must not type it again.
+    unseen: usize,
     attachers: HashMap<u64, Out>,
     /// Attached without output: title/exit events only.
     listeners: HashMap<u64, Out>,
@@ -184,6 +187,7 @@ impl Buf {
     fn new(ring: VecDeque<u8>, file: Option<std::fs::File>, file_len: u64) -> Self {
         Self {
             ring,
+            unseen: 0,
             attachers: HashMap::new(),
             listeners: HashMap::new(),
             raw: HashMap::new(),

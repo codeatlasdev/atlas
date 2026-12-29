@@ -36,9 +36,10 @@ export function ptyStream(o: {
 	attached: () => Promise<unknown>;
 	/**
 	 * `replay` is true for the history that follows a `reset` (the caller may reveal its view once it is drawn).
-	 * `done` is called when the terminal has parsed these bytes (xterm's `write` callback).
+	 * `done` is called when the terminal has parsed these bytes (xterm's `write` callback). `seen`: how many of them,
+	 * from the start, a view was given before: to be drawn, and what they ask not to be answered again.
 	 */
-	write: (bytes: Uint8Array, replay: boolean, done: () => void) => void;
+	write: (bytes: Uint8Array, replay: boolean, done: () => void, seen: number) => void;
 	reset: () => void;
 	/** Resolves after `ms`; injected so the tests drive the clock. */
 	wait?: (ms: number) => Promise<void>;
@@ -64,6 +65,8 @@ export function ptyStream(o: {
 	let wanted = false;
 	/** Bumped by every attach: frames and parse callbacks of an earlier stream are stale. */
 	let epoch = 0;
+	/** Bytes still to come of the history a view was given before. */
+	let seen = 0;
 	/**
 	 * Streams that ended `dropped` soon after they opened, one after the other. Redrawing from the history is right
 	 * when hostd cut a reader that stalled; when the host closes every stream right away (a pty that just ended, a
@@ -91,6 +94,7 @@ export function ptyStream(o: {
 			switch (f.kind) {
 				case "replay":
 					o.reset();
+					seen = f.seen;
 					feed(f.bytes, true, mine);
 					break;
 				case "data":
@@ -133,7 +137,9 @@ export function ptyStream(o: {
 	};
 	const feed = (bytes: Uint8Array, replay: boolean, mine: number) => {
 		backlog += bytes.length;
-		o.write(bytes, replay, () => {
+		const old = Math.min(seen, bytes.length);
+		seen -= old;
+		const parsed = () => {
 			backlog -= bytes.length;
 			if (wanted && backlog <= 0 && alive) return open();
 			if (mine !== epoch) return;
@@ -146,7 +152,8 @@ export function ptyStream(o: {
 					if (alive) flush();
 				});
 			}
-		});
+		};
+		o.write(bytes, replay, parsed, old);
 	};
 	attach();
 	return {

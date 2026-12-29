@@ -14,7 +14,7 @@
 	import { openPtyStream } from "#lib/ptyChannel.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
-	import { imeStagingKey, keepTextareaAtRest } from "#lib/xtermInput.ts";
+	import { imeStagingKey, keepTextareaAtRest, seenHistory } from "#lib/xtermInput.ts";
 	import { copyText, keyAction, pasteClipboard, pasteEvent } from "./terminal/clipboardKeys.ts";
 	import { browserFontEnv, usableFamilies } from "./terminal/xtermFont.ts";
 	import FindInput from "./FindInput.svelte";
@@ -289,17 +289,18 @@
 			if (!IS_MAC && prefs.value.terminal.copy_on_select && t.hasSelection()) void copyText(t.getSelection());
 		});
 		offs.push(() => sel.dispose());
+		const history = seenHistory(t);
 		const stream = ptyStream({
 			open: (f) => openPtyStream(pty, f),
 			attached: () => {
 				fit?.fit();
 				return host.ptyResize(pty, t.cols, t.rows);
 			},
-			write: (b, replay, done) => {
-				if (!replay) return t.write(b, done);
+			write: (b, replay, done, seen) => {
+				if (!replay) return history.write(b, seen, done);
 				// Fresh buffer behind a hidden host: the reset's blank frame is never on screen.
-				t.write(b, () => {
-					done?.();
+				history.write(b, seen, () => {
+					done();
 					// xterm parses later, also after `dispose`, and `refresh` then crashes its DOM renderer.
 					if (!alive) return;
 					const render = t.onRender(() => {
@@ -319,7 +320,10 @@
 		offs.push(hostEvents.onReconnected(() => stream.reattach()));
 		// hostd stopped feeding this view because it did not read (a hidden webview): the replay redraws it.
 		offs.push(hostEvents.onDropped(pty, () => stream.reattach()));
-		if (!readonly) t.onData((d) => void host.ptyWrite(pty, d).catch((e) => toast.error(errText(e))));
+		if (!readonly)
+			t.onData((d) => {
+				if (!history.answersAgain(d)) void host.ptyWrite(pty, d).catch((e) => toast.error(errText(e)));
+			});
 		let timer: number | undefined;
 		const ro = new ResizeObserver(() => {
 			clearTimeout(timer);

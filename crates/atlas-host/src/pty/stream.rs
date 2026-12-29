@@ -216,6 +216,11 @@ impl Session {
             let n = (over.div_ceil(RING_DROP) * RING_DROP).min(b.ring.len());
             b.ring.drain(..n);
         }
+        b.unseen = if b.raw.is_empty() && b.attachers.is_empty() {
+            (b.unseen + bytes.len()).min(b.ring.len())
+        } else {
+            0
+        };
         let raw = b.raw.iter().map(|(k, v)| (*k, v.clone())).collect();
         // Only raw readers (GPU terminal): skip the JSON + base64 encode.
         if !b.attachers.is_empty() {

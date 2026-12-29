@@ -63,7 +63,9 @@ async fn feed(sh: &Shared, raw: atlas_host::client::RawPty) {
     // the write half here, which hostd reads as a hang-up.
     let mut raw = raw;
     let mut buf = vec![0u8; 64 * 1024];
-    let mut replay = Replay::new(raw.info["replay"].as_u64().map(|n| n as usize));
+    // An older hostd does not say what was seen: everything is answered, as it was.
+    let bytes = |key: &str| raw.info[key].as_u64().map(|n| n as usize);
+    let mut replay = Replay::new(bytes("replay"), bytes("seen").unwrap_or(0));
     loop {
         let deadline = sh.vt.sync_deadline();
         if deadline.is_some_and(|d| d <= Instant::now()) {

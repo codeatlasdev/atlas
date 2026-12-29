@@ -47,6 +47,8 @@ env:
   CARGO_INCREMENTAL: "0"
   # The suite hides the machine's coding agents from its tests otherwise (crates/atlas-host/src/testbed.rs).
   ATLAS_TEST_REAL_ENGINES: "1"
+  # omp's per-user daemon leaves by itself 3 s after its last client, as long as the suite waits for what a test left.
+  OMP_DAEMON_IDLE_GRACE_MS: "200"
   OPENCODE_VERSION: "2.0.16"
   CLAUDE_VERSION: "2.1.340"
   OMP_VERSION: "19.5.1"

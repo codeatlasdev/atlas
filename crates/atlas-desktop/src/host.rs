@@ -879,6 +879,9 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if host == LOCAL && ev["ev"] == "pty_activity" {
             crate::term::activity(ev["pty"].as_str().unwrap_or_default());
         }
+        if host == LOCAL && ev["ev"] == "pty_returned" {
+            crate::term::returned(ev["pty"].as_str().unwrap_or_default());
+        }
         if host == LOCAL && ev["ev"] == "pty_exit" {
             hub.drop_pty(app, ev["pty"].as_str().unwrap_or_default());
         }

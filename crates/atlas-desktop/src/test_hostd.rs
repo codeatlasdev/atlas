@@ -6,7 +6,11 @@ use std::time::Duration;
 
 /// The real hostd, in this process, on a temp dir (its registry too: never the user's `~/.atlas`).
 pub(crate) async fn real_hostd() -> (tempfile::TempDir, HostClient) {
-    let tmp = tempfile::tempdir().unwrap();
+    real_hostd_on(tempfile::tempdir().unwrap()).await
+}
+
+/// The same over what an earlier hostd left in `<tmp>/hostd`.
+pub(crate) async fn real_hostd_on(tmp: tempfile::TempDir) -> (tempfile::TempDir, HostClient) {
     let dir = tmp.path().join("hostd");
     let registry = tmp.path().join("registry");
     std::fs::create_dir_all(&registry).unwrap();

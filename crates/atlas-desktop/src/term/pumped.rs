@@ -18,6 +18,8 @@ pub(super) struct Pumped {
     state: Mutex<State>,
     /// The reader drops its stream and opens another.
     pub(super) restart: Notify,
+    /// The program had ended, and hostd gave the terminal a new one: the reader opens a stream of that.
+    pub(super) returned: Notify,
 }
 
 #[derive(Default)]

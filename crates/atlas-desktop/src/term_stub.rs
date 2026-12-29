@@ -84,3 +84,6 @@ pub fn install_system_observers() {}
 
 /// No GPU terminal to tell that a program printed.
 pub fn activity(_pty: &str) {}
+
+/// No GPU terminal whose program came back.
+pub fn returned(_pty: &str) {}

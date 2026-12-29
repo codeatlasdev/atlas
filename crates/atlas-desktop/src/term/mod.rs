@@ -239,6 +239,14 @@ pub fn activity(pty: &str) {
     }
 }
 
+/// hostd gave `pty` a new program after a reboot or a crash (`pty_returned`): its views show that one. The page keeps
+/// the view of a tab that stays, so nothing else would ask.
+pub fn returned(pty: &str) {
+    for (_, t) in TERMS.lock().iter().filter(|(_, t)| t.pty == pty) {
+        t.shared.pumped.returned.notify_one();
+    }
+}
+
 /// hostd came back (restart, live upgrade): reattach every GPU terminal's raw stream and
 /// replay its output from scratch. A pty that died with the old daemon keeps its last screen.
 pub async fn reattach_all() {

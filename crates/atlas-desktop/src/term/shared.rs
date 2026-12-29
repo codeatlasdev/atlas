@@ -337,11 +337,16 @@ impl Shared {
         rows: u16,
         writer: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     ) -> Shared {
+        let reply = writer.clone();
         Shared {
             busy: Default::default(),
             on_stuck: Default::default(),
             pumped: Default::default(),
-            vt: Vt::new(cols, rows, |_| {}),
+            vt: Vt::new(cols, rows, move |e| {
+                if let atlas_term::VtEvent::Write(s) = e {
+                    let _ = reply.send(s.into_bytes());
+                }
+            }),
             state: Mutex::new(State {
                 size: None,
                 dirty: false,

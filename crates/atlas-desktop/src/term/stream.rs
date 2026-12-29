@@ -10,7 +10,8 @@ use tokio::io::AsyncReadExt;
 
 use super::shared::Shared;
 
-/// Feed `pty`'s raw stream into the terminal until the program has left or hostd cannot be asked.
+/// Feed `pty`'s raw stream into the terminal until the terminal is closed. A program that has left, or a hostd that
+/// cannot be asked, leaves the last screen, until the terminal has a new program (`super::returned`).
 ///
 /// A stream that ends while the program runs is opened again, with the replay: hostd cuts a view that takes nothing
 /// for 2 s (so the program never waits behind it), and nothing asked again, so the screen stayed as it was while the
@@ -30,7 +31,11 @@ pub(super) fn spawn_reader(
             let since = Instant::now();
             feed(&sh, raw).await;
             if last {
-                break;
+                match returned(&sh, &dir, &pty).await {
+                    Some(next) => raw = next,
+                    None => return,
+                }
+                continue;
             }
             // A stream that keeps ending at once is not asked for in a loop.
             wait = if since.elapsed() > REATTACH_MAX {
@@ -44,12 +49,27 @@ pub(super) fn spawn_reader(
                     sh.tell("cut");
                     raw = next;
                 }
-                // Closed by the person, or hostd is gone: the last screen stays.
-                Err(_) => break,
+                // Closed by the person, or hostd is gone.
+                Err(_) => match returned(&sh, &dir, &pty).await {
+                    Some(next) => raw = next,
+                    None => return,
+                },
             }
         }
-        sh.ended.store(true, Ordering::Relaxed);
     })
+}
+
+/// The last screen stays until hostd says the terminal runs again; then its new stream.
+async fn returned(
+    sh: &Shared,
+    dir: &std::path::Path,
+    pty: &str,
+) -> Option<atlas_host::client::RawPty> {
+    sh.ended.store(true, Ordering::Relaxed);
+    sh.pumped.returned.notified().await;
+    let raw = atlas_host::client::attach_raw(dir, pty, true).await.ok()?;
+    sh.ended.store(false, Ordering::Relaxed);
+    Some(raw)
 }
 
 /// The shortest and longest wait before a stream that ended is opened again.

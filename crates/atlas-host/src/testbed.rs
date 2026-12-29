@@ -172,6 +172,7 @@ mod tests {
     /// Run by the test below, in a suite of its own.
     #[test]
     #[ignore = "leaves a process behind on purpose"]
+    #[allow(clippy::zombie_processes, reason = "the point of this test")]
     fn leave_one() {
         let mut cmd = std::process::Command::new("/bin/sleep");
         cmd.arg("60")

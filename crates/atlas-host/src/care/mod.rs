@@ -368,8 +368,8 @@ mod tests {
         care.update(|r| r.run.starting = Some("phone".into()));
         let (care, _) = begin(d.path());
         let plan = loop_plan(&care.report());
-        assert_eq!(plan[&Part::Phone], false);
-        assert_eq!(plan[&Part::Crew], true);
+        assert!(!plan[&Part::Phone]);
+        assert!(plan[&Part::Crew]);
     }
 
     /// The path a panic names is the one the compiler was given, on either kind of separator.

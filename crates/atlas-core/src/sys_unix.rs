@@ -122,13 +122,19 @@ pub fn set_cloexec(fd: std::os::fd::RawFd, on: bool) {
     unsafe { libc::fcntl(fd, libc::F_SETFD, if on { libc::FD_CLOEXEC } else { 0 }) };
 }
 
-/// How the child `pid` ended: `Some(None)` when a signal ended it. `None` while it runs or when it is not a child
-/// of this process.
-pub fn try_wait_pid(pid: u32) -> Option<Option<i32>> {
+/// How the child `pid` ended: its exit code, or the signal that ended it. `None` while it runs or when it is not a
+/// child of this process.
+pub fn try_wait_pid(pid: u32) -> Option<Result<i32, i32>> {
     let mut status = 0;
     // SAFETY: waitpid on one child, with a valid status pointer.
     let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-    (got == pid as libc::pid_t).then(|| libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status)))
+    (got == pid as libc::pid_t).then(|| {
+        if libc::WIFEXITED(status) {
+            Ok(libc::WEXITSTATUS(status))
+        } else {
+            Err(libc::WTERMSIG(status))
+        }
+    })
 }
 
 /// Sleep until one of `fds` can be read (or its peer closed), or for `timeout_ms` (-1: no limit); `ready[i]` says

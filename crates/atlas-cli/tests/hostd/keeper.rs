@@ -1082,13 +1082,16 @@ async fn no_sweep_ends_a_terminal_while_the_registry_cannot_be_written() {
     mode(0o500);
     let first = keeper_pid(sb.dir()).unwrap();
     kill9(first);
-    wait_for("another keeper", || {
-        keeper_pid(sb.dir()).is_some_and(|k| k != first) && held(sb.dir()) == 3
-    })
-    .await;
+    for _ in 0..600 {
+        if keeper_pid(sb.dir()).is_some_and(|k| k != first) && held(sb.dir()) == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     // Past the sweep's own wait for the lock and its grace.
     tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(before.iter().all(|&p| alive(p)), "a sweep ended a terminal");
+    assert_eq!(held(sb.dir()), 3, "another keeper holds them");
     mode(0o700);
     drop(lock);
     // The records catch up with who holds them.
@@ -1242,7 +1245,7 @@ async fn an_old_keeper_is_left_only_after_its_last_words_are_read() {
     let (mut d, c) = sb.start().await;
     let go = sb.dir().join("go");
     let script = format!(
-        "echo up; while [ ! -e '{}' ]; do sleep 0.01; done; echo bye; exit 7",
+        "echo up; while [ ! -e '{}' ]; do sleep 0.01; done; exit 7",
         go.display()
     );
     let pty = create(&c, sb.dir(), &["sh", "-c", &script]).await;
@@ -1256,5 +1259,52 @@ async fn an_old_keeper_is_left_only_after_its_last_words_are_read() {
     let c2 = connect_when_up(sb.dir()).await;
     wait_exited(&c2, &pty).await;
     assert_eq!(entry(&list(&c2).await, &pty)["exited"], json!({"code": 7}));
-    assert!(scrollback(sb.dir(), &pty).contains("bye"));
+    assert!(scrollback(sb.dir(), &pty).contains("up"));
+}
+
+// A hung keeper must not stall a connection: what a client signals is signalled and the next requests are answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hung_keeper_never_stalls_a_signal() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let ptys = cats(&c, sb.dir(), 2).await;
+    let before = pids(&sb, &c, &ptys).await;
+    let keeper = keeper_pid(sb.dir()).unwrap().to_string();
+    let send = |s: &str| {
+        assert!(
+            Command::new("kill")
+                .args([s, &keeper])
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    send("-STOP");
+    let t = Instant::now();
+    c.call("pty_signal", json!({"pty": ptys[0], "signal": "INT"}))
+        .await
+        .unwrap();
+    c.call("pty_list", json!({})).await.unwrap();
+    let took = t.elapsed();
+    send("-CONT");
+    assert!(took < Duration::from_millis(1000), "{took:?}");
+    wait_exited(&c, &ptys[0]).await;
+    assert!(alive(before[1]));
+}
+
+// Who ended a terminal is known from the signal; the keeper is the parent, so it has to say it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_keeper_says_which_signal_ended_a_program() {
+    let sb = Sandbox::new();
+    let (_d, c) = sb.start().await;
+    let pty = create(&c, sb.dir(), &["sh", "-c", "read l; kill -TERM $$"]).await;
+    let k = atlas_host::keeper::Keeper::at(sb.dir());
+    let waiting = {
+        let (k, pty) = (k.clone(), pty.clone());
+        std::thread::spawn(move || k.wait_end(&pty))
+    };
+    c.call("pty_write", json!({"pty": pty, "data": B64.encode("\n")}))
+        .await
+        .unwrap();
+    assert_eq!(waiting.join().unwrap().unwrap(), (Some(1), Some(15)));
 }

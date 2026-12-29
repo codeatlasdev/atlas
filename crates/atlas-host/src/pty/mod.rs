@@ -228,6 +228,8 @@ pub struct Session {
     pub id: String,
     pub meta: Meta,
     pub pid: Option<u32>,
+    /// When `pid` started: a signal goes only to the process that started then. 0: none is sent.
+    born: std::sync::atomic::AtomicU64,
     title: Mutex<String>,
     /// `None` while alive; `Some(code)` once exited (`Some(None)` = unknown/cold).
     exited: Mutex<Option<Option<i32>>>,
@@ -265,6 +267,11 @@ impl Session {
             id: init.id,
             meta: init.meta,
             pid: init.pid,
+            born: init
+                .pid
+                .and_then(atlas_core::procs::start_time)
+                .unwrap_or(0)
+                .into(),
             title: Mutex::new(init.title),
             exited: Mutex::new(init.exited),
             size: Mutex::new(init.size),

@@ -469,11 +469,18 @@ impl Keeper {
 
     /// Block until the program the keeper started ends; `Err` for any other, or once the keeper is gone.
     pub fn wait(&self, id: &str) -> io::Result<Option<i32>> {
+        self.wait_end(id).map(|(code, _)| code)
+    }
+
+    /// [`wait`](Self::wait), with the signal that ended the program when one did.
+    pub fn wait_end(&self, id: &str) -> io::Result<(Option<i32>, Option<i32>)> {
         let mut s = self.connect()?;
         s.set_read_timeout(None)?;
         let (p, _) = Self::exchange(&mut s, &Frame::new(op::WAIT).str(id).done(), &[])?;
-        let code = Cursor(&p).i32().ok_or_else(bad)?;
-        Ok((code != NO_CODE).then_some(code))
+        let mut c = Cursor(&p);
+        let code = c.i32().ok_or_else(bad)?;
+        let signal = c.i32().filter(|&s| s != 0);
+        Ok(((code != NO_CODE).then_some(code), signal))
     }
 
     /// A connection that ends when the keeper does. While it is open the keeper knows a hostd is there.

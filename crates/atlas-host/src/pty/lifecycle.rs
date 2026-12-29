@@ -271,6 +271,10 @@ impl Session {
             iso: saved.iso,
         };
         let s = Session::adopt(state, fd, scroll_dir, helper)?;
+        // It ended while nobody watched: whatever has its pid now is not it.
+        if e.exited.is_some() {
+            s.born.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
         if s.title.lock().is_empty() {
             *s.title.lock() = saved.title;
         }

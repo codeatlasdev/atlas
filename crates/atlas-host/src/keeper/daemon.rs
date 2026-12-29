@@ -39,6 +39,8 @@ struct Term {
     start: u64,
     child: bool,
     exited: Option<i32>,
+    /// The signal that ended it (0: none, or unknown).
+    signal: i32,
     pipes: bool,
     /// The master of a pty alone, or the ends of stdin, stdout and stderr. Never read or written here.
     fds: [Option<OwnedFd>; 3],
@@ -402,6 +404,7 @@ impl Keeper {
                 let child = c.u8()? != 0;
                 let ended = c.u8()? != 0;
                 let code = c.i32()?;
+                let signal = c.i32()?;
                 let pipes = c.u8()? != 0;
                 let fds = [c.i32()?, c.i32()?, c.i32()?];
                 Some(Term {
@@ -410,6 +413,7 @@ impl Keeper {
                     start,
                     child,
                     exited: ended.then_some(code),
+                    signal,
                     pipes,
                     // SAFETY: descriptors the previous image left open for this one.
                     fds: fds.map(|fd| (fd >= 0).then(|| unsafe { owned(fd) })),
@@ -449,6 +453,7 @@ impl Keeper {
                     .u8(t.child.into())
                     .u8(t.exited.is_some().into())
                     .i32(t.exited.unwrap_or(NO_CODE))
+                    .i32(t.signal)
                     .u8(t.pipes.into());
                 for fd in &t.fds {
                     out = out.i32(fd.as_ref().map_or(-1, AsRawFd::as_raw_fd));
@@ -610,6 +615,7 @@ impl Keeper {
                 start: atlas_core::procs::start_time(pid).unwrap_or(0),
                 child: false,
                 exited: None,
+                signal: 0,
                 pipes,
                 fds: [fds.next(), fds.next(), fds.next()],
             });
@@ -701,7 +707,7 @@ impl Keeper {
             },
             op::WAIT => match p.id().and_then(|id| self.term(id)) {
                 Some(t) if t.child => match t.exited {
-                    Some(code) => Frame::new(OK).i32(code),
+                    Some(code) => Frame::new(OK).i32(code).i32(t.signal),
                     None => {
                         let id = t.id.clone();
                         self.conns[i].waiting = Some(id);
@@ -784,6 +790,7 @@ impl Keeper {
             start: atlas_core::procs::start_time(pid).unwrap_or(0),
             child: true,
             exited: None,
+            signal: 0,
             pipes,
             fds,
         });
@@ -800,14 +807,15 @@ impl Keeper {
             let Some(status) = try_wait_pid(t.pid) else {
                 continue;
             };
-            // Killed by a signal: a terminal reports 1, as `portable_pty` does; a program in pipes no code, as the
-            // standard library does.
+            // Killed by a signal: a terminal reports code 1, as `portable_pty` does; a program in pipes no code, as
+            // the standard library does. The signal goes with it.
             let code = status.unwrap_or(if t.pipes { NO_CODE } else { 1 });
+            t.signal = status.err().unwrap_or(0);
             t.exited = Some(code);
             for c in &mut self.conns {
                 if c.waiting.as_deref() == Some(&t.id) {
                     c.waiting = None;
-                    c.reply(Frame::new(OK).i32(code), &[]);
+                    c.reply(Frame::new(OK).i32(code).i32(t.signal), &[]);
                 }
             }
         }

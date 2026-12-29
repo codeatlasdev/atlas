@@ -313,7 +313,7 @@ impl Session {
         Box::new(move || crx.recv().ok().flatten())
     }
 
-    fn finish(&self, code: Option<i32>) {
+    fn finish(self: &Arc<Self>, code: Option<i32>) {
         self.io.lock().take();
         // `exited` is set and announced under the buf lock, the lock `attach` registers under: a listener
         // either is in the map when the exit is sent, or sees `exited` and is told on the spot. Never neither.
@@ -324,7 +324,9 @@ impl Session {
         b.notify_force(&self.exit_line(code));
         drop(b);
         // All output was read: the keeper's copy of the master goes, the exit code stays with it.
-        self.unhold(true);
+        // In a thread of its own: a hung keeper must not stall the runtime.
+        let me = self.clone();
+        std::thread::spawn(move || me.unhold(true));
         // The shell is gone: whatever it left behind under this terminal's tag (a backgrounded dev
         // server, a browser that daemonized) has no terminal to answer to.
         self.reap_leftovers();

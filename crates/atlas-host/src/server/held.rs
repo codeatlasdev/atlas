@@ -274,6 +274,24 @@ impl Watcher {
             hub.register_session(id.clone(), s);
             crate::close::resume_one(hub, &id);
         }
+        if held.is_empty()
+            && had > 0
+            && let Some(ms) = keeper::fault("PARK_MS")
+        {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        if held.is_empty()
+            && had > 0
+            && let Some(ms) = keeper::fault("PARK_MS")
+        {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        if held.is_empty()
+            && had > 0
+            && let Some(ms) = keeper::fault("PARK_MS")
+        {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         for s in hub.sessions_snapshot() {
             if s.exited().is_none() && !held.iter().any(|e| e.id == s.id) {
                 changed |= s.park(k);

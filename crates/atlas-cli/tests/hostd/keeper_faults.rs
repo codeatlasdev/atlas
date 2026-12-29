@@ -667,3 +667,26 @@ async fn a_live_upgrade_keeps_the_output_that_arrived_during_a_rewrite() {
     let text = read(c2, pty).await;
     assert!(text.contains("TAIL-42"), "{text}");
 }
+
+// CI, Linux: the first sweep was still reading the machine when the terminal was made and the keeper killed. It knew
+// nothing of the terminal, the new keeper did not hold it yet, and it ended a running program.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_sweep_never_ends_a_terminal_the_new_keeper_does_not_hold_yet() {
+    let sb = Sandbox::new();
+    let _d = sb.run(
+        &["hostd"],
+        &[
+            ("ATLAS_TEST_KEEPER_SWEEP_MS", "4000:1"),
+            ("ATLAS_TEST_KEEPER_PARK_MS", "8000:1"),
+        ],
+    );
+    let c = connect_when_up(sb.dir()).await;
+    let pty = create(&c, sb.dir(), &["cat"]).await;
+    let pid = pids(&sb, &c, std::slice::from_ref(&pty)).await[0];
+    wait_for("the keeper to hold it", || held(sb.dir()) == 1).await;
+    kill9(keeper_pid(sb.dir()).unwrap());
+    // Past the sweep and its grace.
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    assert!(alive(pid), "the sweep ended a running terminal");
+    echoes(&c, sb.dir(), &pty, "still-here").await;
+}

@@ -15,6 +15,8 @@ mod devenv;
 mod idle;
 mod keeper;
 mod keeper_faults;
+#[cfg(unix)]
+mod keeper_lines;
 mod lab;
 mod pty;
 mod restart_keeps;

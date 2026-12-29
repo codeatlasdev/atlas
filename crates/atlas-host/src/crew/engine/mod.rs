@@ -16,6 +16,7 @@ pub(crate) mod held;
 pub(crate) mod launch;
 pub mod omp;
 mod omp_chat;
+mod omp_extension;
 pub(crate) mod omp_mcp;
 pub mod opencode;
 pub(crate) mod opencode_home;

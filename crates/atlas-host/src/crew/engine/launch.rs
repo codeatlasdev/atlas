@@ -475,6 +475,10 @@ async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
     if let Some((client, user)) = &exec.iso {
         return rpc_isolated(client, user, &cmd, name).await;
     }
+    #[cfg(unix)]
+    if let Some(held) = exec.held_rpc(&cmd).await {
+        return held;
+    }
     let _ = exec;
     let mut c = tokio_cmd(&cmd);
     c.stdin(std::process::Stdio::piped())

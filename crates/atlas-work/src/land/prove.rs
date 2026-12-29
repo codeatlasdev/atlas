@@ -28,6 +28,7 @@ pub(super) fn merged(
             resume: true,
             dry_run: false,
             ci: false,
+            light_until: None,
             queue: req.queue.clone(),
             on_done: &on_done,
         })

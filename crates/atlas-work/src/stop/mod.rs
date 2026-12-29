@@ -170,7 +170,7 @@ fn gate(turn: Turn) -> Option<Answer> {
     let last = state.tree.take().or_else(|| p.repo.head_tree());
     state.tree = Some(tree.clone());
     save(&p.state, &state)?;
-    if last.as_ref() == Some(&tree) || check::proven(&p.repo, &tree) {
+    if last.as_ref() == Some(&tree) || check::proven_in(&p.repo, &tree) {
         return None;
     }
     let round = rounds_before(&turn)? + 1;

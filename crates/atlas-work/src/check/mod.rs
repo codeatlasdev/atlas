@@ -26,8 +26,12 @@ pub use output::Slow;
 pub use run::Queue;
 
 /// Whether `tree` of the clone holding `root` has a whole proof that still counts.
-pub fn proven(root: &std::path::Path, tree: &str) -> bool {
-    git::Repo::open(root).is_ok_and(|repo| proof::Proofs::new(&repo).gate_is_fresh(tree))
+pub fn proven(root: &Path, tree: &str) -> bool {
+    Repo::open(root).is_ok_and(|repo| proven_in(&repo, tree))
+}
+
+pub(crate) fn proven_in(repo: &Repo, tree: &str) -> bool {
+    proof::Proofs::new(repo).gate_is_fresh(tree)
 }
 
 /// What to run and where.
@@ -277,11 +281,6 @@ fn plan(
 
 fn secs(since: Instant) -> f64 {
     (since.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
-}
-
-/// Does `tree` already have a fresh proof of the whole gate?
-pub(crate) fn proven(repo: &Repo, tree: &str) -> bool {
-    proof::Proofs::new(repo).gate_is_fresh(tree)
 }
 
 /// Runs the checks of `req`, also after one failed, and records what it proves.

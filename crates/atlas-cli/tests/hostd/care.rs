@@ -190,6 +190,25 @@ async fn a_clean_exit_a_kill_a_crash_and_a_reboot_give_four_causes() {
     assert_eq!(cause(d.path()), "reboot");
 }
 
+// A hostd of another folder (a test's, an agent's) wrote its end into the person's own app log, and their app would
+// have shown a crash that was not theirs.
+#[tokio::test]
+async fn an_end_is_told_to_the_app_of_its_own_folder_and_to_no_other() {
+    let d = tempfile::tempdir().unwrap();
+    let own = d.path().join("desktop/app.log");
+    let persons = d.path().join("home/.atlas/desktop/app.log");
+    for log in [&own, &persons] {
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::write(log, "").unwrap();
+    }
+    let (h, _c) = start(d.path(), &[]).await;
+    drop(h); // SIGKILL
+    let (_h, _c) = start(d.path(), &[]).await;
+    let told = std::fs::read_to_string(&own).unwrap();
+    assert!(told.contains("hostd-exited: end="), "{told:?}");
+    assert_eq!(std::fs::read_to_string(&persons).unwrap(), "");
+}
+
 #[tokio::test]
 async fn a_crew_that_panics_at_start_leaves_terminals_and_is_named() {
     let d = tempfile::tempdir().unwrap();

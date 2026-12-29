@@ -214,9 +214,9 @@ fn begin_care(dir: &Path, registry: &Path, takeover: bool) -> Arc<Care> {
         atlas_core::machine::incidents::read().incidents
     });
     care.update(|r| r.damaged = damaged);
-    // The app shows it on its card at its next start.
+    // The app shows it on its card at its next start: the app of this folder, whoever's `~/.atlas` it runs under.
     if let Some(line) = end.and_then(|e| e.incident()) {
-        let log = paths::app_log(registry);
+        let log = paths::app_log(dir);
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(log) {
             use std::io::Write;
             let _ = writeln!(f, "{} hostd-exited: {line}", super::now_ms() / 1000);

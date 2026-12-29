@@ -34,6 +34,7 @@ pub(super) fn write(dir: &Path, task_id: &str, pid: u32, tree: &Path) -> Option<
 /// A note is three lines: the boot it was written in, a start time, the tree the turn works in.
 fn put(dir: &Path, name: &str, start: u64, tree: &Path) -> Option<PathBuf> {
     let path = dir.join(name);
+    // tree-access: only resolves the name of the turn's tree, to compare with what the OS says a process works in
     let tree = tree.canonicalize().unwrap_or_else(|_| tree.to_path_buf());
     let note = format!(
         "{}\n{start}\n{}",
@@ -83,6 +84,7 @@ fn notes(store: &CrewStore, crewmate_id: &str) -> Vec<Note> {
     };
     entries
         .flatten()
+        // tree-access: hostd's own records; the type of the entry itself, no link followed
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| {
             let name = e.file_name();
@@ -122,24 +124,6 @@ fn proven(pid: u32, pane: &str, note: &Note) -> bool {
             && atlas_core::procs::cwd(pid).is_some_and(|c| c.starts_with(&note.tree)))
 }
 
-/// The members of the group `leader` led. Windows has no groups to ask.
-fn members(leader: u32) -> Vec<u32> {
-    #[cfg(unix)]
-    {
-        atlas_core::procs::table()
-            .into_iter()
-            .map(|p| p.pid)
-            // SAFETY: getpgid only reads; a pid that is gone answers -1.
-            .filter(|&p| unsafe { libc::getpgid(p as libc::pid_t) } == leader as libc::pid_t)
-            .collect()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = leader;
-        vec![]
-    }
-}
-
 /// End what a noted process left: itself and its group while it is still the one noted; else, one by one, the members of
 /// its group that are proven to be the turn's.
 fn end(pid: u32, pane: &str, note: &Note) {
@@ -148,9 +132,9 @@ fn end(pid: u32, pane: &str, note: &Note) {
         // The number is another process's: the turn's group had emptied before it was given out again.
         Some(_) => {}
         None => {
-            for member in members(pid) {
+            for member in atlas_core::procs::group(pid) {
                 if proven(member, pane, note) {
-                    atlas_core::sys::signal_pid(member, atlas_core::sys::SIGKILL);
+                    atlas_core::sys::force_kill(member);
                 } else {
                     // i18n-ignore: log
                     eprintln!(

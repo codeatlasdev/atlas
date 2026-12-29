@@ -53,6 +53,24 @@ pub fn tree_footprint(root: u32) -> Option<u64> {
         .reduce(u64::saturating_add)
 }
 
+/// The processes of the group `leader` led, whether or not it still runs. None on Windows, which has no groups.
+pub fn group(leader: u32) -> Vec<u32> {
+    #[cfg(unix)]
+    {
+        table()
+            .into_iter()
+            .map(|p| p.pid)
+            // SAFETY: getpgid only reads; a pid that is gone answers -1.
+            .filter(|&p| unsafe { libc::getpgid(p as libc::pid_t) } == leader as libc::pid_t)
+            .collect()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = leader;
+        Vec::new()
+    }
+}
+
 /// Start time of `pid` as Unix seconds, `None` when it is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
     imp::start_time(pid)

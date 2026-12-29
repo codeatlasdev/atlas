@@ -47,16 +47,15 @@ async fn taken_up(change: Change) -> bool {
     let taken = crate::crew::runner::take_up_for_test(&hub);
     let kept = taken.contains("t1");
     if !kept {
+        // A killed one is a zombie until the keeper thread reaps it: it works nowhere any more.
+        let running = || atlas_core::procs::cwd(pid).is_some();
         for _ in 0..200 {
-            if !atlas_core::sys::pid_alive(pid) {
+            if !running() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        assert!(
-            !atlas_core::sys::pid_alive(pid),
-            "{change:?}: the engine was left running"
-        );
+        assert!(!running(), "{change:?}: the engine was left running");
     }
     // Not `keeper::end`: this keeper is a thread of the test, and asking it to quit would end the test process.
     let k = crate::keeper::Keeper::at(&keeper);

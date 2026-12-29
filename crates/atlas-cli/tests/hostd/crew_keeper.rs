@@ -476,7 +476,8 @@ async fn a_tool_that_left_the_tree_ends_with_the_turn_hostd_watched() {
 }
 
 // The engine ended while no hostd was there: by now its number may be anyone's, so only what is proven to be of the turn
-// is signalled, and what is left alone is said.
+// is signalled, and what is left alone is said. Linux proves it by the environment, which names the task's pane; macOS
+// has only the folder the process works in, which this one left.
 #[tokio::test]
 async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and_said() {
     let (mut rig, c) = Rig::new(&leaves_a_tool_outside_the_tree()).await;
@@ -503,9 +504,13 @@ async fn a_tool_that_left_the_tree_of_an_engine_that_ended_unwatched_is_left_and
     rig.daemon = Some(Daemon(child));
     let c = connect_when_up(&hostd).await;
     let t = ended(&c, &id, &task).await;
+    assert_eq!(t["state"], "done", "{t}");
+    if cfg!(target_os = "linux") {
+        wait_for("the proven tool to be ended", || !alive(tool)).await;
+        return;
+    }
     let still = alive(tool);
     atlas_core::sys::signal_pid(tool, atlas_core::sys::SIGKILL);
-    assert_eq!(t["state"], "done", "{t}");
     assert!(still, "a process that was only guessed was signalled");
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(

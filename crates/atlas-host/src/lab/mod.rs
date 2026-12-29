@@ -60,6 +60,7 @@ pub fn route(cmd: &HostCmd) -> Route {
     match cmd {
         C::PtyList {}
         | C::PtyInfo { .. }
+        | C::PtyRunning { .. }
         | C::PtyRead { .. }
         | C::PtyWrite { .. }
         | C::PtySignal { .. }
@@ -75,7 +76,11 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::WorktreeCreate { .. }
         | C::WorktreeRemove { .. } => Route::Main,
         C::PtyAttach { .. } | C::PtyDetach { .. } => Route::Attach,
-        C::PtyCreate(_) | C::PtyKill { .. } | C::PtyClear { .. } | C::PtyResize { .. } => {
+        C::PtyCreate(_)
+        | C::PtyKill { .. }
+        | C::PtyClose { .. }
+        | C::PtyRestore { .. }
+        | C::PtyClear { .. } | C::PtyResize { .. } => {
             Route::Refuse("lab hostd mirrors terminals, it never creates, kills or resizes one")
         }
         C::PtyAttachRaw { .. } => Route::Refuse("lab hostd has no raw terminal attach"),

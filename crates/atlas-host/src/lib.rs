@@ -9,6 +9,7 @@ pub mod bundle;
 pub mod chat;
 pub mod client;
 mod client_name;
+pub mod close;
 pub mod crew;
 mod exec;
 mod fs;

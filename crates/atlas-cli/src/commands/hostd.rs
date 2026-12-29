@@ -16,6 +16,7 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
+use super::term_refusal::refuse_loss;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
@@ -755,7 +756,12 @@ pub enum TermCommands {
         enter: bool,
     },
     /// Stop a terminal (TERM, then KILL after 3 s) and drop its scrollback
-    Kill { pty: String },
+    Kill {
+        pty: String,
+        /// End it also when that loses work: a program, an agent's helpers or background commands
+        #[arg(long)]
+        force: bool,
+    },
     /// Block until a terminal exits or goes idle
     Wait {
         pty: String,
@@ -834,7 +840,13 @@ impl AtlasCommand for TermArgs {
                     .await?;
                 out(&json!({}), &|_| {});
             }
-            TermCommands::Kill { pty } => {
+            TermCommands::Kill { pty, force } => {
+                if !*force {
+                    // An unknown terminal fails here, before anything is judged.
+                    c.call("pty_info", json!({"pty": pty})).await?;
+                    let running = c.call("pty_running", json!({"pty": pty})).await;
+                    refuse_loss(pty, running.ok().as_ref(), self.json);
+                }
                 c.call("pty_kill", json!({"pty": pty})).await?;
                 out(&json!({}), &|_| {});
             }
@@ -905,7 +917,11 @@ impl TermArgs {
                 )?;
                 print(&json!({}), &|_| {});
             }
-            TermCommands::Kill { pty } => {
+            TermCommands::Kill { pty, force } => {
+                if !*force {
+                    let running = call("terminal_running", json!({"pty": pty}), t)?;
+                    refuse_loss(pty, Some(&running), self.json);
+                }
                 call("terminal_kill", json!({"pty": pty}), t)?;
                 print(&json!({}), &|_| {});
             }

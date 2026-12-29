@@ -161,6 +161,8 @@ pub async fn term_open(
     let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared>| {
         let weak = weak.clone();
         Shared {
+            busy: Default::default(),
+            on_stuck: Default::default(),
             vt: Vt::new(cols, rows, move |e| match e {
                 VtEvent::Write(s) => {
                     let _ = reply.send(s.into_bytes());
@@ -245,6 +247,7 @@ pub async fn term_open(
             last_wheel: Mutex::new(None),
         }
     });
+    record_stuck(&app, &tab, &shared);
     shared
         .vt
         .set_options(prefs.scrollback, &prefs.cursor_shape, prefs.cursor_blink);
@@ -270,7 +273,7 @@ pub async fn term_open(
     emit_font_event(&app, &tab, &spec, &resolution);
     shared.placement.lock().request((x, y, w, h), true);
     let render = spawn_render(&app, &tab, &pty, &shared, renderer, ns_win)?;
-    let reader = spawn_reader(shared.clone(), raw);
+    let reader = spawn_reader(shared.clone(), atlas_host::paths::base(), pty.clone(), raw);
     TERMS.lock().insert(
         tab,
         Term {
@@ -282,6 +285,23 @@ pub async fn term_open(
         },
     );
     Ok(())
+}
+
+/// Why nothing shows: for the incident record, and for the page to say so.
+fn record_stuck(app: &AppHandle, tab: &str, shared: &Shared) {
+    let (app, tab) = (app.clone(), tab.to_string());
+    let _ = shared.on_stuck.set(Box::new(move |reason| {
+        // The stream was cut and is open again: for the record, the person sees it go on.
+        if reason == "cut" {
+            let line = format!("tab {tab}: cut while the program ran, attached again");
+            crate::diag::incident("terminal-stream", &line);
+            return;
+        }
+        if !reason.is_empty() {
+            crate::diag::incident("terminal-stuck", &format!("tab {tab}: {reason}"));
+        }
+        let _ = app.emit("term://stuck", json!({"tab": tab, "reason": reason}));
+    }));
 }
 
 /// A parked native view and a `Renderer` drawing into it. Main thread only. `logical` is the
@@ -327,6 +347,7 @@ fn spawn_render(
             let a_for_acquire = a.clone();
             let (resize_app, font_app, first_app, rebuild_app) =
                 (a.clone(), a.clone(), a.clone(), a);
+            let visible_app = resize_app.clone();
             let acquire_app = a_for_acquire;
             let (scrolled_app, scrolled_tab) = (first_app.clone(), tab.clone());
             #[cfg(target_os = "macos")]
@@ -338,6 +359,10 @@ fn spawn_render(
                 renderer,
                 sh,
                 Hooks {
+                    window_visible: {
+                        let app = visible_app.clone();
+                        Box::new(move || native::window_visible(&app))
+                    },
                     on_resize: Box::new(move |cols, rows| {
                         let hub = resize_app.state::<Arc<HostHub>>().inner().clone();
                         let args = json!({"pty": p, "cols": cols, "rows": rows});
@@ -568,7 +593,8 @@ pub async fn term_bounds(
         );
         return Err(VIEW_DROPPED.into());
     }
-    let shared = with_term(&tab)?;
+    // None any more (its view was abandoned by a reload): the page opens one again.
+    let shared = with_term(&tab).map_err(|_| VIEW_DROPPED.to_string())?;
     // Before the first frame is drawn the view stays parked; the rect is applied when it is (`Placement`).
     let (vx, vy) = match shared.placement.lock().request((x, y, w, h), visible) {
         Some((x, y, _, _)) => (x, y),
@@ -625,14 +651,34 @@ pub async fn term_bounds(
     Ok(())
 }
 
+/// "Reload the view" of a terminal whose render thread does not come back: the thread and its view are left where
+/// they are (the surface cannot be taken from under it) and the page opens a new view on the same pty.
+fn abandon(app: &AppHandle, tab: &str) -> Result<(), String> {
+    let Some(t) = TERMS.lock().remove(tab) else {
+        return Ok(());
+    };
+    t.reader.abort();
+    t.writer.abort();
+    t.shared.state.lock().closed = true;
+    t.shared.wake.notify_one();
+    crate::natives::unregister("terminal", tab);
+    let view = t.shared.view();
+    app.run_on_main_thread(move || native::set_frame(view, OFFSCREEN, OFFSCREEN, 1.0, 1.0))
+        .map_err(|e| e.to_string())
+}
+
 /// "Reload terminal": replace `tab`'s surface and renderer by hand, as the watchdog does when a tab
 /// stalls. The pty, its screen and its scrollback are untouched (nothing is reattached or
 /// replayed). Rebuilds on the tab's render thread, so a stuck renderer does not block this call.
 #[tauri::command]
-pub fn term_reload(tab: String) -> Result<(), String> {
+pub fn term_reload(app: AppHandle, tab: String) -> Result<bool, String> {
     let sh = with_term(&tab)?;
+    if sh.stuck() {
+        abandon(&app, &tab)?;
+        return Ok(true);
+    }
     sh.rebuild(Why::Manual);
-    Ok(())
+    Ok(false)
 }
 
 /// Tab ids of every open native terminal view. The page closes the ones no mounted terminal owns
@@ -671,40 +717,80 @@ pub async fn term_close(app: AppHandle, tab: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Feed a raw pty stream into the terminal until EOF (the pty exited or hostd went away;
-/// the last screen stays up, and `super::reattach_all` resumes after a hostd restart).
-/// A synchronized update (mode 2026) that never ends is flushed at its deadline.
+/// Feed `pty`'s raw stream into the terminal until the program has left or hostd cannot be asked.
+///
+/// A stream that ends while the program runs is opened again, with the replay: hostd cuts a view that takes nothing
+/// for 2 s (so the program never waits behind it), and nothing asked again, so the screen stayed as it was while the
+/// program worked and took keys (#1573). `super::reattach_all` resumes after a hostd restart.
 pub(super) fn spawn_reader(
     sh: Arc<Shared>,
-    raw: atlas_host::client::RawPty,
+    dir: std::path::PathBuf,
+    pty: String,
+    mut raw: atlas_host::client::RawPty,
 ) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
-        // Bind the whole `RawPty`: precise capture would move only `reader` and drop
-        // the write half here, which hostd reads as a hang-up.
-        let mut raw = raw;
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut replay = Replay::new(raw.info["replay"].as_u64().map(|n| n as usize));
-        sh.ended.store(false, std::sync::atomic::Ordering::Relaxed);
+        sh.ended.store(false, Ordering::Relaxed);
+        let mut wait = REATTACH_MIN;
         loop {
-            let read = raw.reader.read(&mut buf);
-            let n = match sh.vt.sync_deadline() {
-                Some(d) => match tokio::time::timeout_at(d.into(), read).await {
-                    Ok(r) => r,
-                    Err(_) => {
-                        sh.vt.flush_sync();
-                        sh.redraw();
-                        continue;
-                    }
-                },
-                None => read.await,
+            // The program had already left when this stream was opened: it holds all there is.
+            let last = !raw.info["exited"].is_null();
+            let since = Instant::now();
+            feed(&sh, raw).await;
+            if last {
+                break;
+            }
+            // A stream that keeps ending at once is not asked for in a loop.
+            wait = if since.elapsed() > REATTACH_MAX {
+                REATTACH_MIN
+            } else {
+                (wait * 2).min(REATTACH_MAX)
             };
-            let Ok(n @ 1..) = n else { break };
-            if replay.feed(&sh.vt, &buf[..n]) {
-                sh.redraw();
+            tokio::time::sleep(wait).await;
+            match atlas_host::client::attach_raw(&dir, &pty, true).await {
+                Ok(next) => {
+                    sh.tell("cut");
+                    raw = next;
+                }
+                // Closed by the person, or hostd is gone: the last screen stays.
+                Err(_) => break,
             }
         }
-        sh.ended.store(true, std::sync::atomic::Ordering::Relaxed);
+        sh.ended.store(true, Ordering::Relaxed);
     })
+}
+
+/// The shortest and longest wait before a stream that ended is opened again.
+const REATTACH_MIN: Duration = Duration::from_millis(50);
+const REATTACH_MAX: Duration = Duration::from_secs(5);
+
+/// One stream into the `Vt`, until EOF. A synchronized update (mode 2026) that never ends is flushed at its
+/// deadline, also while output keeps arriving.
+async fn feed(sh: &Shared, raw: atlas_host::client::RawPty) {
+    // Bind the whole `RawPty`: precise capture would move only `reader` and drop
+    // the write half here, which hostd reads as a hang-up.
+    let mut raw = raw;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut replay = Replay::new(raw.info["replay"].as_u64().map(|n| n as usize));
+    loop {
+        let deadline = sh.vt.sync_deadline();
+        if deadline.is_some_and(|d| d <= Instant::now()) {
+            sh.vt.flush_sync();
+            sh.redraw();
+            continue;
+        }
+        let read = raw.reader.read(&mut buf);
+        let read = match deadline {
+            Some(d) => match tokio::time::timeout_at(d.into(), read).await {
+                Ok(r) => r,
+                Err(_) => continue,
+            },
+            None => read.await,
+        };
+        let Ok(n @ 1..) = read else { return };
+        if replay.feed(&sh.vt, &buf[..n]) {
+            sh.redraw();
+        }
+    }
 }
 
 /// Linux: the compositor's scale for the window changed (it moved to another output), or GDK gave the window a new
@@ -827,5 +913,56 @@ mod tests {
         assert_eq!((prefs.scrollback, prefs.scrollback_bytes), (500, 8 << 20));
         let d: TermPrefs = serde_json::from_str("{}").unwrap();
         assert_eq!(d.scrollback_bytes, 64 << 20);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod stream_tests {
+    use super::*;
+    use crate::test_hostd::real_hostd;
+
+    // #1573, a terminal that froze while its agent worked: hostd closes a view that took nothing for
+    // 2 s, and the terminal never asked again, so no later output or echo reached the screen.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_view_hostd_cut_for_not_reading_is_attached_again_and_shows_what_came_since() {
+        let (tmp, c) = real_hostd().await;
+        let dir = tmp.path().join("hostd");
+        let printed = tmp.path().join("printed");
+        let script = format!(
+            "sleep 0.3; yes 0123456789012345678901234567890123456789 | head -c 6000000; touch {}; sleep 3; echo still-$((40+2)); sleep 30",
+            printed.display()
+        );
+        let pty = c
+            .call(
+                "pty_create",
+                json!({"cwd": tmp.path(), "argv": ["sh", "-c", script], "cols": 60, "rows": 10}),
+            )
+            .await
+            .unwrap()["pty"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let raw = atlas_host::client::attach_raw(&dir, &pty, true)
+            .await
+            .unwrap();
+        // Nothing reads the stream until the program has printed past it: hostd gave the view up.
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !printed.exists() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the program never finished printing: hostd held it for the stuck view");
+        let sh = Shared::for_test(60, 10);
+        let reader = spawn_reader(sh.clone(), dir, pty.clone(), raw);
+        let seen = tokio::time::timeout(Duration::from_secs(20), async {
+            while !sh.vt.text().contains("still-42") {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        reader.abort();
+        c.call("pty_kill", json!({"pty": pty})).await.unwrap();
+        assert!(seen.is_ok(), "the screen stayed where the stream was cut");
     }
 }

@@ -42,7 +42,7 @@ impl Session {
             "cols": cols,
             "rows": rows,
             "title": *self.title.lock(),
-            "exited": self.exited().map(|c| json!({"code": c})),
+            "exited": self.exited().map(|c| self.ended().json(c)),
         })
     }
 
@@ -77,7 +77,10 @@ impl Session {
 
     /// The `pty_exit` event, the same for listeners told when it happens and those told late.
     pub(super) fn exit_line(&self, code: Option<i32>) -> String {
-        json!({"ev": "pty_exit", "pty": self.id, "code": code}).to_string()
+        let mut ev = self.ended().json(code);
+        ev["ev"] = "pty_exit".into();
+        ev["pty"] = self.id.clone().into();
+        ev.to_string()
     }
 
     /// Raw byte subscription. An exited pty gets its replay and then a closed stream. The answer says how many bytes

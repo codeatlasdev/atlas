@@ -177,6 +177,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::AtlasUpdateCheck {}
         | C::PtyList {}
         | C::PtyInfo { .. }
+        | C::PtyRunning { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::AgentTree { .. }
@@ -408,6 +409,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PtyResize { .. }
         | C::PtySignal { .. }
         | C::PtyKill { .. }
+        | C::PtyClose { .. }
+        | C::PtyRestore { .. }
         // A project chat runs the person's agent on their machine, as a terminal does.
         | C::Chat(_)
         | C::PtyOpen { .. }

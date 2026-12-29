@@ -235,6 +235,14 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	async worktree_remove(a) {
 		const w = findWorktree(str(a, "id"));
 		if (w.isMain) throw new Error("the main checkout cannot be removed");
+		if (a.force !== true) {
+			const { lossesOf } = await import("#lib/shell/loses.ts");
+			const losses = await lossesOf(live().ws.tabsOf(w.id));
+			if (losses.length)
+				throw new Error(
+					`not removed: ${losses.map((l) => l.name).join(", ")} would end with work running; --force removes it anyway`,
+				);
+		}
 		const r = await live().api.worktreeRemove(w.id, a.force === true);
 		live().ws.removeWorktree(w.id);
 		await live().store.refresh();
@@ -275,6 +283,12 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		if (t.agent && a.enter) await live().agents.send(t.id, text);
 		else await live().host.ptyWrite(t.pty!, a.enter ? `${text}\r` : text);
 		return {};
+	},
+
+	async terminal_running(a) {
+		const t = terminalTab(str(a, "pty"));
+		const unknown = { loses: true, known: false, name: t.label, busy: false, helpers: 0, commands: [] };
+		return await live().host.ptyRunning(t.pty!).catch(() => unknown);
 	},
 
 	async terminal_kill(a) {

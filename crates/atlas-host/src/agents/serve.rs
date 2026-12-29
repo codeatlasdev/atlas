@@ -537,6 +537,30 @@ fn tree_reply(
     Ok(v)
 }
 
+impl AgentHub {
+    /// What the agent of `pane` last said, unless its session ended or its program exited.
+    pub(crate) fn live_status(&self, pane: &str) -> Option<AgentStatus> {
+        if self.ended.lock().contains(pane) {
+            return None;
+        }
+        self.status_of(pane)
+    }
+
+    /// The helpers of `st`'s session that still run. `None`: its files were not all read, so nothing can be said.
+    pub(crate) fn helpers_running(&self, st: &AgentStatus) -> Option<usize> {
+        let Some(file) = st.session_file.as_deref() else {
+            return Some(0);
+        };
+        let tree = Walk::new(&self.sessions.readers, Budget::default(), Depth::Listed).session(
+            Path::new(file),
+            &st.agent,
+            st.state,
+            None,
+        );
+        (!tree.reading).then(|| tree.counts()[0])
+    }
+}
+
 /// The repository (its main checkout's folder) and, in a linked worktree, the worktree's folder.
 fn place_of(dir: &str) -> (Option<String>, Option<String>) {
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());

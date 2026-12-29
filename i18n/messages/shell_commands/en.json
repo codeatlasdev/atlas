@@ -8,8 +8,6 @@
 	"shell_commands_close_other_tabs": "Close other tabs",
 	"shell_commands_close_tab": "Close tab",
 	"shell_commands_close_tabs": "Close tabs",
-	"shell_commands_closing_ends_it": "Closing the tab ends it.",
-	"shell_commands_closing_ends_them": "Closing the tabs ends them.",
 	"shell_commands_command_palette": "Command palette",
 	"shell_commands_config": "Config",
 	"shell_commands_copy_service_url": "Copy {name} URL",
@@ -39,6 +37,44 @@
 	"shell_commands_jump": "Jump to worktree or terminal",
 	"shell_commands_keyboard_shortcuts": "Keyboard shortcuts",
 	"shell_commands_logs": "Logs",
+	"shell_commands_loss_can_undo": "You can undo for {seconds} seconds.",
+	"shell_commands_loss_closed": "Closed {name}",
+	"shell_commands_loss_closed_many": "Closed {count} terminals",
+	"shell_commands_loss_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} commands running",
+				"countPlural=one": "{count} command running"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"shell_commands_loss_ends_now": "The program ends when you confirm.",
+	"shell_commands_loss_has": "{name} has {what}",
+	"shell_commands_loss_helpers": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} helpers working",
+				"countPlural=one": "{count} helper working"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"shell_commands_loss_keep": "Keep it running",
+	"shell_commands_loss_many": "{count} terminals have work that would end",
+	"shell_commands_loss_too_late": "It was too late: the program had already ended",
 	"shell_commands_new_agent_session": "New agent session",
 	"shell_commands_new_browser_tab": "New browser tab",
 	"shell_commands_new_terminal": "New terminal",
@@ -73,7 +109,6 @@
 	"shell_commands_split_right": "Split right",
 	"shell_commands_start_stack": "Start stack",
 	"shell_commands_still_running": "{name} is still running",
-	"shell_commands_still_running_many": "Still running: {names}",
 	"shell_commands_stop_stack": "Stop stack",
 	"shell_commands_switch_branch": "Switch branch…",
 	"shell_commands_switch_to_older_tab": "Switch to older recent tab",

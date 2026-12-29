@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toast } from "@codeatlasdev/ui";
+	import { reloadNativeSurface } from "#lib/native/surface.ts";
 	/** Body of a terminal tab: ended banner, then the GPU terminal or the xterm.js fallback. */
 	import { IconButton } from "@codeatlasdev/ui";
 	import { RotateCw } from "@lucide/svelte";
@@ -12,17 +13,35 @@
 	import { useNativeTerminal } from "#lib/components/terminal/openFailure.ts";
 	import { openPreview } from "#lib/stores/browser.svelte.ts";
 	import PaneNotice from "./PaneNotice.svelte";
+	import StuckNotice from "./StuckNotice.svelte";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { openFile } from "#lib/stores/files.svelte.ts";
 	import { fileTarget } from "#lib/termPath.ts";
 	import { FileProbe } from "#lib/termPathExists.ts";
 	import { host } from "#lib/host.ts";
+	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/** `pty` is set: the caller only renders this for terminals that have one. */
 	let { t, pty, active, focused }: { t: Tab; pty: string; active: boolean; focused: boolean } = $props();
 
 	const ended = $derived(ws.ended(t));
+	/** The native view stopped showing what the program writes. */
+	let stuck = $state(false);
+	/** Who ended it, when the host says it was not the program leaving by itself. */
+	const endedLine = $derived.by(() => {
+		if (ended === "gone") return m.workbench_term_pane_gone();
+		const end = ws.endedBy[pty];
+		if (end?.by === "closed") return m.workbench_term_pane_closed();
+		if (end?.by === "host_gone") return m.workbench_term_pane_host_gone();
+		if (end?.by === "signal") return m.workbench_term_pane_signal({ signal: end.signal ?? "?" });
+		return m.workbench_term_pane_ended({ code: ws.exited[pty] ?? "?" });
+	});
+
+	async function reloadView() {
+		stuck = false;
+		await reloadNativeSurface("terminal", t.id).catch((e) => toast.error(errText(e)));
+	}
 	const onLink = (url: string, external: boolean) => openPreview(t.worktreeId, url, external);
 	/** ⌘-click on `path:line:col` in the output: open it in the editor when it is a file of this worktree. */
 	const onFile = (token: string) => {
@@ -62,11 +81,7 @@
 	</PaneNotice>
 {:else if ended}
 	<PaneNotice>
-		<span>
-			{ended === "gone"
-				? m.workbench_term_pane_gone()
-				: m.workbench_term_pane_ended({ code: ws.exited[pty] ?? "?" })}
-		</span>
+		<span>{endedLine}</span>
 		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
 		{#if !t.watch}
 			<IconButton
@@ -81,6 +96,8 @@
 			<span class="hint">{m.settings_host_action_restart()}</span>
 		{/if}
 	</PaneNotice>
+{:else if stuck}
+	<StuckNotice onReload={reloadView} />
 {/if}
 <!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
 {#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}
@@ -95,6 +112,7 @@
 				{onLink}
 				{onFile}
 				{isFile}
+				onStuck={(on) => (stuck = on)}
 			/>
 		{:else}
 			<Terminal {pty} visible={active} focused={focused && active} readonly={ended !== null} {onLink} />

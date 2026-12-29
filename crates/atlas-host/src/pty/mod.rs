@@ -168,6 +168,10 @@ pub struct Session {
     title: Mutex<String>,
     /// `None` while alive; `Some(code)` once exited (`Some(None)` = unknown/cold).
     exited: Mutex<Option<Option<i32>>>,
+    /// Set before hostd ends the program itself, and who ended it once it has (`close`).
+    closing: std::sync::atomic::AtomicBool,
+    host_going: std::sync::atomic::AtomicBool,
+    ended: Mutex<Option<crate::close::Ended>>,
     size: Mutex<(u16, u16)>,
     io: Mutex<Option<Io>>,
     buf: Mutex<Buf>,
@@ -203,6 +207,9 @@ impl Session {
             pid: init.pid,
             title: Mutex::new(init.title),
             exited: Mutex::new(init.exited),
+            closing: Default::default(),
+            host_going: Default::default(),
+            ended: Default::default(),
             size: Mutex::new(init.size),
             io: Mutex::new(init.io),
             buf: Mutex::new(init.buf),
@@ -216,6 +223,26 @@ impl Session {
 
     pub fn exited(&self) -> Option<Option<i32>> {
         *self.exited.lock()
+    }
+
+    /// The end that follows is one that was asked for.
+    pub(crate) fn closing(&self) {
+        self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The end that follows is this terminal host going away.
+    pub(crate) fn host_going(&self) {
+        self.host_going
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Who ended it. A session nobody here saw end was left by a hostd or a computer that went away.
+    pub(crate) fn ended(&self) -> crate::close::Ended {
+        self.ended
+            .lock()
+            .clone()
+            .unwrap_or(crate::close::Ended::HostGone)
     }
 
     /// The memory cap this session's agent was killed under by the kernel, when it was (#296): only

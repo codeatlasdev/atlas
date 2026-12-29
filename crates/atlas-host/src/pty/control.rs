@@ -172,7 +172,7 @@ impl Session {
     /// The program in the foreground: the newest process under the shell, or the shell itself
     /// (Windows has no terminal process groups).
     #[cfg(windows)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let pid = self.pid?;
         if self.exited().is_some() {
             return None;
@@ -216,7 +216,7 @@ impl Session {
     }
 
     #[cfg(unix)]
-    fn foreground(&self) -> Option<(i32, String)> {
+    pub(crate) fn foreground(&self) -> Option<(i32, String)> {
         let io = self.io.lock();
         let pid = io.as_ref()?.master.as_ref()?.process_group_leader()?;
         drop(io);
@@ -242,7 +242,7 @@ impl Session {
             "scope": self.meta.scope,
             "title": *self.title.lock(),
             "created_at": self.meta.created_at,
-            "exited": self.exited().map(|c| json!({"code": c})),
+            "exited": self.exited().map(|c| self.ended().json(c)),
             "pid": self.pid,
         })
     }

@@ -198,7 +198,14 @@ fn spawn_pty(
         writer,
         master: Some(Master::Pty(pair.master)),
         pid,
-        wait: Box::new(move || child.wait().ok().map(|st| st.exit_code() as i32)),
+        wait: Box::new(move || {
+            child.wait().ok().map(|st| {
+                if let (Some(pid), Some(signal)) = (pid, st.signal()) {
+                    crate::close::note_signal(pid, signal);
+                }
+                st.exit_code() as i32
+            })
+        }),
     })
 }
 

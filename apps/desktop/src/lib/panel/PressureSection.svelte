@@ -89,15 +89,20 @@
 	async function stop(o: OwnerUse) {
 		const target = o.stop;
 		if (!target) return;
+		// What stopping this terminal would end, by name. Stopping is now, with no Undo: it is asked for to free memory.
+		const tab = tabOf(o);
+		const { lossesOf, lossLine, lossDetails } = await import("#lib/shell/loses.ts");
+		const losses = tab && target.kind !== "service" ? await lossesOf([tab]) : [];
 		const ok = await confirmDialog(m.panel_pressure_stop_title({ name: ownerName(o) }), {
 			description:
-				target.kind === "service" ? m.panel_pressure_stop_service() : m.panel_pressure_stop_terminal(),
+				target.kind === "service"
+					? m.panel_pressure_stop_service()
+					: [...losses.map(lossLine), ...lossDetails(losses), m.panel_pressure_stop_terminal()].join("\n"),
 			confirmLabel: m.panel_pressure_stop(),
 			destructive: true,
 		});
 		if (!ok) return;
 		try {
-			const tab = tabOf(o);
 			if (target.kind === "service") await api.service(target.project_id, "stop_service", target.service);
 			else if (tab) ws.closeTab(tab.id, true, true);
 			await machine.refreshWhy();

@@ -46,6 +46,7 @@
 		onLink,
 		onFile,
 		isFile,
+		onStuck,
 	}: {
 		tab: string;
 		pty: string;
@@ -58,6 +59,8 @@
 		onFile?: (token: string) => boolean;
 		/** Does this path-shaped token name a file of the worktree? Only those light up on ⌘-hover. */
 		isFile?: (token: string) => boolean | Promise<boolean>;
+		/** The view shows nothing new although the program runs, or shows again. */
+		onStuck?: (stuck: boolean) => void;
 	} = $props();
 
 	let area: HTMLDivElement | undefined = $state();
@@ -98,6 +101,16 @@
 		onFile: (token) => onFile?.(token) ?? false,
 		isFile: (token) => isFile?.(token) ?? false,
 		onLinkMode: (on) => (overLink = on),
+	});
+
+	onMount(() => {
+		const off = listen<{ tab: string; reason: string }>("term://stuck", (e) => {
+			if (e.payload.tab !== tab) return;
+			// The page shows this pane and the native side had it parked: place it again.
+			if (e.payload.reason === "parked") void view.sync();
+			else onStuck?.(e.payload.reason !== "");
+		});
+		return () => void off.then((u) => u());
 	});
 
 	$effect(() => {

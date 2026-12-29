@@ -45,17 +45,30 @@ fn stall(file: &Path) {
     assert!(made.success());
 }
 
-/// The write end of a stalled file: returns once hostd is inside the read.
-fn reached(file: &Path) -> std::fs::File {
-    std::fs::File::options().write(true).open(file).unwrap()
+/// The write end of a stalled file. Dropping it lets the read finish with one line, leaving `after` at the path: also
+/// when an assertion fails, so a red test ends instead of hanging on its own FIFO.
+struct Stalled {
+    writer: std::fs::File,
+    file: PathBuf,
+    after: Option<String>,
 }
 
-/// Let the stalled read finish with one line, leaving `after` (or nothing) at the path.
-fn release(file: &Path, mut writer: std::fs::File, after: Option<&str>) {
-    writer.write_all(said("late").as_bytes()).unwrap();
-    std::fs::remove_file(file).unwrap();
-    if let Some(text) = after {
-        std::fs::write(file, text).unwrap();
+impl Drop for Stalled {
+    fn drop(&mut self) {
+        let _ = self.writer.write_all(said("late").as_bytes());
+        let _ = std::fs::remove_file(&self.file);
+        if let Some(text) = &self.after {
+            let _ = std::fs::write(&self.file, text);
+        }
+    }
+}
+
+/// Returns once hostd is inside the read.
+fn reached(file: &Path) -> Stalled {
+    Stalled {
+        writer: std::fs::File::options().write(true).open(file).unwrap(),
+        file: file.to_path_buf(),
+        after: Some(said("one")),
     }
 }
 
@@ -99,7 +112,7 @@ async fn a_blocked_read_holds_neither_the_runtime_nor_the_overview() {
         .expect("the runtime or the overview waits for the read");
     assert!(info.is_ok());
     assert_eq!(all.unwrap()["agents"][0]["reading"], true);
-    release(&file, writer, Some(&said("one")));
+    drop(writer);
     reading.await.unwrap().unwrap();
     c.call("shutdown", json!({})).await.ok();
 }
@@ -118,7 +131,7 @@ async fn past_two_reads_and_thirty_two_waiting_a_call_is_told_busy() {
     let writer = reached(&file);
     let first = tokio::time::timeout(HANG, calls.join_next()).await.unwrap();
     assert_eq!(first.unwrap().unwrap(), Err("agent.busy".to_string()));
-    release(&file, writer, Some(&said("one")));
+    drop(writer);
     while let Some(rest) = calls.join_next().await {
         rest.unwrap()
             .expect("the ones that had a turn or waited for one are served");
@@ -136,7 +149,9 @@ async fn a_file_that_goes_away_while_it_is_read_is_missing_not_empty() {
         let client = c.clone();
         let call = tokio::spawn(async move { ask(&client, cmd, json!({"pane": n})).await });
         let writer = reached(&file);
-        release(&file, writer, None);
+        let mut writer = writer;
+        writer.after = None;
+        drop(writer);
         assert_eq!(
             call.await.unwrap(),
             Err("agent.session_missing".to_string()),
@@ -236,8 +251,7 @@ async fn a_client_that_leaves_gives_its_turn_back_and_its_waiting_call_is_not_wo
     })
     .await
     .expect("the connection stays");
-    release(&files[0], running.0, Some(&said("one")));
-    release(&files[2], running.1, Some(&said("one")));
+    drop(running);
     // Turns are taken in order: this one comes after the one that was waiting.
     ask(&c, "agent_history", json!({"pane": "p1"}))
         .await
@@ -421,7 +435,7 @@ async fn a_very_large_tree_keeps_every_agent_and_how_it_ended() {
     pane(tmp.path(), "p1", &(said("go") + &failed.to_string() + "\n"));
     let dir = tmp.path().join("p1");
     std::fs::create_dir(&dir).unwrap();
-    for i in 0..1500 {
+    for i in 0..2500 {
         std::fs::write(dir.join(format!("Sub{i}.jsonl")), said("done")).unwrap();
         std::fs::write(dir.join(format!("Sub{i}.md")), "report ".repeat(100)).unwrap();
     }
@@ -438,9 +452,9 @@ async fn a_very_large_tree_keeps_every_agent_and_how_it_ended() {
         v.to_string().len()
     );
     let nodes = v["nodes"].as_array().unwrap();
-    assert_eq!(nodes.len(), 1501, "no agent is missing");
+    assert_eq!(nodes.len(), 2501, "no agent is missing");
     let ended = |s: &str| nodes.iter().filter(|n| n["status"] == s).count();
-    assert_eq!((ended("completed"), ended("failed")), (1499, 1));
+    assert_eq!((ended("completed"), ended("failed")), (2499, 1));
     if let Some(out) = std::env::var_os("ATLAS_TREE_OUT") {
         std::fs::write(out, v.to_string()).unwrap();
     }

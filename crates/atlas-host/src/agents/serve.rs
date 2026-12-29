@@ -90,6 +90,27 @@ struct Seen {
     tree: Option<String>,
 }
 
+impl AgentHub {
+    /// A hub whose session readers tell time by `clock` (tests drive it by hand).
+    pub(crate) fn with_clock(clock: atlas_core::clock::Clock) -> Self {
+        Self {
+            sessions: Sessions::with_clock(clock),
+            ..Self::default()
+        }
+    }
+
+    /// The panes whose agent still runs: neither its session ended nor its program exited.
+    pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
+        let ended = self.ended.lock().clone();
+        self.panes
+            .lock()
+            .iter()
+            .filter(|(pane, _)| !ended.contains(*pane))
+            .map(|(pane, st)| (pane.clone(), st.clone()))
+            .collect()
+    }
+}
+
 fn coded(code: &'static str, pane: &str, sub: Option<&str>, message: impl Into<String>) -> Failure {
     let mut args = json!({"pane": pane});
     if let Some(sub) = sub {
@@ -539,11 +560,18 @@ fn overview_reply(sessions: &Sessions, agents: &AgentHub, rev: Option<&str>) -> 
     let mut panes: Vec<(String, AgentStatus)> = agents.live();
     panes.sort_by(|a, b| a.0.cmp(&b.0));
     let mut left = GLANCE_BYTES;
+    // Agents of one folder ask git's files once.
+    let mut places: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
     let list: Vec<Value> = panes
         .into_iter()
         .map(|(pane, st)| {
             let dir = st.work_dir.as_deref().or(st.cwd.as_deref());
-            let (project, worktree) = dir.map_or((None, None), place_of);
+            let (project, worktree) = dir.map_or((None, None), |d| {
+                places
+                    .entry(d.to_string())
+                    .or_insert_with(|| place_of(d))
+                    .clone()
+            });
             let needs = if approvals.contains(&pane) || st.state == State::Blocked {
                 Some("approval")
             } else {

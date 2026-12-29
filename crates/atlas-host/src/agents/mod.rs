@@ -377,14 +377,6 @@ pub fn send_allowed(state: State, agent: &str, steer: bool) -> Result<(), &'stat
 }
 
 impl AgentHub {
-    /// A hub whose session readers tell time by `clock` (tests drive it by hand).
-    pub(crate) fn with_clock(clock: atlas_core::clock::Clock) -> Self {
-        Self {
-            sessions: serve::Sessions::with_clock(clock),
-            ..Self::default()
-        }
-    }
-
     pub fn bind(&self, pane: &str, agent: &str, cwd: &str) {
         self.by_cwd
             .lock()
@@ -988,17 +980,6 @@ impl AgentHub {
 
     pub fn all(&self) -> HashMap<String, AgentStatus> {
         self.panes.lock().clone()
-    }
-
-    /// The panes whose agent still runs: neither its session ended nor its program exited.
-    pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
-        let ended = self.ended.lock().clone();
-        self.panes
-            .lock()
-            .iter()
-            .filter(|(pane, _)| !ended.contains(*pane))
-            .map(|(pane, st)| (pane.clone(), st.clone()))
-            .collect()
     }
 
     pub fn set_crewmate_pane_can_answer(&self, f: CrewmateAnswerFn) {

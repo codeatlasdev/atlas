@@ -288,7 +288,7 @@ impl Readers {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn held(&self) -> usize {
         self.0.files.lock().open.len()
     }

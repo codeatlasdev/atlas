@@ -375,6 +375,50 @@ impl<'a> Walk<'a> {
         self.read(file, stat, false).ok()
     }
 
+    /// The subagents of one directory, on disk or only announced: `(on disk, its figures, id)`, newest first.
+    fn child_ids(
+        &self,
+        listing: &Listing,
+        parent_id: &str,
+        parent: &Kids,
+    ) -> Vec<(bool, Option<Stat>, String)> {
+        // A listing only counts: how one that reported or has a verdict ended does not depend on its file.
+        let settled = |stem: &str| {
+            let short = stem.rsplit('.').next().unwrap_or(stem);
+            listing.reports.contains(stem)
+                || parent.finished.contains_key(short)
+                || parent.finished.contains_key(stem)
+        };
+        let mut ids: Vec<(bool, Option<Stat>, String)> = listing
+            .transcripts
+            .iter()
+            .filter_map(|(stem, file)| {
+                if self.depth == Depth::Listed && settled(stem) {
+                    return Some((true, None, stem.clone()));
+                }
+                let stat = stat_of(file)?;
+                Some((true, Some(stat), stem.clone()))
+            })
+            .collect();
+        // Spawn order is unknown on disk; newest transcript first reads best on a phone.
+        ids.sort_by(|a, b| {
+            let at = |s: &Option<Stat>| s.and_then(|s| s.modified).and_then(epoch_ms);
+            at(&b.1).cmp(&at(&a.1)).then_with(|| a.2.cmp(&b.2))
+        });
+        // Subagents announced by a `task` call whose transcript is not on disk yet.
+        for (name, _, _) in &parent.assigned {
+            let full = if parent_id.is_empty() {
+                name.clone()
+            } else {
+                format!("{parent_id}.{name}")
+            };
+            if !ids.iter().any(|(_, _, s)| *s == full) && segment_ok(name) {
+                ids.push((false, None, full));
+            }
+        }
+        ids
+    }
+
     /// The children of `parent_id` (`""` = root), whose transcripts sit in `holder`; recurses
     /// into each child's own directory.
     fn omp_children(&mut self, holder: &Path, parent_id: &str, parent: &Kids, out: &mut Vec<Plan>) {
@@ -389,33 +433,13 @@ impl<'a> Walk<'a> {
             };
             want && !stem.starts_with('_') && stem.split('.').all(segment_ok)
         });
-        let mut ids: Vec<(Option<Stat>, String)> = listing
-            .transcripts
-            .into_iter()
-            .map(|(stem, stat)| (Some(stat), stem))
-            .collect();
-        // Spawn order is unknown on disk; newest transcript first reads best on a phone.
-        ids.sort_by(|a, b| {
-            let at = |s: &Option<Stat>| s.and_then(|s| s.modified).and_then(epoch_ms);
-            at(&b.0).cmp(&at(&a.0)).then_with(|| a.1.cmp(&b.1))
-        });
-        // Subagents announced by a `task` call whose transcript is not on disk yet.
-        for (name, _, _) in &parent.assigned {
-            let full = if parent_id.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent_id}.{name}")
-            };
-            if !ids.iter().any(|(_, s)| *s == full) && segment_ok(name) {
-                ids.push((None, full));
-            }
-        }
+        let ids = self.child_ids(&listing, parent_id, parent);
         let tasks: HashMap<&str, (&str, Option<&str>)> = parent
             .assigned
             .iter()
             .map(|(n, t, a)| (n.as_str(), (t.as_str(), a.as_deref())))
             .collect();
-        for (stat, id) in ids {
+        for (on_disk, stat, id) in ids {
             let short = id.rsplit('.').next().unwrap_or(&id).to_string();
             let file = holder.join(format!("{id}.jsonl"));
             let entry = stat.and_then(|s| self.child(&file, s));
@@ -446,19 +470,17 @@ impl<'a> Walk<'a> {
                 .or_else(|| parent.finished.get(&id));
             let (status, mut duration) = match verdict {
                 Some((s, d)) => (norm_status(s), d.as_deref().and_then(duration_ms)),
-                None => match stat {
-                    None => ("pending", None),
-                    Some(s) => (
-                        status_from_files(
-                            s.modified,
-                            reported,
-                            listing.locks.contains(&id),
-                            false,
-                            stop.as_deref(),
-                        ),
-                        None,
+                None if !on_disk => ("pending", None),
+                None => (
+                    status_from_files(
+                        stat.and_then(|s| s.modified),
+                        reported,
+                        listing.locks.contains(&id),
+                        false,
+                        stop.as_deref(),
                     ),
-                },
+                    None,
+                ),
             };
             let updated = stat.and_then(|s| s.modified).and_then(epoch_ms);
             // Without the parent's figure, how long the transcript has been written to.
@@ -494,7 +516,11 @@ impl<'a> Walk<'a> {
         let listing = Listing::of(&holder, |stem| {
             stem.starts_with("agent-") && segment_ok(stem)
         });
-        let mut found = listing.transcripts;
+        let mut found: Vec<(String, Stat)> = listing
+            .transcripts
+            .iter()
+            .filter_map(|(stem, file)| Some((stem.clone(), stat_of(file)?)))
+            .collect();
         found.sort_by(|a, b| {
             let at = |s: &Stat| s.modified.and_then(epoch_ms);
             at(&b.1).cmp(&at(&a.1)).then_with(|| a.0.cmp(&b.0))
@@ -536,7 +562,8 @@ impl<'a> Walk<'a> {
 /// What one directory of a session holds, from a single listing.
 #[derive(Default)]
 struct Listing {
-    transcripts: Vec<(String, Stat)>,
+    // tree-access: entries of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    transcripts: Vec<(String, std::fs::DirEntry)>,
     /// Ids with a final report (`<id>.md`), with a writer's lock, and with children of their own.
     reports: HashSet<String>,
     locks: HashSet<String>,
@@ -552,12 +579,8 @@ impl Listing {
                 continue;
             };
             if let Some(stem) = file.strip_suffix(".jsonl") {
-                if !stem.starts_with('.')
-                    && wanted(stem)
-                    // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
-                    && let Ok(m) = e.metadata()
-                {
-                    l.transcripts.push((stem.to_string(), Stat::of(&m)));
+                if !stem.starts_with('.') && wanted(stem) {
+                    l.transcripts.push((stem.to_string(), e));
                 }
             } else if let Some(stem) = file.strip_suffix(".md") {
                 l.reports.insert(stem.to_string());
@@ -573,6 +596,12 @@ impl Listing {
         }
         l
     }
+}
+
+// tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+fn stat_of(entry: &std::fs::DirEntry) -> Option<Stat> {
+    // tree-access: an entry of the session files of the owner's own agents (a crewmate's hook cannot name one: hook_auth::scrub)
+    Some(Stat::of(&entry.metadata().ok()?))
 }
 
 /// The first `max` bytes of a small file beside a transcript.

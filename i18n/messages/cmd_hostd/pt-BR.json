@@ -233,6 +233,8 @@
 	"cmd_hostd_telegram_voice_truncated": "Só os primeiros {seconds} segundos foram transcritos.",
 	"cmd_hostd_telegram_voice_unreadable": "Não consegui ler esse áudio.",
 	"cmd_hostd_telegram_voice_which": "Qual crewmate? Envie o áudio com a legenda /task <nome>",
+	"cmd_hostd_term_unknown_loss": "Não fechado: o Atlas não consegue saber o que está rodando em {pty}. Rode de novo com --force para encerrar mesmo assim.",
+	"cmd_hostd_term_would_lose": "Não fechado: {name} tem trabalho em andamento (ajudantes: {helpers}, comandos: {commands}). Rode de novo com --force para encerrar mesmo assim.",
 	"cmd_hostd_terminal_untitled": "terminal",
 	"cmd_hostd_upgrade_failed": "Não foi possível repassar os terminais ao novo host: {error}",
 	"cmd_hostd_upgrade_lost_terminals": "o host de terminais atualizado perdeu terminais ({before} -> {after})",

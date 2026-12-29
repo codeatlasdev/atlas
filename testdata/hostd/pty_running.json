@@ -1,0 +1,11 @@
+{
+  "busy": false,
+  "command_count": 1,
+  "commands": [
+    "sleep 30"
+  ],
+  "helpers": 1,
+  "known": true,
+  "loses": true,
+  "name": "sh"
+}

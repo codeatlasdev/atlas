@@ -982,6 +982,14 @@ impl AgentHub {
         self.panes.lock().clone()
     }
 
+    /// What the agent of `pane` last said, unless its session ended or its program exited.
+    pub(crate) fn live_status(&self, pane: &str) -> Option<AgentStatus> {
+        if self.ended.lock().contains(pane) {
+            return None;
+        }
+        self.status_of(pane)
+    }
+
     /// The panes whose agent still runs: neither its session ended nor its program exited.
     pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
         let ended = self.ended.lock().clone();

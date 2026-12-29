@@ -8,6 +8,7 @@ pub mod agents;
 pub mod bundle;
 pub mod chat;
 pub mod client;
+pub mod close;
 mod client_name;
 pub mod crew;
 mod exec;

@@ -72,7 +72,9 @@ impl Pending {
 
 pub(crate) struct Hub {
     pub(crate) sessions: Mutex<HashMap<String, Arc<Session>>>,
-    scroll_dir: PathBuf,
+    /// Terminals that were closed and are still running until their time is up (`close`).
+    pub(crate) held: crate::close::Held,
+    pub(crate) scroll_dir: PathBuf,
     /// Read by the Unix live upgrade only.
     #[cfg_attr(windows, allow(dead_code))]
     pub(crate) dir: PathBuf,
@@ -156,6 +158,7 @@ impl Hub {
         let (lsp_tx, _lsp_rx) = mpsc::channel(1);
         let hub = Arc::new(Hub {
             sessions: Mutex::new(HashMap::new()),
+            held: Default::default(),
             scroll_dir,
             dir: dir.to_path_buf(),
             started: Instant::now(),
@@ -926,6 +929,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         .unwrap_or_else(|| dir.to_path_buf());
     let hub = Arc::new(Hub {
         sessions: Mutex::new(sessions),
+        held: Default::default(),
         scroll_dir,
         dir: dir.to_path_buf(),
         started: Instant::now(),
@@ -976,6 +980,9 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     };
     crate::mobile::start(&hub);
     hub.crew_relay.start(&hub);
+    if hub.lab.is_none() {
+        crate::close::resume(&hub);
+    }
     // A chat whose turn or engine the last hostd left behind is settled now, not when someone opens it.
     // A successor settles them once the old hostd has ended its turns (below): until then it writes their records.
     if hub.lab.is_none() && takeover.is_none() {
@@ -1601,6 +1608,7 @@ pub(crate) async fn answer(
             stdin,
             timeout_ms,
         } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
+        HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => {
             crate::worktrees::local::remove(hub.data_dir(), &id).await
         }
@@ -1902,12 +1910,18 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PtyKill { pty } => {
-            let s = hub.get(&pty)?;
-            s.kill().await;
-            hub.sessions.lock().remove(&pty);
-            s.remove_files();
+            crate::close::kill(hub, &pty).await?;
             Ok(json!({}))
         }
+        HostCmd::PtyRunning { pty } => {
+            let s = hub.get(&pty)?;
+            let h = hub.clone();
+            // A `ps` and session files: not on a runtime worker.
+            tokio::task::spawn_blocking(move || crate::close::running(&h, &s))
+                .await
+                .map_err(|e| e.to_string())
+        }
+        HostCmd::PtyClose { pty, hold_ms } => crate::close::hold(hub, &pty, hold_ms),
         HostCmd::PtyList {} => {
             let mut all: Vec<_> = hub.sessions.lock().values().cloned().collect();
             all.sort_by_key(|s| s.meta.created_at);
@@ -1937,6 +1951,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::FsMkdir { .. }
         | HostCmd::FsRename { .. }
         | HostCmd::FsRemove { .. }
+        | HostCmd::PtyRestore { .. }
         | HostCmd::WorktreeRemove { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,

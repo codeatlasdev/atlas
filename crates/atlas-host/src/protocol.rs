@@ -434,6 +434,20 @@ pub enum HostCmd {
     PtyKill {
         pty: String,
     },
+    /// What ending the terminal would end: `{loses, known, name, busy, helpers, commands, command_count}`
+    /// (`close::running`).
+    PtyRunning {
+        pty: String,
+    },
+    /// End the terminal in `hold_ms`, unless `pty_restore` comes first: `{until_ms}`.
+    PtyClose {
+        pty: String,
+        hold_ms: u64,
+    },
+    /// Withdraw a `pty_close`: `pty.not_held` when the time is up.
+    PtyRestore {
+        pty: String,
+    },
     /// A shell (the user's login shell, like a desktop tab) in a registered folder of THIS computer, for a phone
     /// that has no `pty_create`: `project` (an id of `project_list`) and optionally one of its `worktree` ids.
     /// On a crew server: no argument = the crew home, `crewmate` = that crewmate's work tree. Ids only, never a

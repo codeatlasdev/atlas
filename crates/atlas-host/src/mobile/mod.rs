@@ -620,6 +620,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     Ok(match cmd {
         C::PtyList {}
         | C::PtyInfo { .. }
+        | C::PtyRunning { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
         | C::AgentTree { .. }

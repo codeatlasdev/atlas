@@ -519,7 +519,30 @@ void main() {
       expect(pc.sent('agent_send').single, {
         'pane': 'demo-omp',
         'text': 'Tell Scout.Deep: also check the lock',
+        'command_id': isA<String>(),
       });
+      await _unmount(t);
+    });
+
+    testWidgets('words given back are sent again as the same send', (t) async {
+      var lost = true;
+      final pc = _Spy(
+        demoTransport(),
+        replies: {
+          'agent_send': (_) => lost ? 'connection closed' : <String, Object?>{},
+        },
+      );
+      await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
+      await t.enterText(find.byType(TextField), 'ship it');
+      await t.tap(find.byTooltip('Send message'));
+      await _settle(t, 400);
+      expect(find.text('ship it'), findsOneWidget, reason: 'the draft is kept');
+      lost = false;
+      await t.tap(find.byTooltip('Send message'));
+      await _settle(t, 400);
+      final sent = pc.sent('agent_send').toList();
+      expect(sent, hasLength(2));
+      expect(sent[1]['command_id'], sent[0]['command_id']);
       await _unmount(t);
     });
 
@@ -635,6 +658,7 @@ void main() {
         'pane': 'p',
         'text': 'use the other API',
         'steer': true,
+        'command_id': isA<String>(),
       });
       await _unmount(t);
     });
@@ -677,7 +701,11 @@ void main() {
       await t.enterText(find.byType(TextField), 'next');
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
-      expect(pc.sent('agent_send').single, {'pane': 'p', 'text': 'next'});
+      expect(pc.sent('agent_send').single, {
+        'pane': 'p',
+        'text': 'next',
+        'command_id': isA<String>(),
+      });
       await _unmount(t);
     });
   });

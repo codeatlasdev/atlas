@@ -254,7 +254,8 @@
 			style:height={tail ? undefined : `${total}px`}
 			style:padding-top={tail ? `${offset}px` : undefined}
 		>
-			<div class="win" style:transform={tail ? undefined : `translateY(${offset}px)`}>
+			<!-- `top`, never a transform: WebKit of macOS 26 leaves it out when it places a menu or a hint anchored in a row. -->
+			<div class="win" style:top={tail ? undefined : `${offset}px`}>
 				{#each items.slice(win.first, win.last) as item, j (item.key)}
 					<div
 						class="row"

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
@@ -231,11 +232,17 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     }
     if (!mounted) return false;
     final steer = _status != null && canSteer(_status!);
-    final resp = await mux.call('agent_send', {
-      'pane': widget.paneKey,
-      'text': _outgoing(text),
-      if (steer) 'steer': true,
-    });
+    final outgoing = _outgoing(text);
+    // A send whose reply was lost with the link is given back; sent again with the same id, hostd types it once.
+    final resp = await withCommandId(
+      'send:${widget.paneKey}:$outgoing',
+      (commandId) => mux.call('agent_send', {
+        'pane': widget.paneKey,
+        'text': outgoing,
+        if (steer) 'steer': true,
+        'command_id': commandId,
+      }),
+    );
     if (!mounted) return false;
     final ok = resp['ok'] == true;
     setState(() {
@@ -480,7 +487,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   /// How old what is on screen is, when it is not fresh.
   Widget? _notice(SessionFeed feed, HostRefusal? failure, bool unread) {
     final connection = ref.watch(connectionNotifierProvider(widget.device));
-    if (connection.isLoading || (connection.value?.isClosed ?? true)) {
+    // Said after two seconds without an answer, not for every rebuild of the link.
+    if (ref.watch(linkStalledProvider(widget.device)) ||
+        (!connection.isLoading && connection.value == null)) {
       return StaleLine(
         context.l10n.mobile_agents_tab_reconnecting(widget.device.name),
       );

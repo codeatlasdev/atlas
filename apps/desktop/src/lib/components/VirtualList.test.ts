@@ -67,7 +67,7 @@ test("scrolling moves the window and keeps the offset in step with the first ren
 	const n = Number(first.slice(1));
 	expect(n).toBeGreaterThan(1_900);
 	expect(n).toBeLessThanOrEqual(2_000);
-	expect(target.querySelector(".vl-win").style.transform).toBe(`translateY(${n * 20}px)`);
+	expect(target.querySelector(".vl-win").style.top).toBe(`${n * 20}px`);
 });
 
 test("stickBottom: appending while at the end keeps the last row rendered", async () => {

@@ -275,7 +275,7 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
               )
             else ...[
               // The computer is out of reach but its last list is still here.
-              if (!connected)
+              if (!connected || ref.watch(linkStalledProvider(widget.device)))
                 SliverToBoxAdapter(
                   child: OfflineStrip(
                     device: widget.device,

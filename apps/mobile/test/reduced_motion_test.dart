@@ -161,7 +161,8 @@ void main() {
       reason: 'the skeleton pulses when motion is on',
     );
     await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 4));
+    // This computer never answers: the request a connect makes to it still has its deadline to run out.
+    await t.pump(const Duration(seconds: 21));
 
     await mount(true);
     await t.pump(const Duration(milliseconds: 500));
@@ -171,7 +172,8 @@ void main() {
       reason: 'the skeleton must hold still under reduced motion',
     );
     await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 4));
+    // This computer never answers: the request a connect makes to it still has its deadline to run out.
+    await t.pump(const Duration(seconds: 21));
   });
 
   testWidgets(

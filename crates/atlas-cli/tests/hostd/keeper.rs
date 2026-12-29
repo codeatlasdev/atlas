@@ -225,7 +225,8 @@ async fn ten_crashes_in_a_row_cost_no_terminal() {
     }
 }
 
-// A hostd killed while it starts, resizes or hands over leaves no program unlisted and none ended.
+// A hostd killed while it starts a program: the next one lists it, or the keeper ended it because the hostd that asked was
+// gone before it could be told. Never one that runs and nobody knows of, nor a dead one listed as running.
 #[tokio::test(flavor = "multi_thread")]
 async fn kill_in_the_middle_of_a_spawn_leaves_no_program_behind() {
     let sb = Sandbox::new();
@@ -257,10 +258,13 @@ async fn kill_in_the_middle_of_a_spawn_leaves_no_program_behind() {
         if let Some(pid) = started {
             sb.keep(pid.into());
             let l = list(&c2).await;
-            assert!(
-                alive(pid) && l.iter().any(|p| p["pid"] == pid && p["exited"].is_null()),
-                "after {delay} ms the program {pid} runs: {} and is not listed: {l:?}",
-                alive(pid)
+            let (runs, listed) = (
+                alive(pid),
+                l.iter().any(|p| p["pid"] == pid && p["exited"].is_null()),
+            );
+            assert_eq!(
+                runs, listed,
+                "after {delay} ms the program {pid} runs: {runs}, listed: {listed}: {l:?}"
             );
         }
         kill9(d2.0.id());

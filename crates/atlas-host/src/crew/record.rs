@@ -228,7 +228,7 @@ impl Recorder {
     }
 }
 
-/// A reader that tells a recorder what it reads .
+/// A reader that tells a recorder what it reads.
 pub(crate) struct TeeRead {
     pub(crate) inner: Box<dyn tokio::io::AsyncRead + Unpin + Send>,
     pub(crate) rec: std::sync::Arc<Recorder>,

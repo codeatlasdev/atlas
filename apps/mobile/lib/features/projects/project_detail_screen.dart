@@ -242,9 +242,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     });
     final c = AtlasColors.of(context);
     final s = _snap;
-    final reconnecting = ref
-        .watch(connectionNotifierProvider(widget.device))
-        .isLoading;
+    final reconnecting = ref.watch(linkStalledProvider(widget.device));
     final tint = projectColor(context, widget.project.name);
     return Scaffold(
       body: Stack(

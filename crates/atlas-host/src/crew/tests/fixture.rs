@@ -248,7 +248,8 @@ fn ended(dir: &Path) -> bool {
 /// before that fails to bind and `daemon` never connects), and none of its runners is still ending a task. The old hub
 /// lives on in this process, unlike a daemon that exited, so a runner that was starting or ending its task when the stop
 /// came writes its state a moment later, over what the test put on disk meanwhile. A task parked on a card or in an
-/// engine turn has none left to wait for.
+/// engine turn has none left to wait for: from here the old hub writes nothing more, as a process that is gone (the next
+/// daemon ends the engine of that turn, and its runner would call the task failed).
 pub(super) async fn stop_daemon(client: impl std::borrow::Borrow<HostClient>, dir: &Path) {
     let old = crate::crew::hub::TEST_HUBS
         .lock()
@@ -278,6 +279,9 @@ pub(super) async fn stop_daemon(client: impl std::borrow::Borrow<HostClient>, di
                 })
             });
         if gone && quiet {
+            if let Some(hub) = old.as_ref().and_then(std::sync::Weak::upgrade) {
+                hub.crew.store.freeze();
+            }
             return;
         }
         assert!(

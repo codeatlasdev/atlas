@@ -83,10 +83,17 @@ final upgradeUntilProvider = StateProvider.family<DateTime?, MacDevice>(
   (ref, device) => null,
 );
 
+/// A computer that has not answered for two seconds: what a screen says, over what it still shows. A link that
+/// hiccups for less, or is replaced in time, is never said.
+final linkStalledProvider = StateProvider.family<bool, MacDevice>(
+  (ref, device) => false,
+);
+
 /// Manages the [Multiplexer] lifecycle for a single paired Mac.
 ///
 /// - Reconnects with exponential backoff (1 s → 30 s) while the app is foregrounded.
 /// - Disconnects 30 s after the app backgrounds.
+/// - In front, a link that says nothing is asked (`ping`); unanswered, a second one is dialled beside it.
 /// - On foreground a silent connection is raced against a new one instead of being thrown away.
 /// - Family key: [MacDevice] (equality on nodeId keeps the provider stable).
 final connectionNotifierProvider = AsyncNotifierProvider.autoDispose
@@ -117,6 +124,31 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
 
   bool _proving = false;
 
+  /// The beat of the foreground watch ([_beat]); the counts below are in these.
+  static const Duration _tick = Duration(milliseconds: 500);
+
+  /// Beats of silence before the computer is said to be away (two seconds).
+  static const int _sayAfter = 4;
+
+  /// Beats of silence before a second connection is dialled: two pings are unanswered by then. Each time the old
+  /// link turns out to be alive (a slow network) it becomes twice the silence that was seen, or twice itself, up
+  /// to [_maxPatience]; it starts over after [_calm] beats without that.
+  static const int _patienceFirst = 3;
+  static const int _maxPatience = 24;
+  static const int _calm = 120;
+
+  Timer? _watch;
+
+  /// Beats without any link; null while there is one.
+  int? _without;
+  int _seen = 0;
+  int _quiet = 0;
+  int _patience = _patienceFirst;
+  int _sinceFalseAlarm = 0;
+
+  /// Ends the race in progress, closing what it dialled.
+  void Function()? _stopRace;
+
   Timer? _reconnectTimer;
   Timer? _backgroundTimer;
   int _backoffSeconds = 1;
@@ -125,6 +157,10 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
   @override
   FutureOr<Multiplexer?> build() {
     ref.onDispose(_cleanup);
+    // Asked over the Mac's link for a crew server behind it, and the demo answers from memory.
+    if (_device.via == null && !isDemo(_device)) {
+      _watch = Timer.periodic(_tick, (_) => _beat());
+    }
     final ready = _ready;
     if (ready != null) {
       _ready = null;
@@ -167,6 +203,7 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
       return mux;
     } catch (e) {
       debugPrint('atlas-mobile: connect to ${_device.nodeId} failed: $e');
+      _doubt();
       _scheduleReconnect();
       return null;
     }
@@ -179,6 +216,9 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
 
   void _adopt(Multiplexer mux) {
     _mux = mux;
+    _seen = mux.received;
+    _quiet = 0;
+    _answered();
     _backoffSeconds = 1;
     mux.pushEvents.listen((e) {
       if (e['ev'] == 'hostd_upgrading') _upgrading(e['wait_s']);
@@ -186,10 +226,51 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     // Reconnect when transport closes (only while foregrounded).
     mux.done.then((_) {
       if (identical(mux, _mux) && _foregrounded && ref.mounted) {
+        _doubt();
         _scheduleReconnect();
       }
     });
   }
+
+  /// One beat in front. A line since the last one is a live link. Otherwise it is asked (any reply counts, also
+  /// an old hostd's refusal of `ping`), and after [_patience] beats without one a second link is raced
+  /// against it: nothing is dropped unless the new one answers first.
+  void _beat() {
+    final mux = _mux;
+    if (!_foregrounded) return;
+    final without = _without;
+    if (without != null && (_without = without + 1) == _sayAfter) _say(true);
+    if (mux == null || mux.isClosed) return;
+    if (++_sinceFalseAlarm >= _calm) _patience = _patienceFirst;
+    if (mux.received != _seen) {
+      _seen = mux.received;
+      _quiet = 0;
+      _answered();
+      return;
+    }
+    _quiet++;
+    if (_quiet <= 2) unawaited(mux.call('ping'));
+    if (_quiet == _sayAfter) _say(true);
+    if (_quiet >= _patience && !_proving) {
+      // Two pings already went unanswered: no second to wait before the dial.
+      unawaited(_proveOnce(mux, after: Duration.zero));
+    }
+  }
+
+  /// No link: said if it is still so in two seconds ([_beat] counts them, across the rebuilds that dial again).
+  void _doubt() => _without ??= 0;
+
+  void _answered() {
+    _without = null;
+    _say(false);
+  }
+
+  /// Not inside `build`, like [_setMismatch].
+  void _say(bool stalled) => Future.microtask(() {
+    if (ref.mounted) {
+      ref.read(linkStalledProvider(_device).notifier).state = stalled;
+    }
+  });
 
   /// Asks `info` once and compares its `proto`. No reply within [probeTimeout] or one that is not
   /// `ok` (a refused key, a link that died) says nothing about the protocol: it is let through, and
@@ -274,37 +355,38 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     }
     // A crew server's link lives and dies with its Mac's, which proves itself.
     if (_device.via != null || _proving) return;
+    await _proveOnce(mux, after: hedgeAfter);
+  }
+
+  Future<void> _proveOnce(Multiplexer mux, {required Duration after}) async {
     _proving = true;
     try {
-      await _prove(mux);
+      await _prove(mux, after);
     } finally {
       _proving = false;
     }
   }
 
-  Future<void> _prove(Multiplexer mux) async {
+  Future<void> _prove(Multiplexer mux, Duration after) async {
     final alive = mux.heard;
     unawaited(mux.call('info'));
     // `timeout` and not a delayed future: its timer goes with the answer.
     final quick = await Future.any([
       alive.then((_) => true),
       mux.done.then((_) => false),
-    ]).timeout(hedgeAfter, onTimeout: () => false);
+    ]).timeout(after, onTimeout: () => false);
     if (quick || !ref.mounted || !identical(mux, _mux)) return;
 
-    final spare = _spare();
-    final never = Completer<Multiplexer?>().future;
-    final winner = await Future.any<Multiplexer?>([
-      alive.then((_) => mux),
-      spare.then((s) => s ?? never),
-    ]).timeout(_silence, onTimeout: () => null);
-    // Whatever was dialled and not chosen is closed, also when it arrives later.
-    unawaited(
-      spare.then((s) {
-        if (s != null && !identical(s, winner)) s.close().ignore();
-      }),
-    );
-    if (identical(winner, mux)) return;
+    final winner = await _race(alive, mux);
+    if (identical(winner, mux)) {
+      // A false alarm: the network is slow, not the computer gone. Wait longer before the next one.
+      _patience = (2 * (_quiet > _patience ? _quiet : _patience)).clamp(
+        _patienceFirst,
+        _maxPatience,
+      );
+      _sinceFalseAlarm = 0;
+      return;
+    }
     if (!ref.mounted || !identical(mux, _mux) || !_foregrounded) {
       winner?.close().ignore();
       return;
@@ -321,13 +403,64 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     ref.invalidateSelf();
   }
 
+  /// The link that answers first: [mux] itself ([alive]), or one dialled beside it. A computer that was just
+  /// restarted does not answer a dial made while it was down until QUIC's own, ever rarer, retries: another is
+  /// made after 2 s, 4 s, 8 s. Null when nothing answered in [_silence]. Whatever was dialled and not chosen
+  /// is closed, also when it arrives later.
+  Future<Multiplexer?> _race(Future<void> alive, Multiplexer mux) {
+    final winner = Completer<Multiplexer?>();
+    Timer? again;
+    Timer? limit;
+    final dialled = <Multiplexer>[];
+    void done(Multiplexer? m) {
+      if (winner.isCompleted) return;
+      again?.cancel();
+      limit?.cancel();
+      _stopRace = null;
+      for (final d in dialled) {
+        if (!identical(d, m)) d.close().ignore();
+      }
+      winner.complete(m);
+    }
+
+    void dial(Duration wait) {
+      unawaited(
+        _spare((s) {
+          // Dialled after the race was decided: closed at once.
+          if (winner.isCompleted) {
+            s.close().ignore();
+          } else {
+            dialled.add(s);
+          }
+        }).then((s) {
+          if (s != null) done(s);
+        }),
+      );
+      again = Timer(wait, () {
+        if (!_foregrounded || !ref.mounted || !identical(mux, _mux)) {
+          done(null);
+        } else {
+          dial(wait * 2);
+        }
+      });
+    }
+
+    _stopRace = () => done(null);
+    limit = Timer(_silence, () => done(null));
+    unawaited(alive.then((_) => done(mux)));
+    dial(const Duration(seconds: 2));
+    return winner.future;
+  }
+
   /// A connection that already answered, for the next build.
   Multiplexer? _ready;
 
   /// A second connection that already answered, or null when none could be made.
-  Future<Multiplexer?> _spare() async {
+  Future<Multiplexer?> _spare(void Function(Multiplexer) dialled) async {
     try {
       final mux = Multiplexer(await _dial());
+      dialled(mux);
+      if (mux.isClosed) return null;
       final answered = mux.heard;
       final mismatch = await _checkProto(mux);
       if (mismatch == null) {
@@ -353,6 +486,8 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     // Cancel any pending reconnect so a backoff timer that fires while
     // backgrounded cannot open a new connection (battery + hostd routing).
     _reconnectTimer?.cancel();
+    _stopRace?.call();
+    _answered();
     _backgroundTimer?.cancel();
     // The computer stops counting this phone as watching (it sends a notification instead). The state
     // keeps the closed connection: the screens keep what they show until the next one is there.
@@ -364,6 +499,8 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
 
   void _cleanup() {
     _reconnectTimer?.cancel();
+    _watch?.cancel();
+    _stopRace?.call();
     // Do NOT cancel _backgroundTimer here: _cleanup runs on every invalidateSelf
     // rebuild. Cancelling it would leave an in-background mux open forever.
     // The timer fires harmlessly after _mux is set to null by _cleanup.

@@ -99,7 +99,7 @@ pub(crate) async fn pair_start(c: &HostClient) -> Value {
 
 pub(crate) struct Phone {
     _ep: Endpoint,
-    conn: Connection,
+    pub(super) conn: Connection,
     send: SendStream,
     recv: BufReader<RecvStream>,
     next: u64,
@@ -372,7 +372,7 @@ impl Phone {
 }
 
 /// A paired phone and the desktop-side client of the same daemon.
-async fn paired(dir: &Path) -> (HostClient, Phone, String) {
+pub(super) async fn paired(dir: &Path) -> (HostClient, Phone, String) {
     paired_on(daemon(dir).await).await
 }
 

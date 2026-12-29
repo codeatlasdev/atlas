@@ -467,3 +467,41 @@ async fn successor_dying_before_confirming_gives_the_ptys_back() {
     }
     assert!(out.contains("before"), "{out:?}");
 }
+
+// The successor bound the phone gateway while the old daemon still held its ports: it took random ones, and every
+// phone kept dialling the old.
+#[tokio::test]
+async fn an_upgrade_keeps_the_phone_gateway_on_its_ports() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::create_dir_all(dir.join("mobile")).unwrap();
+    // A paired phone: what makes a successor bind the gateway.
+    let phone =
+        json!([{"node_id": "0".repeat(64), "name": "p", "paired_at": 0, "scopes": ["read"]}]);
+    std::fs::write(dir.join("mobile/devices.json"), phone.to_string()).unwrap();
+    let env = [("ATLAS_MOBILE_RELAY", "0"), ("ATLAS_MOBILE_LOOPBACK", "1")];
+    let mut d = spawn_with(dir, &env);
+    let c = connect_when_up(dir).await;
+    let ports = || std::fs::read_to_string(dir.join("mobile/ports")).unwrap_or_default();
+    wait_for("the gateway to bind", || !ports().is_empty()).await;
+    let had = ports();
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c2 = connect_retry(dir, old_pid).await;
+    let _kill_new = Pid::of(
+        c2.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+        dir,
+    );
+    wait_for("the old hostd to exit", || {
+        d.0.try_wait().unwrap().is_some()
+    })
+    .await;
+    // Bound, and said so by an invite that needs it.
+    c2.call("mobile_pair_start", json!({})).await.unwrap();
+    assert_eq!(ports(), had);
+}

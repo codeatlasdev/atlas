@@ -790,3 +790,37 @@ async fn a_task_queued_by_recovery_and_by_its_maker_runs_once() {
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// The same, and the maker comes only after the task ran: Telegram stores the task, waits for its "queued" reply to be sent
+// and queues it then (1 in 12 under load, seen on a gate run). It ran twice, the second time on the first's conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_recovery_ran_before_its_maker_queued_it_runs_once() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let starts = tmp.path().join("starts");
+    let script = Hooks::new()
+        .done("ok")
+        .script_after(&format!("echo $ATLAS_PANE_KEY >> {}", starts.display()));
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Late").await;
+    let crewmate = hub.crew.store.load_crewmate(&id).unwrap();
+    let task = crate::crew::store::Task::new("test", "do it");
+    hub.crew.handoff.begin_hold();
+    hub.crew.store.append_task(&id, &task).unwrap();
+    crate::crew::runner::recover(&hub);
+    handoff::end_hold(&hub);
+    wait_task_state(&client, &id, &task.id, "done", atlas_core::scaling::HANG).await;
+
+    crate::crew::runner::enqueue(&hub, &hub.crew.store, &crewmate, task.clone());
+    // Behind it in the queue: when this one is done, the first has had its turn.
+    let next = send(&client, &id, "and this").await;
+    wait_task_state(&client, &id, &next, "done", atlas_core::scaling::HANG).await;
+
+    let ran = std::fs::read_to_string(&starts).unwrap();
+    assert_eq!(ran.matches(&task.id).count(), 1, "{ran}");
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

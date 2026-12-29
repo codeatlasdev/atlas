@@ -64,6 +64,9 @@ pub(crate) struct Handoff {
     turns: Mutex<std::collections::HashMap<String, super::takeup::TakenTurn>>,
     /// Every task whose turn this hostd took up: a call it held before the restart is asked again as that call.
     took_up: Mutex<std::collections::HashSet<String>>,
+    /// The tasks recovery queued as it found them, until the one that made each comes to queue it too: a message that
+    /// arrived while hostd started is in the store a moment before its maker queues it.
+    recovered: Mutex<std::collections::HashSet<String>>,
     /// What recovery waits for: the old hostd letting go of the handoff, which it does once its turns ended.
     hold: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     /// The kills of the cancels received while holding. Its lock also orders [`Handoff::defer_kill`] and the end of the hold, so a
@@ -106,6 +109,15 @@ impl Handoff {
             .iter()
             .map(|(task, t)| (t.crewmate.clone(), task.clone()))
             .collect()
+    }
+
+    pub(super) fn note_queued(&self, task: &str) {
+        self.recovered.lock().insert(task.to_string());
+    }
+
+    /// Whether recovery queued `task` already; its maker is told once.
+    pub(super) fn queued_by_recovery(&self, task: &str) -> bool {
+        self.recovered.lock().remove(task)
     }
 
     pub(crate) fn took_up(&self, task: &str) -> bool {

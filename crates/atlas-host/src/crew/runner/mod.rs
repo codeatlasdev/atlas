@@ -313,6 +313,16 @@ impl Default for RunnerMap {
 /// the task waits in the queue (a new task still queues) and no worker starts.
 pub(crate) fn enqueue(hub: &Hub, store: &CrewStore, crewmate: &Crewmate, task: Task) {
     let _ = store; // store already written by caller before enqueue
+    // The one that made the task comes to queue it after recovery read it in the store, queued it, and maybe ran it.
+    if hub.crew.handoff.queued_by_recovery(&task.id) {
+        return;
+    }
+    push(hub, crewmate, task, false, true);
+}
+
+/// A `queued` task recovery found in the store. Its maker may be about to queue it too ([`enqueue`]).
+pub(super) fn enqueue_recovered(hub: &Hub, crewmate: &Crewmate, task: Task) {
+    hub.crew.handoff.note_queued(&task.id);
     push(hub, crewmate, task, false, true);
 }
 

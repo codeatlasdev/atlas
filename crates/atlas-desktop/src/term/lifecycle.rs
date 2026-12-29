@@ -247,19 +247,7 @@ pub async fn term_open(
             last_wheel: Mutex::new(None),
         }
     });
-    let (stuck_app, stuck_tab) = (app.clone(), tab.clone());
-    let _ = shared.on_stuck.set(Box::new(move |reason| {
-        // The stream was cut and is open again: for the record, the person sees it go on.
-        if reason == "cut" {
-            let line = format!("tab {stuck_tab}: cut while the program ran, attached again");
-            crate::diag::incident("terminal-stream", &line);
-            return;
-        }
-        if !reason.is_empty() {
-            crate::diag::incident("terminal-stuck", &format!("tab {stuck_tab}: {reason}"));
-        }
-        let _ = stuck_app.emit("term://stuck", json!({"tab": stuck_tab, "reason": reason}));
-    }));
+    record_stuck(&app, &tab, &shared);
     shared
         .vt
         .set_options(prefs.scrollback, &prefs.cursor_shape, prefs.cursor_blink);
@@ -297,6 +285,23 @@ pub async fn term_open(
         },
     );
     Ok(())
+}
+
+/// Why nothing shows: for the incident record, and for the page to say so.
+fn record_stuck(app: &AppHandle, tab: &str, shared: &Shared) {
+    let (app, tab) = (app.clone(), tab.to_string());
+    let _ = shared.on_stuck.set(Box::new(move |reason| {
+        // The stream was cut and is open again: for the record, the person sees it go on.
+        if reason == "cut" {
+            let line = format!("tab {tab}: cut while the program ran, attached again");
+            crate::diag::incident("terminal-stream", &line);
+            return;
+        }
+        if !reason.is_empty() {
+            crate::diag::incident("terminal-stuck", &format!("tab {tab}: {reason}"));
+        }
+        let _ = app.emit("term://stuck", json!({"tab": tab, "reason": reason}));
+    }));
 }
 
 /// A parked native view and a `Renderer` drawing into it. Main thread only. `logical` is the
@@ -916,7 +921,7 @@ mod stream_tests {
     use super::*;
     use crate::test_hostd::real_hostd;
 
-    // #1573, the owner's terminal that froze while its agent worked: hostd closes a view that took nothing for
+    // #1573, a terminal that froze while its agent worked: hostd closes a view that took nothing for
     // 2 s, and the terminal never asked again, so no later output or echo reached the screen.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_view_hostd_cut_for_not_reading_is_attached_again_and_shows_what_came_since() {

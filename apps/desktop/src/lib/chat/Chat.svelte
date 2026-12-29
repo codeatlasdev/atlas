@@ -242,7 +242,8 @@
 					dock?.draft(d);
 					composer.ondraft?.(d);
 				}}
-				answering={composer.answering || (docked && !decisions!.asks[0]!.locked)}
+				answering={composer.answering ||
+					(docked && !decisions!.asks[0]!.locked && !decisions!.asks[0]!.options_only)}
 				says={docked ? (text, pictures) => dock?.says(text, pictures) : undefined}
 				working={composer.working && !latest?.input.trust}
 			/>

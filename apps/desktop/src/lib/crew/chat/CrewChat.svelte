@@ -47,6 +47,7 @@
 	import { authorName, isShared } from "./authors.ts";
 	import { draftOf, type ChatState } from "./chat.svelte.ts";
 	import HeldExtra from "./HeldExtra.svelte";
+	import HeldVoice from "./HeldVoice.svelte";
 	import { heldCalls, waitingCards } from "./heldCalls.ts";
 	import DictateButton from "./DictateButton.svelte";
 	import { engineIdOf, engineLabel, setupCardFor } from "./engineSetup.ts";
@@ -270,6 +271,9 @@
 		get extra() {
 			return heldExtra;
 		},
+		get trailing() {
+			return crew.scopeReason(hostKey, "approve") === null ? heldVoice : undefined;
+		},
 	};
 
 	// ─── engine and effort ───
@@ -356,7 +360,7 @@
 			draftKey: draftOf(crewmateKey(hostKey, crewmate.id)),
 			name: crewmate.name,
 			// Why nothing can be sent is said once, above the box; a docked card says its own wait.
-			placeholder: blocked || asks.some((a) => !a.locked) ? undefined : placeholder,
+			placeholder: blocked || asks.some((a) => !a.locked && !a.options_only) ? undefined : placeholder,
 			working,
 			blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
 			context,
@@ -417,8 +421,13 @@
 {#snippet heldExtra(req: string)}
 	{@const pa = held.find((x) => x.req === req)}
 	{#if pa}
-		<HeldExtra approval={pa} {chat} {hostKey} locked={crew.scopeReason(hostKey, "approve") !== null} />
+		<HeldExtra approval={pa} {chat} />
 	{/if}
+{/snippet}
+
+{#snippet heldVoice(req: string)}
+	{@const pa = held.find((x) => x.req === req)}
+	{#if pa}<HeldVoice approval={pa} {chat} {hostKey} />{/if}
 {/snippet}
 
 {#snippet above()}

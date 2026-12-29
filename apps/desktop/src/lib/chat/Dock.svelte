@@ -34,6 +34,7 @@
 		dismiss?: ((ask: string) => unknown) | undefined;
 		/** The place's own controls of a held call. */
 		extra?: Snippet<[string]> | undefined;
+		trailing?: Snippet<[string]> | undefined;
 		/** A card here is answered even where nothing can be sent: the right to answer is its own. */
 		whenReadOnly?: boolean | undefined;
 		/** Opens the file of a plan the card holds only the beginning of. */
@@ -265,6 +266,7 @@
 					ondeny={head.locked ? undefined : () => void deny().catch(() => {})}
 					onchanges={head.locked ? undefined : back}
 					extra={decisions.extra ? more : undefined}
+					trailing={decisions.trailing ? end : undefined}
 					onopenfile={decisions.openFile}
 				/>
 			{:else if at}
@@ -327,6 +329,7 @@
 </div>
 
 {#snippet more()}{@render decisions.extra!(head!.id)}{/snippet}
+{#snippet end()}{@render decisions.trailing!(head!.id)}{/snippet}
 {#snippet why()}
 	{#if head?.locked}<p role="note">{head.locked}</p>{/if}
 	{#if head?.error}<p role="alert">{head.error}</p>{/if}

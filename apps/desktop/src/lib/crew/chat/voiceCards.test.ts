@@ -34,7 +34,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button", "TextField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: HeldExtra } = await import("./HeldExtra.svelte");
+const { default: HeldVoice } = await import("./HeldVoice.svelte");
 const { default: TaskActionCard } = await import("./TaskActionCard.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
@@ -73,11 +73,11 @@ function card(kind: "approval" | "choose") {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(kind === "approval" ? HeldExtra : TaskActionCard, {
+		mount(kind === "approval" ? HeldVoice : TaskActionCard, {
 			target,
 			props:
 				kind === "approval"
-					? { approval, chat, hostKey: "", locked: false }
+					? { approval, chat, hostKey: "" }
 					: {
 							action: {
 								kind: "choose",

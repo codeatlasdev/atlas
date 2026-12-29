@@ -37,6 +37,8 @@ export function crewScene({
 			...more,
 		},
 		setup: async () => {
+			// The chat's code is loaded on demand: without it the pictures and rules would see the skeleton.
+			await import("#lib/crew/chat/CrewChat.svelte");
 			await bootCrew("c1");
 			await setup?.();
 		},

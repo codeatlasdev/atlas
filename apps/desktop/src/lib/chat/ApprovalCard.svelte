@@ -57,6 +57,7 @@
 		onchanges,
 		onopenfile,
 		extra,
+		trailing,
 	}: {
 		item: ApprovalItem;
 		/** The name of who answered, when the place knows it. */
@@ -77,6 +78,8 @@
 		onopenfile?: ((path: string) => unknown) | undefined;
 		/** The place's own controls, above the answers. */
 		extra?: Snippet | undefined;
+		/** The place's own control at the end of the answers' row. */
+		trailing?: Snippet | undefined;
 	} = $props();
 
 	const clock = tickWhile(() => item.decision === undefined);
@@ -262,6 +265,7 @@
 					>
 				{/if}
 				{#if !rest}<span class="quick">{m.chat_decision_allow_key({ key: kbd("cmd-enter") })}</span>{/if}
+				{@render trailing?.()}
 			</div>
 			{#if onalways && rules.length && act.kind !== "plan"}
 				<p title={seen(rules.join(", "))}>{seen(rules.map(ruleText).join(" · "))}</p>

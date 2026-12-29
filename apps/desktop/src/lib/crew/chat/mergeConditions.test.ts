@@ -35,7 +35,7 @@ const render = async () => {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
-		mount(HeldExtra, { target, props: { approval: fx, chat: new ChatState(), hostKey: "", locked: true } }),
+		mount(HeldExtra, { target, props: { approval: fx, chat: new ChatState() } }),
 	);
 	done = () => (unmount(app), target.remove());
 	await settle();

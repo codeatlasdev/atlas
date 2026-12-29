@@ -138,6 +138,7 @@
 		"description": "Name of a running terminal that has neither a command nor a title, in the list printed by `atlas hostd --check`.",
 		"distinct": "fallback name of a list row, lowercase"
 	},
+	"cmd_hostd_turn_may_still_run": "The error text of a task that hostd does not run again after a crash because the old agent may still be running. {pids} is one or more process numbers.",
 	"cmd_hostd_upgrade_failed": "Warning on stderr when the hand-over of the running terminals to the new host failed; {error} is the full cause chain, already formatted. The old host keeps running.",
 	"cmd_hostd_upgrade_lost_terminals": "Error of a live hand-over: the new host runs fewer terminals than the old one did; {before} and {after} are the counts. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_upgrade_no_start": "Error of a live hand-over: the new host did not answer with the new version in ten seconds. Lowercase: the CLI puts `error:` before it.",

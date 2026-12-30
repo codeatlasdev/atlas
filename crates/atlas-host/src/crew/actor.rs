@@ -10,7 +10,7 @@
 //! |-----------|----------------------------------------|---------------------------------------------------|
 //! | `person`  | `owner`, or a member's id (`m-1a2b3c4d`) | the channel (`desktop`, `phone:<node>`, `telegram:<chat>`) |
 //! | `policy`  | the rule id (`default.destructive`)    | none                                              |
-//! | `system`  | what decided: `mode`, `grant`, `rail`, `full_bypass` | the channel of the person who set it, when known  |
+//! | `system`  | what decided: `mode`, `grant`, `rail` | the channel of the person who set it, when known  |
 //! | `timeout` | `timeout`                              | none                                              |
 //! | `agent`   | the crewmate's id (its own action)     | none                                              |
 //! | `end_user`| the app's id for the person (`koatla:u-42`), with `name` and `via` (the app) | the token that carried them (`agui:<prefix>`) |
@@ -133,7 +133,7 @@ impl Actor {
         match (source, rule) {
             ("policy", Some(rule)) => Self::rule(rule),
             ("timeout", _) => Self::timeout(),
-            ("mode" | "grant" | "rail" | "inert" | "full_bypass" | "memory", _) => {
+            ("mode" | "grant" | "rail" | "inert" | "memory", _) => {
                 Self::system(source, by)
             }
             // A person, and the sources a person-less path never sets.

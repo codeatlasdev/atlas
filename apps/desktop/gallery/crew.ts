@@ -59,7 +59,7 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		info: { version: "1.5.0", hostname: "box", caps: ["crewmate_status", "crew_recruit_turn"] },
 		crewmate_list: { crewmates, paused: false },
 		crewmate_tasks: { tasks },
-		crew_settings_get: { default_approval: "ask", allow_bypass: true, allow_full_bypass: true },
+		crew_settings_get: { default_approval: "ask", allow_bypass: true },
 		crew_attention: [],
 		group_list: { groups: [] },
 		crew_voice_status: {},
@@ -79,7 +79,7 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		agent_approve: {},
 		crew_pause: {},
 		crew_resume: {},
-		crew_settings_set: { default_approval: "ask", allow_bypass: true, allow_full_bypass: true },
+		crew_settings_set: { default_approval: "ask", allow_bypass: true },
 		crew_recruit_turn: { say: "Got it." },
 		exec: { code: 0, stdout: "", stderr: "", timed_out: false },
 		mobile_pair_start: {

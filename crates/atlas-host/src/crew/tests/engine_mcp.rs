@@ -61,7 +61,7 @@ impl Rig {
         let id = client
             .call(
                 "crewmate_create",
-                json!({"name": "OmpMate", "role": "r", "agent": "omp", "approval": "auto",
+                json!({"name": "OmpMate", "role": "r", "agent": "omp", "approval": "ask",
                        "engine": {"kind": "omp"}}),
             )
             .await

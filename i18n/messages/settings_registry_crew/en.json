@@ -48,7 +48,7 @@
 	"settings_registry_crew_server_tab_overview_label": "Overview",
 	"settings_registry_crew_server_tab_people_description": "Who is on this server, their roles and devices, and who can be invited.",
 	"settings_registry_crew_server_tab_people_label": "People",
-	"settings_registry_crew_server_tab_permissions_description": "What new crewmates may do without asking, and whether Bypass and Full bypass exist.",
+	"settings_registry_crew_server_tab_permissions_description": "What new crewmates may do without asking, and whether Bypass exists.",
 	"settings_registry_crew_server_tab_permissions_label": "Permissions",
 	"settings_registry_crew_server_tab_resources_description": "Memory, CPU and disk limits, screenshot browsers and toolchains of this server.",
 	"settings_registry_crew_server_tab_resources_label": "Resources",

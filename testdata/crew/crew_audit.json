@@ -5,7 +5,7 @@
       "engine": null,
       "id": "crewmate-fixture",
       "kind": "crewmate_created",
-      "mode": "bypass",
+      "mode": "ask",
       "name": "Fixture",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "project": null,

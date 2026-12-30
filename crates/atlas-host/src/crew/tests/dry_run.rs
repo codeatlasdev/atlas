@@ -419,7 +419,7 @@ async fn a_dry_run_of_a_codex_stream_is_not_stopped_for_a_hook_that_never_ran() 
 // two are asked, not compared with constants.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_call_of_a_replay_is_decided_as_the_real_approval_path_decides_it() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "edits").await;
     rig.client
         .call("crew_policy_set", deny_push())
         .await
@@ -436,7 +436,10 @@ async fn every_call_of_a_replay_is_decided_as_the_real_approval_path_decides_it(
         .await
         .unwrap();
     let wire = [
-        ("Bash", json!({"command": "ls"})),
+        (
+            "Write",
+            json!({"file_path": rig.tree("a.rs"), "content": "x"}),
+        ),
         ("Bash", json!({"command": "git push origin HEAD"})),
         ("Bash", json!({"command": "curl https://example.com"})),
         (

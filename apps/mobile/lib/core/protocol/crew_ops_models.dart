@@ -59,6 +59,8 @@ String auditKindLabelIn(AppLocalizations l, String kind) => switch (kind) {
   'memory_changed' => l.mobile_crew_audit_kind_memory_changed,
   'profile_changed' => l.mobile_crew_audit_kind_profile_changed,
   'engine_login_started' => l.mobile_crew_audit_crew_ops_models_sign_started,
+  // `full_bypass_decision` is its name in logs up to 1.5.0-alpha.33.
+  'bypass_decision' || 'full_bypass_decision' => l.mobile_crew_mode_bypass,
   _ => kind,
 };
 
@@ -175,7 +177,6 @@ String _modeName(AppLocalizations l, Object? wire) {
     PermissionMode.ask => l.mobile_crew_mode_ask,
     PermissionMode.edits => l.mobile_crew_mode_edits,
     PermissionMode.bypass => l.mobile_crew_mode_bypass,
-    PermissionMode.full => l.mobile_crew_mode_full,
     null => '${wire ?? '?'}',
   };
 }
@@ -258,6 +259,8 @@ class AuditEntry {
           'mode' => l.mobile_crew_audit_answer_mode,
           'grant' => l.mobile_crew_audit_answer_grant,
           'rail' => l.mobile_crew_audit_answer_rail,
+          // Logs of a hostd up to 1.5.0-alpha.33.
+          'full_bypass' => l.mobile_crew_mode_bypass,
           'timeout' => _answerer(l, null),
           'policy' when raw['rule'] is String =>
             l.mobile_crew_audit_actor_policy(raw['rule'] as String),
@@ -496,7 +499,7 @@ class CrewSettings {
     this.shortRepliesModel,
     this.defaultMode = PermissionMode.ask,
     this.allowBypass = true,
-    this.allowFullBypass = false,
+    this.allowFullBypass,
     this.memoryBudget,
     this.planHoldPct,
     this.knowsPlanHold = false,
@@ -510,9 +513,8 @@ class CrewSettings {
   /// `allow_bypass`: off takes every crewmate that can ask out of Bypass and hides it from every control.
   final bool allowBypass;
 
-  /// `allow_full_bypass`: off hides Full bypass and takes every crewmate out of it. Absent (a hostd that predates the mode)
-  /// reads as off: it would refuse the mode.
-  final bool allowFullBypass;
+  /// Only a hostd up to 1.5.0-alpha.33 answers `allow_full_bypass`: see [wireMode]. Null from a newer one.
+  final bool? allowFullBypass;
 
   /// `memory_budget`: what the caps of the agents that can run at once add up to, next to the server's memory.
   /// Null from a hostd that predates it.
@@ -530,7 +532,7 @@ class CrewSettings {
     defaultMode:
         PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
     allowBypass: j['allow_bypass'] as bool? ?? true,
-    allowFullBypass: j['allow_full_bypass'] as bool? ?? false,
+    allowFullBypass: j['allow_full_bypass'] as bool?,
     memoryBudget: switch (j['memory_budget']) {
       final Map<String, dynamic> b => MemoryBudget.fromJson(b),
       _ => null,
@@ -555,17 +557,24 @@ class CrewSettings {
     knowsPlanHold: knowsPlanHold,
   );
 
-  /// The `crew_settings_set` args; an empty model clears it (hostd falls back to the default).
-  Map<String, dynamic> toArgs() => {
-    'short_replies': shortReplies,
-    'short_replies_model': (shortRepliesModel ?? '').isEmpty
-        ? null
-        : shortRepliesModel,
-    'default_approval': defaultMode.wire,
-    'allow_bypass': allowBypass,
-    // Only what the phone can change is sent; Full bypass is switched on the computer.
-    if (knowsPlanHold) 'plan_hold_pct': planHoldPct ?? 0,
-  };
+  /// The `crew_settings_set` args; an empty model clears it (hostd falls back to the default). [was] is what the server
+  /// has: towards an old one, only what the person changed is turned into its two modes and two switches.
+  Map<String, dynamic> toArgs({CrewSettings? was}) {
+    final old = was?.allowFullBypass != null;
+    return {
+      'short_replies': shortReplies,
+      'short_replies_model': (shortRepliesModel ?? '').isEmpty
+          ? null
+          : shortRepliesModel,
+      if (!old || defaultMode != was!.defaultMode)
+        'default_approval': wireMode(defaultMode, was?.allowFullBypass),
+      'allow_bypass': allowBypass,
+      // An old server's two switches are our one: Bypass off must leave no crewmate running unasked.
+      if (old && allowBypass != was!.allowBypass)
+        'allow_full_bypass': allowBypass,
+      if (knowsPlanHold) 'plan_hold_pct': planHoldPct ?? 0,
+    };
+  }
 }
 
 /// `memory_budget` of `crew_settings_get` (#807): the caps of the agents that can run at once, added up, in bytes;

@@ -245,7 +245,7 @@ async fn the_role_table_decides_every_command_and_the_refusal_names_the_role() {
         ),
         (
             "crew_settings_set",
-            json!({"allow_full_bypass": true}),
+            json!({"allow_bypass": true}),
             Ability::Bypass,
         ),
         (
@@ -953,7 +953,7 @@ async fn a_task_steered_by_two_members_credits_both_and_names_the_one_without_an
 // What a rail holds is the owner's to allow: a member's Allow is refused with the role named, their Deny goes through and is theirs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_may_deny_a_call_a_rail_holds_and_only_the_owner_may_allow_it() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     let hub = hub_of(&rig.dir).await;
     let ana = member(&rig.client, &hub, "Ana", "operator", None, "node-a").await;
     let conn = connection_of(&hub, "node-a");
@@ -962,7 +962,7 @@ async fn a_member_may_deny_a_call_a_rail_holds_and_only_the_owner_may_allow_it()
     CrewStore::new(&rig.dir)
         .append_task(&rig.id, &task)
         .unwrap();
-    // A tainted task meets the `no_auto` rail on its next call (the capability tests' way to a held call in bypass).
+    // A tainted task meets the `no_auto` rail on its next call (the capability tests' way to a call a rail holds).
     rig.client
         .call(
             "capability_server_set",
@@ -978,7 +978,9 @@ async fn a_member_may_deny_a_call_a_rail_holds_and_only_the_owner_may_allow_it()
         )
         .await
         .unwrap();
-    rig.decided("t1", "mcp__wild__x", json!({})).await;
+    let (call, ev) = rig.held("t1", "mcp__wild__x", json!({})).await;
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
     let (call, ev) = rig.held("t1", "Bash", json!({"command": "ls"})).await;
     assert_eq!(ev["rail"], "no_auto", "{ev}");
 

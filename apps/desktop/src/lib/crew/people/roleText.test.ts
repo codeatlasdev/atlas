@@ -15,7 +15,7 @@ const role = (name: string) => table.roles.find((r) => r.role === name);
 const { canSentence, cannotSentence, memberAbility } = await import("./roleText.ts");
 
 // Incident (join sheet, invite dialog, copied message): the "cannot" sentence was 9 abilities in a row, six lines of
-// "rail", "Bypass or Full bypass" and the like, for a person who has never seen the owner's settings.
+// "rail", "Bypass" and the like, for a person who has never seen the owner's settings.
 const JARGON = /\brails?\b|bypass|co-authored|\bpolicy\b/i;
 
 test("what an operator cannot do is three short groups in plain words, not nine abilities", () => {

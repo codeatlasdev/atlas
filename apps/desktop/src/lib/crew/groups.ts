@@ -8,6 +8,7 @@
  * one the sidebar always had (`groupSections` of `sidebar.ts`).
  */
 import { dedupeBy } from "#lib/dedupe.ts";
+import { fromWire } from "#lib/crew/permissionMode.ts";
 import type { Crewmate } from "#lib/crew.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { hasOrg, parseTeams, type CrewTeam } from "#lib/crew/org.ts";
@@ -33,7 +34,8 @@ export interface CrewGroup {
 
 /** What `crewmate_create` takes from a group for what the request leaves out; a missing key is no default. */
 export interface GroupDefaults {
-	mode?: "ask" | "edits" | "bypass" | "full";
+	/** As read, one of `PermissionMode`; as sent, what `toWire` gave. */
+	mode?: string;
 	engine?: { kind: string; model?: string };
 	/** Who may fire a GitHub automation of the member that does not say (`owner`, `member`, ...). */
 	authors?: string[];
@@ -46,7 +48,8 @@ export const GROUP_CONFIG_CAP = "group_config";
 export function parseDefaults(v: unknown): GroupDefaults {
 	const o = (v ?? {}) as Record<string, unknown>;
 	const out: GroupDefaults = {};
-	if (o.mode === "ask" || o.mode === "edits" || o.mode === "bypass" || o.mode === "full") out.mode = o.mode;
+	const mode = fromWire(o.mode);
+	if (mode) out.mode = mode;
 	const e = (o.engine ?? null) as Record<string, unknown> | null;
 	if (e && typeof e.kind === "string") {
 		out.engine = { kind: e.kind, ...(typeof e.model === "string" ? { model: e.model } : {}) };

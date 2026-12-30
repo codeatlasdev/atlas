@@ -158,7 +158,8 @@ describe("an approval card", () => {
 		["untrusted", "did not come from you"],
 	]) {
 		test(`needs_tap (${reason}) says why and decides nothing`, async () => {
-			verdict = fx.approve[`needs_tap_${reason}`];
+			// `bypass` comes only from a server up to 1.5.0-alpha.33: hostd's own fixture has the others.
+			verdict = fx.approve[`needs_tap_${reason}`] ?? { verdict: "needs_tap", reason };
 			const { target, chat } = card("approval");
 			await settle();
 			await speak(target);

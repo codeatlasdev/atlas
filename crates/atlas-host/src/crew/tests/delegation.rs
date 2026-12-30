@@ -460,7 +460,7 @@ async fn a_delegation_from_a_tainted_parent_is_tainted_and_runs_under_the_rail()
     let r = Rig::new().await;
     let (a, b) = (
         r.crewmate("Builder", "bypass").await,
-        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Reviewer", "ask").await,
     );
     r.allow(&[(&a, &b)]).await;
     r.plan(&b, "hold b-go\nreply '\"ok\"'");
@@ -501,14 +501,12 @@ async fn a_delegation_from_a_tainted_parent_is_tainted_and_runs_under_the_rail()
     );
     assert_eq!(t["no_auto"], true, "{t}");
 
-    // The rail follows: every call of the tainted child waits for a person, even in bypass.
+    // The rail follows: every call of the tainted child is held by it, and the clean one's only by the mode.
     let id = t["id"].as_str().unwrap();
     let ev = r.held(&b, id, "ls").await;
     assert_eq!(ev["rail"], "no_auto", "{ev}");
-    assert_eq!(
-        r.decided(&b, c["id"].as_str().unwrap(), "ls").await,
-        json!({"behavior": "allow"})
-    );
+    let ev = r.held(&b, c["id"].as_str().unwrap(), "ls").await;
+    assert!(ev["rail"].is_null(), "{ev}");
 }
 
 // Read-only (#1243): `delegate {read_only: true}` asks for a child that only looks, and the child of a read-only task is read-only
@@ -657,7 +655,7 @@ async fn a_delegation_cycle_stops_after_one_round_and_a_crewmate_cannot_delegate
 async fn without_an_allow_rule_the_owner_gets_a_card_and_nothing_runs_until_it_is_allowed() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "ask").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     let parent = r.running(&a, |_| {});
@@ -722,12 +720,12 @@ async fn without_an_allow_rule_the_owner_gets_a_card_and_nothing_runs_until_it_i
     assert_eq!(status["outcome"], "done", "{status}");
 }
 
-// Full bypass never waits for the owner: a delegation the policy holds is queued, and the audit says why it was.
+// Bypass never waits for the owner: a delegation the policy holds is queued, and the audit says why it was.
 #[tokio::test(flavor = "multi_thread")]
-async fn in_full_bypass_a_delegation_the_policy_holds_is_queued_and_audited() {
+async fn in_bypass_a_delegation_the_policy_holds_is_queued_and_audited() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "full").await,
+        r.crewmate("Builder", "bypass").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     let parent = r.running(&a, |_| {});
@@ -748,7 +746,7 @@ async fn in_full_bypass_a_delegation_the_policy_holds_is_queued_and_audited() {
     let child = r.delegated(&b).await;
     wait_task_state(&r.client, &b, child["id"].as_str().unwrap(), "done", HANG).await;
     assert_eq!(r.turns(&b).len(), 1, "the task ran without a card");
-    let said = r.audit(&a, "full_bypass_decision").await;
+    let said = r.audit(&a, "bypass_decision").await;
     assert_eq!(said[0]["what"], "delegation", "{said:?}");
     assert_eq!(said[0]["to_crewmate"], b.as_str());
 }
@@ -757,7 +755,7 @@ async fn in_full_bypass_a_delegation_the_policy_holds_is_queued_and_audited() {
 async fn denying_a_held_delegation_ends_it_refused_and_the_waiting_parent_is_told() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "ask").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     let args = r.args("a", &json!({"to": &b, "objective": "review", "wait": true}));
@@ -789,7 +787,7 @@ async fn denying_a_held_delegation_ends_it_refused_and_the_waiting_parent_is_tol
 async fn a_deny_rule_refuses_the_pair_and_a_policy_file_that_cannot_be_read_holds_it() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "ask").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     r.policy(json!({"rules": [
@@ -886,10 +884,11 @@ async fn a_delegated_task_cannot_run_a_command_its_parents_policy_denies() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegated_task_never_runs_in_a_wider_mode_than_its_parent_and_a_parents_allow_grants_nothing()
  {
+    use crate::crew::{approval::effective_mode, store::Mode};
     let r = Rig::new().await;
     let (a, b) = (
         r.crewmate("Builder", "ask").await,
-        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Reviewer", "edits").await,
     );
     r.allow(&[(&a, &b)]).await;
     r.client
@@ -911,16 +910,26 @@ async fn a_delegated_task_never_runs_in_a_wider_mode_than_its_parent_and_a_paren
         .unwrap()
         .to_string();
 
-    // B is in bypass and its own task runs anything; the task A delegated asks, as A does.
+    // B edits freely in its own task; in the task A delegated it asks, as A does.
     let own = r.running(&b, |_| {});
-    assert_eq!(r.decided(&b, &own, "ls").await["behavior"], "allow");
-    r.held(&b, &child, "ls").await;
+    let mode = |task: &str| {
+        let store = &r.hub.crew.store;
+        let (c, t) = (store.load_crewmate(&b).unwrap(), store.task(&b, task));
+        effective_mode(&r.hub, &c, t.as_ref())
+    };
+    assert_eq!((mode(&own), mode(&child)), (Mode::Edits, Mode::Ask));
     // A's own rule lets A's task build; it does not let the task A handed down build.
     assert_eq!(
         r.decided(&a, &parent, "bun run build").await["behavior"],
         "allow"
     );
     r.held(&b, &child, "bun run build").await;
+    // Its owner puts B in Bypass: it asks nobody, not even for whom it works.
+    r.client
+        .call("crewmate_set_approval", json!({"id": b, "mode": "bypass"}))
+        .await
+        .unwrap();
+    assert_eq!(r.decided(&b, &child, "ls").await["behavior"], "allow");
 }
 
 // ── status, listing, rate, budget ────────────────────────────────────────────────────────────────────────────
@@ -1335,7 +1344,7 @@ impl Rig {
 async fn a_held_delegation_reaches_telegram_and_its_buttons_decide_it_as_the_chat() {
     let r = Rig::with_telegram().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "ask").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     let parent = r.running(&a, |_| {});
@@ -1422,7 +1431,7 @@ async fn a_chain_task_that_reads_a_tainted_reply_runs_under_the_rail_and_gets_th
     let r = Rig::new().await;
     let (w, c) = (
         r.crewmate("Hook", "bypass").await,
-        r.crewmate("Chain", "bypass").await,
+        r.crewmate("Chain", "edits").await,
     );
     r.triggers(
         &w,
@@ -1450,7 +1459,7 @@ async fn a_chain_task_that_reads_a_tainted_reply_runs_under_the_rail_and_gets_th
     .await;
     let id = chained["id"].as_str().unwrap().to_string();
 
-    // Its call is held for a person although Chain is in bypass.
+    // Its calls are held for a person by the rail, whatever the mode of Chain lets run.
     // (The engine writes the prompt file in one go; wait for all of it, not for the file.)
     let webhook_task = finished["id"].as_str().unwrap().to_string();
     let prompt = eventually("the first turn of the chain task", || async {
@@ -1460,7 +1469,8 @@ async fn a_chain_task_that_reads_a_tainted_reply_runs_under_the_rail_and_gets_th
             .filter(|p| p.contains(&webhook_task) && p.contains("Now run"))
     })
     .await;
-    r.held(&c, &id, "echo hi").await;
+    let held = r.held(&c, &id, "echo hi").await;
+    assert_eq!(held["rail"], "no_auto", "{held}");
 
     assert!(
         prompt.contains(finished["id"].as_str().unwrap()),
@@ -1568,7 +1578,7 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     let r = Rig::new().await;
     let (a, b) = (
         r.crewmate("Builder", "ask").await,
-        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Reviewer", "edits").await,
     );
     r.allow(&[(&a, &b)]).await;
     deny_deploy_for(&r, &a).await;
@@ -1605,7 +1615,7 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
         .unwrap();
     let denied = r.decided(&b, &child, "bun run deploy").await;
     assert_eq!(denied["behavior"], "deny", "{denied}");
-    // Its mode was the parent's (ask), not its own (bypass): an unlisted command waits for a person.
+    // An unlisted command waits for a person.
     r.held(&b, &child, "ls").await;
 
     // A delegated task that has no lineage record (what an older hostd or a damaged log leaves) is not run as if nothing
@@ -1916,7 +1926,7 @@ async fn a_delegation_is_tainted_when_any_running_task_of_the_crewmate_is() {
 async fn the_card_shows_the_context_and_the_paths_the_recipient_will_read() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "ask").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     let parent = r.running(&a, |_| {});
@@ -2169,7 +2179,7 @@ async fn deleting_a_crewmate_removes_the_delegation_rules_that_name_it() {
 async fn a_reply_from_an_untrusted_child_taints_the_task_that_receives_it() {
     let r = Rig::new().await;
     let (a, b) = (
-        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Builder", "edits").await,
         r.crewmate("Reviewer", "bypass").await,
     );
     r.allow(&[(&a, &b)]).await;
@@ -2190,7 +2200,7 @@ async fn a_reply_from_an_untrusted_child_taints_the_task_that_receives_it() {
     let child = r.delegated(&b).await;
     assert_eq!(child["run"]["taint"]["source"], "webhook", "{child}");
 
-    // The second turn of the parent is running under the rail: its call waits for a person, in bypass.
+    // The second turn of the parent is running under the rail.
     eventually("the second turn", || async { r.turns(&a).get(1).cloned() }).await;
     let t = r.task(&a, &task).await;
     assert_eq!(t["run"]["taint"]["source"], "webhook", "{t}");

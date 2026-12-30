@@ -291,65 +291,39 @@ async fn a_github_prompt_contains_the_title_inside_the_untrusted_wrapper() {
     assert!(prompt.contains("> ") && prompt.contains("o/r"), "{prompt}");
 }
 
-// ── no bypass flags for a stranger's text ────────────────────────────────────
+// ── the bypass flags ─────────────────────────────────────────────────────────
 
 #[test]
-fn a_task_from_github_or_a_webhook_runs_with_the_bypass_flags_only_if_allow_auto() {
+fn only_a_bypass_crewmate_on_an_engine_that_cannot_ask_is_launched_with_the_bypass_flags() {
     use crate::crew::store::Mode;
     use crate::crew::triggers::yolo_for;
 
-    // Only an engine that cannot ask (codex, opencode) is ever launched with its bypass flags: the engines
-    // that can ask stay in ask mode and hostd decides each call (`crew::approval`).
-    let mut t = Task::new("trigger", "p");
-    assert!(!t.no_auto, "an ordinary task is not marked");
-    assert!(
-        yolo_for(Mode::Bypass, &t, false),
-        "bypass crewmate, normal task, engine that cannot ask: bypass as configured"
-    );
-    assert!(!yolo_for(Mode::Ask, &t, false));
-    assert!(!yolo_for(Mode::Edits, &t, false));
-    assert!(
-        !yolo_for(Mode::Bypass, &t, true),
-        "an engine that can ask never gets the bypass flags"
-    );
+    let flagged = |mode, can_ask| {
+        atlas_core::agents::get("codex")
+            .unwrap()
+            .argv(yolo_for(mode, can_ask), Some("p"))
+            .iter()
+            .any(|a| a == "--dangerously-bypass-approvals-and-sandbox")
+    };
+    assert!(flagged(Mode::Bypass, false));
+    for (mode, can_ask) in [
+        (Mode::Ask, false),
+        (Mode::Edits, false),
+        // An engine that can ask stays in ask mode and hostd decides each call (`crew::approval`).
+        (Mode::Bypass, true),
+    ] {
+        assert!(!flagged(mode, can_ask), "{mode:?} {can_ask}");
+    }
+}
 
-    t.no_auto = true;
-    assert!(
-        !yolo_for(Mode::Bypass, &t, false),
-        "an untrusted-origin task runs as `ask`"
-    );
-
-    // The shape a task derived from a stranger's text has when its own trigger set no flag (a chain trigger, an older
-    // log): the taint is in the run record and `no_auto` is not set. It is as untrusted as the task it came from.
+/// The shape a task derived from a stranger's text has when its own trigger set no flag (a chain trigger, an older log): the
+/// taint is in the run record and `no_auto` is not set. It is as untrusted as the task it came from.
+#[test]
+fn a_task_derived_from_a_strangers_text_is_a_strangers() {
     let mut derived = Task::new("trigger", "p");
     derived.run.taint = Some(crate::crew::store::Taint::no_auto("webhook"));
     assert!(!derived.no_auto);
-    assert!(
-        !yolo_for(Mode::Bypass, &derived, false),
-        "a tainted task never gets the bypass flags"
-    );
-    assert_eq!(
-        derived.origin(),
-        crate::crew::policy::Origin::Stranger,
-        "and without a recorded origin it is a stranger's"
-    );
-    assert!(!yolo_for(Mode::Ask, &t, false));
-
-    // The argv built for a bypass crewmate carries the flag only when yolo_for says so.
-    let def = atlas_core::agents::get("codex").unwrap();
-    let with = def.argv(
-        yolo_for(Mode::Bypass, &Task::new("trigger", "p"), false),
-        Some("p"),
-    );
-    assert!(
-        with.iter()
-            .any(|a| a == "--dangerously-bypass-approvals-and-sandbox")
-    );
-    let without = def.argv(yolo_for(Mode::Bypass, &t, false), Some("p"));
-    assert!(
-        !without.iter().any(|a| a.starts_with("--dangerously")),
-        "{without:?}"
-    );
+    assert_eq!(derived.origin(), crate::crew::policy::Origin::Stranger);
 }
 
 #[tokio::test(flavor = "multi_thread")]

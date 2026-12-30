@@ -23,10 +23,9 @@
 //! [`approval::classify_under`](crate::crew::approval::classify_under) decides a call in this order, and the
 //! first step that has an answer wins:
 //!
-//! 1. the **rails** (calls that write a protected path, tasks started by strangers' text): no rule or mode but Full bypass
-//!    loosens them;
+//! 1. the **rails** (calls that write a protected path, tasks started by strangers' text): no rule loosens them;
 //! 2. **deny** rules: the call ends and the agent reads the rule's reason;
-//! 3. **hold** rules: a person decides, whatever the mode but Full bypass, and "allow for this task" does not skip the rule;
+//! 3. **hold** rules: a person decides, and "allow for this task" does not skip the rule;
 //! 4. **allow** rules: the call runs, whatever the mode;
 //! 5. the crewmate's **mode**;
 //! 6. the task's **grants**;
@@ -39,8 +38,8 @@
 //! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names. One
 //! exception: an `allow` the owner wrote (crew, project, team or crewmate file) lifts a shipped `hold` (`default.destructive`,
 //! `default.pr-merge`, ...) when none of the owner's own rules holds or denies the call (#1296); a shipped `deny` never gives
-//! way. In Full bypass (`crew::full_bypass`) a hold of any kind, shipped or the owner's, does not wait for a person; a
-//! `deny` still ends the call. The repository's rules are deny and hold only: an allow there
+//! way. **In Bypass** (`crew::bypass`) nothing waits for a person: only a `deny` of a file (the owner's, the repository's, a
+//! delegating crewmate's) ends a call, and the rails, every hold and the shipped defaults do not. The repository's rules are deny and hold only: an allow there
 //! never reaches this list.
 //!
 //! With no policy files only the shipped defaults exist, and they are about tasks the owner did not start by
@@ -695,35 +694,63 @@ impl PolicyStore {
     /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the
     /// mode, the grants and a person decide as they did before policy.
     pub(crate) fn verdict(&self, who: &Who, call: &Call) -> Option<Hit> {
-        let (files, mut broken) = self.files_for(who);
+        self.judge(who, |rules| rules.verdict(call, true))
+    }
+
+    /// The rule that decides `call` when the shipped [`defaults`] have no say (Bypass, `crew::bypass`), and the one that
+    /// decides with them ([`Self::verdict`]). Both from one read of the files.
+    pub(crate) fn verdicts(&self, who: &Who, call: &Call) -> (Option<Hit>, Option<Hit>) {
+        self.judge(who, |rules| {
+            (rules.verdict(call, false), rules.verdict(call, true))
+        })
+    }
+
+    fn judge<T>(&self, who: &Who, decide: impl FnOnce(&Rules) -> T) -> T {
+        let (files, broken) = self.files_for(who);
         let repo = who.task.and_then(|t| self.repo.lock().get(t).cloned());
-        let rules = defaults::DEFAULTS
+        decide(&Rules {
+            files: &files,
+            repo: repo.as_deref().map_or(&[], Vec::as_slice),
+            broken: &broken,
+            ctx: matching::Context {
+                origin: who.origin,
+                engine: who.engine,
+            },
+        })
+    }
+}
+
+/// The rules that bind one task, as its files and its repository say now.
+struct Rules<'a> {
+    files: &'a [(&'static str, rule::File)],
+    repo: &'a [Rule],
+    broken: &'a [String],
+    ctx: matching::Context<'a>,
+}
+
+impl Rules<'_> {
+    fn verdict(&self, call: &Call, shipped: bool) -> Option<Hit> {
+        let shipped: &[Rule] = if shipped { &defaults::DEFAULTS } else { &[] };
+        let rules = shipped
             .iter()
             .map(|r| ("default", r))
             .chain(
-                files
+                self.files
                     .iter()
                     .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
             )
-            .chain(
-                repo.iter()
-                    .flat_map(|rules| rules.iter().map(|r| ("repo", r))),
-            );
-        let ctx = matching::Context {
-            origin: who.origin,
-            engine: who.engine,
-        };
-        let hit = match matching::best(rules, &ctx, call) {
-            Ok(found) => found.map(Hit::found),
-            Err(e) => {
-                broken.push(e);
-                None
-            }
+            .chain(self.repo.iter().map(|r| ("repo", r)));
+        let (hit, wrong) = match matching::best(rules, &self.ctx, call) {
+            Ok(found) => (found.map(Hit::found), None),
+            Err(e) => (None, Some(e)),
         };
         match hit {
             Some(h) if h.effect != Effect::Allow => Some(h),
             // A file that cannot be used may have held what an allow lets through.
-            _ if !broken.is_empty() => Some(Hit::unreadable(&broken)),
+            _ if wrong.is_some() || !self.broken.is_empty() => {
+                let why: Vec<String> = self.broken.iter().cloned().chain(wrong).collect();
+                Some(Hit::unreadable(&why))
+            }
             hit => hit,
         }
     }

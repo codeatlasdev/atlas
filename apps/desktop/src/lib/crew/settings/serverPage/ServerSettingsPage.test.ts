@@ -22,7 +22,7 @@ const A = "ssh:atlas-crew@north";
 const B = "ssh:atlas-crew@south";
 const POLICY = {
 	[A]: { default_approval: "edits", allow_bypass: true, allow_full_bypass: true },
-	[B]: { default_approval: "ask", allow_bypass: false, allow_full_bypass: false },
+	[B]: { default_approval: "ask", allow_bypass: false },
 };
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd?: string; args?: Record<string, unknown> } = {}) => {
@@ -37,6 +37,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
 		if (a.cmd === "member_list") return memberList;
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
+		// The reply of a save is the whole policy.
+		if (a.cmd === "crew_settings_set") return { ...POLICY[host], ...args };
 		// Whether Atlas's hooks are installed: not whether an engine is signed in.
 		if (a.cmd === "agent_integrations")
 			return { agents: [{ id: "claude", label: "Claude Code", state: "missing" }] };
@@ -204,27 +206,20 @@ test("the switcher is there only when there is more than one server", async () =
 	expect(t.querySelector(".switcher")).toBeNull();
 });
 
-test("declining Full bypass puts the picker back on the saved mode, with no error and nothing saved", async () => {
+// North is an old server (it answers `allow_full_bypass`): its own `bypass` still asks.
+test("choosing Bypass as the default asks nothing, and an old server is told `full` and has its two switches as one", async () => {
 	const t = await render({ section: "permissions" });
-	const trigger = t.querySelector('[data-setting="crew-default-mode"] .ca-sel button');
-	expect(trigger.textContent).toContain("Accept edits");
-
-	trigger.click();
+	t.querySelector('[data-setting="crew-default-mode"] .ca-sel button').click();
 	await settle();
-	[...document.querySelectorAll('[role="option"]')]
-		.find((o) => o.textContent.trim() === "Full bypass")
-		.click();
+	[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === "Bypass").click();
 	await settle();
-	// The person is asked, and says no.
-	expect(ask.current).not.toBeNull();
-	ask.current.resolve(false);
+	expect(ask.current).toBeNull();
+	t.querySelector('[data-setting="crew-allow-bypass"] input').click();
 	await settle();
 
-	expect(t.querySelector('[data-setting="crew-default-mode"] .ca-sel button').textContent).toContain(
-		"Accept edits",
-	);
-	expect(toasts).toEqual([]);
-	expect(calls.some((c) => c.cmd === "crew_settings_set")).toBe(false);
+	const saved = calls.filter((c) => c.cmd === "crew_settings_set").map((c) => c.args);
+	expect(saved[0]).toMatchObject({ default_approval: "full" });
+	expect(saved[1]).toMatchObject({ allow_bypass: false, allow_full_bypass: false });
 });
 
 test("a server that does not answer says why, keeps the last values off, and still lets the person remove it", async () => {
@@ -274,9 +269,9 @@ test("a server removed while its page is open leaves a way back, not a page of a
 });
 
 test("a deep link to a row opens its section and flashes the row once", async () => {
-	const target = await render({ hostKey: B, section: "permissions", item: "crew-allow-full-bypass" });
+	const target = await render({ hostKey: B, section: "permissions", item: "crew-allow-bypass" });
 	await new Promise((r) => setTimeout(r, 40));
-	const row = target.querySelector('[data-setting="crew-allow-full-bypass"]');
+	const row = target.querySelector('[data-setting="crew-allow-bypass"]');
 	expect(row).not.toBeNull();
 	expect(row.classList.contains("flash")).toBe(true);
 	expect(crewNav.panel.item).toBeUndefined();

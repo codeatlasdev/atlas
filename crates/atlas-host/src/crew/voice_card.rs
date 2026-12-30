@@ -2,7 +2,6 @@
 //! transcript; this decides what it means (`voice_answer`) and whether a spoken answer may decide it at all.
 //!
 //! A spoken **allow** never reaches a prompt that always needs a tap on screen, and says why (`needs_tap`):
-//! - `bypass`: the crewmate is in Bypass (every prompt it still has is one the owner wants to see);
 //! - `rail`: a protected path, or a task started from a stranger's text;
 //! - `destructive`: [`approval::destructive`] reads the call as one that destroys data;
 //! - `untrusted`: the transcript came from a source that is not the owner's (a Telegram chat that is not linked).
@@ -70,18 +69,8 @@ fn refused(
 }
 
 /// Why an allow of `event` (an `agent_approval` push) cannot be spoken, in the order a person would check.
-fn tap_reason(hub: &Hub, event: &Value) -> Option<&'static str> {
-    let pane = event["pane_key"].as_str().unwrap_or_default();
-    let in_bypass = pane::crewmate_id(pane)
-        .and_then(|id| hub.crew.store.load_crewmate(id).ok())
-        .is_some_and(|c| c.mode.bypasses());
-    tap_reason_of(event, in_bypass)
-}
-
-fn tap_reason_of(event: &Value, in_bypass: bool) -> Option<&'static str> {
-    if in_bypass {
-        Some("bypass")
-    } else if event["rail"].is_string() || event["rule"].is_object() {
+fn tap_reason(event: &Value) -> Option<&'static str> {
+    if event["rail"].is_string() || event["rule"].is_object() {
         // A policy rule that holds a call is a rail the owner wrote: a tap, like the others.
         Some("rail")
     } else if crate::agents::omitted(event, "tool_input_omitted").is_some()
@@ -127,7 +116,7 @@ pub(crate) fn approve(
         Heard::Comment => return Ok(json!({"verdict": "comment", "comment": transcript.trim()})),
         Heard::Deny => false,
         Heard::Allow => {
-            if let Some(reason) = tap_reason(hub, &event) {
+            if let Some(reason) = tap_reason(&event) {
                 let what = json!({"req": req, "tool": event["tool_name"]});
                 return Ok(refused(hub, pane, origin, transcript, reason, what));
             }
@@ -265,13 +254,13 @@ mod tests {
         let ev = |input: Value| json!({"tool_name": "Bash", "tool_input": input});
         let omitted = json!({"tool_name": "Bash", "tool_input": null,
             "tool_input_omitted": {"bytes": 5_000_000, "sha256": "ab".repeat(32)}});
-        assert_eq!(tap_reason_of(&omitted, false), Some("destructive"));
+        assert_eq!(tap_reason(&omitted), Some("destructive"));
         // An agent's input that looks like an omission is an input: a harmless one stays a word.
         let forged = json!({"command": "ls", "truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
-        assert_eq!(tap_reason_of(&ev(forged), false), None);
-        assert_eq!(tap_reason_of(&ev(json!({"command": "ls"})), false), None);
+        assert_eq!(tap_reason(&ev(forged)), None);
+        assert_eq!(tap_reason(&ev(json!({"command": "ls"}))), None);
         assert_eq!(
-            tap_reason_of(&ev(json!({"command": "rm -rf /"})), false),
+            tap_reason(&ev(json!({"command": "rm -rf /"}))),
             Some("destructive")
         );
     }

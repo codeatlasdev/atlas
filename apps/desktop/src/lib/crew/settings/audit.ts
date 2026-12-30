@@ -4,8 +4,7 @@
  * (`crates/atlas-host/src/crew/audit`); `audit.test.ts` reads the real reply as a fixture.
  */
 import { dedupeBy } from "#lib/dedupe.ts";
-import type { PermissionMode } from "#lib/crew.ts";
-import { PERMISSION_MODES, modeLabel } from "#lib/crew/permissionMode.ts";
+import { fromWire, modeLabel } from "#lib/crew/permissionMode.ts";
 import { inputOmittedText } from "#lib/crew/chat/taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -288,7 +287,7 @@ export function auditSummary(e: AuditEntry): string {
 						: e.source === "rail"
 							? m.crew_settings_audit_answer_rail()
 							: e.source === "full_bypass"
-								? m.crew_settings_audit_answer_full_bypass()
+								? modeLabel("bypass")
 								: e.source === "timeout"
 									? answerer("none")
 									: e.source === "policy" && e.rule
@@ -309,8 +308,10 @@ export function auditSummary(e: AuditEntry): string {
 			}
 		}
 		case "approval_mode_changed": {
-			const mode = (v: unknown) =>
-				PERMISSION_MODES.includes(v as PermissionMode) ? modeLabel(v as PermissionMode) : String(v ?? "?");
+			const mode = (v: unknown) => {
+				const known = fromWire(v);
+				return known ? modeLabel(known) : String(v ?? "?");
+			};
 			return m.crew_settings_audit_mode_changed({
 				from: mode(e.from),
 				to: mode(e.to),
@@ -368,6 +369,10 @@ export function auditSummary(e: AuditEntry): string {
 				fields: (e.fields ?? []).join(", "),
 				who: actorText(e.by),
 			});
+		// What Bypass decided by itself; `full_bypass_decision` is its name in logs up to 1.5.0-alpha.33.
+		case "bypass_decision":
+		case "full_bypass_decision":
+			return modeLabel("bypass");
 		default:
 			return e.kind;
 	}

@@ -336,7 +336,8 @@ async fn a_repo_side_deny_takes_effect_on_the_next_task_and_an_allow_has_no_effe
         .call(
             "crew_policy_set",
             json!({"scope": "crew", "rules": [{
-                "id": "owner.hold-install", "match": {"argv_prefix": ["bun", "install"]}, "effect": "hold"}]}),
+                "id": "owner.hold-install", "match": {"argv_prefix": ["bun", "install"]}, "effect": "hold"},
+                {"id": "owner.make", "match": {"argv_prefix": ["make"]}, "effect": "allow"}]}),
         )
         .await
         .unwrap();
@@ -576,7 +577,7 @@ async fn crewmate_in_its_tree(
     let id = client
         .call(
             "crewmate_create",
-            json!({"name": "Builder", "role": "r", "agent": "claude", "approval": "auto"}),
+            json!({"name": "Builder", "role": "r", "agent": "claude", "approval": "ask"}),
         )
         .await
         .unwrap()["id"]
@@ -940,7 +941,7 @@ async fn the_prompt_of_a_task_carries_the_project_section_of_its_repository() {
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Oc", "role": "r", "agent": "opencode", "approval": "auto",
+            json!({"name": "Oc", "role": "r", "agent": "opencode", "approval": "ask",
                    "engine": {"kind": "opencode"},
                    "project": {"kind": "path", "path": proj.to_string_lossy()}}),
         )
@@ -1012,7 +1013,7 @@ async fn no_profile_never_parks_a_task_and_a_crewmate_without_a_project_reads_no
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Bare", "role": "r", "agent": "claude", "approval": "auto",
+            json!({"name": "Bare", "role": "r", "agent": "claude", "approval": "ask",
                    "workdir": folder.to_string_lossy()}),
         )
         .await

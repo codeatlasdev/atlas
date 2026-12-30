@@ -104,11 +104,16 @@ VoiceHost _choiceHost() => VoiceHost()
     ),
   );
 
+/// A verdict of the fixture, or the one only a server up to 1.5.0-alpha.33 gives.
+Map<String, dynamic> _approveVerdict(String key) => key == 'bypass'
+    ? {'verdict': 'needs_tap', 'reason': 'bypass'}
+    : voiceVerdict('approve', key);
+
 void main() {
   group('the contract: what hostd really answers', () {
     test('every approval verdict reads as its kind, with its reason', () {
       VoiceVerdict v(String k) =>
-          VoiceVerdict.fromJson(voiceVerdict('approve', k));
+          VoiceVerdict.fromJson(_approveVerdict(k));
       expect(v('allow').kind, VoiceVerdictKind.allow);
       expect(v('deny').kind, VoiceVerdictKind.deny);
       expect(v('unclear').kind, VoiceVerdictKind.unclear);
@@ -117,12 +122,12 @@ void main() {
         v('comment').comment,
         voiceVerdict('approve', 'comment')['comment'],
       );
-      expect(v('needs_tap_bypass').reason, VoiceRefusal.bypass);
+      expect(v('bypass').reason, VoiceRefusal.bypass);
       expect(v('needs_tap_rail').reason, VoiceRefusal.rail);
       expect(v('needs_tap_destructive').reason, VoiceRefusal.destructive);
       expect(v('needs_tap_untrusted').reason, VoiceRefusal.untrusted);
       for (final k in [
-        'needs_tap_bypass',
+        'bypass',
         'needs_tap_rail',
         'needs_tap_destructive',
         'needs_tap_untrusted',
@@ -448,7 +453,7 @@ void main() {
         'verdict $key: hostd already answered, the app says so and sends no answer of its own',
         (t) async {
           final host = _approvalHost()
-            ..approveVerdict = voiceVerdict('approve', key);
+            ..approveVerdict = _approveVerdict(key);
           final rig = _Rig(t, host);
           await rig.pump();
           await rig.answerByVoice('whatever was said');
@@ -486,7 +491,7 @@ void main() {
     );
 
     for (final (key, fragment) in [
-      ('needs_tap_bypass', 'Bypass'),
+      ('bypass', 'Bypass'),
       ('needs_tap_rail', 'protection'),
       ('needs_tap_destructive', 'destructive'),
       ('needs_tap_untrusted', 'source'),
@@ -495,7 +500,7 @@ void main() {
         '$key: the reason is said, nothing is decided and the buttons stay',
         (t) async {
           final host = _approvalHost()
-            ..approveVerdict = voiceVerdict('approve', key);
+            ..approveVerdict = _approveVerdict(key);
           final rig = _Rig(t, host);
           await rig.pump();
           await rig.answerByVoice('allow');

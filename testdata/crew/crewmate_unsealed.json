@@ -12,5 +12,5 @@
   },
   "engine_unsealed": true,
   "id": "crewmate-fixture",
-  "mode": "bypass"
+  "mode": "ask"
 }

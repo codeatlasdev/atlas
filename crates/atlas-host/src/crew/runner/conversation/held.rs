@@ -95,26 +95,13 @@ pub(super) async fn conclude(
             let action = crate::crew::runner::cards::parse(hub, crewmate, &task, &reply);
             match (action, hub.crew.hub_arc()) {
                 (Some(action), Some(_)) => {
-                    match full_bypass::answers_card(hub, crewmate, &task, &action) {
-                        // Full bypass asks nobody and the agent has asked enough: what it said is the result.
-                        Card::Finish => {
-                            let said = crate::crew::runner::action::visible_reply(&reply);
-                            finish_turn(turn, &mut task, Some((said, env)), &mut slot).await
-                        }
-                        card => {
-                            // Parked on a person, or answered at once (Full bypass): the slot goes back, so another
-                            // crewmate's agent can run meanwhile.
-                            drop(slot.take());
-                            let answered = match card {
-                                Card::Answer(a) => Some(a),
-                                _ => {
-                                    park_task(hub, crewmate, &mut task, action.clone());
-                                    None
-                                }
-                            };
-                            answer_action_turn(turn, &mut task, &action, answered).await;
-                        }
+                    // The slot goes back, so another crewmate's agent can run meanwhile.
+                    drop(slot.take());
+                    let answered = bypass::automation(hub, crewmate, &task, &action);
+                    if answered.is_none() {
+                        park_task(hub, crewmate, &mut task, action.clone());
                     }
+                    answer_action_turn(turn, &mut task, &action, answered).await;
                 }
                 _ => finish_turn(turn, &mut task, Some((reply, env)), &mut slot).await,
             }

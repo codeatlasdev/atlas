@@ -6,7 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 
-/// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`, `full`.
+/// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`.
 enum PermissionMode {
   /// Nothing runs without an answer.
   ask,
@@ -14,17 +14,15 @@ enum PermissionMode {
   /// File edits inside the crewmate's worktree run; everything else asks.
   edits,
 
-  /// Every tool call runs, except what a rail holds. Drawn in the warning colour.
-  bypass,
-
-  /// Nothing waits for a person: rails, holds and questions included; only an owner's deny and the budget stop it. Drawn in
-  /// the error colour, and set only after a confirmation that names the risk.
-  full;
+  /// Never asks for permission. Drawn in the warning colour.
+  bypass;
 
   String get wire => name;
 
   /// The mode of a wire value; null for one this app does not know (a newer hostd).
   static PermissionMode? tryParse(Object? wire) {
+    // A hostd up to 1.5.0-alpha.33 lists its stronger mode as `full`.
+    if (wire == 'full') return bypass;
     for (final m in values) {
       if (m.name == wire) return m;
     }
@@ -35,6 +33,13 @@ enum PermissionMode {
   static PermissionMode ofEntry(Map<String, dynamic> j) =>
       tryParse(j['mode']) ?? (j['approval'] == 'auto' ? bypass : ask);
 }
+
+/// The mode to send. A hostd up to 1.5.0-alpha.33, known by the `allow_full_bypass` in its `crew_settings_get`, has a
+/// second mode `full`: its own `bypass` still asks, so Bypass is `full` there while it allows it.
+String wireMode(PermissionMode mode, bool? allowFullBypass) =>
+    mode == PermissionMode.bypass && allowFullBypass == true
+    ? 'full'
+    : mode.wire;
 
 /// How far an Allow reaches: this call, or the same kind of call for the rest of the task. There is no "always".
 enum ApprovalScope {
@@ -125,7 +130,6 @@ class HostRefusal implements Exception {
 }
 
 const approvalBypassDisabled = 'crew.approval.bypass_disabled';
-const approvalFullDisabled = 'crew.approval.full_disabled';
 const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
 const approvalStale = 'crew.approval.stale';

@@ -153,6 +153,8 @@ mod automations;
 #[cfg(unix)]
 mod budget;
 #[cfg(unix)]
+mod bypass;
+#[cfg(unix)]
 mod capabilities;
 #[cfg(unix)]
 mod capabilities_engines;
@@ -236,8 +238,6 @@ mod first_mate;
 pub(crate) mod fixture;
 #[cfg(unix)]
 mod follow_up;
-#[cfg(unix)]
-mod full_bypass;
 #[cfg(unix)]
 mod github_app;
 #[cfg(unix)]

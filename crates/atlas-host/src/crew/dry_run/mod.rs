@@ -278,18 +278,18 @@ fn decision_of(auto: &Auto) -> Decision {
             rail: None,
             conditions: hit.conditions_value(),
         },
-        // Full bypass runs what another mode would have held; the audit names what it stood in front of.
-        Auto::Full { rail, rule } => Decision {
+        // Bypass runs what another mode would have held; the audit names what stood in front of it.
+        Auto::Waived { rail, rule } => Decision {
             decision: "allow",
-            source: super::full_bypass::SOURCE.into(),
+            source: "mode".into(),
             rule: rule.as_ref().map(|h| h.id.clone()),
             scope: rule.as_ref().map(|h| h.scope.to_string()),
             rail: rail.map(str::to_string),
             conditions: None,
         },
-        Auto::FullAnswered => Decision {
+        Auto::AskUser => Decision {
             decision: "deny",
-            source: super::full_bypass::SOURCE.into(),
+            source: "mode".into(),
             rule: None,
             scope: None,
             rail: None,

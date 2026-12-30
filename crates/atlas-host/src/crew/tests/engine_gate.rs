@@ -231,10 +231,11 @@ impl Rig {
 }
 
 fn hold_rm() -> Value {
-    json!([{"id": "hold-rm", "match": {"argv_prefix": ["rm"]}, "effect": "hold", "reason": "removing is the owner's"}])
+    json!([{"id": "hold-rm", "match": {"argv_prefix": ["rm"]}, "effect": "hold", "reason": "removing is the owner's"},
+           {"id": "echo-ok", "match": {"argv_prefix": ["echo"]}, "effect": "allow"}])
 }
 
-// The acceptance of #713: a codex crewmate's shell command is held by a hold rule, in `bypass`, where nothing held it before.
+// The acceptance of #713: a codex crewmate's shell command is held by a hold rule, where nothing held it before.
 // On `main` the engine ran `rm` and no `agent_approval` ever existed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_shell_command_is_held_by_a_hold_rule_and_runs_only_when_the_owner_allows_it() {
@@ -246,7 +247,7 @@ async fn a_codex_shell_command_is_held_by_a_hold_rule_and_runs_only_when_the_own
         json!({}),
     )
     .await;
-    let id = rig.crewmate("auto").await;
+    let id = rig.crewmate("ask").await;
     rig.policy(hold_rm()).await;
     let task = rig.task(&id).await;
 
@@ -287,7 +288,7 @@ async fn a_denied_hold_blocks_the_call_and_the_owners_comment_reaches_codex() {
         json!({}),
     )
     .await;
-    let id = rig.crewmate("auto").await;
+    let id = rig.crewmate("ask").await;
     rig.policy(hold_rm()).await;
     let task = rig.task(&id).await;
     let (pane, req, _) = rig.asked().await;
@@ -349,9 +350,9 @@ async fn a_deny_rule_ends_a_codex_call_with_its_reason_in_bypass() {
 }
 
 // codex has a tool that types into a running process behind its gate (measured: C9), so the start of a program that
-// would run what is typed is held for every origin: here the owner's own task, in `bypass`.
+// would run what is typed is held for every origin: here the owner's own task.
 #[tokio::test(flavor = "multi_thread")]
-async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner_in_bypass() {
+async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner() {
     if !have_node() {
         return;
     }
@@ -360,7 +361,9 @@ async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner_in_bypass(
         json!({}),
     )
     .await;
-    let id = rig.crewmate("auto").await;
+    rig.policy(json!([{"id": "bash-c", "match": {"argv_prefix": ["bash", "-c"]}, "effect": "allow"}]))
+        .await;
+    let id = rig.crewmate("ask").await;
     let task = rig.task(&id).await;
     let (pane, req, event) = rig.asked().await;
     assert_eq!(event["tool_input"]["command"], "bash -i");

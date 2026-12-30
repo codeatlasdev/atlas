@@ -2007,17 +2007,6 @@ async fn handle_ask(
             wait = std::time::Duration::from_secs(u64::from(minutes) * 60);
         }
     }
-    // Full bypass: nobody answers, and the agent is told so at once instead of waiting for a person (`crew::full_bypass`).
-    if let Some(said) = crate::crew::full_bypass::answer_ask(hub, crewmate_id, &pane_key, &ask_id) {
-        let raw = AskAnswer::Text {
-            value: said.to_string(),
-        };
-        return (
-            "200 OK",
-            serde_json::json!({"answer": said, "answer_raw": raw}).to_string(),
-        );
-    }
-
     // A question for a person of a crew with members: they are asked first. A name that is nobody's is the agent's to fix.
     let member = match v["member"].as_str().filter(|m| !m.trim().is_empty()) {
         None => None,

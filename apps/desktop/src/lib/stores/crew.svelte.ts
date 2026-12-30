@@ -66,7 +66,7 @@ import {
 	type CrewPolicy,
 } from "#lib/crew/permissionMode.ts";
 import { isUnread, lastActivity, loadSeen, saveSeen } from "#lib/crew/unread.ts";
-import { loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
+import { forgetLastOpen, loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
 import { serverVersionOf } from "#lib/crew/access/serverVersion.ts";
 import { pairUrl, type PairStart } from "#lib/settings/mobile.ts";
 import {
@@ -1429,6 +1429,19 @@ class CrewStore {
 	}
 
 	#restored = false;
+
+	/** Close the open conversation: back to the crew's start, also after a restart. */
+	deselect(): void {
+		const open = this.selected;
+		if (!open) return;
+		this.#cacheTasks(open.hostKey, open.crewmateId, this.tasks);
+		this.#restored = true;
+		this.selected = null;
+		this.tasks = [];
+		this.tasksError = "";
+		this.unreadMark = null;
+		forgetLastOpen(localStorage);
+	}
 
 	/**
 	 * Open the crewmate that was open when the app last ran, once the servers answered and while it still exists. A person's

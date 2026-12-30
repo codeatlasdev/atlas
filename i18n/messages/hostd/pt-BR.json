@@ -102,6 +102,7 @@
 	"hostd_wire_lsp_offline_message": "Não foi possível baixar {server}: {detail}",
 	"hostd_wire_lsp_unsupported_platform_hint": "Não há servidor pré-compilado para este sistema operacional e esta CPU. Instale um por conta própria e defina o comando dele nas configurações de linguagem.",
 	"hostd_wire_lsp_unsupported_platform_message": "Não há {server} pré-compilado para este sistema: {detail}",
+	"hostd_wire_mail_refused": "A mensagem não foi enviada",
 	"hostd_wire_member_forbidden": "Seu papel neste crew é {role}. Para {ability} você precisa do papel {needs}.",
 	"hostd_wire_member_not_found": "Esse membro não existe.",
 	"hostd_wire_member_owner_fixed": "Um crew tem um único dono: o papel do dono não pode mudar e o dono não pode ser removido.",

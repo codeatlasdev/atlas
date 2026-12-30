@@ -16,6 +16,8 @@ pub const REFUSED: &str = "term.agent_refused";
 pub fn message(reason: &str) -> &'static str {
     match reason {
         "control_keys" => "not typed: an agent may only type text, not control keys",
+        "quiet" => "not typed: a person turned off the talk between agents",
+        "more_power" => "not typed: that agent may do more than this one without asking",
         _ => "not typed: an agent may only type into another agent that is idle or working",
     }
 }

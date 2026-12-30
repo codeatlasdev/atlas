@@ -42,6 +42,9 @@ enum Commands {
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
     Term(commands::hostd::TermArgs),
 
+    /// The other agents of this computer, and messages to them
+    Agent(commands::agent::AgentArgs),
+
     // `bot` is the pre-rename name: kept (hidden) for scripts and docs written before Atlas Crew.
     /// Manage Atlas Crew servers (where crewmates run): install, login, status, logs
     #[command(alias = "bot")]
@@ -450,6 +453,7 @@ async fn run() -> Result<()> {
             | Commands::CrashFingerprint(_)
             | Commands::Term(_)
             | Commands::Chat(_)
+            | Commands::Agent(_)
             | Commands::Work { .. }
             | Commands::Machine { .. }
     ) || matches!(&command, Commands::Dev(a) if a.command.as_ref().is_some_and(|c| c.is_quiet()))
@@ -464,6 +468,7 @@ async fn run() -> Result<()> {
         Commands::Dev(args) => args.run().await?,
         Commands::Deploy(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
+        Commands::Agent(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Crew(args) => args.run().await?,
         Commands::Setup(args) => args.run().await?,

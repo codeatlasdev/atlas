@@ -564,6 +564,25 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 - `explain` shows the config a run would use, before anything starts: for each service (or only `SERVICE`) its URL, port, directory, dependencies, probes and environment, each value with the place it came from (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what Atlas injects, `default`) and, for the two files, its line (`[atlas.yaml:12]`; `--json`: `line`, null when the value is in no file or sits in a flow mapping over several lines), plus the command as written and as it will run (after `${api.url}` references and framework port flags). Env values that look secret show `[redacted]`. `--json` prints what the MCP tool [`atlas_config_explain`](mcp.md#atlas_config_explain) returns. Exit `3` when no service has that name (the error lists the real ones).
 - `migrate` rewrites each value in `env:` or `command:` that repeats a service's fixed port (`http://localhost:3001`) into a reference to it (`http://localhost:${api.port}`), in place: comments and layout stay, and an edit is kept only when the file reads back equal once the reference is filled in ([References between services](configuration.md#references-between-services)). `--dry-run` writes nothing; `--json` prints `{file, written, edits: [{line, path, from, to}], skipped: [...]}`. A second run finds nothing to do.
 
+## `atlas agent`
+
+The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
+
+```bash
+atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
+atlas agent send feat-cli/claude "main is red: do not land yet"
+atlas agent ask api/omp "which port does the API use?" --wait=300
+atlas agent reply <id> "3000"
+atlas agent inbox                             # what was written to you; a person sees every message
+atlas agent read api/omp                      # what it said last
+atlas agent wait <id>                         # or a name: until its turn ends
+atlas agent quiet on                          # stop all messages between agents; only a person turns it off
+```
+
+Who sends is told by the terminal host from the process that calls, never by a flag: a command in your own shell is yours, a command an agent runs is that agent's. An agent cannot write to one that may do more than it without asking, send the same text to the same one twice in 10 minutes, send more than 30 messages an hour to one, or answer more than 5 times in a row with no person in between. A message holds 8 KB and waits 24 hours.
+
+`--json` prints one document with `ok`; a refusal has `code` (`mail.refused`), `reason`, `message` and `next`. Exit 0 done, 1 refused or failed, 2 usage, 75 a wait ran out (`next` says how to go on waiting).
+
 ## `atlas crew`
 
 ```text

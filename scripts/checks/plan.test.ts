@@ -291,10 +291,11 @@ describe("the page files the crates name are in the rust area", () => {
 	// Named in code, never read by a test in CI: each with why.
 	const NOT_READ = new Set([
 		"apps/desktop/build", // the frontend's build output (build.rs creates it); not in git
+		"apps/desktop/bun.lock", // a made-up lockfile of a temporary repository (worktree safety tests)
 		"apps/desktop/package.json", // `atlas desktop --link` asks whether a checkout has the app
 		"apps/desktop/src/lib/host.ts", // an #[ignore]d language server test (lsp-real.yml)
 		"apps/desktop/src/routes", // joined with a Surface's route, all under routes/shots/
-		"apps/desktop/src/lib/x.ts", // a made-up change of a temporary repository (the atlas check golden)
+		"apps/desktop/src/lib/x.ts", // a made-up change of a temporary repository (the atlas work check golden)
 	]);
 	const root = join(import.meta.dir, "..", "..");
 	const rust = AREAS.rust!;

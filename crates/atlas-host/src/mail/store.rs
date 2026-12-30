@@ -1,0 +1,188 @@
+//! What the mail keeps on disk, in `<hostd dir>/mail`: one file per message (`m-<id>.json`), the names given to live
+//! agents (`names.json`) and the quiet switch (`quiet.json`). Every write replaces its file, so a hostd that dies or is
+//! replaced loses nothing it answered for.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use atlas_core::fs::{Mode, write_atomic};
+use serde::{Deserialize, Serialize};
+
+/// How long a message that ended is kept.
+const KEEP_MS: u64 = 7 * 24 * 3_600_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum State {
+    Waiting,
+    Delivered,
+    Read,
+    Answered,
+    Refused,
+    Expired,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    #[default]
+    Say,
+    Ask,
+}
+
+/// One end of a message. `key`: the session it is bound to (`pane:<pane>:<engine>` or `chat:<conversation>`); `None`
+/// for the person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Party {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl Party {
+    pub(crate) fn person() -> Self {
+        Self {
+            name: super::PERSON.into(),
+            key: None,
+        }
+    }
+
+    pub(crate) fn is_person(&self) -> bool {
+        self.key.is_none() && self.name == super::PERSON
+    }
+
+    /// The same end: the session when both have one, else the name.
+    pub(crate) fn is(&self, other: &Party) -> bool {
+        match (&self.key, &other.key) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.name == other.name,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Message {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    pub from: Party,
+    pub to: Party,
+    #[serde(default)]
+    pub kind: Kind,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    pub sent_at: u64,
+    pub expires_at: u64,
+    pub state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// How many agent messages in a row led to this one.
+    #[serde(default)]
+    pub depth: u8,
+    /// The line that says mail waits was typed for it.
+    #[serde(default)]
+    pub nudged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<u64>,
+    /// How often a chat engine did not take it.
+    #[serde(default)]
+    pub tries: u8,
+}
+
+impl Message {
+    pub(crate) fn open(&self) -> bool {
+        matches!(self.state, State::Waiting | State::Delivered)
+    }
+}
+
+/// The name a session was given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Named {
+    pub name: String,
+    /// The day (since the epoch) the session ended: its name is free again the next day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_day: Option<u64>,
+    /// The engine's own session id, to say how to resume an ended one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Store {
+    dir: PathBuf,
+    pub messages: BTreeMap<String, Message>,
+    /// Session key to name.
+    pub names: HashMap<String, Named>,
+    pub quiet: bool,
+}
+
+impl Store {
+    pub(crate) fn load(hostd: &Path, now: u64) -> Self {
+        let dir = hostd.join("mail");
+        let mut messages = BTreeMap::new();
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let file = entry.file_name();
+            if !file.to_string_lossy().starts_with("m-") {
+                continue;
+            }
+            let Some(m) = std::fs::read(entry.path())
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Message>(&b).ok())
+            else {
+                continue;
+            };
+            if !m.open() && now.saturating_sub(m.sent_at) > KEEP_MS {
+                let _ = std::fs::remove_file(entry.path());
+                continue;
+            }
+            messages.insert(m.id.clone(), m);
+        }
+        let names = std::fs::read(dir.join("names.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let quiet = dir.join("quiet.json").exists();
+        Self {
+            dir,
+            messages,
+            names,
+            quiet,
+        }
+    }
+
+    fn write(&self, file: &str, value: &impl Serialize) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        write_atomic(
+            &self.dir.join(file),
+            &serde_json::to_vec(value)?,
+            Mode::OwnerOnly,
+        )
+    }
+
+    /// Keep `m`, on disk before it is answered for.
+    pub(crate) fn put(&mut self, m: Message) -> std::io::Result<()> {
+        self.write(&format!("m-{}.json", m.id), &m)?;
+        self.messages.insert(m.id.clone(), m);
+        Ok(())
+    }
+
+    pub(crate) fn save_names(&self) {
+        // A name that cannot be written is given again after a restart: nothing is lost.
+        let _ = self.write("names.json", &self.names);
+    }
+
+    pub(crate) fn set_quiet(&mut self, on: bool, by: &str) -> std::io::Result<()> {
+        if on {
+            self.write("quiet.json", &serde_json::json!({ "by": by }))?;
+        } else if let Err(e) = std::fs::remove_file(self.dir.join("quiet.json"))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e);
+        }
+        self.quiet = on;
+        Ok(())
+    }
+}

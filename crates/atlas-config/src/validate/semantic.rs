@@ -519,7 +519,7 @@ fn affected_rules(
 }
 
 /// `affected.checks` — each needs a name of its own (a file is named after it), a command and globs that parse.
-/// Also read by `atlas check`, which loads this block alone.
+/// Also read by `atlas work check`, which loads this block alone.
 pub fn affected_check_problems(a: &crate::AffectedConfig) -> Vec<ConfigError> {
     let checks: Vec<&crate::AffectedCheck> = a.checks.iter().collect();
     let mut errors = check_problems(&checks, true);
@@ -572,7 +572,7 @@ pub(crate) fn check_problems(checks: &[&crate::AffectedCheck], declared: bool) -
     errors
 }
 
-/// `land:` — commands that say something and globs that parse. Also read by `atlas land`, which loads it alone.
+/// `land:` — commands that say something and globs that parse. Also read by `atlas work land`, which loads it alone.
 pub fn land_problems(l: &crate::LandConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     let mut e = |path: String, code: &'static str, args: Value, message: String| {

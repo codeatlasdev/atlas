@@ -145,7 +145,7 @@
     },
     "AffectedCheck": {
       "additionalProperties": false,
-      "description": "One check of `atlas check`.",
+      "description": "One check of `atlas work check`.",
       "properties": {
         "budget": {
           "default": null,
@@ -216,7 +216,7 @@
       "description": "The `affected:` block.",
       "properties": {
         "checks": {
-          "description": "The project's checks, run by `atlas check`. A changed path that no check matches and `ignore`\ndoes not name runs all of them.",
+          "description": "The project's checks, run by `atlas work check`. A changed path that no check matches and `ignore`\ndoes not name runs all of them.",
           "items": {
             "$ref": "#/definitions/AffectedCheck"
           },
@@ -1504,7 +1504,7 @@
           "type": "null"
         }
       ],
-      "description": "How `atlas land` ends a proven change: leave it ready (default), push it or merge it."
+      "description": "How `atlas work land` ends a proven change: leave it ready (default), push it or merge it."
     },
     "mobile": {
       "allOf": [

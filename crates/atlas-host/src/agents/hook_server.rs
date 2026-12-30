@@ -1351,8 +1351,13 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
         return ("404 Not Found", String::new());
     }
     if !decision {
-        hub.apply(agent, v);
-        return ("204 No Content", String::new());
+        return match hub
+            .apply(agent, v)
+            .and_then(|(pane, _)| hub.mail_for(&pane, agent, v))
+        {
+            Some(mail) => ("200 OK", serde_json::json!({ "mail": mail }).to_string()),
+            None => ("204 No Content", String::new()),
+        };
     }
     // Permission prompt: block until a phone answers (or `DECISION_WAIT`). Hooks without a
     // pane key cannot be routed to a tab, so they get no remote answer.

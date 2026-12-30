@@ -1,4 +1,4 @@
-//! `land:` — how `atlas land` ends a change that was proven.
+//! `land:` — how `atlas work land` ends a change that was proven.
 //!
 //! ```yaml
 //! land:

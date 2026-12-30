@@ -1,4 +1,4 @@
-//! Control socket for `atlas wt|term|browser|file` (all builds).
+//! Control socket for `atlas work|term|app` (all builds).
 //!
 //! `~/.atlas/desktop.sock` (0600) + `~/.atlas/desktop.token` (0600, new per run).
 //! One request per connection: first line `{"token"}`, second line

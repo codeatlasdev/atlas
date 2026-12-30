@@ -43,7 +43,7 @@ fn json_out(v: &Value) -> ToolResult {
 
 // ---- atlas_affected ----
 
-/// `atlas_affected` for the project at `root`: what `atlas affected --json` prints.
+/// `atlas_affected` for the project at `root`: what `atlas work affected --json` prints.
 pub(super) fn affected_in(root: &Path, args: &Value) -> ToolResult {
     let files = opt_str_list(args, "files")?;
     let base = opt_str(args, "base")?;

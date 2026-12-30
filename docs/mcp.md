@@ -122,6 +122,11 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_chat_send`](#atlas_chat_) | `conversation`, `text`, `client_id?`, `now?` | no (needs `atlas hostd`) |
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | no (needs `atlas hostd`) |
 | [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | no (needs `atlas hostd`) |
+| [`atlas_agents`](#atlas_agent_) | none | no (needs `atlas hostd`) |
+| [`atlas_agent_send`](#atlas_agent_) | `to`, `text`, `client_id?` | no (needs `atlas hostd`) |
+| [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | no (needs `atlas hostd`) |
+| [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | no (needs `atlas hostd`) |
+| [`atlas_agent_read`](#atlas_agent_) | `who` | no (needs `atlas hostd`) |
 
 ### `atlas_status`
 
@@ -472,6 +477,10 @@ An unknown crewmate, a recording that does not exist, a replay of a newer format
 The [project chats](cli.md#atlas-chat), for an agent: `atlas_chat_list`, `atlas_chat_read` (the newest `last` events, default 100) and `atlas_chat_models` only read; `atlas_chat_send`, `atlas_chat_queue` with an `op` and `atlas_chat_stop` act, under the `agents: { chat: allow | deny }` policy, and are written to the audit trail (never the message's text). Each returns the JSON of the same `atlas chat --json` command; a failure is its `{"error": {"code", "message", "args", "next"}}`.
 
 There is no tool that answers a permission request, trusts a folder or changes a permission mode: those are the person's. `send` starts a turn on the person's own account.
+
+### `atlas_agent_*`
+
+[Messages between agents](agents.md#agents-that-talk-to-each-other): `atlas_agents` lists them, `atlas_agent_send`, `atlas_agent_ask` (waits 120 s unless `wait_seconds` says otherwise) and `atlas_agent_reply` write, `atlas_agent_read` reads what one said last. Each returns the JSON of the same `atlas agent --json` command; a refusal is `{"ok": false, "code", "reason", "message", "next"}`. What a tool sends is always an agent's, and no tool turns the talk back on once it was stopped.
 
 ### Typical agent workflow
 

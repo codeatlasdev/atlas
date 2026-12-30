@@ -33,6 +33,13 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
         }
     };
     let mut p = serde_json::json!({ "event": name });
+    // What the agent may do without asking, and whether this is a subagent's call: both decide what mail it takes.
+    if let Some(v) = s("permission_mode") {
+        p["permission_mode"] = v.into();
+    }
+    if s("agent_id").is_some() {
+        p["subagent"] = true.into();
+    }
     if let Some(v) = s("session_id") {
         p["session_id"] = v.into();
     }
@@ -77,15 +84,18 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
 
 /// POST the event to Atlas's hook server (in `atlas hostd`) when the agent runs in one
 /// of its terminals (`ATLAS_HOOK_ENDPOINT` set). Loopback only, 1 s timeout, never
-/// fails the hook.
-pub(super) fn report_status(harness: Harness, event: Event, stdin: &str) {
-    let Ok(input) = serde_json::from_str::<Value>(stdin) else {
-        return;
-    };
-    let Some(payload) = status_payload(event, &input) else {
-        return;
-    };
-    post(harness, "", payload, std::time::Duration::from_secs(1));
+/// fails the hook. `Some`: hostd answered with mail for this agent (`atlas agent`).
+pub(super) fn report_status(harness: Harness, event: Event, stdin: &str) -> Option<String> {
+    let input = serde_json::from_str::<Value>(stdin).ok()?;
+    let payload = status_payload(event, &input)?;
+    let body = post(harness, "", payload, std::time::Duration::from_secs(1))?;
+    // Nothing to carry is an empty answer: not parsed.
+    if body.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<Value>(&body).ok()?["mail"]
+        .as_str()
+        .map(str::to_string)
 }
 
 /// Tell hostd how this conversation continues after a reboot (`atlas term resume-with`, #1569): once it has a

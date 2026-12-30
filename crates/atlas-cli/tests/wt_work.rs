@@ -1,4 +1,4 @@
-//! `atlas wt` with Atlas Desktop closed (#1494): the binary, a real repository, a HOME of its own.
+//! `atlas work` with Atlas Desktop closed (#1494): the binary, a real repository, a HOME of its own.
 
 #![cfg(unix)]
 

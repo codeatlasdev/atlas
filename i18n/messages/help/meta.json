@@ -11,6 +11,9 @@
 		"description": "atlas help screens: all",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_agent": {
+		"description": "atlas --help line for atlas agent"
+	},
 	"help_cmd_app": {
 		"description": "atlas help screens: cmd_app",
 		"distinct": "a line of the help screens"
@@ -199,6 +202,9 @@
 		"description": "atlas help screens: cmd_work_check",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_work_claim": {
+		"description": "atlas work --help line for claim"
+	},
 	"help_cmd_work_clean": {
 		"description": "atlas help screens: cmd_work_clean",
 		"distinct": "a line of the help screens"
@@ -206,6 +212,12 @@
 	"help_cmd_work_done": {
 		"description": "atlas help screens: cmd_work_done",
 		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_hold": {
+		"description": "atlas work --help line for hold"
+	},
+	"help_cmd_work_known": {
+		"description": "atlas work --help line for known"
 	},
 	"help_cmd_work_land": {
 		"description": "atlas help screens: cmd_work_land",
@@ -218,6 +230,9 @@
 	"help_cmd_work_path": {
 		"description": "atlas help screens: cmd_work_path",
 		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_release": {
+		"description": "atlas work --help line for release"
 	},
 	"help_cmd_work_restore": {
 		"description": "atlas help screens: cmd_work_restore",

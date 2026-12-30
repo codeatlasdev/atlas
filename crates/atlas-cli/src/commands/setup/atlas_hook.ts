@@ -4,7 +4,7 @@
 // `atlas setup omp` as part of the ~/.atlas/omp-plugin plugin:
 //   1. first agent turn of a session: inject `atlas dev --status` (once per session)
 //   2. tool_call guard: block commands (bash, or hub `start`) that would start the interactive `atlas dev` TUI, and a
-//      command atlas.yaml declares heavy that is run outside the machine queue (`atlas heavy check`)
+//      command atlas.yaml declares heavy that is run outside the machine queue (`atlas machine queue check`)
 //   3. tool_call agent guard: `atlas hook omp guard` decides what the call may do (other people's checkouts, shared
 //      stash, force-push…), in any project. A directory with its own `.omp/extensions/agent-guard.ts` is left to it.
 // Never throws, no network, every exec has a 2s timeout.
@@ -80,7 +80,7 @@ function blockReason(command: string, cwd: string): string | undefined {
 	return undefined;
 }
 
-/** The refusal of a command the project declares heavy; `atlas heavy check` exits 1 with its queued form. */
+/** The refusal of a command the project declares heavy; `atlas machine queue check` exits 1 with its queued form. */
 async function heavyReason(pi: HookApi, command: string, cwd: string): Promise<string | undefined> {
 	if (!findRoot(cwd)) return undefined;
 	const r = await pi.exec("atlas", ["heavy", "check", "--json", "--", command], { cwd, timeout: EXEC_TIMEOUT_MS });

@@ -10,7 +10,7 @@
 //!       tests: ['cargo test -p atlas-core']
 //!       routes: [/docs]
 //!       builds: [site]
-//!   checks:                                   # what `atlas check` runs
+//!   checks:                                   # what `atlas work check` runs
 //!     - id: unit
 //!       run: bun test
 //!       match: ['src/**', 'package.json']
@@ -37,7 +37,7 @@ pub struct AffectedConfig {
     /// builds are affected. Used when there is no `command`.
     #[serde(default)]
     pub rules: Vec<AffectedRule>,
-    /// The project's checks, run by `atlas check`. A changed path that no check matches and `ignore`
+    /// The project's checks, run by `atlas work check`. A changed path that no check matches and `ignore`
     /// does not name runs all of them.
     #[serde(default)]
     pub checks: Vec<AffectedCheck>,
@@ -46,7 +46,7 @@ pub struct AffectedConfig {
     pub ignore: Vec<String>,
 }
 
-/// One check of `atlas check`.
+/// One check of `atlas work check`.
 #[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
 #[schemars(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]

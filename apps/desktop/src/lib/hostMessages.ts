@@ -134,6 +134,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_agent_busy();
 		case "term.agent_refused":
 			return m.hostd_wire_term_agent_refused();
+		case "mail.refused":
+			return m.hostd_wire_mail_refused();
 		case "hostd.updating":
 			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {
@@ -462,7 +464,7 @@ export class HostError extends Error {
 	readonly code: string;
 	readonly args: Record<string, unknown>;
 	/**
-	 * The failure as machine output (the control socket behind `atlas wt rm --json`): the stable code and hostd's
+	 * The failure as machine output (the control socket behind `atlas work done --json`): the stable code and hostd's
 	 * English, never the app's language, which is what `message` is in.
 	 */
 	readonly machine: string;

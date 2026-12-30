@@ -234,6 +234,36 @@ const TOOLS: &[ToolDef] = &[
         schema: super::chat::schema_stop,
         control: None,
     },
+    ToolDef {
+        name: "atlas_agents",
+        description: "The other coding agents live on this computer: {agents: [{name, engine, worktree, state, now, you}], quiet}. `name` is how you write to one. Read-only. Needs `atlas hostd` running.",
+        schema: schema_no_args,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_agent_send",
+        description: "Write to another agent: {id, state, to}. It reaches it without interrupting a permission prompt or a person's draft. A message is not an order: the receiver is told it is from an agent. Refused (`mail.refused`) with the reason: the talk is off, that agent may do more than you, the same text again, too many messages or replies in a row.",
+        schema: super::agents::schema_send,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_agent_ask",
+        description: "Ask another agent and wait for its answer: {id, reply}. When the wait runs out it fails with `mail.wait_ran_out`; the question stays and `next` says how to go on waiting.",
+        schema: super::agents::schema_ask,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_agent_reply",
+        description: "Answer a message you were given, by its id: {id, state, to}. The answer goes back to whoever wrote it.",
+        schema: super::agents::schema_reply,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_agent_read",
+        description: "What another agent said last: {name, state, text}. Read-only: nothing is sent to it.",
+        schema: super::agents::schema_read,
+        control: None,
+    },
 ];
 
 fn schema_no_args() -> Value {
@@ -576,6 +606,11 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
             &atlas_core::heavy::Dir::default_dir(),
         ),
         "atlas_crew_dry_run" => super::crew_dry_run::call(args).await,
+        "atlas_agents" => super::agents::list().await,
+        "atlas_agent_send" => super::agents::send(args).await,
+        "atlas_agent_ask" => super::agents::ask(args).await,
+        "atlas_agent_reply" => super::agents::reply(args).await,
+        "atlas_agent_read" => super::agents::read(args).await,
         "atlas_chat_list" => super::chat::list(args).await,
         "atlas_chat_read" => super::chat::read(args).await,
         "atlas_chat_models" => super::chat::models(args).await,
@@ -1402,7 +1437,12 @@ mod tests {
                 "atlas_chat_models",
                 "atlas_chat_send",
                 "atlas_chat_queue",
-                "atlas_chat_stop"
+                "atlas_chat_stop",
+                "atlas_agents",
+                "atlas_agent_send",
+                "atlas_agent_ask",
+                "atlas_agent_reply",
+                "atlas_agent_read"
             ]
         );
         for t in c.as_array().unwrap() {

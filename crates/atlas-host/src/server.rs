@@ -150,6 +150,8 @@ pub(crate) struct Hub {
         reason = "read by the chat commands, which `crate::chat` declares"
     )]
     pub(crate) chat: crate::chat::Chats,
+    /// Messages between agents (`crate::mail`).
+    pub(crate) mail: crate::mail::Mail,
     /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`).
     pub(crate) crew_host: bool,
     /// `Some` when this is the lab lane's shadow daemon (`atlas hostd --lab`): it mirrors and
@@ -207,6 +209,7 @@ impl Hub {
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
+            mail: Default::default(),
             crew_host: true,
             registry: dir.to_path_buf(),
             desktop: Default::default(),
@@ -1020,6 +1023,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         mobile,
         crew,
         chat: Default::default(),
+        mail: Default::default(),
         crew_host: opts.crew_host,
         registry: registry.clone(),
         desktop: opts.desktop.clone().unwrap_or_default(),
@@ -1124,6 +1128,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         hub.agents.subscribe(),
         Arc::downgrade(&hub),
     ));
+    let weak = Arc::downgrade(&hub);
+    hub.agents
+        .on_hook(move |pane, agent, body| crate::mail::hook(&weak.upgrade()?, pane, agent, body));
+    tokio::spawn(crate::mail::run(Arc::downgrade(&hub)));
     tokio::spawn(crate::lsp::pump(Arc::downgrade(&hub), lsp_rx));
     // i18n-ignore: log
     eprintln!(
@@ -1365,6 +1373,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
         hub.chat.name_agent(conn_id);
     }
     hub.returns.connected(conn_id, peer);
+    hub.mail.connected(conn_id, peer, &client_name);
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
     let mut shutdown = false;
@@ -1399,6 +1408,11 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             }
         };
         let id = req.id;
+        let mut req = req;
+        if let Some(res) = crate::mail::guard(&hub, conn_id, &mut req.cmd).await {
+            let _ = tx.force(protocol::reply_failure(id, res));
+            continue;
+        }
         if let Some(failure) = daemon::refused(&hub, &line) {
             let _ = tx.force(protocol::reply_failure(id, Err(failure)));
             continue;
@@ -1492,6 +1506,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
         }
     }
     hub.remove_subscriber(conn_id);
+    hub.mail.gone(conn_id);
     crate::lsp::connection_closed(&hub, conn_id).await;
     drop(tx);
     let _ = writer.await;
@@ -1588,6 +1603,14 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
                 let left = || tx.is_closed() || !hub.subscribers.lock().contains_key(&conn_id);
                 crate::agents::serve::answer(hub, cmd, conn_id, left).await
             }
+            Err(f) => Err(f),
+        };
+        let _ = tx.force(protocol::reply_failure(id, reply));
+        return;
+    }
+    if crate::mail::is(&cmd) {
+        let reply = match crate::crew::members::authorize(hub, conn_id, &cmd) {
+            Ok(()) => crate::mail::handle(hub, cmd, conn_id).await,
             Err(f) => Err(f),
         };
         let _ = tx.force(protocol::reply_failure(id, reply));
@@ -2010,7 +2033,13 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::FsRename { .. }
         | HostCmd::FsRemove { .. }
         | HostCmd::PtyRestore { .. }
-        | HostCmd::WorktreeRemove { .. } => Err("handled by answer".into()),
+        | HostCmd::WorktreeRemove { .. }
+        | HostCmd::Agents {}
+        | HostCmd::MailPut { .. }
+        | HostCmd::MailState { .. }
+        | HostCmd::MailList { .. }
+        | HostCmd::MailRead { .. }
+        | HostCmd::MailQuiet { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
         HostCmd::AtlasUpdate {} => crate::update::start(hub, &hub.origin_of(conn_id)).await,

@@ -209,30 +209,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             repo,
             dry_run,
             ..
-        } => {
-            let (ctx, repo, _) = context(repo).await?;
-            let waiting = (!json).then(|| atlas_look::busy(t!("cmd_link_wt_restoring")));
-            let back = journal::restore(&ctx, &repo, &name, dry_run).await?;
-            drop(waiting);
-            if json {
-                print(&document(&back)?);
-            } else {
-                let out = Out::stdout();
-                let from = match back.from {
-                    "journal" => t!("cmd_link_wt_from_journal"),
-                    "backup" => t!("cmd_link_wt_from_backup"),
-                    _ => t!("cmd_link_wt_from_interrupted"),
-                };
-                let (mark, said) = if dry_run {
-                    (Mark::Off, t!("cmd_link_wt_can_return"))
-                } else {
-                    (Mark::Done, t!("cmd_link_wt_back"))
-                };
-                let said = result(out, mark, &back.name, &said, &[from]);
-                let next = (!dry_run).then(|| open_command(&back.path));
-                folder(&back.path, &said, next.as_deref());
-            }
-        }
+        } => bring_back(repo, &name, dry_run, json).await?,
         WtCommands::Gc {
             repo, apply, idle, ..
         } => {
@@ -248,6 +225,37 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
         // The rest is `super`'s.
         _ => {}
     }
+    Ok(())
+}
+
+async fn bring_back(
+    arg: Option<String>,
+    name: &str,
+    dry_run: bool,
+    json: bool,
+) -> Result<(), Refusal> {
+    let (ctx, repo, _) = context(arg).await?;
+    let waiting = (!json).then(|| atlas_look::busy(t!("cmd_link_wt_restoring")));
+    let back = journal::restore(&ctx, &repo, name, dry_run).await?;
+    drop(waiting);
+    if json {
+        print(&document(&back)?);
+        return Ok(());
+    }
+    let out = Out::stdout();
+    let from = match back.from {
+        "journal" => t!("cmd_link_wt_from_journal"),
+        "backup" => t!("cmd_link_wt_from_backup"),
+        _ => t!("cmd_link_wt_from_interrupted"),
+    };
+    let (mark, said) = if dry_run {
+        (Mark::Off, t!("cmd_link_wt_can_return"))
+    } else {
+        (Mark::Done, t!("cmd_link_wt_back"))
+    };
+    let said = result(out, mark, &back.name, &said, &[from]);
+    let next = (!dry_run).then(|| open_command(&back.path));
+    folder(&back.path, &said, next.as_deref());
     Ok(())
 }
 

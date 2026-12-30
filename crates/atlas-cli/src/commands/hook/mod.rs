@@ -163,8 +163,9 @@ impl AtlasCommand for HookArgs {
             return Ok(());
         }
         // omp's own extension reports to Atlas Desktop (`atlas_status.ts`).
+        let mut mail = None;
         if self.event != Event::Guard && self.harness != Harness::Omp {
-            report_status(self.harness, self.event, &raw);
+            mail = report_status(self.harness, self.event, &raw);
             status::register_resume(self.harness, self.event, &raw).await;
         }
         if self.event == Event::PermissionRequest {
@@ -173,11 +174,36 @@ impl AtlasCommand for HookArgs {
             }
             return Ok(());
         }
-        if let Some(out) = respond(self.harness, self.event, &raw) {
+        let out = respond(self.harness, self.event, &raw);
+        if let Some(out) = match mail {
+            Some(mail) => Some(with_mail(self.event, out, &mail)),
+            None => out,
+        } {
             println!("{out}");
         }
         Ok(())
     }
+}
+
+/// The hook's answer with the mail hostd gave in it: added context after a tool and at the start of a session; at
+/// the end of a turn the turn goes on with it. What the hook already had to say is kept.
+fn with_mail(event: Event, answer: Option<String>, mail: &str) -> String {
+    let mut out = answer
+        .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+        .unwrap_or_else(|| json!({}));
+    let joined = |had: &Value| match had.as_str() {
+        Some(had) => format!("{had}\n\n{mail}"),
+        None => mail.to_string(),
+    };
+    if event == Event::Stop {
+        out["reason"] = joined(&out["reason"]).into();
+        out["decision"] = "block".into();
+    } else {
+        let had = joined(&out["hookSpecificOutput"]["additionalContext"]);
+        out["hookSpecificOutput"] =
+            json!({"hookEventName": event.json_name(), "additionalContext": had});
+    }
+    out.to_string()
 }
 
 /// `PermissionRequest` answer; Claude Code and Codex share this shape
@@ -260,6 +286,25 @@ fn wire(harness: Harness, event: Event, text: &str) -> String {
 #[cfg(test)]
 mod decision_tests {
     use super::*;
+
+    #[test]
+    fn mail_joins_what_the_hook_already_said() {
+        let after = with_mail(Event::PostToolUse, None, "M");
+        assert_eq!(
+            serde_json::from_str::<Value>(&after).unwrap(),
+            json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "M"}})
+        );
+        let start = json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "S"}});
+        let start = with_mail(Event::SessionStart, Some(start.to_string()), "M");
+        assert!(start.contains("S\\n\\nM"), "{start}");
+        let stop = json!({"decision": "block", "reason": "checks failed"});
+        let stop: Value =
+            serde_json::from_str(&with_mail(Event::Stop, Some(stop.to_string()), "M")).unwrap();
+        assert_eq!(
+            stop,
+            json!({"decision": "block", "reason": "checks failed\n\nM"})
+        );
+    }
 
     /// Both harnesses parse exactly this shape (codex fails closed on unknown fields).
     #[test]

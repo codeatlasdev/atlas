@@ -129,7 +129,7 @@ pub use imp::{
     start_time_secs, usage,
 };
 
-/// What `atlas heavy status --json` prints for signals that could not be read: the keys, each `null`.
+/// What `atlas machine queue status --json` prints for signals that could not be read: the keys, each `null`.
 #[cfg(test)]
 pub(crate) fn assert_null_in_status(
     mem_available_pct: Option<u8>,

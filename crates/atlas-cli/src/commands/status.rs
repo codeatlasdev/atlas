@@ -535,7 +535,7 @@ mod tests {
             proof: None,
             agents: Vec::new(),
             overlaps: Vec::new(),
-            next: Some(format!("atlas land {branch}")),
+            next: Some(format!("atlas work land {branch}")),
             why: String::new(),
             why_code: "",
             reason,

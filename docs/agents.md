@@ -212,6 +212,25 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Codex does not run the atlas hooks | Trust them once: `/hooks` in Codex. They are skipped until reviewed. |
 | Codex ignores `<project>/.codex/` | The project must be trusted in Codex (`projects.<path>.trust_level = "trusted"`). |
 
+## Agents that talk to each other
+
+[`atlas agent`](cli.md#atlas-agent) and the MCP tools `atlas_agent*` send a message to an agent by name. The receiver is told it comes from another agent, not from its person, and that it approves nothing. The road it takes, first that fits:
+
+| The receiver | Road | `delivered` means | `read` is known |
+|---|---|---|---|
+| Project chat (omp, Claude Code, Codex) | added to the running turn where the engine can, else its queue | the engine took it | when that turn ends |
+| Project chat (OpenCode) | its queue | the engine took it | when that turn ends |
+| Claude Code or Codex in a terminal, in a turn | the hook after the next tool call, or the stop hook (the turn goes on with it) | the hook was answered with it | when a later tool call starts or the turn ends |
+| omp in a terminal, in a turn | with the next tool result, or at the end of the turn | the same | the same |
+| Any of them, at the start of a session or turn | the hook of that start | the same | the same |
+| Any terminal agent with a status, idle | one line typed: `atlas agent inbox` | it ran `inbox` | Claude Code, Codex and omp: after it; others: never |
+| Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
+| Session ended | refused, with the command that resumes it | | |
+
+A terminal agent is listed once its hooks report (`atlas setup claude-code|codex|omp --apply`). What `read` says is only what was seen: a turn used a tool or ended after it got the words, not that they were understood.
+
+Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Messages between computers are not available yet.
+
 ## Other agents
 
 Cursor is not set up by `atlas setup`. [MCP](mcp.md) documents the manual entry. Future agents will arrive as additional `atlas setup <agent>` variants that reuse the same dry-run, merge and ownership rules; no dates are promised.

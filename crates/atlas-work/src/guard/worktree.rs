@@ -84,7 +84,7 @@ fn add_verdict(ctx: &Ctx, rest: &[String], dir: &Path) -> Verdict {
     ctx.deny(
         Action::Write,
         format!(
-            "refused: this `git worktree add` {why}. A worktree is locked as it is created, with its owner in the reason, so a cleanup (git worktree remove --force, prune) cannot take it from the session that uses it: {fix}\nOr let Atlas do it: atlas wt new <branch>"
+            "refused: this `git worktree add` {why}. A worktree is locked as it is created, with its owner in the reason, so a cleanup (git worktree remove --force, prune) cannot take it from the session that uses it: {fix}\nOr let Atlas do it: atlas work new <branch>"
         ),
     )
 }
@@ -153,7 +153,7 @@ pub(super) fn verdict(ctx: &Ctx, args: &[String], dir: &Path) -> Verdict {
         return ctx.deny(
             Action::Delete,
             format!(
-                "refused: worktree {shown} is {by}{quoted}. Only its owner removes, moves or unlocks it (`atlas wt done`); leave it, or ask the maintainer."
+                "refused: worktree {shown} is {by}{quoted}. Only its owner removes, moves or unlocks it (`atlas work done`); leave it, or ask the maintainer."
             ),
         );
     }
@@ -161,7 +161,7 @@ pub(super) fn verdict(ctx: &Ctx, args: &[String], dir: &Path) -> Verdict {
         return ctx.deny(
             Action::Delete,
             format!(
-                "refused: worktree {shown} is not locked by your session, so it is not yours to remove: an unlocked worktree names no owner and someone may be working in it. Leave it, or ask the maintainer. One you created stays locked until you remove it: atlas wt done <name>, or git worktree unlock <dir> && git worktree remove <dir>."
+                "refused: worktree {shown} is not locked by your session, so it is not yours to remove: an unlocked worktree names no owner and someone may be working in it. Leave it, or ask the maintainer. One you created stays locked until you remove it: atlas work done <name>, or git worktree unlock <dir> && git worktree remove <dir>."
             ),
         );
     }
@@ -169,7 +169,7 @@ pub(super) fn verdict(ctx: &Ctx, args: &[String], dir: &Path) -> Verdict {
         return ctx.deny(
             Action::Delete,
             format!(
-                "refused: `git worktree remove --force` on {shown} discards uncommitted work without asking. Drop --force: git refuses a dirty worktree on its own, and that is the answer to respect (`atlas wt save` keeps the work)."
+                "refused: `git worktree remove --force` on {shown} discards uncommitted work without asking. Drop --force: git refuses a dirty worktree on its own, and that is the answer to respect (`atlas work save` keeps the work)."
             ),
         );
     }

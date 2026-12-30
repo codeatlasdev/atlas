@@ -232,7 +232,7 @@ pub(super) fn delete_verdict(ctx: &Ctx, raw: &str, base: &Path, what: &str) -> V
     ctx.deny(
         Action::Delete,
         format!(
-            "refused: {what} {raw} would delete or move files of {whose} not yours: {list}. A worktree belongs to whoever created it (its lock reason names the owner); nothing in it is yours to remove, and `rm` ignores git's locks. Remove only a worktree you created, with `atlas wt done <name>` (or git worktree unlock <dir> && git worktree remove <dir>; it is locked with your session as owner). Anything else: leave it, or ask the maintainer."
+            "refused: {what} {raw} would delete or move files of {whose} not yours: {list}. A worktree belongs to whoever created it (its lock reason names the owner); nothing in it is yours to remove, and `rm` ignores git's locks. Remove only a worktree you created, with `atlas work done <name>` (or git worktree unlock <dir> && git worktree remove <dir>; it is locked with your session as owner). Anything else: leave it, or ask the maintainer."
         ),
     )
 }

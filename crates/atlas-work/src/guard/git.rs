@@ -188,7 +188,7 @@ fn mutation_verdict(ctx: &Ctx, sub: &str, rest: &[String], dir: &Path) -> Verdic
             return ctx.deny(
                 Action::Write,
                 format!(
-                    "refused: git {sub} would change files in the checkout {}, which is not yours: this session runs in no checkout, and a checkout belongs to the session that works in it. Do your work in a worktree you create (atlas wt new <branch>, or git worktree add --lock --reason \"owner=session:{session} <short-name>\" …).",
+                    "refused: git {sub} would change files in the checkout {}, which is not yours: this session runs in no checkout, and a checkout belongs to the session that works in it. Do your work in a worktree you create (atlas work new <branch>, or git worktree add --lock --reason \"owner=session:{session} <short-name>\" …).",
                     other.display()
                 ),
             );
@@ -202,7 +202,7 @@ fn mutation_verdict(ctx: &Ctx, sub: &str, rest: &[String], dir: &Path) -> Verdic
         return ctx.deny(
             Action::Write,
             format!(
-                "refused: git {sub} would discard uncommitted work in {}, which is not your checkout. Its owner saves it first (atlas wt save <name>); work in your own worktree (atlas wt new <branch>).",
+                "refused: git {sub} would discard uncommitted work in {}, which is not your checkout. Its owner saves it first (atlas work save <name>); work in your own worktree (atlas work new <branch>).",
                 other.display()
             ),
         );
@@ -397,7 +397,7 @@ fn stash_verdict(ctx: &Ctx, dir: &Path) -> Verdict {
     }
     ctx.deny(
         Action::Stash,
-        "refused: git stash is shared by every worktree of this repository (one refs/stash), so another agent's `git stash pop` applies your work. Keep it with `atlas wt save <name>`, commit a WIP commit on your branch, or save a patch: git diff > /tmp/x.patch, and apply it with git apply.".into(),
+        "refused: git stash is shared by every worktree of this repository (one refs/stash), so another agent's `git stash pop` applies your work. Keep it with `atlas work save <name>`, commit a WIP commit on your branch, or save a patch: git diff > /tmp/x.patch, and apply it with git apply.".into(),
     )
 }
 
@@ -407,7 +407,7 @@ fn local_ref_verdict(ctx: &Ctx, sub: &str, rest: &[String], dir: &Path) -> Verdi
     let (removes, message) = match sub {
         "branch" => (
             has(&|a| a == "--delete" || cluster(a, &['d', 'D'])),
-            "refused: deleting branches is a maintainer action; leave it, `atlas wt done` and the PR merge clean up.",
+            "refused: deleting branches is a maintainer action; leave it, `atlas work done` and the PR merge clean up.",
         ),
         "tag" => (
             has(&|a| a == "--delete" || a == "--force" || cluster(a, &['d', 'f', 'D'])),

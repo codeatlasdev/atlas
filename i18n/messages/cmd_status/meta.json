@@ -31,7 +31,7 @@
   "cmd_status_hostd_old": "atlas work status: hostd cannot list the agents",
   "cmd_status_locked": "atlas work status: locked by someone Atlas does not know",
   "cmd_status_missing": "atlas work status: a source that could not be read",
-  "cmd_status_more_rows": "atlas status: rows left out of the short table. i18n-allow pt-zero: status.rs says it only when rows are hidden",
+  "cmd_status_more_rows": "atlas work status: rows left out of the short table. i18n-allow pt-zero: status.rs says it only when rows are hidden",
   "cmd_status_no_repository": "atlas work status error",
   "cmd_status_now": {
     "description": "How long ago: less than a minute"
@@ -47,8 +47,8 @@
   },
   "cmd_status_same_uncommitted": "atlas work status: a shared file not committed, so no merge test sees it",
   "cmd_status_session": "atlas work status: held by an agent session",
-  "cmd_status_uncommitted": "atlas status: files not committed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
-  "cmd_status_unpushed": "atlas status: commits not pushed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
+  "cmd_status_uncommitted": "atlas work status: files not committed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
+  "cmd_status_unpushed": "atlas work status: commits not pushed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
   "cmd_status_why_behind": "atlas work status reason",
   "cmd_status_why_cancelled": "atlas work status reason",
   "cmd_status_why_conflicts": "atlas work status reason",

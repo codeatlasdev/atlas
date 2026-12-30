@@ -65,6 +65,12 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::PtyWrite { .. }
         | C::PtySignal { .. }
         | C::AgentSend { .. }
+        | C::Agents {}
+        | C::MailPut { .. }
+        | C::MailState { .. }
+        | C::MailList { .. }
+        | C::MailRead { .. }
+        | C::MailQuiet { .. }
         | C::AgentInterrupt { .. }
         | C::AgentApprove { .. }
         | C::AgentApprovalInput { .. }

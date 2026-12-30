@@ -1,31 +1,10 @@
-//! What `status`, `work`, `check`, `land` and `run` say in the same way: commands by the names of today, times, sizes
-//! and paths.
+//! What `status`, `work`, `check`, `land` and `run` say in the same way: commands, times, sizes and paths.
 
 use std::borrow::Cow;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atlas_i18n::t;
-
-/// The core and the JSON documents still name the commands by their old words; a person reads the new ones.
-pub fn current(command: &str) -> Cow<'_, str> {
-    if let Some(rest) = command.strip_prefix("atlas wt ") {
-        let (word, after) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
-        let word = match word {
-            "create" => "new",
-            "rm" => "done",
-            "gc" => "clean",
-            same => same,
-        };
-        return format!("atlas work {word}{after}").into();
-    }
-    for old in ["atlas land", "atlas check"] {
-        if let Some(rest) = command.strip_prefix(old) {
-            return format!("atlas work {}{rest}", &old["atlas ".len()..]).into();
-        }
-    }
-    command.into()
-}
 
 /// A sentence of the core with `~` where it names the home folder.
 pub fn at_home(said: &str) -> Cow<'_, str> {
@@ -41,11 +20,10 @@ pub fn path(path: &str) -> String {
 }
 
 /// A command with `~` for the home folder in its unquoted paths: a shell expands it, so it still pastes.
-pub fn command(command: &str) -> String {
-    let command = current(command);
+pub fn command(command: &str) -> Cow<'_, str> {
     match dirs::home_dir().as_ref().and_then(|h| h.to_str()) {
-        Some(home) => command.replace(&format!(" {home}/"), " ~/"),
-        None => command.into_owned(),
+        Some(home) => command.replace(&format!(" {home}/"), " ~/").into(),
+        None => command.into(),
     }
 }
 
@@ -91,22 +69,4 @@ pub fn cut(text: &str, cells: usize) -> String {
         ..atlas_look::Out::plain()
     };
     out.fit(text)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_command_of_the_old_words_is_read_in_the_new_ones_and_others_are_left_alone() {
-        assert_eq!(current("atlas wt save fix/x"), "atlas work save fix/x");
-        assert_eq!(
-            current("atlas land 12 --dry-run"),
-            "atlas work land 12 --dry-run"
-        );
-        assert_eq!(current("atlas check"), "atlas work check");
-        assert_eq!(current("atlas wt ls"), "atlas work ls");
-        assert_eq!(current("atlas wt gc --apply"), "atlas work clean --apply");
-        assert_eq!(current("git -C /a status"), "git -C /a status");
-    }
 }

@@ -1,7 +1,7 @@
 // bun run wt:new <branch> [--from <ref>] [--dir <path>] [--json] [--dry-run]
 // A locked worktree ready to work in: branch, frontend dependencies, icons, compiled messages, svelte-kit types and, on
 // a copy-on-write filesystem, another worktree's finished target/ (docs/build-perf.md). Run it again to finish what a
-// failed or killed run left. The target/ is cloned by `atlas wt seed` (`ATLAS_BIN` picks another atlas), which leaves
+// failed or killed run left. The target/ is cloned by `atlas work seed` (`ATLAS_BIN` picks another atlas), which leaves
 // out the donor's own builds: a plain clone can run the donor's code.
 // bun run wt:done <branch|dir> [--json] [--dry-run]
 // bun run wt:adopt [--dry-run] [--json] [--dead-sessions]
@@ -158,7 +158,7 @@ export async function create(cwd: string, branch: string, opts: { from?: string;
 		// An empty one, left by a tool, would count as there already.
 		if (existsSync(to)) rmdirSync(to);
 		const r = await sh([env.ATLAS_BIN ?? "atlas", "wt", "seed", "--from", from, "--to", dir], { timeout: 300_000 });
-		if (r.code !== 0) return { skipped: `\`atlas wt seed\` failed, update atlas (${r.err.split("\n")[0]}): the first build is cold` };
+		if (r.code !== 0) return { skipped: `\`atlas work seed\` failed, update atlas (${r.err.split("\n")[0]}): the first build is cold` };
 		const report = JSON.parse(r.out) as { seeded: string[]; skipped: [string, { reason: string; detail?: string }][] };
 		if (report.seeded.includes("target")) return `cloned from ${from}, without its own builds`;
 		const why = report.skipped[0]?.[1];

@@ -5,7 +5,7 @@ import type { FixtureName } from "../run/recipe.ts";
 import type { Ctx } from "./ctx.ts";
 import { ORBIT_WORKTREES } from "./app.ts";
 
-/** Creates orbit-shop's worktrees through the app (same path as `atlas wt create`), without agents or setup terminals. */
+/** Creates orbit-shop's worktrees through the app (same path as `atlas work new`), without agents or setup terminals. */
 export async function createWorktrees(ctx: Ctx): Promise<string[]> {
 	const ids: string[] = [];
 	for (const w of ORBIT_WORKTREES) {

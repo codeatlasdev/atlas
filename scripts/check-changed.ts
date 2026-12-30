@@ -11,7 +11,7 @@
 //   --dry-run   print the commands and why each runs; run nothing
 //   --json      print the plan as JSON (what would run and why); run nothing. Also the `affected:` plugin of atlas.yaml
 //               (MCP tool atlas_affected): `tasks`, `tests`, `routes`, `builds` are its contract, and `checks` is what
-//               `atlas check` runs.
+//               `atlas work check` runs.
 //   --all       every check, whatever changed
 //   --stdin     the changed files come from stdin, one per line, instead of git (what the plugin passes)
 import { dirname } from "node:path";
@@ -76,7 +76,7 @@ if (flag("--json")) {
 				proofs: readProofs(root),
 				// Who holds and who waits in the heavy queue now (null without atlas).
 				queue: heavyQueue(),
-				// `atlas check` runs these. A heavy check that writes into the source tree runs alone, after the rest.
+				// `atlas work check` runs these. A heavy check that writes into the source tree runs alone, after the rest.
 				checks: p.commands.map((x) => ({ id: x.id, run: x.cmd, why: x.why, heavy: x.heavy, volatile: x.volatile, writes: x.heavy && x.tree })),
 				// The atlas_affected contract.
 				tasks: [],

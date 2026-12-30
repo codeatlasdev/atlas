@@ -42,7 +42,7 @@ pub(super) fn write_block(ctx: &Ctx, abs: &Path) -> Option<String> {
         }
         let session = ctx.session.as_deref().unwrap_or("<your-session-id>");
         return Some(format!(
-            "refused: {shown} is in the main checkout {root}, which is kept free of agent edits (git config atlas.agentWrites=deny). Work in your own worktree (atlas wt new <branch>, or git worktree add --lock --reason \"owner=session:{session} <short-name>\" -b <type/short-desc> <dir> origin/main), then use absolute paths under <dir>."
+            "refused: {shown} is in the main checkout {root}, which is kept free of agent edits (git config atlas.agentWrites=deny). Work in your own worktree (atlas work new <branch>, or git worktree add --lock --reason \"owner=session:{session} <short-name>\" -b <type/short-desc> <dir> origin/main), then use absolute paths under <dir>."
         ));
     }
     let strict = ctx.strict(abs);
@@ -98,7 +98,7 @@ fn other_checkout(ctx: &Ctx, abs: &Path) -> Option<String> {
         "another worktree"
     };
     Some(format!(
-        "refused: {} is in {kind} {}, which is not yours. Work in your own checkout {} (a new one: atlas wt new <branch>).",
+        "refused: {} is in {kind} {}, which is not yours. Work in your own checkout {} (a new one: atlas work new <branch>).",
         abs.display(),
         other.display(),
         t.root.display()

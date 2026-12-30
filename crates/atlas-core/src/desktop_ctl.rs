@@ -1,5 +1,5 @@
 //! Client of a running Atlas Desktop's control socket (`~/.atlas/desktop.sock`): the CLI's
-//! `atlas wt|term|browser|file` and hostd (agents started from a phone) talk to it.
+//! `atlas work|term|app` and hostd (agents started from a phone) talk to it.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;

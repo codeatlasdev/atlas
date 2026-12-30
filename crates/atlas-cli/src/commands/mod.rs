@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 pub mod affected;
+pub mod agent;
 pub mod cache;
 pub mod chat;
 pub mod check;

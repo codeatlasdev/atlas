@@ -494,7 +494,7 @@ async function resumeInvite() {
 	joinSheet.resume();
 }
 
-/** Serve `atlas wt|term|browser|file|project|path` requests forwarded by ctl.rs, and path opens from launches. */
+/** Serve `atlas work|term|app|project|path` requests forwarded by ctl.rs, and path opens from launches. */
 export async function startCtl() {
 	const stopOpen = await listen("open://request", () => void drainOpenRequests());
 	const stopInvite = await listen("open://invite", () => void drainInviteLinks().catch(() => {}));

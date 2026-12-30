@@ -1,4 +1,4 @@
-//! `atlas wt seed` prints what `scripts/wt.ts` parses (#1474).
+//! `atlas work seed` prints what `scripts/wt.ts` parses (#1474).
 
 use std::process::Command;
 

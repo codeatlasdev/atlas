@@ -1,4 +1,4 @@
-//! `atlas_work_status` and `atlas status --json` are one document, over a real repository.
+//! `atlas_work_status` and `atlas work status --json` are one document, over a real repository.
 
 use super::*;
 

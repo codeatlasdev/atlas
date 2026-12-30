@@ -97,6 +97,10 @@
         "pane"
       ]
     },
+    "agents": {
+      "optional": [],
+      "required": []
+    },
     "agents_overview": {
       "optional": [
         "rev"
@@ -1510,6 +1514,40 @@
       "optional": [],
       "required": [
         "name"
+      ]
+    },
+    "mail_list": {
+      "optional": [
+        "before",
+        "take",
+        "who"
+      ],
+      "required": []
+    },
+    "mail_put": {
+      "optional": [],
+      "required": [
+        "message"
+      ]
+    },
+    "mail_quiet": {
+      "optional": [
+        "on"
+      ],
+      "required": []
+    },
+    "mail_read": {
+      "optional": [],
+      "required": [
+        "who"
+      ]
+    },
+    "mail_state": {
+      "optional": [
+        "take"
+      ],
+      "required": [
+        "id"
       ]
     },
     "member_add": {

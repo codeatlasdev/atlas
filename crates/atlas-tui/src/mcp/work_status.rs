@@ -1,4 +1,4 @@
-//! `atlas_work_status`: the document of `atlas status --json`, printed by that very command, since only the CLI can
+//! `atlas_work_status`: the document of `atlas work status --json`, printed by that very command, since only the CLI can
 //! ask hostd for the agents (hostd is above this crate).
 
 use std::path::Path;

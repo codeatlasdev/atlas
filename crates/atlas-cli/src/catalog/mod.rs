@@ -15,7 +15,7 @@ use clap::Command;
 /// `help_cmd_<name>`.
 pub const GROUPS: [(&str, &[&str]); 4] = [
     ("work", &["work", "dev", "deploy"]),
-    ("agents", &["chat", "term", "crew", "setup"]),
+    ("agents", &["agent", "chat", "term", "crew", "setup"]),
     ("computer", &["app", "machine", "update", "doctor"]),
     ("project", &["init", "config"]),
 ];
@@ -24,14 +24,17 @@ pub const GROUPS: [(&str, &[&str]); 4] = [
 pub const WORK: [(&str, &[&str]); 5] = [
     ("see", &["status", "affected"]),
     ("start", &["new", "path"]),
-    ("while", &["run", "save", "check"]),
-    ("deliver", &["land", "done"]),
+    ("while", &["run", "save", "check", "claim", "known"]),
+    ("deliver", &["land", "done", "hold", "release"]),
     ("tidy", &["restore", "clean"]),
 ];
 
 /// Commands that only look. Every command that runs is here or in [`WRITES`].
 #[cfg(test)]
 const READS: &[&str] = &[
+    "agent",
+    "agent ls",
+    "agent read",
     "app browser screenshot",
     "app browser snapshot",
     "app capture status",
@@ -95,6 +98,12 @@ const READS: &[&str] = &[
 
 /// Commands that can change something: files, processes, a server, another agent.
 const WRITES: &[&str] = &[
+    "agent ask",
+    "agent inbox",
+    "agent quiet",
+    "agent reply",
+    "agent send",
+    "agent wait",
     "app",
     "app browser click",
     "app browser fill",
@@ -189,6 +198,10 @@ const WRITES: &[&str] = &[
     "work restore",
     "work run",
     "work save",
+    "work claim",
+    "work hold",
+    "work known",
+    "work release",
 ];
 
 /// What every command's exit code means; [`EXITS`] adds to it.

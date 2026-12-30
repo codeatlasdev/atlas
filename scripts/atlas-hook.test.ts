@@ -95,7 +95,7 @@ test("the atlas dev guard still works", async () => {
 	}
 });
 
-// #1460: what atlas.yaml declares heavy is answered by `atlas heavy check`.
+// #1460: what atlas.yaml declares heavy is answered by `atlas machine queue check`.
 test("a heavy command of an Atlas project is refused with the queued form atlas gives, and only then", async () => {
 	const project = mkdtempSync(join(tmpdir(), "atlas-hook-heavy-"));
 	writeFileSync(join(project, "atlas.yaml"), "name: demo\n");

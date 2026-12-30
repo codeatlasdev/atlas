@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "57b5ff5c352a3c3e7cf593b14222180a83aa850f"
+source_sha: "29d74b40a19ea49153bd802a12bd0ba06c65c11a"
 translation: machine
 ---
 
@@ -565,6 +565,25 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 - `schema` imprime o JSON Schema (draft-07) do `atlas.yaml` no stdout.
 - `explain` mostra a configuração que uma execução usaria, antes de qualquer coisa iniciar: para cada serviço (ou só `SERVICE`) a URL, a porta, o diretório, as dependências, as sondas e o ambiente, cada valor com o lugar de onde veio (`atlas.yaml`, `atlas.local.yaml`, `auto` para uma porta alugada, `env_files`, `atlas` para o que o Atlas injeta, `default`) e, nos dois arquivos, a linha (`[atlas.yaml:12]`; `--json`: `line`, null quando o valor não está em arquivo nenhum ou fica num mapeamento em fluxo de várias linhas), mais o comando como foi escrito e como vai rodar (depois das referências `${api.url}` e das flags de porta dos frameworks). Valores de env que parecem segredo aparecem como `[redacted]`. `--json` imprime o que a ferramenta MCP [`atlas_config_explain`](mcp.md#atlas_config_explain) retorna. Sai com `3` quando nenhum serviço tem esse nome (o erro lista os nomes reais).
 - `migrate` reescreve cada valor em `env:` ou `command:` que repete a porta fixa de um serviço (`http://localhost:3001`) como uma referência a ela (`http://localhost:${api.port}`), no lugar: comentários e layout ficam, e uma edição só é mantida quando o arquivo é relido igual depois de preencher a referência ([Referências entre serviços](configuration.md#referências-entre-serviços)). `--dry-run` não grava nada; `--json` imprime `{file, written, edits: [{line, path, from, to}], skipped: [...]}`. Uma segunda execução não encontra nada a fazer.
+
+## `atlas agent`
+
+Os agentes de código vivos neste computador e as mensagens entre eles. Cada um tem um nome, `<worktree>/<engine>` (`feat-cli/claude`, um segundo `feat-cli/claude-2`), mantido até a sessão terminar e não dado a outro no mesmo dia. Como a mensagem chega a cada engine, e o que se sabe disso, está em [Agentes que conversam entre si](agents.md#agentes-que-conversam-entre-si).
+
+```bash
+atlas agent ls                                # quem está aí e o que cada um faz agora (`atlas agent` sozinho também)
+atlas agent send feat-cli/claude "a main está vermelha: não faça land ainda"
+atlas agent ask api/omp "em que porta a API roda?" --wait=300
+atlas agent reply <id> "3000"
+atlas agent inbox                             # o que escreveram para você; uma pessoa vê todas as mensagens
+atlas agent read api/omp                      # o que ele disse por último
+atlas agent wait <id>                         # ou um nome: até o turno dele acabar
+atlas agent quiet on                          # parar todas as mensagens entre agentes; só uma pessoa religa
+```
+
+Quem envia é determinado pelo host de terminais a partir do processo que chama, nunca por uma opção: um comando no seu shell é seu, um comando que um agente roda é daquele agente. Um agente não pode escrever para outro que pode fazer mais que ele sem perguntar, mandar o mesmo texto para o mesmo agente duas vezes em 10 minutos, mandar mais de 30 mensagens por hora para um, nem responder mais de 5 vezes seguidas sem uma pessoa no meio. Uma mensagem leva até 8 KB e espera 24 horas.
+
+`--json` imprime um documento com `ok`; uma recusa tem `code` (`mail.refused`), `reason`, `message` e `next`. Saída 0 feito, 1 recusado ou falhou, 2 uso incorreto, 75 a espera acabou (`next` diz como continuar esperando).
 
 ## `atlas crew`
 

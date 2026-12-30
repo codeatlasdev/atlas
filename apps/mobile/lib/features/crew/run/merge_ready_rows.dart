@@ -87,10 +87,7 @@ class _MergeReadyRowsState extends ConsumerState<MergeReadyRows> {
     final t = Theme.of(context).textTheme;
     final l10n = context.l10n;
     final prs = widget.item.entry.prs;
-    final ready = [
-      for (final p in prs)
-        if (p.mergeable) p,
-    ];
+    final ready = [for (final p in prs) if (p.mergeable) p];
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.sm),
       child: Column(

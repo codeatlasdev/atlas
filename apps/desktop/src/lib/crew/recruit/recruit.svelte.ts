@@ -35,7 +35,7 @@ import {
 	type RecruitStep,
 	type RoleKey,
 } from "#lib/crew/crewSetup.ts";
-import { readyEngines, readyHere } from "#lib/crew/readyEngines.ts";
+import { readyEngines, stateHere } from "#lib/crew/readyEngines.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
@@ -333,12 +333,26 @@ export class RecruitFlow {
 		}
 	}
 
+	/** The last press on Recruit found the engine not ready: what hostd kept of it is old by the next press. */
+	private askAgain = false;
+
 	/** This computer hosts crewmates from the press on Create (`crew_host_start`): nothing to install. */
 	private async hostHere(): Promise<void> {
 		await hostCall("crew_host_start", {});
 		await crew.refreshHost("");
 		// Only the one it will run on: another that takes 20 s to answer would hold the form on "Recruiting…".
-		if (!(await readyHere(this.draft.agent))) throw new Error(m.crew_recruit_here_no_engine());
+		const engine = this.draft.agent;
+		let state = await stateHere(engine, this.askAgain);
+		// Kept from before the person signed in, maybe. One that did not answer is not asked twice: it takes 20 s.
+		if (state === "needs_signin" && !this.askAgain) state = await stateHere(engine, true);
+		this.askAgain = state !== "signed_in";
+		if (!this.askAgain) return;
+		const agent = builtinAgent(engine)?.label ?? engine;
+		throw new Error(
+			state === "needs_signin"
+				? m.crew_recruit_here_signed_out({ agent })
+				: m.crew_recruit_here_silent({ agent }),
+		);
 	}
 
 	/** A Retry is reading the server: the button shows it. */

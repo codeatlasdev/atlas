@@ -34,6 +34,8 @@
 	"crew_recruit_filter_projects": "Label and placeholder of the search field over the project choices of the recruit conversation",
 	"crew_recruit_finish_intro": "Message above the offer card for a crewmate that never finished its setup (made by an older client or the phone)",
 	"crew_recruit_here_no_engine": "Recruit chat: this computer was chosen and no agent is signed in.",
+	"crew_recruit_here_signed_out": "Recruit on this computer: the chosen agent said that it has no sign-in; {agent} is its name",
+	"crew_recruit_here_silent": "Recruit on this computer: the chosen agent did not answer when it was asked for its sign-in; {agent} is its name",
 	"crew_recruit_look_option": "Accessible name of one of the four looks on the look step; {n} is its position",
 	"crew_recruit_look_shuffle": "Button on the look step that deals four new looks",
 	"crew_recruit_mode_fixed": "Offer card hint: the engine has no approval channel, so the mode is fixed to Bypass",

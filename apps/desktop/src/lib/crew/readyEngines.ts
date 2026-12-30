@@ -13,13 +13,20 @@ import { hostCall } from "#lib/host.ts";
  */
 export const engineLimit = { ms: 3000 };
 
-/** Whether this computer's own hostd says `engine` is signed in: one is asked at a time, a slow one holds no other. */
-export async function readyHere(engine: string): Promise<boolean> {
+/**
+ * What this computer's own hostd says of `engine`: `signed_in`, `needs_signin`, `not_installed`, or `unknown` when it did
+ * not answer in 20 s. One is asked at a time, a slow one holds no other. hostd answers from what it kept of the last
+ * time; `refresh` asks the engine again.
+ */
+export async function stateHere(engine: string, refresh = false): Promise<string> {
 	const r = await hostCall<{ engines: { engine: string; state: string }[] }>("crew_engine_status", {
 		engine,
+		refresh,
 	});
-	return r.engines.some((e) => e.engine === engine && e.state === "signed_in");
+	return r.engines.find((e) => e.engine === engine)?.state ?? "unknown";
 }
+
+const readyHere = async (engine: string) => (await stateHere(engine)) === "signed_in";
 
 /**
  * The engines `hostKey` has ready, in display order. A server that answered and has none ready is `[]`; one that could

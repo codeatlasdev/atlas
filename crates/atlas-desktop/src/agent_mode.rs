@@ -10,8 +10,8 @@
 //!
 //! This module is the pure part: the decision, and where a window goes. `agent_display.rs` does it.
 //!
-//! It had a virtual display until 2026-12-30: two of them ending badly took the window server, and the person's login,
-//! with them, and none could be made while the Mac was locked.
+//! It had a virtual display until 2026-12-30: that day the window server, and the person's login with it, was killed in the
+//! seconds after one was removed (the cause is not proven), and none could be made while the Mac was locked.
 
 /// Environment variable that switches the mode on.
 pub const ENV: &str = "ATLAS_AGENT";

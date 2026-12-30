@@ -157,6 +157,7 @@ const WRITES: &[&str] = &[
     "crew members add",
     "crew members assign",
     "crew members link-telegram",
+    "crew members project",
     "crew members remove",
     "crew members set",
     "crew pair",

@@ -39,6 +39,19 @@ fn a_cursor_older_than_what_the_ring_kept_is_a_snapshot_and_the_edge_is_not() {
 }
 
 #[test]
+fn after_forget_no_older_cursor_is_good_and_dropping_old_entries_does_not_bring_one_back() {
+    let log = SyncLog::new(2);
+    log.note([Key::Crew, Key::Group("a".into())]);
+    let old = log.cursor();
+    log.forget();
+    assert_eq!(log.parse(Some(&old)), Err("floor"));
+    let now = log.cursor();
+    log.note([Key::Group("b".into())]);
+    assert!(log.parse(Some(&now)).is_ok());
+    assert_eq!(log.parse(Some(&old)), Err("floor"));
+}
+
+#[test]
 fn every_restart_is_another_epoch() {
     let (a, b) = (SyncLog::new(10), SyncLog::new(10));
     assert_ne!(a.epoch, b.epoch);

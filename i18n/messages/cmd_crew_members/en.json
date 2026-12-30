@@ -44,6 +44,9 @@
 	"cmd_crew_members_presence_none": "Nobody has a chat open right now.",
 	"cmd_crew_members_presence_phone": "phone",
 	"cmd_crew_members_presence_typing": "typing",
+	"cmd_crew_members_project_last": "It is their last project here: taking it away removes {id} from the server, devices included.",
+	"cmd_crew_members_project_out": "not in it",
+	"cmd_crew_members_project_would": "Would change their role in {project}: {from} → {to}.",
 	"cmd_crew_members_removed": [
 		{
 			"declarations": [

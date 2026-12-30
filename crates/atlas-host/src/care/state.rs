@@ -35,8 +35,9 @@ enum Shape {
 }
 
 /// Files whose readers answer for them.
-const THEIRS: [&str; 6] = [
+const THEIRS: [&str; 7] = [
     "members.json",
+    "project-members.json",
     "secrets.json",
     "vault.json",
     "secret-meta.json",

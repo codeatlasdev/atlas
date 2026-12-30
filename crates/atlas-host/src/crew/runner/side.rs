@@ -455,12 +455,16 @@ async fn serve(hub: Arc<Hub>, crewmate_id: String) {
     }
 }
 
-/// The least any of the people who sent `messages` may see: the card is one for all of them.
-fn asker(hub: &Hub, messages: &[Task]) -> Role {
+/// The least any of the people who sent `messages` to `crewmate_id` may see: the card is one for all of them.
+fn asker(hub: &Hub, crewmate_id: &str, messages: &[Task]) -> Role {
+    let members = &hub.crew.members;
     messages
         .iter()
         .map(|t| match &t.creator {
-            Some(c) => hub.crew.members.role_of(&c.id).unwrap_or(Role::Viewer),
+            Some(c) => members
+                .get(&c.id)
+                .and_then(|m| crate::crew::members::role_on(hub, &m, crewmate_id))
+                .unwrap_or(Role::Viewer),
             None => Role::Owner,
         })
         .min()
@@ -490,7 +494,7 @@ async fn ask(
         hub,
         crewmate,
         crewmate.project.as_ref(),
-        asker(hub, messages),
+        asker(hub, &crewmate.id, messages),
     );
     let prompt = prompt_for(crewmate, &card, messages);
     let (text, usage) = one_shot(hub, crewmate, kind, &prompt, &messages[0].id).await?;

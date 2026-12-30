@@ -28,7 +28,7 @@ use serde_json::json;
 
 use super::actor::Kind;
 use super::author::{Author, AuthorKind, device_of};
-use super::members::{Ability, OWNER, card_ability};
+use super::members::{Ability, OWNER, card_ability, role_on};
 use super::notify::policy::Settings;
 use super::notify::{Body, Category, Report};
 use super::store::TaskState;
@@ -193,8 +193,10 @@ fn has_channel(hub: &Hub, who: &str) -> bool {
             .any(|t| person_of_node(hub, &t.node_id) == who)
 }
 
-fn exists(hub: &Hub, id: &str) -> bool {
-    hub.crew.members.get(id).is_some()
+/// Whether `id` is still somebody here who may hear about `crewmate_id` (a person of some projects: of theirs only).
+fn hears_of(hub: &Hub, id: &str, crewmate_id: &str) -> bool {
+    let who = hub.crew.members.get(id);
+    who.is_some_and(|m| role_on(hub, &m, crewmate_id).is_some())
 }
 
 /// The member who made the task of `r`, `None` for a task nobody made (a schedule, a GitHub event, one from before members).
@@ -287,7 +289,7 @@ fn results(hub: &Hub, r: &Report) -> Vec<String> {
     push_unique(
         &mut to,
         creator(hub, r)
-            .filter(|id| exists(hub, id))
+            .filter(|id| hears_of(hub, id, &r.crewmate_id))
             .unwrap_or_else(|| OWNER.to_string()),
     );
     let (by_crewmate, by_task) = (
@@ -322,7 +324,8 @@ fn plan(hub: &Hub, settings: &Settings, r: &Report) -> Plan {
         .members
         .list()
         .into_iter()
-        .filter(|m| m.role >= needed.min_role())
+        .chain(hub.crew.members.of_projects())
+        .filter(|m| role_on(hub, m, &r.crewmate_id).is_some_and(|r| r >= needed.min_role()))
         .map(|m| m.id)
         .collect();
     let can = |id: &String| eligible.contains(id);
@@ -546,7 +549,8 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
                 offers.remove(&subject);
                 continue;
             }
-            let gone = o.asked.iter().all(|id| !exists(hub, id));
+            let mate = &o.report.crewmate_id;
+            let gone = o.asked.iter().all(|id| !hears_of(hub, id, mate));
             if !gone && !(o.sequential && now >= o.next_at) {
                 continue;
             }
@@ -556,7 +560,7 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
                 while o.next < o.chain.len() {
                     let id = o.chain[o.next].clone();
                     o.next += 1;
-                    if exists(hub, &id) {
+                    if hears_of(hub, &id, mate) {
                         who = Some(id);
                         break;
                     }
@@ -583,6 +587,11 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
 /// A member was removed: what waits for them moves on now, and their chats are not written to.
 pub(crate) fn member_removed(hub: &Hub, id: &str) {
     let _ = hub.crew.telegram.unlink_member(id);
+    audience_changed(hub);
+}
+
+/// Somebody hears of less than before: what waits for them alone goes on to the next person now.
+pub(crate) fn audience_changed(hub: &Hub) {
     let server = hub.crew.policy.notify_settings();
     sweep(hub, &server, super::notify::now());
 }

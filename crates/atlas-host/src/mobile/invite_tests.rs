@@ -146,6 +146,54 @@ async fn a_second_desktop_joins_over_iroh_with_a_link_and_is_held_to_its_role() 
     owner.call("shutdown", json!({})).await.ok();
 }
 
+/// An invite to one project: before joining and after, the person is told of it and of no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_invited_to_a_project_joins_that_one_and_hears_of_no_other() {
+    let tmp = tempfile::tempdir().unwrap();
+    let owner = daemon(tmp.path()).await;
+    for (group, mate) in [("AC", "Alfa"), ("Cofre Azul", "Sentinela")] {
+        let args = json!({"name": group, "projects": []});
+        let g = owner.call("group_create", args).await.unwrap();
+        let args = json!({"name": mate, "role": "r", "agent": "claude", "approval": "ask"});
+        let c = owner.call("crewmate_create", args).await.unwrap();
+        let args = json!({"id": c["id"], "group": g["id"]});
+        owner.call("crewmate_set_group", args).await.unwrap();
+    }
+    let to_ac = json!({"name": "Rica", "projects": [{"group": "ac", "role": "viewer"}]});
+    let made = invite(&owner, to_ac).await;
+    assert_eq!(made["invite"]["projects"][0]["name"], "AC", "{made}");
+    let link = InviteLink::parse(made["app_link"].as_str().unwrap()).unwrap();
+    let rica = dialer();
+    let preview = rica.invite_preview(&link).await.unwrap();
+    assert_eq!(preview["projects"][0]["name"], "AC", "{preview}");
+    let (joined, reply) = rica.invite_redeem(&link, &joining("Rica")).await.unwrap();
+    assert_eq!(reply["member"]["projects"][0]["role"], "viewer", "{reply}");
+    let mut told = format!("{preview}{reply}");
+    for cmd in ["crewmate_list", "group_list", "member_list", "info"] {
+        let v = joined.client.call(cmd, json!({})).await.unwrap();
+        told.push_str(&v.to_string());
+    }
+    assert!(told.contains("Alfa"), "{told}");
+    assert!(
+        !told.contains("Cofre") && !told.contains("Sentinela"),
+        "{told}"
+    );
+
+    // The project is gone before the invite is used: there is nothing to join, least of all the server.
+    let args = json!({"name": "Breve", "projects": []});
+    let brief = owner.call("group_create", args).await.unwrap();
+    let args = json!({"projects": [{"group": "Breve", "role": "operator"}]});
+    let made = invite(&owner, args).await;
+    let link = InviteLink::parse(made["app_link"].as_str().unwrap()).unwrap();
+    let args = json!({"id": brief["id"]});
+    owner.call("group_delete", args).await.unwrap();
+    let e = dialer().invite_redeem(&link, &joining("X")).await.err();
+    assert_eq!(e.unwrap().kind, DialKind::InviteRevoked);
+    let list = owner.call("member_list", json!({})).await.unwrap();
+    assert_eq!(list["members"].as_array().unwrap().len(), 2, "{list}");
+    owner.call("shutdown", json!({})).await.ok();
+}
+
 /// Single use, and each way an invite ends is told apart (with the owner's name to ask).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invite_is_used_once_and_each_ending_is_told_apart() {

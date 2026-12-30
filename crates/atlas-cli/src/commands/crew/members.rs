@@ -36,6 +36,9 @@ pub enum Action {
     Add(AddArgs),
     /// Change a member's name, role or linked GitHub account
     Set(SetArgs),
+    /// Give a member a role in a project, change it, or take them out of it. For someone who is here for some projects
+    /// only: taking the last one away removes them
+    Project(ProjectArgs),
     /// Remove a member: their devices are cut off at once and their past actions stay in the audit
     Remove {
         /// The member's id (see `list`)
@@ -64,6 +67,10 @@ pub struct AddArgs {
     /// What they may do: `operator` starts and cancels tasks and answers cards, `viewer` only reads
     #[arg(long, value_parser = ["operator", "viewer"])]
     pub role: String,
+    /// Let them see this project only (a group's name or id), with --role in it. Repeat it for more; without it they see
+    /// the whole server
+    #[arg(long = "project", value_name = "PROJECT")]
+    pub projects: Vec<String>,
     /// Their GitHub login: pull requests of tasks they steered credit them. Needs --github-id
     /// (`gh api users/<login> --jq .id` prints it)
     #[arg(long, value_name = "LOGIN", requires = "github_id")]
@@ -99,6 +106,52 @@ pub struct SetArgs {
     pub no_github: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct ProjectArgs {
+    /// The member's id (see `list`)
+    pub id: String,
+    /// The project: a group's name or id
+    pub project: String,
+    /// Their role in it
+    #[arg(long, value_parser = ["operator", "viewer"], required_unless_present = "remove")]
+    pub role: Option<String>,
+    /// Take them out of it
+    #[arg(long, conflicts_with = "role")]
+    pub remove: bool,
+    /// Say what would change, and change nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// `role` on the whole server, or in each of `projects`: hostd takes one of the two, and one from before projects refuses the
+/// second instead of giving the whole server.
+pub(super) fn put_reach(v: &mut Value, role: &str, projects: &[String]) {
+    if projects.is_empty() {
+        v["role"] = json!(role);
+    } else {
+        v["projects"] = projects
+            .iter()
+            .map(|p| json!({"group": p, "role": role}))
+            .collect();
+    }
+}
+
+/// `AC (Operator), Site (Viewer)`: the projects of a member or an invite, `None` for the whole server.
+pub(super) fn projects_word(v: &Value) -> Option<String> {
+    let all: Vec<String> = v["projects"]
+        .as_array()?
+        .iter()
+        .map(|p| {
+            format!(
+                "{} ({})",
+                p["name"].as_str().or(p["group"].as_str()).unwrap_or("-"),
+                role_word(p["role"].as_str().unwrap_or_default())
+            )
+        })
+        .collect();
+    (!all.is_empty()).then(|| all.join(", "))
+}
+
 fn github_of(login: &Option<String>, id: Option<u64>) -> Option<Value> {
     login
         .as_ref()
@@ -112,7 +165,8 @@ pub fn call(action: &Action) -> Result<(&'static str, Value)> {
         Action::List | Action::Roles => ("member_list", json!({})),
         Action::Presence => ("crew_presence", json!({})),
         Action::Add(a) => {
-            let mut v = json!({"name": a.name, "role": a.role});
+            let mut v = json!({"name": a.name});
+            put_reach(&mut v, &a.role, &a.projects);
             if let Some(g) = github_of(&a.github, a.github_id) {
                 v["github"] = g;
             }
@@ -136,6 +190,10 @@ pub fn call(action: &Action) -> Result<(&'static str, Value)> {
             }
             ("member_set", v)
         }
+        Action::Project(a) => (
+            "member_project_set",
+            json!({"id": a.id, "group": a.project, "role": a.role, "dry_run": a.dry_run}),
+        ),
         Action::Remove { id } => ("member_remove", json!({"id": id})),
         Action::LinkTelegram { id } => ("crew_telegram_link", json!({"member": id})),
         Action::Assign { id, node_id } => ("member_assign", json!({"id": id, "node_id": node_id})),
@@ -222,7 +280,7 @@ fn member_line(m: &Value) -> String {
         "{}  {}  {}  {}  {}{}",
         m["id"].as_str().unwrap_or_default(),
         m["name"].as_str().unwrap_or_default(),
-        role_word(m["role"].as_str().unwrap_or_default()),
+        projects_word(m).unwrap_or_else(|| role_word(m["role"].as_str().unwrap_or_default())),
         github,
         t!("cmd_crew_members_devices", count = devices),
         if silent {
@@ -241,6 +299,39 @@ pub fn list_lines(reply: &Value) -> Vec<String> {
         out.push(t!("cmd_crew_members_only_owner"));
     }
     out
+}
+
+/// What `member_project_set` did, or with `--dry-run` would do.
+pub fn project_line(a: &ProjectArgs, reply: &Value) -> String {
+    let dry = reply["dry_run"] == json!(true);
+    if reply["removes_member"] == json!(true) {
+        return if dry {
+            t!("cmd_crew_members_project_last", id = a.id.as_str())
+        } else {
+            t!(
+                "cmd_crew_members_removed",
+                id = a.id.as_str(),
+                count = reply["devices"].as_array().map_or(0, Vec::len)
+            )
+        };
+    }
+    if dry {
+        let word = |v: &Value| {
+            v.as_str()
+                .map_or_else(|| t!("cmd_crew_members_project_out"), role_word)
+        };
+        return t!(
+            "cmd_crew_members_project_would",
+            project = a.project.as_str(),
+            from = word(&reply["from"]),
+            to = word(&reply["to"])
+        );
+    }
+    t!(
+        "cmd_crew_members_saved",
+        name = reply["member"]["name"].as_str().unwrap_or_default(),
+        id = a.id.as_str()
+    )
 }
 
 /// What each role can and cannot do, from the `roles` table of `member_list`.
@@ -313,6 +404,11 @@ impl AtlasCommand for MembersArgs {
                     id = reply["member"]["id"].as_str().unwrap_or_default()
                 )
             )],
+            Action::Project(a) => vec![format!(
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
+                project_line(a, &reply)
+            )],
             Action::LinkTelegram { id } => vec![t!(
                 "cmd_crew_members_link_code",
                 code = reply["code"].as_str().unwrap_or_default(),
@@ -352,9 +448,74 @@ mod tests {
         Action::Add(AddArgs {
             name: name.into(),
             role: role.into(),
+            projects: vec![],
             github: github.map(|(l, _)| l.to_string()),
             github_id: github.map(|(_, i)| i),
         })
+    }
+
+    fn project(id: &str, role: Option<&str>) -> ProjectArgs {
+        ProjectArgs {
+            id: id.into(),
+            project: "AC".into(),
+            role: role.map(str::to_string),
+            remove: role.is_none(),
+            dry_run: false,
+        }
+    }
+
+    // A server from before projects does not know the key and would add the person to all of it: with no `role` beside it, it
+    // refuses the request.
+    #[test]
+    fn a_member_of_some_projects_is_sent_without_a_role_on_the_server() {
+        let Action::Add(mut a) = add("Ana", "viewer", None) else {
+            unreachable!()
+        };
+        a.projects = vec!["AC".into(), "Site".into()];
+        let (cmd, v) = call(&Action::Add(a)).unwrap();
+        assert_eq!(cmd, "member_add");
+        assert_eq!(
+            v,
+            json!({"name": "Ana", "projects": [{"group": "AC", "role": "viewer"}, {"group": "Site", "role": "viewer"}]})
+        );
+    }
+
+    #[test]
+    fn the_list_names_the_projects_of_a_member_and_a_dry_run_says_what_the_last_one_takes_away() {
+        let m = json!({"id": "m-1", "name": "Ana", "role": "operator", "devices": [], "projects": [
+            {"group": "g1", "name": "AC", "role": "operator"}, {"group": "g2", "role": "viewer"}]});
+        let line = &list_lines(&json!({"active": true, "members": [m]}))[0];
+        let words = format!(
+            "AC ({}), g2 ({})",
+            role_word("operator"),
+            role_word("viewer")
+        );
+        assert!(line.contains(&words), "{line}");
+
+        let out = project("m-1", None);
+        assert_eq!(
+            call(&Action::Project(project("m-1", None))).unwrap().1["role"],
+            Value::Null
+        );
+        assert_eq!(
+            project_line(
+                &out,
+                &json!({"dry_run": true, "from": "operator", "to": null, "removes_member": true})
+            ),
+            t!("cmd_crew_members_project_last", id = "m-1")
+        );
+        assert_eq!(
+            project_line(
+                &out,
+                &json!({"removed": "m-1", "devices": ["n"], "removes_member": true})
+            ),
+            t!("cmd_crew_members_removed", id = "m-1", count = 1usize)
+        );
+        let would = project_line(
+            &out,
+            &json!({"dry_run": true, "from": "operator", "to": null, "removes_member": false}),
+        );
+        assert!(would.contains(&role_word("operator")), "{would}");
     }
 
     // `atlas crew members` and `atlas crew invites` run their command through `atlas hostd --crew-call`, which refuses what is
@@ -367,6 +528,7 @@ mod tests {
             Action::Presence,
             add("Ana", "operator", None),
             Action::Remove { id: "m".into() },
+            Action::Project(project("m", Some("viewer"))),
             Action::LinkTelegram { id: "m".into() },
             Action::Assign {
                 id: "m".into(),

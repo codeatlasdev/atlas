@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::handlers::{github_of, name_of, role_of};
-use super::{Member, OWNER, Role, roles_view};
+use super::handlers::{github_of, name_of, projects_view, reach_given};
+use super::{Member, OWNER, ProjectRole, Role, roles_view};
 use crate::crew::actor::{Actor, Kind};
 use crate::crew::now_s;
 use crate::crew::store::GithubUser;
@@ -127,6 +127,20 @@ struct Record {
     expired_said: bool,
     #[serde(default)]
     locked_said: bool,
+    /// The projects the person will be here for; empty is the whole server. A hostd from before this drops the key, and
+    /// would let the person in to all of it: see [`proof`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    projects: Vec<ProjectRole>,
+}
+
+/// What an invite keeps of its token. One to some projects is hashed in another way, so a hostd from before projects, which
+/// reads the record as one to the whole server, finds the token wrong.
+fn proof(salt: &str, secret: &str, whole_server: bool) -> String {
+    if whole_server {
+        hash(salt, secret)
+    } else {
+        hash(&format!("{salt}:projects"), secret)
+    }
 }
 
 impl Record {
@@ -148,7 +162,7 @@ impl Record {
     }
 
     /// The invite as a client lists it. Never a token or a hash.
-    fn view(&self, now: u64) -> Value {
+    fn view(&self, hub: &Hub, now: u64) -> Value {
         let mut v = json!({
             "id": self.id,
             "role": self.role,
@@ -162,6 +176,9 @@ impl Record {
         }
         if let Some(n) = &self.note {
             v["note"] = json!(n);
+        }
+        if !self.projects.is_empty() {
+            v["projects"] = projects_view(hub, &self.projects);
         }
         v
     }
@@ -501,7 +518,11 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
             name,
             note,
             expires_in_s,
-        } => create(hub, &role, name, note, expires_in_s, origin).await,
+            projects,
+        } => {
+            let reach = reach_given(hub, role.as_deref(), &projects)?;
+            create(hub, reach, name, note, expires_in_s, origin).await
+        }
         HostCmd::InviteList {} => Ok(list(hub)),
         HostCmd::InviteRenew { id } => renew(hub, &id, origin).await,
         HostCmd::InviteRevoke { id } => revoke(hub, &id, origin),
@@ -520,7 +541,7 @@ fn list(hub: &Hub) -> Value {
         .filter(|r| matches!(r.state(now), State::Pending | State::Locked))
         .collect();
     pending.sort_by_key(|r| std::cmp::Reverse(r.created_at));
-    json!({"invites": pending.iter().map(|r| r.view(now)).collect::<Vec<_>>()})
+    json!({"invites": pending.iter().map(|r| r.view(hub, now)).collect::<Vec<_>>()})
 }
 
 /// The token's secret half, hashed with a fresh salt.
@@ -531,7 +552,7 @@ struct Secret {
     hash: String,
 }
 
-fn secret(taken: &[Record]) -> Result<Secret, Failure> {
+fn secret(taken: &[Record], whole_server: bool) -> Result<Secret, Failure> {
     loop {
         let token = random_chars(TOKEN_LEN)?;
         let tag = token[..TAG_LEN].to_string();
@@ -539,7 +560,7 @@ fn secret(taken: &[Record]) -> Result<Secret, Failure> {
             continue;
         }
         let salt = atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?;
-        let hash = hash(&salt, &token[TAG_LEN..]);
+        let hash = proof(&salt, &token[TAG_LEN..], whole_server);
         return Ok(Secret {
             token,
             tag,
@@ -564,7 +585,7 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
     let (app, web) = links(&reach, token);
     let table = table_of(rec.role);
     let mut reply = json!({
-        "invite": rec.view(now_s()),
+        "invite": rec.view(hub, now_s()),
         "token": token,
         "code": grouped(token),
         "link": web,
@@ -585,13 +606,12 @@ fn owner_view(hub: &Hub) -> Value {
 
 async fn create(
     hub: &Hub,
-    role: &str,
+    (role, projects): (Role, Vec<ProjectRole>),
     name: Option<String>,
     note: Option<String>,
     expires_in_s: Option<u64>,
     origin: &str,
 ) -> Result<Value, Failure> {
-    let role = role_of(role)?;
     let name = name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
@@ -637,7 +657,7 @@ async fn create(
             )
             .into());
         }
-        let s = secret(all)?;
+        let s = secret(all, projects.is_empty())?;
         let rec = Record {
             id,
             tag: s.tag,
@@ -654,16 +674,17 @@ async fn create(
             member: None,
             expired_said: false,
             locked_said: false,
+            projects,
         };
         all.push(rec.clone());
         Ok((rec, s.token))
     })?;
-    audit(
-        hub,
-        "invite_created",
-        json!({"id": rec.id, "role": rec.role, "name": rec.name, "expires_at": rec.expires_at,
-               "actor": owner_actor(hub, origin)}),
-    );
+    let mut fields = json!({"id": rec.id, "role": rec.role, "name": rec.name, "expires_at": rec.expires_at,
+                            "actor": owner_actor(hub, origin)});
+    if !rec.projects.is_empty() {
+        fields["projects"] = json!(rec.projects);
+    }
+    audit(hub, "invite_created", fields);
     reply_with(hub, &rec, &token).await
 }
 
@@ -681,7 +702,7 @@ async fn renew(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
             return Err(not_pending(id, state).into());
         }
         let others: Vec<Record> = all.iter().filter(|r| r.id != id).cloned().collect();
-        let s = secret(&others)?;
+        let s = secret(&others, all[at].projects.is_empty())?;
         let r = &mut all[at];
         r.tag = s.tag;
         r.salt = s.salt;
@@ -736,7 +757,7 @@ fn verify(hub: &Hub, token: &str) -> Result<Record, Failure> {
             .ok_or_else(|| Failure::from(invalid()))?;
         // An invite that is over is not counted against: a wrong token on it is answered as any wrong token.
         let live = r.state(now) == State::Pending;
-        if same(&r.hash, &hash(&r.salt, secret)) {
+        if same(&r.hash, &proof(&r.salt, secret, r.projects.is_empty())) {
             return Ok(r.clone());
         }
         if live {
@@ -770,11 +791,21 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
     }
     let r = pending_of(hub, token)?;
     let table = table_of(r.role);
+    // The faces of what they are invited to: an invite to a project says nothing of the others.
+    let theirs = |id: &str| {
+        r.projects.is_empty()
+            || hub
+                .crew
+                .store
+                .group_of(id)
+                .is_some_and(|g| r.projects.iter().any(|p| p.group == g))
+    };
     let crewmates: Vec<Value> = hub
         .crew
         .store
         .list_crewmates()
         .into_iter()
+        .filter(|c| theirs(&c.id))
         .take(MAX_FACES)
         .map(|c| {
             json!({"id": c.id, "name": c.name,
@@ -782,7 +813,7 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
         })
         .collect();
     let by = hub.crew.members.get(&r.created_by);
-    Ok(json!({
+    let mut v = json!({
         "id": r.id,
         "role": r.role,
         "name": r.name,
@@ -795,7 +826,11 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
         "cannot": table["cannot"],
         "crewmates": crewmates,
         "link_version": LINK_VERSION,
-    }))
+    });
+    if !r.projects.is_empty() {
+        v["projects"] = projects_view(hub, &r.projects);
+    }
+    Ok(v)
 }
 
 /// The id GitHub gives `login`, for the noreply address that credits them on a pull request.
@@ -856,6 +891,13 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         Some(login) => Some(resolve_github(login).await?),
         None => None,
     };
+    // A project deleted since the invite was made is not joined; with none left there is nothing to join, and an empty
+    // list would be the whole server.
+    let mut projects = rec.projects.clone();
+    projects.retain(|p| hub.crew.store.load_group(&p.group).is_ok());
+    if projects.is_empty() && !rec.projects.is_empty() {
+        return Err(ended_failure(hub, State::Revoked).into());
+    }
     let now = now_s();
     // Spent first: two redemptions at once cannot both pass this.
     hub.crew.members.invites.edit(|all| {
@@ -883,37 +925,25 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         invited_by: Some(rec.created_by.clone()),
         notify: None,
         follows: Vec::new(),
+        projects,
     };
     let device = j.device.trim();
-    let made = hub
-        .crew
-        .members
-        .edit(|all| {
-            if let Some(g) = &member.github {
-                super::handlers::github_free(all, &member.id, g)?;
-            }
-            all.push(member.clone());
-            Ok(())
-        })
-        .and_then(|()| {
-            hub.mobile
-                .enroll(
-                    node,
-                    if device.is_empty() { "Device" } else { device },
-                    j.kind,
-                    Some(id.clone()),
-                    member.role.ceiling().to_vec(),
-                )
-                .map_err(Failure::from)
-        });
+    let made = hub.crew.members.add(member.clone()).and_then(|()| {
+        hub.mobile
+            .enroll(
+                node,
+                if device.is_empty() { "Device" } else { device },
+                j.kind,
+                Some(id.clone()),
+                member.role.ceiling().to_vec(),
+            )
+            .map_err(Failure::from)
+    });
     let dev = match made {
         Ok(d) => d,
         Err(e) => {
             // Nothing was granted: the member goes, and the invite is as it was.
-            let _ = hub.crew.members.edit(|all| {
-                all.retain(|m| m.id != id);
-                Ok(())
-            });
+            let _ = hub.crew.members.undo_add(&id);
             let _ = hub.crew.members.invites.edit(|all| {
                 if let Some(r) = all.iter_mut().find(|r| r.id == rec.id) {
                     r.ended = None;
@@ -951,14 +981,18 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
     crate::crew::notify::member_joined(hub, &member);
     hub.broadcast(crate::crew::events::member_joined(&member));
     let table = table_of(member.role);
-    Ok(json!({
+    let mut v = json!({
         "device": dev,
         "member": {"id": member.id, "name": member.name, "role": member.role, "github": member.github},
         "note": rec.note,
         "owner": owner_view(hub),
         "can": table["can"],
         "cannot": table["cannot"],
-    }))
+    });
+    if !member.projects.is_empty() {
+        v["member"]["projects"] = projects_view(hub, &member.projects);
+    }
+    Ok(v)
 }
 
 #[cfg(test)]
@@ -987,11 +1021,21 @@ mod tests {
 
     #[test]
     fn what_the_file_keeps_is_not_the_token() {
-        let s = secret(&[]).unwrap();
+        let s = secret(&[], true).unwrap();
         assert_eq!(s.token.len(), TOKEN_LEN);
         assert_ne!(s.hash, s.token[TAG_LEN..]);
         assert!(same(&s.hash, &hash(&s.salt, &s.token[TAG_LEN..])));
         assert!(!same(&s.hash, &hash(&s.salt, "AAAAAAAAAAAA")));
+    }
+
+    // A hostd from before projects reads such an invite as one to the whole server: what it computes for the right token must
+    // not be what is stored.
+    #[test]
+    fn an_older_hostd_finds_the_token_of_an_invite_to_a_project_wrong() {
+        let s = secret(&[], false).unwrap();
+        let older = hash(&s.salt, &s.token[TAG_LEN..]);
+        assert!(!same(&s.hash, &older));
+        assert!(same(&s.hash, &proof(&s.salt, &s.token[TAG_LEN..], false)));
     }
 
     #[test]

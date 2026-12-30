@@ -71,7 +71,8 @@ pub(super) fn renamed(hub: &Hub, id: &str) -> bool {
 
 /// Whether this crew has people besides the owner: what the person's agents do is not theirs to read.
 pub(super) fn others(hub: &Hub) -> bool {
-    hub.crew.members.list().iter().any(|m| m.id != OWNER)
+    let m = &hub.crew.members;
+    m.list().iter().any(|m| m.id != OWNER) || !m.of_projects().is_empty()
 }
 
 /// The crewmates that live here, as entries of the directory.

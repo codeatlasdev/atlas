@@ -761,7 +761,12 @@ async function main() {
 				const r = await runScene(browser, base, scene, page);
 				const faults = r.findings.length + r.failed.length;
 				if (!faults) recordPass(out, scene, key);
-				console.error(`${++ended}/${left.length} ${scene}: ${faults ? `${faults} to look at` : "clean"}`);
+				const { open, waived } = applyWaivers(r.findings, [], { waive: !values["no-waivers"], retina }, []);
+				const said = [
+					open.length + r.failed.length ? `${open.length + r.failed.length} to look at` : "clean",
+					...(waived.length ? [`${waived.length} waived`] : []),
+				];
+				console.error(`${++ended}/${left.length} ${scene}: ${said.join(", ")}`);
 				return r;
 			};
 			for (const r of await Promise.all(left.map(judged))) {

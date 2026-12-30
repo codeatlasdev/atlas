@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "dd82b7c5f824667856968f8f20d3e580076aab7e"
+source_sha: "75b6a67dbc5a9d27505a797c03df5e2f5401eddd"
 translation: machine
 ---
 
@@ -41,6 +41,8 @@ O `atlas hostd` em execução passa a hospedar crewmates, continua ligado enquan
 | Windows | | ainda não comprovado em um PC real: o hostd volta pela sua chave `Run` |
 
 **O que significa "roda como você".** Um crewmate no seu computador é um conjunto de processos da sua própria conta. Ele pode ler e alterar todos os arquivos que você pode, usar suas chaves SSH, perfil do navegador, itens do chaveiro que não pedem confirmação, `gh`, logins de nuvem e de agentes, abrir conexões de rede para qualquer lugar e ler os tokens do hostd, com os quais pode comandar o hostd como você: seus terminais, seus outros crewmates, o próprio modo de permissão. Modos de permissão e política vigiam o que o agente dele está prestes a fazer; não são um muro em volta de um programa que ele executa. Dentro do hostd ele só fala como ele mesmo com o token da tarefa em execução, e o token global de hooks do hostd não fala como um crewmate aqui, mas esse token não é a única coisa que ele consegue ler. Quando isso for demais, dê a ele um servidor, com isolamento.
+
+**O que os seus agentes podem fazer com os seus crewmates** segue o poder que eles já têm. Um agente em Bypass age como você. Em qualquer outro modo ele pode ver os crewmates e passar trabalho (que só lê quando o crewmate pode mais que o agente), e pode criar um que não seja mais forte que ele; mudar modo, regras, segredos, automações ou orçamentos, responder um card, convidar pessoas e parear um aparelho são coisas suas, no Atlas ou com `atlas crew` no seu próprio terminal.
 
 Os clientes ficam sabendo: `crewmate_list` responde `host: {"always_on": false}`, com `off: {since, until}` da última vez que o computador esteve desligado.
 

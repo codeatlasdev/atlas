@@ -1570,6 +1570,9 @@ pub(crate) async fn answer(
     use atlas_core::progress::Failure;
     // What the member behind a paired device may do, before anything runs (nothing for the owner's own clients).
     crate::crew::members::authorize(hub, conn_id, &cmd)?;
+    // What a local agent or a crewmate may do with the crew here follows the power it has (`crew::approval::rights`).
+    let mut cmd = cmd;
+    crate::crew::approval::local_rights(hub, conn_id, &mut cmd).await?;
     match cmd {
         HostCmd::Exec {
             cwd,

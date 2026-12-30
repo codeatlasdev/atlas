@@ -94,6 +94,16 @@
       "core": false,
       "group": "gate",
       "name": "gate"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_agents"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_agent_send"
     }
   ],
   "effective": {
@@ -271,6 +281,18 @@
         "granted": true,
         "group": "gate",
         "name": "gate"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_agents"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_agent_send"
       }
     ]
   },

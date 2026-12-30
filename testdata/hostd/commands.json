@@ -579,7 +579,9 @@
       "required": []
     },
     "crew_github_login_start": {
-      "optional": [],
+      "optional": [
+        "workflows"
+      ],
       "required": []
     },
     "crew_github_logout": {

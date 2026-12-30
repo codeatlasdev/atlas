@@ -9,7 +9,7 @@ pub(super) async fn status(root: &Path) -> ToolResult {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = tokio::process::Command::new(exe);
     atlas_core::sys::CommandExt::no_window(&mut cmd)
-        .args(["status", "--json"])
+        .args(["work", "status", "--json"])
         .current_dir(root)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);

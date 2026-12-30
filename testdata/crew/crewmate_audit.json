@@ -10,9 +10,9 @@
       "crewmate_id": "crewmate-fixture",
       "kind": "memory_changed",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "seq": 10,
+      "seq": 11,
       "sha": "00c4f6f0652c1e6720144044748ddc16c8dfcadad5861382960440705c91d92f",
-      "ts": 1700000010
+      "ts": 1700000011
     },
     {
       "actor": {
@@ -25,9 +25,9 @@
       "from": "ask",
       "kind": "approval_mode_changed",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "seq": 9,
+      "seq": 10,
       "to": "edits",
-      "ts": 1700000009
+      "ts": 1700000010
     },
     {
       "allow_print": null,
@@ -36,8 +36,8 @@
       "mode": "env",
       "name": "GITHUB_TOKEN",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "seq": 8,
-      "ts": 1700000008
+      "seq": 9,
+      "ts": 1700000009
     },
     {
       "by": {
@@ -51,6 +51,16 @@
       ],
       "kind": "profile_changed",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "seq": 8,
+      "ts": 1700000008
+    },
+    {
+      "crewmate_id": "crewmate-fixture",
+      "declared_via": "hostd",
+      "kind": "secret_read",
+      "name": "GITHUB_TOKEN",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "purpose": "identity",
       "seq": 7,
       "ts": 1700000007
     },

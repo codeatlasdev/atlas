@@ -5,5 +5,13 @@
 export const crewWaiting = $state({
 	count: 0,
 	/** The crewmates that are not archived, as far as ⌘K needs to name them. */
-	mates: [] as { hostKey: string; id: string; name: string; role: string; look?: unknown }[],
+	mates: [] as {
+		hostKey: string;
+		id: string;
+		name: string;
+		role: string;
+		look?: unknown;
+		/** 0 needs the person, 1 works, 2 neither. */
+		rank: 0 | 1 | 2;
+	}[],
 });

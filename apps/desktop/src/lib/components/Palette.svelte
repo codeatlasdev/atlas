@@ -12,6 +12,8 @@
 		/** Repo id: shows that project's identity tile instead of `icon`. */
 		project?: string;
 		/** `split`: Shift-Enter (open beside). */
+		/** Listed before the other matches, lowest first (what waits for the person, then what is working). */
+		rank?: number;
 		run: (split: boolean) => void;
 	}
 
@@ -66,7 +68,7 @@
 			? base
 					.map((it) => ({ it, s: fuzzy(q, it.label, it.description) }))
 					.filter((x) => x.s > 0)
-					.sort((a, b) => b.s - a.s)
+					.sort((a, b) => (a.it.rank ?? 2) - (b.it.rank ?? 2) || b.s - a.s)
 					.map((x) => x.it)
 			: base;
 		return [...scored.slice(0, PALETTE_LIMIT), ...(dynamic?.(q) ?? [])];
@@ -237,6 +239,8 @@
 	}
 	.label {
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.desc {
 		flex: 1;

@@ -31,6 +31,9 @@ const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+// Loaded ahead, so a press is over within a tick (the app loads them on the first one).
+await import("./closeActive.ts");
+await import("#lib/crew/closeInCrew.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
 const { taskTerminal } = await import("#lib/crew/terminal/taskTerminal.svelte.ts");
 

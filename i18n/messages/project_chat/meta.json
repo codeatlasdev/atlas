@@ -33,5 +33,12 @@
 	"project_chat_stop_now": "Button: stop the agent and move the session",
 	"project_chat_toggle": "Command name",
 	"project_chat_waiting_turn": "Shown while waiting to move a session",
+	"project_chat_where": "Label of the choice on an empty chat",
+	"project_chat_where_branch": "Label of the branch name field",
+	"project_chat_where_branch_hint": "Placeholder of the branch name field before anything is written",
+	"project_chat_where_creating": "Shown while the new worktree is created",
+	"project_chat_where_here": "Choice on an empty chat: work in the current folder",
+	"project_chat_where_new": "Choice on an empty chat: work in a new git worktree",
+	"project_chat_where_on": "Which branch the current folder is on",
 	"project_chat_working_choice": "Asked before moving a session between chat and terminal"
 }

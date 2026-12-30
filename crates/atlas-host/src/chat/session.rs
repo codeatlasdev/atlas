@@ -372,6 +372,9 @@ impl Inner {
         self.turns += 1;
         self.warmed = false;
         self.stopping = false;
+        if self.record.title.is_none() {
+            self.record.title = super::record::title_of(&message.text);
+        }
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
         self.record.mark(&message.client_id, SendState::Accepted);

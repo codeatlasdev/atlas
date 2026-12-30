@@ -13,14 +13,11 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { worktreeFiles, openFile } from "#lib/stores/files.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
-import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 import { lspSymbols } from "#lib/lsp/symbols.svelte.ts";
 import { ops } from "#lib/symbols.ts";
 import { groupCommands } from "#lib/shell/commandOrder.ts";
-import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
+import { goWorktree, wtLabel } from "#lib/shell/navigate.ts";
 import { surface } from "#lib/shell/surface.ts";
-import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
-import { computers } from "#lib/computers/computers.svelte.ts";
 
 /** Open flags for each palette; `quickRev` counts the times "Go to file" got a (new) file list. */
 export const palettes = $state({
@@ -84,75 +81,6 @@ export function commandItems(): PaletteItem[] {
 				run: () => runAction(cur.id, a.key),
 			});
 	return items;
-}
-
-/** Jump palette: recent terminals and worktrees, every worktree by repo, then the commands. */
-export function jumpItems(): PaletteItem[] {
-	const items: PaletteItem[] = [];
-	const recentTabs = recentWorktrees()
-		.flatMap((w) => (ws.doc.recentTabs[w.id] ?? []).map((id) => ws.tab(id)))
-		.filter((t) => t && t.kind === "terminal")
-		.slice(0, 6);
-	recentTabs.forEach((t) =>
-		items.push({
-			id: t!.id,
-			group: m.shell_commands_group_recent_chats(),
-			label: (t!.pty && ws.titles[t!.pty]) || t!.label,
-			description: wtLabel(t!.worktreeId),
-			run: (split) => goTab(t!.id, split),
-		}),
-	);
-	for (const w of recentWorktrees().slice(0, 6))
-		items.push({
-			id: w.id,
-			group: m.shell_commands_group_recent_worktrees(),
-			project: w.repoId,
-			label: wtLabel(w.id),
-			description: w.path,
-			run: () => goWorktree(w.id),
-		});
-	for (const r of store.sorted.filter((p) => !p.parent))
-		for (const p of [r, ...store.projects.filter((x) => x.parent === r.id)])
-			items.push({
-				id: p.id,
-				group: r.name,
-				project: r.id,
-				label: p.parent ? (ws.worktree(p.id)?.name ?? p.root) : "main",
-				// A copy of the project on another computer says which.
-				description: [p.branch ?? p.root, computers.elsewhere(p.computer)?.name].filter(Boolean).join(" · "),
-				run: () => goWorktree(p.id),
-			});
-	for (const c of crewWaiting.mates)
-		items.push({
-			id: `crewmate:${c.hostKey}:${c.id}`,
-			group: m.place_group_crewmates(),
-			label: c.name,
-			description: c.role.split("\n", 1)[0],
-			face: { seed: c.id, look: c.look },
-			// Loaded on the choice: the crew's navigation is not part of the first screen.
-			run: () =>
-				void import("#lib/crew/workspace/navigate.svelte.ts").then(({ crewNav }) =>
-					crewNav.openChat(c.hostKey, c.id),
-				),
-		});
-	items.push(...commandItems());
-	return items;
-}
-
-/** Typed text offered as a new worktree name in the project of the current selection. */
-export function createItems(q: string): PaletteItem[] {
-	if (!q) return [];
-	const repoId = store.current?.parent ?? store.current?.id;
-	if (!repoId) return [];
-	return [
-		{
-			id: "create",
-			group: m.shell_commands_group_create(),
-			label: m.shell_commands_create_worktree({ name: q }),
-			description: store.projects.find((p) => p.id === repoId)?.name ?? "",
-			run: () => void worktrees.create({ repoId, name: q, agent: agents.defaultAgent }),
-		},
-	];
 }
 
 /** "Go to file": the best matches of `q` in the cached file list of the selected worktree; ⇧ opens in a split. */

@@ -1945,6 +1945,7 @@ $effect.root(() => {
 			name: crewmate.name,
 			role: crewmate.role,
 			look: crewmate.look,
+			rank: crewmate.state === "needs_you" ? 0 : crewmate.state === "working" ? 1 : 2,
 		}));
 	});
 });

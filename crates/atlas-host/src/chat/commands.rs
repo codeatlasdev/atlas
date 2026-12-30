@@ -115,11 +115,15 @@ pub(super) fn chat(hub: &Arc<Hub>, conversation: &str) -> Result<Arc<Chat>, Fail
 }
 
 pub(super) fn summary(record: &Record) -> Value {
-    json!({
+    let mut v = json!({
         "conversation": record.conversation, "agent": record.agent, "cwd": record.cwd,
         "session_id": record.session_id, "running": record.running.is_some(),
         "queued": record.queue.len(), "released": record.released, "updated_ms": record.updated_ms,
-    })
+    });
+    if let Some(title) = &record.title {
+        v["title"] = title.clone().into();
+    }
+    v
 }
 
 fn view(inner: &Inner) -> Value {

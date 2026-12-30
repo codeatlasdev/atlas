@@ -13,8 +13,8 @@
  * non-monotonic tracking, settle outside 250-350 ms, overshoot, frame gaps, main-thread stalls, layout thrash,
  * natives left parked, inconsistent end state. Prints a table; exits 1 on any violation.
  *
- * `--hz` is the refresh the budget is held to. The agent's virtual display is 60 Hz; the engine itself ticks at
- * the display's rate, so on a 120 Hz panel pass `--hz 120` (see the docs for what that can and cannot prove).
+ * `--hz` is the refresh the budget is held to. The engine ticks at the rate of the display (an agent's
+ * window takes the main one's), so on a 120 Hz panel pass `--hz 120` (see the docs for what that can and cannot prove).
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

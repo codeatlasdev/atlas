@@ -32,10 +32,13 @@ const SIGNS = /^(?:[\s:!>\u03c0\u2733\u2800-\u28ff\ue000-\uf8ff]|[\u{f0000}-\u{1
 /** The session's name in a terminal title. */
 export const sessionName = (title: string): string => title.replace(SIGNS, "").trim();
 
-/** Whether a title is only the folder the program runs in, as omp writes it before a session has a name (`/p/t/shop`). */
+/**
+ * Whether a title is only the folder the program runs in, as omp writes it before a session has a name (`/p/t/shop`),
+ * alone or after the command, as fish does (`omp /p/t/shop`).
+ */
 export function onlyFolder(title: string, path: string): boolean {
 	const last = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1);
-	return /^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(title) && last(title) === last(path);
+	return /^(?:[\w.-]+ )?(?:~|[\\/]|[A-Za-z]:[\\/])/.test(title) && last(title) === last(path);
 }
 
 /** Markdown as one plain line: a list has no room for its marks. */
@@ -57,7 +60,8 @@ export function openAgents(): OpenAgent[] {
 		if (!w) return [];
 		const own = sessionName((tab.pty && ws.titles[tab.pty]) || "");
 		const folder = [w, ws.worktree(tab.worktreeId)].some((at) => at && onlyFolder(own, at.path));
-		const title = st?.title || (folder ? "" : own) || plain(st?.prompt || "").slice(0, 60);
+		const title =
+			st?.title || (folder || own === tab.agent ? "" : own) || plain(st?.prompt || "").slice(0, 60);
 		return [
 			{
 				tab,

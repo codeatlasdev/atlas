@@ -1,7 +1,7 @@
 //! The engine's clock: a display-rate timer that exists only while a gesture is in flight.
 //!
 //! `NSView.displayLink` (macOS 14+) follows the refresh of the screen the window is on (120 Hz on a ProMotion
-//! panel, 60 on the agent's virtual display). Each callback advances the engine to `systemUptime` (the clock
+//! panel, the main display's for a window that is on none). Each callback advances the engine to `systemUptime` (the clock
 //! `NSEvent.timestamp` uses, so event time and tick time are comparable) and publishes the frame. When the
 //! engine reports rest the link is invalidated: an idle app pays nothing.
 
@@ -65,7 +65,11 @@ pub fn start(app: &AppHandle) {
     *APP.lock() = Some(app.clone());
     let target: Retained<Clock> = unsafe { msg_send![Clock::alloc(mtm), init] };
     // SAFETY: the target outlives the link (retained by it); both live on the main run loop.
-    let link = unsafe { view.displayLinkWithTarget_selector(&target, sel!(tick:)) };
+    // A window on no display (an agent instance's) has no link that ticks: it takes the main display's.
+    let link = match (win.screen(), objc2_app_kit::NSScreen::mainScreen(mtm)) {
+        (None, Some(main)) => unsafe { main.displayLinkWithTarget_selector(&target, sel!(tick:)) },
+        _ => unsafe { view.displayLinkWithTarget_selector(&target, sel!(tick:)) },
+    };
     // SAFETY: main run loop, common modes so it also runs while the app tracks events.
     unsafe {
         link.addToRunLoop_forMode(

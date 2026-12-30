@@ -3,7 +3,7 @@ import { windowTopRow } from "./window-rect.ts";
 import { decode } from "../lint/pixels.ts";
 
 // Incident (lint of the new recordings: film.mp4 `frame/window-cropped` at 38.97 s and 58.45 s): every recording of
-// the app is 4 px taller than its window. The top 4 rows are the wallpaper of the private virtual display (a bright
+// the app is 4 px taller than its window. The top 4 rows are what was behind it (a bright
 // orange sliver), the window starts at row 4. Used whole, the sliver sits above the window's dark bezel and the lint
 // (and the eye) read it as structure crossing the window's top edge. The fixture is that strip of a real capture.
 const fixture = new URL("../lint/__fixtures__/capture-top-band.png", import.meta.url).pathname;

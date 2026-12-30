@@ -25,7 +25,7 @@ use objc2::runtime::{AnyObject, Bool, Sel};
 
 const SETTER: &CStr = c"_setOcclusionStateIsVisible:";
 /// `NSWindowOcclusionStateVisible`.
-const VISIBLE: usize = 1 << 1;
+pub const VISIBLE: usize = 1 << 1;
 
 /// What the guard needs from a window.
 pub trait Occlusion {

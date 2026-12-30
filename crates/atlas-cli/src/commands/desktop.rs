@@ -715,7 +715,7 @@ pub(crate) fn open(app: &Path, args: &[std::ffi::OsString]) -> Result<()> {
 }
 
 /// `bun run desktop:dev` from the atlas workspace (hot-reloading frontend + Tauri shell).
-/// Agent instances live on a private macOS virtual display; there is no equivalent here.
+/// Agent instances keep their window outside every macOS display; there is no equivalent here.
 #[cfg(windows)]
 fn agent(_stop: bool, _gc: bool, _name: Option<String>, _scratch: bool) -> Result<()> {
     bail!("{}", t!("cmd_desktop_agent_not_on_windows"))

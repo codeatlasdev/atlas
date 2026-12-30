@@ -118,7 +118,7 @@ mod zoom;
 
 use tauri::{AppHandle, Manager, WindowEvent};
 
-/// The virtual display an agent instance lives on, and how its window gets there.
+/// Where an agent instance's window goes: outside every display.
 #[cfg(target_os = "macos")]
 mod agent_display;
 
@@ -136,7 +136,7 @@ pub fn window_number<R: tauri::Runtime>(_: &tauri::Window<R>) -> Option<isize> {
     None
 }
 
-/// Show the main window. An agent instance (`agent_mode`) puts it on its private virtual display and shows it
+/// Show the main window. An agent instance (`agent_mode`) orders it in outside every display
 /// WITHOUT activating the app: never on the user's monitors, never focus.
 // The early `return` is the shape `agent_display`'s guard test checks; off macOS the agent branch is empty.
 #[cfg_attr(not(target_os = "macos"), allow(clippy::needless_return))]
@@ -153,7 +153,7 @@ fn show_main(app: &AppHandle) {
         return;
     }
     // Linux: the private headless display of the instance (`atlas_core::agent_display`); shown without focus, and
-    // only after the environment is verified once more. macOS: the private virtual display.
+    // only after the environment is verified once more. macOS: outside every display.
     #[cfg(target_os = "linux")]
     match agent_mode::verify_display() {
         Ok(()) => {
@@ -514,7 +514,7 @@ macro_rules! handlers {
 /// window-state restores the last position, which can belong to a monitor that is
 /// no longer connected; the window then "opens" invisibly. Center it instead.
 fn recenter_if_offscreen(win: &tauri::Window) {
-    // An agent instance is parked on its virtual display by `show_main`; centering would move it onto the user's.
+    // An agent instance is parked outside every display by `show_main`; centering would move it onto the user's.
     if !agent_mode::Mode::current().focus_allowed() {
         return;
     }
@@ -968,10 +968,6 @@ fn main() {
                 host::on_exit(app);
                 workspace::finish_save();
                 run_marker::finish();
-                // An agent instance's virtual display is destroyed here, before the process ends by whichever
-                // route got us here (`app.exit` ends in `process::exit`, which never drops a static).
-                #[cfg(target_os = "macos")]
-                agent_display::destroy();
             }
         });
 }

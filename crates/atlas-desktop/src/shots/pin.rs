@@ -1,8 +1,8 @@
 //! Pinned screenshots: a capture floating above every window, borderless, on every Space, that you can drag, zoom,
 //! fade and close. Each pin is its own window (`shots-pin-<n>`, [`Surface::Pin`]), built hidden through
 //! `surface::build` and ordered in through `surface::show`, so it is a non-activating panel (clicking it never takes
-//! the keyboard from the app you are working in) and an agent instance shows it only through the guarded virtual
-//! display path like every other capture window.
+//! the keyboard from the app you are working in) and an agent instance shows it only outside every
+//! display, like every other capture window.
 //!
 //! The page (`routes/shots/pin`) owns zoom, opacity and the keys (`lib/shots/pin.ts`, pure and tested); this file
 //! owns the windows. Zooming resizes the window around its centre, which only Rust may do (`shots_pin_resize`), and

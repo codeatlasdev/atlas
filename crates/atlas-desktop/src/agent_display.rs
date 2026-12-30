@@ -1,148 +1,109 @@
-//! The one virtual display of an agent instance, and the parking of its window on it. Pure policy is in
-//! `agent_mode.rs`, the display's lifecycle in `display_mac.rs`; this is the glue that owns it for the process.
-
-use std::sync::LazyLock;
+//! The window of an agent instance: ordered in where no display shows it, and told that it is visible so that its page and
+//! its terminals go on drawing. The decision is in `agent_mode.rs`.
+//!
+//! Three walls keep it off the user's screens: it stands thousands of points away from every display, AppKit cannot pull
+//! it onto one, and its level is below the desktop picture, which would cover it there. [`guard_user_displays`] watches
+//! all of it for the life of the process.
 
 use objc2::msg_send;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Imp, Sel};
+use objc2::sel;
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 use tauri::{AppHandle, Manager};
 
-use crate::agent_mode::{Facts, Rect, ShowGranted, show_decision};
-use crate::display_mac::{Cg, ConfigLock, Display, Exit, release};
+use crate::agent_mode::{
+    Rect, ShowGranted, away, cocoa_frame, scale_from, show_decision, shown_on,
+};
+use crate::capture::occlusion::{Occlusion, Window};
+use crate::display_mac::{displays, primary_height};
 
-/// Logical size of the agent display: the app's default window size, so a window fills it.
-const LOGICAL: (u32, u32) = (1280, 820);
+/// The app's default window size, for a window that does not know its own yet.
+const LOGICAL: (f64, f64) = (1280.0, 820.0);
+/// `kCGMinimumWindowLevel`: the desktop picture, some twenty levels above, covers whatever is there.
+const BELOW_DESKTOP: isize = i32::MIN as isize + 1;
 
-/// Kept while this instance lives, and destroyed explicitly by every way it ends ([`leave`], [`destroy`]): a static
-/// is never dropped, `app.exit` ends in `process::exit`, and the OS only removes a virtual display with its owner
-/// when it is awake enough to process the removal (see `display_mac.rs`).
-static DISPLAY: LazyLock<parking_lot::Mutex<Option<Display<Cg>>>> =
-    LazyLock::new(|| parking_lot::Mutex::new(None));
-
-/// Create the display once. Errors are returned, never papered over: an agent instance without its display must not
-/// fall back to the user's monitors. Returns the id we own, its bounds and the pixel ratio asked for.
-pub fn ensure() -> Result<(u32, Rect, u32), String> {
-    let mut g = DISPLAY.lock();
-    let scale = crate::agent_mode::scale_from(std::env::var("ATLAS_AGENT_SCALE").ok().as_deref());
-    if g.is_none() {
-        // Concurrent instances take turns configuring displays (a failed lock only costs the ordering).
-        let _turn =
-            ConfigLock::acquire(&std::env::temp_dir().join("atlas-agent-display.lock")).ok();
-        *g = Some(Display::create(Cg::new(), LOGICAL, scale)?);
-    }
-    let d = g.as_ref().expect("just created");
-    Ok((d.id, d.bounds, scale))
-}
-
-/// End the instance: the display is destroyed first, then the app exits with the route's code. Every exit of this
-/// module comes through here (a source test pins it).
-fn leave(app: &AppHandle, route: Exit) {
-    let code = release(&mut *DISPLAY.lock(), route);
-    crate::app_exit::exit(app, code);
-}
-
-/// Destroy the display now, for an exit this module does not own (`RunEvent::Exit`: the updater's restart, the
-/// tray's Quit, a webview-guard exit...). Nothing is left to do when it was never created or is already gone.
-pub fn destroy() {
-    release(&mut *DISPLAY.lock(), Exit::Closing);
-}
-
-/// Write end of the pipe the signal handler talks to (-1 until [`watch_signals`] ran).
-static SIGNAL_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-
-/// SIGTERM (`atlas desktop --agent --stop`), SIGINT and SIGHUP end the instance through [`leave`]: the display is
-/// destroyed instead of left to the OS. The handler only writes the signal number to a pipe (all it may safely do);
-/// a thread reads it and does the work.
-fn watch_signals(app: AppHandle) {
-    extern "C" fn on_signal(sig: libc::c_int) {
-        let fd = SIGNAL_FD.load(std::sync::atomic::Ordering::Relaxed);
-        let byte = sig as u8;
-        // SAFETY: write(2) is async-signal-safe; `fd` is the pipe's write end or -1 (EBADF, ignored).
-        unsafe { libc::write(fd, (&raw const byte).cast(), 1) };
-    }
-    let mut fds = [0 as libc::c_int; 2];
-    // SAFETY: pipe(2) fills two descriptors.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        // i18n-ignore: log
-        eprintln!("atlas-agent: no signal pipe; a signal will not destroy the display first");
-        return;
-    }
-    SIGNAL_FD.store(fds[1], std::sync::atomic::Ordering::Relaxed);
-    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        // SAFETY: installs a handler that only calls write(2).
-        unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };
-    }
-    std::thread::spawn(move || {
-        let mut byte = 0u8;
-        loop {
-            // SAFETY: reads one byte into a live local from the pipe's read end.
-            let n = unsafe { libc::read(fds[0], (&raw mut byte).cast(), 1) };
-            if n == 1 {
-                // i18n-ignore: log
-                eprintln!("atlas-agent: signal {byte}: destroying the virtual display and exiting");
-                leave(&app, Exit::Signal(i32::from(byte)));
-                return;
-            }
-            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return;
-        }
-    });
-}
-
-/// The `NSScreen` of display `id`, by its `NSScreenNumber`.
-fn screen_of(id: u32) -> Option<*mut AnyObject> {
-    use objc2::runtime::AnyClass;
-    let cls = AnyClass::get(c"NSScreen")?;
-    // SAFETY: plain AppKit getters on the main thread; every object is checked for nil before use.
-    unsafe {
-        let screens: *mut AnyObject = msg_send![cls, screens];
-        if screens.is_null() {
-            return None;
-        }
-        let n: usize = msg_send![screens, count];
-        let key = objc2_foundation::NSString::from_str("NSScreenNumber");
-        for i in 0..n {
-            let sc: *mut AnyObject = msg_send![screens, objectAtIndex: i];
-            let desc: *mut AnyObject = msg_send![sc, deviceDescription];
-            let num: *mut AnyObject = msg_send![desc, objectForKey: &*key];
-            if num.is_null() {
-                continue;
-            }
-            let v: u32 = msg_send![num, unsignedIntValue];
-            if v == id {
-                return Some(sc);
-            }
-        }
-    }
-    None
-}
-
-/// An AppKit (bottom-left) rect as a global top-left one.
-fn flip(f: objc2_foundation::NSRect, primary_h: f64) -> Rect {
-    Rect {
-        x: f.origin.x,
-        y: primary_h - (f.origin.y + f.size.height),
-        w: f.size.width,
-        h: f.size.height,
-    }
-}
-
-/// The window's frame now, in global top-left points (AppKit reports bottom-left; `primary_h` flips it).
-fn frame_of(ns: *mut AnyObject, primary_h: f64) -> Rect {
+/// The window's frame now, in global top-left points (AppKit reports bottom-left).
+fn frame_of(w: *mut AnyObject) -> Rect {
     // SAFETY: `-frame` is a plain getter on the live NSWindow, called on the main thread.
-    let f: objc2_foundation::NSRect = unsafe { msg_send![ns, frame] };
-    Rect {
-        x: f.origin.x,
-        y: primary_h - (f.origin.y + f.size.height),
-        w: f.size.width,
-        h: f.size.height,
+    let f: NSRect = unsafe { msg_send![w, frame] };
+    // The flip is its own inverse.
+    cocoa_frame(
+        Rect {
+            x: f.origin.x,
+            y: f.origin.y,
+            w: f.size.width,
+            h: f.size.height,
+        },
+        primary_height(),
+    )
+}
+
+/// `constrainFrameRect:toScreen:` that leaves the frame alone: AppKit's own moves a window that is on no screen onto one.
+extern "C-unwind" fn unconstrained(
+    _w: *mut AnyObject,
+    _cmd: Sel,
+    frame: NSRect,
+    _screen: *mut AnyObject,
+) -> NSRect {
+    frame
+}
+
+/// `backingScaleFactor` of a window that shall be drawn as on a standard monitor (`ATLAS_AGENT_SCALE=1`).
+extern "C-unwind" fn one_to_one(_w: *mut AnyObject, _cmd: Sel) -> f64 {
+    1.0
+}
+
+/// The page was made at the window's own scale, and asks again only when AppKit says that it changed.
+fn say_scale_changed(w: *mut AnyObject) {
+    use objc2_app_kit::{
+        NSBackingPropertyOldScaleFactorKey, NSWindowDidChangeBackingPropertiesNotification,
+    };
+    use objc2_foundation::{NSDictionary, NSNotificationCenter, NSNumber};
+    // SAFETY: a live NSWindow on the main thread; the notification has the one key AppKit's own has.
+    unsafe {
+        let old = NSDictionary::from_slices(
+            &[NSBackingPropertyOldScaleFactorKey],
+            &[&*NSNumber::new_f64(2.0)],
+        );
+        let center = NSNotificationCenter::defaultCenter();
+        let _: () = msg_send![
+            &*center,
+            postNotificationName: NSWindowDidChangeBackingPropertiesNotification,
+            object: w,
+            userInfo: &*old,
+        ];
     }
+}
+
+/// What this process's windows of the class of `w` answer to `name` from here on. Only an agent instance does this.
+fn answer_with(w: *mut AnyObject, name: Sel, imp: Imp) {
+    // SAFETY: a live NSWindow, main thread; `imp` has the signature of the method it replaces, whose own type encoding is
+    // used, and `class_replaceMethod` adds it to this class when it was inherited.
+    unsafe {
+        let class = objc2::ffi::object_getClass(w);
+        let method = objc2::ffi::class_getInstanceMethod(class, name);
+        let types = objc2::ffi::method_getTypeEncoding(method);
+        objc2::ffi::class_replaceMethod(class.cast_mut(), name, imp, types);
+    }
+}
+
+/// Put `w` where no display shows it. Returns the frame it was given and the displays it was judged by.
+fn place(w: *mut AnyObject, size: (f64, f64)) -> (Rect, Vec<Rect>) {
+    let displays = displays();
+    let target = away(&displays, size);
+    let f = cocoa_frame(target, primary_height());
+    let frame = NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h));
+    // SAFETY: Tauri's live NSWindow on the main thread. Its own `set_position` on a window that has never been shown is
+    // applied later, which left the frame on the user's monitor at the moment of the check (first agent run).
+    unsafe {
+        let _: () = msg_send![w, setLevel: BELOW_DESKTOP];
+        let _: () = msg_send![w, setFrame: frame, display: false];
+    }
+    (target, displays)
 }
 
 /// `ATLAS_AGENT_DRYRUN=1` (agent instances only): do everything up to the show, log the decision, never order the
-/// window in, and exit. The proof that the decision is right before a real window is risked.
+/// window in, and exit.
 fn dry_run() -> bool {
     std::env::var("ATLAS_AGENT_DRYRUN").is_ok_and(|v| v == "1")
 }
@@ -152,79 +113,56 @@ fn dry_run() -> bool {
 fn refuse(app: &AppHandle, why: &str) {
     // i18n-ignore: log
     eprintln!("atlas-agent: REFUSED to show the window: {why}");
-    leave(app, Exit::Refused);
+    crate::app_exit::exit(app, 3);
 }
 
-/// Move `win` onto the agent display and show it without activating the app, but only if [`show_decision`] says
-/// the placement is provably on our own display. Anything else hides the window and ends the instance (exit 3).
+/// Order `win` in where no display shows it, without activating the app, but only if [`show_decision`] says so of the
+/// frame AppKit reports. Anything else keeps it hidden and ends the instance (exit 3).
 pub fn park_and_show(app: &AppHandle, win: &tauri::Window) {
-    let (display_id, bounds, scale) = match ensure() {
-        Ok(b) => b,
-        Err(e) => return refuse(app, &format!("no virtual display ({e})")),
+    let Ok(ns) = win.ns_window() else {
+        return refuse(app, "the window has no NSWindow");
     };
+    let w = ns.cast::<AnyObject>();
+    if !Window(w).supported() {
+        return refuse(app, "this macOS pauses a page that no display shows");
+    }
+    // SAFETY: `extern "C-unwind"` functions of the signatures those two methods have.
+    unsafe {
+        answer_with(
+            w,
+            sel!(constrainFrameRect:toScreen:),
+            std::mem::transmute::<extern "C-unwind" fn(_, _, _, _) -> _, Imp>(unconstrained),
+        );
+        if scale_from(std::env::var("ATLAS_AGENT_SCALE").ok().as_deref()) == 1 {
+            answer_with(
+                w,
+                sel!(backingScaleFactor),
+                std::mem::transmute::<extern "C-unwind" fn(_, _) -> _, Imp>(one_to_one),
+            );
+            say_scale_changed(w);
+        }
+    }
     let size = win
         .outer_size()
         .ok()
         .zip(win.scale_factor().ok())
-        .map_or((f64::from(LOGICAL.0), f64::from(LOGICAL.1)), |(s, f)| {
+        .map_or(LOGICAL, |(s, f)| {
             (f64::from(s.width) / f, f64::from(s.height) / f)
         });
-    let size = crate::agent_mode::fit_size(size, bounds);
-    let Ok(ns) = win.ns_window() else {
-        return refuse(app, "the window has no NSWindow");
-    };
-    let w = ns as *mut AnyObject;
-    // Place it with AppKit itself, synchronously: Tauri's `set_position` on a window that has never been shown is
-    // applied later, which left the frame on the user's monitor at the moment of the check (first agent run).
-    let primary_h = crate::display_mac::primary_height();
-    let Some(screen) = screen_of(display_id) else {
-        return refuse(app, "AppKit has no screen for our virtual display");
-    };
-    // SAFETY: plain getter on a live NSScreen, main thread.
-    let allowed = flip(unsafe { msg_send![screen, visibleFrame] }, primary_h);
-    let top_left = crate::agent_mode::target_frame(bounds, allowed, size);
-    let target = crate::agent_mode::cocoa_frame(top_left, primary_h);
-    let frame = objc2_foundation::NSRect::new(
-        objc2_foundation::NSPoint::new(target.x, target.y),
-        objc2_foundation::NSSize::new(target.w, target.h),
-    );
-    // SAFETY: Tauri's live NSWindow on the main thread (`show_main` runs there); `setFrame:display:` takes a rect.
-    unsafe {
-        let _: () = msg_send![w, setFrame: frame, display: false];
-    }
-    // What AppKit would make of that frame when the window is ordered in (it moves a window out of the reserved
-    // menu-bar band): asked of AppKit itself, before anything is shown.
-    let placed: objc2_foundation::NSRect = unsafe { msg_send![w, frame] };
-    // SAFETY: `constrainFrameRect:toScreen:` is a pure function of the rect and the live screen.
-    let constrained: objc2_foundation::NSRect =
-        unsafe { msg_send![w, constrainFrameRect: placed, toScreen: screen] };
-    // The last check, in code, before a single pixel can reach a screen. Every fact is read LIVE after the
-    // placement: where AppKit really put the window, every active display, the mode of the one we own.
-    let displays = crate::display_mac::active_displays();
-    let facts = Facts {
-        own_id: display_id,
-        logical: (f64::from(LOGICAL.0), f64::from(LOGICAL.1)),
-        scale,
-        displays: &displays,
-        own_mode: crate::display_mac::display_mode(display_id),
-        target: top_left,
-        frame: frame_of(w, crate::display_mac::primary_height()),
-        constrained: flip(constrained, crate::display_mac::primary_height()),
-    };
-    let granted = match show_decision(&facts) {
+    let (target, displays) = place(w, size);
+    let granted = match show_decision(frame_of(w), target, &displays) {
         Ok(g) => g,
         Err(e) => return refuse(app, &e),
     };
     if dry_run() {
         // i18n-ignore: log
         eprintln!(
-            "atlas-agent: DRYRUN decision: would show {:?} on display {display_id} (not ordered in)",
-            facts.frame
+            "atlas-agent: DRYRUN decision: would show {target:?}, on no display (not ordered in)"
         );
-        leave(app, Exit::DryRun);
-        return;
+        return crate::app_exit::exit(app, 0);
     }
     order_front(w, granted);
+    Window(w).set_visible(true);
 }
 
 /// The one place an agent window is ordered in. `orderFront:` shows it without making it key and without activating
@@ -236,60 +174,46 @@ fn order_front(w: *mut AnyObject, _granted: ShowGranted) {
     }
 }
 
-/// Keep watching, for the life of the process, that every visible window of this agent instance is wholly on the
-/// display we own; if one is not (the placement check passed once and something moved it later), hide it at once
-/// and say so. Second line behind [`show_decision`]. Cheap: one main-thread hop every 250 ms.
+/// Keep watching, for the life of the process, that no display shows a window of this agent instance (one may be plugged
+/// in where it stands) and that its pages go on: macOS takes the visible bit back when the Mac locks or its screen
+/// sleeps. Cheap: one main-thread hop every 250 ms.
 pub fn guard_user_displays(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let app = app.clone();
     STARTED.call_once(move || {
-        watch_signals(app.clone());
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 let a = app.clone();
-                let _ = app.run_on_main_thread(move || hide_if_off_our_display(&a));
+                let _ = app.run_on_main_thread(move || a.windows().values().for_each(keep_away));
             }
         });
     });
 }
 
-/// The display we own, for the watchdog. `Err(())` while `ensure` holds the lock: creating the display services the
-/// main run loop (`select_hidpi_mode`), which runs the watchdog's tick on the SAME thread, and the mutex is not
-/// reentrant, so a blocking lock there deadlocked agent starts ("window was not shown after 90s"). Mid-creation no
-/// window has been ordered in yet, so the tick has nothing to check and is skipped.
-fn own_display() -> Result<Option<u32>, ()> {
-    DISPLAY
-        .try_lock()
-        .map(|g| g.as_ref().map(|d| d.id))
-        .ok_or(())
-}
-
-fn hide_if_off_our_display(app: &AppHandle) {
-    let Ok(own) = own_display() else { return };
-    let primary_h = crate::display_mac::primary_height();
-    let displays = crate::display_mac::active_displays();
-    for win in app.windows().values() {
-        let Ok(ns) = win.ns_window() else { continue };
-        let w = ns as *mut AnyObject;
-        // SAFETY: plain getter on Tauri's live NSWindow, on the main thread.
-        let visible: bool = unsafe { msg_send![w, isVisible] };
-        if !visible {
-            continue;
-        }
-        let frame = frame_of(w, primary_h);
-        // No display of ours yet means no window may be visible at all.
-        let why = match own {
-            Some(id) => crate::agent_mode::watchdog_verdict(frame, id, &displays),
-            None => Some("no virtual display exists yet".into()),
-        };
-        let Some(why) = why else { continue };
+fn keep_away(win: &tauri::Window) {
+    let Ok(ns) = win.ns_window() else { return };
+    let w = ns.cast::<AnyObject>();
+    // SAFETY: plain getter on Tauri's live NSWindow, on the main thread.
+    if !unsafe { msg_send![w, isVisible] } {
+        return;
+    }
+    let frame = frame_of(w);
+    if shown_on(frame, &displays()).is_some() {
         // i18n-ignore: log
-        eprintln!("atlas-agent: a window was visible where it must not be ({why}); hiding it");
-        // SAFETY: `orderOut:` takes a sender or nil.
-        unsafe {
-            let _: () = msg_send![w, orderOut: std::ptr::null::<AnyObject>()];
+        eprintln!("atlas-agent: a display reached the window at {frame:?}; moving it away");
+        let (_, now) = place(w, (frame.w, frame.h));
+        if shown_on(frame_of(w), &now).is_some() {
+            // SAFETY: `orderOut:` takes a sender or nil.
+            unsafe {
+                let _: () = msg_send![w, orderOut: std::ptr::null::<AnyObject>()];
+            }
+            return;
         }
+    }
+    let mut page = Window(w);
+    if page.state() & crate::capture::occlusion::VISIBLE == 0 {
+        page.set_visible(true);
     }
 }
 
@@ -334,20 +258,6 @@ mod tests {
             .filter(|(_, s)| code(s).contains(needle))
             .map(|(n, _)| n)
             .collect()
-    }
-
-    /// Incident (2026-10-26, agent starts hanging "window was not shown after 90s"): `ensure` holds DISPLAY while
-    /// creating the display, which services the run loop and runs the watchdog's tick on the same thread. The tick's
-    /// read must not block on the held lock (parking_lot is not reentrant: a blocking lock there is a deadlock).
-    #[test]
-    fn the_watchdog_read_does_not_block_while_the_display_is_being_created() {
-        let held = super::DISPLAY.lock();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(super::own_display()).unwrap());
-        let r = rx.recv_timeout(atlas_core::scaling::HANG);
-        drop(held);
-        assert_eq!(r, Ok(Err(())), "the watchdog read blocked on the held lock");
-        assert_eq!(super::own_display(), Ok(None));
     }
 
     /// Incident (agent window on the user's built-in display for ~25 s): with `ATLAS_AGENT=1` nothing may order a

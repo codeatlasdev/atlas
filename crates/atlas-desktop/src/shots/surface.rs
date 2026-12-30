@@ -1,8 +1,8 @@
 //! The windows capture draws: the crosshair overlay (one per display), the quick-access stack, the recording HUD,
 //! the editor and pinned screenshots. Every one of them is shown through [`show`], the single place a capture
 //! window is ordered in, because that is where the agent-instance rule lives: an agent instance (`ATLAS_AGENT=1`)
-//! never shows anything on the user's displays, so there it goes through `agent_display::park_and_show` (the
-//! virtual display and the watchdog) and the overlay, which is meant to cover a real screen, is not built at all.
+//! never shows anything on the user's displays, so there it goes through `agent_display::park_and_show`
+//! (outside every display, watched) and the overlay, which is meant to cover a real screen, is not built at all.
 //!
 //! All of them are listed in [`Surface`] with their label, size and behaviour (pure data, tested), so "which
 //! windows can capture create" has one answer and the capture filter can exclude them all by label.
@@ -284,7 +284,7 @@ pub enum Placement {
     /// The user's app: size and position are set as asked.
     SizeAndPosition,
     /// An agent instance: the position is never set (a global point is a real display, and a visible agent window
-    /// there ends the instance), only the size; a visible window is parked again so it stays inside the virtual one.
+    /// there ends the instance), only the size; a visible window is parked again.
     SizeThenPark,
 }
 
@@ -348,7 +348,7 @@ pub fn place(app: &AppHandle, win: &WebviewWindow, frame: Rect) {
     relayout(placement(focus_allowed), &mut Live { app, win }, frame);
 }
 
-/// Order `win` in. The user's app shows it; an agent instance only through the guarded virtual display path.
+/// Order `win` in. The user's app shows it; an agent instance only outside every display.
 ///
 /// Capture runs on worker threads (ScreenCaptureKit blocks), and AppKit window calls trap off the main thread
 /// (`park_and_show` moves the frame; incident of the first agent run: SIGTRAP in `setFrame:display:`), so the whole
@@ -797,7 +797,7 @@ mod placement_tests {
         }
     }
 
-    /// A visible agent window is parked again after a resize so it stays inside the virtual display; one that is not
+    /// A visible agent window is parked again after a resize; one that is not
     /// shown yet is left for `show` to park.
     #[test]
     fn an_agent_window_is_parked_again_only_when_it_is_visible() {

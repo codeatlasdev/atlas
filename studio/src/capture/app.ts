@@ -141,7 +141,7 @@ async function bridgeInfo(env: SceneEnv): Promise<BridgeInfo | undefined> {
 
 /**
  * The environment of the instance Studio spawns. `ATLAS_AGENT=1` makes it an agent instance (debug build): no Dock
- * icon, never focused, window on a private virtual display, so a capture can never appear on the user's desktop.
+ * icon, never focused, window outside every display, so a capture can never appear on the user's desktop.
  * HOME and ATLAS_HOSTD_DIR isolate everything else (the bridge socket lives under HOME).
  */
 export function appEnv(home: string, hostdDir: string, atlasBin: string, path: string): Record<string, string> {

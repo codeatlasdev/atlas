@@ -246,7 +246,7 @@ Agent instances keep a WebKit store each (WKWebView ignores `HOME`); `--stop` de
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Isolated instance (own HOME, hostd, bridge; `--stop`, `--gc`) | yes (private virtual display) | yes: own headless sway + own D-Bus session under `/tmp/atlas-agent-<name>/run`; never your Wayland/X11/D-Bus session | no |
+| Isolated instance (own HOME, hostd, bridge; `--stop`, `--gc`) | yes (window outside every display) | yes: own headless sway + own D-Bus session under `/tmp/atlas-agent-<name>/run`; never your Wayland/X11/D-Bus session | no |
 | `debug info\|state\|eval\|logs\|wait\|click\|type\|a11y\|perf\|resize` | yes | yes | no |
 | `debug shot` page, `--selector`, `--rect`, `--window` | yes (WKWebView snapshot, ScreenCaptureKit) | yes: `grim` reads the instance's own compositor (needs `sway`, `grim`); `--full` too; rects are the page's CSS px | no |
 | `debug record` (`--seconds N` or `--until <selector>`, `--fps`) | yes (ScreenCaptureKit, `.mov`) | yes: `grim` frames of the instance's compositor piped to `ffmpeg` (needs `ffmpeg` with libx264), constant-rate H.264 in `.mov`/`.mp4`; the result says the `frames` really grabbed and `max_gap_ms`, so a slow machine shows as fewer frames, not a faster video | no |

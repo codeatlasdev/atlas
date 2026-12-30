@@ -1,5 +1,5 @@
 // Where the app window starts inside a capture frame. The recorder's frame is a few px taller than the window: the
-// first rows are the wallpaper of the private virtual display (a bright sliver), then the window. Used whole, the
+// first rows are what is behind it (a bright sliver), then the window. Used whole, the
 // sliver lands above the window's bezel and reads as structure crossing its top edge (`frame/window-cropped`).
 //
 // The window's own top rows are a smooth vertical ramp (bezel highlight into the toolbar, a few levels per row); the

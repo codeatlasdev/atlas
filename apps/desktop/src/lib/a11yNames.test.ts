@@ -56,7 +56,7 @@ test("a search field with only a placeholder is still named by it; an explicit l
 
 test("the tab strip's + menu trigger is a button with its own name", async () => {
 	const { default: NewTabMenu } = await import("./components/panes/NewTabMenu.svelte");
-	const t = render(NewTabMenu, { groupId: "g", onrename: () => {} });
+	const t = render(NewTabMenu, { groupId: "g" });
 	await tick();
 	const trigger = t.querySelector("[aria-haspopup=menu]");
 	expect(trigger.tagName).toBe("BUTTON");

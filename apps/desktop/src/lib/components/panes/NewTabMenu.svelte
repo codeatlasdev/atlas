@@ -1,8 +1,7 @@
 <script lang="ts">
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
-	/** The "+" menu of a tab strip: new terminal/agent/panel/changes/PR tabs, split, rename, close. */
-	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { closeGroup } from "#lib/shell/closeTab.ts";
+	/** The "+" menu of a tab strip: what a new tab can be. What is done to a tab is in the tab's own menu (right click). */
+	import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import {
 		FileCode2,
 		FileDiff,
@@ -12,24 +11,22 @@
 		ScrollText,
 		SquareTerminal,
 	} from "@lucide/svelte";
-	import { errText } from "#lib/api.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { openDiff } from "#lib/stores/files.svelte.ts";
 	import { pr } from "#lib/stores/pr.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
-	import { hasTermView, reloadTermView } from "#lib/stores/termViews.ts";
-	import { pinned } from "#lib/stores/tabs.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { groupId, onrename }: { groupId: string; onrename: (tabId: string) => void } = $props();
+	let { groupId }: { groupId: string } = $props();
 
 	const g = $derived(ws.group(groupId));
-	const active = $derived(ws.tab(g?.activeTab));
 	const w = $derived(ws.worktree(g?.worktreeId));
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId));
+	/** One agent, the default: another one is chosen in Settings, or inside the chat. */
+	const agent = $derived(agents.first());
 	const newTabKey = $derived(shortcutFor("workspace::NewTerminal"));
 
 	function openKind(kind: "services" | "logs" | "config") {
@@ -60,15 +57,16 @@
 		{m.crew_chat_header_terminal()}
 		<span class="kbd">{shortcutFor("workspace::NewTerminal") ?? ""}</span>
 	</DropdownMenuItem>
-	{#each agents.list.filter((a) => a.installed) as a (a.id)}
-		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, a.id, { groupId, chat: false })}>
-			{#snippet icon()}<AgentLogo agent={a.id} bare />{/snippet}
-			{m.workbench_new_tab_menu_new_session({ label: a.label })}
-		</DropdownMenuItem>
-	{/each}
 	{#if w && !w.hostId}
 		<Lazy load={() => import("./ChatMenu.svelte")} props={{ worktreeId: w.id, groupId }} />
 	{/if}
+	{#if agent}
+		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, agent.id, { groupId, chat: false })}>
+			{#snippet icon()}<AgentLogo agent={agent.id} bare />{/snippet}
+			{m.workbench_new_tab_menu_agent_terminal({ label: agent.label })}
+		</DropdownMenuItem>
+	{/if}
+	{#if w && project?.kind !== "folder"}<DropdownMenuSeparator />{/if}
 	{#if project && project.kind !== "folder"}
 		<DropdownMenuItem onclick={() => openKind("services")}>
 			{#snippet icon()}<LayoutGrid />{/snippet}
@@ -91,32 +89,6 @@
 		<DropdownMenuItem onclick={() => pr.openTab(w.id)}>
 			{#snippet icon()}<GitPullRequest />{/snippet}
 			{m.workbench_tab_pull_request()}
-		</DropdownMenuItem>
-	{/if}
-	<DropdownMenuItem onclick={() => g?.activeTab && ws.split(groupId, "h", g.activeTab)}>
-		{m.workbench_new_tab_menu_split_right()}
-		<span class="kbd">{shortcutFor("pane::SplitRight") ?? ""}</span>
-	</DropdownMenuItem>
-	<DropdownMenuItem onclick={() => g?.activeTab && ws.split(groupId, "v", g.activeTab)}>
-		{m.workbench_new_tab_menu_split_down()}
-		<span class="kbd">{shortcutFor("pane::SplitDown") ?? ""}</span>
-	</DropdownMenuItem>
-	{#if active}
-		{#if !pinned(active)}<DropdownMenuItem onclick={() => onrename(active.id)}>
-				{m.workbench_new_tab_menu_rename_tab()}
-			</DropdownMenuItem>{/if}
-		{#if hasTermView(active.id)}
-			<DropdownMenuItem onclick={() => void reloadTermView(active.id).catch((e) => toast.error(errText(e)))}>
-				{m.workbench_new_tab_menu_reload_terminal()}
-			</DropdownMenuItem>
-		{/if}
-		<DropdownMenuItem onclick={() => void closeGroup(groupId, active.id)}>
-			{m.workbench_new_tab_menu_close_others()}
-			<span class="kbd">{shortcutFor("pane::CloseOtherItems") ?? ""}</span>
-		</DropdownMenuItem>
-		<DropdownMenuItem onclick={() => void closeGroup(groupId)}>
-			{m.workbench_new_tab_menu_close_all()}
-			<span class="kbd">{shortcutFor("pane::CloseAllItems") ?? ""}</span>
 		</DropdownMenuItem>
 	{/if}
 </DropdownMenu>

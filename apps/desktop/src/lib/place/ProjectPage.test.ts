@@ -4,8 +4,16 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // The project's page on the real stores: what waits, who works, and nothing about a team while there is none.
+/** A computer was chosen for the project and the list of computers cannot be read. */
+let unread = false;
+const launched: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (cmd) => (cmd === "project_git_info" ? { url: "https://github.com/acme/shop.git" } : {}),
+	invoke: async (cmd) => {
+		if (cmd === "computers_list" && unread) throw "hostd is not answering";
+		if (cmd === "settings_get" && unread) return { runOn: { computer: { shop: "n-build" }, same: {} } };
+		if (cmd === "agent_command") launched.push(cmd);
+		return cmd === "project_git_info" ? { url: "https://github.com/acme/shop.git" } : {};
+	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
@@ -113,4 +121,28 @@ test("alone, the first crewmate is offered in one row that can be said no to for
 	done();
 	expect((await render(servers)).querySelector(".invite")).toBeNull();
 	localStorage.clear();
+});
+
+test("a chosen computer that cannot be read: the words stay in the box and nothing starts", async () => {
+	const { computers } = await import("#lib/computers/computers.svelte.ts");
+	// Other files of the run may have read the computers already.
+	const kept = [computers.list, computers.ready];
+	[computers.list, computers.ready] = [[], false];
+	unread = true;
+	try {
+		const page = await render([{ key: "", name: "This computer", crewmates: [], ok: true }]);
+		const box = page.querySelector("input[aria-label], textarea[aria-label]");
+		box.value = "fix the cart";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		box.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+		await new Promise((r) => setTimeout(r, 100));
+		flushSync();
+		expect(box.value).toBe("fix the cart");
+		expect(ws.view).toBe("project");
+		expect(launched).toEqual([]);
+	} finally {
+		unread = false;
+		[computers.list, computers.ready] = kept;
+	}
 });

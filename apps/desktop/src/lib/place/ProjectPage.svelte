@@ -136,14 +136,19 @@
 			builtinAgent(agents.defaultAgent)?.label ??
 			agents.defaultAgent,
 	);
-	function ask(e: SubmitEvent) {
+	async function ask(e: SubmitEvent) {
 		e.preventDefault();
 		if (!project) return;
-		const id = ws.selected?.repoId === project.id ? ws.selected.id : project.id;
-		toWorkbench(id);
-		const prompt = drafts[project.id]?.trim();
-		void agents.launch(id, undefined, prompt ? { prompt } : { ask: true });
-		drafts[project.id] = "";
+		const repo = project.id;
+		const id = ws.selected?.repoId === repo ? ws.selected.id : repo;
+		// Where `Run on` says; what was typed stays in the box when nothing can start there.
+		const { startIn } = await import("#lib/computers/startIn.ts");
+		const there = await startIn(id);
+		if (!there) return;
+		toWorkbench(there);
+		const prompt = drafts[repo]?.trim();
+		void agents.launch(there, undefined, prompt ? { prompt } : { ask: true });
+		drafts[repo] = "";
 	}
 	const serverKeys = $derived([...new Set(mates.map((mate) => mate.hostKey))]);
 	$effect(() => {

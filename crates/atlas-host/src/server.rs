@@ -231,6 +231,12 @@ impl Hub {
         self.crew_host || self.local_crew.load(Ordering::SeqCst)
     }
 
+    /// A crewmate's pane on a person's own computer is the crewmate's, never one of the person's agents: it is left
+    /// out of what lists and pushes their status. A crew server has no other agents to tell it from.
+    pub(crate) fn hides_pane(&self, pane: &str) -> bool {
+        !self.crew_host && crate::crew::pane::is_crewmate_pane(pane)
+    }
+
     /// Where the desktop's project registry lives (see [`ServeOpts::registry`]).
     pub(crate) fn data_dir(&self) -> &Path {
         &self.registry
@@ -2185,7 +2191,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             .map_err(String::from)
         }
         HostCmd::AgentStatusAll {} => Ok(json!({
-            "panes": hub.agents.all(),
+            "panes": hub.agents.all().into_iter().filter(|(p, _)| !hub.hides_pane(p)).collect::<HashMap<_, _>>(),
             "hook_port": *hub.agents.port.lock(),
             "pending_approvals": hub.agents.pending_approvals(),
         })),

@@ -514,3 +514,13 @@ test("after a host reconnect an unlisted terminal is unknown until the new list"
 	expect(ws.ended(lost)).toBeNull();
 	ws.dispose();
 });
+
+// A crewmate on this computer runs in the same hostd: its terminals are not the person's (the menu bar counted them).
+test("a crewmate's terminal is not one of the person's", async () => {
+	ptyList = async () => [
+		{ pty: "mine", title: "zsh", exited: null, scope: {} },
+		{ pty: "nami", title: "crew:Nami", exited: null, scope: { pane_key: "crew:c1:t1" } },
+	];
+	await ws.syncPtys();
+	expect(Object.keys(ws.ptys)).toEqual(["mine"]);
+});

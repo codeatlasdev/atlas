@@ -17,6 +17,11 @@ pub(super) async fn relay_agent_events(
             Err(RecvError::Closed) => return,
         };
         let Some(hub) = hub.upgrade() else { return };
+        if matches!(ev["ev"].as_str(), Some("agent_status" | "agent_session"))
+            && ev["pane_key"].as_str().is_some_and(|p| hub.hides_pane(p))
+        {
+            continue;
+        }
         // A call a person answered says who, so a card that stays on another desktop or phone reads
         // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
         if ev["ev"] == "agent_approval_done"

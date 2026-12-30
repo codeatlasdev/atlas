@@ -87,6 +87,20 @@ pub(crate) fn via_gateway_ok(
     }
 }
 
+/// Whether a request speaks as a crewmate: one of its routes, or an event of its pane. On a person's own computer
+/// hostd's global token, which every process of the account can read, may not (`docs/crew.md`).
+pub(crate) fn speaks_as_a_crewmate(path: &str, body: &Value) -> bool {
+    if let Some(rest) = path.strip_prefix("/crew/") {
+        return rest
+            .split_once('/')
+            .is_some_and(|(_, sub)| AGENT_ROUTES.contains(&sub));
+    }
+    path.starts_with("/hook/")
+        && body["pane_key"]
+            .as_str()
+            .is_some_and(pane::is_crewmate_pane)
+}
+
 /// Decide whether `caller` may `POST path` with `body` (the parsed JSON, `Null` for a body that is not
 /// JSON, as on `/crew/…` routes).
 pub(crate) fn authorize(caller: &Caller, path: &str, body: &Value) -> Verdict {

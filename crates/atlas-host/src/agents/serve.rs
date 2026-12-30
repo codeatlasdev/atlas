@@ -571,13 +571,20 @@ fn place_of(dir: &str) -> (Option<String>, Option<String>) {
 }
 
 /// Every live agent of this computer, from the root transcript of each and the files of its subagents.
-fn overview_reply(sessions: &Sessions, agents: &AgentHub, rev: Option<&str>) -> Value {
+fn overview_reply(
+    sessions: &Sessions,
+    agents: &AgentHub,
+    rev: Option<&str>,
+    crew_server: bool,
+) -> Value {
     let approvals: HashSet<String> = agents
         .pending_approvals()
         .iter()
         .filter_map(|a| a["pane_key"].as_str().map(str::to_string))
         .collect();
     let mut panes: Vec<(String, AgentStatus)> = agents.live();
+    // `Hub::hides_pane`: on a person's own computer a crewmate is not one of their agents.
+    panes.retain(|(pane, _)| crew_server || !crate::crew::pane::is_crewmate_pane(pane));
     panes.sort_by(|a, b| a.0.cmp(&b.0));
     let mut left = GLANCE_BYTES;
     // Agents of one folder ask git's files once.
@@ -698,6 +705,7 @@ pub(crate) async fn answer(
         return Err("the client left".into());
     }
     let agents = hub.agents.clone();
+    let crew_server = hub.crew_host;
     let done = tokio::task::spawn_blocking(move || {
         let sessions = &agents.sessions;
         match &cmd {
@@ -728,9 +736,15 @@ pub(crate) async fn answer(
                     watch.map(|_| (pane.clone(), sub.map(str::to_string), false)),
                 )
             }
-            HostCmd::AgentsOverview { rev } => {
-                (Ok(overview_reply(sessions, &agents, rev.as_deref())), None)
-            }
+            HostCmd::AgentsOverview { rev } => (
+                Ok(overview_reply(
+                    sessions,
+                    &agents,
+                    rev.as_deref(),
+                    crew_server,
+                )),
+                None,
+            ),
             _ => (Err("not a session command".into()), None),
         }
     })

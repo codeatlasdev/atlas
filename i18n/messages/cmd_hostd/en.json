@@ -245,6 +245,7 @@
 	"cmd_hostd_telegram_voice_unreadable": "I could not read that voice note.",
 	"cmd_hostd_telegram_voice_which": "Which crewmate? Send the voice note with the caption /task <name>",
 	"cmd_hostd_term_came_back": "The computer or its terminal host stopped here. This is a new shell; nothing of the old program was run.",
+	"cmd_hostd_term_crewmate": "crewmate",
 	"cmd_hostd_term_unknown_loss": "Not closed: Atlas can't tell what is running in {pty}. Run it again with --force to end it anyway.",
 	"cmd_hostd_term_would_lose": "Not closed: {name} has work running (helpers: {helpers}, commands: {commands}). Run it again with --force to end it anyway.",
 	"cmd_hostd_terminal_untitled": "terminal",

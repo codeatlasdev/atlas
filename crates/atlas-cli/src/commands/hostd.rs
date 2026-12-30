@@ -797,6 +797,37 @@ pub enum TermCommands {
     },
 }
 
+/// The rows of `atlas term ls`.
+fn print_terminals(ptys: &Value) {
+    for p in ptys.as_array().into_iter().flatten() {
+        let state = match &p["exited"] {
+            Value::Null => "running".to_string(),
+            e => format!("exited {}", e["code"]),
+        };
+        let argv: Vec<&str> = p["argv"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        // A crewmate's terminal is listed as the crewmate's, whatever title its agent set.
+        let whose = match p["scope"]["pane_key"].as_str() {
+            Some(k) if k.starts_with("crew:") => {
+                format!("  [{}]", t!("cmd_hostd_term_crewmate"))
+            }
+            _ => String::new(),
+        };
+        println!(
+            "{}  {:<10}  {}  {}  {}{whose}",
+            p["pty"].as_str().unwrap_or(""),
+            state,
+            p["cwd"].as_str().unwrap_or(""),
+            argv.join(" "),
+            p["title"].as_str().unwrap_or("")
+        );
+    }
+}
+
 #[derive(Debug, Args)]
 pub struct TermArgs {
     #[command(subcommand)]
@@ -827,28 +858,7 @@ impl AtlasCommand for TermArgs {
         match &self.command {
             TermCommands::Ls => {
                 let v = c.call("pty_list", json!({})).await?;
-                out(&v["ptys"], &|ptys| {
-                    for p in ptys.as_array().into_iter().flatten() {
-                        let state = match &p["exited"] {
-                            Value::Null => "running".to_string(),
-                            e => format!("exited {}", e["code"]),
-                        };
-                        let argv: Vec<&str> = p["argv"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(Value::as_str)
-                            .collect();
-                        println!(
-                            "{}  {:<10}  {}  {}  {}",
-                            p["pty"].as_str().unwrap_or(""),
-                            state,
-                            p["cwd"].as_str().unwrap_or(""),
-                            argv.join(" "),
-                            p["title"].as_str().unwrap_or("")
-                        );
-                    }
-                });
+                out(&v["ptys"], &print_terminals);
             }
             TermCommands::Read { pty, lines } => {
                 let v = c

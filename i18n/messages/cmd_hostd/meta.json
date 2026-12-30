@@ -132,6 +132,7 @@
 	"cmd_hostd_telegram_voice_unreadable": "Telegram reply when a voice note could not be downloaded or decoded.",
 	"cmd_hostd_telegram_voice_which": "Telegram reply to a voice note when more than one crewmate exists and the caption names none.",
 	"cmd_hostd_term_came_back": "Line hostd writes into a terminal between its old screen and the new shell",
+	"cmd_hostd_term_crewmate": "Mark after a terminal of `atlas term ls` that is a crewmate's, not the person's. i18n-allow dnt:crewmate",
 	"cmd_hostd_term_unknown_loss": "atlas term kill refused: the host could not say what runs in the terminal.",
 	"cmd_hostd_term_would_lose": "atlas term kill refused: the terminal has helpers or commands running, or a program in front.",
 	"cmd_hostd_terminal_untitled": {

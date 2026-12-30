@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "5863b0fe771fe2a850c7e89dd050c3ed5ffd46c1"
+source_sha: "fddac86ea5b33d7ee29af2746640735b76b8d8c2"
 translation: machine
 ---
 
@@ -39,6 +39,8 @@ O `atlas hostd` em execução passa a hospedar crewmates, continua ligado enquan
 | Regras de egress, limites de memória, containers, navegadores | sim | não |
 | Sair do GitHub pelo Atlas | sim | recusado: o login é seu (`gh auth logout`) |
 | Windows | | ainda não comprovado em um PC real: o hostd volta pela sua chave `Run` |
+
+**O que significa "roda como você".** Um crewmate no seu computador é um conjunto de processos da sua própria conta. Ele pode ler e alterar todos os arquivos que você pode, usar suas chaves SSH, perfil do navegador, itens do chaveiro que não pedem confirmação, `gh`, logins de nuvem e de agentes, abrir conexões de rede para qualquer lugar e ler os tokens do hostd, com os quais pode comandar o hostd como você: seus terminais, seus outros crewmates, o próprio modo de permissão. Modos de permissão e política vigiam o que o agente dele está prestes a fazer; não são um muro em volta de um programa que ele executa. Dentro do hostd ele só fala como ele mesmo com o token da tarefa em execução, e o token global de hooks do hostd não fala como um crewmate aqui, mas esse token não é a única coisa que ele consegue ler. Quando isso for demais, dê a ele um servidor, com isolamento.
 
 Os clientes ficam sabendo: `crewmate_list` responde `host: {"always_on": false}`, com `off: {since, until}` da última vez que o computador esteve desligado.
 

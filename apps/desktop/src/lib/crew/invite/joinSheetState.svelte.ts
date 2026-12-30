@@ -147,6 +147,7 @@ export class JoinSheet {
 		this.failure = err;
 		switch (err.kind) {
 			case "unreachable":
+			case "offline":
 				this.step = "unreachable";
 				break;
 			case "invite_newer":
@@ -158,6 +159,7 @@ export class JoinSheet {
 				this.step = "newer";
 				break;
 			case "bad_link":
+			case "code_unknown":
 			case "invite_invalid":
 				this.step = "invalid";
 				break;

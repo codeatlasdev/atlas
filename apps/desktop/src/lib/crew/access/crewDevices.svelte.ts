@@ -46,6 +46,13 @@ export class CrewDevices {
 		return this.pairing ? secondsLeft(this.pairing.p, this.pairing.at, now) : 0;
 	}
 
+	/** A code of the pairing on screen can still be used: the short one outlives the long one. */
+	alive(now: number): boolean {
+		const p = this.pairing;
+		if (!p) return false;
+		return this.left(now) > 0 || now - p.at < (p.p.short_expires_in_s ?? 0) * 1000;
+	}
+
 	/** Read the list; a phone that was not there and is now ends the pairing in progress. */
 	async load() {
 		try {

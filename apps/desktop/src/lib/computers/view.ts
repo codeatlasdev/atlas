@@ -1,5 +1,6 @@
 /** What a person reads about a computer: its state in words, and when a break is worth saying. */
 import { builtinAgent } from "#lib/agentRegistry.ts";
+import { shortCode } from "#lib/crew/join/join.ts";
 import { dateTime, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { Computer, Link, Os } from "./types.ts";
@@ -81,6 +82,12 @@ export function whyWords(code: string | undefined, name: string): string | undef
 			return m.computers_why_ssh({ name });
 		case "computer.bad_code":
 			return m.computers_why_bad_code();
+		case "computer.code_unknown":
+			return m.computers_why_code_unknown();
+		case "computer.offline":
+			return m.computers_why_offline();
+		case "computer.not_confirmed":
+			return m.computers_why_not_confirmed();
 		case "computer.bad_link":
 			return m.computers_why_bad_link();
 		case "computer.needs_person":
@@ -93,16 +100,16 @@ export function whyWords(code: string | undefined, name: string): string | undef
 	}
 }
 
-export const engineName = (id: string): string => builtinAgent(id)?.label ?? id;
-
-/** `macOS · 2 agents working · Installed: omp and Codex`. */
-export function factsLine(c: Computer): string {
-	const agents = c.agents ? m.computers_agents_working({ count: c.agents }) : m.computers_agents_none();
-	const engines = c.engines.length
-		? m.computers_engines_installed({ names: list(c.engines.map(engineName)) })
-		: m.computers_engines_none();
-	return [osName(c.os), agents, engines].join(" · ");
+/** What to do about a computer in the list, in one sentence that does not say its state again. */
+export function rowHint(c: Computer, now: number): string | undefined {
+	const link = shownLink(c, now);
+	if (link === "live") return undefined;
+	if (c.why === "computer.outdated" || link === "update_needed") return m.computers_hint_outdated();
+	if (c.why === "computer.unreachable") return m.computers_hint_unreachable();
+	return whyWords(c.why, c.name);
 }
+
+export const engineName = (id: string): string => builtinAgent(id)?.label ?? id;
 
 /**
  * The computers list with what the person had before: an SSH host they saved that no computer was added by stays
@@ -117,7 +124,9 @@ export function hostsNotAdded(saved: readonly string[], computers: readonly Comp
 export function addFailure(e: unknown, target: string): string {
 	const w = e && typeof e === "object" ? (e as { code?: unknown; message?: unknown }) : undefined;
 	const code = typeof w?.code === "string" ? w.code : undefined;
-	const why = code && whyWords(code, target);
+	// A code or a link is no name to call a computer by.
+	const name = shortCode(target) || target.includes("://") ? m.computers_why_that_computer() : target;
+	const why = code && whyWords(code, name);
 	if (why) return why;
 	const message = typeof e === "string" ? e : typeof w?.message === "string" ? w.message : String(e);
 	return m.computers_add_failed({ why: message });

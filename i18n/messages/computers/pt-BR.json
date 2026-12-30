@@ -1,15 +1,11 @@
 {
-	"computers_access_none": "Nenhum outro computador pode entrar",
-	"computers_access_none_hint": "Um computador que você permitir aparece aqui, e você pode revogar quando quiser.",
 	"computers_access_since": "Permitido em {since}. Visto {seen}.",
 	"computers_access_title": "Quem pode entrar aqui",
 	"computers_add_description": "Um campo só: o código do outro computador, ou usuário@servidor.",
 	"computers_add_failed": "Não funcionou: {why}",
 	"computers_add_failed_title": "Não foi possível adicionar {target}",
-	"computers_add_field": "Código ou usuário@servidor",
 	"computers_add_from_ssh_config": "Do seu SSH config:",
 	"computers_add_mine": "Um computador meu",
-	"computers_add_placeholder": "usuário@servidor, ou cole o código",
 	"computers_add_steps": "Passos",
 	"computers_add_there_add": "Adicionar esta pasta",
 	"computers_add_there_description": "Escolha a pasta dele naquele computador. Nada é copiado.",
@@ -17,11 +13,41 @@
 	"computers_add_there_title": "Adicionar o projeto em {name}",
 	"computers_add_there_up": "Acima",
 	"computers_add_title": "Adicionar um computador",
-	"computers_add_way_code": "no outro computador, abra Configurações, Computadores, Compartilhar este computador, copie o código e cole aqui.",
+	"computers_add_way_code": "no outro computador, abra Computadores e servidores, aperte Mostrar um código deste computador e digite aqui.",
 	"computers_add_way_code_name": "Código",
 	"computers_add_way_ssh": "não precisa levar nada na mão: o Atlas se instala lá por SSH.",
 	"computers_added": "{name} foi adicionado",
+	"computers_agents_idle": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} agente parado",
+				"countPlural=*": "{count} agentes parados"
+			}
+		}
+	],
 	"computers_agents_none": "nenhum agente trabalhando",
+	"computers_agents_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} esperando você",
+				"countPlural=*": "{count} esperando você"
+			}
+		}
+	],
 	"computers_agents_working": [
 		{
 			"declarations": [
@@ -37,9 +63,10 @@
 			}
 		}
 	],
-	"computers_alone": "Por enquanto, só este computador",
 	"computers_engines_installed": "Instalados: {names}",
 	"computers_engines_none": "nenhum agente instalado",
+	"computers_hint_outdated": "Atualize o Atlas naquele computador; depois ele conecta sozinho.",
+	"computers_hint_unreachable": "Veja se ele está ligado e acordado.",
 	"computers_load_error": "Não foi possível ler seus computadores",
 	"computers_more": "Mais opções de {name}",
 	"computers_notice_away": "{name} está fora do ar. O que você vê pode estar velho, e o trabalho pode continuar lá.",
@@ -88,10 +115,9 @@
 	"computers_share_copied": "Copiado",
 	"computers_share_copy": "Copiar o código",
 	"computers_share_expired": "O código expirou",
-	"computers_share_label": "Deixe outro computador seu entrar",
 	"computers_share_left": "Expira em {time}",
 	"computers_share_new": "Mostrar um novo código",
-	"computers_share_show": "Mostrar um código",
+	"computers_share_show_here": "Mostrar um código deste computador",
 	"computers_share_stop": "Parar de compartilhar",
 	"computers_share_title": "Compartilhar este computador",
 	"computers_share_warning": "O código dá acesso total a este computador: arquivos, comandos e agentes. Funciona uma vez, e você ainda confirma aqui.",
@@ -117,11 +143,15 @@
 	"computers_try_again": "Tentar de novo",
 	"computers_why_bad_code": "Esse código está errado, já foi usado ou expirou. Mostre um novo no outro computador.",
 	"computers_why_bad_link": "Isso não é o código de um computador, ou é o deste mesmo.",
+	"computers_why_code_unknown": "Nenhum computador mostra esse código. Confira as letras, ou mostre um novo no outro computador: um código dura 10 minutos e vale uma vez. Um relógio errado em um dos computadores também quebra os códigos.",
 	"computers_why_needs_person": "Só uma pessoa naquele computador pode permitir. Responda a pergunta na tela dele.",
+	"computers_why_not_confirmed": "Ninguém confirmou no outro computador. Mostre um código novo lá e permita quando ele perguntar.",
+	"computers_why_offline": "Este computador está sem internet, então o código não pôde ser procurado. Conecte e tente de novo, ou cole o link longo.",
 	"computers_why_other": "O Atlas não conseguiu falar com esse computador ({code}).",
 	"computers_why_outdated": "{name} usa um Atlas antigo. Atualize o Atlas lá.",
 	"computers_why_removed": "{name} não deixa mais este computador entrar. Adicione de novo.",
 	"computers_why_ssh": "O SSH não chegou em {name}. Veja se `ssh {name}` funciona no terminal.",
+	"computers_why_that_computer": "O outro computador",
 	"computers_why_unknown": "Não há computador com esse nome aqui.",
 	"computers_why_unreachable": "{name} não respondeu. Veja se ele está ligado e acordado e tente de novo.",
 	"computers_yours": "Seus computadores"

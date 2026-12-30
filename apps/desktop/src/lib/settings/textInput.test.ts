@@ -20,7 +20,7 @@ await (
 ).useRealKit("Button", "Select", "Spinner", "StatusChip", "SettingItem", "TextField");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: TextInput } = await import("./TextInput.svelte");
-const { default: SshHosts } = await import("#lib/components/SshHosts.svelte");
+const { default: SshHosts } = await import("#lib/place/SshHosts.svelte");
 
 let app;
 afterEach(() => {

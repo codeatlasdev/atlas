@@ -39,7 +39,7 @@ const { agents } = await import("#lib/stores/agents.svelte.ts");
 const agentList = agents.list;
 const { quick } = await import("#lib/stores/quick.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
-const { default: SshHosts } = await import("./SshHosts.svelte");
+const { default: SshHosts } = await import("#lib/place/SshHosts.svelte");
 const { default: AgentSettings } = await import("./AgentSettings.svelte");
 
 let app;

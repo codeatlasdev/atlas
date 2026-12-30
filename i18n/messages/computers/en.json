@@ -1,15 +1,11 @@
 {
-	"computers_access_none": "No other computer may enter",
-	"computers_access_none_hint": "A computer you allow shows here, and you can revoke it at any time.",
 	"computers_access_since": "Allowed on {since}. Last seen {seen}.",
 	"computers_access_title": "Who may enter here",
 	"computers_add_description": "One field: the code from the other computer, or user@host.",
 	"computers_add_failed": "It did not work: {why}",
 	"computers_add_failed_title": "Could not add {target}",
-	"computers_add_field": "Code or user@host",
 	"computers_add_from_ssh_config": "From your SSH config:",
 	"computers_add_mine": "A computer of mine",
-	"computers_add_placeholder": "user@host, or paste the code",
 	"computers_add_steps": "Steps",
 	"computers_add_there_add": "Add this folder",
 	"computers_add_there_description": "Choose its folder on that computer. Nothing is copied.",
@@ -17,11 +13,41 @@
 	"computers_add_there_title": "Add the project on {name}",
 	"computers_add_there_up": "Up",
 	"computers_add_title": "Add a computer",
-	"computers_add_way_code": "on the other computer, open Settings, Computers, Share this computer, copy the code and paste it here.",
+	"computers_add_way_code": "on the other computer, open Computers and servers, press Show a code for this computer, and type it here.",
 	"computers_add_way_code_name": "Code",
 	"computers_add_way_ssh": "needs nothing carried by hand: Atlas installs itself there over SSH.",
 	"computers_added": "{name} was added",
+	"computers_agents_idle": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} agent not working",
+				"countPlural=*": "{count} agents not working"
+			}
+		}
+	],
 	"computers_agents_none": "no agent working",
+	"computers_agents_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} waiting for you",
+				"countPlural=*": "{count} waiting for you"
+			}
+		}
+	],
 	"computers_agents_working": [
 		{
 			"declarations": [
@@ -37,9 +63,10 @@
 			}
 		}
 	],
-	"computers_alone": "Only this computer so far",
 	"computers_engines_installed": "Installed: {names}",
 	"computers_engines_none": "no agent installed",
+	"computers_hint_outdated": "Update Atlas on that computer, then it connects by itself.",
+	"computers_hint_unreachable": "Check that it is on and awake.",
 	"computers_load_error": "Couldn't read your computers",
 	"computers_more": "More for {name}",
 	"computers_notice_away": "{name} is away. What you see may be old, and work may be going on there.",
@@ -88,10 +115,9 @@
 	"computers_share_copied": "Copied",
 	"computers_share_copy": "Copy the code",
 	"computers_share_expired": "The code expired",
-	"computers_share_label": "Let another computer of yours in",
 	"computers_share_left": "Expires in {time}",
 	"computers_share_new": "Show a new code",
-	"computers_share_show": "Show a code",
+	"computers_share_show_here": "Show a code for this computer",
 	"computers_share_stop": "Stop sharing",
 	"computers_share_title": "Share this computer",
 	"computers_share_warning": "The code gives full access to this computer: files, commands and agents. It works once, and you still confirm here.",
@@ -117,11 +143,15 @@
 	"computers_try_again": "Try again",
 	"computers_why_bad_code": "That code is wrong, already used or expired. Show a new one on the other computer.",
 	"computers_why_bad_link": "That is not a computer's code, or it is this computer's own.",
+	"computers_why_code_unknown": "No computer shows that code. Check the letters, or show a new one on the other computer: a code lasts 10 minutes and works once. A wrong clock on either computer also breaks codes.",
 	"computers_why_needs_person": "Only a person at that computer can allow this. Answer the question on its screen.",
+	"computers_why_not_confirmed": "Nobody said yes on the other computer. Show a new code there and allow it when it asks.",
+	"computers_why_offline": "This computer is offline, so the code could not be looked up. Connect and try again, or paste the long link.",
 	"computers_why_other": "Atlas could not reach that computer ({code}).",
 	"computers_why_outdated": "{name} runs an older Atlas. Update Atlas there.",
 	"computers_why_removed": "{name} no longer lets this computer in. Add it again.",
 	"computers_why_ssh": "SSH could not reach {name}. Check that `ssh {name}` works in a terminal.",
+	"computers_why_that_computer": "The other computer",
 	"computers_why_unknown": "There is no computer with that name here.",
 	"computers_why_unreachable": "{name} did not answer. Check that it is on and awake, then try again.",
 	"computers_yours": "Your computers"

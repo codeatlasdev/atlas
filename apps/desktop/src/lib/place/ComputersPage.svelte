@@ -4,8 +4,7 @@
 	 * running on it, and each server with who lives there. What is done to all of them at once (a new group, pausing,
 	 * integrations, what is new, help) is in the page's "…".
 	 */
-	import { onMount, untrack } from "svelte";
-	import { hostCall } from "#lib/host.ts";
+	import { untrack } from "svelte";
 	import {
 		Laptop,
 		Server,
@@ -35,20 +34,15 @@
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
-	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
-	import { openAgents, showAgent } from "#lib/stores/openAgents.ts";
-	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { Button } from "@codeatlasdev/ui";
 	import { showView } from "#lib/crew/crewViews.ts";
 	import { place } from "#lib/place/place.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import ComputersSettings from "#lib/components/ComputersSettings.svelte";
-	import { rename } from "#lib/computers/actions.ts";
-	import { computers } from "#lib/computers/computers.svelte.ts";
-	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import MyComputers, { page as mine } from "#lib/place/MyComputers.svelte";
+	import Group from "#lib/settings/Group.svelte";
 
 	const open = (hostKey: string) => crewNav.openSettings({ hostKey });
 
@@ -94,31 +88,9 @@
 
 	/** A server that lists a crewmate twice still shows it once. */
 	const oneEach = <T extends { id: string }>(list: T[]) => dedupeBy(list, (c) => c.id);
-	/** What the computer calls itself. */
-	let computer = $state("");
-	onMount(() => {
-		void hostCall<{ hostname: string }>("info")
-			.then((r) => (computer = r.hostname.replace(/\.local$/, "")))
-			.catch(() => {});
-	});
-	/** The agents of this computer: the ones of another are under it, never shown as if they ran here. */
-	const agents = $derived(openAgents().filter((a) => !computers.elsewhere(ws.worktree(a.at)?.computer)));
-	const mine = $derived(computers.list.find((c) => c.here));
-	let section = $state<HTMLElement>();
-	/** The menu gives the focus back to its button as it closes: the field takes it after that. */
-	function addComputer() {
-		setTimeout(() => {
-			const field = section?.querySelector<HTMLInputElement>("[data-add] input");
-			field?.scrollIntoView({ block: "center" });
-			field?.focus();
-		}, 0);
-	}
-	const running = $derived(agents.filter((a) => a.state === "working"));
-	const version = $derived(updates.info?.app.version ?? "");
-	const local = $derived(oneEach(crew.servers.find((h) => h.key === "")?.crewmates ?? []));
 </script>
 
-<section class="computers" aria-labelledby="computers-title" bind:this={section}>
+<section class="computers" aria-labelledby="computers-title">
 	<ViewHeader>
 		{#snippet start()}
 			<ShowSidebar />
@@ -190,7 +162,7 @@
 						{m.common_action_add()}
 					</Button>
 				{/snippet}
-				<DropdownMenuItem onclick={addComputer}>
+				<DropdownMenuItem onclick={() => (mine.addOpen = true)}>
 					{#snippet icon()}<Laptop size={13} />{/snippet}
 					{m.computers_add_mine()}
 				</DropdownMenuItem>
@@ -203,79 +175,46 @@
 	</ViewHeader>
 	<div class="body">
 		<div class="column">
-			<h3>{m.place_this_computer()}</h3>
-			<div class="card">
-				<span class="icon" aria-hidden="true"><Laptop size={20} /></span>
-				<div class="facts">
-					<p class="name">{mine?.name || computer || m.place_this_computer()}</p>
-					<p class="detail">
-						{m.place_computer_running({ count: running.length })}{#if version}{" · " +
-								m.place_atlas_version({ version })}{/if}
-					</p>
-					{#if agents.length || local.length}
-						<div class="who">
-							{#each local as c (c.id)}
-								<button class="chip" onclick={() => void crewNav.openChat("", c.id)}>
-									<CrewmateFace seed={c.id} look={c.look} state="idle" size={20} />{c.name}
-								</button>
-							{/each}
-							{#each agents as a (a.tab.id)}
-								<button class="chip" onclick={() => showAgent(a.tab)}>
-									<AgentLogo agent={a.agent} size={14} />{a.name}
-								</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
-				{#if mine}
-					<Button size="sm" variant="ghost" onclick={() => void rename(mine)}
-						>{m.common_action_rename()}</Button
-					>
-				{/if}
-				<Button size="sm" variant="ghost" onclick={() => updates.show()}>
-					{m.shell_commands_settings()}
-				</Button>
-			</div>
-
-			<ComputersSettings />
+			<MyComputers />
 
 			{#if remoteServers.length}
-				<h3>{m.crew_workspace_sidebar_footer_servers()}</h3>
-				{#each remoteServers as h (h.key)}
-					{@const label = crewServerLabel(h.name)}
-					<div class="card" data-server={h.key}>
-						<span class="icon" aria-hidden="true"><Server size={20} /></span>
-						<div class="facts">
-							<p class="name">
-								{label}
-								<span class="state" class:online={crew.connOf(h) === "ok"}>{statusText(h)}</span>
-								{#if h.paused}<span class="state">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
-							</p>
-							<p class="detail">
-								{m.place_server_lives({ count: h.crewmates.length })}{#if h.version}{" · " +
-										m.place_atlas_version({ version: h.version })}{/if}
-							</p>
-							{#if h.crewmates.length}
-								<div class="who">
-									{#each oneEach(h.crewmates) as c (c.id)}
-										<button class="chip" onclick={() => void crewNav.openChat(h.key, c.id)}>
-											<CrewmateFace seed={c.id} look={c.look} state="idle" size={20} />{c.name}
-										</button>
-									{/each}
-								</div>
+				<Group title={m.crew_workspace_sidebar_footer_servers()}>
+					{#each remoteServers as h (h.key)}
+						{@const label = crewServerLabel(h.name)}
+						<div class="server" data-server={h.key}>
+							<span class="icon" aria-hidden="true"><Server size={20} /></span>
+							<div class="facts">
+								<p class="name">
+									{label}
+									<span class="state" class:online={crew.connOf(h) === "ok"}>{statusText(h)}</span>
+									{#if h.paused}<span class="state">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
+								</p>
+								<p class="detail">
+									{m.place_server_lives({ count: h.crewmates.length })}{#if h.version}{" · " +
+											m.place_atlas_version({ version: h.version })}{/if}
+								</p>
+								{#if h.crewmates.length}
+									<div class="who">
+										{#each oneEach(h.crewmates) as c (c.id)}
+											<button class="chip" onclick={() => void crewNav.openChat(h.key, c.id)}>
+												<CrewmateFace seed={c.id} look={c.look} state="idle" size={20} />{c.name}
+											</button>
+										{/each}
+									</div>
+								{/if}
+							</div>
+							{#if crew.connOf(h) === "unreachable"}
+								<Button size="sm" variant="ghost" onclick={() => void crew.retryServer(h.key)}>
+									{#snippet leading()}<RotateCw size={13} />{/snippet}
+									{m.common_action_retry()}
+								</Button>
 							{/if}
-						</div>
-						{#if crew.connOf(h) === "unreachable"}
-							<Button size="sm" variant="ghost" onclick={() => void crew.retryServer(h.key)}>
-								{#snippet leading()}<RotateCw size={13} />{/snippet}
-								{m.common_action_retry()}
+							<Button size="sm" variant="outlined" onclick={() => open(h.key)}>
+								{m.common_action_open()}
 							</Button>
-						{/if}
-						<Button size="sm" variant="outlined" onclick={() => open(h.key)}>
-							{m.common_action_open()}
-						</Button>
-					</div>
-				{/each}
+						</div>
+					{/each}
+				</Group>
 				<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
 			{/if}
 		</div>
@@ -301,24 +240,15 @@
 	.column {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 16px;
 		max-width: 848px;
 		margin-inline: auto;
 	}
-	h3 {
-		margin: 12px 0 0;
-		font-size: 12px;
-		font-weight: 650;
-		color: var(--ca-text-secondary);
-	}
-	.card {
+	.server {
 		display: flex;
 		align-items: center;
 		gap: 14px;
-		padding: 14px 16px;
-		border-radius: 12px;
-		background: var(--ca-surface-sunken);
-		border: 0.5px solid var(--ca-outline-subtle);
+		padding: 12px 16px;
 	}
 	.icon {
 		display: grid;

@@ -5,7 +5,7 @@ import { changedScenes } from "./changed.ts";
 
 const app = join(import.meta.dir, "..");
 const repo = join(app, "../..");
-const run = (...files: string[]) => changedScenes(app, repo, ["changes", "settings-computers"], files);
+const run = (...files: string[]) => changedScenes(app, repo, ["changes", "computers"], files);
 
 test("a changed component picks the scenes that import it, however deep", () => {
 	expect(run("apps/desktop/src/lib/components/diff/DiffTable.svelte")).toEqual(["changes"]);
@@ -18,6 +18,6 @@ test("words, app styles and the runner itself touch every scene; another scene's
 		"apps/desktop/src/app.css",
 		"apps/desktop/gallery/run.ts",
 	])
-		expect(run(f)).toEqual(["changes", "settings-computers"]);
-	expect(run("apps/desktop/gallery/scenes/settings-computers.ts")).toEqual(["settings-computers"]);
+		expect(run(f)).toEqual(["changes", "computers"]);
+	expect(run("apps/desktop/gallery/scenes/computers.ts")).toEqual(["computers"]);
 });

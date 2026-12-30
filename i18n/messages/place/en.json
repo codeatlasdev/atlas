@@ -7,21 +7,6 @@
 	"place_atlas_version": "Atlas {version}",
 	"place_command_crew": "Go to a crewmate",
 	"place_command_project": "Project page",
-	"place_computer_running": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "{count} agent running",
-				"countPlural=*": "{count} agents running"
-			}
-		}
-	],
 	"place_computers_more": "More for every server",
 	"place_computers_title": "Computers and servers",
 	"place_done_title": "Done today",

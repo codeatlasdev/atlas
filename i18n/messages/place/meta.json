@@ -7,7 +7,6 @@
 	"place_atlas_version": "Version of Atlas on a computer's card. i18n-distinct: product name and a number",
 	"place_command_crew": "Command: show a crewmate's page, or go back to the project",
 	"place_command_project": "Command: show the page of the open project",
-	"place_computer_running": "Card of this computer: how many agents work now",
 	"place_computers_more": "Accessible name of the menu of the Computers and servers page",
 	"place_computers_title": "Sidebar row, page title and command: everything that runs Atlas",
 	"place_done_title": "Project page: folded list of what ended today",

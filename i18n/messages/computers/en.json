@@ -146,6 +146,7 @@
 	"computers_why_bad_code": "That code is wrong, already used or expired. Show a new one on the other computer.",
 	"computers_why_bad_link": "That is not a computer's code, or it is this computer's own.",
 	"computers_why_code_unknown": "No computer shows that code. Check the letters, or show a new one on the other computer: a code lasts 10 minutes and works once. A wrong clock on either computer also breaks codes.",
+	"computers_why_crew_code": "That code is for a crew server or a phone. For a crew server, use Add a crew server, Join with a code or link. To add a computer, press Show a code for this computer on the other one.",
 	"computers_why_needs_person": "Only a person at that computer can allow this. Answer the question on its screen.",
 	"computers_why_not_confirmed": "Nobody said yes on the other computer. Show a new code there and allow it when it asks.",
 	"computers_why_offline": "This computer is offline, so the code could not be looked up. Connect and try again, or paste the long link.",

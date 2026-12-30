@@ -23,13 +23,15 @@ struct Rig {
     client: HostClient,
     _lock: tokio::sync::MutexGuard<'static, ()>,
     /// The person's terminal: its program outlives hostd, so the test ends it.
-    terminal: u32,
+    terminal: Option<u32>,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
         crate::crew::runner::set_test_agent_bin(None);
-        atlas_core::sys::force_kill(self.terminal);
+        if let Some(pid) = self.terminal {
+            atlas_core::sys::force_kill(pid);
+        }
     }
 }
 
@@ -45,15 +47,82 @@ fn repo(dir: &Path, remote: &str) {
     }
 }
 
+/// hostd's hook endpoint: its port and the global token.
+fn endpoint(hostd: &Path) -> (u16, String) {
+    let env = std::fs::read_to_string(crate::paths::hook_endpoint(hostd)).unwrap();
+    let get = |k: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+            .unwrap()
+            .to_string()
+    };
+    (
+        get("ATLAS_HOOK_PORT").parse().unwrap(),
+        get("ATLAS_HOOK_TOKEN"),
+    )
+}
+
+fn post(port: u16, token: &str, route: &str, body: &Value) -> String {
+    use std::io::{Read, Write};
+    let body = body.to_string();
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        s,
+        "POST {route} HTTP/1.1\r\nHost: x\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    s.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+/// A hook of the agent in terminal `a` of the hostd at `hostd`.
+fn says(hostd: &Path, payload: Value) {
+    let body = json!({"pane_key": "a", "payload": payload});
+    let (port, token) = endpoint(hostd);
+    let reply = post(port, &token, "/hook/claude", &body);
+    assert!(reply.starts_with("HTTP/1.1 2"), "{reply}");
+}
+
+/// The person's `claude` in terminal `a` of the hostd at `hostd`, working in `shop`.
+/// Answers the terminal's process, which the caller ends.
+async fn open_shop(me: &HostClient, hostd: &Path, shop: &Path) -> u32 {
+    let made = me
+        .call(
+            "pty_create",
+            json!({"cwd": shop, "argv": ["/bin/sh", "-c", "sleep 600"], "scope": {"pane_key": "a"}}),
+        )
+        .await
+        .unwrap();
+    let list = me.call("pty_list", json!({})).await.unwrap();
+    let pid = list["ptys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["pty"] == made["pty"])
+        .and_then(|p| p["pid"].as_u64())
+        .unwrap_or_else(|| panic!("{list}")) as u32;
+    says(
+        hostd,
+        json!({"event": "session_start", "session_id": "s", "cwd": shop}),
+    );
+    says(
+        hostd,
+        json!({"event": "user_prompt_submit", "session_id": "s", "prompt": "WORDS-OF-MINE"}),
+    );
+    pid
+}
+
 impl Rig {
     /// The person's `claude` works in `shop` (terminal `a`), with `cart.css` and a `.env` changed. The crewmate
     /// agent asks `atlas_agents`, tries to write to `shop/claude`, and answers.
     async fn new() -> Self {
-        Self::on(false).await
+        Self::on(false, true).await
     }
 
     /// On the crew server of [`Rig::new`], or (`own`) on the person's own computer, asked to host crewmates.
-    async fn on(own: bool) -> Self {
+    async fn on(own: bool, shell: bool) -> Self {
         let lock = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let log = tmp.path().join("log");
@@ -105,72 +174,26 @@ impl Rig {
             daemon(&dir).await
         };
         let me = HostClient::connect_dir(&dir, "desktop").await.unwrap();
-        let made = me
-            .call(
-            "pty_create",
-            json!({"cwd": shop, "argv": ["/bin/sh", "-c", "sleep 600"], "scope": {"pane_key": "a"}}),
-        )
-        .await
-        .unwrap();
-        let list = me.call("pty_list", json!({})).await.unwrap();
-        let terminal = list["ptys"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["pty"] == made["pty"])
-            .and_then(|p| p["pid"].as_u64())
-            .unwrap_or_else(|| panic!("{list}")) as u32;
-        let rig = Self {
+        let mut rig = Self {
             tmp,
             me,
             client,
             _lock: lock,
-            terminal,
+            terminal: None,
         };
-        rig.says(json!({"event": "session_start", "session_id": "s", "cwd": shop}));
-        rig.says(
-            json!({"event": "user_prompt_submit", "session_id": "s", "prompt": "WORDS-OF-MINE"}),
-        );
+        if shell {
+            rig.terminal = Some(open_shop(&rig.me, &dir, &shop).await);
+        }
         rig
     }
 
-    /// hostd's hook endpoint: its port and the global token.
     fn endpoint(&self) -> (u16, String) {
-        let file = crate::paths::hook_endpoint(&self.tmp.path().join("hostd"));
-        let env = std::fs::read_to_string(file).unwrap();
-        let get = |k: &str| {
-            env.lines()
-                .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
-                .unwrap()
-                .to_string()
-        };
-        (
-            get("ATLAS_HOOK_PORT").parse().unwrap(),
-            get("ATLAS_HOOK_TOKEN"),
-        )
+        endpoint(&self.tmp.path().join("hostd"))
     }
 
     /// A `POST` to the hook server with `token`: the whole answer.
     fn post(&self, token: &str, route: &str, body: &Value) -> String {
-        use std::io::{Read, Write};
-        let body = body.to_string();
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.endpoint().0)).unwrap();
-        write!(
-            s,
-            "POST {route} HTTP/1.1\r\nHost: x\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        let mut reply = String::new();
-        s.read_to_string(&mut reply).unwrap();
-        reply
-    }
-
-    /// A hook of the person's agent.
-    fn says(&self, payload: Value) {
-        let body = json!({"pane_key": "a", "payload": payload});
-        let reply = self.post(&self.endpoint().1, "/hook/claude", &body);
-        assert!(reply.starts_with("HTTP/1.1 2"), "{reply}");
+        post(self.endpoint().0, token, route, body)
     }
 
     async fn rui(&self, project: &str) -> String {
@@ -496,7 +519,7 @@ async fn a_checkout_with_a_remote_that_was_turned_off_stays_hidden() {
 // On a person's own computer no kernel says which task calls: the task's own token does, and nothing else is let in.
 #[tokio::test(flavor = "multi_thread")]
 async fn on_ones_own_computer_only_the_token_of_my_own_running_task_reaches_my_agents() {
-    let rig = Rig::on(true).await;
+    let rig = Rig::on(true, true).await;
     let id = rig.rui("shop").await;
     let seen = rig.task(&id, "desktop").await;
     assert_eq!(names(&seen), ["shop/claude"], "{seen}");
@@ -554,4 +577,386 @@ async fn on_ones_own_computer_only_the_token_of_my_own_running_task_reaches_my_a
         assert!(!sent.contains(r#""to":"shop/claude""#), "{why}: {sent}");
     }
     assert_eq!(rig.mail().await.len(), written, "something was sent");
+}
+
+/// The line from the computer to the server, which a test may cut.
+type Line = std::sync::Arc<parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>>;
+
+/// What stands for SSH: a pipe to the hostd at `server`, kept in `line`, and none while `down`. `old`: the server answers
+/// as one from before `my_work`, whose `info` does not name it.
+fn wire(
+    server: PathBuf,
+    line: Line,
+    down: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    old: bool,
+) -> crate::crew::relay::Connector {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    crate::crew::relay::Connector::new(std::sync::Arc::new(move |_| {
+        let (server, line, down) = (server.clone(), line.clone(), down.clone());
+        Box::pin(async move {
+            if down.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("down".to_string());
+            }
+            let token = crate::paths::read_token(&server).map_err(|e| e.to_string())?;
+            let socket = tokio::net::UnixStream::connect(crate::paths::socket(&server))
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut socket = tokio::io::BufReader::new(socket);
+            let hello = format!("{}\n", crate::protocol::hello_line(&token, "mac"));
+            socket
+                .write_all(hello.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut answered = String::new();
+            socket
+                .read_line(&mut answered)
+                .await
+                .map_err(|e| e.to_string())?;
+            let (near, far) = tokio::io::duplex(1 << 16);
+            *line.lock() = Some(tokio::spawn(async move {
+                let (mut asked, mut answers) = tokio::io::split(far);
+                let (read, mut write) = tokio::io::split(socket);
+                let mut read = tokio::io::BufReader::new(read).lines();
+                let back = async move {
+                    while let Ok(Some(mut l)) = read.next_line().await {
+                        if old {
+                            l = l.replace("\"my_work\",", "");
+                        }
+                        l.push('\n');
+                        if answers.write_all(l.as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                tokio::select! {
+                    _ = tokio::io::copy(&mut asked, &mut write) => {}
+                    () = back => {}
+                }
+            }));
+            let (r, w) = tokio::io::split(near);
+            Ok(crate::crew::relay::Link {
+                client: HostClient::over(r, w),
+                keep: None,
+            })
+        })
+    }))
+}
+
+/// The person's computer, with its own hostd and an agent working in its clone of `shop`.
+struct Mac {
+    me: HostClient,
+    terminal: u32,
+    line: Line,
+    down: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    shop: PathBuf,
+}
+
+impl Drop for Mac {
+    fn drop(&mut self) {
+        atlas_core::sys::force_kill(self.terminal);
+    }
+}
+
+impl Mac {
+    async fn new(rig: &Rig) -> Mac {
+        Mac::to(rig, false).await
+    }
+
+    async fn to(rig: &Rig, old: bool) -> Mac {
+        let tmp = rig.tmp.path().join("mac");
+        let shop = tmp.join("shop");
+        repo(&shop, "git@github.com:codeatlasdev/shop.git");
+        std::fs::write(shop.join("mac-only.css"), "a{}").unwrap();
+        std::fs::write(shop.join(".env"), "KEY=1").unwrap();
+        let home = tmp.join("home");
+        std::fs::create_dir_all(home.join("desktop")).unwrap();
+        std::fs::write(
+            home.join("desktop/crew-servers.json"),
+            json!([
+                {"host": "atlas-crew@box", "name": "Ship"},
+                {"host": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809", "name": "Luan's", "transport": "iroh"},
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        let (line, down) = (Line::default(), std::sync::Arc::default());
+        let dir = tmp.join("hostd");
+        let server = rig.tmp.path().join("hostd");
+        let opts = ServeOpts {
+            no_mobile_relay: true,
+            mobile_loopback: true,
+            registry: Some(home),
+            crew_relay: Some(wire(
+                server,
+                line.clone(),
+                std::sync::Arc::clone(&down),
+                old,
+            )),
+            ..Default::default()
+        };
+        start(&dir, opts).await;
+        let me = HostClient::connect_dir(&dir, "desktop").await.unwrap();
+        let terminal = open_shop(&me, &dir, &shop).await;
+        Mac {
+            me,
+            terminal,
+            line,
+            down,
+            shop,
+        }
+    }
+
+    fn cut(&self) {
+        self.down.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.line.lock().take().unwrap().abort();
+    }
+
+    fn mend(&self) {
+        self.down.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    async fn mail(&self) -> Vec<Value> {
+        self.me.call("mail_list", json!({})).await.unwrap()["messages"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    /// What `atlas agent crew` says of the server.
+    async fn server(&self) -> Value {
+        let v = self
+            .me
+            .call("mail_crew_sees", json!({"cwd": self.shop}))
+            .await
+            .unwrap();
+        v["servers"][0].clone()
+    }
+}
+
+/// Call `get` until `ok` holds of what it answers.
+async fn until<T: std::fmt::Debug, F: Future<Output = T>>(
+    what: &str,
+    mut get: impl FnMut() -> F,
+    ok: impl Fn(&T) -> bool,
+) -> T {
+    let start = Instant::now();
+    loop {
+        let v = get().await;
+        if ok(&v) {
+            return v;
+        }
+        assert!(start.elapsed() < HANG, "{what}: {v:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// The entry of the computer's agent in the server's directory.
+async fn entry_of(client: &HostClient) -> Option<Value> {
+    let listed = client.call("agents", json!({})).await.unwrap();
+    listed["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| {
+            a["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("shop/claude@"))
+        })
+        .cloned()
+}
+
+fn said<'a>(mail: &'a [Value], text: &str) -> Vec<&'a Value> {
+    mail.iter().filter(|m| m["text"] == text).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn my_crew_on_a_server_sees_what_i_do_here_and_we_talk() {
+    let rig = Rig::on(false, false).await;
+    let id = rig.rui("shop").await;
+    let mac = Mac::new(&rig).await;
+
+    let entry = until("published", || entry_of(&rig.me), Option::is_some)
+        .await
+        .unwrap();
+    assert_eq!(entry["state"], "working", "{entry}");
+
+    // A task the person started reads it: names and states, never a word, a secret or a folder.
+    let seen = rig.task(&id, "desktop").await;
+    let mine = &seen["agents"][0];
+    assert_eq!(mine["name"], entry["name"], "{seen}");
+    assert_eq!(mine["files"], json!(["mac-only.css"]), "{seen}");
+    let told = seen.to_string();
+    for private in ["WORDS-OF-MINE", ".env", "cwd", "KEY=1"] {
+        assert!(!told.contains(private), "{private}: {told}");
+    }
+    assert!(!told.contains(&*rig.tmp.path().to_string_lossy()), "{told}");
+    assert!(
+        rig.read("prompt")
+            .contains("Other agents work in this project")
+    );
+
+    // A task somebody else's words started reads none of it.
+    let stranger = rig.task(&id, "telegram").await;
+    assert_eq!(names(&stranger), Vec::<&str>::new(), "{stranger}");
+
+    // What the crewmate wrote waited on the server and reached the agent here, once.
+    let note = "I will edit cart.css";
+    let got = until(
+        "the note arrives",
+        || mac.mail(),
+        |m| !said(m, note).is_empty(),
+    )
+    .await;
+    assert_eq!(said(&got, note)[0]["to"], "shop/claude", "{got:?}");
+    assert_eq!(said(&got, note)[0]["from"], "Rui@Ship", "{got:?}");
+
+    // `rui` is Rui@Ship, and its answer comes back.
+    let ask = json!({"message": {"to": "rui", "text": "who is on the cart?", "ask": true}});
+    let asked = mac.me.call("mail_put", ask).await.unwrap();
+    assert_eq!(asked["to"], "Rui@Ship", "{asked}");
+    let state = json!({"id": asked["id"]});
+    let done = until(
+        "answered",
+        || async { mac.me.call("mail_state", state.clone()).await.unwrap() },
+        |v| v["message"]["state"] == "answered",
+    )
+    .await;
+    assert_eq!(
+        done["reply"]["text"], "your claude has cart.css open",
+        "{done}"
+    );
+    assert_eq!(done["reply"]["from"], "Rui@Ship", "{done}");
+
+    // The agent takes it at its next tool; the receipt goes back.
+    says(
+        &rig.tmp.path().join("mac/hostd"),
+        json!({"event": "post_tool_use", "session_id": "s"}),
+    );
+    until(
+        "the receipt",
+        || rig.mail(),
+        |m| said(m, note).iter().all(|m| m["state"] != "waiting"),
+    )
+    .await;
+
+    // The line drops: the server says so and declares nothing ended.
+    mac.cut();
+    let off = until(
+        "off",
+        || entry_of(&rig.me),
+        |e| e.as_ref().is_some_and(|e| e["state"] == "off"),
+    )
+    .await
+    .unwrap();
+    assert!(
+        off["now"].as_str().unwrap().ends_with("computer off"),
+        "{off}"
+    );
+
+    // It comes back: the same entry, and nothing is delivered twice.
+    mac.mend();
+    until(
+        "back",
+        || entry_of(&rig.me),
+        |e| e.as_ref().is_some_and(|e| e["state"] == "working"),
+    )
+    .await;
+    assert_eq!(
+        said(&mac.mail().await, note).len(),
+        1,
+        "{:?}",
+        mac.mail().await
+    );
+}
+
+// Each way it stays closed: the switch, another person on the server, and a call that is not the person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_of_mine_is_on_a_server_that_is_off_or_has_other_members() {
+    let rig = Rig::on(false, false).await;
+    rig.rui("shop").await;
+    let mac = Mac::new(&rig).await;
+    until("published", || entry_of(&rig.me), Option::is_some).await;
+    let server = mac.server().await;
+    assert_eq!(
+        (&server["on"], &server["why"]),
+        (&json!(true), &Value::Null),
+        "{server}"
+    );
+
+    // Joined by invite only: the key is the app's, so it is told nothing.
+    let listed = mac
+        .me
+        .call("mail_crew_sees", json!({"cwd": mac.shop}))
+        .await
+        .unwrap();
+    assert_eq!(listed["servers"][1]["why"], "no_link", "{listed}");
+
+    let turn = || {
+        says(
+            &rig.tmp.path().join("mac/hostd"),
+            json!({"event": "user_prompt_submit", "session_id": "s", "prompt": "go on"}),
+        )
+    };
+    // A folder with no remote has no key: it is in no crewmate's project.
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&mac.shop)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "{args:?}");
+    };
+    git(&["remote", "remove", "origin"]);
+    turn();
+    until("no key", || entry_of(&rig.me), Option::is_none).await;
+    git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@github.com:codeatlasdev/shop.git",
+    ]);
+    turn();
+    until("a key again", || entry_of(&rig.me), Option::is_some).await;
+
+    let off = json!({"cwd": mac.shop, "on": false, "server": "atlas-crew@box"});
+    mac.me.call("mail_crew_sees", off).await.unwrap();
+    until("switched off", || entry_of(&rig.me), Option::is_none).await;
+    assert_eq!(mac.server().await["why"], "off");
+    let on = json!({"cwd": mac.shop, "on": true, "server": "atlas-crew@box"});
+    mac.me.call("mail_crew_sees", on).await.unwrap();
+    until("switched on", || entry_of(&rig.me), Option::is_some).await;
+
+    let work = json!({"computer": {"id": "x", "name": "x"}, "agents": []});
+    let robot = HostClient::connect_dir(&rig.tmp.path().join("hostd"), "agent:mcp")
+        .await
+        .unwrap();
+    let refused = robot.call("my_work", work).await.unwrap_err();
+    assert!(format!("{refused:#}").contains("person"), "{refused:#}");
+
+    let ana = serde_json::from_value(json!({
+        "id": "m-0a0a0a0a", "name": "Ana", "role": "operator", "created_at": 1,
+    }))
+    .unwrap();
+    hub_of(&rig.tmp.path().join("hostd"))
+        .await
+        .crew
+        .members
+        .edit(|members| {
+            members.push(ana);
+            Ok(())
+        })
+        .unwrap();
+    // The next turn here hears it.
+    turn();
+    until("closed", || mac.server(), |s| s["why"] == "members").await;
+    assert_eq!(entry_of(&rig.me).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_from_before_is_told_nothing_and_the_person_is_told_why() {
+    let rig = Rig::on(false, false).await;
+    rig.rui("shop").await;
+    let mac = Mac::to(&rig, true).await;
+    until("older", || mac.server(), |s| s["why"] == "older").await;
+    assert_eq!(entry_of(&rig.me).await, None);
 }

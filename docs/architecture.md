@@ -132,10 +132,12 @@ hostd reports what is wrong with itself and keeps the terminals working. When it
 | hostd cannot write its folder (full disk, permissions) | Terminals and chats go on, nothing new is saved. It is logged once, the app shows it, and it clears by itself when writing works again (tried every 10 s). |
 | The runtime stops answering for 10 s | A stack sample is kept in `hostd/stuck-<ms>.txt` (macOS and Linux). |
 | The footprint passes 512 MB | Caches are dropped and it is recorded, again at 2 GB. |
+| macOS ends the login while hostd goes on (its window server was killed and it opened a new login by itself, or a logout hostd survived) | Nothing started in the old login can open windows, use SSH or sign again. hostd moves into the new one by itself, with every terminal open: the supervisor there starts its successor, or the first Atlas process that connects does. A shell at rest opens again in the same folder. A program or an agent goes on, marked `login_over` in `pty_list`: its pane offers to open it again, and `atlas term run -- <command>` runs what it cannot do from there (its hooks tell the agent once). The app says it under every screen only when hostd could not follow within 20 s. |
+| The Mac is left alone while an agent, a chat or a crewmate is in a turn | hostd holds off the sleep for being idle (`caffeinate -i`), looks again every minute, and lets go when nothing works any more. The screen turns off and locks as usual, and closing the lid or choosing Sleep still sleeps. |
 
 The app names a part that is off on its screen (Crew, a chat, the mobile settings). After a crash loop it comes back by itself; otherwise `atlas hostd --upgrade` brings it back with the terminals open.
 
-At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck` and `memory`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
+At the next start hostd tells how the last one ended: `clean`, `crash`, `signal` (ended from outside: `kill -9`, a force quit), `out_of_memory` (with who held most of the memory, when the machine recorder or the OS saw it) or `reboot`. `atlas hostd --check --json` shows it in `last_end`, next to `crash_loop`, `parts_off`, `damaged`, `stuck`, `memory` and `login_ended`; `atlas doctor` and the app's card after a crash say it in words. All of it is in `hostd/care.json`, so it is there when hostd is not.
 
 #### The keeper
 

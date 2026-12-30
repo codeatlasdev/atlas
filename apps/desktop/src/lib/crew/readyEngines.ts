@@ -8,6 +8,20 @@ import { phaseFromCheck, type AgentCheck } from "#lib/crew/onboarding/engines.ts
 import { hostCall } from "#lib/host.ts";
 
 /**
+ * How long an engine of this computer may take to say it is signed in before the list goes on without it. A first
+ * `opencode auth list` takes over 20 s; hostd keeps its answer for the next time.
+ */
+export const engineLimit = { ms: 3000 };
+
+/** Whether this computer's own hostd says `engine` is signed in: one is asked at a time, a slow one holds no other. */
+export async function readyHere(engine: string): Promise<boolean> {
+	const r = await hostCall<{ engines: { engine: string; state: string }[] }>("crew_engine_status", {
+		engine,
+	});
+	return r.engines.some((e) => e.engine === engine && e.state === "signed_in");
+}
+
+/**
  * The engines `hostKey` has ready, in display order. A server that answered and has none ready is `[]`; one that could
  * not be asked at all (every check failed: offline, a dropped connection) REJECTS with the first reason, so "nothing is
  * set up" is never mistaken for "could not reach it".
@@ -15,9 +29,18 @@ import { hostCall } from "#lib/host.ts";
 export async function readyEngines(hostKey: string): Promise<string[]> {
 	// This computer is not asked over ssh: its own hostd says what is signed in.
 	if (hostKey === "") {
-		const r = await hostCall<{ engines: { engine: string; state: string }[] }>("crew_engine_status", {});
-		const ready = new Set(r.engines.filter((e) => e.state === "signed_in").map((e) => e.engine));
-		return BUILTIN_AGENTS.filter((a) => ready.has(a.id)).map((a) => a.id);
+		const late = Promise.withResolvers<false>();
+		const timer = setTimeout(() => late.resolve(false), engineLimit.ms);
+		const here = await Promise.allSettled(
+			BUILTIN_AGENTS.map((a) => Promise.race([readyHere(a.id), late.promise])),
+		);
+		clearTimeout(timer);
+		const refused = here.filter((c): c is PromiseRejectedResult => c.status === "rejected");
+		if (refused.length === here.length) throw refused[0].reason;
+		return BUILTIN_AGENTS.filter((_, i) => {
+			const c = here[i];
+			return c.status === "fulfilled" && c.value;
+		}).map((a) => a.id);
 	}
 	const checks = await Promise.allSettled(
 		BUILTIN_AGENTS.map((a) => invoke<AgentCheck>("crew_agent_check", { hostKey, agentId: a.id })),

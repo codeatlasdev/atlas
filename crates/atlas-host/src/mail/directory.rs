@@ -39,6 +39,18 @@ pub(crate) struct Row {
     /// The session's title, and since when it is in its state (ms): what a crewmate is told in place of `now`.
     pub title: String,
     pub since: u64,
+    /// Where it lives when that is not here.
+    pub far: Option<Box<Far>>,
+}
+
+/// An entry of another side of `my_work`: the person's computer on a server, or a server's crewmate on their computer.
+#[derive(Clone, Debug)]
+pub(crate) struct Far {
+    /// The computer's or server's name.
+    pub computer: String,
+    pub keys: Vec<String>,
+    pub files: Vec<String>,
+    pub off_since: Option<u64>,
 }
 
 impl Row {
@@ -55,7 +67,7 @@ impl Row {
         };
         json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
             "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(),
-            "computer": computer, "you": you})
+            "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you})
     }
 }
 
@@ -373,6 +385,7 @@ pub(crate) fn rows(hub: &Hub, store: &mut Store, caller: Option<&Agent>) -> Vec<
                 crewmate: None,
                 title: s.title,
                 since: s.since,
+                far: None,
             }
         })
         .collect();
@@ -380,6 +393,8 @@ pub(crate) fn rows(hub: &Hub, store: &mut Store, caller: Option<&Agent>) -> Vec<
         store.save_names();
     }
     out.extend(crewmates::rows(hub));
+    out.extend(super::far::rows(hub));
+    out.extend(super::publish::rows(hub));
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }

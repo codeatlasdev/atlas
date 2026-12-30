@@ -196,6 +196,7 @@ const WRITES: &[&str] = &[
     "term kill",
     "term resume-with",
     "term return",
+    "term run",
     "term send",
     "update",
     "update channel",
@@ -254,6 +255,13 @@ const EXITS: &[(&str, &[(u8, &str)])] = &[
     ("setup omp", SETUP_CHECK),
     ("setup opencode", SETUP_CHECK),
     ("term kill", &[(3, "not closed: ending it would lose work")]),
+    (
+        "term run",
+        &[(
+            124,
+            "stopped by --timeout; any other code is the command's own",
+        )],
+    ),
     ("term wait", &[(2, "the wait ran out")]),
     ("dev url", &[(3, "no such service")]),
 ];

@@ -107,7 +107,7 @@
 	"chat_move_up": "Move up",
 	"chat_needs_answer": "Needs your answer",
 	"chat_needs_approval": "Needs your approval",
-	"chat_needs_card": "Needs you",
+	"chat_needs_card": "Waiting for you",
 	"chat_needs_trust": "Waiting for you to trust the folder",
 	"chat_new_count": [
 		{

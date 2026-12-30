@@ -7,6 +7,7 @@
 	"cli_agent_ask_arg_wait": "Wait for the answer, this many seconds at most",
 	"cli_agent_ask_arg_who": "The agent's name, from `atlas agent ls`",
 	"cli_agent_crew_about": "Whether this project's crewmates see your agents and what they change",
+	"cli_agent_crew_arg_server": "Only this crew server, as the list of this command names it",
 	"cli_agent_crew_arg_state": "Left out: say how it stands",
 	"cli_agent_inbox_about": "The messages for you, or all of them for a person",
 	"cli_agent_ls_about": "The agents running on this computer",

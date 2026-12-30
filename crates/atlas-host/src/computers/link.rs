@@ -146,6 +146,13 @@ pub(crate) struct Stream {
     info: Value,
 }
 
+impl Stream {
+    /// This stream as a client of the other computer's hostd, and its `info`.
+    pub(crate) fn client(self) -> (crate::HostClient, Value) {
+        (crate::HostClient::over(self.reader, self.writer), self.info)
+    }
+}
+
 /// Why a route failed: the other computer refused us (no other route is tried), or it was not reached.
 enum Lost {
     Refused,

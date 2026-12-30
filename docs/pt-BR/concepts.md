@@ -1,7 +1,7 @@
 ---
 title: "Conceitos"
 source: concepts.md
-source_sha: "acac6fc1d8a49760afa8240bb53137a389e69460"
+source_sha: 3ab1a6f1c22081e6300cb242c5a43fe5ccd6cb64
 translation: machine
 ---
 
@@ -60,7 +60,7 @@ atlas dev stop           stop everything gracefully
 
 **Painel.** A primeira aba de toda worktree: saúde da stack, CPU e memória ao vivo por serviço, a faixa de setup e os cards dos serviços.
 
-**Agente.** Uma CLI de agente de código (omp, Claude Code, Codex) rodando em um terminal da worktree. Os hooks informam o estado dele ao app: trabalhando, precisa de você, concluído.
+**Agente.** Uma CLI de agente de código (omp, Claude Code, Codex) rodando em um terminal da worktree. Os hooks informam o estado dele ao app: trabalhando, esperando por você, concluído.
 
 **Dock.** Uma região lateral ou inferior em volta dos painéis: o dock da esquerda reúne o explorador, a pesquisa e o controle de versão; o da direita reúne o histórico dos agentes e as portas em escuta; o inferior é um grupo de abas de terminal.
 

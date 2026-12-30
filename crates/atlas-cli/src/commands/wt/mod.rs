@@ -324,8 +324,6 @@ fn print_tidy(report: &tidy::Report, applied: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
-// Atlas Desktop-side `atlas term` is implemented in hostd.rs; the CLI dispatcher
-// re-exports that impl unchanged. `TermArgs` is pub there; just re-export it.
 // ---------- atlas app browser ----------
 
 #[derive(Debug, Subcommand)]

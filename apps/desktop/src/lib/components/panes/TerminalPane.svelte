@@ -119,6 +119,8 @@
 	<StuckNotice host={waiting === "host"} />
 {:else if ws.ptys[pty]?.input_lost}
 	<StuckNotice lost />
+{:else if ws.ptys[pty]?.login_over && !t.watch}
+	<StuckNotice onReopen={restart} />
 {/if}
 <!-- Not before the host has named it: opening a view on a pty that turns out to be gone only fails. -->
 {#if ended !== "gone" && (ws.ptysKnown || pty in ws.ptys)}

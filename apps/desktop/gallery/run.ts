@@ -26,7 +26,7 @@ import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { notPassed, pageKey, recordPass } from "./resume.ts";
-import { destructive, judgeFrames, STATES, type State } from "./states.ts";
+import { destructive, judgeFrames, NARROW, STATES, WIDE, type State } from "./states.ts";
 import { SITE } from "./vite.config.ts";
 import { applyWaivers, verdict } from "./waivers.ts";
 
@@ -65,8 +65,6 @@ const out = join(app, "ui-out");
 const PARALLEL = Number(process.env.GALLERY_PARALLEL) || Math.max(1, Math.min(3, availableParallelism() - 1));
 /** Pages of its own a state gets before a browser that does not answer is a failure. */
 const ATTEMPTS = 3;
-const WIDE = { width: 1280, height: 800 };
-const NARROW = { width: 700, height: 620 };
 const MARKER = "gallery-marker-";
 /** A press answered later than this is a page that stopped answering. A healthy one answers within a second. */
 const PRESS_MS = 20_000;

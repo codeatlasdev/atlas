@@ -1,0 +1,6 @@
+# `tauri dev` rebuilds and restarts the window when a file of a crate the app uses changes. These never reach the app:
+# they are compiled for `cargo test` only.
+/crates/**/tests/
+/crates/**/tests.rs
+/crates/**/*_tests.rs
+/crates/**/benches/

@@ -9,6 +9,7 @@
 	"cmd_machine_before": "Who had the memory just before:",
 	"cmd_machine_check_tail": "The question there ends the id with …{tail}. Say yes only if it matches.",
 	"cmd_machine_code_unknown": "No computer shows that code. It may be used or expired, or the clock of one of the two computers is more than an hour wrong. An older Atlas shows none: paste its link.",
+	"cmd_machine_crew_code": "That code is for a crew server or a phone. A crew server's code goes in the Atlas app, in Add a crew server.",
 	"cmd_machine_critical": "{at}: memory pressure turned critical.",
 	"cmd_machine_declare_it": "or in atlas.yaml under actions: {line}",
 	"cmd_machine_disk": "Disk: {free} free of {total}.",

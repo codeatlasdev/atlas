@@ -280,6 +280,9 @@ impl Session {
         if self.input.lost() && self.exited().is_none() {
             v["input_lost"] = json!(true);
         }
+        if self.left_behind() {
+            v["login_over"] = json!(true);
+        }
         // Lost and not acted on: `restored` once a new shell runs where it was.
         if let Some(back) = self.back() {
             v["returned"] = json!({

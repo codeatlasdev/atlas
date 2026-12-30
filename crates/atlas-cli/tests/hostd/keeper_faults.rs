@@ -185,6 +185,24 @@ async fn a_parked_terminal_survives_a_sweep_while_hostd_is_away() {
     );
 }
 
+// 2026-12-30, a macOS login that had ended: every process there answers for itself, so each new keeper was taken for one
+// of another app too. An idle hostd ended it and started the next, several times a second, for as long as it ran.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_of_another_app_is_replaced_once_not_over_and_over() {
+    let sb = Sandbox::new();
+    sb.keeper(&[]).await;
+    let first = keeper_pid(sb.dir()).unwrap();
+    let _d = sb.run(&["hostd"], &[("ATLAS_TEST_KEEPER_STALE", "1")]);
+    connect_when_up(sb.dir()).await;
+    let mut seen = std::collections::BTreeSet::new();
+    let until = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < until {
+        seen.extend(keeper_pid(sb.dir()).filter(|&k| k != first && alive(k)));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(seen.len(), 1, "keepers started after {first}: {seen:?}");
+}
+
 // Review 5: a spawn the keeper was slow to answer left a terminal that was never held.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_spawn_still_ends_up_held_and_runs_once() {

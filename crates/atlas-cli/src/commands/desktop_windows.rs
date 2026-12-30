@@ -334,6 +334,7 @@ fn is_pe(p: &Path) -> bool {
 pub(super) fn open(app: &Path, args: &[std::ffi::OsString]) -> Result<()> {
     let mut cmd = Command::new(app);
     cmd.args(args);
+    super::desktop::leave_agent_marks(&mut cmd, &atlas_core::paths::home_dir());
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

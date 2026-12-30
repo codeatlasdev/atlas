@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 mod agents;
+#[cfg(target_os = "macos")]
+mod awake;
 mod budgets;
 mod care;
 mod chat;
@@ -22,6 +24,7 @@ mod keeper_faults;
 mod keeper_lines;
 mod lab;
 mod mail;
+mod new_login;
 mod phone_rig;
 mod pty;
 mod restart_keeps;

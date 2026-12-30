@@ -15,6 +15,8 @@
 		share: null as Share | null,
 		/** Too many wrong tries ended the code that was on show. */
 		ended: false,
+		/** Why there is no code to show. */
+		refused: "",
 		adding: null as {
 			target: string;
 			done: AddStep[];
@@ -51,6 +53,7 @@
 	import { Check, Copy, Ellipsis, Pencil, Settings, Trash2 } from "@lucide/svelte";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
+	import { coded } from "#lib/hostText.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
 	import { marked } from "#lib/shell/notice.svelte.ts";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -74,7 +77,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime, list, relativeTime } from "#lib/i18n/fmt.ts";
 	import ComputerMark from "#lib/computers/ComputerMark.svelte";
-	import { load, rename, retry } from "#lib/computers/actions.ts";
+	import { fail, load, rename, retry } from "#lib/computers/actions.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { computerOf } from "#lib/computers/runOn.ts";
 	import {
@@ -189,17 +192,20 @@
 		if (share && share.expires_at > clock.now) return;
 		copied = false;
 		page.ended = false;
-		page.share = await invoke<Share>("computer_share").catch((e) => {
-			toast.error(errText(e));
-			return null;
-		});
+		page.refused = "";
+		page.share = await invoke<Share>("computer_share")
+			.catch(coded)
+			.catch((e) => {
+				page.refused = errText(e);
+				return null;
+			});
 	}
 
 	async function stopSharing() {
 		page.codeOpen = false;
 		page.ended = false;
 		page.share = null;
-		await invoke("computer_share_cancel").catch((e) => toast.error(errText(e)));
+		await invoke("computer_share_cancel").catch(coded).catch(fail);
 	}
 
 	async function copy() {
@@ -207,8 +213,6 @@
 		await navigator.clipboard.writeText(share.code);
 		copied = true;
 	}
-
-	const fail = (e: unknown) => toast.error(errText(e));
 
 	async function remove(c: Computer) {
 		const stay = store.projects.filter((p) => computerOf(p, computers.list)?.id === c.id).map((p) => p.name);
@@ -221,7 +225,7 @@
 			destructive: true,
 		});
 		if (!ok) return;
-		await invoke("computer_remove", { id: c.id }).catch(fail);
+		await invoke("computer_remove", { id: c.id }).catch(coded).catch(fail);
 		await load();
 	}
 
@@ -232,7 +236,7 @@
 			destructive: true,
 		});
 		if (!ok) return;
-		await invoke("computer_revoke", { id: a.id }).catch(fail);
+		await invoke("computer_revoke", { id: a.id }).catch(coded).catch(fail);
 		await loadAccess();
 	}
 
@@ -477,6 +481,11 @@
 		</div>
 	{:else if page.ended}
 		<CodeEnded onrenew={() => void showCode()} />
+	{:else if page.refused}
+		<Alert severity="error">{page.refused}</Alert>
+		<div class="actions">
+			<Button size="sm" onclick={() => void showCode()}>{m.common_action_retry()}</Button>
+		</div>
 	{:else if share}
 		<p class="facts">{m.computers_share_expired()}</p>
 		<div class="actions">

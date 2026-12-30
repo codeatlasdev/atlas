@@ -589,7 +589,7 @@ async fn a_digest_is_made_once_per_period_and_a_restart_does_not_repeat_it() {
     })
     .await;
     assert!(
-        text.contains("Done 1 · Quiet 0 · Failed 1 · Needs you now 0"),
+        text.contains("Done 1 · Quiet 0 · Failed 1 · Waiting for you now 0"),
         "{text}"
     );
     assert!(text.contains("Ana (it broke)"), "{text}");

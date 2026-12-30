@@ -145,6 +145,40 @@ pub(super) async fn bring_back(hub: &Arc<Hub>, pty: &str) -> Result<Value, Strin
     Ok(done)
 }
 
+/// A new shell in place of `old`, which is at rest and was left in a login that is over: same id, folder and screen.
+/// Its reader stops first, so nobody is shown a terminal that ends.
+#[cfg(unix)]
+pub(crate) async fn reopen(hub: &Arc<Hub>, old: Arc<Session>) -> Result<(), String> {
+    let id = old.id.clone();
+    // i18n-ignore: log
+    let pid = old.pid.ok_or("it has no program")?;
+    let start = atlas_core::procs::start_time(pid);
+    old.freeze().await;
+    // A shell writes its history when its terminal closes, and ignores TERM.
+    for sig in ["HUP", "KILL"] {
+        let _ = old.signal(sig);
+        for _ in 0..20 {
+            if atlas_core::procs::start_time(pid) != start {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let (dir, name) = (hub.scroll_dir.clone(), id.clone());
+    let cold = tokio::task::spawn_blocking(move || Session::cold(&name, &dir))
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(cold) = cold.filter(|s| s.back().is_some()) else {
+        old.thaw();
+        // i18n-ignore: log
+        return Err("it did not end".into());
+    };
+    hub.sessions.lock().insert(id.clone(), cold);
+    bring_back(hub, &id).await?;
+    hub.get(&id)?.back_done();
+    Ok(())
+}
+
 /// Wait for a new shell to be at its prompt and quiet, within [`SHELL_WAIT`].
 async fn prompt(s: &Arc<Session>) {
     let until = tokio::time::Instant::now() + SHELL_WAIT;

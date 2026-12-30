@@ -679,7 +679,8 @@ impl Keeper {
             op::HELLO => Frame::new(OK)
                 .u32(std::process::id())
                 .u16(super::fault("REVISION").map_or(REVISION, |r| r as u16))
-                .u32(self.terms.len() as u32),
+                .u32(self.terms.len() as u32)
+                .u8(atlas_core::sys::login_ended().into()),
             op::SPAWN => return self.start(i, &mut p),
             op::PARK => Frame::new(self.park(i, &mut p)),
             op::LIST => self.list(),

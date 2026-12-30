@@ -53,6 +53,7 @@
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { proposeName, typedNames } from "#lib/branchName.ts";
+	import { takeFocus } from "#lib/dom/node.ts";
 	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
 	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
 
@@ -379,10 +380,6 @@
 		if (yes) await c.stop();
 	}
 
-	function focused(node: HTMLElement) {
-		node.focus();
-	}
-
 	$effect(() => {
 		addEventListener("atlas:chat-terminal", onswitch);
 		return () => removeEventListener("atlas:chat-terminal", onswitch);
@@ -543,7 +540,7 @@
 			aria-modal="true"
 			aria-label={helper.child.name}
 			tabindex="-1"
-			use:focused
+			{@attach takeFocus}
 			onkeydown={(e) => {
 				if (e.key !== "Escape") return;
 				e.stopPropagation();

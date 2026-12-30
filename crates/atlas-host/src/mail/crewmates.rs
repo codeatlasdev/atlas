@@ -32,7 +32,7 @@ pub(crate) fn key(crewmate_id: &str) -> String {
     format!("crewmate:{crewmate_id}")
 }
 
-fn keys_of_crewmate(c: &Crewmate) -> Vec<String> {
+pub(super) fn keys_of_crewmate(c: &Crewmate) -> Vec<String> {
     match &c.project {
         Some(ProjectRef::Git { url, .. }) => atlas_core::repo::key(url).into_iter().collect(),
         Some(ProjectRef::Path { path }) => keys_of(path.as_ref()),
@@ -146,6 +146,7 @@ pub(super) fn rows(hub: &Hub) -> Vec<Row> {
                 since: task
                     .and_then(|t| t.started_at)
                     .map_or(0, |s| s.saturating_mul(1000)),
+                far: None,
             }
         })
         .collect()
@@ -182,7 +183,10 @@ fn visible(store: &Store, rows: &[Row], c: &Crewmate, open: bool) -> Vec<String>
         .filter(|r| {
             r.crewmate.is_some()
                 || (!projects.is_empty() && {
-                    let keys = keys_of(r.cwd.as_ref());
+                    let keys = match &r.far {
+                        Some(far) => far.keys.clone(),
+                        None => keys_of(r.cwd.as_ref()),
+                    };
                     // A checkout with a remote that was turned off stays off, whatever else it is a clone of.
                     keys.iter().any(|k| projects.contains(k))
                         && !keys.iter().any(|k| store.crew_hidden.contains(k))
@@ -229,10 +233,15 @@ fn secret_name(part: &str) -> bool {
 
 /// What a crewmate is told of an entry: never a transcript, a prompt, terminal text or a folder. A title is what
 /// somebody's work is about: only a task that is `open` is told of another crewmate's.
-fn view(r: &Row, computer: &str, open: bool) -> Value {
+pub(super) fn view(r: &Row, computer: &str, open: bool) -> Value {
     let mine = r.crewmate.is_some();
     let told = open || !mine;
-    json!({
+    let files = match &r.far {
+        _ if mine => Vec::new(),
+        Some(far) => far.files.clone(),
+        None => changed(&r.cwd),
+    };
+    let mut out = json!({
         "name": r.name,
         "kind": if mine { "crewmate" } else { "agent" },
         "engine": r.engine,
@@ -240,9 +249,14 @@ fn view(r: &Row, computer: &str, open: bool) -> Value {
         "state": r.state,
         "since": if told { r.since } else { 0 },
         "title": if told { r.title.as_str() } else { "" },
-        "files": if mine { Vec::new() } else { changed(&r.cwd) },
-        "computer": computer,
-    })
+        "files": files,
+        "computer": r.far.as_ref().map_or(computer, |f| f.computer.as_str()),
+    });
+    // Its computer is off: that says nothing of what the agent did.
+    if let Some(since) = r.far.as_ref().and_then(|f| f.off_since) {
+        out["note"] = super::far::off_note(since).into();
+    }
+    out
 }
 
 struct Calling {
@@ -390,7 +404,8 @@ fn start(hub: &Hub, id: &str, m: &Message) {
             .with(hub, |s| end(hub, s, &m.id, State::Refused, Some("members")));
         return;
     }
-    let prompt = if m.from.is_person() {
+    let person = m.from.is_person() || m.from.is_far_person();
+    let prompt = if person {
         m.text.clone()
     } else {
         super::deliver::envelope_of(&m.from.name, &m.text)
@@ -402,7 +417,7 @@ fn start(hub: &Hub, id: &str, m: &Message) {
         id.to_string(),
         prompt,
         match &m.from.key {
-            None if m.from.is_person() => "mail",
+            _ if person => "mail",
             None => "remote",
             Some(_) => "agent",
         }
@@ -479,19 +494,29 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
 }
 
 /// `atlas agent crew`: whether the crewmates of the project at `dir` see the person's agents, and the switch.
-pub(super) fn sees(hub: &Hub, dir: &str, on: Option<bool>) -> Result<Value, Failure> {
+pub(super) fn sees(
+    hub: &Hub,
+    dir: &str,
+    on: Option<bool>,
+    server: Option<&str>,
+) -> Result<Value, Failure> {
     let keys = keys_of(dir.as_ref());
     let Some(project) = keys.first().cloned() else {
         return Ok(json!({"project": Value::Null, "on": false}));
     };
     hub.mail.with(hub, |store| {
         if let Some(on) = on {
-            store
-                .set_crew_sees(&keys, on)
-                .map_err(|e| Failure::from(format!("cannot keep the switch: {e}")))?;
+            match server {
+                Some(server) => store.set_crew_sees_at(server, &keys, on),
+                None => store.set_crew_sees(&keys, on),
+            }
+            .map_err(|e| Failure::from(format!("cannot keep the switch: {e}")))?;
+            // The crew servers hear it now.
+            hub.mail.wake.notify_one();
         }
         let hidden = keys.iter().any(|k| store.crew_hidden.contains(k));
-        Ok(json!({"project": project, "on": !hidden}))
+        let servers = super::publish::servers(hub, store, &keys);
+        Ok(json!({"project": project, "on": !hidden, "servers": servers}))
     })
 }
 
@@ -604,6 +629,7 @@ mod tests {
             crewmate: Some("a".into()),
             title: "cart of shop/claude".into(),
             since: 7,
+            far: None,
         };
         let closed = view(&row, "c", false);
         assert_eq!(

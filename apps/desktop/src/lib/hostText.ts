@@ -60,6 +60,11 @@ export async function hostRejection(e: unknown): Promise<unknown> {
 	return loaded()?.hostError?.(w) ?? e;
 }
 
+/** For `invoke(…).catch(coded)`: a coded rejection of any command is thrown again in the app's language. */
+export const coded = async (e: unknown): Promise<never> => {
+	throw await hostRejection(e);
+};
+
 /**
  * The codes that say the terminal host itself is unusable: the connection to the local host is gone (the one with
  * Restart), or a loaded host refused this client (`busy`, `too_many_clients`: the regex never matched these two).

@@ -38,6 +38,8 @@ impl Sandbox {
             .prefix("kpr")
             .tempdir_in("/tmp")
             .unwrap();
+        // Checked here once, not at every start: it runs programs of its own, and a start is what the budgets time.
+        fake_home(tmp.path());
         Self {
             tmp,
             pids: Default::default(),
@@ -64,7 +66,7 @@ impl Sandbox {
             .args(args)
             .arg("--dir")
             .arg(self.dir())
-            .envs(fake_home(self.dir()))
+            .envs(write_home(self.dir()))
             .env(paths::DIR_ENV, self.dir())
             .envs(env.iter().copied())
             .stdin(Stdio::null())

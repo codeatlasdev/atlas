@@ -163,6 +163,7 @@ impl Held {
             hidden: self.listed.is_none() || self.missing > 0,
             started: None,
             replaced: false,
+            renewed: false,
             stale: false,
         };
         hub.keeper_missing.store(self.missing, Ordering::Relaxed);
@@ -177,9 +178,15 @@ impl Held {
             .expect("spawn the keeper watch thread");
     }
 
-    /// A daemon that ends on purpose takes its keeper with it (refused while a program still runs).
-    pub(super) fn quit(&self) {
-        if self.program.is_some() {
+    /// A daemon that ends on purpose takes its keeper with it (refused while a program still runs). Of a login that is
+    /// over nothing stays: the next daemon would find that keeper and start its terminals there.
+    pub(super) fn quit(&self, login_ended: bool) {
+        if self.program.is_none() {
+            return;
+        }
+        if login_ended {
+            keeper::end(&self.dir);
+        } else {
             let _ = Keeper::at(&self.dir).quit();
         }
     }
@@ -194,6 +201,8 @@ struct Watcher {
     /// When this daemon last had to start another keeper.
     started: Option<Instant>,
     replaced: bool,
+    /// A keeper of another app was exchanged for one this daemon started: another would answer to the same one.
+    renewed: bool,
     /// The registry could not be written: it still names the wrong holder.
     stale: bool,
 }
@@ -329,7 +338,7 @@ impl Watcher {
                 log_line!("atlas hostd: could not replace the keeper: {e}");
             }
         }
-        if keeper::same_identity(&self.dir) {
+        if self.renewed || keeper::same_identity(&self.dir) {
             return;
         }
         // Not asked to quit under the lock every request takes: it refuses while a program runs.
@@ -340,6 +349,7 @@ impl Watcher {
             })
         };
         if all_said && k.quit().is_ok() {
+            self.renewed = true;
             let _ = keeper::ensure(&self.dir, &self.program);
         }
     }

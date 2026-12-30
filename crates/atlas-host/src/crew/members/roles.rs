@@ -172,8 +172,7 @@ fn bypassing(mode: Option<&str>) -> bool {
 pub fn ability_of(cmd: &HostCmd) -> Ability {
     use HostCmd as C;
     match cmd {
-        // Looking.
-        C::Info {}
+        C::Info {} // Looking.
         | C::AtlasUpdateCheck {}
         | C::PtyList {}
         | C::PtyInfo { .. }
@@ -417,6 +416,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::MailRead { .. }
         | C::MailQuiet { .. }
         | C::MailCrewSees { .. }
+        | C::MyWork { .. }
         | C::PtyOpen { .. }
         | C::PtyRead { .. }
         | C::PtyResumeWith { .. }

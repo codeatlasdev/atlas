@@ -187,6 +187,15 @@ fn bare(words: Vec<String>) -> (Vec<String>, bool) {
                 skip_flags(&mut i, &["-s", "-k"]);
                 i += 1; // the duration
             }
+            // hostd starts it: it takes the machine as if typed here.
+            "atlas"
+                if words
+                    .get(i + 1..i + 3)
+                    .is_some_and(|w| w == ["term", "run"])
+                    && words[i..].iter().any(|w| w == "--") =>
+            {
+                i += words[i..].iter().position(|w| w == "--").unwrap_or(0) + 1;
+            }
             _ if assignment => {
                 marked |= assigns_marker(w);
                 i += 1;

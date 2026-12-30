@@ -22,8 +22,14 @@ use crate::server::Hub;
 pub(crate) const NUDGE: &str =
     "Atlas: a message is waiting for you. Read it with: atlas agent inbox";
 
+/// Told once to an agent whose terminal stayed in a login that macOS ended.
+const LEFT_BEHIND: &str = "Atlas: macOS ended the login this terminal was opened in and opened a new one. What you start \
+here cannot open windows, use SSH, sign commits or read the keychain (`git push`, `git commit -S`, `gh`, `open`); \
+everything else works as before. Run such a command in the login that is open now, in the same folder, with: \
+atlas term run -- <command>";
+
 /// What one hook answer carries at most: Claude Code cuts added context at 10,000 characters.
-const HOOK_MAX: usize = 9_500;
+const HOOK_MAX: usize = 9_000;
 const TICK: Duration = Duration::from_millis(500);
 
 /// Another agent's words, quoted, after the sentence that says whose they are.
@@ -40,7 +46,7 @@ pub(crate) fn envelope_of(from: &str, text: &str) -> String {
 
 /// What the receiver reads.
 pub(crate) fn envelope(m: &Message) -> String {
-    let body = if m.from.is_person() {
+    let body = if m.from.is_person() || m.from.is_far_person() {
         format!("Message from your person, sent through Atlas.\n{}", m.text)
     } else {
         envelope_of(&m.from.name, &m.text)
@@ -94,9 +100,20 @@ pub(crate) fn hook(hub: &Arc<Hub>, pane: &str, agent: &str, body: &Value) -> Opt
                 .insert(who::pane_key(pane, agent), now_ms());
         }
     }
+    // A turn that starts or ends: the person's crew servers hear it now.
+    if matches!(
+        event,
+        "session_start"
+            | "session_end"
+            | "user_prompt_submit"
+            | "before_agent_start"
+            | "stop"
+            | "session_stop"
+    ) {
+        hub.mail.wake.notify_one();
+    }
     // A subagent's context is not the session's: what it got would be lost.
     if p["subagent"] == true
-        || !hub.mail.has_open()
         || hub.handing.load(std::sync::atomic::Ordering::SeqCst)
         || hub.agents.is_subagent(pane, p["session_file"].as_str())
     {
@@ -105,6 +122,37 @@ pub(crate) fn hook(hub: &Arc<Hub>, pane: &str, agent: &str, body: &Value) -> Opt
     let (carry, proof) = events(agent);
     let (carries, proves) = (carry.contains(&event), proof.contains(&event));
     if !carries && !proves {
+        return None;
+    }
+    // Not at the end of a turn: the turn would go on for it.
+    let note = (carries && !matches!(event, "stop" | "session_stop"))
+        .then(|| left_behind(hub, pane, p))
+        .flatten();
+    let mail = mail_of(hub, pane, agent, (carries, proves));
+    match (note, mail) {
+        (Some(note), Some(mail)) => Some(format!("{note}\n\n{mail}")),
+        (note, mail) => note.or(mail),
+    }
+}
+
+/// [`LEFT_BEHIND`] for a session that was not told yet.
+fn left_behind(hub: &Hub, pane: &str, payload: &Value) -> Option<String> {
+    let of_pane = |s: &crate::pty::Session| s.meta.scope.pane_key.as_deref() == Some(pane);
+    if !hub
+        .sessions_snapshot()
+        .iter()
+        .any(|s| of_pane(s) && s.left_behind())
+    {
+        return None;
+    }
+    let session = payload["session_id"].as_str().unwrap_or_default();
+    let new = hub.mail.told.lock().insert(format!("{pane} {session}"));
+    new.then(|| LEFT_BEHIND.to_string())
+}
+
+/// The mail of the agent of `pane`; what its hook proved it used is marked read.
+fn mail_of(hub: &Hub, pane: &str, agent: &str, (carries, proves): (bool, bool)) -> Option<String> {
+    if !hub.mail.has_open() {
         return None;
     }
     let key = who::pane_key(pane, agent);

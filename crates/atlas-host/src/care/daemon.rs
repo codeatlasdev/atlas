@@ -114,9 +114,20 @@ pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>)
     }
     if hub.lab.is_none() {
         let told = Arc::downgrade(hub);
+        #[cfg(unix)]
+        let (rt, following) = (
+            tokio::runtime::Handle::current(),
+            std::sync::atomic::AtomicBool::new(false),
+        );
         hub.care.on_change(move || {
             if let Some(hub) = told.upgrade() {
                 hub.broadcast(json!({"ev": "hostd_health"}).to_string());
+                #[cfg(unix)]
+                if hub.care.report().login_ended
+                    && !following.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    rt.spawn(super::new_login::follow(told.clone()));
+                }
             }
         });
         let weak = Arc::downgrade(hub);
@@ -124,6 +135,13 @@ pub(crate) fn start_rest(hub: &Arc<Hub>, dir: &Path, held: BTreeMap<Part, bool>)
             super::restart::if_safe(&weak, why)
         });
         break_for_a_test(dir);
+        #[cfg(target_os = "macos")]
+        tokio::spawn(super::awake::watch(
+            Arc::downgrade(hub),
+            health_limits().disk_every,
+        ));
+        #[cfg(unix)]
+        super::new_login::settle(hub);
     }
 }
 
@@ -132,8 +150,12 @@ pub(crate) fn tell(care: &Care, info: &mut Value) {
     if care.any_off() {
         info["parts_off"] = json!(care.report().parts_off);
     }
-    if let Some(u) = care.report().unwritable {
+    let report = care.report();
+    if let Some(u) = report.unwritable {
         info["unwritable"] = json!(u);
+    }
+    if report.login_ended {
+        info["login_ended"] = json!(true);
     }
 }
 

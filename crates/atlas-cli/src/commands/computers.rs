@@ -108,6 +108,10 @@ fn words(code: &str, args: &serde_json::Map<String, Value>) -> (String, Option<&
             Some("atlas machine add <code>"),
         ),
         core::NEEDS_PERSON => (t!("cmd_machine_needs_person"), None),
+        // The kinds of `short_code::Found` that are not a computer's: all short codes look the same.
+        core::BAD_LINK if matches!(why, "pair" | "invite") => {
+            (t!("cmd_machine_crew_code"), Some("atlas machine share"))
+        }
         core::BAD_LINK => (t!("cmd_machine_bad_link"), Some("atlas machine share")),
         core::BAD_CODE if why == "tries" => (
             t!("cmd_machine_too_many_tries"),

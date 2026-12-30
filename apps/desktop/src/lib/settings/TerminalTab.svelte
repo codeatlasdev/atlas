@@ -7,8 +7,7 @@
 	import type { Prefs } from "#lib/prefs.ts";
 	import { ANSI_VARS } from "#lib/ansi.ts";
 	import { terminalLift } from "#lib/theme/color.ts";
-	import { restartHost } from "#lib/stores/hostStatus.svelte.ts";
-	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { askRestartHost } from "#lib/stores/hostRestart.ts";
 	import Group from "./Group.svelte";
 	import NumInput from "./NumInput.svelte";
 	import Row from "./Row.svelte";
@@ -21,16 +20,6 @@
 	let t = $derived(p.terminal);
 	const MB = 1024 * 1024;
 	const save = (patch: Partial<Prefs["terminal"]>) => savePref("terminal", { ...t, ...patch });
-
-	/** Ends every terminal: the app reconnects and starts the current host. */
-	async function restart() {
-		const ok = await confirmDialog(m.settings_terminal_tab_restart_host_title(), {
-			description: m.settings_terminal_tab_restart_host_body(),
-			confirmLabel: m.settings_host_action_restart(),
-			destructive: true,
-		});
-		if (ok) await restartHost();
-	}
 
 	let colors = $derived(themes.terminal);
 	let bg = $derived(colors?.bg ?? "var(--ca-surface-sunken)");
@@ -67,7 +56,7 @@
 				{#if gpu.terminal && gpu.hostTooOld}
 					<div class="notice">
 						<span>{m.settings_terminal_tab_the_running_terminal_host_is()}</span>
-						<Button size="sm" variant="outlined" onclick={restart}>
+						<Button size="sm" variant="outlined" onclick={askRestartHost}>
 							{m.settings_terminal_tab_restart_terminal_host()}
 						</Button>
 					</div>
@@ -85,7 +74,7 @@
 		label={m.settings_host_name()}
 		description={m.settings_terminal_tab_the_background_process_that_keeps()}
 	>
-		<Button size="sm" variant="outlined" onclick={restart}>
+		<Button size="sm" variant="outlined" onclick={askRestartHost}>
 			{m.settings_terminal_tab_restart_terminal_host()}
 		</Button>
 	</Row>

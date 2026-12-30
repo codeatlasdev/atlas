@@ -61,6 +61,9 @@ pub(super) struct Record {
     /// When (ms) the terminal was lost, while what came back was not acted on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<u64>,
+    /// The login its program runs in is over (`atlas_core::sys::login_ended`): no process leaves the one it started in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub login_over: bool,
 }
 
 /// The record of one session.
@@ -218,6 +221,7 @@ impl Session {
                 .filter(|a| is_shell(a))
                 .cloned()
                 .unwrap_or_default(),
+            login_over: atlas_core::sys::login_ended(),
             ..Record::default()
         };
         save(&self.dir, &self.id, &rec);
@@ -352,6 +356,25 @@ impl Session {
         }
         self.touch();
         true
+    }
+
+    /// The login this terminal was opened in is over: kept with it, whichever hostd has it later.
+    #[cfg(unix)]
+    pub(crate) fn leave_behind(&self) {
+        let mut track = self.track.lock();
+        if let Some(rec) = track.rec.as_mut()
+            && !rec.login_over
+        {
+            rec.login_over = true;
+            save(&self.dir, &self.id, rec);
+        }
+    }
+
+    /// Whether its program runs in a login that is over while this hostd is in one that goes on.
+    pub(crate) fn left_behind(&self) -> bool {
+        self.exited().is_none()
+            && self.track.lock().rec.as_ref().is_some_and(|r| r.login_over)
+            && !atlas_core::sys::login_ended()
     }
 
     /// What is offered for this terminal: `None` for one that was never lost, or was acted on.

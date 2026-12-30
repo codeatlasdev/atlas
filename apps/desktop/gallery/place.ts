@@ -86,11 +86,16 @@ const team = {
 			return { version: "1.5.0", hostname: "studio.local", caps: [] };
 		if (!args.args?.host && args.cmd === "crew_host_start") return {};
 		if (!args.args?.host && args.cmd === "pty_create") return {};
+		// No repository to tell the crew about: a scene that draws the switch answers for itself.
+		if (args.cmd === "mail_crew_sees") return { project: null };
 		return server.host_call(args);
 	},
 	projects_list: crowdBackend.projects_list,
 	agent_status_all: crowdBackend.agent_status_all,
 	project_git_info: { url: repo },
+	agent_mail: [],
+	agent_names: [],
+	agent_quiet: false,
 };
 
 export const alone = {

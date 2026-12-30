@@ -292,19 +292,24 @@ class _AgentStoryArtState extends State<AgentStoryArt>
                   children: [
                     _Pulse(color: color, on: stage != 3, t: t),
                     const SizedBox(width: Space.sm),
-                    const Text(
-                      // i18n-ignore: illustration of an English terminal session
-                      'claude',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
+                    // One text, so what the state's word leaves goes to the name first.
                     Expanded(
-                      child: Text(
-                        // i18n-ignore: illustration of an English terminal session
-                        '  · orbit-shop',
+                      child: Text.rich(
+                        TextSpan(
+                          // i18n-ignore: illustration of an English terminal session
+                          text: 'claude',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          children: [
+                            TextSpan(
+                              // i18n-ignore: illustration of an English terminal session
+                              text: '  · orbit-shop',
+                              style: Theme.of(context).textTheme.bodySmall!
+                                  .copyWith(color: c.muted),
+                            ),
+                          ],
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall!
-                            .copyWith(color: c.muted),
                       ),
                     ),
                     const SizedBox(width: Space.xs),

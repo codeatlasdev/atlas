@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { hostRejection } from "#lib/hostText.ts";
+import { coded } from "#lib/hostText.ts";
 import type { Found } from "#lib/components/sidebar/discovery.ts";
 import type { Identity } from "#lib/shell/identity.ts";
 import type { ProviderState } from "#lib/commitMessage.ts";
@@ -336,14 +336,11 @@ export const api = {
 		>("worktree_auto_remove", { id, merged }),
 };
 
-/** A coded rejection (`{code, args, message}`) becomes a `HostError` in the app's language; any other rejection stays. */
-const coded = async (e: unknown): Promise<never> => {
-	throw await hostRejection(e);
-};
-
-/** Tauri rejects with the command's error string. */
+/** The words of a rejection: a command's own text, an `Error`, or a coded one (`{code, args, message}`) nobody worded. */
 export function errText(e: unknown): string {
-	return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+	if (typeof e === "string") return e;
+	const message = (e as { message?: unknown } | null | undefined)?.message;
+	return typeof message === "string" ? message : JSON.stringify(e);
 }
 
 interface DiffLine {

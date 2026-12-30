@@ -7,6 +7,7 @@
 	"cli_agent_ask_arg_wait": "Help line of the `wait` argument of `atlas agent ask`.",
 	"cli_agent_ask_arg_who": "Help line of the `who` argument of `atlas agent ask`.",
 	"cli_agent_crew_about": "Short description of `atlas agent crew` in `--help`.",
+	"cli_agent_crew_arg_server": "Help line of the `server` argument of `atlas agent crew`.",
 	"cli_agent_crew_arg_state": "Help line of the `state` argument of `atlas agent crew`.",
 	"cli_agent_inbox_about": "Short description of `atlas agent inbox` in `--help`.",
 	"cli_agent_ls_about": "Short description of `atlas agent ls` in `--help`.",

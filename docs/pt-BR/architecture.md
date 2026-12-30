@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "9430f371b8fc2389225fd5c58f176b49dbb991f0"
+source_sha: "44efdbe17ab8edabe45ff26b37effc94a5cc1fc5"
 translation: machine
 ---
 
@@ -134,10 +134,12 @@ O hostd informa o que há de errado com ele e mantém os terminais funcionando. 
 | O hostd não consegue gravar na pasta dele (disco cheio, permissões) | Terminais e chats continuam, nada novo é salvo. Fica registrado uma vez, o app mostra, e some sozinho quando a gravação volta a funcionar (tentada a cada 10 s). |
 | O runtime para de responder por 10 s | Uma amostra da pilha é salva em `hostd/stuck-<ms>.txt` (macOS e Linux). |
 | O footprint passa de 512 MB | Os caches são descartados e isso fica registrado, e de novo em 2 GB. |
+| O macOS encerra o login e o hostd continua (o servidor de janelas foi derrubado e ele abriu um novo login sozinho, ou um logout ao qual o hostd sobreviveu) | Nada do que foi iniciado no login antigo volta a abrir janelas, usar SSH ou assinar. O hostd passa sozinho para o novo, com todos os terminais abertos: o supervisor de lá inicia o sucessor dele, ou o primeiro processo do Atlas que se conecta. Um shell parado abre de novo na mesma pasta. Um programa ou agente continua, marcado com `login_over` no `pty_list`: o painel dele oferece abrir de novo, e `atlas term run -- <comando>` roda o que ele não consegue mais fazer dali (os hooks avisam o agente uma vez). O app só avisa embaixo de toda tela quando o hostd não conseguiu acompanhar em 20 s. |
+| O Mac fica parado enquanto um agente, um chat ou um crewmate está em um turno | O hostd segura o repouso por inatividade (`caffeinate -i`), olha de novo a cada minuto e solta quando nada mais trabalha. A tela apaga e bloqueia como sempre, e fechar a tampa ou escolher Repouso ainda põe o Mac para dormir. |
 
 O app diz qual parte está desligada na tela dela (Crew, um chat, as configurações do celular). Depois de um ciclo de falhas ela volta sozinha; fora disso, `atlas hostd --upgrade` a traz de volta com os terminais abertos.
 
-Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck` e `memory`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
+Na partida seguinte o hostd conta como o anterior terminou: `clean`, `crash`, `signal` (encerrado por fora: `kill -9`, forçar o encerramento), `out_of_memory` (com quem ocupava a maior parte da memória, quando o registrador da máquina ou o sistema viu) ou `reboot`. O `atlas hostd --check --json` mostra isso em `last_end`, ao lado de `crash_loop`, `parts_off`, `damaged`, `stuck`, `memory` e `login_ended`; o `atlas doctor` e o cartão do app depois de uma falha dizem em palavras. Tudo fica em `hostd/care.json`, então continua disponível quando o hostd não está.
 
 #### O guardião
 

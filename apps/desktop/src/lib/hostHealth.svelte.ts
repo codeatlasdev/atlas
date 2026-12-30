@@ -8,20 +8,36 @@ export interface PartOff {
 	code: string;
 }
 
+/** The host follows into the new login by itself within seconds: only one that did not is worth a word. */
+const FOLLOWS_MS = 20_000;
+
 class HostHealth {
 	off = $state<PartOff[]>([]);
 	unwritable = $state(false);
+	/** macOS ended the login the host runs in, and the host did not follow into the new one. */
+	loginEnded = $state(false);
+	#late: ReturnType<typeof setTimeout> | undefined;
 	#watchers = 0;
 	#stop: (() => void)[] = [];
 
 	async refresh() {
 		try {
-			const info = await hostCall<{ parts_off?: PartOff[]; unwritable?: object }>("info");
+			const info = await hostCall<{ parts_off?: PartOff[]; unwritable?: object; login_ended?: boolean }>(
+				"info",
+			);
 			this.off = info?.parts_off ?? [];
 			this.unwritable = !!info?.unwritable;
+			if (!info?.login_ended) this.#follows();
+			else if (!this.loginEnded) this.#late ??= setTimeout(() => (this.loginEnded = true), FOLLOWS_MS);
 		} catch {
 			// An unreachable host is told by its own notice (`host://status`).
 		}
+	}
+
+	#follows() {
+		clearTimeout(this.#late);
+		this.#late = undefined;
+		this.loginEnded = false;
 	}
 
 	/** Keep it current until the returned function is called. */
@@ -37,7 +53,9 @@ class HostHealth {
 		}
 		void this.refresh();
 		return () => {
-			if (--this.#watchers === 0) for (const stop of this.#stop.splice(0)) stop();
+			if (--this.#watchers > 0) return;
+			for (const stop of this.#stop.splice(0)) stop();
+			this.#follows();
 		};
 	}
 }

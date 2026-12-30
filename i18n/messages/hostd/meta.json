@@ -3,6 +3,7 @@
 	"hostd_notice_chat_off": "Notice on a chat when that part of the terminal host is off",
 	"hostd_notice_comes_back": "After a part-is-off notice: hostd turns it on again after a crash loop",
 	"hostd_notice_crew_off": "Notice on the Crew screen when that part of the terminal host is off",
+	"hostd_notice_login_ended": "Notice over the app when the system ended the login session the terminal host runs in; a button beside it restarts the host",
 	"hostd_notice_phone_off": "Notice on the mobile settings when that part of the terminal host is off",
 	"hostd_notice_unwritable": "Notice over the app when the disk is full or the folder cannot be written",
 	"hostd_wire_agent_busy": "Failure (code agent.busy)",

@@ -110,31 +110,25 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "pty_attach_raw",
         "lsp",
         "agents",
-        // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
-        "agent_sessions",
+        "agent_sessions", // `rev`, `before`, `agents_overview`, `agent_session`, coded `agent.*` (`agents::serve`).
         "term_return",
-        // `from_agent` on `pty_write` (#1558): what an agent types is checked where it is written. A client that
-        // writes for an agent sends nothing to a hostd without this.
+        // `from_agent` on `pty_write` (#1558): a client that writes for an agent sends nothing to a hostd without this.
         TERM_AGENT_GUARD,
-        // `short_code` beside `code` in pairing, invite and share replies: it finds this computer (`mobile::short_code`).
-        "short_code",
-        // `computer_*` and `folder_list`: the computers of one person (`crate::computers`).
-        "computers",
+        "short_code", // Beside `code` in pairing, invite and share replies (`mobile::short_code`).
+        "computers",  // `computer_*` and `folder_list`: the computers of one person.
         "push",
         "update",
         "push_wants",
-        // `input_sha256` on `agent_approve`, on every hostd (a terminal agent's prompt as much as a crewmate's): an Allow of a
-        // call whose input was left out of its `agent_approval` (`tool_input_omitted`) must carry the digest of the input the
-        // client showed, or it is refused with `crew.approval.input_unseen` (#1186). A client sends it only after it has read
-        // the input.
+        // `input_sha256` on `agent_approve`: an Allow of a call whose input was left out of its `agent_approval` must carry
+        // the digest of the input the client read and showed, or it is refused with `crew.approval.input_unseen` (#1186).
         "approval_input_proof",
-        // The chat of a project's own agents: `chat_*` commands and pushes (`crate::chat`).
-        PUSH_CHAT,
+        PUSH_CHAT, // The `chat_*` commands and pushes (`crate::chat`).
         crate::mail::CAP,
     ];
     #[cfg(unix)]
     v.push("upgrade");
     if crew_host {
+        v.push(crate::mail::far::CAP);
         v.push("crew");
         // `crewmate_pause`, `crewmate_resume`, `crewmate_archive` and `status` in `crewmate_list`.
         v.push("crewmate_status");
@@ -143,8 +137,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // The first mate (#1259): `crewmate_set_first_mate`, `crew_send`, `first_mate: true` on a listed crewmate and the
         // `crew.first_mate.*` codes.
         v.push("first_mate");
-        // `group_pause` and `group_resume`, and `status` on a listed group (#685).
-        v.push("group_status");
+        v.push("group_status"); // `group_pause`, `group_resume`, `status` on a listed group (#685).
         // Slots and memory caps per group and per crewmate (#807): `max_agents` and `agent_memory_max` on a group,
         // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
         // `crew_settings_get`, `waiting_for: "group busy"`.
@@ -2327,6 +2320,19 @@ pub enum HostCmd {
         cwd: String,
         #[serde(default)]
         on: Option<bool>,
+        /// Only this crew server (its host, as `servers` of the reply names it).
+        #[serde(default)]
+        server: Option<String>,
+    },
+    /// The person's hostd telling a crew server what its agents do (cap `my_work`, `crate::mail::far`).
+    MyWork {
+        computer: crate::mail::far::Computer,
+        #[serde(default)]
+        agents: Vec<crate::mail::far::Entry>,
+        #[serde(default)]
+        mail: Vec<crate::mail::far::Carried>,
+        #[serde(default)]
+        receipts: Vec<crate::mail::far::Receipt>,
     },
     /// The `chat_*` commands (cap `chat_run`), declared in [`crate::chat`] and read by [`Request::from_line`]. Not an
     /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".

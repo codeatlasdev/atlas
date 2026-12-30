@@ -973,6 +973,12 @@ impl Ticket {
         &self.job
     }
 
+    /// Who waits for this job, when it is not our parent (`pid`, its start time): a detached job's parent ends at once.
+    pub fn owned_by(&mut self, (pid, start): (u32, u64)) -> io::Result<()> {
+        (self.job.owner_pid, self.job.owner_start) = (Some(pid), Some(start));
+        self.write()
+    }
+
     /// The process that submitted this job ran and is gone. A job submitted under init had none to lose.
     pub fn submitter_gone(&self) -> bool {
         self.job.owner_pid.is_some_and(|pid| pid > 1) && owner_alive(&self.job) == Some(false)

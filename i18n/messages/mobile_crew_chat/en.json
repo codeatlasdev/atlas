@@ -52,7 +52,7 @@
 	"mobile_crew_chat_github_enter_code": "Enter this code at {url}",
 	"mobile_crew_chat_github_waiting": "Waiting for authorization…",
 	"mobile_crew_chat_header_state_idle": "{name}, on deck",
-	"mobile_crew_chat_header_state_needs_you": "{name}, needs you",
+	"mobile_crew_chat_header_state_needs_you": "{name}, waiting for you",
 	"mobile_crew_chat_header_state_offline": "{name}, offline",
 	"mobile_crew_chat_header_state_working": "{name}, working",
 	"mobile_crew_chat_header_stop": "Stop {name}",

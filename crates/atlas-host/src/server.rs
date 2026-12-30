@@ -37,7 +37,7 @@ mod agent_input;
 /// (one process-table read, a registry read and exact-pid probes); with the 3 s SIGTERM grace an
 /// orphan is gone within 10 s. It is also the macOS window: a process that forks and daemonizes
 /// between two records escapes (`atlas_core::hygiene`).
-mod back;
+pub(crate) mod back;
 mod events;
 #[cfg_attr(windows, path = "server/held_windows.rs")]
 #[cfg_attr(unix, path = "server/held.rs")]
@@ -1154,7 +1154,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     // Side by side: telling the phones must not delay ending the terminals.
     tokio::join!(hub.mobile.close(), hub.kill_all());
     daemon::ended(&care, dir, &registry);
-    held.quit();
+    held.quit(care.report().login_ended);
     let _ = ipc::remove_stale(&sock);
     drop(listener);
     // The lock is held through the file: release it before removing the file (Windows refuses to
@@ -1240,6 +1240,10 @@ async fn accept(hub: Arc<Hub>, stream: ipc::Stream) {
     computer_conn::name_client(&hub, conn_id, &client_name);
     hub.returns.connected(conn_id, peer);
     hub.mail.connected(conn_id, peer, &client_name);
+    // Before the answer: the client of a new login brings over a hostd left in the old one, and it asks only now.
+    if hub.lab.is_none() {
+        hub.care.login(atlas_core::sys::login_ended());
+    }
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
     conn(hub, conn_id, None, lines, tx, writer).await;
@@ -1933,7 +1937,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MailList { .. }
         | HostCmd::MailRead { .. }
         | HostCmd::MailQuiet { .. }
-        | HostCmd::MailCrewSees { .. } => Err("handled by answer".into()),
+        | HostCmd::MailCrewSees { .. }
+        | HostCmd::MyWork { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
         HostCmd::AtlasUpdate {} => crate::update::start(hub, &hub.origin_of(conn_id)).await,
@@ -2633,6 +2638,8 @@ mod tests {
             .as_object()
             .unwrap()
             .iter()
+            // Said only on a computer whose login is over, this one may be.
+            .filter(|(k, _)| *k != "login_ended")
             .map(|(k, v)| {
                 let t = match v {
                     Value::Null => "null",

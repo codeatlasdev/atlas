@@ -18,6 +18,7 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
         pty: Some(format!("pty-{key}")),
         conversation: None,
         draft,
+        far: None,
         crewmate: None,
         title: String::new(),
         since: 0,

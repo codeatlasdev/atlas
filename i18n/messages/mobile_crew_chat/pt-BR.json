@@ -55,7 +55,7 @@
 	"mobile_crew_chat_github_enter_code": "Digite este código em {url}",
 	"mobile_crew_chat_github_waiting": "Aguardando autorização…",
 	"mobile_crew_chat_header_state_idle": "{name}, a postos",
-	"mobile_crew_chat_header_state_needs_you": "{name}, precisa de você",
+	"mobile_crew_chat_header_state_needs_you": "{name}, esperando por você",
 	"mobile_crew_chat_header_state_offline": "{name}, offline",
 	"mobile_crew_chat_header_state_working": "{name}, trabalhando",
 	"mobile_crew_chat_header_stop": "Parar {name}",

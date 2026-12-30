@@ -246,14 +246,14 @@ void main() {
             onTerminal: () {},
           ),
           body: const NowStrip(
-            act: NowAct('Precisa de você: aprovação', NowTone.needsYou),
+            act: NowAct('Esperando por você: aprovação', NowTone.needsYou),
           ),
         ),
       ),
     );
     for (final text in [
       find.text('Index orders.created_at'),
-      find.textContaining('Precisa de'),
+      find.textContaining('Esperando por'),
     ]) {
       expect(_cut(t, text), isFalse, reason: '$text');
     }

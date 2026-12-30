@@ -40,10 +40,12 @@ class AgentStrip extends ConsumerWidget {
           Row(
             children: [
               StatusDot(color: k, pulse: a.state == 'working', size: 6),
-              Text(
-                agentStateLabel(context.l10n, a.state),
-                style: Theme.of(context).textTheme.bodySmall!
-                    .copyWith(color: k, fontWeight: FontWeight.w700),
+              Flexible(
+                child: Text(
+                  agentStateLabel(context.l10n, a.state),
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: k, fontWeight: FontWeight.w700),
+                ),
               ),
             ],
           ),

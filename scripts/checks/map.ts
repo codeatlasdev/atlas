@@ -51,7 +51,8 @@ export const AREAS: Record<string, string[]> = {
 	// The built-in agent list (crates/atlas-core/data/agents.json) is imported by the desktop frontend and generated into
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
 	// The crew contract fixtures (testdata/crew/, written by the Rust tests) are read by the desktop and the mobile tests.
-	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
+	// .taurignore names the files `tauri dev` does not watch.
+	desktop: ["apps/desktop/**", ".taurignore", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
 	// Catalogs, locks, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline and bun only. Any user-facing
 	// source can add a hardcoded string, and the catalogs are read by the desktop, the site and the Rust crates.
 	i18n: [

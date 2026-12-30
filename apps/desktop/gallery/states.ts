@@ -18,6 +18,10 @@ export const STATES = [
 ] as const;
 export type State = (typeof STATES)[number];
 
+/** The window a state is seen in. */
+export const WIDE = { width: 1280, height: 800 };
+export const NARROW = { width: 700, height: 620 };
+
 /** Keys whose strings are words or paths a person reads, so a very long one is still legal data. */
 const TEXT: Record<string, true> = Object.fromEntries(
 	[

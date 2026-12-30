@@ -122,8 +122,15 @@ export function hostsNotAdded(saved: readonly string[], computers: readonly Comp
 
 /** What `computer_add` refused with: a coded sentence of the catalog, else the message as it came. */
 export function addFailure(e: unknown, target: string): string {
-	const w = e && typeof e === "object" ? (e as { code?: unknown; message?: unknown }) : undefined;
+	const w =
+		e && typeof e === "object"
+			? (e as { code?: unknown; message?: unknown; args?: { why?: unknown } })
+			: undefined;
 	const code = typeof w?.code === "string" ? w.code : undefined;
+	// The kinds of `short_code::Found` that are not a computer's: all short codes look the same.
+	const other = w?.args?.why;
+	if (code === "computer.bad_link" && (other === "pair" || other === "invite"))
+		return m.computers_why_crew_code();
 	// A code or a link is no name to call a computer by.
 	const name = shortCode(target) || target.includes("://") ? m.computers_why_that_computer() : target;
 	const why = code && whyWords(code, name);

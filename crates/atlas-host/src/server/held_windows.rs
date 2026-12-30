@@ -30,5 +30,5 @@ impl Held {
 
     pub(super) fn watch(&mut self, _hub: &Arc<Hub>) {}
 
-    pub(super) fn quit(&self) {}
+    pub(super) fn quit(&self, _login_ended: bool) {}
 }

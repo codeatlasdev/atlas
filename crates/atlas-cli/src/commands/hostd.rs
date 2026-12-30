@@ -7,16 +7,13 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
-use clap::{Args, Subcommand};
+use clap::Args;
 use serde_json::{Value, json};
 
 use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
-use super::term_list::{self, full_id};
-use super::term_refusal::{refuse_loss, send_desktop, send_hostd};
-use super::term_wait::wait;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
@@ -71,6 +68,17 @@ pub struct HostdArgs {
     /// With `--takeover`: this successor was started by the OS service, so it takes over itself
     #[arg(long, hide = true, requires = "takeover")]
     pub supervised: bool,
+    /// With `--takeover`: the old hostd's login is over, so its successor is only started by somebody in the new one
+    #[arg(
+        long,
+        hide = true,
+        requires = "takeover",
+        conflicts_with = "supervised"
+    )]
+    pub new_login: bool,
+    /// Start the successor of a hostd whose login is over, once it asks (run by the `atlas` that found it so)
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab"])]
+    pub fetch: bool,
     /// The OS service's own process: keep one hostd running (launchd or systemd runs this)
     #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab"])]
     pub supervise: bool,
@@ -332,6 +340,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
             "damaged": care.damaged,
             "stuck": care.stuck,
             "memory": care.memory,
+            "login_ended": care.login_ended,
             "running": snap.is_some(),
             "current": current,
             "version": snap.as_ref().map(|s| s.info["version"].clone()),
@@ -351,12 +360,14 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
 
 /// The hostd of `atlas term`: the running one, else the one the OS service starts (after a login with the app never
 /// opened, it may have left for having nothing to do).
-async fn term_host() -> Result<HostClient> {
+pub(super) async fn term_host() -> Result<HostClient> {
     let dir = paths::base();
+    let exe = std::env::current_exe()?;
     if let Ok(c) = HostClient::connect_dir(&dir, "cli").await {
+        #[cfg(unix)]
+        atlas_host::service::hostd::bring_over(&dir, &exe);
         return Ok(c);
     }
-    let exe = std::env::current_exe()?;
     if atlas_host::service::hostd::for_dir(&dir, &exe).is_some_and(|s| s.installed()) {
         return atlas_host::client::ensure_in(&dir, &exe, "cli").await;
     }
@@ -370,7 +381,28 @@ fn lab_dir(main: &std::path::Path, explicit: Option<PathBuf>) -> PathBuf {
 
 impl HostdArgs {
     fn is_service_command(&self) -> bool {
-        self.supervise || self.install_service || self.remove_service || self.json
+        self.supervise || self.fetch || self.install_service || self.remove_service || self.json
+    }
+
+    /// Whether another process took the hand-over of `sock`, so that this one has nothing left to do.
+    #[cfg(unix)]
+    async fn relayed(&self, dir: &std::path::Path, sock: &std::path::Path) -> Result<bool> {
+        use atlas_host::service::hostd;
+        if self.new_login {
+            if hostd::relay_into_new_login(dir, sock).await {
+                return Ok(true);
+            }
+            // i18n-ignore: log (hostd.log): the old hostd says it goes on
+            return Err(anyhow!("nobody in the new login started the next hostd"));
+        }
+        if self.supervised {
+            if atlas_core::sys::login_ended() {
+                // i18n-ignore: log (hostd.log)
+                return Err(anyhow!("this login is over too"));
+            }
+            return Ok(false);
+        }
+        Ok(hostd::relay(dir, sock).await)
     }
 
     /// Some forty terminals pass the 256 open files a process gets outside a service.
@@ -385,6 +417,9 @@ impl HostdArgs {
     async fn service_command(&self, dir: &std::path::Path) -> Result<()> {
         if self.supervise {
             return atlas_host::service::hostd::supervise(dir, &std::env::current_exe()?).await;
+        }
+        if self.fetch {
+            return atlas_host::service::hostd::fetch(dir).await;
         }
         if self.install_service {
             return install_service(dir).await;
@@ -429,11 +464,11 @@ impl AtlasCommand for HostdArgs {
             keeper: std::env::current_exe().ok(),
             ..Default::default()
         };
-        if let Some(sock) = self.takeover {
+        if let Some(sock) = self.takeover.clone() {
             // An old hostd started this process to replace it. Where hostd belongs to the OS service, the successor
             // is started there and this process only forwards the hand-over.
             #[cfg(unix)]
-            if !self.supervised && atlas_host::service::hostd::relay(&dir, &sock).await {
+            if self.relayed(&dir, &sock).await? {
                 return Ok(());
             }
             return atlas_host::server::serve_with(
@@ -755,235 +790,5 @@ impl AtlasCommand for HostdArgs {
             },
         )
         .await
-    }
-}
-
-impl TermCommands {
-    /// The terminal typed, when it is not a whole id and has to be looked up.
-    fn short_id(&mut self) -> Option<&mut String> {
-        match self {
-            TermCommands::Read { pty, .. }
-            | TermCommands::Send { pty, .. }
-            | TermCommands::Kill { pty, .. }
-            | TermCommands::Wait { pty, .. } => (pty.len() < 36).then_some(pty),
-            TermCommands::Ls | TermCommands::Back(_) => None,
-        }
-    }
-}
-
-fn ids(list: &Value) -> Vec<&str> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p["pty"].as_str())
-        .collect()
-}
-
-#[derive(Debug, Clone, Subcommand)]
-pub enum TermCommands {
-    /// List terminals
-    Ls,
-    /// Print the last lines of a terminal (ANSI stripped)
-    Read {
-        pty: String,
-        #[arg(long, default_value_t = 200)]
-        lines: u32,
-    },
-    /// Type text into a terminal
-    Send {
-        pty: String,
-        text: String,
-        /// Press Enter after the text
-        #[arg(long)]
-        enter: bool,
-    },
-    #[command(flatten)]
-    Back(super::term_return::Back),
-    /// Stop a terminal (TERM, then KILL after 3 s) and drop its scrollback
-    Kill {
-        pty: String,
-        /// End it also when that loses work: a program, an agent's helpers or background commands
-        #[arg(long)]
-        force: bool,
-    },
-    /// Block until a terminal exits or goes idle
-    Wait {
-        pty: String,
-        #[arg(long = "for", value_parser = ["exit", "idle"], default_value = "exit")]
-        until: String,
-        /// Give up after this many seconds (exit code 2)
-        #[arg(long)]
-        timeout: Option<u64>,
-    },
-}
-
-#[derive(Debug, Args)]
-pub struct TermArgs {
-    #[command(subcommand)]
-    pub command: TermCommands,
-    /// Machine-readable output
-    #[arg(long, global = true)]
-    pub json: bool,
-    #[command(flatten)]
-    pub on: super::computers::OnArg,
-}
-
-impl AtlasCommand for TermArgs {
-    async fn run(self) -> Result<()> {
-        // These speak to hostd itself, also with the app open.
-        let there = self.on.client(self.json).await;
-        if let TermCommands::Back(back) = &self.command {
-            if there.is_some() {
-                return Err(anyhow!(t!("cmd_hostd_term_not_on")));
-            }
-            return back.run(self.json).await;
-        }
-        let c = match there {
-            Some(c) => c,
-            // The app routes to SSH hosts and knows agent state.
-            None if super::wt::desktop_running() => return self.via_desktop(),
-            None => term_host().await?,
-        };
-        let out = |v: &Value, human: &dyn Fn(&Value)| {
-            if self.json {
-                println!("{v}");
-            } else {
-                human(v);
-            }
-        };
-        let mut command = self.command.clone();
-        if let Some(pty) = command.short_id() {
-            let v = c.call("pty_list", json!({})).await?;
-            *pty = full_id(pty, &ids(&v["ptys"]))?;
-        }
-        match &command {
-            TermCommands::Ls => {
-                let v = c.call("pty_list", json!({})).await?;
-                out(&v["ptys"], &|ptys| {
-                    let rows = term_list::from_host(ptys);
-                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
-                });
-            }
-            TermCommands::Read { pty, lines } => {
-                let v = c
-                    .call("pty_read", json!({"pty": pty, "lines": lines}))
-                    .await?;
-                out(&v, &|v| println!("{}", v["text"].as_str().unwrap_or("")));
-            }
-            TermCommands::Send { pty, text, enter } => {
-                let mut s = text.clone();
-                if *enter {
-                    s.push('\r');
-                }
-                send_hostd(&c, pty, s, self.json).await?;
-                out(&json!({}), &|_| {});
-            }
-            TermCommands::Back(_) => unreachable!(),
-            TermCommands::Kill { pty, force } => {
-                if !*force {
-                    // An unknown terminal fails here, before anything is judged.
-                    c.call("pty_info", json!({"pty": pty})).await?;
-                    let running = c.call("pty_running", json!({"pty": pty})).await;
-                    refuse_loss(pty, running.ok().as_ref(), self.json);
-                }
-                c.call("pty_kill", json!({"pty": pty})).await?;
-                out(&json!({}), &|_| {});
-            }
-            TermCommands::Wait {
-                pty,
-                until,
-                timeout,
-            } => {
-                let fut = wait(&c, pty, until == "idle");
-                let res = match timeout {
-                    Some(s) => tokio::time::timeout(Duration::from_secs(*s), fut)
-                        .await
-                        .ok(),
-                    None => Some(fut.await),
-                };
-                match res {
-                    Some(r) => {
-                        let v = r?;
-                        out(&v, &|v| println!("{}", v["state"].as_str().unwrap_or("")));
-                    }
-                    None => {
-                        // i18n-ignore: `timeout` is a state word of the terminal protocol, like the `idle` and `exit` lines on stdout; scripts and agents match it.
-                        out(&json!({"state": "timeout"}), &|_| eprintln!("timeout"));
-                        std::process::exit(2);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl TermArgs {
-    fn via_desktop(self) -> Result<()> {
-        use super::wt::call;
-        let t = Duration::from_secs(15);
-        let print = |v: &Value, human: &dyn Fn(&Value)| {
-            if self.json {
-                println!("{v}");
-            } else {
-                human(v);
-            }
-        };
-        let mut command = self.command.clone();
-        if let Some(pty) = command.short_id() {
-            let v = call("terminal_list", json!({}), t)?;
-            *pty = full_id(pty, &ids(&v))?;
-        }
-        match &command {
-            TermCommands::Ls => {
-                let v = call("terminal_list", json!({}), t)?;
-                if self.json {
-                    println!("{v}");
-                } else {
-                    let worktrees = call("worktree_list", json!({ "archived": true }), t)?;
-                    let rows = term_list::from_app(&v, &worktrees);
-                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
-                }
-            }
-            TermCommands::Read { pty, lines } => {
-                let v = call("terminal_read", json!({"pty": pty, "lines": lines}), t)?;
-                print(&v, &|v| println!("{}", v["text"].as_str().unwrap_or("")));
-            }
-            TermCommands::Send { pty, text, enter } => {
-                send_desktop(pty, text, *enter, self.json)?;
-                print(&json!({}), &|_| {});
-            }
-            TermCommands::Back(_) => unreachable!(),
-            TermCommands::Kill { pty, force } => {
-                if !*force {
-                    let running = call("terminal_running", json!({"pty": pty}), t)?;
-                    refuse_loss(pty, Some(&running), self.json);
-                }
-                call("terminal_kill", json!({"pty": pty}), t)?;
-                print(&json!({}), &|_| {});
-            }
-            TermCommands::Wait {
-                pty,
-                until,
-                timeout,
-            } => {
-                let secs = timeout.unwrap_or(600);
-                let v = call(
-                    "terminal_wait",
-                    json!({"pty": pty, "for": until, "timeout_s": secs}),
-                    Duration::from_secs(secs + 10),
-                );
-                match v {
-                    Ok(v) => print(&v, &|v| println!("{}", v["state"].as_str().unwrap_or(""))),
-                    Err(e) if e.to_string().contains("timeout") => {
-                        // i18n-ignore: `timeout` is a state word of the terminal protocol, like the `idle` and `exit` lines on stdout; scripts and agents match it.
-                        print(&json!({"state": "timeout"}), &|_| eprintln!("timeout"));
-                        std::process::exit(2);
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        Ok(())
     }
 }

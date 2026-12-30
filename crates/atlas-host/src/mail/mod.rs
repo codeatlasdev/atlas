@@ -9,7 +9,9 @@
 pub(crate) mod crewmates;
 mod deliver;
 mod directory;
+pub(crate) mod far;
 mod guard;
+mod publish;
 mod send;
 mod store;
 #[cfg(test)]
@@ -81,6 +83,9 @@ pub struct Put {
     /// Who sent it, read only from another computer's connection.
     #[serde(default)]
     pub from: Option<String>,
+    /// Set by hostd on what it carries from another side: a task it makes only looks, or an answer is taken.
+    #[serde(skip)]
+    pub(crate) read_only: bool,
 }
 
 struct Conn {
@@ -99,6 +104,14 @@ pub(crate) struct Mail {
     modes: Mutex<HashMap<String, String>>,
     /// When a person last prompted the session of a key: the replies in a row are counted from there.
     person_at: Mutex<HashMap<String, u64>>,
+    /// As a server: what each computer of the person last said ([`far`]).
+    far: Mutex<HashMap<String, far::Heard>>,
+    /// As a computer: what each crew server last answered ([`publish`]).
+    servers: Mutex<std::collections::BTreeMap<String, publish::Known>>,
+    /// The sessions told that their terminal stayed in a login that is over, `<pane> <session>`.
+    told: Mutex<std::collections::HashSet<String>>,
+    /// Something happened here that a server should hear now.
+    wake: Arc<tokio::sync::Notify>,
 }
 
 impl Default for Mail {
@@ -109,6 +122,10 @@ impl Default for Mail {
             conns: Mutex::default(),
             modes: Mutex::default(),
             person_at: Mutex::default(),
+            far: Mutex::default(),
+            servers: Mutex::default(),
+            told: Mutex::default(),
+            wake: Arc::default(),
         }
     }
 }
@@ -137,6 +154,7 @@ impl Mail {
 
     pub(crate) fn gone(&self, id: u64) {
         self.conns.lock().remove(&id);
+        far::gone(self, id);
     }
 
     /// The store, read from disk the first time.
@@ -298,6 +316,7 @@ pub(crate) fn is(cmd: &HostCmd) -> bool {
             | HostCmd::MailRead { .. }
             | HostCmd::MailQuiet { .. }
             | HostCmd::MailCrewSees { .. }
+            | HostCmd::MyWork { .. }
     )
 }
 
@@ -307,6 +326,7 @@ pub(crate) fn start(hub: &Arc<Hub>) {
     hub.agents
         .on_hook(move |pane, agent, body| hook(&weak.upgrade()?, pane, agent, body));
     tokio::spawn(run(Arc::downgrade(hub)));
+    tokio::spawn(publish::run(Arc::downgrade(hub)));
 }
 
 /// The reply to a mail command, when this connection may ask it.
@@ -324,6 +344,42 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn: u64) -> Result<Va
             "atlas agent ls",
             "only this computer's agents and person",
         ));
+    }
+    if let HostCmd::MyWork {
+        computer,
+        agents,
+        mail,
+        receipts,
+    } = cmd
+    {
+        let mut work = far::Work {
+            computer,
+            agents,
+            mail,
+            receipts,
+        };
+        // The person's own computer, over the person's own connection: never an agent, a phone or a member.
+        let refused = || {
+            refusal(
+                "person_only",
+                "atlas agent ls",
+                "only the person's computer says this",
+            )
+        };
+        let who = hub.chat.origin(conn, origin);
+        if let Some(node) = who.strip_prefix("computer:") {
+            // Its key says which computer it is, not what it says.
+            work.computer.id = node.to_string();
+        } else if who != "desktop" || !matches!(caller(hub, conn).await, Caller::Person) {
+            return Err(refused());
+        }
+        if !hub.hosts_crew() {
+            return Err(refused());
+        }
+        let hub = hub.clone();
+        return tokio::task::spawn_blocking(move || far::take(&hub, conn, work))
+            .await
+            .unwrap_or_else(|e| Err(Failure::from(e.to_string())));
     }
     let caller = caller(hub, conn).await;
     let hub = hub.clone();
@@ -351,7 +407,7 @@ fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Resul
             )
         }
         HostCmd::MailQuiet { on } => quiet(hub, caller, on),
-        HostCmd::MailCrewSees { cwd, on } => {
+        HostCmd::MailCrewSees { cwd, on, server } => {
             // Anyone may close it; only a person opens it again.
             if on == Some(true) {
                 person_only(caller)?;
@@ -359,7 +415,7 @@ fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Resul
             if !crewmates::is_dir(&cwd) {
                 return Err("that is not a folder".into());
             }
-            crewmates::sees(hub, &cwd, on)
+            crewmates::sees(hub, &cwd, on, server.as_deref())
         }
         _ => Err("not a mail command".into()),
     }

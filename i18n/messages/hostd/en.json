@@ -3,6 +3,7 @@
 	"hostd_notice_chat_off": "Chat is off in the terminal host. Terminals keep working.",
 	"hostd_notice_comes_back": "It comes back by itself.",
 	"hostd_notice_crew_off": "Crew is off in the terminal host. Terminals keep working.",
+	"hostd_notice_login_ended": "The system opened a new login and the terminal host could not follow. Opening windows, SSH and commit signing fail in the terminals until the terminal host restarts.",
 	"hostd_notice_phone_off": "The phone link is off in the terminal host. Terminals keep working.",
 	"hostd_notice_unwritable": "The terminal host cannot write to disk. Terminals and chats go on, but nothing new is saved until it can.",
 	"hostd_wire_agent_busy": "This computer is busy reading other conversations. Try again in a moment.",

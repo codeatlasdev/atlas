@@ -379,7 +379,7 @@ impl Computers {
         }
     }
 
-    fn all(&self) -> Vec<Computer> {
+    pub(crate) fn all(&self) -> Vec<Computer> {
         self.file.lock().computers.clone()
     }
 }

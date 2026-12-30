@@ -10,9 +10,9 @@
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_title": "A crew server that is updating says Updating, not Can't reach",
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_try": "Run `atlas crew update` on your server with its chat open: it says Updating, and a message you send then runs when it is back.",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "A crewmate's chat shared by several people shows who wrote each message, who answered each card and from where, and who is looking",
-	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Open a crewmate's chat on a server with two people, and let the other person send a message: it says who asked, and **Needs you** has a Mine / Everyone filter.",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Open a crewmate's chat on a server with two people, and let the other person send a message: it says who asked, and **Waiting for you** has a Mine / Everyone filter.",
 	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "A job description no longer becomes a crewmate's name while recruiting",
-	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Recruit a crewmate and answer the name question with \"you choose\".",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Press **New crewmate** and answer the name question with \"you choose\".",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "A merge hold that resolves on evidence",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Run `atlas crew dry-run` with a policy file whose `pr_merge` hold has `conditions`, and read what a merge needs before it runs.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "A People section on the server page, and the same list on the phone",
@@ -48,7 +48,7 @@
 	"crew_news_join_two_computers_with_a_short_code_title": "Join two computers with a short code",
 	"crew_news_join_two_computers_with_a_short_code_try": "Computers and servers, Show a code for this computer, then on the other one Add, A computer of mine, and type it.",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "Needs you lists the pull requests that are ready, and you merge them there",
-	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Let a crewmate finish a task that opens a pull request with green checks, then open **Needs you**.",
+	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Let a crewmate finish a task that opens a pull request with green checks, then open **Waiting for you**.",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_title": "Nothing you typed is lost when you look elsewhere, and a repeated row no longer takes a screen down",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_try": "Type a note on an approval card, open the board and come back.",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_title": "One conversation per issue, pull request or chat",
@@ -82,5 +82,7 @@
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "What's new in the Crew has a try-this for every headline, in the app and on the site",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_try": "Open the Crew footer menu, choose What's new in the Crew and press Show me on a headline.",
 	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_title": "What's new in the Crew lists only what is about the Crew, and its dot lights only for news",
-	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Open the Crew footer menu and choose What's new in the Crew."
+	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Open the Crew footer menu and choose What's new in the Crew.",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_title": "Your crew on a server sees what your agents do here",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_try": "atlas agent crew"
 }

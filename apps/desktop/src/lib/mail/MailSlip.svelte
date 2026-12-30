@@ -11,7 +11,8 @@
 	import type { AgentMail } from "./types.ts";
 	import { stateOf, type Pair } from "./view.ts";
 
-	let { pair, here }: { pair: Pair; here?: string | undefined } = $props();
+	let { pair, here, heading }: { pair: Pair; here?: string | undefined; heading?: string | undefined } =
+		$props();
 
 	const clock = useNow(60_000);
 </script>
@@ -30,7 +31,8 @@
 {/snippet}
 
 <article class="slip" class:ask={pair.first.kind === "ask"} aria-label={m.mail_between_agents()}>
-	{#if pair.first.kind === "ask"}<span class="kind">{m.mail_ask()}</span>{/if}
+	{#if heading}<span class="heading">{heading}</span>
+	{:else if pair.first.kind === "ask"}<span class="kind">{m.mail_ask()}</span>{/if}
 	{@render line(pair.first)}
 	{#if pair.reply}
 		<div class="reply">
@@ -58,6 +60,11 @@
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		color: var(--ca-text-secondary);
+	}
+	.heading {
+		font-size: 13px;
+		font-weight: 650;
+		overflow-wrap: anywhere;
 	}
 	.who {
 		display: flex;

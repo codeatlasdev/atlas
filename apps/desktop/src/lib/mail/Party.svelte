@@ -25,7 +25,8 @@
 		<b>{m.mail_you()}</b>
 	{:else}
 		<AgentLogo agent={engineOf(name)} size={14} />
-		<b>{parts.worktree}/{parts.agent}</b>
+		<!-- A crewmate has no worktree: its name alone. -->
+		<b>{parts.worktree ? `${parts.worktree}/` : ""}{parts.agent}</b>
 		{#if parts.computer}<span class="machine" class:away>@{parts.computer}</span>{/if}
 	{/if}
 {/snippet}

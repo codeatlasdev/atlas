@@ -76,11 +76,11 @@ pub use machine::{
 use machine::{parse_swap_used, psi_level};
 #[cfg(unix)]
 pub use mapped::MappedAppend;
+pub use process::{LOGIN_VARS, cpu_ms, login_ended, mem_footprint};
 pub use process::{
     command_line, exe_path, force_kill, is_program, outlives_parent, parent_pid, pid_alive,
     terminate,
 };
-pub use process::{cpu_ms, mem_footprint};
 #[cfg(any(windows, test))]
 pub use process_tree::ProcRow;
 #[cfg(windows)]

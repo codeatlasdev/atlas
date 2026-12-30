@@ -146,6 +146,7 @@
 	"computers_why_bad_code": "Esse código está errado, já foi usado ou expirou. Mostre um novo no outro computador.",
 	"computers_why_bad_link": "Isso não é o código de um computador, ou é o deste mesmo.",
 	"computers_why_code_unknown": "Nenhum computador mostra esse código. Confira as letras, ou mostre um novo no outro computador: um código dura 10 minutos e vale uma vez. Um relógio errado em um dos computadores também quebra os códigos.",
+	"computers_why_crew_code": "Esse código é de um crew server ou de um celular. Para um crew server, use Adicionar um crew server, Entrar com código ou link. Para adicionar um computador, aperte Mostrar um código deste computador no outro.",
 	"computers_why_needs_person": "Só uma pessoa naquele computador pode permitir. Responda a pergunta na tela dele.",
 	"computers_why_not_confirmed": "Ninguém confirmou no outro computador. Mostre um código novo lá e permita quando ele perguntar.",
 	"computers_why_offline": "Este computador está sem internet, então o código não pôde ser procurado. Conecte e tente de novo, ou cole o link longo.",

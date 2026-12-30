@@ -327,6 +327,11 @@ async fn eight_characters_find_the_computer_once_and_grant_only_what_they_were_m
         .await
         .unwrap_err();
     assert_eq!(code_of(&e), super::BAD_LINK, "{e:#}");
+    // Whose code it is goes with the refusal: the app and `atlas machine add` say where to use it.
+    let refused = e
+        .downcast_ref::<atlas_core::progress::Coded>()
+        .expect("coded");
+    assert_eq!(refused.args["why"], "pair");
     // It pairs a phone, typed however the person types it, and only once.
     let typed = short.replace('-', " ").to_lowercase();
     let mut first = Phone::dial(&phone).await;

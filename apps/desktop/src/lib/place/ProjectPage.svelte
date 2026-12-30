@@ -11,7 +11,18 @@
 	 */
 	import { onMount, untrack } from "svelte";
 	import { Button, DropdownMenu, DropdownMenuItem, Skeleton } from "@codeatlasdev/ui";
-	import { ArrowUp, ChevronRight, Columns3, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
+	import {
+		ArrowUp,
+		ChevronRight,
+		Columns3,
+		Ellipsis,
+		Eye,
+		EyeOff,
+		MessageSquare,
+		Network,
+		UserPlus,
+		X,
+	} from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { showView } from "#lib/crew/crewViews.ts";
@@ -34,13 +45,16 @@
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import { presenceLabel } from "#lib/crew/status/presence.ts";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
-	import { upperFirst } from "#lib/i18n/fmt.ts";
+	import { dateTime, upperFirst } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import GroupMenu from "#lib/place/GroupMenu.svelte";
 	import { useFirstRead } from "#lib/place/firstRead.svelte.ts";
 	import { crewOf, loadOrigins, originRead } from "#lib/place/origins.svelte.ts";
 	import { projectRows, type Mate, type Row } from "#lib/place/rows.ts";
 	import WaitingRows from "#lib/place/WaitingRows.svelte";
+	import { crewSees } from "#lib/place/crewSees.svelte.ts";
+	import type { TalkTo } from "#lib/place/ProjectTalk.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import WorkRow from "#lib/place/WorkRow.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
@@ -128,6 +142,57 @@
 		const s = Math.max(0, Math.floor((clock.now - ts) / 1000));
 		return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 	};
+
+	// Whether the crew of each server sees the person's agents: asked only when there is a server, and again while the
+	// page is up, since a server drops and returns.
+	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
+	const dir = $derived(project && !project.host && servers.length ? project.root : "");
+	$effect(() => {
+		void clock.now;
+		if (dir) untrack(() => void crewSees.load(dir));
+	});
+	const sees = $derived(dir ? crewSees.of(dir) : []);
+	const seenBy = $derived(sees.filter((s) => s.on && !s.why));
+	let seesOpen = $state(false);
+
+	/** When this page saw a server's line drop. Unknown for one that was already off. */
+	const dropped = $state<Record<string, number>>({});
+	const up = new Set<string>();
+	$effect(() => {
+		for (const h of servers) {
+			const state = crew.connOf(h);
+			if (state === "ok") {
+				up.add(h.key);
+				untrack(() => delete dropped[h.key]);
+			} else if (state === "unreachable" && up.delete(h.key)) dropped[h.key] = Date.now();
+		}
+	});
+
+	/** Where a crewmate lives and what it does now. A computer that is off says so: nothing is said to have ended. */
+	function doing(mate: Mate): string {
+		const server = crew.servers.find((h) => h.key === mate.hostKey);
+		const at = mate.hostKey ? crewServerLabel(mate.hostName) : here;
+		if (mate.hostKey && server && crew.connOf(server) === "unreachable") {
+			const since = dropped[mate.hostKey];
+			return `${at} · ${since ? m.place_computer_off_since({ time: dateTime(since, { hour: "2-digit", minute: "2-digit" }) }) : m.place_computer_off()}`;
+		}
+		const { presence, step } = crewPresence(mate.hostKey, mate.crewmate);
+		const task = mate.tasks.find((t) => t.id === mate.crewmate.running_task?.id);
+		return `${at} · ${step || task?.prompt.trim().split("\n", 1)[0] || presenceLabel(presence)}`;
+	}
+
+	// Messages: who the box writes to, and what the page hands the list.
+	let to = $state<TalkTo | null>(null);
+	const talkMates = $derived(
+		mates.map((x) => ({ hostKey: x.hostKey, hostName: x.hostName, name: x.crewmate.name })),
+	);
+	const talkTabs = $derived(ws.doc.tabs.filter((t) => ws.worktree(t.worktreeId)?.repoId === project?.id));
+	const messageAgent = (row: Row) =>
+		!mates.length
+			? undefined
+			: row.kind === "agent"
+				? () => (to = { tab: row.agent.tab, label: row.title })
+				: null;
 
 	const here = $derived(upperFirst(m.common_os_your_computer()));
 	/** The computer a worktree is on, by its name; this one says so. */
@@ -227,6 +292,12 @@
 								<Ellipsis size={16} aria-hidden="true" />
 							</button>
 						{/snippet}
+						{#if sees.length}
+							<DropdownMenuItem onclick={() => (seesOpen = true)}>
+								{#snippet icon()}<Eye size={13} />{/snippet}
+								{m.place_sees_title()}
+							</DropdownMenuItem>
+						{/if}
 						<DropdownMenuItem onclick={() => showView("board")}>
 							{#snippet icon()}<Columns3 size={13} />{/snippet}
 							{m.crew_workspace_view_bar_board()}
@@ -245,8 +316,8 @@
 				{#if mates.length}<PauseBanner />{/if}
 				{#if goal}<h1>{goal}</h1>{/if}
 
-				<!-- Who takes part, each one click from their page. Alone it holds only the "+": the line is there from the
-				     first frame, so nothing below moves when the crew arrives. -->
+				<!-- Who takes part, each one click from their page. The line has its room from the first frame, so nothing
+				     below moves when the crew arrives; alone it holds one worded "Add", where a name would be. -->
 				<ul class="participants">
 					{#each people as { hostKey, person, me } (hostKey + person.id)}
 						<li>
@@ -272,12 +343,27 @@
 									<FaceMark seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={20} />
 									<span class="presence"><PresenceChip variant="dot" {presence} /></span>
 								</span>
-								{mate.crewmate.name}
+								<span class="name">{mate.crewmate.name}</span>
+								<small class="doing">{doing(mate)}</small>
+							</button>
+							<button
+								class="message"
+								aria-label={m.place_message_named({ name: mate.crewmate.name })}
+								title={m.place_message()}
+								onclick={() =>
+									(to = {
+										mate: { hostKey: mate.hostKey, hostName: mate.hostName, name: mate.crewmate.name },
+									})}
+							>
+								<MessageSquare size={13} aria-hidden="true" />
 							</button>
 						</li>
 					{/each}
-					<!-- At the end of the line, so the crew that arrives does not push it from under the pointer. -->
-					<li class="add"><AddMenu {project} /></li>
+					<!-- Once it is known who is there, and at the end: the crew does not push it from under the pointer. -->
+					{#if first.done}
+						{@const alone = !people.length && !mates.length}
+						<li class:add={!alone}><AddMenu {project} worded={alone} /></li>
+					{/if}
 				</ul>
 
 				{#if !first.done}
@@ -293,12 +379,32 @@
 					{/if}
 
 					<section aria-labelledby="working-title">
-						<h3 id="working-title">
-							{m.place_working_title()}
-							{#if rows.working.length}<span>{rows.working.length}</span>{/if}
-						</h3>
+						<div class="head">
+							<h3 id="working-title">
+								{m.place_working_title()}
+								{#if rows.working.length}<span>{rows.working.length}</span>{/if}
+							</h3>
+							<!-- One mark for all of the person's agents, and the way to its switches. -->
+							{#if sees.length}
+								<button class="sees" onclick={() => (seesOpen = true)}>
+									{#if seenBy.length}
+										<Eye size={13} aria-hidden="true" />{m.place_seen_yes({
+											servers: seenBy.map((s) => crewServerLabel(s.name)).join(", "),
+										})}
+									{:else}
+										<EyeOff size={13} aria-hidden="true" />{m.place_seen_no()}
+									{/if}
+								</button>
+							{/if}
+						</div>
 						{#each rows.working as row (row.id)}
-							<WorkRow {row} where={where(row)} age={age(row.since)} onopen={() => open(row)} />
+							<WorkRow
+								{row}
+								where={where(row)}
+								age={age(row.since)}
+								onopen={() => open(row)}
+								onmessage={messageAgent(row)}
+							/>
 						{/each}
 						{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
 					</section>
@@ -318,6 +424,19 @@
 							<ArrowUp size={15} />
 						</button>
 					</form>
+
+					{#if mates.length}
+						<Lazy
+							load={() => import("#lib/place/ProjectTalk.svelte")}
+							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}
+						/>
+					{/if}
+					{#if seesOpen}
+						<Lazy
+							load={() => import("#lib/place/CrewSeesDialog.svelte")}
+							props={{ dir, onclose: () => (seesOpen = false) }}
+						/>
+					{/if}
 
 					<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
 					{#if crew.settled && !anyCrew && !dismissed}
@@ -522,7 +641,7 @@
 		padding: 0 4px;
 		list-style: none;
 	}
-	.participants button:not(:global(.plus)) {
+	.participants button:not(:global(.plus), .message) {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -535,7 +654,7 @@
 		font-size: 12.5px;
 		color: var(--ca-text-primary);
 	}
-	.participants button:not(:global(.plus)):hover {
+	.participants button:not(:global(.plus), .message):hover {
 		background: var(--ca-action-hover);
 	}
 	/* A chip with an edge reads as something to press. */
@@ -558,6 +677,60 @@
 	}
 	.participants small {
 		color: var(--ca-text-secondary);
+	}
+	.participants li {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.mate .name {
+		white-space: nowrap;
+	}
+	/* One width whatever it says: what arrives late or changes moves nothing beside it. */
+	.doing {
+		width: 22ch;
+		text-align: left;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.message {
+		display: inline-flex;
+		flex: none;
+		padding: 6px;
+		border: 0;
+		border-radius: 7px;
+		background: none;
+		color: var(--ca-text-secondary);
+	}
+	.message:hover {
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.sees {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+		margin-bottom: 6px;
+		padding: 2px 8px;
+		border: 0;
+		border-radius: 7px;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.sees:hover {
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
 	}
 	.letter {
 		display: grid;

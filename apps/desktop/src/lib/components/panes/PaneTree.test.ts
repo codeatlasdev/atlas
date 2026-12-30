@@ -168,3 +168,17 @@ test("right-click on a tab offers that tab's actions, and Close closes it", asyn
 	expect(ws.tab(first.id)).toBeUndefined();
 	expect(ws.tabsOf("m").map((t) => t.path)).toContain("b.ts");
 });
+
+test("a double click on a tab opens its name ready to type in", () => {
+	const tab = [...target.querySelectorAll("[role=tab]")].find((t) => t.textContent.includes("b.ts"));
+	// A tab takes the focus when it is pressed.
+	tab.focus();
+	tab.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+	flushSync();
+	const name = tab.querySelector("input");
+	expect(document.activeElement === name).toBe(true);
+	name.value = "cart";
+	name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	flushSync();
+	expect(tab.textContent).toContain("cart");
+});

@@ -1,7 +1,7 @@
 ---
 title: "Estados do chat da equipe"
 source: crew-chat-states.md
-source_sha: "0f46b31fbb9aaee2dca0adc880e432deae5471c2"
+source_sha: "c29d88d111470c958b449a9f359f11ae9ac4fc2d"
 translation: machine
 ---
 
@@ -68,7 +68,7 @@ Caminhos: `crew/` e `chat/` ficam em `apps/desktop/src/lib/`; `hostd/` é `crate
 | Mensagem enviada no meio | uma tarefa `queued`, fila de `chat/Composer.svelte` | `chat_sent_queued` | editar, remover | `chat-next-working` |
 | Parando | `ChatState.isStopping` | `chat_stopping` | nenhuma | falta |
 
-## 5. Precisa de você
+## 5. Esperando por você
 
 | Estado | Vem de | Palavras | Ação | Cena |
 |---|---|---|---|---|

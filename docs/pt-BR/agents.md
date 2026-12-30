@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "1da4751eef7dcc3df94fe80bd8aea9abbd747dd5"
+source_sha: 083d83056f8b3313e49d508752551046f5145db2
 translation: machine
 ---
 
@@ -275,7 +275,7 @@ A resposta é `204` (aceito), `401` (token errado), `413` (corpo grande demais),
 | `payload.event` | Estado |
 |---|---|
 | `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `agent_start`, `message_end` | trabalhando |
-| `permission_request`, `tool_approval_requested` | precisa de você (bloqueado) |
+| `permission_request`, `tool_approval_requested` | esperando por você (bloqueado) |
 | `stop`, `agent_end` | concluído |
 | `session_end`, `session_shutdown` | ocioso |
 | `session_start` | sem mudança (registra `session_id` / `session_file`) |

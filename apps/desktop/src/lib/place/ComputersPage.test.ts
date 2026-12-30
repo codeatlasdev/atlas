@@ -6,6 +6,8 @@ import { tauriMock } from "../../../test/tauri.ts";
 // The servers of the "Computers and servers" page with several of them (#1319), on the real page and the real kit menu.
 // What `member_list` answers, by server (hostd tells each person their own role): empty when a test does not set one.
 const roleOf: Record<string, string> = {};
+/** What a test makes a command of the shell answer. */
+const answers: Record<string, () => unknown> = {};
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, a) => {
 		if (cmd === "host_call" && a.cmd === "member_list" && roleOf[a.args.host]) {
@@ -18,6 +20,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 				],
 			};
 		}
+		if (answers[cmd]) return answers[cmd]();
 		// The lists of the computers section of the page.
 		return cmd === "computers_list" || cmd === "computer_access" || cmd === "ssh_config_hosts" ? [] : {};
 	},
@@ -29,6 +32,7 @@ await uiKit.useRealKit(
 	"DropdownMenu/DropdownMenuItem",
 	"DropdownMenu/DropdownMenuSeparator",
 	"DropdownMenu/DropdownMenuLabel",
+	"Alert",
 	"Button",
 	"Dialog",
 	"TextField",
@@ -36,6 +40,7 @@ await uiKit.useRealKit(
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ComputersPage } = await import("./ComputersPage.svelte");
+const { page: shared } = await import("./MyComputers.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const realSettings = crewNav.openSettings.bind(crewNav);
@@ -54,6 +59,8 @@ let opened: string[];
 beforeEach(() => {
 	forgetRoles();
 	for (const k of Object.keys(roleOf)) delete roleOf[k];
+	for (const k of Object.keys(answers)) delete answers[k];
+	Object.assign(shared, { codeOpen: false, share: null, refused: "" });
 	opened = [];
 	crewNav.openSettings = (opts) => void opened.push(opts.hostKey);
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }, srv(A, "atlas-crew@north")];
@@ -89,6 +96,30 @@ test("one server: its row names it and opens its page; the page's menu has one N
 	await openMore(t);
 	expect(items().filter((x) => x.startsWith("New group"))).toHaveLength(1);
 	expect(items()).toContain("Pause all");
+});
+
+// Real app, 2026-12-30: the refusal was raw JSON in a notice, over a dialog that waited for ever.
+test("a code this computer refuses to make says why in the dialog, with Retry", async () => {
+	let asked = 0;
+	answers.computers_list = () => [{ id: "me", name: "Mac", here: true, os: "macos", engines: [], agents: 0 }];
+	answers.computer_share = () => {
+		asked++;
+		throw { code: "computer.needs_person", args: {}, message: "only a person at this computer may do this" };
+	};
+	const page = await render();
+	await settle();
+	const press = async (text) => {
+		[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text).click();
+		await settle();
+	};
+	await press("Show a code for this computer");
+	const said = () => document.querySelector("[role=alert]")?.textContent ?? "";
+	expect(said()).toContain("person");
+	expect(document.body.textContent).not.toContain('"code"');
+	expect(document.querySelector(".wait")).toBeNull();
+	await press("Retry");
+	expect(asked).toBe(2);
+	expect(page.isConnected).toBe(true);
 });
 
 test("two servers: a row each with its own page, one New group, Pause all servers (2), then the rest", async () => {

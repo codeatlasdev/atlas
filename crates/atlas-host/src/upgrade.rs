@@ -120,7 +120,19 @@ impl Takeover {
 /// failed leaves the daemon authoritative, so the next caller may try again.
 #[cfg(unix)]
 pub(crate) async fn run(hub: &Hub, exe: &str) -> Result<Value, String> {
-    let exe = Path::new(exe);
+    replace(hub, Path::new(exe), false).await
+}
+
+/// [`run`] with this same program, started by somebody who lives in the login the person is in now. With nobody to
+/// start it there, this daemon stays: a successor of this one's own would be in the login that is over too.
+#[cfg(unix)]
+pub(crate) async fn into_new_login(hub: &Hub) -> Result<Value, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    replace(hub, &exe, true).await
+}
+
+#[cfg(unix)]
+async fn replace(hub: &Hub, exe: &Path, new_login: bool) -> Result<Value, String> {
     if !exe.is_file() {
         return Err(format!("{} is not a file", exe.display()));
     }
@@ -129,7 +141,9 @@ pub(crate) async fn run(hub: &Hub, exe: &str) -> Result<Value, String> {
         return Ok(json!({"handed_off": 0, "already": true}));
     }
     announce(hub, None, None);
-    let r = run_inner(hub, exe).await.map_err(|e| format!("{e:#}"));
+    let r = run_inner(hub, exe, new_login)
+        .await
+        .map_err(|e| format!("{e:#}"));
     *done = r.is_ok();
     if r.is_err() {
         // This daemon keeps serving: clients read it again and find no upgrade.
@@ -139,7 +153,7 @@ pub(crate) async fn run(hub: &Hub, exe: &str) -> Result<Value, String> {
 }
 
 #[cfg(unix)]
-async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
+async fn run_inner(hub: &Hub, exe: &Path, new_login: bool) -> Result<Value> {
     let sock = handoff_socket(&hub.dir, std::process::id());
     let _ = std::fs::remove_file(&sock);
     // i18n-ignore: context of an error chain (the handoff socket being bound), read in logs and in the detail of `hostd.upgrade_failed`
@@ -154,6 +168,7 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         .arg(&hub.dir)
         .arg("--takeover")
         .arg(&sock)
+        .args(new_login.then_some("--new-login"))
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);

@@ -7,7 +7,8 @@ import { tauriMock } from "../../../test/tauri.ts";
 // What hostd's `info` says of a part that is off (`atlas_host::care`), read where the person would look for it.
 let info = {};
 const heard = {};
-tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => info }));
+const invoked = [];
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async (cmd) => (invoked.push(cmd), info) }));
 tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name, cb) => {
 		(heard[name] ??= []).push(cb);
@@ -71,7 +72,7 @@ test("the disk line takes a row from the window while it is there, and gives it 
 		await show("crew", off("crew", "panic"));
 		expect(css.getPropertyValue("--bottom-line")).toBe("");
 		done();
-		await show("disk", { unwritable: { at_ms: 1, error: "full" } });
+		await show("window", { unwritable: { at_ms: 1, error: "full" } });
 		expect(css.getPropertyValue("--bottom-line")).toBe("31px");
 	} finally {
 		Object.defineProperty(HTMLElement.prototype, "offsetHeight", real);
@@ -88,7 +89,7 @@ test("the disk line keeps its place in the corner: the cards stand above it", as
 	const real = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = () => new DOMRect(innerWidth - 436, innerHeight - 60, 420, 44);
 	try {
-		await show("disk", { unwritable: { at_ms: 1, error: "full" } });
+		await show("window", { unwritable: { at_ms: 1, error: "full" } });
 		expect(parseInt(column.style.getPropertyValue("--corner-lift"))).toBeGreaterThanOrEqual(60);
 	} finally {
 		Element.prototype.getBoundingClientRect = real;
@@ -98,8 +99,33 @@ test("the disk line keeps its place in the corner: the cards stand above it", as
 	expect(column.style.getPropertyValue("--corner-lift")).toBe("0px");
 });
 
+// 2026-12-30: macOS killed the window server, and every terminal opened after it was cut off from the system in silence.
+test("a login that ended is told with a restart, which asks first and ends nothing on a no", async () => {
+	const real = globalThis.setTimeout;
+	const late = [];
+	globalThis.setTimeout = (f, ms, ...a) => (ms >= 10_000 ? (late.push(f), 0) : real(f, ms, ...a));
+	try {
+		// The host follows into the new login by itself: nothing is said while it has the time to.
+		expect(await show("window", { login_ended: true })).toBe("");
+	} finally {
+		globalThis.setTimeout = real;
+	}
+	late[0]();
+	flushSync();
+	expect(document.body.textContent).toContain("terminal host");
+	const restart = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Restart"));
+	restart.click();
+	await settle();
+	const { ask } = await import("#lib/stores/ask.svelte.ts");
+	expect(ask.current.description).toContain("terminals and agents end");
+	expect(invoked).not.toContain("host_restart");
+	ask.current.resolve(true);
+	await settle();
+	expect(invoked).toContain("host_restart");
+});
+
 test("an unwritable disk is told, and goes away when hostd says it is over", async () => {
-	expect(await show("disk", { unwritable: { at_ms: 1, error: "full" } })).toContain("cannot write");
+	expect(await show("window", { unwritable: { at_ms: 1, error: "full" } })).toContain("cannot write");
 	info = {};
 	for (const cb of heard["host://event"] ?? []) cb({ payload: { ev: "hostd_health" } });
 	await settle();

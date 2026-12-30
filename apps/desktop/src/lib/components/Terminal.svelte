@@ -18,6 +18,7 @@
 	import { copyText, keyAction, pasteClipboard, pasteEvent } from "./terminal/clipboardKeys.ts";
 	import { browserFontEnv, usableFamilies } from "./terminal/xtermFont.ts";
 	import FindInput from "./FindInput.svelte";
+	import { takeFocus } from "#lib/dom/node.ts";
 	import { IS_MAC, kbd, primaryKey } from "#lib/keys.ts";
 	import { fontStep, xtermKey, type XtermKey } from "#lib/termKeys.ts";
 	import { runCommand } from "#lib/keymap.svelte.ts";
@@ -357,9 +358,8 @@
 <div class="wrap">
 	{#if searchOpen}
 		<div class="search">
-			<!-- svelte-ignore a11y_autofocus -->
 			<FindInput
-				autofocus
+				{@attach takeFocus}
 				placeholder={m.logs_search_bar_find()}
 				bind:value={query}
 				oninput={() => find(1)}

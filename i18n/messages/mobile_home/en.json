@@ -46,7 +46,7 @@
 	"mobile_home_onboarding_settings_mobile_pair_phone": "Settings → Mobile → Pair a phone",
 	"mobile_home_onboarding_skip": "Skip",
 	"mobile_home_project_tile_down": "{failed} down",
-	"mobile_home_project_tile_needs": "needs you · {text}",
+	"mobile_home_project_tile_needs": "waiting for you · {text}",
 	"mobile_home_project_tile_no_agent_here": "No agent here",
 	"mobile_home_project_tile_tap_open": "Tap to open",
 	"mobile_home_project_tile_up": "{up}/{length} up",

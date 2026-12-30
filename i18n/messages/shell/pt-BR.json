@@ -31,7 +31,7 @@
 	"shell_project_header_use_as_project": "Usar como projeto",
 	"shell_space_view_config_problems": "O atlas.yaml tem problemas",
 	"shell_space_view_hint": "A barra lateral e o cabeçalho do projeto continuam funcionando.",
-	"shell_space_view_integration_body": "O Atlas e o Atlas Mobile mostram o estado de {label} (trabalhando, precisa de você, concluído) pelos hooks dele.",
+	"shell_space_view_integration_body": "O Atlas e o Atlas Mobile mostram o estado de {label} (trabalhando, esperando por você, concluído) pelos hooks dele.",
 	"shell_space_view_integration_enable": "Ativar",
 	"shell_space_view_integration_not_now": "Agora não",
 	"shell_space_view_integration_title": "Ativar a integração com {label}",

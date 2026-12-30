@@ -14,7 +14,7 @@
 	"mobile_agents_agent_info_idle": "Ocioso",
 	"mobile_agents_agent_info_just_now": "agora mesmo",
 	"mobile_agents_agent_info_m_ago": "há {value} min",
-	"mobile_agents_agent_info_needs_you": "Precisa de você",
+	"mobile_agents_agent_info_needs_you": "Esperando por você",
 	"mobile_agents_agent_info_s_ago": "há {s} s",
 	"mobile_agents_agent_info_working": "Trabalhando",
 	"mobile_agents_agent_launcher_could_not_launch_agent": "Não foi possível iniciar o agente",

@@ -269,25 +269,30 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
+                  // Side by side while both fit; with large text the state goes under the name.
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: Space.sm,
+                      children: [
+                        Text(
                           crewmate.name,
                           overflow: TextOverflow.ellipsis,
                           style: text.titleSmall!.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      Text(
-                        state,
-                        style: text.bodySmall!.copyWith(
-                          color: needs ? c.warning : c.muted,
-                          fontWeight: needs ? FontWeight.w600 : null,
+                        Text(
+                          state,
+                          style: text.bodySmall!.copyWith(
+                            color: needs ? c.warning : c.muted,
+                            fontWeight: needs ? FontWeight.w600 : null,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   if (crewmate.role.isNotEmpty)
                     Text(

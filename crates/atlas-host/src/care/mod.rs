@@ -11,11 +11,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_os = "macos")]
+mod awake;
 pub(crate) mod daemon;
 pub mod ends;
 pub mod health;
 pub mod limits;
 pub mod log;
+#[cfg(unix)]
+pub(crate) mod new_login;
 pub(crate) mod restart;
 pub mod state;
 
@@ -111,6 +115,9 @@ pub struct Report {
     pub stuck: Option<Stuck>,
     pub memory: Option<Large>,
     pub unwritable: Option<Unwritable>,
+    /// The login this hostd started in is over (`atlas_core::sys::login_ended`): what its terminals start is cut off
+    /// from the system until another hostd, started in the new login, takes its place.
+    pub login_ended: bool,
 }
 
 /// A running hostd's own record.
@@ -166,6 +173,7 @@ impl Care {
             r.parts_off.clear();
             r.stuck = None;
             r.memory = None;
+            r.login_ended = false;
             if !takeover && last.pid != 0 {
                 let crashed = ends::crash_report(crash_dir, last.pid, last.started_ms);
                 let incidents = if last.clean { Vec::new() } else { memory() };
@@ -281,6 +289,23 @@ impl Care {
             }
             _ => {}
         }
+    }
+
+    /// Whether the login hostd started in is over: said once, and for good.
+    pub(crate) fn login(&self, ended: bool) {
+        let known = self
+            .report
+            .try_lock_for(LOCK_WAIT)
+            .is_none_or(|r| r.login_ended);
+        if !ended || known {
+            return;
+        }
+        // i18n-ignore: log
+        eprintln!(
+            "atlas hostd: the login it started in is over: its terminals cannot open windows, sign or use SSH until it restarts"
+        );
+        self.try_update(|r| r.login_ended = true);
+        self.changed();
     }
 
     /// Call `f` whenever what the person should be told changes.

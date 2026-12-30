@@ -30,7 +30,8 @@ pub(crate) fn name_supervisor(dir: &Path) {
     let _ = std::fs::write(supervisor_file(dir), format!("{pid} {start}"));
 }
 
-fn supervised(dir: &Path) -> bool {
+/// Whether a process that would start the next hostd of `dir` is there.
+pub(crate) fn supervised(dir: &Path) -> bool {
     let Ok(named) = std::fs::read_to_string(supervisor_file(dir)) else {
         return false;
     };

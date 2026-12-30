@@ -6,7 +6,7 @@ import { inputKind, shortCode } from "#lib/crew/join/join.ts";
 import { isInviteInput } from "#lib/crew/invite/invite.ts";
 import { m } from "#lib/i18n/m.ts";
 
-/** `join`: Add a crew server. `computers`: Settings, Computers, which also takes `user@host`. */
+/** `join`: Add a crew server. `computers`: Computers and servers, Add, which also takes `user@host`. */
 export type Where = "join" | "computers";
 
 export interface Seen {

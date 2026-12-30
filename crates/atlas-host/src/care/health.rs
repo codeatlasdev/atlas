@@ -94,6 +94,7 @@ pub fn watch(
                 // Not while the runtime is silent: telling the clients takes locks it may be stuck with.
                 if silent.is_zero() && tried.elapsed() >= limits.disk_every {
                     tried = Instant::now();
+                    care.login(atlas_core::sys::login_ended());
                     care.disk(try_write(&dir));
                 }
                 if written.elapsed() >= WRITE_EVERY {
@@ -267,6 +268,20 @@ mod tests {
         assert_eq!(care.report().unwritable.unwrap().at_ms, first.at_ms, "once");
         care.disk(Ok(()));
         assert_eq!(care.report().unwritable, None, "recovers by itself");
+    }
+
+    #[test]
+    fn a_login_that_ended_stays_ended_until_another_hostd_begins() {
+        let d = tempfile::tempdir().unwrap();
+        let care = Care::open(d.path());
+        care.login(false);
+        assert!(!care.report().login_ended);
+        care.login(true);
+        care.login(false);
+        assert!(care.report().login_ended, "this process never gets it back");
+        let next = Care::open(d.path());
+        next.begin(false, d.path(), Vec::new);
+        assert!(!next.report().login_ended);
     }
 
     #[test]

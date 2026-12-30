@@ -14,7 +14,7 @@ const heard: ((e: { payload: unknown }) => void)[] = [];
 tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name, f) => (name === "host://event" && heard.push(f), () => {}),
 }));
-await (await import("../../../../test/uiKit.ts")).installUiKit();
+await (await import("../../../../test/uiKit.ts")).useRealKit("Button");
 const { flushSync, mount, unmount } = await import("svelte");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { default: TerminalPane } = await import("./TerminalPane.svelte");
@@ -88,4 +88,38 @@ test("a terminal whose waiting input a restart lost says so, until something is 
 	unmount(pane);
 	box.remove();
 	delete ws.ptys["p-lost"];
+});
+
+// 2026-12-30: macOS opened a new login by itself; an agent left in the old one could not sign a commit, in silence.
+test("a terminal of a login that ended says so and opens again on a press; a task's own does not", async () => {
+	ws.ptysKnown = false;
+	ws.ptys["p-over"] = { pty: "p-over", login_over: true };
+	const box = document.createElement("div");
+	document.body.append(box);
+	const open = (watch) => {
+		const t = { id: "t4", kind: "terminal", worktreeId: "w", groupId: "g", pty: "p-over", watch };
+		return flushSync(() =>
+			mount(TerminalPane, { target: box, props: { t, pty: t.pty, active: true, focused: false } }),
+		);
+	};
+	let pane = open();
+	expect(box.textContent).toContain(m.workbench_term_pane_login_over());
+	const again = [];
+	const real = ws.restart;
+	ws.restart = async (tab) => void again.push(tab);
+	try {
+		[...box.querySelectorAll("button")]
+			.find((b) => b.textContent.includes(m.workbench_term_pane_reopen()))
+			.click();
+		await new Promise((r) => setTimeout(r, 0));
+	} finally {
+		ws.restart = real;
+	}
+	expect(again).toEqual(["t4"]);
+	unmount(pane);
+	pane = open({ host: "local" });
+	expect(box.textContent.trim()).toBe("");
+	unmount(pane);
+	box.remove();
+	delete ws.ptys["p-over"];
 });

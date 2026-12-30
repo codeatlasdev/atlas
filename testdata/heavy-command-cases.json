@@ -39,6 +39,11 @@
       "queued": "atlas run --heavy --label check -- timeout 200 nice -n 5 bun run check"
     },
     {
+      "name": "started by hostd",
+      "command": "atlas term run -- bun run check",
+      "queued": "atlas run --heavy --label check -- atlas term run -- bun run check"
+    },
+    {
       "name": "an environment assignment needs a shell line",
       "command": "FOO=1 bun run check",
       "queued": "atlas run --heavy --label check -- 'FOO=1 bun run check'"

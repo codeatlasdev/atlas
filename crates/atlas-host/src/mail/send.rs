@@ -21,6 +21,8 @@ pub(super) enum Sender {
     Remote(String),
     /// A crewmate, and the keys of the rows it may see.
     Crewmate(Box<Row>, Vec<String>),
+    /// Someone on the other side of `my_work`, and the keys of the rows it may write to.
+    Far(Party, Vec<String>),
 }
 
 impl Sender {
@@ -35,6 +37,7 @@ impl Sender {
                 name: row.name.clone(),
                 key: Some(row.key.clone()),
             },
+            Self::Far(party, _) => party.clone(),
             Self::Remote(name) => Party {
                 name: name.clone(),
                 key: None,
@@ -74,15 +77,6 @@ pub(super) fn receiver(
     rows: &[Row],
     who: &str,
 ) -> Result<Row, Failure> {
-    if let Some((name, computer)) = who.split_once('@') {
-        let _ = name;
-        return Err(refusal_with(
-            "unknown_computer",
-            json!({ "computer": computer }),
-            "atlas machine ls",
-            "Atlas knows no computer of that name",
-        ));
-    }
     // A crewmate's name is a person's word for it: `rui` is Rui.
     let mate = |r: &&Row| r.crewmate.is_some() && r.name.to_lowercase() == who.to_lowercase();
     // By its id a crewmate is addressed whatever it is called now.
@@ -94,6 +88,7 @@ pub(super) fn receiver(
         .iter()
         .find(|r| r.name == who)
         .or_else(|| rows.iter().find(mate))
+        .or_else(|| only_far(rows, who))
     {
         if let Some(id) = row.crewmate.as_deref()
             && crewmates::renamed(hub, id)
@@ -120,7 +115,27 @@ pub(super) fn receiver(
             "that agent's session ended",
         ));
     }
+    if let Some((_, computer)) = who.split_once('@') {
+        return Err(refusal_with(
+            "unknown_computer",
+            json!({ "computer": computer }),
+            "atlas machine ls",
+            "Atlas knows no computer of that name",
+        ));
+    }
     Err(no_such_name(who))
+}
+
+/// The one entry from elsewhere that `who` names without its computer: `rui` for `rui@box`.
+fn only_far<'a>(rows: &'a [Row], who: &str) -> Option<&'a Row> {
+    let mut found = rows.iter().filter(|r| {
+        r.far.is_some()
+            && r.name
+                .split_once('@')
+                .is_some_and(|(n, _)| n.eq_ignore_ascii_case(who))
+    });
+    let one = found.next()?;
+    found.next().is_none().then_some(one)
 }
 
 /// What a sender is told of a name it may not write to: the same whether nobody has it or it may not be seen.
@@ -293,7 +308,9 @@ fn addressee(
 ) -> Result<(Party, Option<Row>), Failure> {
     match (parent, &put.to) {
         // An answer goes back to whoever asked, the person included.
-        (Some(m), None) if m.from.key.is_none() => Ok((m.from.clone(), None)),
+        (Some(m), None) if m.from.key.is_none() || m.from.is_far_person() => {
+            Ok((m.from.clone(), None))
+        }
         (Some(m), None) => {
             let row = match rows.iter().find(|r| Some(&r.key) == m.from.key.as_ref()) {
                 Some(row) => row.clone(),
@@ -353,6 +370,15 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
                 addressee(hub, store, &seen, &put, parent.as_ref())
                     .map_err(|_| no_such_name(put.to.as_deref().unwrap_or_default()))?
             }
+            // It opens a talk only with what it was told of; an answer goes back where its question came from.
+            Sender::Far(_, sees) if parent.is_none() => {
+                let seen: Vec<Row> = rows
+                    .iter()
+                    .filter(|r| sees.contains(&r.key))
+                    .cloned()
+                    .collect();
+                addressee(hub, store, &seen, &put, None)?
+            }
             _ => addressee(hub, store, &rows, &put, parent.as_ref())?,
         };
         if to.is(&from) {
@@ -391,9 +417,10 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             read_only: false,
         };
         // A question, or an answer, to a crewmate that may do more: its task only looks.
-        m.read_only = matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
-            r.crewmate.is_some() && me.level < r.level && (put.ask || parent.is_some())
-        }));
+        m.read_only = put.read_only
+            || matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
+                r.crewmate.is_some() && me.level < r.level && (put.ask || parent.is_some())
+            }));
         let verdict = may_send(hub, store, &sender, row.as_ref(), &m, now);
         if let Err(refused) = verdict {
             keep_refused(hub, store, &mut m, &refused, now);
@@ -427,7 +454,7 @@ fn may_send(
     let me = match sender {
         Sender::Person => return Ok(()),
         Sender::Agent(me) | Sender::Crewmate(me, _) => Some(me),
-        Sender::Remote(_) => None,
+        Sender::Remote(_) | Sender::Far(..) => None,
     };
     let crewmate =
         matches!(sender, Sender::Crewmate(..)) || row.is_some_and(|r| r.crewmate.is_some());

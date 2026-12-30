@@ -40,14 +40,12 @@ impl AtlasCommand for UrlArgs {
                         serde_json::json!({ "error": "unknown_service", "service": self.service, "known": known })
                     );
                 } else {
-                    eprintln!(
-                        "{}",
-                        t!(
-                            "cmd_misc_url_unknown",
-                            service = self.service.as_str(),
-                            known = known.join(", ")
-                        )
+                    let unknown = t!(
+                        "cmd_misc_url_unknown",
+                        service = self.service.as_str(),
+                        known = known.join(", ")
                     );
+                    eprintln!("{} {unknown}", atlas_i18n::chrome::error());
                 }
                 std::process::exit(EXIT_UNKNOWN);
             }
@@ -59,18 +57,14 @@ impl AtlasCommand for UrlArgs {
         } else if let Some(url) = &info.url {
             println!("{url}");
         } else {
-            eprintln!(
-                "{}",
-                t!("cmd_misc_url_no_port", service = self.service.as_str())
-            );
+            let none = t!("cmd_misc_url_no_port", service = self.service.as_str());
+            eprintln!("{} {none}", atlas_i18n::chrome::error());
             std::process::exit(EXIT_NOT_RUNNING);
         }
         if self.running && !running {
             if !self.json {
-                eprintln!(
-                    "{}",
-                    t!("cmd_misc_url_not_running", service = self.service.as_str())
-                );
+                let stopped = t!("cmd_misc_url_not_running", service = self.service.as_str());
+                eprintln!("{} {stopped}", atlas_i18n::chrome::warning());
             }
             std::process::exit(EXIT_NOT_RUNNING);
         }

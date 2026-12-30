@@ -1,0 +1,19 @@
+# The look of `atlas` is written once, in crates/atlas-look: colour follows NO_COLOR, FORCE_COLOR and the terminal
+# there. The terminal engine, the TUI and the parsers of another program's output are not in `files`.
+id: raw-escape
+language: rust
+severity: error
+message: "a raw escape code: draw with atlas_look::Out (tones, marks, columns) so a pipe and NO_COLOR get plain words"
+files:
+  - "crates/atlas-cli/src/**"
+  - "crates/atlas-core/src/**"
+  - "crates/atlas-deploy/src/**"
+  - "crates/atlas-i18n/src/**"
+  - "crates/atlas-tui/src/runner/**"
+  - "crates/atlas-work/src/**"
+ignores: ["**/tests/**", "**/tests.rs", "**/*_tests.rs"]
+rule:
+  any: [{kind: string_literal}, {kind: raw_string_literal}]
+  regex: '\\(x1[bB]|033|u\{1[bB]\})\['
+  not:
+    matches: in-rust-test

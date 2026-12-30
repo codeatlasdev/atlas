@@ -1,0 +1,8 @@
+id: raw-escape
+valid:
+  - 'fn f() { println!("{}", out.accent("atlas dev")); }'
+  - 'fn f() { let esc = "\x1b]0;title\x07"; }'
+  - "#[cfg(test)]\nmod tests { fn f() { let red = \"\\x1b[31m\"; } }"
+invalid:
+  - 'fn f() { println!("\x1b[31mfailed\x1b[0m"); }'
+  - 'const RESET: &str = "\u{1b}[0m";'

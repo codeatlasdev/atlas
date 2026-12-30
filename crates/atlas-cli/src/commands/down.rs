@@ -3,6 +3,7 @@ use std::time::Duration;
 use anyhow::Result;
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use atlas_tui::runner::DownOutcome;
 use clap::Args;
 
@@ -24,15 +25,17 @@ impl AtlasCommand for DownArgs {
             .await
             .map_err(|e| anyhow::anyhow!(e))?
         {
-            DownOutcome::NotRunning => println!("{}", t!("cmd_misc_down_not_running")),
+            DownOutcome::NotRunning => {
+                let none = t!("cmd_misc_down_not_running");
+                println!("{}", Out::stdout().said(Mark::Off, &none));
+            }
             DownOutcome::Stopped { pid } => {
-                println!("{}", t!("cmd_misc_down_stopped", pid = pid))
+                let stopped = t!("cmd_misc_down_stopped", pid = pid);
+                println!("{}", Out::stdout().said(Mark::Done, &stopped));
             }
             DownOutcome::Timeout { pid } => {
-                eprintln!(
-                    "{}",
-                    t!("cmd_misc_down_timeout", pid = pid, secs = WAIT.as_secs())
-                );
+                let late = t!("cmd_misc_down_timeout", pid = pid, secs = WAIT.as_secs());
+                eprintln!("{}", Out::stderr().said(Mark::Failed, &late));
                 std::process::exit(1);
             }
         }

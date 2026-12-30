@@ -50,7 +50,8 @@ pub(super) fn install(source: &Path, target: &Path, version: Option<&str>) -> Re
         && let Err(e) = write_menu_entry(&home, target)
     {
         eprintln!(
-            "\x1b[33m◆\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
             t!(
                 "cmd_desktop_no_menu_entry",
                 reason = format!("{e:#}"),
@@ -256,7 +257,8 @@ pub(super) fn install_package(pm: PackageManager, version: &str, yes: bool) -> O
         Ok(app) => app,
         Err(e) => {
             eprintln!(
-                "\x1b[33m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                 atlas_i18n::t!(
                     "desktop_pkg_failed",
                     manager = pm.name(),
@@ -275,7 +277,8 @@ fn try_install_package(pm: PackageManager, version: &str, yes: bool) -> Result<O
         update_pkg::Plan::Install(esc) => esc,
         update_pkg::Plan::Show { .. } => {
             println!(
-                "\x1b[1;34m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
                 atlas_i18n::t!("desktop_pkg_needs_confirmation", manager = pm.name())
             );
             return Ok(None);
@@ -286,7 +289,8 @@ fn try_install_package(pm: PackageManager, version: &str, yes: bool) -> Result<O
         .prefix(&format!("atlas-desktop-{version}-"))
         .tempdir()?;
     println!(
-        "\x1b[1;34m◆\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
         atlas_i18n::t!("desktop_pkg_downloading", asset = asset.as_str())
     );
     let file = super::release::download_verified(

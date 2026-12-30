@@ -7,15 +7,13 @@ use std::path::Path;
 use atlas_core::channel::{self, Action, Channel, ChannelView, Decision};
 use atlas_core::yanked::Yank;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use semver::Version;
 use serde_json::{Value, json};
 
-const BOLD: &str = "\x1b[1m";
-const RESET: &str = "\x1b[0m";
-
 /// A command inside a sentence; the sentence is the catalog's.
 fn bold(text: &str) -> String {
-    format!("{BOLD}{text}{RESET}")
+    Out::stdout().accent(text)
 }
 
 /// One piece of a channel's copy in the display language. The English is `data/channels.json` (shared with the
@@ -59,7 +57,8 @@ pub(crate) fn describe(installed: &Version, tag: &str, on: Channel, downgrade: b
             t!("cmd_update_describe_run", command = bold("atlas update"))
         ),
         Decision::Current => format!(
-            "\x1b[1;32m✓{RESET} {}",
+            "  {} {}",
+            Out::stdout().mark(Mark::Done),
             t!(
                 "cmd_update_describe_current",
                 installed = installed.to_string()
@@ -105,7 +104,8 @@ pub(crate) fn yank_notice(
     on: Channel,
 ) -> String {
     let mut out = format!(
-        "\x1b[1;33m!{RESET} {}",
+        "  {} {}",
+        Out::stdout().mark(Mark::Needs),
         t!(
             "cmd_update_yank_withdrawn",
             installed = installed.to_string(),
@@ -241,10 +241,10 @@ pub(crate) fn render_channels(views: &[ChannelView], installed: &Version) -> Str
             String::new()
         };
         out.push_str(&format!(
-            "{}. {BOLD}{}{RESET}  \x1b[2m[{}]{RESET}{mark}\n",
+            "{}. {}  {}{mark}\n",
             i + 1,
-            v.label,
-            channel_copy(v.channel, "risk")
+            Out::stdout().strong(&v.label),
+            Out::stdout().dim(&format!("[{}]", channel_copy(v.channel, "risk")))
         ));
         out.push_str(&format!("   {}\n", channel_copy(v.channel, "promise")));
         out.push_str(&format!(

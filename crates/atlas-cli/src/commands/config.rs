@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 #[derive(Debug, Subcommand)]
@@ -61,8 +62,10 @@ fn print_explain(v: &serde_json::Value) {
         Some(line) => format!("{}:{line}", show(&f["source"])),
         None => show(&f["source"]),
     };
+    let out = Out::stdout();
+    let source = |f: &serde_json::Value| out.dim(&format!("[{}]", from(f)));
     for (name, svc) in v["services"].as_object().into_iter().flatten() {
-        println!("{name}  {}", show(&svc["url"]));
+        println!("  {}  {}", out.strong(name), out.accent(&show(&svc["url"])));
         for key in [
             "port",
             "dir",
@@ -73,21 +76,21 @@ fn print_explain(v: &serde_json::Value) {
             "depends_on",
         ] {
             let f = &svc[key];
-            println!("  {key:<11} {}  [{}]", show(&f["value"]), from(f));
+            println!("    {key:<11} {}  {}", show(&f["value"]), source(f));
         }
         let cmd = &svc["command"];
         println!(
-            "  {:<11} {}  [{}]",
+            "    {:<11} {}  {}",
             "command",
             show(&cmd["written"]),
-            from(cmd)
+            source(cmd)
         );
         if cmd["runs"] != cmd["written"] {
-            println!("  {:<11} {}", "  runs", show(&cmd["runs"]));
+            println!("    {:<11} {}", "  runs", show(&cmd["runs"]));
         }
         for (k, e) in svc["env"].as_object().into_iter().flatten() {
             // i18n-ignore: `env` is the config key and the bracket a source identifier, the words `--json` uses
-            println!("  env {k}={}  [{}]", show(&e["value"]), from(e));
+            println!("    env {k}={}  {}", show(&e["value"]), source(e));
         }
     }
 }
@@ -245,13 +248,11 @@ impl ConfigCommands {
                     for w in atlas_config::warnings(&config) {
                         eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
                     }
-                    println!(
-                        "{}",
-                        t!(
-                            "cmd_misc_config_valid",
-                            path = root.join("atlas.yaml").display().to_string()
-                        )
+                    let valid = t!(
+                        "cmd_misc_config_valid",
+                        path = atlas_look::tilde(&root.join("atlas.yaml"))
                     );
+                    println!("{}", Out::stdout().said(Mark::Done, &valid));
                     if config.port_offset > 0 {
                         let mut ports: Vec<_> = config
                             .services
@@ -259,15 +260,13 @@ impl ConfigCommands {
                             .filter_map(|(n, s)| Some((n, s.port?)))
                             .collect();
                         ports.sort();
-                        println!(
-                            "{}",
-                            t!(
-                                "cmd_misc_config_ports",
-                                offset = u64::from(config.port_offset)
-                            )
+                        let offset = t!(
+                            "cmd_misc_config_ports",
+                            offset = u64::from(config.port_offset)
                         );
+                        println!("    {}", Out::stdout().dim(&offset));
                         for (name, port) in ports {
-                            println!("  {name}: {port}");
+                            println!("    {name}: {port}");
                         }
                     }
                     return Ok(());

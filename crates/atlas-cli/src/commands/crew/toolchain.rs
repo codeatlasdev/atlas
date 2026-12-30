@@ -376,7 +376,10 @@ async fn sync(a: SyncArgs) -> Result<()> {
     let r = a.target.remote();
     let step = |m: &str| {
         // A program reading `--json` reads stdout only; the steps are for the person watching.
-        eprintln!("\x1b[36m▸\x1b[0m {m}");
+        eprintln!(
+            "  {} {m}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live)
+        );
     };
     // Reading needs no sudo: a dry run works for anyone who can ssh in.
     let reader = Priv::passwordless(&r);
@@ -404,7 +407,8 @@ async fn sync(a: SyncArgs) -> Result<()> {
             );
         } else if !needs_work {
             println!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_toolchain_ready",
                     channel = pin.channel.as_str(),
@@ -481,7 +485,8 @@ async fn sync(a: SyncArgs) -> Result<()> {
     if recorded.code != 0 {
         // The install happened; only its audit line did not (hostd is not running).
         eprintln!(
-            "\x1b[33m!\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
             t!(
                 "cmd_crew_toolchain_not_recorded",
                 reason = recorded.stderr.trim()
@@ -492,7 +497,8 @@ async fn sync(a: SyncArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&report(true, &still))?);
     } else {
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!(
                 "cmd_crew_toolchain_ready",
                 channel = pin.channel.as_str(),
@@ -529,13 +535,15 @@ async fn status(a: StatusArgs) -> Result<()> {
     } else {
         if !server.rustup {
             println!(
-                "\x1b[31m✗\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                 t!("cmd_crew_toolchain_no_rustup", target = target)
             );
         }
         if let Some(path) = &server.writable {
             println!(
-                "\x1b[31m✗\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                 t!("cmd_crew_toolchain_writable", path = path.as_str())
             );
         }
@@ -545,7 +553,8 @@ async fn status(a: StatusArgs) -> Result<()> {
         if let (Some(pin), Some(m)) = (&pin, &missing) {
             if m.is_empty() {
                 println!(
-                    "\x1b[32m✓\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                     t!(
                         "cmd_crew_toolchain_ready",
                         channel = pin.channel.as_str(),
@@ -553,7 +562,11 @@ async fn status(a: StatusArgs) -> Result<()> {
                     )
                 );
             } else {
-                println!("\x1b[31m✗\x1b[0m {}", lacks_line(pin, m, target));
+                println!(
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
+                    lacks_line(pin, m, target)
+                );
                 println!(
                     "{}",
                     t!(

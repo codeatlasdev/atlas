@@ -203,7 +203,7 @@ pub fn package(
     let id = next_release_id(SystemTime::now(), &suffix, newest);
 
     if let Some(build) = cfg.build.as_deref().filter(|_| !skip_build) {
-        eprintln!("▸ {}", t!("cmd_deploy_step_build", command = build));
+        super::ctx::step(&t!("cmd_deploy_step_build", command = build));
         // The project's own build command, in this machine's shell (`cmd` on Windows).
         let queued;
         let build = match cfg.build_heavy.then(atlas_core::heavy::atlas_cli) {
@@ -213,7 +213,7 @@ pub fn package(
             }
             // A CI machine with `atlas-deploy` alone has no queue to join: the build runs as written.
             Some(None) => {
-                eprintln!("▸ {}", t!("cmd_deploy_step_no_queue"));
+                super::ctx::step(&t!("cmd_deploy_step_no_queue"));
                 build
             }
             None => build,

@@ -146,7 +146,10 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
             expires = span(ttl)
         ),
     };
-    let mut out = vec![format!("\x1b[32m✓\x1b[0m {head}")];
+    let mut out = vec![format!(
+        "  {} {head}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done)
+    )];
     out.push(format!(
         "  {}: {}",
         t!("cmd_crew_invite_link"),
@@ -245,7 +248,8 @@ impl AtlasCommand for InvitesArgs {
         }
         let lines = match cmd {
             "invite_revoke" => vec![format!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_invite_list_revoked",
                     id = reply["revoked"].as_str().unwrap_or_default()

@@ -14,6 +14,7 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
+use super::term_list::{self, full_id};
 use super::term_refusal::{refuse_loss, send_desktop, send_hostd};
 use super::term_wait::wait;
 
@@ -756,7 +757,28 @@ impl AtlasCommand for HostdArgs {
     }
 }
 
-#[derive(Debug, Subcommand)]
+impl TermCommands {
+    /// The terminal typed, when it is not a whole id and has to be looked up.
+    fn short_id(&mut self) -> Option<&mut String> {
+        match self {
+            TermCommands::Read { pty, .. }
+            | TermCommands::Send { pty, .. }
+            | TermCommands::Kill { pty, .. }
+            | TermCommands::Wait { pty, .. } => (pty.len() < 36).then_some(pty),
+            TermCommands::Ls | TermCommands::Back(_) => None,
+        }
+    }
+}
+
+fn ids(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["pty"].as_str())
+        .collect()
+}
+
+#[derive(Debug, Clone, Subcommand)]
 pub enum TermCommands {
     /// List terminals
     Ls,
@@ -821,30 +843,17 @@ impl AtlasCommand for TermArgs {
                 human(v);
             }
         };
-        match &self.command {
+        let mut command = self.command.clone();
+        if let Some(pty) = command.short_id() {
+            let v = c.call("pty_list", json!({})).await?;
+            *pty = full_id(pty, &ids(&v["ptys"]))?;
+        }
+        match &command {
             TermCommands::Ls => {
                 let v = c.call("pty_list", json!({})).await?;
                 out(&v["ptys"], &|ptys| {
-                    for p in ptys.as_array().into_iter().flatten() {
-                        let state = match &p["exited"] {
-                            Value::Null => "running".to_string(),
-                            e => format!("exited {}", e["code"]),
-                        };
-                        let argv: Vec<&str> = p["argv"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(Value::as_str)
-                            .collect();
-                        println!(
-                            "{}  {:<10}  {}  {}  {}",
-                            p["pty"].as_str().unwrap_or(""),
-                            state,
-                            p["cwd"].as_str().unwrap_or(""),
-                            argv.join(" "),
-                            p["title"].as_str().unwrap_or("")
-                        );
-                    }
+                    let rows = term_list::from_host(ptys);
+                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
                 });
             }
             TermCommands::Read { pty, lines } => {
@@ -912,20 +921,21 @@ impl TermArgs {
                 human(v);
             }
         };
-        match &self.command {
+        let mut command = self.command.clone();
+        if let Some(pty) = command.short_id() {
+            let v = call("terminal_list", json!({}), t)?;
+            *pty = full_id(pty, &ids(&v))?;
+        }
+        match &command {
             TermCommands::Ls => {
                 let v = call("terminal_list", json!({}), t)?;
-                print(&v, &|v| {
-                    for x in v.as_array().into_iter().flatten() {
-                        println!(
-                            "{}  {:8}  {}  {}",
-                            x["pty"].as_str().unwrap_or(""),
-                            x["state"].as_str().unwrap_or("-"),
-                            x["worktree"].as_str().unwrap_or(""),
-                            x["label"].as_str().unwrap_or("")
-                        );
-                    }
-                });
+                if self.json {
+                    println!("{v}");
+                } else {
+                    let worktrees = call("worktree_list", json!({ "archived": true }), t)?;
+                    let rows = term_list::from_app(&v, &worktrees);
+                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
+                }
             }
             TermCommands::Read { pty, lines } => {
                 let v = call("terminal_read", json!({"pty": pty, "lines": lines}), t)?;

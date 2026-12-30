@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use atlas_core::pkgowner::{self, Package};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 
 use super::AtlasCommand;
 use super::shellrc::{self, ShellEnv};
@@ -485,7 +486,7 @@ impl Plan {
             match done {
                 Ok(()) => {
                     let msg = t!("cmd_install_removed", item = item.describe());
-                    let _ = writeln!(out, "\x1b[32m✓\x1b[0m {msg}");
+                    let _ = writeln!(out, "{}", Out::stdout().said(Mark::Done, &msg));
                 }
                 Err(e) => {
                     let msg = t!(
@@ -493,7 +494,7 @@ impl Plan {
                         item = item.describe(),
                         reason = format!("{e:#}")
                     );
-                    let _ = writeln!(out, "\x1b[31m✗\x1b[0m {msg}");
+                    let _ = writeln!(out, "{}", Out::stdout().said(Mark::Failed, &msg));
                     failures.push(format!("{}: {e:#}", item.describe()));
                 }
             }
@@ -657,7 +658,8 @@ pub async fn handle(yes: bool, purge: bool, list: bool) -> Result<()> {
     let env = Env::current()?;
     let plan = plan(&env, purge);
 
-    println!("\x1b[1;31m◆\x1b[0m {}", t!("cmd_install_uninstall_title"));
+    let title = t!("cmd_install_uninstall_title");
+    println!("{}", Out::stdout().said(Mark::Needs, &title));
     println!();
     if plan.is_empty() {
         println!("  {}", t!("cmd_install_uninstall_nothing"));

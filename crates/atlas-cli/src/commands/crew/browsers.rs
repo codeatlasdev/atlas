@@ -622,7 +622,12 @@ async fn install_browser(r: &Priv<'_>, target: &str) -> Result<()> {
 /// Install the capture runtime on the host. Idempotent: run it again to repair or to move to a new
 /// pinned version. Shared with `atlas crew install --browsers`.
 pub async fn install(r: &Priv<'_>, target: &str) -> Result<()> {
-    let step = |m: &str| eprintln!("\x1b[36m▸\x1b[0m {m}");
+    let step = |m: &str| {
+        eprintln!(
+            "  {} {m}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live)
+        )
+    };
 
     step(&t!("cmd_crew_browsers_step_dir"));
     let o = r.exec(&capture_root_script()).await?;
@@ -659,7 +664,8 @@ pub async fn install(r: &Priv<'_>, target: &str) -> Result<()> {
     finish(r, target).await?;
 
     println!(
-        "\x1b[32m✓\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
         t!("cmd_crew_browsers_ready", target = target)
     );
     Ok(())
@@ -668,7 +674,12 @@ pub async fn install(r: &Priv<'_>, target: &str) -> Result<()> {
 /// What `status` prints on stdout for the host's answer (`code`, `stdout` of the status script): the ready line, or
 /// one red `✗ ` line per missing piece. Not a success when the script said nothing and failed, or ssh failed (255).
 /// Atlas Desktop reads exactly this text (`apps/desktop/src/lib/crew/browsers.ts`).
-fn status_report(target: &str, code: Option<i32>, stdout: &str) -> Result<String> {
+fn status_report(
+    out: atlas_look::Out,
+    target: &str,
+    code: Option<i32>,
+    stdout: &str,
+) -> Result<String> {
     let lines = stdout.trim();
     if code == Some(255) {
         bail!("{}", t!("cmd_crew_cannot_reach_bare", target = target));
@@ -676,7 +687,8 @@ fn status_report(target: &str, code: Option<i32>, stdout: &str) -> Result<String
     if lines.is_empty() {
         if code == Some(0) {
             return Ok(format!(
-                "\x1b[32m✓\x1b[0m {}\n",
+                "  {} {}\n",
+                out.mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_browsers_capture_ready",
                     target = target,
@@ -688,7 +700,7 @@ fn status_report(target: &str, code: Option<i32>, stdout: &str) -> Result<String
     }
     Ok(lines
         .lines()
-        .map(|l| format!("\x1b[31m✗\x1b[0m {l}\n"))
+        .map(|l| format!("  {} {l}\n", out.mark(atlas_look::Mark::Failed)))
         .collect())
 }
 
@@ -714,7 +726,8 @@ async fn status(r: &Priv<'_>, target: &str) -> Result<()> {
             )
         );
     }
-    print!("{}", status_report(target, Some(o.code), &o.stdout)?);
+    let out = atlas_look::Out::stdout();
+    print!("{}", status_report(out, target, Some(o.code), &o.stdout)?);
     if o.code != 0 {
         std::process::exit(1);
     }
@@ -1303,11 +1316,17 @@ mod tests {
         );
         // Contract with Atlas Desktop (`parseBrowsersStatus`, `crew_browsers_status`): what the command prints for
         // this real output is committed as a fixture both read. `UPDATE_FIXTURES=1` regenerates it.
-        let printed = status_report("ubuntu@srv", out.status.code(), &text).unwrap();
+        let printed = status_report(
+            atlas_look::Out::plain(),
+            "ubuntu@srv",
+            out.status.code(),
+            &text,
+        )
+        .unwrap();
         check_fixture("browsers-status-missing.txt", &printed);
         check_fixture(
             "browsers-status-ready.txt",
-            &status_report("ubuntu@srv", Some(0), "").unwrap(),
+            &status_report(atlas_look::Out::plain(), "ubuntu@srv", Some(0), "").unwrap(),
         );
     }
 
@@ -1331,12 +1350,13 @@ mod tests {
     // all there, and a failure that is not "missing" (nothing on stdout).
     #[test]
     fn status_report_says_what_the_command_prints() {
+        let out = atlas_look::Out::plain();
         assert_eq!(
-            status_report("h", Some(1), "runtime: missing (x)\nrunner: missing\n").unwrap(),
-            "\x1b[31m✗\x1b[0m runtime: missing (x)\n\x1b[31m✗\x1b[0m runner: missing\n"
+            status_report(out, "h", Some(1), "runtime: missing (x)\nrunner: missing\n").unwrap(),
+            "  ✗ runtime: missing (x)\n  ✗ runner: missing\n"
         );
         assert!(
-            status_report("h", Some(0), "")
+            status_report(out, "h", Some(0), "")
                 .unwrap()
                 .contains(&atlas_i18n::t_in!(
                     "en",
@@ -1345,8 +1365,8 @@ mod tests {
                     version = BROWSER.version.as_str()
                 ))
         );
-        assert!(status_report("h", Some(1), "").is_err());
-        assert!(status_report("h", Some(255), "").is_err());
+        assert!(status_report(out, "h", Some(1), "").is_err());
+        assert!(status_report(out, "h", Some(255), "").is_err());
     }
 
     /// A server with a browser to download: `zip` is what Chrome for Testing serves, a folder with a

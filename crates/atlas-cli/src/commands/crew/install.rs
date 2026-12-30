@@ -123,7 +123,10 @@ pub fn host_from_target(target: &str) -> &str {
 }
 
 fn step(msg: &str) {
-    eprintln!("\x1b[36m▸\x1b[0m {msg}");
+    eprintln!(
+        "  {} {msg}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Live)
+    );
 }
 
 fn step_marker(key: &str) {
@@ -162,7 +165,10 @@ fn browsers_failed(target: &str, e: &anyhow::Error) {
         target = target,
         reason = reason.as_str()
     );
-    eprintln!("\x1b[33m◆\x1b[0m {message}");
+    eprintln!(
+        "  {} {message}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Needs)
+    );
     let flat = one_line(&reason);
     if JSON_EVENTS.load(Ordering::Relaxed) {
         let line = progress::event_line(
@@ -464,7 +470,10 @@ async fn run_install(args: InstallArgs) -> Result<()> {
         .await?;
     swap_outcome(o.code, &o.stderr, &args.ssh_target)?;
     if let Some(warning) = binary::report(&o.stdout, None) {
-        eprintln!("\x1b[33m◆\x1b[0m {warning}");
+        eprintln!(
+            "  {} {warning}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Needs)
+        );
     }
     if probe.legacy_unit {
         // The old binary dir goes only now: the old unit pointed at it and is gone, the new one is up.
@@ -498,7 +507,8 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     }
 
     let ready = format!(
-        "\x1b[32m✓\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
         t!(
             "cmd_crew_install_ready",
             account = format!("{}@{host}", account.user)
@@ -562,7 +572,8 @@ pub(super) async fn stage_release(p: &Priv<'_>, version: &str, target: &str) -> 
     }
     let on_host = out.stderr.trim().to_owned();
     eprintln!(
-        "\x1b[33m◆\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
         t!(
             "cmd_crew_host_download_failed",
             version = version,
@@ -596,7 +607,8 @@ pub(super) async fn stage_release(p: &Priv<'_>, version: &str, target: &str) -> 
                 );
             }
             eprintln!(
-                "\x1b[33m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                 t!("cmd_crew_download_here_failed", reason = format!("{e:#}"))
             );
             stage_upload(p, &cache).await
@@ -706,7 +718,8 @@ pub(super) async fn run_action(p: &Priv<'_>, action: &isolation::Action) -> Resu
             if o.code != 0 {
                 let why = o.stderr.lines().rev().find(|l| !l.trim().is_empty());
                 eprintln!(
-                    "\x1b[33m◆\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                     t!(
                         "cmd_crew_engine_missing",
                         agent = agent.to_string(),

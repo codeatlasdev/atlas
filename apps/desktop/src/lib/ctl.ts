@@ -129,7 +129,7 @@ export async function openProject(path: string): Promise<{ id: string; root: str
  * editor of the project that contains it, and a loose text file (no project above it, not in a folder you added) opens
  * in the light editor with nothing registered (`routeOpen`).
  */
-export async function openPath(path: string, line?: number) {
+export async function openPath(path: string, line?: number, col?: number) {
 	const plan = await live().api.locate(path);
 	if (routeOpen(plan, path) === "light-editor") {
 		loose.open(path, line);
@@ -143,7 +143,7 @@ export async function openPath(path: string, line?: number) {
 				.catch(() => null)
 		: null;
 	if (!rel || stat?.kind !== "file") return { id: proj.id, root: proj.root, path: null };
-	openFile(proj.id, rel, line);
+	openFile(proj.id, rel, line, col);
 	return { id: proj.id, root: proj.root, path: rel };
 }
 
@@ -360,7 +360,11 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	async path_open(a) {
 		const path = str(a, "path");
 		if (!path) throw new Error("path required");
-		return openPath(path, typeof a.line === "number" ? a.line : undefined);
+		return openPath(
+			path,
+			typeof a.line === "number" ? a.line : undefined,
+			typeof a.col === "number" ? a.col : undefined,
+		);
 	},
 
 	async file_open(a) {

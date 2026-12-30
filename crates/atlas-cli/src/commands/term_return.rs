@@ -7,7 +7,7 @@ use atlas_i18n::t;
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum Back {
     /// Say how this terminal continues after a reboot, from a program inside it (`-- <command>`)
     ResumeWith {

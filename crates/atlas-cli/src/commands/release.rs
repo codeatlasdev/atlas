@@ -39,7 +39,8 @@ pub fn download_verified(
     if !policy.requires_signature(tag) {
         if policy.is_active() {
             eprintln!(
-                "\x1b[33m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                 t!(
                     "cmd_misc_release_predates_signing",
                     tag = tag,
@@ -73,7 +74,8 @@ pub fn download_verified(
         .verify(&sums, &sig)
         .with_context(|| t!("cmd_misc_release_sig_invalid", tag = tag))?;
     println!(
-        "\x1b[1;32m✓\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
         t!("cmd_misc_release_signed_by", key = &key.to_string())
     );
     let expected = release_verify::expected_hash(&String::from_utf8_lossy(&sums), asset)

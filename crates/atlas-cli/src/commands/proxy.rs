@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use atlas_core::proxy::{self, Routes, State};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 use super::AtlasCommand;
@@ -92,19 +93,15 @@ impl AtlasCommand for ProxyCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&status_json(Some(&s))?)?);
                 } else {
-                    println!(
-                        "{}",
-                        t!(
-                            "cmd_misc_proxy_running",
-                            port = i64::from(s.port),
-                            pid = s.pid
-                        )
+                    let running = t!(
+                        "cmd_misc_proxy_running",
+                        port = i64::from(s.port),
+                        pid = s.pid
                     );
+                    println!("{}", Out::stdout().said(Mark::Done, &running));
                     if let Some(address) = &s.lan {
-                        println!(
-                            "{}",
-                            t!("cmd_misc_proxy_lan_on", address = address.as_str())
-                        );
+                        let lan = t!("cmd_misc_proxy_lan_on", address = address.as_str());
+                        println!("    {lan}");
                     }
                 }
             }
@@ -117,24 +114,25 @@ impl AtlasCommand for ProxyCommands {
                     );
                     return Ok(());
                 }
+                let out = Out::stdout();
                 let Some(s) = s else {
-                    println!("{}", t!("cmd_misc_proxy_not_running"));
+                    let none = t!("cmd_misc_proxy_not_running");
+                    println!("{}", out.told(Mark::Off, None, &none));
                     return Ok(());
                 };
-                println!(
-                    "{}",
-                    t!(
-                        "cmd_misc_proxy_running",
-                        port = i64::from(s.port),
-                        pid = s.pid
-                    )
+                let running = t!(
+                    "cmd_misc_proxy_running",
+                    port = i64::from(s.port),
+                    pid = s.pid
                 );
+                println!("{}", out.said(Mark::Live, &out.strong(&running)));
                 for r in Routes::machine().live()? {
+                    let url = out.accent(&s.url(&r.hostname));
                     if r.owner == proxy::ALIAS_OWNER {
                         // i18n-ignore: `alias` is the command that added it (`atlas proxy alias`)
-                        println!("  {}  (alias)", s.url(&r.hostname));
+                        println!("    {url}  {}", out.dim("(alias)"));
                     } else {
-                        println!("  {}  {}", s.url(&r.hostname), r.root.display());
+                        println!("    {url}  {}", out.dim(&atlas_look::tilde(&r.root)));
                     }
                     if let Some(u) = s.lan_url(&r.hostname) {
                         println!("    {u}");
@@ -142,7 +140,10 @@ impl AtlasCommand for ProxyCommands {
                 }
             }
             Self::Stop => match proxy::stop(&dir)? {
-                Some(s) => println!("{}", t!("cmd_misc_proxy_stopped", pid = s.pid)),
+                Some(s) => {
+                    let stopped = t!("cmd_misc_proxy_stopped", pid = s.pid);
+                    println!("{}", Out::stdout().said(Mark::Done, &stopped));
+                }
                 None => println!("{}", t!("cmd_misc_proxy_not_running")),
             },
             Self::Alias {
@@ -553,7 +554,8 @@ fn trust(dir: &std::path::Path, print: bool, json: bool) -> Result<()> {
             serde_json::to_string_pretty(&serde_json::json!({ "trusted": true, "ca": ca }))?
         );
     } else {
-        println!("{}", t!("cmd_misc_proxy_trusted"));
+        let trusted = t!("cmd_misc_proxy_trusted");
+        println!("{}", Out::stdout().said(Mark::Done, &trusted));
     }
     Ok(())
 }

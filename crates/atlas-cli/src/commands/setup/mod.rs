@@ -23,11 +23,18 @@ use atlas_i18n::t;
 use clap::{Args, Subcommand, ValueEnum};
 
 use super::AtlasCommand;
+use atlas_look::{Mark, Out};
 use plan::{Plan, SkillsTarget};
 
-/// Bold, for a command inside a message: the styling stays in code, the catalog holds words.
-fn bold(s: &str) -> String {
-    format!("\x1b[1m{s}\x1b[0m")
+/// A command inside a message, in the colour of what a person can type.
+fn command(s: &str) -> String {
+    Out::stdout().accent(s)
+}
+
+/// The globe and what this screen is, at the top of `atlas setup`.
+fn header(subtitle: &str) {
+    let out = Out::stdout();
+    print!("{}", out.logo(&[out.strong("Atlas"), out.dim(subtitle)]));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -159,12 +166,12 @@ impl Agent {
             Agent::Omp => vec![
                 t!(
                     "cmd_setup_steps_omp_restart",
-                    command = bold("/reload-plugins")
+                    command = command("/reload-plugins")
                 ),
                 t!(
                     "cmd_setup_steps_omp_verify",
-                    mcp = bold("/mcp list"),
-                    plugins = bold("omp plugin list")
+                    mcp = command("/mcp list"),
+                    plugins = command("omp plugin list")
                 ),
                 status_hint,
             ],
@@ -172,17 +179,17 @@ impl Agent {
                 t!("cmd_setup_steps_claude_restart"),
                 t!(
                     "cmd_setup_steps_claude_verify",
-                    command = bold("claude mcp get atlas"),
-                    slash = bold("/mcp")
+                    command = command("claude mcp get atlas"),
+                    slash = command("/mcp")
                 ),
                 status_hint,
             ],
             Agent::Codex => vec![
-                t!("cmd_setup_steps_codex_restart", command = bold("/hooks")),
+                t!("cmd_setup_steps_codex_restart", command = command("/hooks")),
                 t!(
                     "cmd_setup_steps_codex_verify",
-                    command = bold("codex mcp get atlas"),
-                    slash = bold("/mcp")
+                    command = command("codex mcp get atlas"),
+                    slash = command("/mcp")
                 ),
                 status_hint,
             ],
@@ -437,7 +444,7 @@ fn offer() -> Result<()> {
             "  {}",
             t!(
                 "cmd_setup_detect_none",
-                command = bold("atlas setup <agent> --apply")
+                command = command("atlas setup <agent> --apply")
             )
         );
     }
@@ -478,7 +485,10 @@ fn ask(
         if super::hostd_reconcile::is_yes(&answer)
             && let Err(e) = apply(agent)
         {
-            eprintln!("\x1b[31m✗\x1b[0m {e:#}");
+            eprintln!(
+                "  {} {e:#}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Failed)
+            );
         }
     }
     Ok(())
@@ -525,33 +535,38 @@ fn detect(json: bool) -> Result<()> {
         return Ok(());
     }
 
-    println!("\x1b[1;34m◆\x1b[0m {}", t!("cmd_setup_detect_title"));
+    let out = Out::stdout();
+    header(&t!("cmd_setup_detect_title"));
     println!();
-    let mut found = Vec::new();
+    let mut rows = Vec::new();
+    let mut next = Vec::new();
     for (agent, binary, plan) in &plans {
-        let pad = " ".repeat(12 - agent.name().len());
-        match (binary, plan) {
+        let (mark, words, path) = match (binary, plan) {
             (Some(p), Some(plan)) => {
-                println!(
-                    "  \x1b[32m✓\x1b[0m {}{pad}{}",
-                    agent.name(),
-                    t!("cmd_setup_detect_found", path = p.display().to_string())
-                );
-                let words = match (state(plan), plan) {
-                    ("attention", _) => t!("cmd_setup_state_attention"),
-                    ("outdated", _) => t!("cmd_setup_state_outdated"),
-                    (_, Err(e)) => t!("cmd_setup_state_error", error = format!("{e:#}")),
-                    _ => t!("cmd_setup_state_ok"),
+                let (mark, words) = match (state(plan), plan) {
+                    ("attention", _) => (Mark::Needs, t!("cmd_setup_state_attention")),
+                    ("outdated", _) => (Mark::Needs, t!("cmd_setup_state_outdated")),
+                    (_, Err(e)) => (
+                        Mark::Failed,
+                        t!("cmd_setup_state_error", error = format!("{e:#}")),
+                    ),
+                    _ => (Mark::Done, t!("cmd_setup_state_ok")),
                 };
-                println!("        {}", t!("cmd_setup_detect_status", state = words));
-                found.push(*agent);
+                if mark != Mark::Done {
+                    next.push(*agent);
+                }
+                (mark, words, atlas_look::tilde(p))
             }
-            _ => println!(
-                "  \x1b[2m·\x1b[0m {}{pad}{}",
-                agent.name(),
-                t!("cmd_setup_detect_not_found")
-            ),
-        }
+            _ => (Mark::Off, t!("cmd_setup_detect_not_found"), String::new()),
+        };
+        rows.push([
+            format!("{} {}", out.mark(mark), out.strong(agent.name())),
+            words,
+            out.dim(&path),
+        ]);
+    }
+    for line in out.columns(2, &rows) {
+        println!("{line}");
     }
     if !leftovers.is_empty() {
         println!();
@@ -560,41 +575,32 @@ fn detect(json: bool) -> Result<()> {
             let note = if l.removable {
                 t!(
                     "cmd_setup_leftovers_removable",
-                    command = bold("atlas skills install")
+                    command = command("atlas skills install")
                 )
             } else {
                 t!("cmd_setup_leftover_kept")
             };
-            println!("    {}  {note}", l.path.display());
+            println!("    {}  {note}", atlas_look::tilde(&l.path));
         }
     }
-    println!();
-    if found.is_empty() {
+    if plans.iter().all(|(_, _, plan)| plan.is_none()) {
+        println!();
         println!(
             "  {}",
             t!(
                 "cmd_setup_detect_none",
-                command = bold("atlas setup <agent> --apply")
+                command = command("atlas setup <agent> --apply")
             )
         );
-    } else {
-        for agent in found {
-            println!("  {}:", agent.title());
-            println!(
-                "    {}",
-                t!(
-                    "cmd_setup_detect_preview",
-                    command = bold(&format!("atlas setup {}", agent.name()))
-                )
-            );
-            println!(
-                "    {}",
-                t!(
-                    "cmd_setup_detect_install",
-                    command = bold(&format!("atlas setup {} --apply", agent.name()))
-                )
-            );
+    } else if !next.is_empty() {
+        println!();
+        // One command to copy per agent, then how to look before writing.
+        for agent in next {
+            let install = format!("atlas setup {} --apply", agent.name());
+            println!("{}", out.next(&install, &t!("cmd_setup_detect_install")));
         }
+        let preview = out.next("atlas setup <agent>", &t!("cmd_setup_detect_preview"));
+        println!("{preview}");
     }
     Ok(())
 }
@@ -673,9 +679,10 @@ fn run_agent(agent: Agent, args: HarnessArgs) -> Result<()> {
             what = agent.project_dir_name()
         ),
     };
+    header(&title);
     println!(
-        "\x1b[1;34m◆\x1b[0m {title}  \x1b[2m{}\x1b[0m",
-        t!("cmd_setup_scope_banner", scope = scope_label)
+        "  {}",
+        Out::stdout().dim(&t!("cmd_setup_scope_banner", scope = scope_label))
     );
     println!();
 
@@ -695,7 +702,8 @@ fn run_agent(agent: Agent, args: HarnessArgs) -> Result<()> {
         print!("{}", plan.render(true));
         println!();
         println!(
-            "  \x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             if plan.has_kept() {
                 t!("cmd_setup_kept_note")
             } else if args.uninstall {
@@ -727,21 +735,33 @@ fn finish_dry_run(agent: Agent, plan: &Plan, uninstall: bool) {
         "--apply"
     };
     if plan.has_conflict() {
-        println!("  \x1b[31m✗\x1b[0m {}", t!("cmd_setup_dry_conflicts"));
+        println!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
+            t!("cmd_setup_dry_conflicts")
+        );
     } else if plan.has_changes() {
         println!(
             "  {}",
             t!(
                 "cmd_setup_dry_run",
-                command = bold(&format!("atlas setup {} {flag}", agent.name()))
+                command = command(&format!("atlas setup {} {flag}", agent.name()))
             )
         );
     } else if plan.has_kept() {
-        println!("  \x1b[33m!\x1b[0m {}", t!("cmd_setup_kept_note"));
+        println!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Needs),
+            t!("cmd_setup_kept_note")
+        );
     } else if uninstall {
         println!("  {}", t!("cmd_setup_dry_nothing_to_remove"));
     } else {
-        println!("  \x1b[32m✓\x1b[0m {}", t!("cmd_setup_dry_up_to_date"));
+        println!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
+            t!("cmd_setup_dry_up_to_date")
+        );
     }
 }
 
@@ -767,11 +787,14 @@ fn refresh_agent(agent: Agent, env: &Env, project_root: Option<&Path>) -> Result
         if plan.has_changes() {
             plan::apply(&plan, paths.skills())?;
             println!(
-                "  \x1b[33m↑\x1b[0m {}",
-                t!(
-                    "cmd_setup_refreshed",
-                    label = agent.title(),
-                    path = paths.hook_path().display().to_string()
+                "{}",
+                Out::stdout().said(
+                    Mark::Done,
+                    &t!(
+                        "cmd_setup_refreshed",
+                        label = agent.title(),
+                        path = atlas_look::tilde(paths.hook_path())
+                    )
                 )
             );
         }

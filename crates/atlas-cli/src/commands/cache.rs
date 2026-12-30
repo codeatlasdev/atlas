@@ -4,6 +4,7 @@
 use anyhow::Result;
 use atlas_core::taskcache::{Cache, Freed, Status};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 use super::AtlasCommand;
@@ -75,9 +76,13 @@ fn totals(t: &atlas_core::taskcache::stats::Totals) -> String {
 }
 
 fn render(st: &Status) -> String {
+    let out = Out::stdout();
     let mut s = format!(
-        "{}\n{}\n{}\n",
-        st.dir,
+        "{}\n    {}\n    {}\n",
+        out.said(
+            Mark::Live,
+            &out.strong(&atlas_look::tilde(std::path::Path::new(&st.dir)))
+        ),
         t!(
             "cmd_misc_cache_entries",
             count = st.entries,
@@ -87,7 +92,7 @@ fn render(st: &Status) -> String {
         totals(&st.stats.total),
     );
     for (name, p) in &st.stats.projects {
-        s.push_str(&format!("  {name}: {}\n", totals(p)));
+        s.push_str(&format!("    {}: {}\n", out.strong(name), totals(p)));
     }
     s
 }

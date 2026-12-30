@@ -1,6 +1,7 @@
 /**
- * `bun run ui:check [scene...|--changed] [--shard i/n] [--json] [--dry-run]`: every scene in every state, in headless WebKit, against
- * the same rules. Writes `ui-out/report.json` and a picture per finding (`GALLERY_PICTURES=1`: per state too).
+ * `bun run ui:check [scene...|--changed] [--shard i/n] [--resume] [--json] [--dry-run]`: every scene in every state, in headless
+ * WebKit, against the same rules. Says each scene as it ends; writes `ui-out/report.json` and a picture per finding
+ * (`GALLERY_PICTURES=1`: per state too). `--resume` leaves out the scenes that passed on the same built page (`resume.ts`).
  * Exit 0 clean, 1 findings, 2 could not run.
  *
  * What the layout rules do NOT see, kept short so that a scene stays cheap:
@@ -24,7 +25,9 @@ import { FIXTURES } from "./fixtures.ts";
 import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
+import { notPassed, pageKey, recordPass } from "./resume.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
+import { SITE } from "./vite.config.ts";
 import { applyWaivers } from "./waivers.ts";
 
 export interface Finding {
@@ -719,6 +722,7 @@ async function main() {
 			"dry-run": { type: "boolean" },
 			"no-waivers": { type: "boolean" },
 			shard: { type: "string" },
+			resume: { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
@@ -730,7 +734,7 @@ async function main() {
 		return 0;
 	}
 
-	rmSync(out, { recursive: true, force: true });
+	if (!values.resume) rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const findings: Finding[] = [];
 	const failed: string[] = [];
@@ -749,7 +753,18 @@ async function main() {
 			failed.push(...self.failed);
 			retina = self.retina;
 			const page = limiter(PARALLEL);
-			for (const r of await Promise.all(scenes.map((scene) => runScene(browser, base, scene, page)))) {
+			const key = pageKey([SITE, import.meta.dirname]);
+			const left = values.resume ? notPassed(out, scenes, key) : scenes;
+			let ended = 0;
+			const judged = async (scene: string) => {
+				rmSync(join(out, scene), { recursive: true, force: true });
+				const r = await runScene(browser, base, scene, page);
+				const faults = r.findings.length + r.failed.length;
+				if (!faults) recordPass(out, scene, key);
+				console.error(`${++ended}/${left.length} ${scene}: ${faults ? `${faults} to look at` : "clean"}`);
+				return r;
+			};
+			for (const r of await Promise.all(left.map(judged))) {
 				findings.push(...r.findings);
 				failed.push(...r.failed);
 			}

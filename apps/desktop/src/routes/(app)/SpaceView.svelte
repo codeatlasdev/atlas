@@ -8,7 +8,8 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
-	import ConfirmAction from "./ConfirmAction.svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import { pending } from "#lib/actions.svelte.ts";
 	import ProjectHeader from "./ProjectHeader.svelte";
 	import Workbench from "./Workbench.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -104,7 +105,9 @@
 	</Contain>
 {/if}
 
-{#if space.current}<ConfirmAction />{/if}
+{#if space.current}
+	<LazyOpen when={!!pending.value} load={() => import("./ConfirmAction.svelte")} />
+{/if}
 
 <style>
 	.banner {

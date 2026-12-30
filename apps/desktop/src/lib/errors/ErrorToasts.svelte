@@ -1,8 +1,8 @@
 <script lang="ts">
 	/** Non-blocking toasts for errors outside any boundary, plus the dialog "Details" opens. */
-	import { Button, Dialog } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
-	import Lazy from "#lib/components/Lazy.svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { errors } from "./errors.svelte.ts";
 	import { headline } from "./report.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -71,23 +71,4 @@
 	/>
 {/each}
 
-<Dialog
-	open={!!errors.current}
-	onOpenChange={(o) => !o && (errors.current = null)}
-	title={m.errors_toasts_dialog_title()}
-	size="md"
->
-	{#if errors.current}
-		<Lazy
-			load={() => import("./ErrorPanel.svelte")}
-			props={{
-				report: errors.current,
-				variant: "dialog" as const,
-				title: headline(errors.current).title,
-				hint: headline(errors.current).hint,
-				close: () => (errors.current = null),
-				closeLabel: m.common_action_close(),
-			}}
-		/>
-	{/if}
-</Dialog>
+<LazyOpen when={!!errors.current} load={() => import("./ErrorDialog.svelte")} />

@@ -26,6 +26,14 @@ export function recordPass(out: string, scene: string, key: string): void {
 	writeFileSync(record(out, scene), key);
 }
 
-export function passedBefore(out: string, scene: string, key: string): boolean {
-	return existsSync(record(out, scene)) && readFileSync(record(out, scene), "utf8") === key;
+/** The scenes of `scenes` with no pass on record for `key`; says how many are left out. */
+export function notPassed(out: string, scenes: string[], key: string): string[] {
+	const left = scenes.filter(
+		(s) => !existsSync(record(out, s)) || readFileSync(record(out, s), "utf8") !== key,
+	);
+	if (left.length < scenes.length)
+		console.error(
+			`resumed: ${scenes.length - left.length} of ${scenes.length} scenes passed on this page already`,
+		);
+	return left;
 }

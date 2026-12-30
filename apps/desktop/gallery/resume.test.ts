@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageKey, passedBefore, recordPass } from "./resume.ts";
+import { notPassed, pageKey, recordPass } from "./resume.ts";
 
 function page() {
 	const root = mkdtempSync(join(tmpdir(), "ui-resume-"));
@@ -22,11 +22,10 @@ function page() {
 test("a scene that passed is left out only while the page and the checker are the same bytes", () => {
 	const p = page();
 	recordPass(p.out, "tabs", p.key());
-	expect(passedBefore(p.out, "tabs", p.key())).toBe(true);
-	expect(passedBefore(p.out, "header", p.key())).toBe(false);
+	expect(notPassed(p.out, ["tabs", "header"], p.key())).toEqual(["header"]);
 
 	writeFileSync(join(p.checker, "layout.ts"), "stricter rule");
-	expect(passedBefore(p.out, "tabs", p.key())).toBe(false);
+	expect(notPassed(p.out, ["tabs", "header"], p.key())).toEqual(["tabs", "header"]);
 });
 
 test("a file that only changes its name or moves its bytes to a neighbour changes the key", () => {

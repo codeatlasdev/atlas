@@ -25,7 +25,7 @@ import { FIXTURES } from "./fixtures.ts";
 import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
-import { pageKey, passedBefore, recordPass } from "./resume.ts";
+import { notPassed, pageKey, recordPass } from "./resume.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
 import { SITE } from "./vite.config.ts";
 import { applyWaivers } from "./waivers.ts";
@@ -754,11 +754,7 @@ async function main() {
 			retina = self.retina;
 			const page = limiter(PARALLEL);
 			const key = pageKey([SITE, import.meta.dirname]);
-			const left = values.resume ? scenes.filter((s) => !passedBefore(out, s, key)) : scenes;
-			if (left.length < scenes.length)
-				console.error(
-					`resumed: ${scenes.length - left.length} of ${scenes.length} scenes passed on this page already`,
-				);
+			const left = values.resume ? notPassed(out, scenes, key) : scenes;
 			let ended = 0;
 			const judged = async (scene: string) => {
 				rmSync(join(out, scene), { recursive: true, force: true });

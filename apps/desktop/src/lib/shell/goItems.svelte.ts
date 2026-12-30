@@ -153,7 +153,11 @@ export function createItems(q: string): PaletteItem[] {
 			group: m.shell_commands_group_create(),
 			label: m.shell_commands_create_worktree({ name: q }),
 			description: store.projects.find((p) => p.id === repoId)?.name ?? "",
-			run: () => void worktrees.create({ repoId, name: q, agent: agents.defaultAgent }),
+			run: () =>
+				void import("#lib/computers/startIn.ts").then(async ({ startIn }) => {
+					const there = await startIn(repoId);
+					if (there) await worktrees.create({ repoId: there, name: q, agent: agents.defaultAgent });
+				}),
 		},
 	];
 }

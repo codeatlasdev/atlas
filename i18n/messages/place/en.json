@@ -20,6 +20,8 @@
 	"place_open_workbench": "Terminals and files",
 	"place_other_crewmates": "Other crewmates",
 	"place_people": "People",
+	"place_profile_of": "View profile: {name}",
+	"place_rename_of": "Rename {name}",
 	"place_server_lives": [
 		{
 			"declarations": [

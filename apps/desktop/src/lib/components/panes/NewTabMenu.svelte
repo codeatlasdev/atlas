@@ -39,6 +39,12 @@
 		ws.select(target);
 		void agents.launch(target, agent, { chat: false });
 	}
+	async function terminal() {
+		if (!w) return;
+		const { startIn } = await import("#lib/computers/startIn.ts");
+		const there = await startIn(w.id);
+		if (there) await ws.newTerminal(there, there === w.id ? { groupId } : {});
+	}
 	const newTabKey = $derived(shortcutFor("workspace::NewTerminal"));
 
 	function openKind(kind: "services" | "logs" | "config") {
@@ -64,7 +70,7 @@
 			<Plus size={14} />
 		</button>
 	{/snippet}
-	<DropdownMenuItem onclick={() => w && ws.newTerminal(w.id, { groupId })}>
+	<DropdownMenuItem onclick={() => void terminal()}>
 		{#snippet icon()}<SquareTerminal />{/snippet}
 		{m.crew_chat_header_terminal()}
 		<span class="kbd">{shortcutFor("workspace::NewTerminal") ?? ""}</span>

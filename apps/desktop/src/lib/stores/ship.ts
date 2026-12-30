@@ -4,6 +4,7 @@
  * reads the repository afresh and does only what is left. Plain TypeScript over a runner, so tests use real git.
  */
 import { proposeName } from "#lib/branchName.ts";
+import { m } from "#lib/i18n/m.ts";
 import { parseDefaultBranch, parseRemotes, type Out, type Run } from "#lib/repoState.ts";
 
 export type Step = "branch" | "commit" | "push" | "pr";
@@ -14,11 +15,18 @@ export interface ShipFacts {
 	/** Where the pull request goes. */
 	base: string;
 	remote: string;
-	/** What the commit takes: the staged files, or every change when nothing is staged. */
+	/** What the commit takes, by name: the staged files, or every change when nothing is staged. */
+	changes: Change[];
 	files: number;
 	all: boolean;
 	/** A new branch is made first: `branch` is not one to commit to. */
 	needsBranch: boolean;
+}
+
+export interface Change {
+	path: string;
+	/** The name a renamed file had. */
+	from?: string;
 }
 
 export interface Done {
@@ -56,21 +64,24 @@ export async function shipFacts(run: Run, known = new Map<string, boolean>()): P
 	const base = (headOut.code === 0 && parseDefaultBranch(headOut.stdout)) || "main";
 	// `XY path`, NUL separated; a rename is followed by the name it had.
 	const parts = statusOut.stdout.split("\0");
-	let staged = 0;
-	let changed = 0;
+	const staged: Change[] = [];
+	const changed: Change[] = [];
 	for (let i = 0; i < parts.length; i++) {
-		const x = parts[i]![0];
-		if (!x) continue;
-		changed++;
-		if (x !== " " && x !== "?") staged++;
-		if (x === "R" || x === "C") i++;
+		const part = parts[i]!;
+		if (!part) continue;
+		const [x, y] = part;
+		const change: Change = { path: part.slice(3) };
+		if (x === "R" || x === "C" || y === "R" || y === "C") change.from = parts[++i];
+		changed.push(change);
+		if (x !== " " && x !== "?") staged.push(change);
 	}
+	const changes = staged.length ? staged : changed;
 	let needsBranch = !branch || branch === base || branch === "main" || branch === "master";
 	if (!needsBranch) {
 		needsBranch = known.get(branch) ?? (await protectedOnGitHub(run, branch));
 		known.set(branch, needsBranch);
 	}
-	return { branch, base, remote, files: staged || changed, all: !staged, needsBranch };
+	return { branch, base, remote, changes, files: changes.length, all: !staged.length, needsBranch };
 }
 
 export const stepsOf = (f: ShipFacts): Step[] => [
@@ -80,9 +91,14 @@ export const stepsOf = (f: ShipFacts): Step[] => [
 	"pr",
 ];
 
+/** Exactly this file, from the top of the repository, whatever characters its name has. */
+const only = (path: string) => `:(top,literal)${path}`;
+
 /**
- * Run what `shipFacts` says is left. `message` is asked only when there is something to commit (empty: nothing is
- * done). Where a branch is needed and `newBranch` is empty, it is named after the message. Stops at the first failure.
+ * Run what `shipFacts` says is left. `picked` names the files the person saw and kept: no other file is staged or
+ * committed. `message` is asked only when there is something to commit, with those files staged (none: they are
+ * unstaged again and nothing is done). Where a branch is needed and `newBranch` is empty, it is named after the
+ * message. Stops at the first failure.
  */
 export async function ship(
 	run: Run,
@@ -90,17 +106,30 @@ export async function ship(
 	newBranch: string,
 	message: () => Promise<string>,
 	step: (done: Done) => void,
+	picked: string[] = f.changes.map((c) => c.path),
 ): Promise<boolean> {
 	const git = async (s: Step, args: string[]) => {
 		const r = await run(["git", ...args]);
 		if (r.code !== 0) throw { step: s, detail: said(r) };
 	};
+	const take = f.changes.filter((c) => picked.includes(c.path));
+	const paths = take.flatMap((c) => (c.from ? [only(c.from), only(c.path)] : [only(c.path)]));
 	let branch = f.branch;
 	let current: Step = "commit";
 	try {
-		// Before any step: a message that cannot be had leaves the repository untouched.
-		const text = f.files ? await message() : "";
-		if (f.files && !text) throw { step: "commit", detail: "" };
+		// What the person staged is committed as it is staged: only while it is still what was listed.
+		if (!f.all && (take.length !== picked.length || take.length !== f.changes.length))
+			throw { step: "commit", detail: m.git_ship_staged_changed() };
+		let text = "";
+		if (take.length) {
+			if (f.all) await git("commit", ["add", "--", ...paths]);
+			// Before any other step: a message that cannot be had leaves the repository as it was.
+			text = await message();
+			if (!text) {
+				if (f.all) await git("commit", ["reset", "-q", "--", ...paths]);
+				throw { step: "commit", detail: "" };
+			}
+		}
 		if (f.needsBranch) {
 			current = "branch";
 			// Git refuses a name it has: the protected branch itself can never be "created".
@@ -108,10 +137,9 @@ export async function ship(
 			await git("branch", ["switch", "--create", branch]);
 			step({ step: "branch", ok: true });
 		}
-		if (f.files) {
+		if (take.length) {
 			current = "commit";
-			if (f.all) await git("commit", ["add", "-A"]);
-			await git("commit", ["commit", "-m", text]);
+			await git("commit", ["commit", "-m", text, ...(f.all ? ["--", ...paths] : [])]);
 			step({ step: "commit", ok: true });
 		}
 		current = "push";

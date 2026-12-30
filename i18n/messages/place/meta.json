@@ -20,6 +20,8 @@
 	"place_open_workbench": "Project page button: go to the terminals, editors and files of the project",
 	"place_other_crewmates": "Sidebar section: crewmates that take part in no project of this computer",
 	"place_people": "Sidebar section of the open project: the people in it",
+	"place_profile_of": "Command palette: open the profile of the crewmate on screen",
+	"place_rename_of": "Command palette: rename the crewmate on screen",
 	"place_server_lives": "Card of a server: how many crewmates live on it",
 	"place_this_computer": "Computers and servers: title of this computer's section",
 	"place_work": "Sidebar section of the open project: the person's own terminals, chats and agents",

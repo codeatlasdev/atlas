@@ -489,11 +489,14 @@
 		</div>
 
 		{#if st && !st.operation}
-			<ShipCard
-				{worktreeId}
-				changed={`${st.branch} ${st.ab} ${st.entries.map((e) => e.x + e.y + e.path).join()}`}
-				onran={() => void refresh()}
-			/>
+			<!-- A card of its own per worktree: one's steps and left-out files are not another's. -->
+			{#key worktreeId}
+				<ShipCard
+					{worktreeId}
+					changed={`${st.branch} ${st.ab} ${st.entries.map((e) => e.x + e.y + e.path).join()}`}
+					onran={refresh}
+				/>
+			{/key}
 		{/if}
 
 		{#if who}

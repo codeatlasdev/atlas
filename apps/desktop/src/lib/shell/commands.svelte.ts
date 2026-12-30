@@ -30,7 +30,7 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { crewView } from "#lib/crew/crewView.svelte.ts";
-import { openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
+import { crewNav, openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
 import { showView } from "#lib/crew/crewViews.ts";
 import { goProject } from "#lib/place/go.ts";
 import {
@@ -188,6 +188,15 @@ function paletteCommands(): Command[] {
 
 const hasLocalWt = () => !!ws.selected && !ws.selected.hostId;
 
+/** A command that starts something: in the selected project on the computer `Run on` chose (`startIn.ts`). */
+const starting = (start: (id: string) => unknown) => () => {
+	const id = ws.selected!.id;
+	void import("#lib/computers/startIn.ts").then(async ({ startIn }) => {
+		const there = await startIn(id);
+		if (there) await start(there);
+	});
+};
+
 /** The agent tab in front, when its agent has a chat. */
 function activeAgentTab() {
 	const w = ws.selected;
@@ -202,7 +211,7 @@ function chatCommands(): Command[] {
 			id: "atlas::NewAgentChat",
 			on: PROJECTS,
 			label: () => m.project_chat_new(),
-			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(ws.selected!.id)),
+			run: starting((id) => import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(id))),
 			when: hasLocalWt,
 		},
 		{
@@ -244,7 +253,7 @@ function tabCommands(): Command[] {
 			id: "workspace::NewTerminal",
 			on: PROJECTS,
 			label: () => m.shell_commands_new_terminal(),
-			run: () => void ws.newTerminal(ws.selected!.id),
+			run: starting((id) => ws.newTerminal(id)),
 			when: hasWt,
 		},
 		{
@@ -254,7 +263,7 @@ function tabCommands(): Command[] {
 			// From Agents or a project's page (their "new session" button) the session shows where it starts.
 			run: () => {
 				ws.view = "worktree";
-				void agents.launch(ws.selected!.id, undefined, { ask: true });
+				starting((id) => agents.launch(id, undefined, { ask: true }))();
 			},
 			when: hasWt,
 		},
@@ -449,7 +458,7 @@ function viewCommands(): Command[] {
 		},
 		{
 			id: "atlas::ToggleCrewBoard",
-			on: ["crew", "project"],
+			on: "anywhere",
 			label: () => m.shell_commands_crew_toggle_board(),
 			run: () => showView(ws.view === "crew" && crewView.value === "board" ? "chat" : "board"),
 			when: () => ws.view === "crew" || crew.activeCrewmates.length > 0,
@@ -459,6 +468,43 @@ function viewCommands(): Command[] {
 			on: IDE,
 			label: () => m.shell_commands_new_worktree(),
 			run: () => (worktrees.newDialog = { open: true, repoId: null }),
+		},
+	]);
+}
+
+/** A crewmate's own page is offered only with its conversation on screen, under its name. */
+const openMate = () =>
+	ws.view === "crew" && crewView.value === "chat" && !crewNav.panel ? crew.selectedCrewmate : undefined;
+
+function crewmateCommands(): Command[] {
+	const act = (action: "profile" | "rename") => () => {
+		const open = crew.selected!;
+		void import("#lib/crew/workspace/actions.svelte.ts").then(({ handleContextAction }) =>
+			handleContextAction(open.hostKey, open.crewmateId, action),
+		);
+	};
+	return named([
+		{
+			id: "atlas::CrewmateProfile",
+			on: ["crew"],
+			label: () => m.place_profile_of({ name: openMate()?.name ?? "" }),
+			run: act("profile"),
+			when: () => !!openMate(),
+		},
+		{
+			id: "atlas::RenameCrewmate",
+			on: ["crew"],
+			label: () => m.place_rename_of({ name: openMate()?.name ?? "" }),
+			run: act("rename"),
+			when: () => !!openMate(),
+		},
+		{
+			id: "atlas::NewCrewGroup",
+			on: "anywhere",
+			label: () => m.crew_workspace_sidebar_new_group(),
+			run: () => void import("#lib/crew/org/groupActions.svelte.ts").then(({ newGroup }) => newGroup()),
+			// A group is kept by a server: with none that answers there is nothing to make it on.
+			when: () => crew.servers.some((h) => h.key !== "" && crew.connOf(h) === "ok"),
 		},
 	]);
 }
@@ -594,6 +640,7 @@ export function shellCommands(): Command[] {
 		...paletteCommands(),
 		...panelCommands(),
 		...viewCommands(),
+		...crewmateCommands(),
 		...tabCommands(),
 		...closeCommands(),
 		...gitCommands(),

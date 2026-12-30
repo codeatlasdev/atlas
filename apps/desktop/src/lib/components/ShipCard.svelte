@@ -6,6 +6,7 @@
 	import { Check, ExternalLink, GitPullRequest, X } from "@lucide/svelte";
 	import { Button, Spinner } from "@codeatlasdev/ui";
 	import { untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { api, errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { proposeName, typedNames } from "#lib/branchName.ts";
@@ -21,7 +22,8 @@
 		worktreeId: string;
 		/** Moves with the git status: the facts are read again. */
 		changed: string;
-		onran: () => void;
+		/** Ran: resolves once `changed` says what the run left. */
+		onran: () => unknown;
 	} = $props();
 
 	let facts = $state.raw<ShipFacts | null>(null);
@@ -31,11 +33,23 @@
 	let running = $state(false);
 	let name = $state(untrack(() => typedNames.get(`ship:${worktreeId}`)));
 	const known = new Map<string, boolean>();
+	/** The files the person leaves out of the commit. */
+	const left = new SvelteSet<string>();
+	/** The list shows this many until asked for all. */
+	const SHOWN = 6;
+	let all = $state(false);
+	/** What `changed` said when the last successful run ended: anything else is new work. */
+	let shipped: string | undefined;
 
 	$effect(() => {
-		void changed;
+		const now = changed;
 		const id = worktreeId;
 		if (untrack(() => running)) return;
+		if (shipped !== undefined && now !== shipped) {
+			shipped = undefined;
+			results = {};
+			asked = undefined;
+		}
 		void shipFacts(pr.runner(id, 15_000), known).then(
 			(f) => (facts = f),
 			() => (facts = null),
@@ -44,14 +58,15 @@
 
 	const message = $derived(commitMessages.draft(worktreeId).message.trim());
 	const branch = $derived(name ?? proposeName(message.split("\n")[0] ?? ""));
-	const steps = $derived(asked ?? (facts ? stepsOf(facts) : []));
+	const kept = $derived(facts?.changes.filter((c) => !left.has(c.path)) ?? []);
+	const steps = $derived(asked ?? (facts ? stepsOf({ ...facts, files: kept.length }) : []));
 	const failed = $derived(Object.values(results).find((r) => !r.ok));
 	const link = $derived(results.pr?.ok ? results.pr.detail : undefined);
 
 	const words: Record<Step, (f: ShipFacts) => string> = {
 		branch: (f) =>
 			m.git_ship_step_branch({ name: branch || m.git_ship_branch_hint(), protected: f.branch || "HEAD" }),
-		commit: (f) => m.git_ship_step_commit({ count: f.files }),
+		commit: (f) => m.git_ship_step_commit({ count: kept.length }),
 		push: (f) => m.git_ship_step_push({ remote: f.remote }),
 		pr: (f) => m.git_ship_step_pr({ base: f.base }),
 	};
@@ -77,25 +92,37 @@
 	async function run() {
 		const id = worktreeId;
 		const git = pr.runner(id, 120_000);
+		// What is on screen at the press: a file that appears after it is not taken.
+		const picked = kept.map((c) => c.path);
+		let used = "";
 		running = true;
 		results = {};
+		shipped = undefined;
 		try {
 			// Read again at the press: a branch switched in a terminal meanwhile is the one that counts.
 			const now = await shipFacts(git);
 			if (!now) return;
 			facts = now;
-			asked = stepsOf(now);
-			const sent = message;
-			const ok = await ship(git, now, branch, written, (d) => (results[d.step] = d));
-			if (ok || results.commit?.ok) {
-				if (commitMessages.draft(id).message.trim() === sent) commitMessages.write(id, { message: "" });
-			}
+			asked = stepsOf({ ...now, files: picked.length });
+			const ok = await ship(
+				git,
+				now,
+				branch,
+				async () => (used = await written()),
+				(d) => (results[d.step] = d),
+				picked,
+			);
+			// The message that was committed, typed or generated, is spent; words written since are not.
+			if (results.commit?.ok && commitMessages.draft(id).message.trim() === used)
+				commitMessages.write(id, { message: "" });
 			if (ok) pr.lookup(id);
 		} catch (e) {
 			results[asked?.[0] ?? "push"] = { step: asked?.[0] ?? "push", ok: false, detail: errText(e) };
 		} finally {
+			await onran();
+			facts = await shipFacts(pr.runner(id, 15_000), known).catch(() => null);
+			if (results.pr?.ok) shipped = changed;
 			running = false;
-			onran();
 		}
 	}
 </script>
@@ -115,6 +142,32 @@
 					oninput={(e) => typedNames.set(`ship:${worktreeId}`, (name = e.currentTarget.value))}
 				/>
 			</label>
+		{/if}
+		{#if facts.files && !running}
+			<ul class="files" aria-label={m.git_ship_files()}>
+				{#each all ? facts.changes : facts.changes.slice(0, SHOWN) as change (change.path)}
+					<li>
+						{#if facts.all}
+							<label>
+								<input
+									type="checkbox"
+									checked={!left.has(change.path)}
+									onchange={(e) =>
+										e.currentTarget.checked ? left.delete(change.path) : left.add(change.path)}
+								/>
+								<span>{change.path}</span>
+							</label>
+						{:else}
+							<span>{change.path}</span>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if !all && facts.changes.length > SHOWN}
+				<button type="button" class="link" onclick={() => (all = true)}>
+					{m.git_ship_more({ count: facts.changes.length - SHOWN })}
+				</button>
+			{/if}
 		{/if}
 		<ol>
 			{#each steps as step (step)}
@@ -142,8 +195,9 @@
 				<ExternalLink size={12} aria-hidden="true" />
 				{link}
 			</button>
-		{:else}
-			<Button size="sm" disabled={running} onclick={() => void run()}>
+		{/if}
+		{#if !link || facts.files}
+			<Button size="sm" disabled={running || (!!facts.files && !kept.length)} onclick={() => void run()}>
 				{#snippet leading()}{#if running}<Spinner size={12} />{:else}<GitPullRequest
 							size={12}
 						/>{/if}{/snippet}
@@ -164,6 +218,23 @@
 		border-top: 0.5px solid var(--ca-outline-subtle);
 		font-size: 12px;
 		color: var(--ca-text-secondary);
+	}
+	.files {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		width: 100%;
+		max-height: 180px;
+		margin: 0;
+		padding: 0;
+		overflow: auto;
+		list-style: none;
+		color: var(--ca-text-primary);
+		overflow-wrap: anywhere;
+	}
+	.files input {
+		flex: none;
+		width: auto;
 	}
 	ol {
 		display: flex;

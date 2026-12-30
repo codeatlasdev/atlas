@@ -2,6 +2,7 @@
 <script lang="ts">
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { startIn } from "#lib/computers/startIn.ts";
 	import { useRunOn } from "#lib/computers/useRunOn.svelte.ts";
 	import { Kbd } from "@codeatlasdev/ui";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -10,7 +11,6 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { listChats, showChat, type ChatSummary } from "#lib/projectChat/chats.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
-	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	let { worktreeId }: { worktreeId: string } = $props();
@@ -19,13 +19,8 @@
 	/** Where a new chat starts: this folder, or the project's copy on the computer chosen. */
 	const run = useRunOn(() => worktreeId);
 	async function start(agent: string) {
-		const target = run.target;
-		if (!target) return;
-		if (target !== worktreeId) {
-			store.selected = target;
-			ws.select(target);
-		}
-		await agents.launch(target, agent, { chat: true });
+		const target = await startIn(worktreeId);
+		if (target) await agents.launch(target, agent, { chat: true });
 	}
 	const local = $derived(folder && !folder.hostId ? folder.path : undefined);
 	/** The agent a new chat would be of. */

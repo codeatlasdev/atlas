@@ -46,6 +46,11 @@ pub struct ProjectView {
     kind: KindView,
     /// `origin` URL last seen while the project existed (only reported when it is missing).
     last_remote: Option<String>,
+    /// The repository's one name (`atlas_core::repo::key`): what says this project and a crewmate's are the same.
+    /// `origin`'s, else the first other remote's; none for a folder, an SSH checkout or a repository with no remote.
+    key: Option<String>,
+    /// The keys of every remote, `key` first: a fork's clone works on its upstream too.
+    keys: Vec<String>,
 }
 
 /// Why a local project cannot be opened. A folder without `atlas.yaml` is not missing: its stack is detected.
@@ -194,7 +199,20 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| e.root.clone())
     });
+    let keys = if e.is_remote() {
+        Vec::new()
+    } else if missing.is_some() {
+        known
+            .and_then(|k| k.remote.as_deref())
+            .and_then(atlas_core::repo::key)
+            .into_iter()
+            .collect()
+    } else {
+        atlas_core::repo::keys_of(root)
+    };
     ProjectView {
+        key: keys.first().cloned(),
+        keys,
         id: e.id.clone(),
         root: e.root.clone(),
         name,

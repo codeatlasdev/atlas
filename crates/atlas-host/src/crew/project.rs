@@ -6,6 +6,9 @@
 //!
 //! Path projects are validated and returned as-is.
 
+mod clone;
+use clone::shared_clone;
+
 use atlas_core::worktree_lock::{Lock, norm, reason_for_app, reason_in};
 use std::path::{Path, PathBuf};
 
@@ -13,8 +16,6 @@ use crate::crew::gitrun::Git;
 use crate::crew::mirror::Mirror;
 use crate::crew::spawn::layout::Isolated;
 use crate::crew::store::{ProjectRef, crewmate_dir_in};
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 // ─── prepare ──────────────────────────────────────────────────────────────────
 
@@ -1081,15 +1082,6 @@ pub async fn infer_github_repo(work_dir: &Path, git: &Git) -> Option<String> {
 
 // ─── Internals ────────────────────────────────────────────────────────────────
 
-pub(crate) fn git_slug(url: &str) -> String {
-    let encoded = URL_SAFE_NO_PAD.encode(url.as_bytes());
-    if encoded.len() > 64 {
-        encoded[..64].to_string()
-    } else {
-        encoded
-    }
-}
-
 /// Convert a `git@github.com:owner/repo(.git)?` SSH URL to its HTTPS equivalent
 /// so that a stored HTTPS credential can authenticate it.
 /// Other URLs are returned unchanged.
@@ -1186,8 +1178,7 @@ async fn prepare_git(
 ) -> Result<PathBuf, String> {
     let url = ssh_to_https(url);
     let url = url.as_str();
-    let slug = git_slug(url);
-    let shared_dir = base_dir.join("projects").join(&slug);
+    let shared_dir = shared_clone(base_dir, url).await;
     // One checkout of a repo at a time: the clone starts in the background when a crewmate gets its project, and a task
     // may ask for the same checkout while it runs; the second caller waits and then finds it ready (it used to hit a
     // half-made clone). Per repo: a clone of one repo never holds up the checkout of another (#296).
@@ -3138,22 +3129,6 @@ mod tests {
     }
 
     #[test]
-    fn git_slug_stable() {
-        let url = "https://github.com/codeatlasdev/atlas";
-        let slug = git_slug(url);
-        assert!(!slug.is_empty());
-        assert!(slug.len() <= 64);
-        // Deterministic
-        assert_eq!(slug, git_slug(url));
-    }
-
-    #[test]
-    fn git_slug_truncates_at_64() {
-        let long_url = "https://github.com/".to_string() + &"x".repeat(200);
-        assert!(git_slug(&long_url).len() <= 64);
-    }
-
-    #[test]
     fn parse_github_repo_https() {
         assert_eq!(
             parse_github_repo("https://github.com/owner/repo.git"),
@@ -3311,10 +3286,14 @@ mod tests {
         start_task_tree(&w, &tree, &git, None, &start)
             .await
             .unwrap();
-        let shared = base.join("projects").join(git_slug(match &p {
-            ProjectRef::Git { url, .. } => url,
-            ProjectRef::Path { .. } => unreachable!(),
-        }));
+        let shared = shared_clone(
+            &base,
+            match &p {
+                ProjectRef::Git { url, .. } => url,
+                ProjectRef::Path { .. } => unreachable!(),
+            },
+        )
+        .await;
         let _ = remove_checkout(&base, "crewmate-a").await;
         let left = git_out(&shared, &["worktree", "list", "--porcelain"]);
         assert!(!left.contains("locked"), "{left}");

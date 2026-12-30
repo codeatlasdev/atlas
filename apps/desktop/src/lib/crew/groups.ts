@@ -19,6 +19,8 @@ export interface CrewGroup {
 	name: string;
 	/** Normalized repository URLs of the group's project. */
 	projects: string[];
+	/** Their one names, as hostd made them; absent on an older crew server. */
+	projectKeys?: string[];
 	/** Ids of its crewmates. */
 	members: string[];
 	/** `paused`: its members' tasks were cancelled and nothing of theirs starts (`group_pause`, #685). */
@@ -99,6 +101,7 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 			id: o.id,
 			name: o.name,
 			projects: names(o.projects),
+			...(o.project_keys === undefined ? {} : { projectKeys: names(o.project_keys) }),
 			members: names(o.members),
 			status,
 			defaults: parseDefaults(o.defaults),

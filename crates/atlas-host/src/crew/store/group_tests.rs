@@ -531,3 +531,29 @@ fn group_ids_are_fresh_plain_names() {
 }
 
 use std::path::Path;
+
+/// Every spelling of a member repository is inside; a look-alike is not.
+#[test]
+fn a_group_bounds_repositories_by_their_key() {
+    let g: Group = serde_json::from_value(serde_json::json!({
+        "id": "g", "name": "n", "created_at": 0,
+        "projects": ["https://github.com/Acme/Alpha", "https://gitlab.com/Team/Repo"],
+    }))
+    .unwrap();
+    for url in [
+        "git@github.com:acme/alpha.git",
+        "ssh://git@github.com/ACME/alpha",
+        "git://github.com/acme/alpha.git",
+        "git@gitlab.com:Team/Repo.git",
+    ] {
+        assert!(g.allows(url), "{url}");
+    }
+    for url in [
+        "https://github.com/acme/alpha2",
+        "https://gitlab.com/team/repo",
+        "https://www.github.com/acme/alpha",
+        "/srv/alpha",
+    ] {
+        assert!(!g.allows(url), "{url}");
+    }
+}

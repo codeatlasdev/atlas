@@ -223,14 +223,6 @@ pub fn git_remote(root: &Path) -> Option<String> {
     None
 }
 
-/// `git@github.com:org/Repo.git`, `https://github.com/org/repo/` → `github.com/org/repo`.
-pub fn normalize_remote(url: &str) -> String {
-    let u = url.trim().trim_end_matches('/').trim_end_matches(".git");
-    let u = u.split_once("://").map_or(u, |(_, rest)| rest);
-    let u = u.rsplit_once('@').map_or(u, |(_, rest)| rest);
-    u.replacen(':', "/", 1).to_lowercase()
-}
-
 fn stack_of(dir: &Path) -> Option<&'static str> {
     let has = |f: &str| dir.join(f).is_file();
     if has("package.json") {
@@ -475,8 +467,8 @@ pub fn parse_mdfind(text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Which of the `found` projects is the moved copy of a missing one: same normalized `origin`
-/// URL first, then the same name. `None` when nothing (or more than one candidate) fits.
+/// Which of the `found` projects is the moved copy of a missing one: same `origin`
+/// repository first, then the same name. `None` when nothing (or more than one candidate) fits.
 pub fn match_moved<'a>(
     missing_name: &str,
     missing_remote: Option<&str>,
@@ -487,11 +479,12 @@ pub fn match_moved<'a>(
         let first = it.next()?;
         it.next().is_none().then_some(first)
     };
-    if let Some(r) = missing_remote.map(normalize_remote) {
-        let by_remote =
-            unique(Box::new(usable().filter(|f| {
-                f.remote.as_deref().map(normalize_remote).as_deref() == Some(&r)
-            })));
+    if let Some(r) = missing_remote {
+        let by_remote = unique(Box::new(usable().filter(|f| {
+            f.remote
+                .as_deref()
+                .is_some_and(|x| atlas_core::repo::same(x, r))
+        })));
         if by_remote.is_some() {
             return by_remote;
         }
@@ -838,18 +831,6 @@ mod tests {
         fs::write(wt.join(".git"), format!("gitdir: {}\n", wt_git.display())).unwrap();
         assert_eq!(git_branch(&wt).as_deref(), Some("w"));
         assert_eq!(git_remote(&wt).as_deref(), Some("https://h/o/r"));
-    }
-
-    #[test]
-    fn remotes_normalize_across_ssh_https_and_case() {
-        let n = normalize_remote;
-        assert_eq!(n("git@github.com:Org/Repo.git"), "github.com/org/repo");
-        assert_eq!(n("https://github.com/org/repo/"), "github.com/org/repo");
-        assert_eq!(
-            n("https://user:tok@github.com/org/repo.git"),
-            "github.com/org/repo"
-        );
-        assert_eq!(n("ssh://git@github.com/org/repo"), "github.com/org/repo");
     }
 
     fn found(name: &str, path: &str, remote: Option<&str>) -> Found {

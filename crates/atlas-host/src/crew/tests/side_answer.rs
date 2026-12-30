@@ -42,8 +42,9 @@ impl Fakes {
             "engine",
             &format!(
                 r#"for a; do p="$a"; done
-printf '%s' "$p" > {l}/turns/$$
 echo "transcript of turn $$" >> {l}/transcript
+printf '%s' "$p" > {l}/turn-$$
+mv {l}/turn-$$ {l}/turns/$$
 case "$p" in *HOLD*) while [ ! -f {l}/go ]; do sleep 0.02; done;; esac
 case "$p" in
 *ASKME*) echo '{{"result":"ATLAS_ACTION: {{\"kind\":\"input\",\"label\":\"Which value?\"}}","session_id":"s1"}}';;
@@ -55,7 +56,8 @@ esac"#
             tmp.path(),
             "side",
             &format!(
-                r#"printf '%s\n' "$@" > {l}/asked/$$
+                r#"env | grep -E '^(ANTHROPIC_API_KEY|DEPLOY_PASSWORD)=' | sort > {l}/env
+printf '%s\n' "$@" > {l}/asked/$$
 while [ -f {l}/block ] && [ ! -f {l}/unblock ]; do sleep 0.02; done
 [ -f {l}/broken ] && exit 1
 cat {l}/say"#
@@ -437,4 +439,36 @@ async fn a_viewer_cannot_send_and_the_card_of_a_viewer_holds_no_memory_commands_
     let card = |role| crate::crew::runner::side::now_card(&hub, &crewmate, None, role).to_string();
     assert!(card(Role::Operator).contains("the coupon rule is secret"));
     assert!(!card(Role::Viewer).contains("the coupon rule is secret"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_side_conversation_gets_the_engines_sign_in_and_no_other_secret() {
+    let f = Fakes::new().await;
+    let client = daemon(&f.dir()).await;
+    let id = f.crewmate(&client, "Rui", "claude").await;
+    for (key, value) in [
+        ("ANTHROPIC_API_KEY", "sk-side-test"),
+        ("DEPLOY_PASSWORD", "hunter2-deploy"),
+    ] {
+        client
+            .call(
+                "crewmate_secret_set",
+                json!({"id": id, "key": key, "value": value, "mode": "env"}),
+            )
+            .await
+            .unwrap();
+    }
+    f.says(&[("now", "Here.")]);
+    let sent = say(&client, &id, "there?", Some("now")).await;
+    until(&client, &id, &id_of(&sent), |t| t["state"] == "done").await;
+    assert_eq!(
+        std::fs::read_to_string(f.log.join("env")).unwrap(),
+        "ANTHROPIC_API_KEY=sk-side-test\n"
+    );
+    let read = client
+        .call("crewmate_audit", json!({"id": id, "kind": "secret_read"}))
+        .await
+        .unwrap();
+    assert_eq!(read["entries"].as_array().unwrap().len(), 1, "{read}");
+    assert_eq!(read["entries"][0]["name"], "ANTHROPIC_API_KEY", "{read}");
 }

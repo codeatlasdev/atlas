@@ -7,7 +7,7 @@
 //! a budget used up) queues it as before. So a message is never silent and never lost. A hostd that restarts in between
 //! asks again ([`resume`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -468,7 +468,7 @@ fn asker(hub: &Hub, messages: &[Task]) -> Role {
 }
 
 async fn ask(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     crewmate: &Crewmate,
     messages: &[Task],
 ) -> Result<HashMap<usize, (SideRoute, String)>, SideReason> {
@@ -506,14 +506,15 @@ async fn ask(
 
 /// Ask `kind`'s CLI one question as the crewmate: its account, its secrets, no tools.
 async fn one_shot(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     crewmate: &Crewmate,
     kind: &str,
     prompt: &str,
     message_id: &str,
 ) -> Result<(String, Option<UsageRecord>), SideReason> {
     let ctx = super::isolation::Ctx::of(hub, &crewmate.id);
-    let mut env: BTreeMap<String, String> = hub.crew.store.secret_env(&crewmate.id);
+    // Of the crewmate's secrets only the engine's own sign-in: a question with no tools has no use for another.
+    let mut env = crate::crew::secrets::engine_sign_in(hub, &crewmate.id, message_id, kind);
     for (k, v) in super::prompt::load_agent_env(&hub.dir, &crewmate.agent) {
         env.entry(k).or_insert(v);
     }
@@ -537,20 +538,14 @@ async fn one_shot(
                 .map_err(|_| SideReason::Failed)?,
         );
     }
-    let work = ctx.work_dir(hub, &crewmate.id, message_id);
-    let work = if std::path::Path::new(&work).is_dir() {
-        work
-    } else {
-        ctx.runtime_dir(hub, &crewmate.id)
-            .to_string_lossy()
-            .into_owned()
-    };
     let roles = crewmate
         .engine
         .as_ref()
         .map(|e| e.settings.model_roles.clone())
         .unwrap_or_default();
+    // hostd's own folder, never a work tree: there is nothing to read there, and no file of the repository speaks to the answer.
     let runtime = ctx.runtime_dir(hub, &crewmate.id);
+    let work = runtime.to_string_lossy().into_owned();
     let exec = ctx.exec();
     let one = OneShot {
         engine_kind: kind,
@@ -561,7 +556,9 @@ async fn one_shot(
         work_dir: &work,
         roles: &roles,
     };
-    one.ask_counted(prompt, ANSWER_WITHIN).await.map_err(|why| {
+    let said = one.ask_counted(prompt, ANSWER_WITHIN).await;
+    hub.crew.secrets.end_task(message_id);
+    said.map_err(|why| {
         // i18n-ignore: log
         eprintln!(
             "atlas crew: crewmate {}: no answer beside its work: {why:?}",

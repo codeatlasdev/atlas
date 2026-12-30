@@ -803,6 +803,11 @@ fn engine_credential(engine: &str, key: &str) -> bool {
     }
 }
 
+/// Whether `key` is part of how `engine` signs in: a credential it reads, or the address that credential is for.
+pub(crate) fn signs_in(engine: &str, key: &str) -> bool {
+    engine_credential(engine, key) || key.to_uppercase().ends_with("_BASE_URL")
+}
+
 /// Whether the crewmate brings the credentials of its own, which the engine's stored sign-in says nothing about: a
 /// provider or a base URL in its engine configuration, or a credential `engine` reads among its secrets or the agent's
 /// env file ([`engine_credential`]). Its tasks are never held back on the sign-in answer, and no account is chosen for it.

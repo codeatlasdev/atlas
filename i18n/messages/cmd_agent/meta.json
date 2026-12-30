@@ -26,6 +26,9 @@
 	"cmd_agent_err_loop": {
 		"description": "`atlas agent` output: err loop"
 	},
+	"cmd_agent_err_members": {
+		"description": "`atlas agent` output: err members"
+	},
 	"cmd_agent_err_more_power": {
 		"description": "`atlas agent` output: err more power"
 	},
@@ -43,6 +46,9 @@
 	},
 	"cmd_agent_err_rate": {
 		"description": "`atlas agent` output: err rate"
+	},
+	"cmd_agent_err_renamed": {
+		"description": "`atlas agent` output: err renamed"
 	},
 	"cmd_agent_err_repeated": {
 		"description": "`atlas agent` output: err repeated"

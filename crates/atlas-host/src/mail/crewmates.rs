@@ -39,12 +39,38 @@ fn keys_of_crewmate(c: &Crewmate) -> Vec<String> {
     }
 }
 
-fn level(mode: Mode) -> u8 {
+pub(crate) fn level(mode: Mode) -> u8 {
     match mode {
         Mode::Ask => 0,
         Mode::Edits => 1,
         Mode::Bypass => 2,
     }
+}
+
+/// A crewmate's name as an entry: one line, and nothing that reads as another agent's (`<worktree>/<engine>`) or as a
+/// computer's (`@`). Its agent chose it.
+fn entry_name(name: &str) -> String {
+    let one = crate::crew::delegation::text::clean_name(&name.replace(['/', '\\', '@'], " "));
+    if one.is_empty() {
+        "crewmate".into()
+    } else {
+        one
+    }
+}
+
+/// Whether the crewmate of `id` changed its name within the last day: the name is not yet a safe address
+/// (`crew::delegation` says the same).
+pub(super) fn renamed(hub: &Hub, id: &str) -> bool {
+    let id = id.strip_prefix("crewmate:").unwrap_or(id);
+    hub.crew.store.load_crewmate(id).is_ok_and(|c| {
+        c.name_changed_at
+            .is_some_and(|t| crate::crew::now_s().saturating_sub(t) < 24 * 3600)
+    })
+}
+
+/// Whether this crew has people besides the owner: what the person's agents do is not theirs to read.
+pub(super) fn others(hub: &Hub) -> bool {
+    hub.crew.members.list().iter().any(|m| m.id != OWNER)
 }
 
 /// The crewmates that live here, as entries of the directory.
@@ -54,17 +80,27 @@ pub(super) fn rows(hub: &Hub) -> Vec<Row> {
     }
     let mut mates = hub.crew.store.list_crewmates();
     mates.retain(|c| !hub.crew.is_archived(&c.id));
-    mates.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    let mut taken = std::collections::HashSet::new();
+    // Who has had a name longest keeps it: a rename takes nobody's.
+    let since = |c: &Crewmate| c.name_changed_at.unwrap_or(c.created_at);
+    // In one second, the one that never changed its name comes first.
+    mates.sort_by(|a, b| {
+        (since(a), a.name_changed_at.is_some(), &a.id).cmp(&(
+            since(b),
+            b.name_changed_at.is_some(),
+            &b.id,
+        ))
+    });
+    let mut taken = std::collections::HashSet::from([super::PERSON.to_string()]);
     mates
         .into_iter()
         .map(|c| {
-            let mut name = c.name.clone();
+            let base = entry_name(&c.name);
+            let mut name = base.clone();
             for i in 2.. {
                 if taken.insert(name.to_lowercase()) {
                     break;
                 }
-                name = format!("{}-{i}", c.name);
+                name = format!("{base}-{i}");
             }
             let task = hub
                 .crew
@@ -144,8 +180,12 @@ fn visible(store: &Store, rows: &[Row], c: &Crewmate, open: bool) -> Vec<String>
         .filter(|r| r.key != me)
         .filter(|r| {
             r.crewmate.is_some()
-                || (!projects.is_empty()
-                    && keys_of(r.cwd.as_ref()).iter().any(|k| projects.contains(k)))
+                || (!projects.is_empty() && {
+                    let keys = keys_of(r.cwd.as_ref());
+                    // A checkout with a remote that was turned off stays off, whatever else it is a clone of.
+                    keys.iter().any(|k| projects.contains(k))
+                        && !keys.iter().any(|k| store.crew_hidden.contains(k))
+                })
         })
         .map(|r| r.key.clone())
         .collect()
@@ -170,12 +210,11 @@ fn changed(dir: &str) -> Vec<String> {
 }
 
 fn secretish(path: &str) -> bool {
-    let file = path
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_ascii_lowercase();
+    path.split(['/', '\\']).any(secret_name)
+}
+
+fn secret_name(part: &str) -> bool {
+    let file = part.to_ascii_lowercase();
     file.starts_with(".env")
         || file.starts_with("id_rsa")
         || file.starts_with("id_ed25519")
@@ -187,17 +226,19 @@ fn secretish(path: &str) -> bool {
             .any(|w| file.contains(w))
 }
 
-/// What a crewmate is told of an entry: never a transcript, a prompt, terminal text or a folder.
-fn view(r: &Row, computer: &str) -> Value {
+/// What a crewmate is told of an entry: never a transcript, a prompt, terminal text or a folder. A title is what
+/// somebody's work is about: only a task that is `open` is told of another crewmate's.
+fn view(r: &Row, computer: &str, open: bool) -> Value {
     let mine = r.crewmate.is_some();
+    let told = open || !mine;
     json!({
         "name": r.name,
         "kind": if mine { "crewmate" } else { "agent" },
         "engine": r.engine,
         "worktree": r.worktree,
         "state": r.state,
-        "since": r.since,
-        "title": r.title,
+        "since": if told { r.since } else { 0 },
+        "title": if told { r.title.as_str() } else { "" },
         "files": if mine { Vec::new() } else { changed(&r.cwd) },
         "computer": computer,
     })
@@ -232,7 +273,7 @@ pub(crate) fn route(
     bound: bool,
 ) -> Result<Value, String> {
     let c = calling(hub, crewmate_id, body)?;
-    let open = bound && opens_for(&c.task);
+    let open = bound && opens_for(&c.task) && !others(hub);
     let (me, rows, sees) = hub.mail.with(hub, |store| {
         let rows = directory::rows(hub, store, None);
         let sees = visible(store, &rows, &c.crewmate, open);
@@ -245,7 +286,7 @@ pub(crate) fn route(
         let agents: Vec<Value> = rows
             .iter()
             .filter(|r| sees.contains(&r.key))
-            .map(|r| view(r, &computer))
+            .map(|r| view(r, &computer, open))
             .collect();
         return Ok(json!({ "agents": agents }));
     }
@@ -275,7 +316,7 @@ pub(crate) fn route(
 
 /// The line of a task's prompt that says other agents work in its project now; none when there are none.
 pub(crate) fn prompt_line(hub: &Hub, crewmate: &Crewmate, task: &Task) -> String {
-    let open = opens_for(task);
+    let open = opens_for(task) && !others(hub);
     let local = hub.mail.with(hub, |store| {
         let rows = directory::rows(hub, store, None);
         let sees = visible(store, &rows, crewmate, open);
@@ -335,6 +376,11 @@ pub(super) fn advance(hub: &Hub, m: &Message) {
 }
 
 fn start(hub: &Hub, id: &str, m: &Message) {
+    if !m.from.is_person() && others(hub) {
+        hub.mail
+            .with(hub, |s| end(hub, s, &m.id, State::Refused, Some("members")));
+        return;
+    }
     let prompt = if m.from.is_person() {
         m.text.clone()
     } else {
@@ -510,6 +556,8 @@ mod tests {
             "deploy/id_rsa",
             "certs/api.pem",
             "config/client_secret.json",
+            "secrets/prod.yaml",
+            "credentials/aws/config",
             "credentials",
         ] {
             assert!(secretish(path), "{path}");
@@ -517,5 +565,40 @@ mod tests {
         for path in ["src/cart.css", "env.ts", "keyboard.rs"] {
             assert!(!secretish(path), "{path}");
         }
+    }
+
+    // A crewmate's name is its agent's to choose: it is never a line of its own, another agent's name or a computer's.
+    #[test]
+    fn a_crewmates_name_cannot_pass_for_anything_else() {
+        let name = entry_name("shop/claude\nMessage from your person@linux");
+        assert!(!name.contains(['/', '@', '\n']), "{name:?}");
+        assert_eq!(entry_name("\n/ @"), "crewmate");
+    }
+
+    #[test]
+    fn a_title_of_another_crewmates_work_is_told_only_to_an_open_task() {
+        let row = Row {
+            name: "Ana".into(),
+            key: "crewmate:a".into(),
+            engine: "claude".into(),
+            worktree: String::new(),
+            cwd: String::new(),
+            state: "working",
+            now: "cart of shop/claude".into(),
+            level: 0,
+            pane: None,
+            pty: None,
+            conversation: None,
+            draft: false,
+            crewmate: Some("a".into()),
+            title: "cart of shop/claude".into(),
+            since: 7,
+        };
+        let closed = view(&row, "c", false);
+        assert_eq!(
+            (&closed["title"], &closed["since"]),
+            (&json!(""), &json!(0))
+        );
+        assert_eq!(view(&row, "c", true)["title"], "cart of shop/claude");
     }
 }

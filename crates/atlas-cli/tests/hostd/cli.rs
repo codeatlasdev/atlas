@@ -86,7 +86,7 @@ fn fake_old_hostd(dir: &Path, ptys: usize) -> tokio::task::JoinHandle<()> {
 /// Pid of the real daemon that took the dir over; killed when the test ends.
 async fn real_daemon_pid(dir: &Path) -> Pid {
     for _ in 0..200 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await
             && let Ok(i) = c.call("info", json!({})).await
             && i["version"] == env!("CARGO_PKG_VERSION")
         {
@@ -155,7 +155,7 @@ async fn reconcile_never_ends_running_terminals_without_consent() {
         out.contains("Kept as is") && out.contains("atlas hostd --restart"),
         "{out}"
     );
-    let c = HostClient::connect_dir(dir, "test").await.unwrap();
+    let c = HostClient::connect_dir(dir, "desktop").await.unwrap();
     assert_eq!(c.call("info", json!({})).await.unwrap()["version"], "0.6.2");
 }
 
@@ -225,7 +225,7 @@ async fn ensure_in_replaces_a_live_daemon_it_cannot_authenticate_to() {
     let old = pid_of(dir);
     // The token on disk no longer matches the one the daemon loaded at start.
     std::fs::write(paths::token(dir), "0123456789abcdef").unwrap();
-    assert!(HostClient::connect_dir(dir, "test").await.is_err());
+    assert!(HostClient::connect_dir(dir, "desktop").await.is_err());
 
     // Reap the old daemon concurrently: it is this test's child, and a zombie would still look
     // alive to `retire_unusable` (a real daemon is detached and reaped by init).
@@ -336,7 +336,7 @@ async fn hostd_mobile_pair_prints_the_daemons_live_invite() {
         .unwrap();
     let _d = Daemon(child);
     for _ in 0..100 {
-        if HostClient::connect_dir(dir, "test").await.is_ok() {
+        if HostClient::connect_dir(dir, "desktop").await.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -366,10 +366,10 @@ async fn hostd_mobile_pair_prints_the_daemons_live_invite() {
     assert!(url.contains(&format!("code={code}")), "{url}");
     assert!(url.contains(&format!("node={}", invite["node_id"].as_str().unwrap())));
     // The daemon is the one that issued it: a stopped daemon cannot, and says so.
-    let c = HostClient::connect_dir(dir, "test").await.unwrap();
+    let c = HostClient::connect_dir(dir, "desktop").await.unwrap();
     c.call("shutdown", json!({})).await.ok();
     for _ in 0..100 {
-        if HostClient::connect_dir(dir, "test").await.is_err() {
+        if HostClient::connect_dir(dir, "desktop").await.is_err() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

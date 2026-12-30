@@ -35,6 +35,7 @@ fn why_of(reason: &str) -> Option<&'static str> {
         "loop" | "rate" => Some("limit"),
         "repeated" => Some("repeat"),
         "quiet" => Some("quiet"),
+        "members" => Some("permission"),
         "more_power" => Some("permission"),
         "ended" => Some("ended"),
         _ => None,

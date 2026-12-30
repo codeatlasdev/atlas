@@ -159,6 +159,8 @@ impl Refused {
             (_, "loop") => t!("cmd_agent_err_loop"),
             (_, "no_message") => t!("cmd_agent_err_no_message"),
             (_, "person_only") => t!("cmd_agent_err_person_only"),
+            (_, "members") => t!("cmd_agent_err_members"),
+            (_, "renamed") => t!("cmd_agent_err_renamed", agent = arg("agent")),
             _ => self.message.clone(),
         }
     }

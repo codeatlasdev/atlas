@@ -326,7 +326,7 @@ async fn concurrent_upgrades_of_one_daemon_hand_over_once() {
         .as_str()
         .unwrap()
         .to_string();
-    let other = HostClient::connect_dir(dir, "test").await.unwrap();
+    let other = HostClient::connect_dir(dir, "desktop").await.unwrap();
 
     let (a, b) = tokio::join!(
         c.call("upgrade", json!({"exe": BIN})),

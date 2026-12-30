@@ -140,6 +140,7 @@
 	/* A project row: icon tile (with its live status dot), name, services count. */
 	.project {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: 6px;
 		height: 32px;

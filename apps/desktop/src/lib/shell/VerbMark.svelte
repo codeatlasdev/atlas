@@ -11,7 +11,7 @@
 		saved: ["M7 4h11l4 4v16H7z", "M11 16l3 3 5-6"],
 		copied: ["M10 9h13v15H10z", "M18 9V4H5v15h5"],
 		sent: ["M4 13 24 4l-6 20-5-7z", "M13 17 24 4"],
-		added: ["M5 8h18v16H5z", "M14 11v10m-5-5h10"],
+		added: ["M5 6h18v16H5z", "M14 9v10m-5-5h10"],
 	};
 </script>
 

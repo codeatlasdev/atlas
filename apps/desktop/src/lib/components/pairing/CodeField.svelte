@@ -84,7 +84,7 @@
 	}
 	.seen :global(svg) {
 		flex: none;
-		margin-top: 2px;
+		margin-top: 2.75px;
 		color: var(--ca-semantic-success);
 	}
 	.seen.warn :global(svg) {

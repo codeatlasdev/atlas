@@ -7,6 +7,7 @@ const starts = {
 	agent_command: { argv: ["omp"], env: {}, label: "omp" },
 	pty_spawn: { id: "p-new" },
 	term_create: null,
+	agent_bind: null,
 };
 
 const repo = "https://github.com/acme/shop.git";
@@ -80,7 +81,6 @@ const team = {
 	projects_list: crowdBackend.projects_list,
 	agent_status_all: crowdBackend.agent_status_all,
 	project_git_info: { url: repo },
-	agent_bind: null,
 };
 
 export const alone = {

@@ -96,9 +96,13 @@ const conversation = () => {
 	crewView.value = "chat";
 	crew.selected = { hostKey: "", crewmateId: "ada", hostName: "Mac" };
 };
-/** Long enough for a tab to have closed: a close loads its guard, then asks the host. Zero would call every close "nothing". */
+/** Long enough for a tab to have closed: a close loads its rules and its guard, then asks the host. Zero would call every close "nothing". */
 const settle = async () => {
-	await import("./closeGuard.ts");
+	await Promise.all([
+		import("./closeActive.ts"),
+		import("./closeGuard.ts"),
+		import("#lib/crew/closeInCrew.ts"),
+	]);
 	for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
 /** What the native menu's Close item and ⌘W do. */

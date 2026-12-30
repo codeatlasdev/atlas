@@ -37,7 +37,11 @@ const entry = {
 
 const server = crewBackend(crew, tasks, {
 	crew_engine_status: { engines: [] },
-	info: { version: "1.5.0", hostname: "harbor", caps: ["crewmate_status", "crew_run_events"] },
+	info: {
+		version: "1.5.0",
+		hostname: "harbor",
+		caps: ["crewmate_status", "crew_run_events", "crew_side_answer"],
+	},
 	// The working crewmate has said something: it is working, not starting.
 	crew_run_since: {
 		events: [

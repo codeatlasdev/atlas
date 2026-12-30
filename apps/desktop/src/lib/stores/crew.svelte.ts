@@ -151,6 +151,7 @@ export interface ServerEntry {
 	sessionSubjectCap?: boolean;
 	/** The server keeps the first mate (`first_mate`, #1259): `crewmate_set_first_mate` and `first_mate` on a listed crewmate. */
 	firstMateCap?: boolean;
+	sideCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -1575,6 +1576,7 @@ class CrewStore {
 				sessionCap: undefined,
 				sessionSubjectCap: undefined,
 				firstMateCap: undefined,
+				sideCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1678,6 +1680,7 @@ class CrewStore {
 		let sessionCap: boolean;
 		let sessionSubjectCap: boolean;
 		let firstMateCap: boolean;
+		let sideCap: boolean;
 		let prsCap: boolean;
 		let version: string | undefined;
 		try {
@@ -1699,6 +1702,7 @@ class CrewStore {
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
 			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 			firstMateCap = Array.isArray(caps) && caps.includes("first_mate");
+			sideCap = Array.isArray(caps) && caps.includes("crew_side_answer");
 			prsCap = Array.isArray(caps) && caps.includes("crew_prs");
 		} catch {
 			return;
@@ -1720,6 +1724,7 @@ class CrewStore {
 			sessionCap,
 			sessionSubjectCap,
 			firstMateCap,
+			sideCap,
 			prsCap,
 			version,
 		};

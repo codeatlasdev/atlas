@@ -7,9 +7,12 @@
 	"crew_side_do_after": "Also do it next",
 	"crew_side_failed": "The answer did not come. It runs next.",
 	"crew_side_has_it": "{name} has it.",
+	"crew_side_hint": "{name} answers now; new work waits its turn",
+	"crew_side_next_in_line": "Next in line",
 	"crew_side_no_engine": "This engine cannot answer while it works. It runs next.",
 	"crew_side_on_now": "On: {task}",
 	"crew_side_paused": "{name} is paused. The message waits.",
+	"crew_side_place": "Number {n} in line",
 	"crew_side_step": "step {step} of {of}",
 	"crew_side_writing": "Writing an answer…"
 }

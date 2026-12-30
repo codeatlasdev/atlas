@@ -114,7 +114,6 @@
 	"crew_chat_task_message_failed": "Falhou",
 	"crew_chat_task_message_open_terminal": "Abrir terminal",
 	"crew_chat_task_message_show_previous": "Ver tarefa anterior",
-	"crew_chat_task_queued_behind": "Na fila atrás de \"{task}\"",
 	"crew_chat_task_remove_from_queue": "Remover da fila",
 	"crew_chat_task_removed_from_queue": "Removido da fila",
 	"crew_chat_task_reply_automation_added": "Automação adicionada",

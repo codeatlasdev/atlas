@@ -176,13 +176,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
 	},
 	{
-		scene: "crewmate",
-		rule: "untranslated",
-		file: "",
-		selector: "Claude Code",
-		reason: "a product name, the same in every language",
-	},
-	{
 		scene: "files",
 		rule: "crash",
 		file: "Explorer.svelte",

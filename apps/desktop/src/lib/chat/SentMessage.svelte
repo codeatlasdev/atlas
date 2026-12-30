@@ -42,7 +42,7 @@
 			>{open ? m.chat_show_less() : m.chat_show_all()}</button
 		>
 	{/if}
-	{#if sent.state && sent.state !== "read"}
+	{#if sent.state && sent.state !== "read" && !(sent.quiet && sent.state === "queued" && !sent.error)}
 		<div class="state" data-state={sent.state}>
 			<span
 				>{sent.state === "sending"

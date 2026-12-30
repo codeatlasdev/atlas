@@ -72,3 +72,25 @@ export function sideNote(task: CrewmateTask) {
 	}
 	return waiting ? { side, receipt: true, mark: "" } : null;
 }
+
+/** The engines hostd can ask with no tools (`runner::side`): only they answer beside their work. */
+export const answersAtOnce = (engine: string) => engine === "claude" || engine === "omp";
+
+/** Queued with nothing to say but that another task runs first: no step of a start, no reason it is held. */
+export const plainQueue = (task: CrewmateTask) =>
+	task.state === "queued" && !task.stage && !task.waiting_for && !task.preparing;
+
+/** A queued task's place among what runs next, from 1; `0` for a message still being answered or none. */
+export function placeInLine(task: CrewmateTask, tasks: readonly CrewmateTask[]): number {
+	if (!plainQueue(task) || task.side?.state === "answering") return 0;
+	const ahead = tasks.filter(
+		(t) => t.state === "queued" && t.side?.state !== "answering" && (t.ts < task.ts || t.id === task.id),
+	);
+	return ahead.length;
+}
+
+/** The thread's order: what ran and runs as it was, then what waits, first to run first. */
+export function threadOrder<T extends CrewmateTask>(tasks: readonly T[]): T[] {
+	const waiting = tasks.filter((t) => t.state === "queued").sort((a, b) => a.ts - b.ts);
+	return [...tasks.filter((t) => t.state !== "queued"), ...waiting];
+}

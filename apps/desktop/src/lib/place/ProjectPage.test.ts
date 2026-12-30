@@ -10,7 +10,8 @@ const launched: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd) => {
 		if (cmd === "computers_list" && unread) throw "hostd is not answering";
-		if (cmd === "settings_get" && unread) return { runOn: { computer: { shop: "n-build" }, same: {} } };
+		if (cmd === "settings_get" && unread)
+			return { runOn: { computer: { shop: "n-build" }, same: {} } };
 		if (cmd === "agent_command") launched.push(cmd);
 		return cmd === "project_git_info" ? { url: "https://github.com/acme/shop.git" } : {};
 	},
@@ -24,6 +25,7 @@ const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
+const { computers } = await import("#lib/computers/computers.svelte.ts");
 
 const saved = [
 	ws.doc.worktrees,
@@ -34,6 +36,15 @@ const saved = [
 	ws.view,
 	crew.servers,
 ];
+const readComputers = [computers.list, computers.ready, computers.remembered, computers.error];
+/** As before anything read the computers: other files of the run leave theirs. */
+const forgetComputers = () =>
+	([computers.list, computers.ready, computers.remembered, computers.error] = [
+		[],
+		false,
+		undefined,
+		undefined,
+	]);
 let done;
 afterEach(() => {
 	done?.();
@@ -41,11 +52,21 @@ afterEach(() => {
 	crew.dispose();
 });
 afterAll(() => {
-	[ws.doc.worktrees, ws.doc.tabs, ws.doc.feed, store.projects, store.selected, ws.view, crew.servers] = saved;
+	[
+		ws.doc.worktrees,
+		ws.doc.tabs,
+		ws.doc.feed,
+		store.projects,
+		store.selected,
+		ws.view,
+		crew.servers,
+	] = saved;
 	delete agents.status.ask;
+	[computers.list, computers.ready, computers.remembered, computers.error] = readComputers;
 });
 
 async function render(servers) {
+	forgetComputers();
 	store.projects = [{ id: "shop", name: "shop", kind: "project", root: "/p/shop", parent: null }];
 	store.selected = "shop";
 	ws.doc.worktrees = [{ id: "shop", repoId: "shop", path: "/p/shop", name: "shop", isMain: true }];
@@ -143,7 +164,8 @@ const box = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [zo
 
 test("while the page lists a crewmate's work, what it takes or ends is read again", async () => {
 	const read = spyOn(crew, "refreshCrewmateBoardTasks").mockImplementation(async () => {});
-	const push = () => crew.onHostEvent({ host: "ssh:box", ev: "crewmate_task", crewmate_id: "z", task: null });
+	const push = () =>
+		crew.onHostEvent({ host: "ssh:box", ev: "crewmate_task", crewmate_id: "z", task: null });
 	await render(box);
 	await push();
 	expect(read).toHaveBeenCalledWith("z");
@@ -189,10 +211,6 @@ test("a project over SSH names that computer and offers no chat", async () => {
 });
 
 test("a chosen computer that cannot be read: the words stay in the box and nothing starts", async () => {
-	const { computers } = await import("#lib/computers/computers.svelte.ts");
-	// Other files of the run may have read the computers already.
-	const kept = [computers.list, computers.ready];
-	[computers.list, computers.ready] = [[], false];
 	unread = true;
 	try {
 		const page = await render([{ key: "", name: "This computer", crewmates: [], ok: true }]);
@@ -208,6 +226,5 @@ test("a chosen computer that cannot be read: the words stay in the box and nothi
 		expect(launched).toEqual([]);
 	} finally {
 		unread = false;
-		[computers.list, computers.ready] = kept;
 	}
 });

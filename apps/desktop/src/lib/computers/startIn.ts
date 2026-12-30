@@ -16,9 +16,14 @@ export async function startIn(id: string): Promise<string | undefined> {
 	if (!computers.ready) await load();
 	if (!computers.ready) {
 		// Where the chosen computer is cannot be known: with a choice made, this one does not stand in for it.
-		const kept = (await api.settings()).runOn as Partial<Remembered> | undefined;
 		const project = store.projects.find((p) => p.id === id);
-		if (!project || !kept?.computer?.[choiceKey(project)]) return id;
+		if (!project) return id;
+		const kept = await api.settings().then(
+			(s) => (s.runOn ?? {}) as Partial<Remembered>,
+			() => null,
+		);
+		// With the settings unread too, no choice can be ruled out.
+		if (kept && !kept.computer?.[choiceKey(project)]) return id;
 		return void toast.error(m.computers_run_unread({ error: computers.error ?? "" }));
 	}
 	const r = runOn(id, store.projects, computers.list, computers.remembered, Date.now());

@@ -4,10 +4,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde_json::Value;
+
 #[cfg(test)]
 use super::testing::TEST_SUMMARIZER_BIN;
 use crate::crew::engine::launch::{self, Cmd};
 use crate::crew::engine::{Exec, TurnCancel};
+use crate::crew::store::UsageRecord;
 
 /// The model a one-shot uses when nothing names one.
 pub(crate) fn cheap_model(engine_kind: &str) -> &'static str {
@@ -92,6 +95,9 @@ impl OneShot<'_> {
                         "--tools",
                         "",
                         "--strict-mcp-config",
+                        // No settings file: a repository's hooks would run on a question about it.
+                        "--setting-sources",
+                        "",
                         "--model",
                         self.model,
                         "--output-format",
@@ -108,6 +114,32 @@ impl OneShot<'_> {
     /// The engine's answer to `prompt` (omp's assistant text, claude's stdout), untrimmed. Dropping the call at
     /// `timeout` ends the process tree (the turn executor's guards).
     pub(crate) async fn ask(&self, prompt: &str, timeout: Duration) -> Result<String, Failed> {
+        let out = self.run(prompt, timeout, false).await?;
+        Ok(match self.engine_kind {
+            "omp" => crate::crew::engine::omp::print_reply(&out.stdout).unwrap_or_default(),
+            _ => out.stdout,
+        })
+    }
+
+    /// [`Self::ask`], with what the question used when the engine says.
+    pub(crate) async fn ask_counted(
+        &self,
+        prompt: &str,
+        timeout: Duration,
+    ) -> Result<(String, Option<UsageRecord>), Failed> {
+        let out = self.run(prompt, timeout, true).await?;
+        Ok(match self.engine_kind {
+            "omp" => omp_counted(&out.stdout),
+            _ => claude_counted(&out.stdout),
+        })
+    }
+
+    async fn run(
+        &self,
+        prompt: &str,
+        timeout: Duration,
+        counted: bool,
+    ) -> Result<launch::Output, Failed> {
         let engine_kind = self.engine_kind;
         // Copied out first: the lock guard must not live across the await below.
         #[cfg(test)]
@@ -118,6 +150,13 @@ impl OneShot<'_> {
 
         let mut cmd = self.command(program, prompt)?;
         cmd.envs(self.agent_env);
+        // claude says what a question used only in its JSON result.
+        if counted
+            && self.engine_kind == "claude"
+            && let Some(format) = cmd.args.iter_mut().find(|a| *a == "text")
+        {
+            *format = "json".into();
+        }
         let out = match tokio::time::timeout(
             timeout,
             launch::output(self.exec, cmd, &TurnCancel::new(), engine_kind),
@@ -141,11 +180,44 @@ impl OneShot<'_> {
                 if said.is_empty() { "" } else { ": " },
             )));
         }
-        Ok(match engine_kind {
-            "omp" => crate::crew::engine::omp::print_reply(&out.stdout).unwrap_or_default(),
-            _ => out.stdout,
-        })
+        Ok(out)
     }
+}
+
+/// The answer and the usage of `claude -p --output-format json`; output that is not that is the answer itself.
+fn claude_counted(stdout: &str) -> (String, Option<UsageRecord>) {
+    let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) else {
+        return (stdout.to_string(), None);
+    };
+    let Some(result) = v["result"].as_str() else {
+        return (stdout.to_string(), None);
+    };
+    let u = &v["usage"];
+    let usage = u.is_object().then(|| UsageRecord {
+        input_tokens: u["input_tokens"].as_u64(),
+        output_tokens: u["output_tokens"].as_u64(),
+        cache_read: u["cache_read_input_tokens"].as_u64(),
+        cache_write: u["cache_creation_input_tokens"].as_u64(),
+        cost_usd: v["total_cost_usd"].as_f64(),
+        duration_ms: v["duration_ms"].as_u64(),
+        ..Default::default()
+    });
+    (result.to_string(), usage)
+}
+
+/// The same for `omp -p --mode json`: each `message_end` of the assistant says what it used.
+fn omp_counted(stdout: &str) -> (String, Option<UsageRecord>) {
+    let mut usage = UsageRecord::default();
+    for v in stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["type"] == "message_end" && v["message"]["role"] == "assistant")
+    {
+        crate::crew::engine::omp::add_usage(&mut usage, &v["message"]);
+    }
+    let text = crate::crew::engine::omp::print_reply(stdout).unwrap_or_default();
+    let used = usage.input_tokens.is_some() || usage.output_tokens.is_some();
+    (text, used.then_some(usage))
 }
 
 #[cfg(test)]

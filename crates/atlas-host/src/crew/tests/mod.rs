@@ -329,6 +329,8 @@ mod run_record;
 #[cfg(unix)]
 mod secrets;
 #[cfg(unix)]
+mod side_answer;
+#[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]
 mod start_gate;

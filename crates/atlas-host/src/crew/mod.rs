@@ -341,6 +341,7 @@ pub(crate) async fn handle_coded(
                     dictated,
                     read_only: false,
                     follow_up_of: None,
+                    route: None,
                     command_id: command_id.as_deref(),
                     by: Some(origin),
                 },
@@ -359,6 +360,7 @@ pub(crate) async fn handle_coded(
             dictated,
             read_only,
             follow_up_of,
+            route,
             command_id,
         } => {
             // Work for another crewmate goes through `delegate` (`crew::delegation`): the delegation policy, the depth limit,
@@ -378,6 +380,7 @@ pub(crate) async fn handle_coded(
                     dictated,
                     read_only,
                     follow_up_of: follow_up_of.as_deref(),
+                    route,
                     command_id: command_id.as_deref(),
                     by: Some(origin),
                 },

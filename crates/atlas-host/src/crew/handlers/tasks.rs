@@ -7,7 +7,7 @@ use super::super::attachments::{self, Sent};
 use super::super::budget;
 use super::super::members;
 use super::super::store::receipts::Done;
-use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, WaitingOn};
+use super::super::store::{AskAnswer, SideAsk, Task, TaskAction, TaskState, Trigger, WaitingOn};
 use super::super::{events, now_s, runner, triggers};
 use super::status;
 use crate::paths;
@@ -29,6 +29,8 @@ pub(crate) struct Marks<'a> {
     pub read_only: bool,
     /// The finished task this one follows up (`Task::follow_up_of`).
     pub follow_up_of: Option<&'a str>,
+    /// What to do when the crewmate cannot start it now (`runner::side`); `None` queues it.
+    pub route: Option<SideAsk>,
     pub command_id: Option<&'a str>,
     /// Who sends it (`Hub::origin_of`), for the member a server with members records as its creator.
     pub by: Option<&'a str>,
@@ -124,9 +126,8 @@ fn queue_task(
         let _ = std::fs::remove_dir_all(attachments::task_dir(store, id, &task.id));
         return Err(format!("append_task: {e}").into());
     }
-    let task_val = task.to_client();
     let task_id = task.id.clone();
-    runner::enqueue(hub, store, &crewmate, task);
+    let task_val = runner::side::deliver(hub, &crewmate, task, marks.route);
     hub.broadcast(events::task(id, None));
     Ok((task_val, task_id))
 }

@@ -1,0 +1,15 @@
+{
+	"crew_side_answered_busy": "Crew chat: a message answered beside the crewmate's work (answered_busy)",
+	"crew_side_answered_card": "Crew chat: a message answered beside the crewmate's work (answered_card)",
+	"crew_side_answered_queued": "Crew chat: a message answered beside the crewmate's work (answered_queued)",
+	"crew_side_answered_working": "Crew chat: a message answered beside the crewmate's work (answered_working)",
+	"crew_side_budget": "Crew chat: a message answered beside the crewmate's work (budget)",
+	"crew_side_do_after": "Crew chat: a message answered beside the crewmate's work (do_after)",
+	"crew_side_failed": "Crew chat: a message answered beside the crewmate's work (failed)",
+	"crew_side_has_it": "Crew chat: a message answered beside the crewmate's work (has_it)",
+	"crew_side_no_engine": "Crew chat: a message answered beside the crewmate's work (no_engine)",
+	"crew_side_on_now": "Crew chat: a message answered beside the crewmate's work (on_now)",
+	"crew_side_paused": "Crew chat: a message answered beside the crewmate's work (paused)",
+	"crew_side_step": "Crew chat: a message answered beside the crewmate's work (step)",
+	"crew_side_writing": "Crew chat: a message answered beside the crewmate's work (writing)"
+}

@@ -31,6 +31,8 @@ export class CrewDevices {
 	replacing = $state<Device | null>(null);
 	/** The name of the phone that paired through the last code. */
 	justPaired = $state<string | null>(null);
+	/** Too many wrong tries ended the code on screen. */
+	ended = $state(false);
 
 	constructor(
 		readonly hostKey: string,
@@ -78,6 +80,7 @@ export class CrewDevices {
 		this.starting = true;
 		this.startError = null;
 		this.justPaired = null;
+		this.ended = false;
 		this.replacing = replacing;
 		try {
 			this.pairing = {
@@ -98,6 +101,14 @@ export class CrewDevices {
 		this.replacing = null;
 		this.startError = null;
 		this.justPaired = null;
+		this.ended = false;
+	}
+
+	/** hostd ended the code: what was being replaced is still to be replaced by the next one. */
+	codeEnded() {
+		if (!this.pairing) return;
+		this.pairing = null;
+		this.ended = true;
 	}
 
 	async #paired(nu: Device) {

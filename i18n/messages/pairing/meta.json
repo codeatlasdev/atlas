@@ -1,5 +1,7 @@
 {
 	"pairing_code_aria": "Accessible name of the large short code button; {code} is the code spelled letter by letter.",
+	"pairing_ended_tries": "Body shown where a pairing code was, after too many wrong tries ended it",
+	"pairing_ended_tries_title": "Title shown where a pairing code was, after too many wrong tries ended it",
 	"pairing_field_label": "Label of the field that takes a short code or a link.",
 	"pairing_field_label_ssh": "Label of the Add a computer field.",
 	"pairing_field_placeholder": "Placeholder of the code or link field. K7QF2-M9XTP is an example code.",

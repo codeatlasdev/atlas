@@ -42,6 +42,9 @@
 		<p class="warn">{m.computers_request_only_yours()}</p>
 	{/if}
 	{#snippet actions()}
+		{#if request?.tail}
+			<span class="check">{m.computers_check_tail({ tail: request.tail })}</span>
+		{/if}
 		<!-- Enter on Allow does nothing: only a press on it allows. -->
 		<Button
 			variant="outlined"
@@ -75,6 +78,12 @@
 	.warn {
 		color: var(--ca-text-secondary);
 		font-size: 12px;
+	}
+	.check {
+		margin-inline-end: auto;
+		align-self: center;
+		font-size: 13px;
+		font-weight: 600;
 	}
 	p {
 		margin: 0;

@@ -80,6 +80,7 @@ const team = {
 	projects_list: crowdBackend.projects_list,
 	agent_status_all: crowdBackend.agent_status_all,
 	project_git_info: { url: repo },
+	agent_bind: null,
 };
 
 export const alone = {

@@ -168,6 +168,20 @@ export const WAIVERS: Waiver[] = [
 		selector: "Run now",
 		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
+	{
+		scene: "crewmate",
+		rule: "dead-control",
+		file: "WorkspaceEmpty.svelte",
+		selector: "Add a server",
+		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
+	},
+	{
+		scene: "crewmate",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+	},
 	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
 ];
 

@@ -230,28 +230,27 @@
 				{#if mates.length}<PauseBanner />{/if}
 				{#if goal}<h1>{goal}</h1>{/if}
 
-				<!-- Who takes part, each one click from their page. Alone there is no line. -->
-				{#if mates.length || people.length}
-					<ul class="participants">
-						{#each people as { hostKey, person, me } (hostKey + person.id)}
-							<li>
-								<button onclick={() => crewNav.openSettings({ hostKey, section: "people" })}>
-									<span class="letter" aria-hidden="true">{person.name.slice(0, 1).toLocaleUpperCase()}</span>
-									{person.name}{#if me}<small>{m.chat_by_you()}</small>{/if}
-								</button>
-							</li>
-						{/each}
-						{#each mates as mate (crewmateKey(mate.hostKey, mate.crewmate.id))}
-							<li>
-								<button onclick={() => void crewNav.openChat(mate.hostKey, mate.crewmate.id)}>
-									<CrewmateFace seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={22} />
-									{mate.crewmate.name}
-								</button>
-							</li>
-						{/each}
-						<li><AddMenu {project} /></li>
-					</ul>
-				{/if}
+				<!-- Who takes part, each one click from their page. Alone it holds only the "+": the line is there from the
+				     first frame, so nothing below moves when the crew arrives. -->
+				<ul class="participants">
+					{#each people as { hostKey, person, me } (hostKey + person.id)}
+						<li>
+							<button onclick={() => crewNav.openSettings({ hostKey, section: "people" })}>
+								<span class="letter" aria-hidden="true">{person.name.slice(0, 1).toLocaleUpperCase()}</span>
+								{person.name}{#if me}<small>{m.chat_by_you()}</small>{/if}
+							</button>
+						</li>
+					{/each}
+					{#each mates as mate (crewmateKey(mate.hostKey, mate.crewmate.id))}
+						<li>
+							<button onclick={() => void crewNav.openChat(mate.hostKey, mate.crewmate.id)}>
+								<CrewmateFace seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={22} />
+								{mate.crewmate.name}
+							</button>
+						</li>
+					{/each}
+					<li><AddMenu {project} /></li>
+				</ul>
 
 				{#if waiting}
 					<section aria-labelledby="waiting-title">
@@ -423,6 +422,10 @@
 		color: var(--ca-text-secondary);
 		white-space: nowrap;
 	}
+	.with :global(.logo) {
+		position: relative;
+		top: 0.75px;
+	}
 	.send {
 		display: inline-grid;
 		place-items: center;
@@ -493,6 +496,11 @@
 	}
 	.participants button:not(:global(.plus)):hover {
 		background: var(--ca-action-hover);
+	}
+	/* A face is drawn below the middle of its box: there is room for a hat above it. */
+	.participants button > :global(svg) {
+		position: relative;
+		top: -2px;
 	}
 	.participants small {
 		color: var(--ca-text-secondary);

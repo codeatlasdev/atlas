@@ -7,6 +7,7 @@
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import { peopleRoom } from "#lib/place/peopleRoom.ts";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -281,7 +282,12 @@
 			<Lazy
 				load={() => import("#lib/place/ProjectPeople.svelte")}
 				props={{ project: activeRepo, filter: sidebar.filter }}
-			/>
+			>
+				{#snippet pending()}<div
+						class="people-room"
+						style:height="{peopleRoom(activeRepo.id)}px"
+					></div>{/snippet}
+			</Lazy>
 			{#if !activeRepo.missing && (agentsOf(activeRepo.id).length || activeKids.length)}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
@@ -490,6 +496,10 @@
 		margin-left: 30px;
 		padding-block: 4px 2px;
 	}
+	/* The list under the project never gives its room up. */
+	.people-room {
+		flex: none;
+	}
 	.rest {
 		border: 0;
 		background: none;
@@ -497,6 +507,10 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 		text-align: left;
+	}
+	.rest .glyph {
+		position: relative;
+		top: 0.75px;
 	}
 	.rest :global(.chev) {
 		transition: transform var(--dur-fast) var(--ease);

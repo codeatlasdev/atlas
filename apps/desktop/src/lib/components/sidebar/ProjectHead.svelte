@@ -107,15 +107,7 @@
 				{m.sidebar_project_head_worktrees({ count: kids.length + 1 })}
 			</span>{/if}
 	</span>
-	{#if active && !r.missing}
-		<!-- The open project's one "+", always there. -->
-		<span class="add">
-			<!-- The menu loads after the first screen; the same button stands there meanwhile, so nothing moves. -->
-			<Lazy load={() => import("#lib/place/AddMenu.svelte")} props={{ project: r }}>
-				{#snippet pending()}<span class="plus main" aria-hidden="true"><Plus size={13} /></span>{/snippet}
-			</Lazy>
-		</span>
-	{:else if !r.missing && r.kind !== "folder"}
+	{#if !active && !r.missing && r.kind !== "folder"}
 		<button
 			class="hover-btn"
 			aria-label={m.sidebar_project_head_new_worktree()}
@@ -132,6 +124,16 @@
 		{#snippet icon()}<Ellipsis size={13} />{/snippet}
 		<RowMenu p={r} {w} {onAgent} />
 	</RowMore>
+	{#if active && !r.missing}
+		<!-- Last: the "…" that appears with the pointer must not push it from under it. -->
+		<!-- The open project's one "+", always there. -->
+		<span class="add">
+			<!-- The menu loads after the first screen; the same button stands there meanwhile, so nothing moves. -->
+			<Lazy load={() => import("#lib/place/AddMenu.svelte")} props={{ project: r }}>
+				{#snippet pending()}<span class="plus main" aria-hidden="true"><Plus size={13} /></span>{/snippet}
+			</Lazy>
+		</span>
+	{/if}
 </div>
 
 <style>

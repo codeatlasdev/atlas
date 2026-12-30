@@ -12,7 +12,8 @@
 	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
-	import { crewOf, loadOrigins } from "#lib/place/origins.svelte.ts";
+	import { keepPeopleRoom, peopleRoom } from "#lib/place/peopleRoom.ts";
+	import { crewOf, loadOrigins, originRead } from "#lib/place/origins.svelte.ts";
 	import { peopleOf } from "#lib/place/people.ts";
 	import { publishOrder } from "#lib/place/order.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -26,6 +27,12 @@
 	const anyCrew = $derived(crew.servers.some((h) => h.crewmates.length > 0 || h.groups?.length));
 	$effect(() => {
 		if (anyCrew) loadOrigins(store.projects);
+	});
+
+	const ready = $derived(crew.settled && (!anyCrew || originRead(project)));
+	let height = $state(0);
+	$effect(() => {
+		if (ready) keepPeopleRoom(project.id, height);
 	});
 
 	async function addCrewmate() {
@@ -67,48 +74,59 @@
 		onPage && crew.selected?.hostKey === hostKey && crew.selected.crewmateId === id;
 </script>
 
-<!-- Nothing at all when the person works alone: no empty team section. -->
-{#if people.length}
-	<SectionHead label={m.place_people()} {project} kind="person" />
-	<div class="people" role="list">
-		{#each people as { hostKey, person, me } (hostKey + person.id)}
-			<button
-				class="person side-row"
-				onclick={() => crewNav.openSettings({ hostKey, section: "people" })}
-				title={person.name}
-			>
-				<span class="letter" aria-hidden="true">{person.name.slice(0, 1).toLocaleUpperCase()}</span>
-				<span class="name">{person.name}</span>
-				{#if me}<small>{m.chat_by_you()}</small>{/if}
-			</button>
-		{/each}
-	</div>
-{/if}
-<!-- Nobody works while the person is away yet: one row says how to get somebody (first use). -->
-{#if crew.settled && !anyCrew && !needle}
-	<span class="side-title first">{m.place_group_crewmates()}</span>
-	<button class="person side-row" onclick={() => void addCrewmate()}>
-		<UserPlus size={14} />
-		<span class="name">{m.place_first_crewmate()}</span>
-	</button>
-{/if}
-{#if shown.length}
-	<SectionHead label={m.place_group_crewmates()} {project} kind="crewmate" />
-	<div class="people" role="list">
-		{#each shown as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-			<CrewmateListRow
-				{hostKey}
-				{crewmate}
-				compact
-				active={on(hostKey, crewmate.id)}
-				unread={crew.hasUnread(hostKey, crewmate.id)}
-				onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
-			/>
-		{/each}
-	</div>
-{/if}
+<div
+	class="roster"
+	bind:clientHeight={height}
+	style:min-height={ready ? null : `${peopleRoom(project.id)}px`}
+>
+	<!-- Nothing at all when the person works alone: no empty team section. -->
+	{#if people.length}
+		<SectionHead label={m.place_people()} {project} kind="person" />
+		<div class="people" role="list">
+			{#each people as { hostKey, person, me } (hostKey + person.id)}
+				<button
+					class="person side-row"
+					onclick={() => crewNav.openSettings({ hostKey, section: "people" })}
+					title={person.name}
+				>
+					<span class="letter" aria-hidden="true">{person.name.slice(0, 1).toLocaleUpperCase()}</span>
+					<span class="name">{person.name}</span>
+					{#if me}<small>{m.chat_by_you()}</small>{/if}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	<!-- Nobody works while the person is away yet: one row says how to get somebody (first use). -->
+	{#if crew.settled && !anyCrew && !needle}
+		<span class="side-title first">{m.place_group_crewmates()}</span>
+		<button class="person side-row" onclick={() => void addCrewmate()}>
+			<UserPlus size={14} />
+			<span class="name">{m.place_first_crewmate()}</span>
+		</button>
+	{/if}
+	{#if shown.length}
+		<SectionHead label={m.place_group_crewmates()} {project} kind="crewmate" />
+		<div class="people" role="list">
+			{#each shown as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+				<CrewmateListRow
+					{hostKey}
+					{crewmate}
+					compact
+					active={on(hostKey, crewmate.id)}
+					unread={crew.hasUnread(hostKey, crewmate.id)}
+					onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
+				/>
+			{/each}
+		</div>
+	{/if}
+</div>
 
 <style>
+	.roster {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+	}
 	.people {
 		display: flex;
 		flex-direction: column;

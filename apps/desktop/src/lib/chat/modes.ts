@@ -7,7 +7,7 @@ export function modeName(mode: string): string {
 	if (mode === "plan") return m.chat_mode_plan();
 	if (mode === "auto") return m.chat_mode_auto();
 	if (mode === "dontAsk") return m.chat_mode_deny();
-	if (mode === "bypassPermissions") return m.chat_mode_never();
+	if (mode === "bypassPermissions") return m.crew_permission_mode_bypass();
 	return mode;
 }
 
@@ -17,7 +17,7 @@ export function modeMeaning(mode: string): string | undefined {
 	if (mode === "plan") return m.chat_mode_plan_about();
 	if (mode === "auto") return m.chat_mode_auto_about();
 	if (mode === "dontAsk") return m.chat_mode_deny_about();
-	if (mode === "bypassPermissions") return m.chat_mode_never_about();
+	if (mode === "bypassPermissions") return m.crew_permission_hint_bypass();
 }
 
 /** The mode an engine starts in before it says one: Claude Code's list opens with it. `undefined`: not known. */

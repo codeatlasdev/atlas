@@ -56,6 +56,8 @@ class _Form extends ConsumerStatefulWidget {
 }
 
 class _FormState extends ConsumerState<_Form> {
+  /// What the server has, as far as this screen knows.
+  late CrewSettings _saved = widget.initial;
   late bool _short = widget.initial.shortReplies;
   late PermissionMode _defaultMode = widget.initial.defaultMode;
   late bool _allowBypass = widget.initial.allowBypass;
@@ -78,18 +80,21 @@ class _FormState extends ConsumerState<_Form> {
       _status = null;
     });
     try {
-      await saveCrewSettings(
-        ref,
-        widget.device,
-        CrewSettings(
-          shortReplies: _short,
-          shortRepliesModel: _model.text.trim(),
-          defaultMode: _defaultMode,
-          allowBypass: _allowBypass,
-          planHoldPct: _planHold == 0 ? null : _planHold,
-          knowsPlanHold: widget.initial.knowsPlanHold,
-        ),
+      // An old server's one new switch is both of its own.
+      final old = _saved.allowFullBypass;
+      final next = CrewSettings(
+        shortReplies: _short,
+        shortRepliesModel: _model.text.trim(),
+        defaultMode: _defaultMode,
+        allowBypass: _allowBypass,
+        allowFullBypass: old != null && _allowBypass != _saved.allowBypass
+            ? _allowBypass
+            : old,
+        planHoldPct: _planHold == 0 ? null : _planHold,
+        knowsPlanHold: widget.initial.knowsPlanHold,
       );
+      await saveCrewSettings(ref, widget.device, next, was: _saved);
+      _saved = next;
       if (mounted) {
         setState(
           () => _status = context.l10n.mobile_crew_settings_screen_saved,
@@ -185,10 +190,8 @@ class _FormState extends ConsumerState<_Form> {
               const SizedBox(height: Space.sm),
               SegmentedChoice(
                 options: [
-                  // Full bypass is put on a crewmate, after its confirmation, never made a default from here.
                   for (final m in PermissionMode.values)
-                    if (m != PermissionMode.full &&
-                        (m != PermissionMode.bypass || _allowBypass))
+                    if (m != PermissionMode.bypass || _allowBypass)
                       (m.wire, m.label(l)),
                 ],
                 value: _defaultMode.wire,

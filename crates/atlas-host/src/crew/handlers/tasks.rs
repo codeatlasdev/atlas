@@ -659,53 +659,67 @@ fn answer_action_card(
             ..
         }) => {
             if value == "add" {
-                // Load fresh crewmate to avoid overwriting concurrent changes.
-                let mut fresh = hub
-                    .crew
-                    .store
-                    .load_crewmate(id)
-                    .map_err(|e| format!("load_crewmate: {e}"))?;
-                let mut new_trigger = Trigger {
-                    id: paths::new_id(),
-                    kind: trigger_kind.clone(),
-                    enabled: true,
-                    prompt: trigger_prompt.clone(),
-                    last_fired: Some(now_s()), // baseline: next fire at real schedule time
-                    tz: task.tz.clone(),       // stamp tz from task
-                    next_fire: None,
-                    session: None,
-                    gate: Default::default(),
-                };
-                // A proposed watch of one pull request gets the limits and the conversation of the switch.
-                if let crate::crew::store::TriggerKind::Github {
-                    repo, pr: Some(n), ..
-                } = trigger_kind
-                {
-                    let watch: Trigger =
-                        serde_json::from_value(crate::crew::merge_ready::watch_trigger(repo, *n))
-                            .map_err(|e| e.to_string())?;
-                    new_trigger.gate = watch.gate;
-                    new_trigger.session = crate::crew::merge_ready::session_for(&fresh);
-                    crate::crew::merge_ready::adopt_subject(hub, id, repo, *n);
-                }
-                triggers::validate_trigger(&new_trigger)?;
-                // A GitHub automation names a repository of the crewmate's group (#806).
-                if let Some(g) = hub.crew.store.group_of_crewmate(id)
-                    && let Some(outside) = g.outside(None, std::slice::from_ref(&new_trigger))
-                {
-                    return Err(super::groups::project_outside(&g, &outside).message);
-                }
-                fresh.triggers.push(new_trigger);
-                hub.crew
-                    .store
-                    .save_crewmate(&fresh)
-                    .map_err(|e| format!("save_crewmate: {e}"))?;
-                hub.broadcast(events::crewmate_updated(id));
+                add_automation(hub, id, trigger_kind, trigger_prompt, task.tz.as_ref())
+                    .map_err(String::from)?;
             }
             deliver_action(hub, task_id, value)?;
         }
         _ => deliver_action(hub, task_id, value)?,
     }
+    Ok(())
+}
+
+/// Add the automation an agent proposed (`add_trigger`) to crewmate `id`: the owner said "add", or its task is in Bypass.
+/// `tz`: the zone of the task that proposed it.
+pub(crate) fn add_automation(
+    hub: &Hub,
+    id: &str,
+    kind: &crate::crew::store::TriggerKind,
+    prompt: &str,
+    tz: Option<&String>,
+) -> Result<(), Failure> {
+    // Load fresh crewmate to avoid overwriting concurrent changes.
+    let mut fresh = hub
+        .crew
+        .store
+        .load_crewmate(id)
+        .map_err(|e| format!("load_crewmate: {e}"))?;
+    let mut new_trigger = Trigger {
+        id: paths::new_id(),
+        kind: kind.clone(),
+        enabled: true,
+        prompt: prompt.to_string(),
+        last_fired: Some(now_s()), // baseline: next fire at real schedule time
+        tz: tz.cloned(),
+        next_fire: None,
+        session: None,
+        gate: Default::default(),
+    };
+    // A proposed watch of one pull request gets the limits and the conversation of the switch.
+    if let crate::crew::store::TriggerKind::Github {
+        repo, pr: Some(n), ..
+    } = kind
+    {
+        let watch: Trigger =
+            serde_json::from_value(crate::crew::merge_ready::watch_trigger(repo, *n))
+                .map_err(|e| e.to_string())?;
+        new_trigger.gate = watch.gate;
+        new_trigger.session = crate::crew::merge_ready::session_for(&fresh);
+        crate::crew::merge_ready::adopt_subject(hub, id, repo, *n);
+    }
+    triggers::validate_trigger(&new_trigger)?;
+    // A GitHub automation names a repository of the crewmate's group (#806).
+    if let Some(g) = hub.crew.store.group_of_crewmate(id)
+        && let Some(outside) = g.outside(None, std::slice::from_ref(&new_trigger))
+    {
+        return Err(super::groups::project_outside(&g, &outside).into());
+    }
+    fresh.triggers.push(new_trigger);
+    hub.crew
+        .store
+        .save_crewmate(&fresh)
+        .map_err(|e| format!("save_crewmate: {e}"))?;
+    hub.broadcast(events::crewmate_updated(id));
     Ok(())
 }
 

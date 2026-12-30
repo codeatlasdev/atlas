@@ -322,35 +322,13 @@ test("first mate toggles: the pick becomes the hero, choosing it again leaves no
 	expect(JSON.parse(localStorage.getItem("crew:favorite"))).toEqual({ "*none*": "" });
 });
 
-// #920: Full bypass is never one tap. The question names what it risks, "no" changes nothing, and only "yes" sends the
-// switch. The other modes switch at once.
-test("switching a crewmate to Full bypass asks first, names the risk, and changes nothing on no", async () => {
+// #920 asked before the stronger mode; there is one Bypass now and it asks nothing.
+test("switching a crewmate to Bypass switches at once", async () => {
 	serverWith(false);
 	const sent = [];
 	spyOn(crew, "setMode").mockImplementation(async (host, id, mode) => void sent.push([host, id, mode]));
-	const crewmate = crew.servers[0].crewmates[0];
-
-	const declined = handleMode("h1", crewmate, "full");
-	await Promise.resolve();
-	expect(ask.current, "the question is open and nothing is sent yet").not.toBeNull();
-	expect(ask.current.title).toContain("Nami");
-	expect(ask.current.description).toContain(".env");
-	expect(ask.current.description).toContain("merge pull requests");
-	expect(ask.current.destructive).toBe(true);
-	expect(sent).toEqual([]);
-	ask.current.resolve(false);
-	await declined;
-	expect(sent).toEqual([]);
-
-	const accepted = handleMode("h1", crewmate, "full");
-	await Promise.resolve();
-	ask.current.resolve(true);
-	await accepted;
-	expect(sent).toEqual([["h1", "c1", "full"]]);
-
-	// Bypass has no such question.
 	ask.current = null;
-	await handleMode("h1", crewmate, "bypass");
+	await handleMode("h1", crew.servers[0].crewmates[0], "bypass");
 	expect(ask.current).toBeNull();
-	expect(sent[1]).toEqual(["h1", "c1", "bypass"]);
+	expect(sent).toEqual([["h1", "c1", "bypass"]]);
 });

@@ -175,7 +175,7 @@ async fn a_server_nobody_registered_is_denied_in_every_mode_whatever_a_policy_al
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unattended_task_waits_for_a_person_before_an_external_call_and_a_read_tool_runs() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     add_server(
         &rig,
         "my-lin",
@@ -187,12 +187,10 @@ async fn an_unattended_task_waits_for_a_person_before_an_external_call_and_a_rea
     for origin in ["automatic", "delegated", "stranger"] {
         let task = format!("t-{origin}");
         store_task(&rig, &task, Some(origin));
-        assert_eq!(
-            rig.decided(&task, "mcp__my-lin__get_issue", json!({}))
-                .await,
-            json!({"behavior": "allow"}),
-            "{origin}: the owner said it does not act outside"
-        );
+        let (call, ev) = rig.held(&task, "mcp__my-lin__get_issue", json!({})).await;
+        assert!(ev["rule"].is_null(), "{origin}: only the mode asks: {ev}");
+        rig.answer(&ev, false, None, None).await;
+        call.await.unwrap();
         let (call, ev) = rig
             .held(&task, "mcp__my-lin__create_issue", json!({}))
             .await;
@@ -203,13 +201,6 @@ async fn an_unattended_task_waits_for_a_person_before_an_external_call_and_a_rea
         rig.answer(&ev, false, None, Some("no")).await;
         assert_eq!(call.await.unwrap()["behavior"], "deny");
     }
-    // The owner's own task follows its mode: bypass runs it.
-    store_task(&rig, "t-own", None);
-    assert_eq!(
-        rig.decided("t-own", "mcp__my-lin__create_issue", json!({}))
-            .await,
-        json!({"behavior": "allow"})
-    );
     // A policy `allow` does not lift the hold.
     rig.client
         .call(
@@ -224,6 +215,13 @@ async fn an_unattended_task_waits_for_a_person_before_an_external_call_and_a_rea
     assert_eq!(ev["rule"]["id"], "capability.external-hold", "{ev}");
     rig.answer(&ev, false, None, None).await;
     let _ = call.await;
+    // In Bypass nobody is asked, whoever started the task.
+    rig.set_mode("bypass").await.unwrap();
+    assert_eq!(
+        rig.decided("t-stranger", "mcp__my-lin__create_issue", json!({"x": 2}))
+            .await,
+        json!({"behavior": "allow"})
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -498,17 +496,22 @@ async fn the_result_of_an_external_tool_taints_the_task_unless_the_owner_trusts_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tainted_task_meets_the_rails_on_its_next_call() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "edits").await;
     add_server(&rig, "wild", json!({}), false).await;
     grant(&rig, json!([allow("a", "wild")])).await.unwrap();
     store_task(&rig, "t1", None);
     assert_eq!(
-        rig.decided("t1", "Bash", json!({"command": "ls"})).await,
+        rig.decided("t1", "Edit", json!({"file_path": rig.tree("a.rs")}))
+            .await,
         json!({"behavior": "allow"})
     );
-    rig.decided("t1", "mcp__wild__x", json!({})).await;
-    // `no_auto` is the rail every tainted task meets: even a bypass task now waits for a person.
-    let (call, ev) = rig.held("t1", "Bash", json!({"command": "ls"})).await;
+    let (call, ev) = rig.held("t1", "mcp__wild__x", json!({})).await;
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
+    // `no_auto` is the rail every tainted task meets: the same edit now waits for a person.
+    let (call, ev) = rig
+        .held("t1", "Edit", json!({"file_path": rig.tree("a.rs")}))
+        .await;
     assert_eq!(ev["rail"], "no_auto", "{ev}");
     rig.answer(&ev, false, None, None).await;
     let _ = call.await;

@@ -1,6 +1,6 @@
 <!--
-  Permissions of a crew server: the mode new crewmates start in, and whether Bypass and Full bypass exist at all. The
-  mode picker goes back to the saved mode when the change is not made (Full bypass declined, or refused by the server).
+  Permissions of a crew server: the mode new crewmates start in, and whether Bypass exists at all. The mode picker goes
+  back to the saved mode when the server refuses the change.
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
@@ -58,13 +58,6 @@
 			aria-label={m.crew_permission_allow_bypass_label()}
 			checked={policy.allow_bypass}
 			onchange={(v) => void savePolicy(hostKey, { allow_bypass: v })}
-		/>
-	</Row>
-	<Row id="crew-allow-full-bypass" label={m.fullbypass_allow_label()} description={m.fullbypass_allow_hint()}>
-		<Switch
-			aria-label={m.fullbypass_allow_label()}
-			checked={policy.allow_full_bypass}
-			onchange={(v) => void savePolicy(hostKey, { allow_full_bypass: v })}
 		/>
 	</Row>
 	<Row

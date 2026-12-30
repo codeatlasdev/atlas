@@ -873,7 +873,7 @@ async fn policy(rig: &Rig, rules: Value) {
 // the owner, and the rule is in the audit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "DEPLOY_KEY", ENVY, None).await;
     set(&rig.client, &rig.id, "OTHER", "other_value_Rt5512", None).await;
@@ -918,10 +918,10 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
         .unwrap();
 }
 
-// Full bypass never waits: a read a rule holds is granted (and audited with the rule), a read a rule denies is still denied.
+// Bypass never waits: a read a rule holds is granted (and audited with the rule), a read a rule denies is still denied.
 #[tokio::test(flavor = "multi_thread")]
-async fn in_full_bypass_a_secret_read_a_rule_holds_is_granted_and_a_deny_still_denies() {
-    let rig = rig("claude", "full").await;
+async fn in_bypass_a_secret_read_a_rule_holds_is_granted_and_a_deny_still_denies() {
+    let rig = rig("claude", "bypass").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "DEPLOY_KEY", ENVY, None).await;
     let pane = task(&rig, "t1", |_| {}).await;
@@ -952,7 +952,7 @@ async fn in_full_bypass_a_secret_read_a_rule_holds_is_granted_and_a_deny_still_d
     .await;
     let Ok(got) = got else {
         panic!(
-            "the read waited for a person in Full bypass: {:?}",
+            "the read waited for a person in Bypass: {:?}",
             rig.pending().await
         );
     };
@@ -967,7 +967,7 @@ async fn in_full_bypass_a_secret_read_a_rule_holds_is_granted_and_a_deny_still_d
     assert_eq!(reads.len(), 1, "{reads:?}");
     assert_eq!(
         (reads[0]["source"].as_str(), reads[0]["rule"].as_str()),
-        (Some("full_bypass"), Some("ask-npm")),
+        (Some("mode"), Some("ask-npm")),
         "{:?}",
         reads[0]
     );
@@ -996,7 +996,7 @@ async fn a_secret_read_needs_no_card_in_ask_edits_or_bypass_without_a_rule() {
 // The shipped rule: a task a stranger's text started never leases a secret, whatever the mode.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stranger_origin_task_cannot_read_a_secret() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let pane = task(&rig, "t1", |t| t.no_auto = true).await;
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
@@ -1013,7 +1013,7 @@ async fn a_stranger_origin_task_cannot_read_a_secret() {
 // allows it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tainted_task_waits_for_the_owner_unless_a_rule_allows() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "OTHER", "other_value_Rt5512", None).await;
     let pane = task(&rig, "t1", |t| {
@@ -1611,7 +1611,7 @@ fn secret_commands_have_phone_scopes() {
 // agent's own word, so a stranger's task that names the owner's task is still judged as the stranger's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stranger_task_naming_the_owners_pane_is_still_denied() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let owners = task(&rig, "t-owner", |_| {}).await;
     let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
@@ -1629,7 +1629,7 @@ async fn a_stranger_task_naming_the_owners_pane_is_still_denied() {
 // The same for a task that read untrusted content: the owner's pane, named by it, waits for the owner too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tainted_task_naming_the_owners_pane_waits_for_the_owner() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let owners = task(&rig, "t-owner", |t| {
         t.started_by = Some(crate::crew::policy::Origin::Owner)
@@ -1993,7 +1993,7 @@ async fn refusals_of_one_task_are_capped_in_the_audit() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_task_of_another_origin_binds_the_pane_it_names() {
     use crate::crew::policy::Origin;
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let hub = hub(&rig).await;
     let owners = task(&rig, "t-owner", |t| t.started_by = Some(Origin::Owner)).await;
@@ -2076,7 +2076,7 @@ async fn a_delegated_child_keeps_its_parents_deny_on_secret_reads() {
 // A read held for the owner can wait a long while: when its task has ended by the time the owner says yes, no lease is made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_read_approved_after_its_task_ended_issues_no_lease() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     policy(
         &rig,
@@ -2151,7 +2151,7 @@ fn a_secret_set_command_does_not_debug_print_its_value() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stranger_task_parked_on_a_card_still_binds_the_pane_a_leftover_names() {
     use crate::crew::policy::Origin;
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let owners = task(&rig, "t-owner", |t| t.started_by = Some(Origin::Owner)).await;
     task(&rig, "t-parked", |t| {
@@ -2172,7 +2172,7 @@ async fn a_stranger_task_parked_on_a_card_still_binds_the_pane_a_leftover_names(
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owners_rules_stay_on_the_owners_pane_beside_a_less_trusted_task() {
     use crate::crew::policy::Origin;
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "PROD_KEY", ENVY, None).await;
     policy(
         &rig,
@@ -2211,7 +2211,7 @@ async fn the_owners_rules_stay_on_the_owners_pane_beside_a_less_trusted_task() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loop_of_refusals_by_a_rule_writes_a_bounded_number_of_lines() {
     use crate::crew::policy::Origin;
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let pane = task(&rig, "t-stranger", |t| {
         t.started_by = Some(Origin::Stranger)

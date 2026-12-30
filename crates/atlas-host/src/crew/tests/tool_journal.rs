@@ -593,7 +593,7 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
     let v = client
         .call(
             "crewmate_create",
-            json!({"name": "Engine", "role": "r", "agent": "claude", "approval": "auto",
+            json!({"name": "Engine", "role": "r", "agent": "claude", "approval": "ask",
                    "engine": {"kind": "claude"}}),
         )
         .await

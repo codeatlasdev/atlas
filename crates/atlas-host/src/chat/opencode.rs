@@ -1,5 +1,6 @@
 //! opencode by turn: `opencode run --format json`, the conversation kept with `--session`. It asks no permission over
-//! this stream (its own rules decide) and takes no steer. Recorded frames: `testdata/opencode.jsonl`.
+//! this stream: its own rules decide, and what they would ask about is refused unless it runs with `--auto` (Bypass). It
+//! takes no steer. Recorded frames: `testdata/opencode.jsonl`.
 
 use std::path::PathBuf;
 
@@ -8,7 +9,7 @@ use serde_json::Value;
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
+    Answer, Ask, BYPASS, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
     Unsupported, delta, kept, message, num, text, tool_ended, tool_started,
 };
 use super::trust::Source;
@@ -49,6 +50,7 @@ impl Adapter for OpencodeAdapter {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             models: true,
+            modes: true,
             ..Capabilities::default()
         }
     }
@@ -187,6 +189,9 @@ impl Driver for Opencode {
                 args.extend([flag.to_string(), value.clone()]);
             }
         }
+        if self.options.mode.as_deref() == Some(BYPASS) {
+            args.push("--auto".into());
+        }
         args.extend(["--".into(), m.text.clone()]);
         Some(args)
     }
@@ -199,10 +204,11 @@ impl Driver for Opencode {
     fn answer(&mut self, _ask: &Ask, _answer: &Answer, _out: &mut Outs) {}
 
     fn set(&mut self, what: Setting, value: &str, out: &mut Outs) -> Result<(), Unsupported> {
-        if what != Setting::Model {
-            return Err(Unsupported);
+        match what {
+            Setting::Model => self.options.model = Some(value.into()),
+            Setting::Mode => self.options.mode = Some(value.into()),
+            Setting::Effort => return Err(Unsupported),
         }
-        self.options.model = Some(value.into());
         out.push_back(Out::Options);
         Ok(())
     }

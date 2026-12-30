@@ -996,11 +996,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		description: m.crew_permission_allow_bypass_hint,
 		keywords: "permission bypass approval auto permissão aprovação",
 	},
-	"crew-allow-full-bypass": {
-		label: m.fullbypass_allow_label,
-		description: m.fullbypass_allow_hint,
-		keywords: "permission full bypass approval danger permissão aprovação perigo",
-	},
 	"crew-policy": {
 		label: m.settings_registry_crew_server_policy_label,
 		description: m.settings_registry_crew_server_policy_description,

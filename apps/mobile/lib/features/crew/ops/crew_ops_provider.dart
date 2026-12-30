@@ -121,10 +121,11 @@ final crewToolchainProvider = FutureProvider.autoDispose
 Future<void> saveCrewSettings(
   WidgetRef ref,
   MacDevice device,
-  CrewSettings settings,
-) async {
+  CrewSettings settings, {
+  CrewSettings? was,
+}) async {
   final mux = await requireMuxOf(ref, device);
-  final resp = await mux.call('crew_settings_set', settings.toArgs());
+  final resp = await mux.call('crew_settings_set', settings.toArgs(was: was));
   if (resp['ok'] != true) {
     throw StateError(replyError(resp));
   }

@@ -21,7 +21,7 @@ const settle = async () => {
 };
 const options = [
 	{ value: "ask", label: "Ask" },
-	{ value: "full", label: "Full bypass" },
+	{ value: "bypass", label: "Bypass" },
 ];
 async function render(save, value = "ask") {
 	const target = document.createElement("div");
@@ -42,14 +42,14 @@ const pick = async (t, text) => {
 test("a refused save puts the field back on the saved value, without an error", async () => {
 	const asked: string[] = [];
 	const t = await render(async (v) => (asked.push(v), false));
-	await pick(t, "Full bypass");
-	expect(asked).toEqual(["full"]);
+	await pick(t, "Bypass");
+	expect(asked).toEqual(["bypass"]);
 	expect(shown(t)).toContain("Ask");
 	expect(t.querySelector('[role="alert"]')).toBeNull();
 });
 
 test("an accepted save keeps the choice", async () => {
 	const t = await render(async () => true);
-	await pick(t, "Full bypass");
-	expect(shown(t)).toContain("Full bypass");
+	await pick(t, "Bypass");
+	expect(shown(t)).toContain("Bypass");
 });

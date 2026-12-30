@@ -3,7 +3,7 @@
     "crewmates": [
       {
         "agent": "claude",
-        "approval": "auto",
+        "approval": "ask",
         "hook_task_unbound": true,
         "id": "crewmate-automated",
         "memory": {
@@ -12,7 +12,7 @@
           "cap": 65536,
           "over": false
         },
-        "mode": "bypass",
+        "mode": "ask",
         "name": "Automated",
         "queued": 0,
         "role": "r",
@@ -64,7 +64,7 @@
       },
       {
         "agent": "claude",
-        "approval": "auto",
+        "approval": "ask",
         "hook_task_unbound": true,
         "id": "crewmate-newer",
         "memory": {
@@ -73,7 +73,7 @@
           "cap": 65536,
           "over": false
         },
-        "mode": "bypass",
+        "mode": "ask",
         "name": "Newer",
         "queued": 0,
         "role": "r",

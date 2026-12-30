@@ -63,7 +63,7 @@ async fn a_read_only_task_is_refused_every_write_and_external_call_in_every_mode
             );
         }
     }
-    // Full bypass lifts the rails, never this.
+    // Bypass lifts the rails, never this.
     rig.set_mode("full").await.unwrap();
     for (tool, input, _) in changes(&rig) {
         let reply = rig.decided("t-ro", tool, input.clone()).await;

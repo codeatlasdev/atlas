@@ -1,7 +1,7 @@
 ---
 title: "Documentação do Atlas"
 source: README.md
-source_sha: "4ec68703f6dbf2f2380277a822ac5f34e24a13a5"
+source_sha: "a365dbc9db893e87202fa12b25c575a59a0bd7da"
 translation: machine
 ---
 
@@ -52,6 +52,7 @@ O Atlas sobe o ambiente de desenvolvimento inteiro de um projeto a partir de um 
 
 | Página | Leia quando você quiser… |
 |---|---|
+| [O que é o Atlas](product.md) | saber para que o Atlas serve, as palavras dele e as regras que toda mudança segue |
 | [Arquitetura](architecture.md) | ler ou mudar o código: crates, processos, sockets |
 | [Contribuir](contributing.md) | montar um ambiente de desenvolvimento, rodar as verificações, enviar um pull request |
 | [Publicar uma versão](release.md) | (mantenedores) criar e publicar uma versão |

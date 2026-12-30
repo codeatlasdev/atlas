@@ -372,45 +372,12 @@ async fn a_crewmates_own_memory_file_is_read_without_a_card_and_nothing_near_it_
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn in_bypass_mode_a_command_runs_but_git_config_and_dotenv_still_wait() {
-    let rig = rig("claude", "bypass").await;
-    assert_eq!(
-        rig.decided("t1", "Bash", json!({"command": "cargo build"}))
-            .await,
-        json!({"behavior": "allow"})
-    );
-    for (tool, input) in [
-        ("Write", json!({"file_path": rig.tree(".git/config")})),
-        ("Edit", json!({"file_path": rig.tree("app/.env")})),
-        ("Bash", json!({"command": "echo KEY=1 >> .env"})),
-    ] {
-        let (call, ev) = rig.held("t1", tool, input).await;
-        assert_eq!(ev["rail"], "protected_path", "{ev}");
-        rig.answer(&ev, false, None, None).await;
-        assert_eq!(call.await.unwrap()["behavior"], "deny", "{tool}");
-    }
-    let audit = rig.audit("approval_decision").await;
-    let sources: Vec<_> = audit
-        .iter()
-        .rev()
-        .map(|d| d["source"].as_str().unwrap())
-        .collect();
-    assert_eq!(sources, ["mode", "person", "person", "person"], "{audit:?}");
-    assert!(audit[0]["rail"] == "protected_path", "{audit:?}");
-}
-
 // ── switching ────────────────────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_while_a_call_waits_decides_it_at_once_and_the_audit_says_why() {
     let rig = rig("claude", "ask").await;
     let (call, _) = rig.held("t1", "Bash", json!({"command": "make"})).await;
-    // A protected call waiting too: bypass does not let it through.
-    let (env_call, env_ev) = rig
-        .held("t1", "Write", json!({"file_path": rig.tree(".env")}))
-        .await;
-
     let v = rig.set_mode("bypass").await.unwrap();
     assert_eq!(
         (v["mode"].as_str(), v["approval"].as_str()),
@@ -421,8 +388,6 @@ async fn switching_while_a_call_waits_decides_it_at_once_and_the_audit_says_why(
         .expect("the waiting call was not decided by the switch")
         .unwrap();
     assert_eq!(allowed, json!({"behavior": "allow"}));
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!env_call.is_finished(), "a rail holds in every mode");
 
     let decisions = rig.audit("approval_decision").await;
     assert_eq!(decisions.len(), 1, "{decisions:?}");
@@ -444,13 +409,11 @@ async fn switching_while_a_call_waits_decides_it_at_once_and_the_audit_says_why(
         ),
         (Some("ask"), Some("bypass"), Some("desktop"))
     );
-    rig.answer(&env_ev, false, None, None).await;
-    env_call.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_from_a_task_of_github_or_a_webhook_still_asks_in_bypass() {
-    let rig = rig("claude", "bypass").await;
+async fn a_call_from_a_task_of_github_or_a_webhook_asks_even_for_an_edit_of_the_tree() {
+    let rig = rig("claude", "edits").await;
     let mut t = crate::crew::store::Task::new("github", "fix the bug");
     t.id = "t-gh".into();
     t.no_auto = true;
@@ -459,11 +422,13 @@ async fn a_call_from_a_task_of_github_or_a_webhook_still_asks_in_bypass() {
         .unwrap();
     // The same call, from an ordinary task, runs.
     assert_eq!(
-        rig.decided("t-plain", "Bash", json!({"command": "ls"}))
+        rig.decided("t-plain", "Edit", json!({"file_path": rig.tree("a.rs")}))
             .await,
         json!({"behavior": "allow"})
     );
-    let (call, ev) = rig.held("t-gh", "Bash", json!({"command": "ls"})).await;
+    let (call, ev) = rig
+        .held("t-gh", "Edit", json!({"file_path": rig.tree("a.rs")}))
+        .await;
     assert_eq!(ev["rail"], "no_auto", "{ev}");
     rig.answer(&ev, true, None, None).await;
     assert_eq!(call.await.unwrap(), json!({"behavior": "allow"}));
@@ -855,14 +820,21 @@ pub(super) async fn run_task(rig: &Rig, prompt: &str) -> (String, Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_is_always_launched_in_ask_mode_even_for_a_bypass_crewmate_and_is_told_its_mode() {
     let _lock = lock_agent_bin().await;
-    for (mode, name, runs) in [
-        ("ask", "Ask", "every tool call waits"),
+    let safer = "find a safer path, or ask the user";
+    for (mode, name, runs, denied) in [
+        ("ask", "Ask", "every tool call waits", safer),
         (
             "edits",
             "Accept edits",
             "file edits inside your working tree",
+            safer,
         ),
-        ("bypass", "Bypass", "every tool call runs without asking"),
+        (
+            "bypass",
+            "Bypass",
+            "every tool call runs",
+            "find another way",
+        ),
     ] {
         let rig = rig("claude", mode).await;
         let bin = fake_claude(rig._tmp.path(), "done");
@@ -904,10 +876,7 @@ async fn claude_is_always_launched_in_ask_mode_even_for_a_bypass_crewmate_and_is
             prompt.contains(".git") && prompt.contains(".env"),
             "{mode}: {prompt}"
         );
-        assert!(
-            prompt.contains("find a safer path, or ask the user"),
-            "{mode}: {prompt}"
-        );
+        assert!(prompt.contains(denied), "{mode}: {prompt}");
         assert!(
             prompt.contains("Task: do it"),
             "{mode}: the task follows: {prompt}"
@@ -1069,14 +1038,14 @@ async fn omp_in_accept_edits_mode_runs_an_edit_in_the_tree_and_holds_a_command()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn omp_in_bypass_mode_runs_a_command_and_still_holds_a_write_to_dotenv() {
+async fn omp_in_edits_mode_writes_in_its_tree_and_asks_before_dotenv() {
     if !have_node() {
         return;
     }
     let _lock = lock_agent_bin().await;
-    let rig = rig("omp", "bypass").await;
+    let rig = rig("omp", "edits").await;
     let calls = json!([
-        {"toolName": "bash", "args": {"command": "make"}},
+        {"toolName": "write", "args": {"path": rig.tree("a.txt"), "content": "a"}},
         {"toolName": "write", "args": {"path": rig.tree(".env"), "content": "K=1"}},
     ]);
     let task = start_omp_task(&rig, calls).await;
@@ -1091,10 +1060,7 @@ async fn omp_in_bypass_mode_runs_a_command_and_still_holds_a_write_to_dotenv() {
     let done = wait_task_state(&rig.client, &rig.id, &task, "done", HANG).await;
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let reply = done["result"].as_str().unwrap();
-    assert!(
-        reply.contains("ran: make") && reply.contains("ran: write"),
-        "{reply}"
-    );
+    assert_eq!(reply.matches("ran: write").count(), 2, "{reply}");
     // An allow's comment reaches omp as a steering message.
     assert!(
         reply.contains(
@@ -1263,13 +1229,6 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
     // A crewmate as `crewmate_list` shows it in each mode (`approval` is the legacy field: `auto` only for
     // bypass), one whose engine cannot ask, and the reply of a switch, which is the same shape.
-    // Full bypass reads as `auto` to a client that only knows the legacy field.
-    rig.set_mode("full").await.unwrap();
-    let full = listed(rig.id.clone()).await;
-    assert_eq!(
-        (full["mode"].as_str(), full["approval"].as_str()),
-        (Some("full"), Some("auto"))
-    );
     let mut switched = rig.set_mode("edits").await.unwrap();
     switched["id"] = json!("crewmate-fixture");
     let edits = listed(rig.id.clone()).await;
@@ -1298,6 +1257,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
     // The prompt a protected call raises while the mode would allow it, as the clients get it, and the
     // person's answer (allow for the task, with a comment).
+    rig.set_mode("edits").await.unwrap();
     let (call, mut pending) = rig.held("t1", "Write", json!({"file_path": ".env"})).await;
     rig.answer(&pending, true, Some("task"), Some("only this once"))
         .await;
@@ -1316,7 +1276,12 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
     // The audit entries a decision and a switch leave.
     let mut decision = rig.audit("approval_decision").await[0].clone();
-    let mut changed = rig.audit("approval_mode_changed").await[0].clone();
+    // The switch into Bypass, not the one back that the prompt above needed.
+    let switches = rig.audit("approval_mode_changed").await;
+    let mut changed = switches
+        .into_iter()
+        .find(|e| e["to"] == "bypass")
+        .expect("the switch into Bypass is on record");
     for e in [&mut decision, &mut changed] {
         e["ts"] = json!(1_700_000_000);
         e["seq"] = json!(1);
@@ -1353,32 +1318,12 @@ async fn permission_mode_fixtures_are_real_payloads() {
         .find_map(|c| c.downcast_ref::<Coded>())
         .unwrap();
     let error = json!({"code": coded.code, "args": coded.args, "message": coded.message});
-    rig.client
-        .call(
-            "crew_settings_set",
-            json!({"allow_bypass": true, "allow_full_bypass": false}),
-        )
-        .await
-        .unwrap();
-    let no_full = settings_with(
-        &rig.client
-            .call("crew_settings_get", json!({}))
-            .await
-            .unwrap(),
-    );
-    let refused = rig.set_mode("full").await.unwrap_err();
-    let coded = refused
-        .chain()
-        .find_map(|c| c.downcast_ref::<Coded>())
-        .unwrap();
-    let error_full = json!({"code": coded.code, "args": coded.args, "message": coded.message});
 
     super::contract::check(
         "crew_permission_modes.json",
         &json!({
             "crewmate_edits": edits,
             "crewmate_bypass": bypass,
-            "crewmate_full": full,
             "crewmate_unsupported": unsupported,
             "set_approval": switched,
             "pending_approval": pending,
@@ -1386,9 +1331,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
             "audit_approval_mode_changed": changed,
             "settings": settings,
             "settings_no_bypass": no_bypass,
-            "settings_no_full": no_full,
             "refusal": error,
-            "refusal_full": error_full,
         }),
     );
     rig.client.call("shutdown", json!({})).await.ok();
@@ -1396,8 +1339,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
 /// The two keys of `crew_settings_get` this feature added, the rest being the other fixtures' business.
 fn settings_with(s: &Value) -> Value {
-    json!({"default_approval": s["default_approval"], "allow_bypass": s["allow_bypass"],
-           "allow_full_bypass": s["allow_full_bypass"]})
+    json!({"default_approval": s["default_approval"], "allow_bypass": s["allow_bypass"]})
 }
 
 // ── the launch of a terminal agent (no engine) ──────────────────────────────
@@ -1407,10 +1349,10 @@ fn settings_with(s: &Value) -> Value {
 // really starts each agent with (`runner::launch_argv`, what `run_one_pty` calls).
 #[test]
 fn a_terminal_claude_is_launched_in_ask_mode_said_explicitly_in_every_mode() {
-    use crate::crew::store::{Mode, Task};
+    use crate::crew::store::Mode;
     let claude = atlas_core::agents::get("claude").unwrap();
     for mode in [Mode::Ask, Mode::Edits, Mode::Bypass] {
-        let argv = crate::crew::runner::launch_argv(claude, mode, &Task::new("test", "p"), "do it");
+        let argv = crate::crew::runner::launch_argv(claude, mode, "do it");
         assert_eq!(
             argv,
             ["claude", "--permission-mode", "default", "do it"],
@@ -1420,36 +1362,10 @@ fn a_terminal_claude_is_launched_in_ask_mode_said_explicitly_in_every_mode() {
     // omp has no flag to name (its extension asks hostd), and still never its bypass flag.
     let omp = atlas_core::agents::get("omp").unwrap();
     for mode in [Mode::Ask, Mode::Bypass] {
-        let argv = crate::crew::runner::launch_argv(omp, mode, &Task::new("test", "p"), "go");
+        let argv = crate::crew::runner::launch_argv(omp, mode, "go");
         assert!(
             !argv.iter().any(|a| a == "--auto-approve"),
             "{mode:?}: {argv:?}"
         );
     }
-}
-
-#[test]
-fn an_agent_that_cannot_ask_gets_its_bypass_flag_only_in_bypass_for_a_task_that_is_not_a_strangers()
-{
-    use crate::crew::store::{Mode, Task};
-    let codex = atlas_core::agents::get("codex").unwrap();
-    let argv = |mode, no_auto: bool| {
-        let mut t = Task::new("test", "p");
-        t.no_auto = no_auto;
-        crate::crew::runner::launch_argv(codex, mode, &t, "go")
-    };
-    assert!(
-        argv(Mode::Bypass, false)
-            .contains(&"--dangerously-bypass-approvals-and-sandbox".to_string())
-    );
-    assert!(
-        !argv(Mode::Bypass, true)
-            .iter()
-            .any(|a| a.starts_with("--dangerously"))
-    );
-    assert!(
-        !argv(Mode::Ask, false)
-            .iter()
-            .any(|a| a.starts_with("--dangerously"))
-    );
 }

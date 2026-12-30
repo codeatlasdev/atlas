@@ -170,6 +170,48 @@ void main() {
     });
   });
 
+  // A hostd up to 1.5.0-alpha.33 has `full` beside `bypass`, and only its `full` never asks.
+  group('an old crew server', () {
+    CrewSettings old(bool allowFull) => CrewSettings.fromJson({
+      'default_approval': 'ask',
+      'allow_bypass': true,
+      'allow_full_bypass': allowFull,
+    });
+
+    test('`full` is shown as Bypass', () {
+      expect(
+        PermissionMode.ofEntry(const {'mode': 'full', 'approval': 'auto'}),
+        PermissionMode.bypass,
+      );
+    });
+
+    test('Bypass is sent as `full` where it allows it, else as `bypass`', () {
+      String sent(CrewSettings s) =>
+          wireMode(PermissionMode.bypass, s.allowFullBypass);
+      expect(sent(old(true)), 'full');
+      expect(sent(old(false)), 'bypass');
+      expect(sent(CrewSettings.fromJson(const {})), 'bypass');
+      expect(wireMode(PermissionMode.edits, true), 'edits');
+    });
+
+    test(
+      'its two switches are our one, and an unrelated save changes neither',
+      () {
+        final was = old(true);
+        final same = was.toArgs(was: was);
+        expect(same, isNot(contains('default_approval')));
+        expect(same, isNot(contains('allow_full_bypass')));
+        final off = was.copyWith(allowBypass: false).toArgs(was: was);
+        expect(off['allow_bypass'], isFalse);
+        expect(off['allow_full_bypass'], isFalse);
+        final picked = was
+            .copyWith(defaultMode: PermissionMode.bypass)
+            .toArgs(was: was);
+        expect(picked['default_approval'], 'full');
+      },
+    );
+  });
+
   group('coded refusals — the real error reply', () {
     test('crew.approval.bypass_disabled keeps its code and is said in both languages', () {
       final reply = {
@@ -186,36 +228,6 @@ void main() {
       expect(
         said(_pt, modeFailure(_pt, r)),
         _pt.mobile_crew_mode_error_bypass_disabled,
-      );
-      expect(
-        said(_en, modeFailure(_en, r)),
-        isNot(said(_pt, modeFailure(_pt, r))),
-      );
-    });
-
-    test('crew.approval.full_disabled is said in both languages and Full bypass is a mode of its own', () {
-      expect(PermissionMode.tryParse('full'), PermissionMode.full);
-      // The crewmate as hostd lists it in Full bypass: its `approval` still says `auto` to an older reader.
-      final full = _modes('crewmate_full');
-      expect(full['approval'], 'auto');
-      expect(CrewmateEntry.fromJson(full).mode, PermissionMode.full);
-      expect(
-        CrewSettings.fromJson(_modes('settings_no_full')).allowFullBypass,
-        isFalse,
-      );
-      final r = HostRefusal.fromReply({
-        'ok': false,
-        'error': 'full bypass is not allowed on this crew',
-        ..._modes('refusal_full'),
-      });
-      expect(r.code, approvalFullDisabled);
-      expect(
-        said(_en, modeFailure(_en, r)),
-        _en.mobile_crew_mode_error_full_disabled,
-      );
-      expect(
-        said(_pt, modeFailure(_pt, r)),
-        _pt.mobile_crew_mode_error_full_disabled,
       );
       expect(
         said(_en, modeFailure(_en, r)),

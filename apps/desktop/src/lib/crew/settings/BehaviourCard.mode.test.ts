@@ -3,8 +3,8 @@ import "../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
-// A crewmate's permission mode in its settings (#1321): the kit's select shows the choice at once, asks before Full bypass,
-// and when the person declines it shows the mode hostd still has, with nothing sent.
+// A crewmate's permission mode in its settings (#1321): the kit's select shows the choice at once, and choosing Bypass
+// sends it at once, as `full` to an old crew server, whose own `bypass` still asks.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_c: string, a: { cmd: string; args: Record<string, unknown> }) => {
@@ -42,7 +42,7 @@ const settle = async () => {
 		await tick();
 	}
 };
-async function render() {
+async function render(old = {}) {
 	const crewmate = {
 		id: "c1",
 		name: "Ana",
@@ -58,7 +58,7 @@ async function render() {
 			name: "box",
 			crewmates: [crewmate],
 			ok: true,
-			policy: { default_approval: "ask", allow_bypass: true, allow_full_bypass: true },
+			policy: { default_approval: "ask", allow_bypass: true, ...old },
 		},
 	];
 	crew.selected = { hostKey: "ssh:me@box", crewmateId: "c1", hostName: "box" };
@@ -75,21 +75,18 @@ const trigger = (t) =>
 		.find((w) => w.querySelector("span[hidden]")?.textContent === "Permission mode")
 		?.querySelector("button");
 
-test("declining Full bypass shows the mode the crewmate has, and sends nothing", async () => {
-	const t = await render();
-	expect(trigger(t).textContent).toContain("Ask");
-	trigger(t).click();
-	await settle();
-	[...document.querySelectorAll('[role="option"]')]
-		.find((o) => o.textContent.trim() === "Full bypass")
-		.click();
-	await settle();
+for (const [server, old, sent] of [
+	["a new server", {}, "bypass"],
+	["an old server that allows Full bypass", { allow_full_bypass: true }, "full"],
+] as const) {
+	test(`choosing Bypass on ${server} asks nothing and sends ${sent}`, async () => {
+		const t = await render(old);
+		trigger(t).click();
+		await settle();
+		[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === "Bypass").click();
+		await settle();
 
-	expect(ask.current, "the person is asked first").not.toBeNull();
-	ask.current.resolve(false);
-	await settle();
-
-	expect(trigger(t).textContent).toContain("Ask");
-	expect(calls.some((c) => c.cmd === "crewmate_set_approval")).toBe(false);
-	expect(t.querySelector('[role="alert"]')).toBeNull();
-});
+		expect(ask.current).toBeNull();
+		expect(calls.find((c) => c.cmd === "crewmate_set_approval")?.args.mode).toBe(sent);
+	});
+}

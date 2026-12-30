@@ -23,10 +23,6 @@
     "deny": {
       "verdict": "deny"
     },
-    "needs_tap_bypass": {
-      "reason": "bypass",
-      "verdict": "needs_tap"
-    },
     "needs_tap_destructive": {
       "reason": "destructive",
       "verdict": "needs_tap"

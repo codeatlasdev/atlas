@@ -278,7 +278,7 @@ async fn configuration_changes_pause_and_the_crewmates_life_are_on_record() {
     let id = create_crewmate(&client, "Changer").await;
 
     client
-        .call("crewmate_update", json!({"id": id, "approval": "ask"}))
+        .call("crewmate_update", json!({"id": id, "approval": "edits"}))
         .await
         .unwrap();
     client
@@ -298,7 +298,7 @@ async fn configuration_changes_pause_and_the_crewmates_life_are_on_record() {
         .expect("mode change");
     assert_eq!(
         (approval["from"].as_str(), approval["to"].as_str()),
-        (Some("bypass"), Some("ask"))
+        (Some("ask"), Some("edits"))
     );
     let trig = cfg
         .iter()
@@ -491,7 +491,7 @@ async fn crewmate_audit_fixture_is_real_payload() {
         .await
         .unwrap();
     client
-        .call("crewmate_update", json!({"id": id, "approval": "ask"}))
+        .call("crewmate_update", json!({"id": id, "approval": "edits"}))
         .await
         .unwrap();
     run_task(&client, &id, "run the tests").await;

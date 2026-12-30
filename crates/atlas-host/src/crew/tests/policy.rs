@@ -53,51 +53,39 @@ fn message(reply: &Value) -> String {
 // ── the shipped defaults ─────────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_bypass_an_automatic_task_waits_for_a_person_before_rm_rf_and_the_owners_task_does_not()
-{
-    let rig = rig("claude", "bypass").await;
+async fn an_automatic_task_meets_the_destructive_rule_and_the_owners_task_does_not() {
+    let rig = rig("claude", "ask").await;
     store_task(&rig, "t-auto", Some("automatic"));
     store_task(&rig, "t-own", None);
 
-    // The same call from a task the owner started runs, as it always did.
-    assert_eq!(
-        rig.decided("t-own", "Bash", bash("rm -rf ~")).await,
-        json!({"behavior": "allow"})
-    );
-
+    // From a task the owner started only the mode asks; what no rule names is the mode's from any task.
+    for (task, cmd) in [
+        ("t-own", "rm -rf ~"),
+        ("t-auto", "git push origin feat/x"),
+        ("t-auto", "rm foo.txt"),
+    ] {
+        let (call, ev) = rig.held(task, "Bash", bash(cmd)).await;
+        assert!(ev["rule"].is_null(), "{task} {cmd}: {ev}");
+        rig.answer(&ev, false, None, None).await;
+        call.await.unwrap();
+    }
     let (call, ev) = rig.held("t-auto", "Bash", bash("rm -rf ~")).await;
     assert_eq!(ev["rule"]["id"], "default.destructive", "{ev}");
     assert!(ev.get("rail").is_none(), "a rule is not a rail: {ev}");
     rig.answer(&ev, false, None, Some("no")).await;
     assert_eq!(call.await.unwrap()["behavior"], "deny");
-
-    let held: Vec<Value> = rig
-        .audit("approval_decision")
-        .await
-        .into_iter()
-        .filter(|d| d["task_id"] == "t-auto")
-        .collect();
-    assert_eq!(held.len(), 1, "{held:?}");
+    let d = &rig.audit("approval_decision").await[0];
     assert_eq!(
-        (held[0]["source"].as_str(), held[0]["rule"].as_str()),
+        (d["source"].as_str(), d["rule"].as_str()),
         (Some("person"), Some("default.destructive")),
-        "{held:?}"
+        "{d}"
     );
-
-    // What no rule names keeps running in bypass, from the same task.
-    for ok in ["ls -la", "git push origin feat/x", "rm foo.txt"] {
-        assert_eq!(
-            rig.decided("t-auto", "Bash", bash(ok)).await,
-            json!({"behavior": "allow"}),
-            "{ok}"
-        );
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_to_main_from_an_automatic_or_delegated_task_is_denied_with_the_reason_and_audited()
 {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     store_task(&rig, "t-auto", Some("automatic"));
     store_task(&rig, "t-del", Some("delegated"));
     store_task(&rig, "t-own", None);
@@ -133,11 +121,12 @@ async fn a_push_to_main_from_an_automatic_or_delegated_task_is_denied_with_the_r
         .decided("t-auto", "Bash", bash("git push --force origin feat/x"))
         .await;
     assert_eq!(forced["behavior"], "deny", "{forced}");
-    assert_eq!(
-        rig.decided("t-own", "Bash", bash("git push origin main"))
-            .await,
-        json!({"behavior": "allow"})
-    );
+    let (call, ev) = rig
+        .held("t-own", "Bash", bash("git push origin main"))
+        .await;
+    assert!(ev["rule"].is_null(), "only the mode asks about it: {ev}");
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
 }
 
 // ── rules the owner writes ───────────────────────────────────────────────────
@@ -529,7 +518,7 @@ async fn an_unreadable_policy_file_holds_every_call_it_would_have_allowed() {
         r#"{"rules": [], "surprise": true}"#,
         r#"{"version": 99, "rules": []}"#,
     ] {
-        let rig = rig("claude", "bypass").await;
+        let rig = rig("claude", "ask").await;
         store_task(&rig, "t1", None);
         std::fs::create_dir_all(rig.dir.join("crew/policy")).unwrap();
         std::fs::write(rig.dir.join("crew/policy/crew.json"), junk).unwrap();
@@ -552,13 +541,12 @@ async fn an_unreadable_policy_file_holds_every_call_it_would_have_allowed() {
             "{got}"
         );
 
-        // Writing a valid policy repairs it; calls run again.
+        // Writing a valid policy repairs it.
         set(&rig, "crew", None, json!([])).await.unwrap();
-        assert_eq!(
-            rig.decided("t1", "Bash", bash("ls")).await,
-            json!({"behavior": "allow"}),
-            "{junk}"
-        );
+        let (call, ev) = rig.held("t1", "Bash", bash("ls")).await;
+        assert!(ev["rule"].is_null(), "{junk}: only the mode asks: {ev}");
+        rig.answer(&ev, false, None, None).await;
+        call.await.unwrap();
     }
 }
 

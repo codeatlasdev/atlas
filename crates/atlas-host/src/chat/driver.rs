@@ -179,6 +179,12 @@ pub(crate) struct Options {
     pub signed_in: Option<bool>,
 }
 
+/// The mode in which no action waits for the person: hostd says yes to every permission the engine asks for
+/// (`session::Inner::ask`). Named as claude names it, the engine whose modes a client already knows.
+pub(crate) const BYPASS: &str = "bypassPermissions";
+/// The mode in which the engine asks as it does in its terminal.
+pub(crate) const MANUAL: &str = "manual";
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Setting {
     Model,

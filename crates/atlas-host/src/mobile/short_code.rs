@@ -10,9 +10,10 @@
 //! good for one hour and is needed whole again for the next. The reader tries its own hour and the one before.
 //!
 //! What an attacker needs (an estimate, not a measurement of an attack): there are 30^10 ≈ 5.9e14 codes (49 bits),
-//! and each guess costs one argon2id run over 64 MiB (ARGON2_COST). To find one live code in its ten minutes takes
-//! half of them on average, about ARGON2_CORES; a whole table for one hour takes twice the work, about
-//! ARGON2_YEARS. Online, against the computer that shows the code, five wrong pairing tries cancel it, and wrong
+//! and each guess costs one argon2id run over 64 MiB (93 ms on one core of an M4 Pro; special hardware is faster by
+//! an amount not measured here). To find one live code in its ten minutes takes half of them on average, about
+//! 5e10 such cores; a whole table for one hour takes about 1.7 million core-years, and is dead with the hour.
+//! Online, against the computer that shows the code, five wrong pairing tries cancel it, and wrong
 //! invite codes are limited for each connecting node and in all, without cancelling anything.
 
 use std::path::PathBuf;

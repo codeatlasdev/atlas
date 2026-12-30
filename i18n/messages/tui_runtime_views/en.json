@@ -60,7 +60,7 @@
 	"tui_runtime_views_menu_start": "Start",
 	"tui_runtime_views_menu_stop": "Stop",
 	"tui_runtime_views_quit_attached_headline": "Detach leaves the services running in the runner.",
-	"tui_runtime_views_quit_attached_hint": "reattach: atlas dev · stop: atlas down",
+	"tui_runtime_views_quit_attached_hint": "reattach: atlas dev · stop: atlas dev stop",
 	"tui_runtime_views_quit_detach": "Detach",
 	"tui_runtime_views_quit_left": "{count} still stopping",
 	"tui_runtime_views_quit_owner_headline": "Quitting stops all services.",

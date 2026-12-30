@@ -150,7 +150,7 @@ Atlas deliberately never kills "whatever is listening on the configured port": o
 
 ### Sessions and hygiene
 
-`.pids` and the parent chain miss a process that **daemonized** (a browser a test run opened, a dev server that forked away: it is re-parented to init/launchd and no longer descends from the service). So everything Atlas starts belongs to a **session**: a service (`<run>:<service>`), an action (`<run>:action/<label>`), an interactive session (`<run>:session/<label>`), a hostd terminal (its id), an `atlas desktop --agent` instance. Each started root is recorded in `~/.atlas/hygiene/registry.json` with its owner `(pid, start time)` (a bare pid is reused; the start time names a process for good). How the rest of a session's tree is found depends on the OS:
+`.pids` and the parent chain miss a process that **daemonized** (a browser a test run opened, a dev server that forked away: it is re-parented to init/launchd and no longer descends from the service). So everything Atlas starts belongs to a **session**: a service (`<run>:<service>`), an action (`<run>:action/<label>`), an interactive session (`<run>:session/<label>`), a hostd terminal (its id), an `atlas app --agent` instance. Each started root is recorded in `~/.atlas/hygiene/registry.json` with its owner `(pid, start time)` (a bare pid is reused; the start time names a process for good). How the rest of a session's tree is found depends on the OS:
 
 - **Linux** reads `ATLAS_SESSION=<session>` from every process's environment (set last on every spawn, so a service's `env:` cannot retag its tree). It is inherited by every descendant, `setsid` and double forks included, so a daemonized grandchild is found even if nobody ever saw it. `ATLAS_SESSION_OWNER=<id>` beside it names the registry that started the process (12 hex characters of a hash of the registry's folder, so two hostds with different `ATLAS_HOSTD_DIR`, a dev build next to the app, never share one). A sweep only ends processes whose owner id is its own registry's, or an older tag without an owner whose session its registry recorded: it never takes another Atlas's processes for orphans because it does not know their session.
 - **macOS and Windows cannot read another process's environment** (macOS with SIP returns argv but no environment, even for the same user; Windows has no API). There the owner **records membership while it lives**: at spawn and every 2 s (`atlas dev` on its health tick, hostd on its own tick, an action every second) it snapshots the process table and records every descendant of each live root as `(pid, start)`. A grandchild that later daemonizes and is re-parented to launchd is still known, because it was seen under its root first. **The window:** a process that forks and detaches between two snapshots (under about 2 s) is never seen and escapes on macOS and Windows. This is a limit of the OS, not something to tune away; `atlas doctor --hygiene` says it.
@@ -160,7 +160,7 @@ Then:
 - **Stop, action end, terminal close:** after the tree kill, every live process of the session (tag, recorded member, current tree of the root) is ended: SIGTERM, a 2 to 3 s grace, SIGKILL, on **exact pids**, re-checking each pid's start time right before every signal. Never a process group, never a negative pid, never by port; a recorded pid whose start time differs is a stranger and is never signalled.
 - **Owner died** (`atlas dev` SIGKILLed, hostd crashed): hostd records and checks every 2 s (one process-table read and a registry read) and reaps the orphaned sessions, so nothing recorded is left **within 10 s** (2 s + the 3 s grace). A standalone `atlas dev` with no hostd sweeps at the next start.
 - **A tag nobody registered** (Linux) is reaped only once the process is older than 60 s (a daemon spawns first and registers a few milliseconds later), by the periodic full sweep.
-- **Registered directories** (agent temp dirs, browser profiles, caches, and the directory of each `atlas desktop --agent` instance) have a size cap (default 512 MiB): the directory of a dead session is deleted whole, one over its cap loses its oldest entries first (an agent instance's directory is its HOME and is never trimmed while it runs, only removed whole once it is gone). Only paths in the registry are ever touched, and the registry is shared by every `atlas dev`, hostd and the desktop, so a sweep never removes a directory younger than 60 s (it is registered before its session's first process is) or one whose owner still runs; it refuses to register a relative path, `/`, a top-level system folder or your home.
+- **Registered directories** (agent temp dirs, browser profiles, caches, and the directory of each `atlas app --agent` instance) have a size cap (default 512 MiB): the directory of a dead session is deleted whole, one over its cap loses its oldest entries first (an agent instance's directory is its HOME and is never trimmed while it runs, only removed whole once it is gone). Only paths in the registry are ever touched, and the registry is shared by every `atlas dev`, hostd and the desktop, so a sweep never removes a directory younger than 60 s (it is registered before its session's first process is) or one whose owner still runs; it refuses to register a relative path, `/`, a top-level system folder or your home.
 - **Spotlight (macOS):** every worktree root Atlas creates (`~/.atlas/worktrees`, the per-repo folder) and every directory it registers gets an empty `.metadata_never_index` file, so `mdworker` does not index `target/` and `node_modules` trees (a Mac froze while Spotlight indexed several fresh worktrees at once). Nothing is deleted or changed to do it.
 
 `atlas doctor --hygiene` shows all of this and `--fix` applies it ([cli](cli.md#atlas-doctor)); the desktop has the same in Settings > Workspaces > Hygiene; agents read it with the MCP tool `atlas_hygiene` (look only).
@@ -202,12 +202,12 @@ atlas dev --detach     start the runner and return        (prints pid, exit 0)
 atlas dev              attach a TUI to the runner          (same dashboard)
   D / q → Detach       leave; services keep running
 atlas dev              ...reattach any time, from any terminal
-atlas down             stop everything gracefully         (waits up to 15 s)
+atlas dev stop             stop everything gracefully         (waits up to 15 s)
 ```
 
 **Starting.** `--detach` loads and validates `atlas.yaml` and the selection in the foreground (errors print on your terminal and nothing starts), then re-executes `atlas dev --runner` in a new session (`setsid`: no controlling terminal, so closing your shell can never SIGHUP it or stop it with SIGTTIN/SIGTTOU) with stdin `/dev/null` and stdout/stderr in `.logs/runner.log` (truncated on every start; it holds lifecycle messages such as `● api: Running`, not service output, which is in the per-service disk logs). `--detach` returns once the runner answers on the socket, after the lock is held and before dependency install and infra are done (those proceed in the runner). If the runner exits during startup the last lines of `runner.log` are printed and the exit code is `1`. `--detach` never goes through the kill-prior path: it is refused or a no-op when an instance exists.
 
-**Who is a runner.** `--detach` and a foreground `--headless` run are the same engine; both report `mode: runner` in the status file and on `info`, and both can be attached to and stopped with `atlas down`. The only difference is stdout: `--headless` echoes service output, the daemon does not. An owner TUI reports `mode: tui` and refuses `subscribe`.
+**Who is a runner.** `--detach` and a foreground `--headless` run are the same engine; both report `mode: runner` in the status file and on `info`, and both can be attached to and stopped with `atlas dev stop`. The only difference is stdout: `--headless` echoes service output, the daemon does not. An owner TUI reports `mode: tui` and refuses `subscribe`.
 
 **Attaching.** Plain `atlas dev` first asks the lock holder who it is (`info`). A runner is attached to: the client keeps its own terminal, never takes the lock, never runs `kill_orphans`, never writes the status file or `.pids`, never stops services when it exits and loads no services of its own. An owner TUI keeps the kill/keep prompt. The client opens a `subscribe` connection (read-only stream) and sends its actions (`restart_service`, `stop_service`, `run_action` with `confirmed: true` after its own confirm modal) on separate short connections, the same requests MCP uses, so every guard (`already running`, `pause_services` resume by the runner) applies.
 
@@ -237,7 +237,7 @@ A client that disconnects (clean or not) is dropped on the next write or one-sec
 
 **Limits.** Interactive sessions (`session: true`) and the mobile device picker are owner-only (the runner refuses them with a clear error; the TUI shows a toast). The runner always kills the tunnel on exit. A TUI that owns its services cannot hand them to a runner while running: start the runner first (`atlas dev --detach`).
 
-**Stopping.** `atlas down`, the **Stop everything** choice in an attached TUI, SIGTERM/SIGHUP on the runner (and Ctrl-C of a foreground `--headless`) all run the normal [stop sequence](#stopping); clients receive `bye`.
+**Stopping.** `atlas dev stop`, the **Stop everything** choice in an attached TUI, SIGTERM/SIGHUP on the runner (and Ctrl-C of a foreground `--headless`) all run the normal [stop sequence](#stopping); clients receive `bye`.
 
 ## Files in `.logs/`
 
@@ -315,7 +315,7 @@ A row from an older atlas has none of these keys and reads as nothing known. `at
 |---|---|
 | `atlas dev` quit normally / detached | `0` |
 | `atlas dev --detach` | `0` started or already running / `1` failed |
-| `atlas down` | `0` stopped or not running / `1` still alive after 15 s |
+| `atlas dev stop` | `0` stopped or not running / `1` still alive after 15 s |
 | `atlas dev` without a terminal | `2` |
 | `atlas dev --status` | `0` running / `3` not running |
 | `atlas dev --ci` | `0` ok / `1` not ok / `130` interrupted |

@@ -39,7 +39,7 @@ Atlas only ever signals PIDs it spawned (recorded in `.logs/.pids`) and their de
 
 ## Can services outlive my terminal?
 
-Yes: `atlas dev --detach` starts a background runner. `atlas dev` attaches a TUI, `D` detaches, `atlas down` stops everything.
+Yes: `atlas dev --detach` starts a background runner. `atlas dev` attaches a TUI, `D` detaches, `atlas dev stop` stops everything.
 
 ## Can two worktrees run the same stack?
 

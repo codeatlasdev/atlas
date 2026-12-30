@@ -1,4 +1,4 @@
-//! `atlas wt`, `atlas term`, `atlas browser`, `atlas file` — control a running
+//! `atlas work`, `atlas term`, `atlas app browser`, `atlas app open` — control a running
 //! Atlas Desktop window over the control socket (`~/.atlas/desktop.sock`).
 
 use std::time::Duration;
@@ -34,18 +34,23 @@ fn jprint(v: &Value, json: bool) {
     }
 }
 
-// ---------- atlas wt ----------
+// ---------- atlas work ----------
 
 #[derive(Debug, Subcommand)]
 pub enum WtCommands {
     /// List worktrees, the ones Atlas did not create too
+    #[command(hide = true)]
     Ls {
+        #[arg(long)]
+        json: bool,
         /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
         repo: Option<String>,
     },
     /// Make a worktree that is ready to work in, locked for the caller, and print its path
     New {
+        #[arg(long)]
+        json: bool,
         /// Branch or folder name of the worktree
         name: String,
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -69,6 +74,8 @@ pub enum WtCommands {
     },
     /// Print the folder of a worktree
     Path {
+        #[arg(long)]
+        json: bool,
         /// Branch or folder name of the worktree
         name: String,
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -77,6 +84,8 @@ pub enum WtCommands {
     },
     /// Send the uncommitted work to `backup/<branch>` on the remote (origin); nothing in the worktree moves
     Save {
+        #[arg(long)]
+        json: bool,
         /// Branch or folder name; default: the worktree of the current folder
         name: Option<String>,
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -91,6 +100,8 @@ pub enum WtCommands {
     },
     /// Remove a worktree, only with proof that nothing is lost; the branch stays
     Done {
+        #[arg(long)]
+        json: bool,
         /// Branch or folder name of the worktree
         name: String,
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -102,6 +113,8 @@ pub enum WtCommands {
     },
     /// Bring back a removed worktree, or a saved one
     Restore {
+        #[arg(long)]
+        json: bool,
         /// Branch or folder name of the worktree
         name: String,
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -112,7 +125,10 @@ pub enum WtCommands {
         dry_run: bool,
     },
     /// What can go and what it frees
+    #[command(name = "clean")]
     Gc {
+        #[arg(long)]
+        json: bool,
         /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
         repo: Option<String>,
@@ -124,7 +140,10 @@ pub enum WtCommands {
         idle: u64,
     },
     /// Move worktrees created elsewhere into the home
+    #[command(hide = true)]
     Adopt {
+        #[arg(long)]
+        json: bool,
         /// Repository (path, or a project's name or id); default: the one of the current folder
         #[arg(long)]
         repo: Option<String>,
@@ -136,7 +155,10 @@ pub enum WtCommands {
         dead_sessions: bool,
     },
     /// Update name, unread or comment
+    #[command(hide = true)]
     Set {
+        #[arg(long)]
+        json: bool,
         id: String,
         #[arg(long)]
         name: Option<String>,
@@ -146,9 +168,17 @@ pub enum WtCommands {
         unread: Option<bool>,
     },
     /// Resolve the worktree containing a path
-    Current { path: Option<String> },
+    #[command(hide = true)]
+    Current {
+        #[arg(long)]
+        json: bool,
+        path: Option<String>,
+    },
     /// Drop records of worktrees git no longer has (dry run; no folder, branch or worktree is touched)
+    #[command(hide = true)]
     Tidy {
+        #[arg(long)]
+        json: bool,
         /// Write the changes
         #[arg(long)]
         apply: bool,
@@ -157,9 +187,16 @@ pub enum WtCommands {
         projects: bool,
     },
     /// Undo the last applied `tidy`
-    Untidy,
+    #[command(hide = true)]
+    Untidy {
+        #[arg(long)]
+        json: bool,
+    },
     /// Clone another checkout's `target/` into a worktree, without the builds of its own code (copy-on-write; prints JSON)
+    #[command(hide = true)]
     Seed {
+        #[arg(long)]
+        json: bool,
         /// The checkout whose `target/` to clone
         #[arg(long)]
         from: std::path::PathBuf,
@@ -169,20 +206,34 @@ pub enum WtCommands {
     },
 }
 
-#[derive(Debug, Args)]
-pub struct WtArgs {
-    #[command(subcommand)]
-    pub command: WtCommands,
-    #[arg(long, global = true)]
-    pub json: bool,
+impl WtCommands {
+    fn json(&self) -> bool {
+        match *self {
+            Self::Ls { json, .. }
+            | Self::New { json, .. }
+            | Self::Path { json, .. }
+            | Self::Save { json, .. }
+            | Self::Done { json, .. }
+            | Self::Restore { json, .. }
+            | Self::Gc { json, .. }
+            | Self::Adopt { json, .. }
+            | Self::Set { json, .. }
+            | Self::Current { json, .. }
+            | Self::Tidy { json, .. }
+            | Self::Untidy { json }
+            | Self::Seed { json, .. } => json,
+        }
+    }
 }
 
-impl AtlasCommand for WtArgs {
+impl AtlasCommand for WtCommands {
     async fn run(self) -> Result<()> {
-        let j = self.json;
-        let v = match self.command {
-            WtCommands::Tidy { apply, projects } => return tidy_cmd(apply, projects, j),
-            WtCommands::Untidy => {
+        let j = self.json();
+        let v = match self {
+            WtCommands::Tidy {
+                apply, projects, ..
+            } => return tidy_cmd(apply, projects, j),
+            WtCommands::Untidy { .. } => {
                 let report = tidy::undo(&registry::path().map_err(anyhow::Error::msg)?, None)
                     .map_err(anyhow::Error::msg)?;
                 if j {
@@ -192,7 +243,7 @@ impl AtlasCommand for WtArgs {
                 println!("{}", t!("cmd_link_tidy_restored", count = restored));
                 return Ok(());
             }
-            WtCommands::Seed { from, to } => {
+            WtCommands::Seed { from, to, .. } => {
                 let target = ["target".to_string()];
                 let plan = atlas_core::seed::plan(&from, &to, Some(&target));
                 serde_json::to_value(atlas_core::seed::run(&from, &to, plan))?
@@ -202,12 +253,13 @@ impl AtlasCommand for WtArgs {
                 name,
                 comment,
                 unread,
+                ..
             } => call(
                 "worktree_set",
                 json!({"id": id, "name": name, "comment": comment, "unread": unread}),
                 Duration::from_secs(10),
             )?,
-            WtCommands::Current { path } => {
+            WtCommands::Current { path, .. } => {
                 let cwd = path.unwrap_or_else(|| {
                     std::env::current_dir()
                         .map(|p| p.to_string_lossy().into_owned())
@@ -274,7 +326,7 @@ fn print_tidy(report: &tidy::Report, applied: bool, json: bool) -> Result<()> {
 
 // Atlas Desktop-side `atlas term` is implemented in hostd.rs; the CLI dispatcher
 // re-exports that impl unchanged. `TermArgs` is pub there; just re-export it.
-// ---------- atlas browser ----------
+// ---------- atlas app browser ----------
 
 #[derive(Debug, Subcommand)]
 pub enum BrowserCommands {
@@ -354,59 +406,53 @@ impl AtlasCommand for BrowserArgs {
     }
 }
 
-// ---------- atlas file ----------
+// ---------- atlas app open ----------
 
-#[derive(Debug, Subcommand)]
-pub enum FileCommands {
-    /// Open a file in the editor tab
-    Open {
-        path: String,
-        #[arg(long)]
-        worktree: Option<String>,
-    },
-    /// Open the Diff tab for a worktree
-    Diff {
-        #[arg(long)]
-        worktree: Option<String>,
-    },
-}
-
+/// `atlas app open`: a file in the editor tab.
 #[derive(Debug, Args)]
-pub struct FileArgs {
-    #[command(subcommand)]
-    pub command: FileCommands,
-    #[arg(long, global = true)]
-    pub json: bool,
+pub struct OpenArgs {
+    path: String,
+    #[arg(long)]
+    worktree: Option<String>,
+    #[arg(long)]
+    json: bool,
 }
 
-impl AtlasCommand for FileArgs {
+/// `atlas app diff`: the Diff tab of a worktree.
+#[derive(Debug, Args)]
+pub struct DiffArgs {
+    #[arg(long)]
+    worktree: Option<String>,
+    #[arg(long)]
+    json: bool,
+}
+
+fn here_or(worktree: Option<String>) -> String {
+    worktree.unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
+impl AtlasCommand for OpenArgs {
     async fn run(self) -> Result<()> {
-        let j = self.json;
-        let v = match self.command {
-            FileCommands::Open { path, worktree } => {
-                let cwd = std::env::current_dir()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let wt = worktree.unwrap_or(cwd);
-                call(
-                    "file_open",
-                    json!({"path": path, "worktree": wt}),
-                    Duration::from_secs(10),
-                )?
-            }
-            FileCommands::Diff { worktree } => {
-                let cwd = std::env::current_dir()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let wt = worktree.unwrap_or(cwd);
-                call(
-                    "diff_open",
-                    json!({"worktree": wt}),
-                    Duration::from_secs(10),
-                )?
-            }
-        };
-        jprint(&v, j);
+        let args = json!({"path": self.path, "worktree": here_or(self.worktree)});
+        jprint(
+            &call("file_open", args, Duration::from_secs(10))?,
+            self.json,
+        );
+        Ok(())
+    }
+}
+
+impl AtlasCommand for DiffArgs {
+    async fn run(self) -> Result<()> {
+        let args = json!({"worktree": here_or(self.worktree)});
+        jprint(
+            &call("diff_open", args, Duration::from_secs(10))?,
+            self.json,
+        );
         Ok(())
     }
 }

@@ -43,7 +43,7 @@ fn pushing_to_a_protected_base_at_the_strict_level_needs_the_push_grant() {
     w.branch("a", &[("a.txt", "x")]);
     let r = w.land_with(&["a"], AGENT, false);
     assert_eq!(statuses(&r), [("a", Status::Ready)], "{r:?}");
-    assert_eq!(r.changes[0].next.as_deref(), Some("atlas land a"));
+    assert_eq!(r.changes[0].next.as_deref(), Some("atlas work land a"));
     assert!(!w.on_main("a.txt"));
     assert_eq!(
         statuses(&w.land_with(&["a"], &granted("push"), false)),

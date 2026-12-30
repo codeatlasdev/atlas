@@ -97,7 +97,7 @@ fn a_turn_that_breaks_a_light_check_is_sent_back_once_and_stops_when_it_passes()
     assert!(said.contains("round 1 of 2"), "{said}");
     assert!(said.contains("lint: broken is here"), "{said}");
     assert!(
-        said.contains("Repeat it: atlas check --only lint"),
+        said.contains("Repeat it: atlas work check --only lint"),
         "{said}"
     );
     std::fs::remove_file(fx.root.join("broken")).unwrap();

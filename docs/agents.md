@@ -56,9 +56,9 @@ OMP runs a small extension (inside the Atlas plugin); Claude Code and Codex run 
 
 ### The stop gate
 
-In a project that declares checks ([`affected`](configuration.md#affected)), a turn that edited files does not end unchecked. When it ends (`Stop` in Claude Code and Codex, `session_stop` in omp) the hook compares the worktree with the last stop, or the start of the session. A turn that edited nothing, or a tree [`atlas check`](cli.md#atlas-check) already proved, gets silence. Otherwise the light checks the change reaches run, 20 s in all, and the ones already proven on these bytes are not repeated. A heavy check, or one that writes files, is never started by a hook.
+In a project that declares checks ([`affected`](configuration.md#affected)), a turn that edited files does not end unchecked. When it ends (`Stop` in Claude Code and Codex, `session_stop` in omp) the hook compares the worktree with the last stop, or the start of the session. A turn that edited nothing, or a tree [`atlas work check`](cli.md#atlas-work-check) already proved, gets silence. Otherwise the light checks the change reaches run, 20 s in all, and the ones already proven on these bytes are not repeated. A heavy check, or one that writes files, is never started by a hook.
 
-The agent is sent back when a light check failed (with its last lines and the command that repeats it) or, once per tree, to be told which checks nobody ran (`atlas check`). Two rounds per turn at most. A check that cannot run here (a missing install) is said to you with its setup command and does not send the agent back. Subagents are not gated, and anything wrong with the gate itself lets the agent stop. `agents: { stop_gate: false }` in `atlas.yaml` turns it off.
+The agent is sent back when a light check failed (with its last lines and the command that repeats it) or, once per tree, to be told which checks nobody ran (`atlas work check`). Two rounds per turn at most. A check that cannot run here (a missing install) is said to you with its setup command and does not send the agent back. Subagents are not gated, and anything wrong with the gate itself lets the agent stop. `agents: { stop_gate: false }` in `atlas.yaml` turns it off.
 
 After a tool call, a service of `atlas dev` that has turned `failed` is added to the agent's context once, with its last error line.
 

@@ -17,6 +17,16 @@ const INCIDENTS_TOLD: usize = 3;
 
 #[derive(Debug, Subcommand)]
 pub enum MachineCommands {
+    /// The machine-wide queue of heavy jobs (builds, test suites): who runs, who waits
+    Queue {
+        #[command(subcommand)]
+        command: super::heavy::HeavyCommands,
+    },
+    /// The task cache shared by every worktree: status, gc, clear
+    Cache {
+        #[command(subcommand)]
+        command: super::cache::CacheCommands,
+    },
     /// Cores, load, memory, disk and the heavy-job queue
     Status {
         #[arg(long)]
@@ -37,6 +47,8 @@ pub enum MachineCommands {
 impl AtlasCommand for MachineCommands {
     async fn run(self) -> Result<()> {
         match self {
+            Self::Queue { command } => command.run().await?,
+            Self::Cache { command } => command.run().await?,
             Self::Status { json } => {
                 let st = machine::status();
                 if json {

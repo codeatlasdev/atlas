@@ -1,7 +1,7 @@
 ---
 title: "Solução de problemas"
 source: troubleshooting.md
-source_sha: "94f56e55a85579add55cf084f16ac3cd7e25904b"
+source_sha: "a332769d74b71d96015ffeb88962606a39425a33"
 translation: machine
 ---
 
@@ -24,7 +24,7 @@ Comece com `atlas dev --status` (o que está rodando e em que estado) e `atlas v
 | Sintoma | Causa e correção |
 |---|---|
 | `atlas dev needs an interactive terminal` (saída 2) | O stdin ou o stdout não é um TTY. Em scripts e agentes, use `atlas dev --status`, `--ci`, `--headless` ou `--detach`. |
-| ``O `atlas dev` já está rodando (pid N)`` | Uma instância por diretório de projeto. Conecte-se com `atlas dev`, confira com `atlas dev --status` e pare com `atlas down`. |
+| ``O `atlas dev` já está rodando (pid N)`` | Uma instância por diretório de projeto. Conecte-se com `atlas dev`, confira com `atlas dev --status` e pare com `atlas dev stop`. |
 | `atlas.yaml: services.web.helth: unknown field` | Um erro de digitação. Chaves desconhecidas são erros em qualquer profundidade; a mensagem sugere o nome certo. Rode `atlas config check`. |
 | Um serviço fica em `starting` e depois vira `failed` com `start timeout: …` | Ele espera pela `port`, pela URL de `health` ou pelo `ready_log`. A nota na barra lateral diz qual (`waiting for :3001 (12s)`). Depois de `start_timeout` (padrão 60 s) ele é marcado como `failed` com o que esperava; o processo continua rodando e vira `running` se a verificação passar com atraso. Uma porta conta como aberta em `127.0.0.1` ou `::1`. Corrija a verificação ou a porta, ou aumente `start_timeout`. |
 | Um serviço está `failed` com `dependency X failed` | Uma dependência falhou, saiu com código diferente de zero ou desistiu de reiniciar. Corrija o `X` primeiro; os serviços que dependem dele iniciam sozinhos quando as condições valem, ou reinicie-os. |
@@ -61,15 +61,15 @@ A tabela completa está em [Configuração dos agentes](agents.md#solução-de-p
 
 | Sintoma | Causa e correção |
 |---|---|
-| O `atlas desktop` não consegue baixar o app | Confira a conexão e se a versão para a sua versão da CLI existe. `atlas desktop --status` mostra o que está instalado; `atlas desktop --install --latest` reinstala. |
+| O `atlas app` não consegue baixar o app | Confira a conexão e se a versão para a sua versão da CLI existe. `atlas app --status` mostra o que está instalado; `atlas app --install --latest` reinstala. |
 | `bun` ou `node` não encontrado dentro do app (`exit 127: sh: 1: bun: not found` na configuração da stack) | Um app aberto pelo Finder, pelo Dock ou por uma entrada de menu do Linux recebe um ambiente vazio. O Atlas lê o ambiente do seu shell de login na inicialização (como shell de login interativo, então `~/.bashrc`, `~/.zshrc` e `~/.config/fish/config.fish` valem); o erro de configuração mostra o `PATH` que o Atlas usou; Configurações → Integrações → Shell e links → *Shell dos seus projetos* mostra o que ele encontrou e tem **Recarregar agora**. Reinicie uma stack em execução depois de mudar. |
 | Os terminais usam o renderizador clássico com a GPU ligada, e as Configurações dizem que o host de terminais em execução é de uma versão mais antiga do Atlas | O daemon é anterior ao app e não pôde ser substituído ao vivo. Clique em **Reiniciar o host de terminais** em Configurações → Terminal quando nenhum terminal estiver ocupado. |
 | Linux: sem sons, e o log do app (ou `stderr.log`) tem `GStreamer element autoaudiosink not found` | Os plugins good do GStreamer não estão instalados (o `.deb`, o `.rpm`, o pacote do Arch e o AppImage os trazem; uma instalação feita à mão ou com `--nodeps` não). O Atlas então fica em silêncio em vez de iniciar um dispositivo de áudio que o WebKit não consegue abrir. Instale `gst-plugins-good` (`gstreamer1.0-plugins-good`, `gstreamer1-plugins-good`) e reinicie o Atlas. |
-| Linux: a página congelou no primeiro som, `atlas desktop debug eval` nunca responde, e o PipeWire roda sem gerenciador de sessão | Nada roteia os fluxos de áudio (sem WirePlumber nem `pipewire-media-session`), então o sink de áudio do WebKit espera para sempre. O Atlas detecta isso ao iniciar e fica em silêncio; inicie o gerenciador de sessão (`systemctl --user enable --now wireplumber`) e reinicie o Atlas para ter som. |
-| Um terminal fica em branco logo depois de abrir | Desligue *Terminal rápido (GPU)* em Configurações → Terminal para comparar com o renderizador xterm.js e abra uma issue com a saída de `atlas desktop debug logs`. |
+| Linux: a página congelou no primeiro som, `atlas app debug eval` nunca responde, e o PipeWire roda sem gerenciador de sessão | Nada roteia os fluxos de áudio (sem WirePlumber nem `pipewire-media-session`), então o sink de áudio do WebKit espera para sempre. O Atlas detecta isso ao iniciar e fica em silêncio; inicie o gerenciador de sessão (`systemctl --user enable --now wireplumber`) e reinicie o Atlas para ter som. |
+| Um terminal fica em branco logo depois de abrir | Desligue *Terminal rápido (GPU)* em Configurações → Terminal para comparar com o renderizador xterm.js e abra uma issue com a saída de `atlas app debug logs`. |
 | Uma worktree não foi apagada junto com a branch | A branch não passou por merge, então o Atlas a mantém (um toast avisa). Apague com `git branch -D` quando tiver certeza. |
-| `atlas wt` ou `atlas term` diz que o app não está rodando | Eles usam o `~/.atlas/desktop.sock`; abra o Atlas Desktop primeiro. O `atlas term` recorre ao hostd local quando o app está fechado. |
-| As versões do app e da CLI são diferentes | `atlas update` leva as duas para a mais recente; **Atualizar CLI e app**, no app, faz o mesmo. As stacks em execução mantêm a versão delas até `atlas down && atlas dev --detach`. |
+| `atlas work` ou `atlas term` diz que o app não está rodando | Eles usam o `~/.atlas/desktop.sock`; abra o Atlas Desktop primeiro. O `atlas term` recorre ao hostd local quando o app está fechado. |
+| As versões do app e da CLI são diferentes | `atlas update` leva as duas para a mais recente; **Atualizar CLI e app**, no app, faz o mesmo. As stacks em execução mantêm a versão delas até `atlas dev stop && atlas dev --detach`. |
 
 ### Linux: lentidão, travamentos ou quadros velhos
 
@@ -79,18 +79,18 @@ O Atlas Desktop no Linux pinta pelo WebKitGTK e desenha os terminais com xterm.j
 # 0. O que o Atlas viu: sessão, servidores de display, driver NVIDIA e toda variável WEBKIT_/GDK_/GSK_ definida.
 grep "linux graphics" ~/.atlas/desktop/app.log | tail -1
 # O que o GTK, o WebKit e os processos web dele imprimiram (janela em branco, EGL, GStreamer), também em "Copiar detalhes".
-# Fica guardado quando o Atlas inicia pelo lançador ou por `atlas desktop` (2 MiB, depois o anterior vira stderr.log.1);
+# Fica guardado quando o Atlas inicia pelo lançador ou por `atlas app` (2 MiB, depois o anterior vira stderr.log.1);
 # em um terminal, é impresso lá.
 tail -50 ~/.atlas/desktop/stderr.log
 
 # 1. Wayland + NVIDIA ("Error 71 (Protocol error)", janela em branco): não custa velocidade.
-__NV_DISABLE_EXPLICIT_SYNC=1 atlas desktop
+__NV_DISABLE_EXPLICIT_SYNC=1 atlas app
 
 # 2. Uma janela piscando ou em branco, "AcceleratedSurfaceDMABuf was unable to construct a complete framebuffer":
-WEBKIT_DISABLE_DMABUF_RENDERER=1 atlas desktop
+WEBKIT_DISABLE_DMABUF_RENDERER=1 atlas app
 
 # 3. Último recurso (a janela morre ao redimensionar): desliga a composição acelerada. Lento: toda mudança repinta a janela.
-WEBKIT_DISABLE_COMPOSITING_MODE=1 atlas desktop
+WEBKIT_DISABLE_COMPOSITING_MODE=1 atlas app
 ```
 
 Variáveis que você definiu ficam como estão. Ao reportar, inclua a linha `linux graphics` e qual das três ajudou.
@@ -98,9 +98,9 @@ Variáveis que você definiu ficam como estão. Ao reportar, inclua a linha `lin
 ### Depurar um build de debug
 
 ```bash
-atlas desktop debug info
-atlas desktop debug logs --level csp   # violações de CSP
-atlas desktop debug shot /tmp/x.png
+atlas app debug info
+atlas app debug logs --level csp   # violações de CSP
+atlas app debug shot /tmp/x.png
 ```
 
 ## Reportar um bug

@@ -1,4 +1,4 @@
-//! `atlas affected`: what the change affects, as the MCP tool `atlas_affected` answers it.
+//! `atlas work affected`: what the change affects, as the MCP tool `atlas_affected` answers it.
 
 use anyhow::Result;
 use atlas_i18n::t;

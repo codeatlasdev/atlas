@@ -61,7 +61,7 @@
 	"settings_updates_whats_new_relaunch": "Relaunch Atlas",
 	"settings_updates_whats_new_remind_later": "Remind me later",
 	"settings_updates_whats_new_review": "Review",
-	"settings_updates_whats_new_rollback_failed": "The CLI could not be rolled back: run {#code}atlas desktop --install{/code}.",
+	"settings_updates_whats_new_rollback_failed": "The CLI could not be rolled back: run {#code}atlas app --install{/code}.",
 	"settings_updates_whats_new_rollback_restored": "Atlas CLI stays on {version}; nothing is half updated.",
 	"settings_updates_whats_new_rollback_restored_unknown": "Atlas CLI stays on its previous version; nothing is half updated.",
 	"settings_updates_whats_new_skip_version": "Skip this version",

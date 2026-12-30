@@ -49,11 +49,6 @@ fn position(
     }
 }
 
-/// `atlas <path>` while main.rs still passes one word.
-pub fn open_path(word: &OsString, _line: Option<u32>) -> Result<()> {
-    open_paths(std::slice::from_ref(word), false)
-}
-
 /// `atlas <path>…`: open each in Atlas Desktop, like `code <path>`. Silent when it works; `json` says what opened.
 pub fn open_paths(words: &[OsString], json: bool) -> Result<()> {
     let opened = open_all(words);

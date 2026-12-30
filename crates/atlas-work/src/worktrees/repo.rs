@@ -1,4 +1,4 @@
-//! Who is asking and about which repository: what every `atlas wt` command starts from. Read from git, never only from
+//! Who is asking and about which repository: what every `atlas work` command starts from. Read from git, never only from
 //! the registry, so a worktree Atlas did not make is seen too.
 
 use std::collections::BTreeMap;
@@ -239,7 +239,7 @@ impl Repo {
             Refusal::new(
                 "wt.unknown",
                 format!("no worktree has the branch or folder {name}"),
-                Some("atlas wt ls".into()),
+                Some("atlas work ls".into()),
             )
         })
     }

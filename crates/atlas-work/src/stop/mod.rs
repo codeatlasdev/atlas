@@ -205,7 +205,7 @@ fn gate(turn: Turn) -> Option<Answer> {
     if !said.is_empty() {
         if !unrun.is_empty() {
             said.push_str(&format!(
-                "\nAlso not proven (a hook does not start them): {}. Run: atlas check",
+                "\nAlso not proven (a hook does not start them): {}. Run: atlas work check",
                 unrun.join(", ")
             ));
         }
@@ -228,7 +228,7 @@ fn gate(turn: Turn) -> Option<Answer> {
     // Not recorded, it would be said on every stop.
     save(&p.state, &state)?;
     Some(Answer::SendBack(format!(
-        "{header}\nThese checks are not proven for this tree: {}. A hook does not start them; run `atlas check` before you say the work is done.",
+        "{header}\nThese checks are not proven for this tree: {}. A hook does not start them; run `atlas work check` before you say the work is done.",
         unrun.join(", ")
     )))
 }

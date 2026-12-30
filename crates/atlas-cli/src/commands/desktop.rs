@@ -1,4 +1,4 @@
-//! `atlas desktop`: open Atlas Desktop, installing the release that matches this CLI
+//! `atlas app`: open Atlas Desktop, installing the release that matches this CLI
 //! when it is missing. The app ships as a release asset next to the CLI tarball
 //! (`Atlas-<version>-<platform>.app.tar.gz` on macOS, `Atlas-<version>-<platform>.AppImage` on
 //! Linux, see `desktop_linux.rs`, `Atlas-<version>-<platform>-setup.exe` on Windows, see
@@ -54,7 +54,7 @@ pub struct DesktopArgs {
     pub status: bool,
 
     /// Start an isolated instance for an agent (own HOME, hostd and debug socket; never on your desktop), print its
-    /// socket and exit. Debug builds only; drive it with `ATLAS_DEBUG_SOCK=<socket> atlas desktop debug …`
+    /// socket and exit. Debug builds only; drive it with `ATLAS_DEBUG_SOCK=<socket> atlas app debug …`
     #[arg(long, conflicts_with_all = ["install", "from", "dev", "sync", "latest", "no_open"])]
     pub agent: bool,
 
@@ -89,6 +89,12 @@ pub struct DesktopArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum DesktopSub {
+    /// Open a file in the editor tab
+    Open(super::wt::OpenArgs),
+    /// Open the Diff tab for a worktree
+    Diff(super::wt::DiffArgs),
+    /// Control the Atlas Desktop embedded browser: goto, snapshot, click, fill, screenshot
+    Browser(super::wt::BrowserArgs),
     /// Inspect a running debug build (console, CSP, eval, screenshot) — for agents
     #[command(subcommand)]
     Debug(super::desktop_debug::DebugCmd),
@@ -99,9 +105,19 @@ pub enum DesktopSub {
     Record(super::desktop_capture::RecordArgs),
 }
 
+impl DesktopSub {
+    /// Answers to scripts and agents: no update notice.
+    pub fn is_quiet(&self) -> bool {
+        matches!(self, Self::Open(_) | Self::Diff(_) | Self::Browser(_))
+    }
+}
+
 impl AtlasCommand for DesktopArgs {
     async fn run(self) -> Result<()> {
         match self.sub {
+            Some(DesktopSub::Open(a)) => return a.run().await,
+            Some(DesktopSub::Diff(a)) => return a.run().await,
+            Some(DesktopSub::Browser(a)) => return a.run().await,
             Some(DesktopSub::Debug(cmd)) => return super::desktop_debug::run(cmd),
             Some(DesktopSub::Capture(cmd)) => return super::desktop_capture::run(cmd),
             Some(DesktopSub::Record(a)) => return super::desktop_capture::record(a),
@@ -698,7 +714,7 @@ fn restart_agent(name: &str) -> Result<()> {
     super::desktop_agent::restart(name)
 }
 
-/// `atlas desktop --agent [--name N] [--scratch] [--stop]`: see `desktop_agent.rs`.
+/// `atlas app --agent [--name N] [--scratch] [--stop]`: see `desktop_agent.rs`.
 #[cfg(unix)]
 fn agent(stop: bool, gc: bool, name: Option<String>, scratch: bool) -> Result<()> {
     if gc {
@@ -794,7 +810,7 @@ mod tests {
         }
     }
 
-    // #268: `atlas desktop` on arm64 Linux asked for `Atlas-<v>-aarch64-unknown-linux-gnu.AppImage`, which release.yml
+    // #268: `atlas app` on arm64 Linux asked for `Atlas-<v>-aarch64-unknown-linux-gnu.AppImage`, which release.yml
     // never builds, and printed a download error.
     #[test]
     fn a_platform_the_release_has_no_desktop_for_says_so_instead_of_a_404() {

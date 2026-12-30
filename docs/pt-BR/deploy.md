@@ -1,7 +1,7 @@
 ---
 title: "Deploy"
 source: deploy.md
-source_sha: "154c8c23347bf417bcd9fb5da63a35b6da2b4ed7"
+source_sha: "ca1b936dab3619d17d37e55599350b80ecde44f6"
 translation: machine
 ---
 
@@ -31,7 +31,7 @@ Se um deploy é interrompido depois da troca (o host reiniciou, ou um `kill -9` 
 deploy:
   app: shop                 # [a-z0-9-]+, padrão: nome do projeto
   build: bun run build      # `sh -c` local na raiz do projeto (pule com --skip-build)
-  build_heavy: true         # opcional: roda o build pela fila de jobs pesados da máquina (`atlas run --heavy`)
+  build_heavy: true         # opcional: roda o build pela fila de jobs pesados da máquina (`atlas work run --heavy`)
   artifact: [dist, package.json, bun.lock]   # omita para enviar `git archive HEAD`
   targets:
     prod:

@@ -1,4 +1,4 @@
-//! Linux side of `atlas desktop`. On a distro that has a release package (Debian and Ubuntu: .deb,
+//! Linux side of `atlas app`. On a distro that has a release package (Debian and Ubuntu: .deb,
 //! Fedora and RHEL: .rpm, openSUSE: .rpm, Arch: pacman) the app is that package, installed as root
 //! after a confirmation (`atlas_core::distro`); elsewhere, or with `--appimage`, it is one AppImage
 //! (`Atlas-<version>-<platform>.AppImage`) installed as `~/.local/bin/atlas-desktop` with a menu
@@ -251,7 +251,7 @@ pub(super) fn native_manager() -> Option<PackageManager> {
 /// the app it put at `/usr/bin/atlas-desktop`. `None` means install the AppImage instead, after
 /// saying why on the terminal: nobody confirmed (no terminal and no `--yes`), the answer was no,
 /// or the install failed (a distro older than the package's WebKitGTK; the manager's own error is
-/// printed). A failure never leaves `atlas desktop` without an app.
+/// printed). A failure never leaves `atlas app` without an app.
 pub(super) fn install_package(pm: PackageManager, version: &str, yes: bool) -> Option<PathBuf> {
     match try_install_package(pm, version, yes) {
         Ok(app) => app,

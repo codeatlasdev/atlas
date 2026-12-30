@@ -1,4 +1,4 @@
-//! `atlas land` on real repositories: a bare origin, the author's clone and a `gh` that is a script over that origin.
+//! `atlas work land` on real repositories: a bare origin, the author's clone and a `gh` that is a script over that origin.
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;

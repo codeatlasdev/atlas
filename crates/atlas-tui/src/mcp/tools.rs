@@ -50,7 +50,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_work_status",
-        description: "Read-only; starts nothing. What is going on in this repository, to read before you start or remove work: {ok, base, rows[], machine, missing[]}. One row per git worktree and per open pull request without one: {branch, head, worktree {path, main, holder {kind, id, reason}, mine, alive, processes, dirty, unpushed}, behind, conflicts, on_base, pr, ci, proof {at, by, fresh} (the last `atlas check` of this tree), last_activity (unix s), group (here|working|needs_you|idle|can_go; rows come in that order), agents[], overlaps[] {branch, path, files, uncommitted, conflicts} (other worktrees changing the same files; `conflicts` is what a merge of the two heads would hit, uncommitted files are not tested), next (one command to run, or null), why, why_code, needs_person}. A source that could not be read (hostd, GitHub, a worktree) is in `missing`, never silently absent. The same document as `atlas status --json`.",
+        description: "Read-only; starts nothing. What is going on in this repository, to read before you start or remove work: {ok, base, rows[], machine, missing[]}. One row per git worktree and per open pull request without one: {branch, head, worktree {path, main, holder {kind, id, reason}, mine, alive, processes, dirty, unpushed}, behind, conflicts, on_base, pr, ci, proof {at, by, fresh} (the last `atlas work check` of this tree), last_activity (unix s), group (here|working|needs_you|idle|can_go; rows come in that order), agents[], overlaps[] {branch, path, files, uncommitted, conflicts} (other worktrees changing the same files; `conflicts` is what a merge of the two heads would hit, uncommitted files are not tested), next (one command to run, or null), why, why_code, needs_person}. A source that could not be read (hostd, GitHub, a worktree) is in `missing`, never silently absent. The same document as `atlas work status --json`.",
         schema: schema_no_args,
         control: None,
     },
@@ -98,7 +98,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_up",
-        description: "Start this project's stack in the background (the `atlas dev --detach` runner) and return its status once the runner is up and has written its first heartbeat. Idempotent: when atlas dev is already running (yours or the developer's) it starts nothing and returns the current status with `started: false`. Pass `wait_ready: true` to also block until every service is running and healthy (same wait as atlas_wait_ready, `timeout_s` 1-600, default 60); otherwise services are still starting: call atlas_wait_ready. The developer's later `atlas dev` attaches to this runner instead of starting a second one, and `atlas down` stops it; there is NO tool that stops the whole stack. This is the only way for you to start the stack: never run `atlas dev` in a shell. Needs a valid atlas.yaml (or a detectable project); an invalid one is returned as the error. The project's `agents:` policy may deny it (key `up`, allowed by default): then ask the developer to start it.",
+        description: "Start this project's stack in the background (the `atlas dev --detach` runner) and return its status once the runner is up and has written its first heartbeat. Idempotent: when atlas dev is already running (yours or the developer's) it starts nothing and returns the current status with `started: false`. Pass `wait_ready: true` to also block until every service is running and healthy (same wait as atlas_wait_ready, `timeout_s` 1-600, default 60); otherwise services are still starting: call atlas_wait_ready. The developer's later `atlas dev` attaches to this runner instead of starting a second one, and `atlas dev stop` stops it; there is NO tool that stops the whole stack. This is the only way for you to start the stack: never run `atlas dev` in a shell. Needs a valid atlas.yaml (or a detectable project); an invalid one is returned as the error. The project's `agents:` policy may deny it (key `up`, allowed by default): then ask the developer to start it.",
         schema: schema_up,
         control: None,
     },
@@ -158,37 +158,37 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_heavy_status",
-        description: "Read-only. The machine-wide queue of heavy jobs (builds, test suites, benches) shared by every project, worktree and agent on this machine: {slots, load, mem_available_pct, running[], queued[]}; each job has {label, command, cwd, project, pid, state, queued_at, started_at (unix ms), age_s, avg_s (average of past runs of the label), eta_s (seconds until it ends, or starts)}. While the computer is short of memory it also has pressure_episode {since, cause: {name, project, session, mem}}: run a narrow test, not the whole suite. Works without `atlas dev`. Agents MUST run heavy commands (cargo build/test, bun run check, e2e, benches) through `atlas run --heavy [--label X] -- <cmd…>`, never directly: it waits its turn (at most `slots` jobs run at once, first come first served), passes stdout/stderr through and returns the command's exit code. Check this tool to see who holds the slots and how long the wait will be.",
+        description: "Read-only. The machine-wide queue of heavy jobs (builds, test suites, benches) shared by every project, worktree and agent on this machine: {slots, load, mem_available_pct, running[], queued[]}; each job has {label, command, cwd, project, pid, state, queued_at, started_at (unix ms), age_s, avg_s (average of past runs of the label), eta_s (seconds until it ends, or starts)}. While the computer is short of memory it also has pressure_episode {since, cause: {name, project, session, mem}}: run a narrow test, not the whole suite. Works without `atlas dev`. Agents MUST run heavy commands (cargo build/test, bun run check, e2e, benches) through `atlas work run --heavy [--label X] -- <cmd…>`, never directly: it waits its turn (at most `slots` jobs run at once, first come first served), passes stdout/stderr through and returns the command's exit code. Check this tool to see who holds the slots and how long the wait will be.",
         schema: schema_no_args,
         control: None,
     },
     ToolDef {
         name: "atlas_heavy_submit",
-        description: "Queue an atlas.yaml action (a build, a test suite) as a heavy job and return at once with {id, label, log, wait}; follow it with atlas_heavy_wait. Use it instead of running a long command yourself: your tool deadline cannot kill the wait, and waiting again never starts it twice. The job is cancelled when your session ends. Only declared actions, by key or label (see atlas_config); an action with a `confirm` message is refused until confirmed=true, after the user agreed. Any other command: `atlas run --heavy --detach --json -- <cmd>` in your shell.",
+        description: "Queue an atlas.yaml action (a build, a test suite) as a heavy job and return at once with {id, label, log, wait}; follow it with atlas_heavy_wait. Use it instead of running a long command yourself: your tool deadline cannot kill the wait, and waiting again never starts it twice. The job is cancelled when your session ends. Only declared actions, by key or label (see atlas_config); an action with a `confirm` message is refused until confirmed=true, after the user agreed. Any other command: `atlas work run --heavy --detach --json -- <cmd>` in your shell.",
         schema: schema_run_action,
         control: None,
     },
     ToolDef {
         name: "atlas_heavy_wait",
-        description: "Read-only; starts nothing. What became of a job submitted with atlas_heavy_submit or `atlas run --heavy --detach`: {id, label, state, exit_code, position, eta_s, log}, where state is queued | running | done | cancelled | lost and `log` is the file with its output. Returns as soon as it ends, or after timeout_s (default 60, at most 240) with where it stands: call again to keep waiting.",
+        description: "Read-only; starts nothing. What became of a job submitted with atlas_heavy_submit or `atlas work run --heavy --detach`: {id, label, state, exit_code, position, eta_s, log}, where state is queued | running | done | cancelled | lost and `log` is the file with its output. Returns as soon as it ends, or after timeout_s (default 60, at most 240) with where it stands: call again to keep waiting.",
         schema: schema_heavy_wait,
         control: None,
     },
     ToolDef {
         name: "atlas_last_result",
-        description: "Read-only. The last outcome of a task, atlas.yaml action or command that ran through the machine-wide task cache (`atlas run --cache`, or an action with a `cache:` block), whichever worktree or agent ran it: {name, command, project, key, hit, exit, duration_ms, at (unix ms), log_tail (last ~2 KiB, both streams), saved_ms (only on a hit)}. `hit: true` means the result came from the cache and nothing ran (duration_ms is how long the command took when it really ran); `hit: false` means it ran. Failures are reported too (exit != 0) although only exit 0 is cached. Ask before rerunning a build or test suite: if another agent already ran it on the same bytes, `atlas run --cache -- <cmd>` returns that result in milliseconds. `name` is the action label, the `--label` or the command line. Works without `atlas dev`.",
+        description: "Read-only. The last outcome of a task, atlas.yaml action or command that ran through the machine-wide task cache (`atlas work run --cache`, or an action with a `cache:` block), whichever worktree or agent ran it: {name, command, project, key, hit, exit, duration_ms, at (unix ms), log_tail (last ~2 KiB, both streams), saved_ms (only on a hit)}. `hit: true` means the result came from the cache and nothing ran (duration_ms is how long the command took when it really ran); `hit: false` means it ran. Failures are reported too (exit != 0) although only exit 0 is cached. Ask before rerunning a build or test suite: if another agent already ran it on the same bytes, `atlas work run --cache -- <cmd>` returns that result in milliseconds. `name` is the action label, the `--label` or the command line. Works without `atlas dev`.",
         schema: schema_last_result,
         control: None,
     },
     ToolDef {
         name: "atlas_affected",
-        description: "Read-only; starts nothing. What a change affects, so you run the few things it can break instead of the whole suite: {source, base, files_from, files, tasks, tests, routes, builds}. `files` defaults to this worktree's change: committed since the merge base with `base` (default origin/main, else main), plus staged, unstaged and untracked files (ignored files do not count); pass `files` (project-relative or absolute paths) to ask about a change you have not made yet. `source` says which graph answered: `command` (the project's plugin declared as `affected: {command}` in atlas.yaml, e.g. its test graph or route-impact script), `rules` (the `affected: {rules}` the project declared: globs to tasks, tests, routes, builds) or `cache_inputs` (fallback: the atlas.yaml actions whose `cache.inputs` globs match a changed file, listed in `tasks` by label; `tests`, `routes` and `builds` are empty then because nothing declares them). Empty lists mean nothing declared is affected. A failing plugin is an error, never a silent fallback. Next: `atlas_estimate` the tasks, then run them with `atlas run --cache` (add `--heavy` for builds and suites).",
+        description: "Read-only; starts nothing. What a change affects, so you run the few things it can break instead of the whole suite: {source, base, files_from, files, tasks, tests, routes, builds}. `files` defaults to this worktree's change: committed since the merge base with `base` (default origin/main, else main), plus staged, unstaged and untracked files (ignored files do not count); pass `files` (project-relative or absolute paths) to ask about a change you have not made yet. `source` says which graph answered: `command` (the project's plugin declared as `affected: {command}` in atlas.yaml, e.g. its test graph or route-impact script), `rules` (the `affected: {rules}` the project declared: globs to tasks, tests, routes, builds) or `cache_inputs` (fallback: the atlas.yaml actions whose `cache.inputs` globs match a changed file, listed in `tasks` by label; `tests`, `routes` and `builds` are empty then because nothing declares them). Empty lists mean nothing declared is affected. A failing plugin is an error, never a silent fallback. Next: `atlas_estimate` the tasks, then run them with `atlas work run --cache` (add `--heavy` for builds and suites).",
         schema: schema_affected,
         control: None,
     },
     ToolDef {
         name: "atlas_estimate",
-        description: "Read-only; runs nothing. What running a task would cost right now: {name, command, project, runs, median_ms, p90_ms, sources, would_hit, saved_ms, key, key_error, run_with, note, queue}. The duration is the median and p90 of runs that really happened (the task cache's recorded runs, else the heavy queue's history of the same label; `runs: 0` and null durations when it never ran: no guess is made). `would_hit: true` means an identical run (same command, same input bytes as on disk now, same declared env and tools) is stored, so `run_with` returns it in milliseconds from any worktree and `saved_ms` is what that saves; it turns false the moment you edit an input. `queue` is the machine-wide heavy queue: {slots, running, queued, load, mem_available_pct, wait_eta_s (seconds until a slot frees for you, 0 when one is free, null when unknown)}: with many jobs ahead, run the cheap checks first. Pass `action` (an atlas.yaml action label or key; its `cache:` block defines the key) or `command` (+ optional `inputs`/`outputs`/`env`/`tools`/`label`, the same as the `atlas run --cache` flags, so the key matches). An action without a `cache:` block has durations but no key (`note` says so). `run_with` is the exact command line to run it through the cache.",
+        description: "Read-only; runs nothing. What running a task would cost right now: {name, command, project, runs, median_ms, p90_ms, sources, would_hit, saved_ms, key, key_error, run_with, note, queue}. The duration is the median and p90 of runs that really happened (the task cache's recorded runs, else the heavy queue's history of the same label; `runs: 0` and null durations when it never ran: no guess is made). `would_hit: true` means an identical run (same command, same input bytes as on disk now, same declared env and tools) is stored, so `run_with` returns it in milliseconds from any worktree and `saved_ms` is what that saves; it turns false the moment you edit an input. `queue` is the machine-wide heavy queue: {slots, running, queued, load, mem_available_pct, wait_eta_s (seconds until a slot frees for you, 0 when one is free, null when unknown)}: with many jobs ahead, run the cheap checks first. Pass `action` (an atlas.yaml action label or key; its `cache:` block defines the key) or `command` (+ optional `inputs`/`outputs`/`env`/`tools`/`label`, the same as the `atlas work run --cache` flags, so the key matches). An action without a `cache:` block has durations but no key (`note` says so). `run_with` is the exact command line to run it through the cache.",
         schema: schema_estimate,
         control: None,
     },
@@ -244,7 +244,7 @@ fn schema_last_result() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "Action label, `atlas run --label` value or the exact command line."},
+            "name": {"type": "string", "description": "Action label, `atlas work run --label` value or the exact command line."},
             "project": {"type": "string", "description": "Only runs of this project (the folder name of its root). Omit for any."}
         },
         "required": ["name"],
@@ -268,8 +268,8 @@ fn schema_estimate() -> Value {
         "type": "object",
         "properties": {
             "action": {"type": "string", "description": "An atlas.yaml action, by label (case-insensitive) or key (see atlas_config). Give this or `command`."},
-            "command": {"type": "string", "description": "A command line, as you would pass it to `atlas run --cache -- <cmd>`. Give this or `action`."},
-            "label": {"type": "string", "description": "With `command`: the `atlas run --label` it runs under (its history is looked up by it). Default: the command line."},
+            "command": {"type": "string", "description": "A command line, as you would pass it to `atlas work run --cache -- <cmd>`. Give this or `action`."},
+            "label": {"type": "string", "description": "With `command`: the `atlas work run --label` it runs under (its history is looked up by it). Default: the command line."},
             "inputs": {"type": "array", "items": {"type": "string"}, "description": "With `command`: the `--input` globs (default: every file git would not ignore)."},
             "outputs": {"type": "array", "items": {"type": "string"}, "description": "With `command`: the `--output` paths."},
             "env": {"type": "array", "items": {"type": "string"}, "description": "With `command`: the `--env` variable names."},
@@ -283,7 +283,7 @@ fn schema_heavy_wait() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": {"type": "string", "description": "The id atlas_heavy_submit or `atlas run --heavy --detach` returned."},
+            "id": {"type": "string", "description": "The id atlas_heavy_submit or `atlas work run --heavy --detach` returned."},
             "timeout_s": {"type": "integer", "minimum": 0, "maximum": 240, "default": 60, "description": "How long to wait for the job to end before answering with where it stands."}
         },
         "required": ["id"],
@@ -489,7 +489,7 @@ fn schema_tidy() -> Value {
     })
 }
 
-/// `atlas wt tidy` in a child: the registry and git belong to the CLI, not to this crate.
+/// `atlas work tidy` in a child: the registry and git belong to the CLI, not to this crate.
 async fn tidy_tool(args: &Value) -> ToolResult {
     let flag = |k: &str| args[k].as_bool().unwrap_or(false);
     let mut argv = vec!["wt", if flag("undo") { "untidy" } else { "tidy" }, "--json"];
@@ -839,7 +839,7 @@ async fn machine_why_tool() -> ToolResult {
     .map_err(|e| e.to_string())?
 }
 
-/// The heavy-job queue (`atlas heavy status --json`): machine-wide, so it needs no project.
+/// The heavy-job queue (`atlas machine queue status --json`): machine-wide, so it needs no project.
 fn heavy_status_tool() -> ToolResult {
     let st = atlas_core::heavy::Dir::default_dir().status(atlas_core::heavy::slots());
     heavy_status_json(&st, &atlas_core::paths::atlas_home())
@@ -862,7 +862,7 @@ fn last_result_in(cache: &atlas_core::taskcache::Cache, args: &Value) -> ToolRes
     let project = opt_str(args, "project")?;
     let found = cache
         .last_result(name, project)
-        .ok_or_else(|| format!("no cached or recorded run named '{name}' (run it with `atlas run --cache --label {name} -- <cmd>`)"))?;
+        .ok_or_else(|| format!("no cached or recorded run named '{name}' (run it with `atlas work run --cache --label {name} -- <cmd>`)"))?;
     serde_json::to_string_pretty(&found).map_err(|e| e.to_string())
 }
 
@@ -893,7 +893,7 @@ pub(crate) fn url_tool(root: &Path, args: &Value) -> ToolResult {
     }
 }
 
-/// `atlas_share` (#882): `atlas share <service> --detach --json` (or `--stop`), after the `agents:` policy, which denies
+/// `atlas_share` (#882): `atlas dev share <service> --detach --json` (or `--stop`), after the `agents:` policy, which denies
 /// opening a share unless the project allows it. Closing one is always allowed: it only takes the service off the internet.
 async fn share_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
     use crate::control::audit::{self, AuditEntry, Outcome};

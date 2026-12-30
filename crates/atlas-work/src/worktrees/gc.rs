@@ -1,4 +1,4 @@
-//! `atlas wt gc`: landed worktrees go through [`done`](super::done); idle ones give back only what their tools rebuild.
+//! `atlas work clean`: landed worktrees go through [`done`](super::done); idle ones give back only what their tools rebuild.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -73,7 +73,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 on_base: Some(OnBase::Yes),
                 ..facts()
             },
-            Some("atlas wt save b"),
+            Some("atlas work save b"),
             false,
         ),
         (
@@ -82,7 +82,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 tree: with(&|t| (t.dirty, t.locked) = (Some(1), false)),
                 ..facts()
             },
-            Some("atlas wt save b"),
+            Some("atlas work save b"),
             true,
         ),
         (
@@ -110,7 +110,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 on_base: Some(OnBase::Yes),
                 ..facts()
             },
-            Some("atlas wt done b"),
+            Some("atlas work done b"),
             false,
         ),
         (
@@ -130,7 +130,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 on_base: Some(OnBase::New),
                 ..facts()
             },
-            Some("atlas wt done b"),
+            Some("atlas work done b"),
             false,
         ),
         (
@@ -158,7 +158,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 pr: Some((3, false, true)),
                 ..facts()
             },
-            Some("atlas wt new b"),
+            Some("atlas work new b"),
             true,
         ),
         (
@@ -256,7 +256,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 behind: Some(2),
                 ..facts()
             },
-            Some("atlas land 3"),
+            Some("atlas work land 3"),
             false,
         ),
         (
@@ -266,17 +266,17 @@ fn every_row_of_the_table_has_one_next_command() {
                 ci: Some(&green),
                 ..facts()
             },
-            Some("atlas land 3 --dry-run"),
+            Some("atlas work land 3 --dry-run"),
             true,
         ),
-        ("pushed, no proof", facts(), Some("atlas check"), false),
+        ("pushed, no proof", facts(), Some("atlas work check"), false),
         (
             "pushed, green CI but no proof",
             Facts {
                 ci: Some(&green),
                 ..facts()
             },
-            Some("atlas check"),
+            Some("atlas work check"),
             false,
         ),
         (
@@ -285,7 +285,7 @@ fn every_row_of_the_table_has_one_next_command() {
                 proven: true,
                 ..facts()
             },
-            Some("atlas land b"),
+            Some("atlas work land b"),
             false,
         ),
     ];
@@ -311,6 +311,6 @@ fn a_pasted_command_cannot_run_what_a_branch_name_says() {
     };
     assert_eq!(
         decide(&f).next.unwrap(),
-        r#"atlas wt new 'x;rm -rf '\''~'\'''"#
+        r#"atlas work new 'x;rm -rf '\''~'\'''"#
     );
 }

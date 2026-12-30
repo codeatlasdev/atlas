@@ -57,6 +57,6 @@
 	"tui_runtime_app_toast_wrap_off": "Toast of the TUI. After the W key.",
 	"tui_runtime_app_toast_wrap_on": "Toast of the TUI. After the W key.",
 	"tui_runtime_app_update_offer": "Body of the TUI modal offering an update on exit. {version} is the new version.",
-	"tui_runtime_app_update_offer_runner": "Same modal in a TUI attached to a runner. {command} is `atlas down && atlas dev --detach`.",
+	"tui_runtime_app_update_offer_runner": "Same modal in a TUI attached to a runner. {command} is `atlas dev stop && atlas dev --detach`.",
 	"tui_runtime_app_update_title": "Title of the TUI modal offering an update on exit."
 }

@@ -45,7 +45,7 @@ pub fn workspace_dir(s: &serde_json::Map<String, Value>) -> PathBuf {
 }
 
 /// The folder a new worktree of the checkout `root` on this machine goes into: the one rule of hostd (phone) and the
-/// desktop (its window and `atlas wt create`).
+/// desktop (its window and `atlas work new`).
 pub fn parent_for(s: &serde_json::Map<String, Value>, root: &Path) -> PathBuf {
     let workspace = workspace_dir(s);
     if setting(s, "nestWorkspaces").as_deref() == Some("false") {

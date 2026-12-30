@@ -449,7 +449,7 @@ fn trust_tells_an_agent_what_to_run_and_once_done_urls_are_https() {
     let v: Value = serde_json::from_slice(&agent.stdout).unwrap();
     assert_eq!(
         (v["needs"].as_str(), v["command"].as_str()),
-        (Some("trust"), Some("atlas proxy trust"))
+        (Some("trust"), Some("atlas dev proxy trust"))
     );
     assert!(!home.path().join(".atlas/proxy/ca.trusted").exists());
     let printed = with(&[], &["proxy", "trust", "--print"]);

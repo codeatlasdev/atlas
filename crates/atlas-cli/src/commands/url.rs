@@ -1,4 +1,4 @@
-//! `atlas url <service>`: where one service answers, for a person (`open $(atlas url web)`) or a script (`--json`).
+//! `atlas dev url <service>`: where one service answers, for a person (`open $(atlas dev url web)`) or a script (`--json`).
 
 use anyhow::Result;
 use atlas_core::util::expand_tilde;

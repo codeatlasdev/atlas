@@ -1,5 +1,5 @@
 //! `atlas run [--heavy] [--cache] -- <cmd…>`: run a command through the machine-wide queue of heavy
-//! jobs (`atlas_core::heavy`) and/or the task cache (`run_cache`), and `atlas heavy status`: who
+//! jobs (`atlas_core::heavy`) and/or the task cache (`run_cache`), and `atlas machine queue status`: who
 //! holds the slots, who waits, ETAs.
 
 use std::path::Path;
@@ -93,7 +93,7 @@ pub struct RunArgs {
     /// Run the command at its own priority; by default it runs under `nice -n 10` (Unix).
     #[arg(long)]
     pub no_nice: bool,
-    /// Queue the job in a process of its own and print its id at once; `atlas heavy wait <id>` follows it. The job is
+    /// Queue the job in a process of its own and print its id at once; `atlas machine queue wait <id>` follows it. The job is
     /// cancelled when the session that submitted it ends.
     #[arg(long, requires = "heavy", conflicts_with = "cache")]
     pub detach: bool,
@@ -757,7 +757,7 @@ fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
     s
 }
 
-/// The `atlas heavy status` table.
+/// The `atlas machine queue status` table.
 pub fn render(out: Out, tag: &str, st: &Status) -> String {
     // The header is a list of parts (busy, waiting, and the load and memory when known), joined by commas.
     let mut parts = vec![

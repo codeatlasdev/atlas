@@ -1,4 +1,4 @@
-//! `atlas land --list`: what waits and why, read from git and GitHub at the moment of asking.
+//! `atlas work land --list`: what waits and why, read from git and GitHub at the moment of asking.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

@@ -106,7 +106,7 @@ How the pointer behaves over a GPU terminal (`terminal/pointer.ts` decides, `atl
 | ⌘-click | opens the link per **Open links in** (Settings → Integrations → Shell & links), or the file at its line; elsewhere it is a plain click |
 | program owns the mouse | plain press, drag, release and wheel go to the program; ⇧ gives the selection back to Atlas (⌘ keeps links) |
 
-The selection is anchored to the text, not the screen: streaming output moves it up into the scrollback with the text it covers, and copy-on-select (`terminal.copy_on_select`) copies when the button goes up. `term_pointer_state` (debug bridge) returns the selection kind and cells, the underlined link and the scroll offset: `atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_pointer_state",{tab:"<tab id>"})'`. Not done: a drag after a double-click on a URL grows by cells, not by words; no per-file existence check for ⌘-click (only for the underline).
+The selection is anchored to the text, not the screen: streaming output moves it up into the scrollback with the text it covers, and copy-on-select (`terminal.copy_on_select`) copies when the button goes up. `term_pointer_state` (debug bridge) returns the selection kind and cells, the underlined link and the scroll offset: `atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_pointer_state",{tab:"<tab id>"})'`. Not done: a drag after a double-click on a URL grows by cells, not by words; no per-file existence check for ⌘-click (only for the underline).
 
 **Select command output.** ⇧⌘Y selects the output of the last finished command (between OSC 133 `C` and `D`, never the prompt or command line) and copies it; pressing it again walks back to the command before. A command that printed nothing is skipped, and so is one still running. Not on the alternate screen.
 
@@ -284,7 +284,7 @@ It opens N terminal tabs in one worktree, each running `scripts/agents-load-gen.
 | memory | RSS of the app, hostd and WebContent of the instance, last minus first | ≤ 400 MB growth each |
 | event storm | `agent://status` + `host://event` the page received, per agent per second | ≤ 8 |
 
-It exits 1 over any budget, and also when nothing was measured (no terminals opened, no samples, or a report that is not a report: a crashed app is not a pass). The instance is stopped explicitly at the end, also on failure. `atlas desktop debug perf --seconds 3` is the same stall and frame-gap measurement of whatever is on screen, for a manual look.
+It exits 1 over any budget, and also when nothing was measured (no terminals opened, no samples, or a report that is not a report: a crashed app is not a pass). The instance is stopped explicitly at the end, also on failure. `atlas app debug perf --seconds 3` is the same stall and frame-gap measurement of whatever is on screen, for a manual look.
 
 What the bench exists to catch, and what keeps each from coming back:
 
@@ -335,7 +335,7 @@ It exits 1 on any line, and on a leg that could not run, a producer that printed
 With a debug build running (`atlas link --desktop`), the debug bridge drives it without input:
 
 ```bash
-atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_stats")'   # frames, timings, cell size
-atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_text",{tab:"<tab id>"})'
-atlas desktop debug shot /tmp/term.png
+atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_stats")'   # frames, timings, cell size
+atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_text",{tab:"<tab id>"})'
+atlas app debug shot /tmp/term.png
 ```

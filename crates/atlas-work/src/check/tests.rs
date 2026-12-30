@@ -1,4 +1,4 @@
-//! `atlas check` on real temporary repositories, with fake checks that write one line per run.
+//! `atlas work check` on real temporary repositories, with fake checks that write one line per run.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -168,7 +168,7 @@ fn the_whole_proof_names_the_worktree_the_time_the_command_and_the_base() {
     let top = p.git(&["rev-parse", "--show-toplevel"]);
     assert_eq!(gate["by"], json!(top));
     assert_eq!(gate["base"], json!(base));
-    assert_eq!(gate["id"], json!("atlas check"));
+    assert_eq!(gate["id"], json!("atlas work check"));
     let at: jiff::Timestamp = gate["at"].as_str().unwrap().parse().unwrap();
     assert!(jiff::Timestamp::now().duration_since(at).as_secs() < 60);
 
@@ -222,7 +222,10 @@ fn a_failure_runs_the_rest_takes_the_proof_back_and_resume_repeats_only_it() {
     let only = ["flaky".to_string()];
     let failed = p.run_with(|r| r.only = &only);
     assert_eq!(failed.code, Some("check.failed"));
-    assert_eq!(failed.next.as_deref(), Some("atlas check --only flaky"));
+    assert_eq!(
+        failed.next.as_deref(),
+        Some("atlas work check --only flaky")
+    );
     assert_eq!(failed.checks[0].tail.as_deref(), Some("boom"));
     let log = std::fs::read_to_string(failed.checks[0].log.as_ref().unwrap()).unwrap();
     assert_eq!(log, "boom\n");

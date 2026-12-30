@@ -223,6 +223,11 @@ fn cached_available(cache: &UpdateCache, on: Channel) -> Option<String> {
     cache.available_for(&installed_version(), on)
 }
 
+/// The newer release the last background check found.
+pub(crate) fn known_update() -> Option<String> {
+    cached_available(&load_cache(), channel::current())
+}
+
 /// Background update check, best-effort and silent on errors.
 /// Publishes a cached result immediately, refreshes it when older than
 /// `CHECK_INTERVAL_SECS` (or when the channel changed), and keeps re-checking for long-lived
@@ -737,7 +742,7 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
     let exe = env::current_exe().with_context(|| t!("cmd_update_no_exe"))?;
 
     // Every artifact this update replaces must be writable *before* anything is: the CLI's
-    // directory (new binary and `.atlas.prev`) and the installed app (`atlas desktop --sync`).
+    // directory (new binary and `.atlas.prev`) and the installed app (`atlas app --sync`).
     // Otherwise the CLI would be replaced, the app sync would fail and the CLI be rolled back.
     let app = atlas_core::paths::installed_app();
     let mut artifacts: Vec<(&str, &std::path::Path)> = vec![("Atlas CLI", exe.as_path())];
@@ -753,7 +758,7 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
     }
 
     // Held until this function returns; the kernel frees it if we die. The spawned
-    // `atlas desktop --sync` must not wait on us, hence the env marker on that child.
+    // `atlas app --sync` must not wait on us, hence the env marker on that child.
     let _lock = update_core::UpdateLock::acquire()?;
 
     println!(
@@ -1005,7 +1010,7 @@ fn reconcile_host_with_new_binary(exe: &std::path::Path) {
     }
 }
 
-/// `atlas desktop --sync` of the new binary; unlike the integrations refresh it is fatal.
+/// `atlas app --sync` of the new binary; unlike the integrations refresh it is fatal.
 fn sync_desktop_with_new_binary(exe: &std::path::Path) -> Result<()> {
     let st = std::process::Command::new(exe)
         .args(["desktop", "--sync"])
@@ -1025,7 +1030,7 @@ fn sync_desktop_with_new_binary(exe: &std::path::Path) -> Result<()> {
     }
 }
 
-/// `atlas desktop --sync` of the installed binary after a package install: the app follows
+/// `atlas app --sync` of the installed binary after a package install: the app follows
 /// the CLI when a user-level one exists. A failure is reported, never fatal (the package
 /// manager already committed the CLI; there is no CLI backup to restore).
 fn sync_desktop_best_effort(exe: &std::path::Path) {
@@ -1694,7 +1699,7 @@ mod settle_tests {
             .collect()
     }
 
-    /// The incident (G1): the CLI is rolled back when `atlas desktop --sync` fails, but skills,
+    /// The incident (G1): the CLI is rolled back when `atlas app --sync` fails, but skills,
     /// MCP entries and hooks had already been refreshed by the *new* binary, so the CLI that
     /// stays was older than what it left on disk. The refresh must come after, by whichever
     /// binary stays.

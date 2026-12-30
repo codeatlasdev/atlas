@@ -99,6 +99,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             open,
             agent,
             prompt,
+            ..
         } => {
             let req = new::New {
                 name: &name,
@@ -108,7 +109,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             let shown = open.then_some((agent.as_str(), prompt.as_deref()));
             make(repo, req, shown, json).await?;
         }
-        WtCommands::Ls { repo: arg } => {
+        WtCommands::Ls { repo: arg, .. } => {
             let (ctx, repo, _) = context(arg).await?;
             let rows = repo::ls(&ctx.base, &repo).await?;
             if json {
@@ -125,7 +126,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
                 }
             }
         }
-        WtCommands::Path { name, repo } => {
+        WtCommands::Path { name, repo, .. } => {
             let (_, repo, _) = context(repo).await?;
             let path = &repo.get(&name)?.path;
             if json {
@@ -139,11 +140,13 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             repo,
             local,
             dry_run,
+            ..
         } => save_work(repo, name.as_deref(), local, dry_run, json).await?,
         WtCommands::Done {
             name,
             repo,
             dry_run,
+            ..
         } => {
             let (ctx, repo, _) = context(repo).await?;
             let out = done::done(&ctx, &repo, &name, dry_run).await?;
@@ -159,6 +162,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             name,
             repo,
             dry_run,
+            ..
         } => {
             let (ctx, repo, _) = context(repo).await?;
             let back = journal::restore(&ctx, &repo, &name, dry_run).await?;
@@ -168,7 +172,9 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
                 println!("{}", back.path);
             }
         }
-        WtCommands::Gc { repo, apply, idle } => {
+        WtCommands::Gc {
+            repo, apply, idle, ..
+        } => {
             let idle = Duration::from_secs(idle.saturating_mul(3600));
             collect(repo, apply, idle, json).await?
         }
@@ -176,6 +182,7 @@ async fn dispatch(command: WtCommands, json: bool) -> Result<(), Refusal> {
             repo,
             dry_run,
             dead_sessions,
+            ..
         } => move_in(repo, dry_run, dead_sessions, json).await?,
         // The rest is `super`'s.
         _ => {}
@@ -201,7 +208,7 @@ async fn make(
                 made.path,
                 made.setup["output"].as_str().unwrap_or_default()
             ),
-            Some(format!("atlas wt new {name}")),
+            Some(format!("atlas work new {name}")),
         ));
     }
     if json {

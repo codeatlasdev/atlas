@@ -29,7 +29,7 @@ agent ──stdio──▶ atlas mcp ──files──▶ .logs/*.log, .logs/.tu
 
 The control socket is served by the TUI, the background runner (`atlas dev --detach`) and `atlas dev --headless` (not `--ci`); see [Runtime › Runner and attach](runtime.md#runner-and-attach). It is a Unix domain socket with mode `0600` (only your user can use it), created while holding the project's singleton lock and removed on exit. Requests go through the same code paths as the keyboard, so `confirm`, `pause_services` and "already running" guards behave identically.
 
-If `atlas dev` is not running, control tools return an error result: `atlas dev is not running; start it with atlas_up`. [`atlas_up`](#atlas_up) starts the stack in the background and returns once it is up; the developer's later `atlas dev` attaches to that runner (no second instance, no fight over `.logs/.tui.lock`) and `atlas down` stops it. No tool stops the whole stack: that stays with the developer. Agents never run `atlas dev` in a shell (the agent hooks refuse it); `atlas_up` is the sanctioned way.
+If `atlas dev` is not running, control tools return an error result: `atlas dev is not running; start it with atlas_up`. [`atlas_up`](#atlas_up) starts the stack in the background and returns once it is up; the developer's later `atlas dev` attaches to that runner (no second instance, no fight over `.logs/.tui.lock`) and `atlas dev stop` stops it. No tool stops the whole stack: that stays with the developer. Agents never run `atlas dev` in a shell (the agent hooks refuse it); `atlas_up` is the sanctioned way.
 
 ## Agent permissions and audit
 
@@ -82,7 +82,7 @@ Every control call is recorded in `.logs/atlas-audit.log`, one JSON object per l
 
 Read it with `atlas_logs {"service": "audit"}` (newest `lines`, oldest first) or `atlas_logs_search {"service": "audit", "query": "denied"}`; both only look at the current run unless `include_previous` is set on the search. The file is not a service: it never appears in the all-services tail, in search without `service`, or in the list of services with logs. Each `atlas dev` run starts a fresh file (the last one becomes `atlas-audit.prev.log`) and a file past 5 MB rotates the same way. Requests that never name a valid target (a missing `service` argument) are protocol errors and are not recorded.
 
-> **Scope.** The policy limits what an agent can do *through atlas*. It does not sandbox the agent: an agent with a shell can still run `kill` or `atlas down`. Use your agent host's own permission rules for that.
+> **Scope.** The policy limits what an agent can do *through atlas*. It does not sandbox the agent: an agent with a shell can still run `kill` or `atlas dev stop`. Use your agent host's own permission rules for that.
 
 ## Tools
 
@@ -125,7 +125,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 
 ### `atlas_status`
 
-Is `atlas dev` running for this project, and what is each service's state? Call this first. It also lists the project's [`routes:`](configuration.md#routes) as `routes: [{name, hostname, url, port}]` (backends Atlas names but does not run, so they have no state), running or not. When it is **not** running, the answer carries `last_exit`: why the last run ended, written by the runner on its way out (`quit by user`, `stopped by a shutdown request (atlas down)`, `signal SIGTERM from pid 4182`, `signal SIGHUP`, `panic: <message> at <file:line>`, `error: <message>`), or `null` when it left no word (SIGKILL, a power cut, never ran).
+Is `atlas dev` running for this project, and what is each service's state? Call this first. It also lists the project's [`routes:`](configuration.md#routes) as `routes: [{name, hostname, url, port}]` (backends Atlas names but does not run, so they have no state), running or not. When it is **not** running, the answer carries `last_exit`: why the last run ended, written by the runner on its way out (`quit by user`, `stopped by a shutdown request (atlas dev stop)`, `signal SIGTERM from pid 4182`, `signal SIGHUP`, `panic: <message> at <file:line>`, `error: <message>`), or `null` when it left no word (SIGKILL, a power cut, never ran).
 
 ```json
 {
@@ -181,11 +181,11 @@ A hung service looks like this (`note` is `unhealthy for 42s: 3 missed probes`):
 
 ### `atlas_url`
 
-Where one service answers: `{service, hostname, url, port, state}`. `url` is the service's [name](configuration.md#hostnames) through the [local proxy](cli.md#atlas-proxy) while `atlas dev` serves it (`http://api.shop.localhost:7980`), else `http://localhost:<port>`, and `null` for a service without a port. `state` is the service's state in the live run, `null` when `atlas dev` is not running (the URL is then what the config would serve). An unknown name is an error that lists the real ones. Use it instead of guessing `localhost:<port>`; `atlas_status` rows and `atlas_config` services carry the same `hostname` and `url`.
+Where one service answers: `{service, hostname, url, port, state}`. `url` is the service's [name](configuration.md#hostnames) through the [local proxy](cli.md#atlas-dev-proxy) while `atlas dev` serves it (`http://api.shop.localhost:7980`), else `http://localhost:<port>`, and `null` for a service without a port. `state` is the service's state in the live run, `null` when `atlas dev` is not running (the URL is then what the config would serve). An unknown name is an error that lists the real ones. Use it instead of guessing `localhost:<port>`; `atlas_status` rows and `atlas_config` services carry the same `hostname` and `url`.
 
 ### `atlas_share`
 
-A public `https://….trycloudflare.com` URL to one running service ([#882](https://github.com/codeatlasdev/atlas/issues/882)), for a webhook, a phone off the network or a reviewer: what [`atlas share <service> --detach --json`](cli.md#atlas-share) prints, `{service, url, provider, pid}`. A service already shared returns its open share. `stop: true` closes it (`{service, stopped: true}`). **Denied to agents unless `atlas.yaml` allows it** with `agents: { share: allow }` or `{ share: { allow: [web] } }`, whatever `control:` says: the URL puts the service on the internet. Closing a share is always allowed. Both are recorded in the [audit trail](#audit-trail). Needs `cloudflared` installed and `atlas dev` serving the service through the local proxy.
+A public `https://….trycloudflare.com` URL to one running service ([#882](https://github.com/codeatlasdev/atlas/issues/882)), for a webhook, a phone off the network or a reviewer: what [`atlas dev share <service> --detach --json`](cli.md#atlas-dev-share) prints, `{service, url, provider, pid}`. A service already shared returns its open share. `stop: true` closes it (`{service, stopped: true}`). **Denied to agents unless `atlas.yaml` allows it** with `agents: { share: allow }` or `{ share: { allow: [web] } }`, whatever `control:` says: the URL puts the service on the internet. Closing a share is always allowed. Both are recorded in the [audit trail](#audit-trail). Needs `cloudflared` installed and `atlas dev` serving the service through the local proxy.
 
 ### `atlas_config_explain`
 
@@ -218,7 +218,7 @@ Tail logs from `.logs/`. ANSI is already stripped. Each returned line is `[servi
 
 | Argument | Type | Default | Notes |
 |---|---|---|---|
-| `service` | string | all merged by timestamp | Must have a log file; otherwise the error lists services that do. Project [action](runtime.md#actions) output: `action:<label>` (e.g. `action:Run checks`) or the file name `action-run-checks`. The requests the [local proxy](cli.md#atlas-proxy) forwarded to a service: `proxy:<service>` (one line each, `HH:MM:SS [proxy] GET /orders 500 12ms`, path without its query string); a merged read shows them between the service's own lines. `audit`: the [audit trail](#agent-permissions-and-audit) of control calls (`HH:MM:SS agent omp/14.1 restart_service api -> denied: …`); it is never merged into the all-services tail, and `level` / `since_minutes` do not apply to it. |
+| `service` | string | all merged by timestamp | Must have a log file; otherwise the error lists services that do. Project [action](runtime.md#actions) output: `action:<label>` (e.g. `action:Run checks`) or the file name `action-run-checks`. The requests the [local proxy](cli.md#atlas-dev-proxy) forwarded to a service: `proxy:<service>` (one line each, `HH:MM:SS [proxy] GET /orders 500 12ms`, path without its query string); a merged read shows them between the service's own lines. `audit`: the [audit trail](#agent-permissions-and-audit) of control calls (`HH:MM:SS agent omp/14.1 restart_service api -> denied: …`); it is never merged into the all-services tail, and `level` / `since_minutes` do not apply to it. |
 | `lines` | integer 1 to 2000 | 100 | Trailing lines to return. |
 | `since_minutes` | integer ≥ 0 | none | Only lines from the last N minutes (by the `HH:MM:SS` prefix, local time, capped at 24 h). Lines without a timestamp (stack-trace continuations) are kept. |
 | `level` | `error` \| `warn` | none | `error` = errors only; `warn` = warnings and errors. Detected from text (`error`, `fatal`, `panic`, `warn`, color codes). |
@@ -271,7 +271,7 @@ Start this project's stack in the background and return its status once the runn
 - Returns the same JSON as [`atlas_status`](#atlas_status) plus `started` (this call started it) and, while services are still starting, a `hint` pointing at `atlas_wait_ready`. `wait_ready: true` also blocks until every service is running and healthy (`timeout_s`, 1-600, default 60) and adds `ready`; on timeout the error says the stack is up but not ready, with the same reasons as `atlas_wait_ready`.
 - An invalid `atlas.yaml` is the tool error (the text `atlas config check` prints); nothing starts.
 - Gated by the [`agents:` policy](#agent-permissions-and-audit) key `up` and audited as `up` / `stack`.
-- The runner writes its output to `.logs/runner.log`. To stop it the developer runs `atlas down`; there is no MCP tool for that.
+- The runner writes its output to `.logs/runner.log`. To stop it the developer runs `atlas dev stop`; there is no MCP tool for that.
 
 ### `atlas_reload`
 
@@ -327,7 +327,7 @@ Look-only report of what Atlas and agents left behind: orphaned tagged processes
 
 ### `atlas_projects_tidy`
 
-Keeps Atlas's list of projects and worktrees true to git and the disk: the same as [`atlas wt tidy --json`](cli.md#atlas-wt). It edits only Atlas's records (no folder, branch or git worktree is deleted) and is a dry run unless asked to apply.
+Keeps Atlas's list of projects and worktrees true to git and the disk: the same as [`atlas work tidy --json`](cli.md#atlas-work-new-to-clean). It edits only Atlas's records (no folder, branch or git worktree is deleted) and is a dry run unless asked to apply.
 
 | Argument | Type | Default | Notes |
 |---|---|---|---|
@@ -367,7 +367,7 @@ Results:
 
 ### `atlas_work_status`
 
-Read-only; starts nothing. What is going on in the repository: every worktree and open pull request, who else changes the same files, and one next command each. It is the document of [`atlas status --json`](cli.md#atlas-status). Read it before you start or remove work.
+Read-only; starts nothing. What is going on in the repository: every worktree and open pull request, who else changes the same files, and one next command each. It is the document of [`atlas work status --json`](cli.md#atlas-work-status). Read it before you start or remove work.
 
 ### `atlas_machine_why`
 
@@ -382,7 +382,7 @@ Read-only and machine-wide: every process grouped by owner, the same report as [
 
 ### `atlas_heavy_status`
 
-Read-only and machine-wide (it needs no project and no `atlas dev`): the queue of heavy jobs shared by every project, worktree and agent on this machine ([`atlas run --heavy`](cli.md#atlas-run---heavy)).
+Read-only and machine-wide (it needs no project and no `atlas dev`): the queue of heavy jobs shared by every project, worktree and agent on this machine ([`atlas work run --heavy`](cli.md#atlas-work-run---heavy)).
 
 ```json
 { "slots": 2, "load": 3.1, "mem_available_pct": 42,
@@ -392,17 +392,17 @@ Read-only and machine-wide (it needs no project and no `atlas dev`): the queue o
   "queued":  [ { "label": "gate", "...": "...", "state": "queued", "age_s": 20, "avg_s": 240, "eta_s": 179 } ] }
 ```
 
-`load` is the 5-minute load average and `mem_available_pct` the percent of memory free (each `null` where the OS cannot tell). `eta_s` is the seconds until a running job ends, or until a queued job starts, computed from the rolling average of the last 8 successful runs of the same `label`; `null` when the label has no history. **Agents should run heavy commands (cargo build/test, `bun run check`, e2e suites, benches) as `atlas run --heavy -- <cmd…>` instead of spawning them directly**, so a dozen agents never overload the machine; use this tool to see who holds the slots and how long the wait is.
+`load` is the 5-minute load average and `mem_available_pct` the percent of memory free (each `null` where the OS cannot tell). `eta_s` is the seconds until a running job ends, or until a queued job starts, computed from the rolling average of the last 8 successful runs of the same `label`; `null` when the label has no history. **Agents should run heavy commands (cargo build/test, `bun run check`, e2e suites, benches) as `atlas work run --heavy -- <cmd…>` instead of spawning them directly**, so a dozen agents never overload the machine; use this tool to see who holds the slots and how long the wait is.
 
 ### `atlas_heavy_submit` / `atlas_heavy_wait`
 
-`atlas_heavy_submit` queues an `atlas.yaml` action as a heavy job and returns `{id, label, log, wait}` at once; no `atlas dev` is needed. It takes the same rules as `atlas_run_action`: an action with `confirm:` is refused until `confirmed=true`, and the project's `agents:` policy for `run_action` applies. It takes declared actions only, because a free command sent over MCP would not pass the agent guards; queue any other command from the shell with `atlas run --heavy --detach --json -- <cmd>`.
+`atlas_heavy_submit` queues an `atlas.yaml` action as a heavy job and returns `{id, label, log, wait}` at once; no `atlas dev` is needed. It takes the same rules as `atlas_run_action`: an action with `confirm:` is refused until `confirmed=true`, and the project's `agents:` policy for `run_action` applies. It takes declared actions only, because a free command sent over MCP would not pass the agent guards; queue any other command from the shell with `atlas work run --heavy --detach --json -- <cmd>`.
 
 `atlas_heavy_wait` answers for either kind of job: `{id, label, state, exit_code, position, eta_s, log}`, with `state` one of `queued`, `running`, `done`, `cancelled`, `lost`. It returns when the job ends, or after `timeout_s` (default 60, at most 240; see the client timeouts note above). Call it again to keep waiting: nothing is started twice.
 
 ### `atlas_last_result`
 
-Read-only and machine-wide (no project, no `atlas dev`): the last outcome of a task, action or command that went through the [task cache](cli.md#task-cache-atlas-run---cache-atlas-cache), whoever ran it. `name` is the action label, the `--label` or the exact command line; `project` narrows it to one project (the folder name of its root). An unknown name is an error.
+Read-only and machine-wide (no project, no `atlas dev`): the last outcome of a task, action or command that went through the [task cache](cli.md#task-cache-atlas-work-run---cache-atlas-machine-cache), whoever ran it. `name` is the action label, the `--label` or the exact command line; `project` narrows it to one project (the folder name of its root). An unknown name is an error.
 
 ```json
 { "name": "test", "command": "cargo test", "project": "atlas", "key": "9f2c…64 hex…",
@@ -410,7 +410,7 @@ Read-only and machine-wide (no project, no `atlas dev`): the last outcome of a t
   "log_tail": "test result: ok. 412 passed…", "saved_ms": 184000 }
 ```
 
-`hit: true` means the result came from the cache and nothing ran (`duration_ms` is how long the command took when it really ran, `saved_ms` the time the hit saved); `hit: false` means it ran. `log_tail` is the last ~2 KiB of both streams. Failures are reported too (`exit` ≠ 0) though only exit 0 is cached. Check it before rerunning a build or a suite, and run it as `atlas run --cache -- <cmd>` so another agent's identical run answers in milliseconds.
+`hit: true` means the result came from the cache and nothing ran (`duration_ms` is how long the command took when it really ran, `saved_ms` the time the hit saved); `hit: false` means it ran. `log_tail` is the last ~2 KiB of both streams. Failures are reported too (`exit` ≠ 0) though only exit 0 is cached. Check it before rerunning a build or a suite, and run it as `atlas work run --cache -- <cmd>` so another agent's identical run answers in milliseconds.
 
 ### `atlas_affected`
 
@@ -434,17 +434,17 @@ Empty lists mean nothing declared is affected. This repository uses the plugin f
 
 ### `atlas_estimate`
 
-Read-only and it runs nothing: what running a task would cost right now. Pass `action` (an `atlas.yaml` action by label, case-insensitive, or by key) or `command` with optional `label`, `inputs`, `outputs`, `env` and `tools`, the same as the [`atlas run --cache`](cli.md#task-cache-atlas-run---cache-atlas-cache) flags so the key matches.
+Read-only and it runs nothing: what running a task would cost right now. Pass `action` (an `atlas.yaml` action by label, case-insensitive, or by key) or `command` with optional `label`, `inputs`, `outputs`, `env` and `tools`, the same as the [`atlas work run --cache`](cli.md#task-cache-atlas-work-run---cache-atlas-machine-cache) flags so the key matches.
 
 ```json
 { "name": "Run checks", "command": "cargo test", "project": "atlas",
   "runs": 5, "median_ms": 184000, "p90_ms": 231000, "sources": ["task cache"],
   "would_hit": true, "saved_ms": 184000, "key": "9f2c…64 hex…", "key_error": null,
-  "run_with": "atlas run --cache --label 'Run checks' --input 'crates/**' -- 'cargo test'", "note": null,
+  "run_with": "atlas work run --cache --label 'Run checks' --input 'crates/**' -- 'cargo test'", "note": null,
   "queue": { "slots": 3, "running": 1, "queued": 0, "load": 2.4, "mem_available_pct": 61, "wait_eta_s": 0, "label": "Run checks" } }
 ```
 
-- **Duration.** `median_ms` and `p90_ms` (nearest rank) of the runs that really happened: the task cache's recorded misses of that label or command line (the last 64 runs the cache saw), else the [heavy queue's](cli.md#atlas-run---heavy) history of the same label (last 8 runs, whole seconds; not pooled with the cache's, because a cached `--heavy` action is written to both for the same run). Cache hits are not samples (they replay the original duration). With no history `runs` is `0` and the durations are `null`: no number is invented.
+- **Duration.** `median_ms` and `p90_ms` (nearest rank) of the runs that really happened: the task cache's recorded misses of that label or command line (the last 64 runs the cache saw), else the [heavy queue's](cli.md#atlas-work-run---heavy) history of the same label (last 8 runs, whole seconds; not pooled with the cache's, because a cached `--heavy` action is written to both for the same run). Cache hits are not samples (they replay the original duration). With no history `runs` is `0` and the durations are `null`: no number is invented.
 - **`would_hit`.** The cache key is computed from the bytes on disk now (uncommitted edits included) and looked up without marking the entry as used: `true` means an identical run is stored, so `run_with` returns it in milliseconds from any worktree and `saved_ms` is what that saves. Editing an input flips it to `false`. `key_error` says why a key could not be computed (a bad glob, a tool without `--version`).
 - **`queue`.** The machine-wide heavy queue: slots, jobs running and waiting, 5-minute load, percent of memory free, and `wait_eta_s`, the seconds until a slot frees for a new job (`0` with a slot free, `null` when the history cannot tell). With many jobs ahead, run the cheap checks first.
 - An action without a `cache:` block has durations but no key and `run_with: null`; `note` says how to make it cacheable.
@@ -486,7 +486,7 @@ Deciding what to run after an edit, without starting anything:
 
 1. `atlas_affected {}`: which tasks, tests, routes and builds the change touches (add `files` to ask about an edit you have not made yet).
 2. `atlas_estimate {"action": "<task>"}` for each: `would_hit` (it costs nothing), `median_ms`/`p90_ms`, and the `queue` wait. Run the cheap ones first.
-3. Run each as the `run_with` line it returns (`atlas run --cache [--heavy] …`). `atlas_last_result` shows what it printed.
+3. Run each as the `run_with` line it returns (`atlas work run --cache [--heavy] …`). `atlas_last_result` shows what it printed.
 
 ## Set up your client
 

@@ -1,5 +1,5 @@
 //! Removal is a move: what git cannot give back goes to `~/.atlas/work/<repo>/removed/<entry>/` by rename before a
-//! worktree is removed, with a journal line, for 14 days. `atlas wt restore` brings it back.
+//! worktree is removed, with a journal line, for 14 days. `atlas work restore` brings it back.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -315,7 +315,7 @@ async fn source(ctx: &Ctx, repo: &Repo, name: &str) -> Result<Source, Refusal> {
                 Refusal::new(
                     "wt.nothing_to_restore",
                     format!("no removed worktree and no save named {name}"),
-                    Some("atlas wt ls".into()),
+                    Some("atlas work ls".into()),
                 )
             })?;
             let head = git(&repo.root, &["rev-parse", &format!("{sha}^1")]).await?;

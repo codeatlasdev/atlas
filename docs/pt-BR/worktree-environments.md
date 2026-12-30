@@ -1,7 +1,7 @@
 ---
 title: "Um ambiente por worktree"
 source: worktree-environments.md
-source_sha: "f1d770701e91660c6718c82a2426bd55cef0fd08"
+source_sha: "fa83c0d5a358bf33712b1335e6bcec4bd5c9caec"
 translation: machine
 ---
 
@@ -87,7 +87,7 @@ Conecte o agente uma vez com `atlas setup claude-code --apply` (ou `codex`, `omp
 | `atlas_restart_service` | reinicia um serviço |
 | `atlas_wait_ready` | espera os serviços estarem rodando e saudáveis |
 
-Nenhuma ferramenta derruba a stack inteira: quem faz isso é você, com `atlas down` na worktree. [`agents:`](configuration.md#agents) no `atlas.yaml` limita o que um agente pode controlar.
+Nenhuma ferramenta derruba a stack inteira: quem faz isso é você, com `atlas dev stop` na worktree. [`agents:`](configuration.md#agents) no `atlas.yaml` limita o que um agente pode controlar.
 
 ## O que ele não faz
 

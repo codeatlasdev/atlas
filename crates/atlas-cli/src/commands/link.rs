@@ -310,7 +310,7 @@ fn link_desktop(workspace: &Path, build: bool) -> Result<()> {
         dim(&t!(
             "cmd_link_rebuild_desktop",
             link = bold("atlas link --desktop"),
-            dev = bold("atlas desktop --dev")
+            dev = bold("atlas app --dev")
         ))
     );
     Ok(())
@@ -367,7 +367,7 @@ fn unlink_desktop() -> Result<()> {
             "{}",
             warn(&t!(
                 "cmd_link_app_link_removed",
-                command = bold("atlas desktop")
+                command = bold("atlas app")
             ))
         );
     }

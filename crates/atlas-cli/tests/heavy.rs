@@ -583,7 +583,7 @@ fn waiting_for_a_job_nobody_submitted_names_the_next_command() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("atlas heavy status"),
+        String::from_utf8_lossy(&out.stderr).contains("atlas machine queue status"),
         "{out:?}"
     );
 }

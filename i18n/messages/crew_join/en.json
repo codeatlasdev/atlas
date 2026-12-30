@@ -25,7 +25,7 @@
 	"crew_join_error_other_title": "Could not join",
 	"crew_join_error_unreachable_body": "It may be off or asleep, or the network between you is down. Check it, then try again.",
 	"crew_join_error_unreachable_title": "Can't reach the server",
-	"crew_join_error_wrong_kind_body": "It does not join a crew server. To join two of your own computers, use it in Settings, Computers.",
+	"crew_join_error_wrong_kind_body": "It does not join a crew server. To join two of your own computers, use it in Computers and servers, Add.",
 	"crew_join_error_wrong_kind_title": "That code is for something else",
 	"crew_join_field_name": "Name in your list",
 	"crew_join_field_name_hint": "Without it, the server's own name is used.",

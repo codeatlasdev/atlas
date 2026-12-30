@@ -222,7 +222,7 @@ pub(super) async fn f4() -> Check {
     put(w, KAI, parked)?;
     let r = text::render("en", "Daily", &report(w).await?);
     for want in [
-        "Done 3 · Quiet 1 · Failed 2 · Needs you now",
+        "Done 3 · Quiet 1 · Failed 2 · Waiting for you now",
         "Pat (crew.budget.wall_time) https://github.com/o/r/issues/7",
         "Kai (it broke)",
     ] {
@@ -230,7 +230,7 @@ pub(super) async fn f4() -> Check {
             format!("the message lacks {want:?}:\n{r}")
         })?;
     }
-    expect(r.contains("Needs you now: 1 card"), || {
+    expect(r.contains("Waiting for you now: 1 card"), || {
         format!("it does not say what waits:\n{r}")
     })?;
     expect(!r.contains("PROMPT-TEXT"), || {

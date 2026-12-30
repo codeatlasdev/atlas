@@ -6,6 +6,7 @@
 	import type { DiffComment } from "#lib/stores/workspace.svelte.ts";
 	import type { Draft } from "./DiffTable.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import { takeFocus } from "#lib/dom/node.ts";
 
 	let {
 		path,
@@ -52,9 +53,8 @@
 	<tr class="note-row">
 		<td colspan={cols}>
 			<div class="seen">
-				<!-- svelte-ignore a11y_autofocus -->
 				<TextArea
-					autofocus
+					{@attach takeFocus}
 					rows={2}
 					aria-label={m.git_diff_notes_placeholder({
 						key: kbd("cmd-enter"),

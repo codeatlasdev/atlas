@@ -159,13 +159,11 @@ fn a_retry_with_a_staged_binary_left_over_still_keeps_the_first_prev() {
 // ---------------------------------------------------------------------------------------------
 
 /// Kills the process it holds when the test ends, pass or fail.
-struct Reaper(Option<std::process::Child>);
+struct Reaper(std::process::Child);
 impl Drop for Reaper {
     fn drop(&mut self) {
-        if let Some(c) = &mut self.0 {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -182,21 +180,33 @@ fn a_swap_replaces_an_atlas_prev_that_is_still_executing_without_writing_into_it
         .expect("a sleep binary");
     let prev = sim.path("lib/atlas-crew/atlas.prev");
     std::fs::copy(sleep, &prev).unwrap();
+    // macOS kills a copied system binary as it starts and writes a crash report: an ad-hoc signature makes it run.
+    #[cfg(target_os = "macos")]
+    assert!(
+        std::process::Command::new("codesign")
+            .args(["-f", "-s", "-"])
+            .arg(&prev)
+            .output()
+            .unwrap()
+            .status
+            .success(),
+        "codesign the copy of sleep"
+    );
     // A second name for the same inode: what the running process holds, and what must stay as it was.
     let held = sim.path("lib/atlas-crew/held");
     std::fs::hard_link(&prev, &held).unwrap();
     let before = std::fs::read(&held).unwrap();
-    let child = std::process::Command::new(&held).arg("60").spawn();
-    // Linux is where the kernel refuses a write into a running binary: there the process must really be running.
-    assert!(
-        child.is_ok() || !cfg!(target_os = "linux"),
-        "{:?}",
-        child.as_ref().err()
+    let mut running = Reaper(
+        std::process::Command::new(&held)
+            .arg("60")
+            .spawn()
+            .expect("the copy of sleep runs"),
     );
-    let running = Reaper(child.ok());
 
     let r = sim.run(&binary::swap_script(1), b"");
+    let ended = running.0.try_wait().unwrap();
     drop(running);
+    assert_eq!(ended, None, "the helper must run through the swap");
     assert_eq!(r.code, Some(0), "{}\n{}", r.stdout, r.stderr);
     assert_eq!(version_of(&sim, "lib/atlas-crew/atlas.prev"), OLD);
     assert_eq!(

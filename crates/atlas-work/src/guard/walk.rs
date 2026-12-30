@@ -88,7 +88,8 @@ pub(super) fn unwrap(words: &[String]) -> (&[String], Vec<(&str, &str)>) {
             skip(&mut w, 1);
         } else if c == "atlas"
             && (w.get(1).is_some_and(|a| a == "run")
-                || w.get(1).is_some_and(|a| a == "work") && w.get(2).is_some_and(|a| a == "run"))
+                || w.get(1).is_some_and(|a| a == "work" || a == "term")
+                    && w.get(2).is_some_and(|a| a == "run"))
         {
             let Some(k) = w.iter().position(|a| a == "--") else {
                 break;

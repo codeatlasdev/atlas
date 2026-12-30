@@ -264,6 +264,15 @@ Limits: `Channel` streams (terminals, gestures) and `convertFileSrc` assets are 
 
 Each scene is said as it ends. All of them take a while on a busy machine: `--resume` leaves out the ones that passed on the same built page, so a run that was cut goes on from there.
 
+**Look at one screen, or walk through it,** with `bun run ui:see` (same WebKit, same fake backend, no window and no script to write). Alone it lists the scenes; with one it prints the text, the buttons and fields with their file and line, what the page asked of the backend, and its errors:
+
+```bash
+bun run ui:see changes
+bun run ui:see changes --state pt-BR --size 900x700 --click "Commit" --type "Message=fix: a" --wait "Committed" --shot /tmp/a.png
+```
+
+Steps run in the order given. A control is named as a person reads it, and a step that cannot be done stops there, lists the names on screen and leaves a picture. `--json` gives the same as data; exit 0 done, 1 a step or the page failed, 2 could not run.
+
 **Add a scene** with one file, `gallery/scenes/<name>.ts`: the component, its props and what each command answers in the happy case. Write no assertion and no other state; the runner derives them.
 
 ```ts

@@ -83,6 +83,9 @@ pub enum AgentCommand {
     Crew {
         /// Left out: say how it stands
         state: Option<Switch>,
+        /// Only this crew server, as the list of this command names it
+        #[arg(long)]
+        server: Option<String>,
     },
     /// Stop all messages between agents, or let them run again
     Quiet {
@@ -493,12 +496,15 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                 done(out, json_out, v, print_answer);
             }
         }
-        AgentCommand::Crew { state } => {
+        AgentCommand::Crew { state, server } => {
             let on = state.map(|s| matches!(s, Switch::On));
             let cwd = std::env::current_dir()
                 .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
             let v = host
-                .call("mail_crew_sees", json!({ "cwd": cwd, "on": on }))
+                .call(
+                    "mail_crew_sees",
+                    json!({ "cwd": cwd, "on": on, "server": server }),
+                )
                 .await?;
             done(out, json_out, v, |out, v| {
                 let Some(project) = v["project"].as_str() else {
@@ -511,6 +517,9 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                     out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
                 };
                 println!("{line}");
+                for s in v["servers"].as_array().into_iter().flatten() {
+                    println!("{}", server_line(&out, s));
+                }
             });
         }
         AgentCommand::Quiet { state } => {
@@ -538,4 +547,19 @@ impl AtlasCommand for AgentArgs {
         }
         Ok(())
     }
+}
+
+/// How one crew server stands: told, or why not.
+fn server_line(out: &Out, s: &Value) -> String {
+    let name = text_of(s, "name");
+    let (mark, line) = match s["why"].as_str() {
+        None => (Mark::Done, t!("cmd_agent_server_on", server = name)),
+        Some("off") => (Mark::Off, t!("cmd_agent_server_off", server = name)),
+        Some("members") => (Mark::Off, t!("cmd_agent_server_members", server = name)),
+        Some("older") => (Mark::Off, t!("cmd_agent_server_older", server = name)),
+        Some("no_crewmate") => (Mark::Off, t!("cmd_agent_server_no_crewmate", server = name)),
+        Some("no_link") => (Mark::Off, t!("cmd_agent_server_no_link", server = name)),
+        Some(_) => (Mark::Off, t!("cmd_agent_server_unreachable", server = name)),
+    };
+    out.line(mark, &line)
 }

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "071a5452af42671379665ae7dd5fa0783521392f"
+source_sha: "26a5575937d03c6e3b74ddcf203d728d2f1b73cc"
 translation: machine
 ---
 
@@ -264,6 +264,15 @@ Limites: os streams de `Channel` (terminais, gestos) e os assets de `convertFile
 `bun run ui:check [cena...|--changed] [--resume] [--json] [--dry-run]` em `apps/desktop` monta componentes reais num navegador sem janela (`Bun.WebView`: o WebKit do sistema no macOS, um Chrome instalado nos outros ou com `GALLERY_BACKEND=chrome`) sobre um backend Tauri falso. Sem instância e sem janela. Cada cena roda em nove estados (caminho feliz, vazio, nunca responde, responde tarde, recusa, linhas duplicadas, texto muito longo, pt-BR, estreito) contra as mesmas regras: nenhum cartão de erro e nenhum erro no console; há uma saída; o texto digitado sobrevive a sair, voltar e a um envio recusado; nada destrutivo com um só toque, sem pergunta ou Desfazer; todo controle muda algo, chama o backend ou está desativado; nenhuma tela vazia ou âncora que se mexe depois da primeira pintura; um botão não fica desativado até você sair do campo que o preenche; uma pergunta sobre linhas marcadas as nomeia, e o botão de uma linha mantém as outras marcadas; a página em pt-BR não mostra frase em inglês. Saída 0 limpo, 1 achados, 2 não conseguiu rodar. `ui-out/report.json` lista cena, estado, regra, controle, `arquivo:linha` de origem e uma imagem para cada achado. No CI, o job "UI gallery" informa e não bloqueia.
 
 Cada cena é dita quando termina. Todas juntas demoram em uma máquina ocupada: `--resume` deixa de fora as que passaram na mesma página construída, e uma execução cortada continua de onde parou.
+
+**Veja uma tela, ou percorra um caminho nela,** com `bun run ui:see` (o mesmo WebKit, o mesmo backend falso, sem janela e sem script para escrever). Sozinho ele lista as cenas; com uma, mostra o texto, os botões e campos com arquivo e linha, o que a página pediu ao backend e os erros dela:
+
+```bash
+bun run ui:see changes
+bun run ui:see changes --state pt-BR --size 900x700 --click "Commit" --type "Message=fix: a" --wait "Committed" --shot /tmp/a.png
+```
+
+Os passos rodam na ordem dada. Um controle é chamado pelo nome que uma pessoa lê, e um passo que não pode ser feito para ali, lista os nomes na tela e deixa uma foto. `--json` dá o mesmo como dados; saída 0 feito, 1 um passo ou a página falhou, 2 não conseguiu rodar.
 
 **Adicione uma cena** com um arquivo, `gallery/scenes/<nome>.ts`: o componente, suas props e o que cada comando responde no caminho feliz. Não escreva asserções nem outros estados; o executor os deriva.
 

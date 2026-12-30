@@ -2,6 +2,7 @@
 import { toast } from "@codeatlasdev/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { api, errText } from "#lib/api.ts";
+import { coded } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { promptDialog } from "#lib/stores/ask.svelte.ts";
 import { listen } from "@tauri-apps/api/event";
@@ -9,6 +10,9 @@ import { dedupeBy } from "#lib/dedupe.ts";
 import { computers } from "./computers.svelte.ts";
 import type { Remembered } from "./runOn.ts";
 import type { AccessRequest, Computer } from "./types.ts";
+
+/** Says why a command was refused. */
+export const fail = (e: unknown) => void toast.error(errText(e));
 
 let listening = false;
 
@@ -20,7 +24,7 @@ export async function load() {
 		void listen<AccessRequest>("computers://request", (e) => computers.requests.push(e.payload));
 	}
 	try {
-		const [list] = await Promise.all([invoke<Computer[]>("computers_list"), readRemembered()]);
+		const [list] = await Promise.all([invoke<Computer[]>("computers_list").catch(coded), readRemembered()]);
 		computers.list = dedupeBy(list, (c) => c.id);
 		computers.error = undefined;
 		computers.ready = true;
@@ -35,12 +39,12 @@ export async function rename(c: Computer) {
 		confirmLabel: m.common_action_rename(),
 	});
 	if (!name || name === c.name) return;
-	await invoke("computer_rename", { id: c.id, name }).catch((e) => toast.error(errText(e)));
+	await invoke("computer_rename", { id: c.id, name }).catch(coded).catch(fail);
 	await load();
 }
 
 export function retry(id: string) {
-	void invoke("computer_retry", { id }).catch((e) => toast.error(errText(e)));
+	void invoke("computer_retry", { id }).catch(coded).catch(fail);
 }
 
 /** The person here says yes or no to the one that typed the code. */

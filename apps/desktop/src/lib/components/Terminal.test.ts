@@ -28,6 +28,8 @@ const emit = (p: { data: string; replay: boolean }) => {
 };
 let attachDone: () => void;
 let renderCb: () => void;
+/** What xterm asks about each key before it encodes it. */
+let onKey: (e: Partial<KeyboardEvent>) => boolean;
 /** The families the webview can draw (what `document.fonts.check` answers) and the user's pref list. */
 let installed: string[] = [];
 let userFamily = "Fira Code, mono";
@@ -91,7 +93,9 @@ class FakeTerminal {
 	getSelection() {
 		return "";
 	}
-	attachCustomKeyEventHandler() {}
+	attachCustomKeyEventHandler(handler: typeof onKey) {
+		onKey = handler;
+	}
 	focus() {}
 	reset() {
 		log.push("reset");
@@ -243,6 +247,7 @@ Object.defineProperty(document, "fonts", {
 const { flushSync, mount, unmount } = await import("svelte");
 const { proxy } = await import("svelte/internal/client");
 const { default: Terminal } = await import("./Terminal.svelte");
+const { IS_MAC } = await import("#lib/keys.ts");
 
 const realOffset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
 const realRO = globalThis.ResizeObserver;
@@ -444,6 +449,18 @@ test("history parsed after the terminal is closed does not touch the disposed te
 	const before = log.length;
 	for (const parsed of held.splice(0)) parsed();
 	expect(log.slice(before)).not.toContain("refresh");
+});
+
+test("Find opens with the keyboard in its field, not left in the terminal behind it", () => {
+	const { target, app, host } = setup({ focused: true });
+	const sink = document.createElement("textarea");
+	host().append(sink);
+	sink.focus();
+	const chord = IS_MAC ? { metaKey: true } : { ctrlKey: true, shiftKey: true };
+	onKey(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ...chord }));
+	flushSync();
+	expect(document.activeElement === target.querySelector(".search input")).toBe(true);
+	unmount(app);
 });
 
 // Incident (#1466): an xterm.js terminal hidden by a tab switch kept the keyboard when the new tab took none, so what

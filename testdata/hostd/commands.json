@@ -1596,7 +1596,8 @@
     },
     "mail_crew_sees": {
       "optional": [
-        "on"
+        "on",
+        "server"
       ],
       "required": [
         "cwd"
@@ -1744,6 +1745,16 @@
       "required": [
         "node_id",
         "scopes"
+      ]
+    },
+    "my_work": {
+      "optional": [
+        "agents",
+        "mail",
+        "receipts"
+      ],
+      "required": [
+        "computer"
       ]
     },
     "project_action": {

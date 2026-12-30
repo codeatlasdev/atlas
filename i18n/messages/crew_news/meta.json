@@ -82,5 +82,7 @@
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
-	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line"
+	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_try": "Try line of a Crew headline on the \"What's new in the Crew\" page"
 }

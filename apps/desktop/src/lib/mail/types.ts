@@ -29,4 +29,5 @@ export interface AgentEntry {
 	now?: string;
 	tab?: string;
 	computer: string;
+	kind?: "agent" | "crewmate";
 }

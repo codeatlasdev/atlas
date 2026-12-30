@@ -51,6 +51,13 @@ impl Party {
         self.key.is_none() && self.name == super::PERSON
     }
 
+    /// The person, writing from the other side of `my_work` (their computer, or their server).
+    pub(crate) fn is_far_person(&self) -> bool {
+        self.key.as_deref().is_some_and(|k| {
+            (k.starts_with("mywork:") || k.starts_with("server:")) && k.ends_with(":person")
+        })
+    }
+
     /// The same end: the session when both have one, else the name.
     pub(crate) fn is(&self, other: &Party) -> bool {
         match (&self.key, &other.key) {
@@ -125,6 +132,8 @@ pub(crate) struct Store {
     pub quiet: bool,
     /// The projects whose crewmates do not see the person's agents (`atlas agent crew off`).
     pub crew_hidden: std::collections::BTreeSet<String>,
+    /// `<server>|<project>`: the projects one crew server is not told of.
+    crew_off: std::collections::BTreeSet<String>,
 }
 
 impl Store {
@@ -157,7 +166,12 @@ impl Store {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let crew_off = std::fs::read(dir.join("crew-off-servers.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Self {
+            crew_off,
             dir,
             messages,
             names,
@@ -198,6 +212,30 @@ impl Store {
         }
         self.write("crew-hidden.json", &hidden)?;
         self.crew_hidden = hidden;
+        Ok(())
+    }
+
+    pub(crate) fn off_at(&self, server: &str, project: &str) -> bool {
+        self.crew_off.contains(&format!("{server}|{project}"))
+    }
+
+    pub(crate) fn set_crew_sees_at(
+        &mut self,
+        server: &str,
+        projects: &[String],
+        on: bool,
+    ) -> std::io::Result<()> {
+        let mut off = self.crew_off.clone();
+        for project in projects {
+            let entry = format!("{server}|{project}");
+            if on {
+                off.remove(&entry);
+            } else {
+                off.insert(entry);
+            }
+        }
+        self.write("crew-off-servers.json", &off)?;
+        self.crew_off = off;
         Ok(())
     }
 

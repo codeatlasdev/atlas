@@ -255,6 +255,9 @@ pub(super) async fn run_job(
                     dir = dir.root().display().to_string()
                 )
             })?;
+        if let Some(owner) = interrupt.owner {
+            t.owned_by(owner)?;
+        }
         if let Some(exit) = wait_for_turn(
             dir,
             &mut t,
@@ -456,8 +459,8 @@ fn describe_hold(tag: &str, h: &heavy::Hold) -> String {
 
 /// Run the command as our child, with our stdio, and return its exit code (128 + signal when a
 /// signal ended it). A SIGINT/SIGTERM/SIGHUP that reaches us is passed on to the child (its exact
-/// pid, never a process group), and we wait for it to end. With `capture` the child's stdout and
-/// stderr are pipes that [`tee`] copies to ours while collecting them.
+/// pid; its whole group when it leads one), and we wait for it to end. With `capture` the child's
+/// stdout and stderr are pipes that [`tee`] copies to ours while collecting them.
 async fn spawn_and_wait(
     command: &[String],
     no_nice: bool,
@@ -474,10 +477,13 @@ async fn spawn_and_wait(
         cmd.stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
     }
-    // A job with a limit leads its own group, so the limit ends what the job started and not only its first process (a
-    // limited job is a crewmate's: no terminal to lose).
+    // A job with no terminal to lose (a crewmate's with a limit, a detached one) leads its own group: what ends it ends
+    // all it started, and nothing of it keeps running without a slot.
+    let leads = limit.is_some()
+        || interrupt.owner.is_some()
+        || std::env::var_os(super::heavy_detach::ENV_DETACHED).is_some();
     #[cfg(unix)]
-    if limit.is_some() || interrupt.owner.is_some() {
+    if leads {
         cmd.process_group(0);
     }
     cmd.env_remove(super::heavy_detach::ENV_DETACHED);
@@ -507,8 +513,7 @@ async fn spawn_and_wait(
             status = child.wait() => break exit_code(&status?),
             () = interrupt.wait() => {
                 if let Some(pid) = pid {
-                    if interrupt.cancelled {
-                        // Nobody is left to read it: the whole group ends.
+                    if leads {
                         end_job(pid, false);
                         kill_at = Some(tokio::time::Instant::now() + GRACE);
                     } else {

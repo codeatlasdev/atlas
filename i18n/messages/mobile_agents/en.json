@@ -14,7 +14,7 @@
 	"mobile_agents_agent_info_idle": "Idle",
 	"mobile_agents_agent_info_just_now": "just now",
 	"mobile_agents_agent_info_m_ago": "{value}m ago",
-	"mobile_agents_agent_info_needs_you": "Needs you",
+	"mobile_agents_agent_info_needs_you": "Waiting for you",
 	"mobile_agents_agent_info_s_ago": "{s}s ago",
 	"mobile_agents_agent_info_working": "Working",
 	"mobile_agents_agent_launcher_could_not_launch_agent": "Could not launch the agent",

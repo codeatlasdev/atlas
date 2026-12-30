@@ -59,6 +59,9 @@ atlas term wait <pty> --for exit --timeout 60
 
 # Kill (also removes the scrollback)
 atlas term kill <pty>
+
+# `git push`, commit signing, SSH or `open` fail since macOS opened a new login: run them through the terminal host
+atlas term run -- git push
 ```
 
 ## Browser automation

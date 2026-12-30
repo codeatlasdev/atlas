@@ -273,7 +273,7 @@ The reply is `204` (accepted), `401` (wrong token), `413` (body too large), `400
 | `payload.event` | State |
 |---|---|
 | `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `agent_start`, `message_end` | working |
-| `permission_request`, `tool_approval_requested` | needs you (blocked) |
+| `permission_request`, `tool_approval_requested` | waiting for you (blocked) |
 | `stop`, `agent_end` | done |
 | `session_end`, `session_shutdown` | idle |
 | `session_start` | no change (records `session_id` / `session_file`) |

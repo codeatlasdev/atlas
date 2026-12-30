@@ -346,6 +346,56 @@ fn takeover_request(dir: &Path) -> PathBuf {
     dir.join("hostd.takeover")
 }
 
+/// The hand-over socket and the program an old hostd asks to be started, taken once.
+fn take_request(dir: &Path) -> Option<(String, PathBuf)> {
+    let request = std::fs::read_to_string(takeover_request(dir)).ok()?;
+    let _ = std::fs::remove_file(takeover_request(dir));
+    let (sock, program) = request.split_once('\n')?;
+    Some((sock.to_string(), PathBuf::from(program)))
+}
+
+/// How long [`fetch`] waits to be asked: the stranded hostd looks every second.
+const FETCH_FOR: Duration = Duration::from_secs(30);
+
+/// Called by whoever talks to the hostd of `dir`: when that one is stranded in a login that is over, and no supervisor
+/// is there to start its successor, start a process that does (`atlas hostd --fetch`), from this login.
+#[cfg(unix)]
+pub fn bring_over(dir: &Path, atlas: &Path) {
+    if !crate::care::read(dir).is_some_and(|r| r.login_ended)
+        || atlas_core::sys::login_ended()
+        || crate::care::restart::supervised(dir)
+    {
+        return;
+    }
+    let Ok(log) = paths::open_log(dir) else {
+        return;
+    };
+    let mut cmd = std::process::Command::new(atlas);
+    cmd.args(["hostd", "--fetch", "--dir"])
+        .arg(dir)
+        .env(paths::DIR_ENV, dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(log);
+    if let Ok(mut child) = atlas_core::sys::spawn_detached(&mut cmd) {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Stand in for the supervisor until the hostd of `dir` asks for its successor, and start it here.
+pub async fn fetch(dir: &Path) -> anyhow::Result<()> {
+    crate::care::restart::name_supervisor(dir);
+    let until = Instant::now() + FETCH_FOR;
+    while Instant::now() < until {
+        if let Some((sock, program)) = take_request(dir) {
+            start_hostd(dir, &program, Some(&sock))?;
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
 /// A hostd that lived less than this before it died is in a crash loop: wait before the next one.
 const CRASH_LOOP: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
@@ -373,12 +423,9 @@ pub async fn supervise(dir: &Path, program: &Path) -> anyhow::Result<()> {
             // i18n-ignore: log (hostd.log)
             anyhow::bail!("{} was replaced: restarting", own.display());
         }
-        if let Ok(request) = std::fs::read_to_string(takeover_request(dir)) {
-            let _ = std::fs::remove_file(takeover_request(dir));
-            // The successor is the program the upgrade named, which need not be this job's own.
-            if let Some((sock, program)) = request.split_once('\n') {
-                children.push(start_hostd(dir, Path::new(program), Some(sock))?);
-            }
+        // The successor is the program the upgrade named, which need not be this job's own.
+        if let Some((sock, program)) = take_request(dir) {
+            children.push(start_hostd(dir, &program, Some(&sock))?);
         }
         children.retain_mut(|c| match c.try_wait() {
             Ok(None) => true,
@@ -486,6 +533,10 @@ fn start_hostd(
     if let Some(sock) = takeover {
         cmd.arg("--takeover").arg(sock).arg("--supervised");
     }
+    // An agent's command may have started this process ([`bring_over`]); hostd and its terminals are the person's.
+    for marker in atlas_core::agents::agent_markers() {
+        cmd.env_remove(marker);
+    }
     // Its own session: stopping the job (a new definition, an uninstall) ends the supervisor and not the terminals.
     atlas_core::sys::spawn_detached(&mut cmd)
 }
@@ -508,8 +559,13 @@ fn placed(svc: &Service) -> bool {
 /// Run by the child an old hostd started to take over (`--takeover`), when this hostd should run in the service and
 /// this child does not: have the service start the successor and forward the hand-over to it. `false`: nothing was
 /// consumed, so this process takes over itself, as before.
+///
+/// From a login that is over there is no asking launchd, and no need: whoever is in the new login reads the request.
 #[cfg(unix)]
 pub async fn relay(dir: &Path, old: &Path) -> bool {
+    if relay_into_new_login(dir, old).await {
+        return true;
+    }
     let Ok(program) = std::env::current_exe() else {
         return false;
     };
@@ -521,7 +577,7 @@ pub async fn relay(dir: &Path, old: &Path) -> bool {
         if placed(&svc) {
             return false;
         }
-        relay_to(&svc, &dir, &old).unwrap_or_else(|e| {
+        relay_to(Some(&svc), &dir, &old).unwrap_or_else(|e| {
             record(&dir, &e);
             false
         })
@@ -530,8 +586,22 @@ pub async fn relay(dir: &Path, old: &Path) -> bool {
     .unwrap_or(false)
 }
 
+/// Forward the hand-over to a successor started in the login the person is in now. `false`: this login goes on, or
+/// nobody is there; nothing was consumed.
 #[cfg(unix)]
-fn relay_to(svc: &Service, dir: &Path, old: &Path) -> Result<bool, Problem> {
+pub async fn relay_into_new_login(dir: &Path, old: &Path) -> bool {
+    if !atlas_core::sys::login_ended() || !crate::care::restart::supervised(dir) {
+        return false;
+    }
+    let (dir, old) = (dir.to_path_buf(), old.to_path_buf());
+    tokio::task::spawn_blocking(move || relay_to(None, &dir, &old).unwrap_or(false))
+        .await
+        .unwrap_or(false)
+}
+
+/// `svc`: the service to register first, so that its supervisor is there to read the request.
+#[cfg(unix)]
+fn relay_to(svc: Option<&Service>, dir: &Path, old: &Path) -> Result<bool, Problem> {
     use std::os::unix::net::{UnixListener, UnixStream};
     let failed = |e: std::io::Error| Problem::Failed(format!("takeover: {e}"));
     let sock = crate::handoff::handoff_socket(dir, std::process::id());
@@ -542,7 +612,9 @@ fn relay_to(svc: &Service, dir: &Path, old: &Path) -> Result<bool, Problem> {
     let request = format!("{}\n{}", sock.display(), program.display());
     paths::write_private(&takeover_request(dir), request.as_bytes()).map_err(failed)?;
     let accept = || -> Result<UnixStream, Problem> {
-        register(svc, dir)?;
+        if let Some(svc) = svc {
+            register(svc, dir)?;
+        }
         let until = Instant::now() + SUCCESSOR_WAIT;
         loop {
             match listener.accept() {

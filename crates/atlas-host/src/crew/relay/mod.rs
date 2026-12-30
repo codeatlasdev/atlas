@@ -116,10 +116,12 @@ struct Server {
     name: String,
     client: watch::Sender<Option<HostClient>>,
     state: Mutex<String>,
+    /// The capabilities of the daemon on this connection, read once per connection.
+    caps: Mutex<Option<Vec<String>>>,
 }
 
 pub struct CrewRelay {
-    registry: PathBuf,
+    pub(crate) registry: PathBuf,
     connector: Connector,
     servers: Mutex<HashMap<String, Arc<Server>>>,
     hub: OnceLock<Weak<Hub>>,
@@ -354,6 +356,51 @@ impl CrewRelay {
             .map_err(|e| format!("{e:#}"))
     }
 
+    /// The servers reached over ssh, as `(host, name)`.
+    pub(crate) fn ssh_servers(&self) -> Vec<(String, String)> {
+        self.entries()
+            .into_iter()
+            .map(|e| {
+                let name = if e.name.is_empty() {
+                    e.host.clone()
+                } else {
+                    e.name
+                };
+                (e.host, name)
+            })
+            .collect()
+    }
+
+    /// The connection to `host`, without waiting for one: `Ok(None)` when that daemon lacks `cap`, `Err` while there is
+    /// no connection (the dialling goes on).
+    pub(crate) async fn link(
+        self: &Arc<Self>,
+        host: &str,
+        cap: &str,
+    ) -> Result<Option<HostClient>, ()> {
+        let entry = self
+            .entries()
+            .into_iter()
+            .find(|e| e.host == host)
+            .ok_or(())?;
+        let server = self.ensure(&entry);
+        let client = server.client.borrow().clone().ok_or(())?;
+        let known = server.caps.lock().clone();
+        let caps = match known {
+            Some(caps) => caps,
+            None => {
+                let info = client.call("info", json!({})).await.map_err(drop)?;
+                let caps: Vec<String> = crate::upgrade::caps_of(&info)
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect();
+                *server.caps.lock() = Some(caps.clone());
+                caps
+            }
+        };
+        Ok(caps.iter().any(|c| c == cap).then_some(client))
+    }
+
     fn ensure(self: &Arc<Self>, e: &Entry) -> Arc<Server> {
         let mut servers = self.servers.lock();
         if let Some(s) = servers.get(&e.host) {
@@ -367,6 +414,7 @@ impl CrewRelay {
             },
             client: watch::channel(None).0,
             state: Mutex::new("connecting".into()),
+            caps: Mutex::new(None),
         });
         servers.insert(e.host.clone(), s.clone());
         tokio::spawn(keep(Arc::downgrade(self), e.host.clone(), s.clone()));
@@ -391,6 +439,7 @@ async fn keep(crew: Weak<CrewRelay>, host: String, server: Arc<Server>) {
             Ok(link) => {
                 backoff = Duration::from_secs(2);
                 *server.state.lock() = "connected".into();
+                *server.caps.lock() = None;
                 let mut events = link.client.events();
                 // `send_replace`: `send` drops the value when nobody is waiting yet.
                 server.client.send_replace(Some(link.client.clone()));

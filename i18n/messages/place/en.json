@@ -4,9 +4,12 @@
 	"place_answer": "Answer",
 	"place_ask_placeholder": "What should be done now?",
 	"place_asked": "asked",
+	"place_asked_your": "{who} asked your {agent}",
 	"place_atlas_version": "Atlas {version}",
 	"place_command_crew": "Go to a crewmate",
 	"place_command_project": "Project page",
+	"place_computer_off": "computer off",
+	"place_computer_off_since": "since {time}, computer off",
 	"place_computers_connect_ready": "Connect a server that already runs Atlas",
 	"place_computers_more": "More for every server",
 	"place_computers_title": "Computers and servers",
@@ -15,6 +18,11 @@
 	"place_group_crewmates": "Crewmates",
 	"place_in_order": "Then, in order",
 	"place_invite_body": "A crewmate takes care of pull requests, CI or whatever you ask, also when you are not there.",
+	"place_message": "Message",
+	"place_message_named": "Message {name}",
+	"place_message_send": "Send",
+	"place_message_to": "Message to {name}",
+	"place_message_unlisted": "{name} cannot be messaged yet. Try again in a moment.",
 	"place_next_title": "Next",
 	"place_nothing_running": "Nothing is running in this project.",
 	"place_now": "Now",
@@ -23,6 +31,16 @@
 	"place_people": "People",
 	"place_profile_of": "View profile: {name}",
 	"place_rename_of": "Rename {name}",
+	"place_seen_no": "Your crew does not see your agents",
+	"place_seen_yes": "Your crew on {servers} sees your agents",
+	"place_sees_switch": "My crew on {server} sees my agents in this project",
+	"place_sees_title": "Who sees my agents",
+	"place_sees_what": "A crewmate sees each agent's name, state, title and changed files. Never the conversation.",
+	"place_sees_why_members": "Other people are on {server}, so it is told nothing about your agents. This works when the server is only yours.",
+	"place_sees_why_no_crewmate": "No crewmate on {server} works in this project. Add one to turn this on.",
+	"place_sees_why_no_link": "Add {server} as one of your computers to link it: run atlas machine share on it, then use its code in Add computer. Or add the server by SSH.",
+	"place_sees_why_older": "{server} runs an older Atlas. Update it to turn this on.",
+	"place_sees_why_unreachable": "{server} is not answering. This works again when it is back.",
 	"place_server_lives": [
 		{
 			"declarations": [
@@ -38,7 +56,11 @@
 			}
 		}
 	],
+	"place_talk_all": "All messages",
+	"place_talk_older": "{count} older",
+	"place_talk_title": "Messages",
 	"place_this_computer": "This computer",
+	"place_told_your": "{who} told your {agent}",
 	"place_work": "Terminals and chats",
 	"place_working_title": "Working now"
 }

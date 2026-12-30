@@ -42,6 +42,7 @@
 	import PaneNotice from "./PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { tabLabel } from "#lib/stores/tabLabel.ts";
+	import { takeFocus } from "#lib/dom/node.ts";
 
 	let { groupId }: { groupId: string } = $props();
 	const space = useSpace();
@@ -221,10 +222,9 @@
 								{@html fileIcon(t.path.split("/").pop() ?? t.label)}
 							</span>{:else}<Icon size={13} />{/if}
 						{#if renaming === t.id}
-							<!-- svelte-ignore a11y_autofocus -->
 							<input
 								class="atlas-field rename"
-								autofocus
+								{@attach takeFocus}
 								value={label(t)}
 								onblur={() => (renaming = null)}
 								onkeydown={(e) => {

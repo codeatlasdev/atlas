@@ -112,7 +112,7 @@
 	</main>
 </div>
 
-<Lazy load={() => import("#lib/components/HostNotice.svelte")} props={{ part: "disk" as const }} />
+<Lazy load={() => import("#lib/components/HostNotice.svelte")} props={{ part: "window" as const }} />
 
 <LazyOpen when={palettes.jump} load={() => import("#lib/shell/JumpPalette.svelte")} />
 <Palette bind:open={palettes.commands} placeholder={m.shell_layout_palette_commands()} items={commandItems} />

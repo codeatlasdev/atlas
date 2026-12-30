@@ -124,6 +124,11 @@ impl AtlasCommand for DesktopArgs {
             None => {}
         }
         if self.agent {
+            // Nothing opens a window from a login that is over: hostd starts the instance in the one that is open.
+            let opens = !(self.stop || self.gc);
+            if opens && atlas_core::sys::login_ended() {
+                return super::term_run::myself().await;
+            }
             if let Some(name) = self.name.as_deref().filter(|_| self.restart) {
                 return restart_agent(name);
             }
@@ -675,6 +680,18 @@ fn run(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 
+/// The app is the person's, whoever asked for it to be opened: the marks of an agent that runs this command stay out of
+/// it (macOS hands `open`'s environment to the app), or the app takes its own person for that agent and refuses him.
+/// An instance an agent started for itself keeps them: nothing in it is the person's.
+pub(super) fn leave_agent_marks<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
+    if !atlas_core::agents::agent_instance_home(home) {
+        for marker in atlas_core::agents::agent_markers() {
+            cmd.env_remove(marker);
+        }
+    }
+    cmd
+}
+
 /// Launch the app. `args` (a path to open) go to its argv; `open --args` only reaches a fresh
 /// launch on macOS, which is why `atlas <path>` asks a running app through its control socket.
 #[cfg(target_os = "macos")]
@@ -684,7 +701,7 @@ pub(crate) fn open(app: &Path, args: &[std::ffi::OsString]) -> Result<()> {
     if !args.is_empty() {
         cmd.arg("--args").args(args);
     }
-    run(&mut cmd)
+    run(leave_agent_marks(&mut cmd, &atlas_core::paths::home_dir()))
 }
 
 #[cfg(target_os = "linux")]
@@ -769,6 +786,31 @@ fn dev() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real app, 2026-12-30: an app opened by an agent (`atlas app`, `atlas update`) carried the agent's marks and
+    /// refused its own person a code for this computer.
+    #[cfg(unix)]
+    #[test]
+    fn an_app_an_agent_opens_does_not_take_its_person_for_the_agent() {
+        let seen = |home: &str| {
+            let mut cmd = Command::new("/usr/bin/env");
+            for marker in atlas_core::agents::agent_markers() {
+                cmd.env(marker, "1");
+            }
+            leave_agent_marks(&mut cmd, Path::new(home));
+            let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+            atlas_core::agents::inside_agent(|k| {
+                out.lines()
+                    .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+                    .map(str::to_string)
+            })
+        };
+        assert!(!seen("/Users/m"));
+        assert!(
+            seen("/tmp/atlas-agent-x/home"),
+            "an agent's own instance stays one"
+        );
+    }
 
     /// A linked app is never replaced by an update: `sync_app` succeeds, the link and what it
     /// points at stay, and the notice names the app and the way out in one line.

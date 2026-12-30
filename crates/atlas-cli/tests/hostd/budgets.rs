@@ -14,6 +14,8 @@ use crate::keeper::{Sandbox, create, kill9, list, own_memory, pids, scrollback};
 async fn measure_hostd_budgets() {
     let mb = |bytes: u64| bytes as f64 / f64::from(1 << 20);
     let sb = Sandbox::new();
+    // macOS checks a program the first time it runs, and cargo has just written this one: up to 2 s that are not hostd's.
+    hostd_cmd(sb.dir(), &["--help"]);
     let started = Instant::now();
     let (mut d, c) = sb.start().await;
     c.call("info", json!({})).await.unwrap();

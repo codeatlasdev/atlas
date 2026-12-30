@@ -2,15 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { crumbs } from "#lib/errors/breadcrumbs.ts";
 import { errors } from "#lib/errors/errors.svelte.ts";
 import { messageOf } from "#lib/errors/report.ts";
-import { hostRejection, isHostFailure } from "#lib/hostText.ts";
-
-const rejected = async (e: unknown): Promise<never> => {
-	throw await hostRejection(e);
-};
+import { coded, isHostFailure } from "#lib/hostText.ts";
 
 /** `host_call` with a coded rejection turned into a `HostError` (in the app's language); no outage toast. */
 export const invokeHost = <T = unknown>(cmd: string, args: Record<string, unknown> = {}) =>
-	invoke<T>("host_call", { cmd, args }).catch(rejected);
+	invoke<T>("host_call", { cmd, args }).catch(coded);
 /** Raw passthrough to `atlas hostd` (see crates/atlas-host/src/protocol.rs). */
 /** hostd's `pty_running` (`crates/atlas-host/src/close.rs`). `known: false`: something could not be read. */
 export interface PtyRunning {
@@ -66,6 +62,8 @@ export interface PtySummary {
 	pid: number | null;
 	/** The terminal host restarted with input for it still waiting: that may not have reached the program. */
 	input_lost?: boolean;
+	/** Its program runs in a login macOS ended: no window, SSH or signing from it until it is opened again. */
+	login_over?: boolean;
 	/** Lost to a reboot or a crash and not acted on (hostd's `term_return`); `restored` once a new shell runs. */
 	returned?: {
 		at_ms: number;
@@ -127,7 +125,7 @@ export const host = {
 	/** What ending the terminal would end. */
 	ptyRunning: (pty: string) => hostCall<PtyRunning>("pty_running", { pty }),
 	/** Terminals of every connected host (local + SSH). */
-	ptyList: () => invoke<PtySummary[]>("host_pty_list").catch(rejected),
+	ptyList: () => invoke<PtySummary[]>("host_pty_list").catch(coded),
 	/** `fg` (the foreground program) is only in `pty_info`: `pty_list` no longer forks `ps` per session. */
 	ptyInfo: (pty: string) =>
 		hostCall<PtySummary & { cwd_now: string | null; fg: { pid: number; name: string } | null }>("pty_info", {

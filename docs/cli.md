@@ -670,11 +670,14 @@ Looks up the newest release of your [release channel](versioning.md#channels) (w
 
 ```text
 atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> [--force] | wait <pty> --for exit|idle [--timeout S]   [--json]
+atlas term run [--stdin] [--timeout S] -- <command>   [--json]
 ```
 
 Terminals of Atlas Desktop. With the app open it routes through the app (SSH hosts, agent state: `wait --for idle` returns when an agent's turn ends); otherwise it talks to the local `atlas hostd`. `send --enter` to an agent tab submits the text as a prompt. `wait` exits 2 on timeout.
 
 `kill` refuses, with exit 3, a terminal whose end would lose work (a program in front, an agent at work, its helpers or background commands): `--json` answers `{"code": "term.would_lose", "args": {...}}`, or `term.unknown_loss` when the host cannot tell. `--force` ends it anyway.
+
+`run` has the terminal host start the command, in this folder and with this environment, and leaves with the command's exit code (124 when `--timeout`, 600 s by default, stopped it). It is for a terminal that macOS left in a login it ended: there `git push`, commit signing, SSH and opening a window fail, and through the host they work. Output comes when the command ends.
 
 **From inside an agent**, `send` only types into another agent that is idle or working: it is how one agent gives another a prompt. It refuses, with exit 3 and `{"code": "term.agent_refused", "args": {"pty", "reason"}, "message", "next"}`, the caller's own terminal (`own`), a terminal with no agent in front, which is your shell (`no_agent`), an agent waiting for an approval or an answer (`needs_person`) and a terminal whose state cannot be told (`unknown`). What it types is text: printable characters, newlines, tabs and a final Enter; control keys are refused (`control_keys`). The terminal host checks at every write; there is no `--force`, and a person is not affected. An instance an agent started for its own tests (`atlas app --agent`) takes anything.
 

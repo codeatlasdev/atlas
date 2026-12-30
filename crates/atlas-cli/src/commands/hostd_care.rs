@@ -40,6 +40,9 @@ pub fn lines(tag: &str, care: &Report) -> Vec<String> {
             why = o.code.clone()
         )
     }));
+    if care.login_ended {
+        out.push(t_in!(tag, "cmd_hostd_login_ended"));
+    }
     if let Some(s) = care.stuck.as_ref().and_then(|s| s.sample.as_ref()) {
         out.push(t_in!(
             tag,

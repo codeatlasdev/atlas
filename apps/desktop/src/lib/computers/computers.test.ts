@@ -94,3 +94,11 @@ test("a refused add says what to do, or keeps what the shell said", () => {
 	expect(addFailure({ code: "computer.bad_code" }, "x")).toBe(m.computers_why_bad_code());
 	expect(addFailure("disk is full", "x")).toContain("disk is full");
 });
+
+test("the code of a crew server, typed where a computer is added, says where it goes", () => {
+	for (const why of ["pair", "invite"])
+		expect(addFailure({ code: "computer.bad_link", args: { why } }, "K7QF2-M9XTP")).toContain(
+			"Add a crew server",
+		);
+	expect(addFailure({ code: "computer.bad_link", args: {} }, "x")).toBe(m.computers_why_bad_link());
+});

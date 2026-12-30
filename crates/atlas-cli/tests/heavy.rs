@@ -574,6 +574,35 @@ fn a_detached_job_is_cancelled_with_its_owner_whether_it_waits_or_runs() {
     assert!(!ran.exists(), "a job cancelled while queued never runs");
 }
 
+// 2026-12-30: a TERM to a detached gate ended `check:changed` alone; the phone's tests below it went on without a slot.
+#[test]
+fn sigterm_to_a_detached_job_ends_all_it_started() {
+    let f = fixture();
+    let marker = f.dir.parent().unwrap().join("child-pid");
+    let owner = Kid(Command::new("sleep").arg("3600").spawn().unwrap());
+    let job = submit(
+        &f.dir,
+        &format!("--owner-pid {}", owner.id()),
+        &format!("sh -c 'echo $$ > {}; sleep 3600'; true", marker.display()),
+    );
+    let grandchild: i32 = wait_for("the job to run", HANG, || {
+        std::fs::read_to_string(&marker).ok()?.trim().parse().ok()
+    });
+    let running = &status(&f.dir, 1)["running"][0];
+    assert_eq!(running["owner_alive"], true, "{running}");
+    // SAFETY: the exact pid of the job's own `atlas run`, as the queue names it.
+    assert_eq!(
+        unsafe { libc_kill(running["pid"].as_i64().unwrap() as i32, 15) },
+        0
+    );
+    wait_for("what the job started to end", HANG, || {
+        // SAFETY: signal 0 only asks whether the pid the job printed still exists.
+        (unsafe { libc_kill(grandchild, 0) } != 0).then_some(())
+    });
+    let (_, done) = wait_job(&f.dir, job["id"].as_str().unwrap(), HANG.as_secs());
+    assert_eq!(done["state"], "done", "{done}");
+}
+
 #[test]
 fn waiting_for_a_job_nobody_submitted_names_the_next_command() {
     let f = fixture();

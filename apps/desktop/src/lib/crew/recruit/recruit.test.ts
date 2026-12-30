@@ -20,6 +20,8 @@ let folders: Record<string, "dir" | "file"> = {};
 let ready: string[] = ["omp"];
 /** Servers whose engine check cannot connect (offline, VPN off): the check rejects instead of answering. */
 let offline: Set<string> = new Set();
+/** An engine of this computer whose status command never ends: whoever asks for it, or for all, waits. */
+let silentEngine = "";
 /** The git URLs the crew server can read; `ls-remote` of any other fails like a private repository. */
 let readable = new Set<string>();
 let repoList = "";
@@ -47,6 +49,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return { kind, size: 0, mtime: 0 };
 		}
 		if (cmd === "crew_recruit_turn") return turn?.(args);
+		if (cmd === "crew_engine_status" && silentEngine && (args.engine ?? silentEngine) === silentEngine)
+			return Promise.withResolvers().promise;
 		if (cmd === "crew_engine_status")
 			return {
 				engines: [
@@ -600,6 +604,29 @@ test("opening the form for this computer changes nothing on it; hosting starts w
 	expect(sent("crew_host_start")).toHaveLength(1);
 	expect(sent("crewmate_create")).toHaveLength(1);
 	agents.list = before;
+});
+
+// Real app, 2026-12-30: the form stayed on "Recruiting…" for 12 to 24 s. `opencode auth list` takes over 20 s on a new
+// install, and creating a Claude crewmate waited for every engine's answer.
+test("an engine that does not answer holds neither the form nor the creation on another one", async () => {
+	silentEngine = "opencode";
+	const { engineLimit } = await import("#lib/crew/readyEngines.ts");
+	const limit = engineLimit.ms;
+	engineLimit.ms = 40;
+	try {
+		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+		const flow = await started({ project: ide[0] });
+		expect(flow.engines.map((e) => e.id)).toEqual(["claude"]);
+		await flow.answer({ option: "ci" });
+		await flow.answer({ text: "Chopper" });
+		await toOffer(flow);
+		await flow.accept();
+		expect(flow.error).toBe("");
+		expect(sent("crewmate_create")).toHaveLength(1);
+	} finally {
+		engineLimit.ms = limit;
+		silentEngine = "";
+	}
 });
 
 test("a git URL is read on the crew server: an unreadable one is refused inline, with Connect GitHub for GitHub", async () => {

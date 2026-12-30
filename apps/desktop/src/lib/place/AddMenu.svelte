@@ -21,8 +21,16 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import type { ProjectView } from "#lib/api.ts";
 
-	let { project, kind = "all" }: { project: ProjectView; kind?: "all" | "crewmate" | "work" | "person" } =
-		$props();
+	let {
+		project,
+		kind = "all",
+		worded = false,
+	}: {
+		project: ProjectView;
+		kind?: "all" | "crewmate" | "work" | "person";
+		/** With its word: a "+" with nothing beside it does not say what it adds to. */
+		worded?: boolean;
+	} = $props();
 
 	const label = $derived(
 		kind === "crewmate"
@@ -67,8 +75,9 @@
 {:else}
 	<DropdownMenu align="start">
 		{#snippet triggerChild(props)}
-			<button {...props} class="plus" class:main={kind === "all"} aria-label={label}>
+			<button {...props} class="plus" class:main={kind === "all"} class:worded aria-label={label}>
 				<Plus size={13} />
+				{#if worded}{m.common_action_add()}{/if}
 			</button>
 		{/snippet}
 		{#if kind === "all"}
@@ -132,6 +141,14 @@
 		height: 22px;
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
+	}
+	.plus.worded {
+		width: auto;
+		height: 26px;
+		gap: 5px;
+		padding: 0 9px 0 7px;
+		font: inherit;
+		font-size: 12.5px;
 	}
 	.plus:hover {
 		background: var(--ca-vibrancy-fill);

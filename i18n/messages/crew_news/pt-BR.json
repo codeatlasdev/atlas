@@ -10,9 +10,9 @@
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_title": "Um crew server em atualização diz Atualizando, e não que está fora de alcance",
 	"crew_news_a_crew_server_that_is_updating_says_updating_not_try": "Rode `atlas crew update` no seu servidor com o chat aberto: ele diz Atualizando, e uma mensagem enviada nesse momento roda quando ele voltar.",
 	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "O chat de um crewmate compartilhado por várias pessoas mostra quem escreveu cada mensagem, quem respondeu cada cartão e de onde, e quem está olhando",
-	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Abra o chat de um crewmate em um servidor com duas pessoas e deixe a outra enviar uma mensagem: ele diz quem pediu, e **Precisa de você** tem um filtro Minhas / De todos.",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Abra o chat de um crewmate em um servidor com duas pessoas e deixe a outra enviar uma mensagem: ele diz quem pediu, e **Esperando por você** tem um filtro Minhas / De todos.",
 	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "Descrever o trabalho não vira mais o nome do crewmate no recrutamento",
-	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Recrute um crewmate e responda \"tanto faz\" na pergunta do nome.",
+	"crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "Aperte **Novo crewmate** e responda \"tanto faz\" na pergunta do nome.",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "Uma retenção de merge que se resolve por evidências",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Rode `atlas crew dry-run` com um arquivo de política cuja retenção `pr_merge` tem `conditions` e leia o que um merge precisa antes de rodar.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "Uma seção Pessoas na página do servidor, e a mesma lista no celular",
@@ -48,7 +48,7 @@
 	"crew_news_join_two_computers_with_a_short_code_title": "Junte dois computadores com um código curto",
 	"crew_news_join_two_computers_with_a_short_code_try": "Computadores e servidores, Mostrar um código deste computador; no outro, Adicionar, Um computador meu, e digite.",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "Precisa de você lista os pull requests prontos, e você faz o merge ali",
-	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Deixe um crewmate concluir uma tarefa que abre um pull request com checks verdes e abra **Precisa de você**.",
+	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Deixe um crewmate concluir uma tarefa que abre um pull request com checks verdes e abra **Esperando por você**.",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_title": "Nada do que você digitou se perde quando você olha outra coisa, e uma linha repetida não derruba mais a tela",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_try": "Digite uma nota num cartão de aprovação, abra o quadro e volte.",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_title": "Uma conversa por issue, pull request ou chat",
@@ -82,5 +82,7 @@
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "As Novidades do Crew têm algo para experimentar em cada novidade, no app e no site",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_try": "Abra o menu do rodapé do Crew, escolha Novidades do Crew e use Mostrar em uma novidade.",
 	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_title": "As Novidades do Crew listam só o que é do Crew, e o ponto delas acende só para novidades",
-	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Abra o menu do rodapé do Crew e escolha Novidades do Crew."
+	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "Abra o menu do rodapé do Crew e escolha Novidades do Crew.",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_title": "Seu crew num servidor vê o que seus agentes fazem aqui",
+	"crew_news_your_crew_on_a_server_sees_what_your_agents_do_try": "atlas agent crew"
 }

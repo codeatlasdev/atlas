@@ -138,9 +138,9 @@ Keys are stable names; the human words are clients' (`--json` and the wire are n
 
 ```text
 Daily digest · Atlas · 7 Dec 08:00 to 8 Dec 08:00
-Done 12 · Quiet 31 · Failed 2 · Needs you now 1
+Done 12 · Quiet 31 · Failed 2 · Waiting for you now 1
 Failed: Ana (nightly: crew.budget.wall_time), Bia (review: agent exited)
-Needs you: 1 approval, oldest 3 h (Ana)
+Waiting for you: 1 approval, oldest 3 h (Ana)
 Pull requests opened: 3, 1 merged, 1 closed, 1 open
   https://github.com/o/r/pull/812
 Gate: 9 passed, 1 failed, 2 not run

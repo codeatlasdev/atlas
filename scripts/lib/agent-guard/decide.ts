@@ -93,7 +93,7 @@ function unwrap(words: string[]): { words: string[]; env: Record<string, string>
 			w.shift();
 			while (w[0]?.startsWith("-")) w.shift();
 			w.shift();
-		} else if (c === "atlas" && w[1] === "run") {
+		} else if (c === "atlas" && (w[1] === "run" || (w[1] === "term" && w[2] === "run"))) {
 			const k = w.indexOf("--");
 			if (k < 0) break;
 			w = w.slice(k + 1);

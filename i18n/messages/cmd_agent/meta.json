@@ -107,6 +107,27 @@
 	"cmd_agent_sent": {
 		"description": "`atlas agent` output: sent"
 	},
+	"cmd_agent_server_members": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_no_crewmate": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_no_link": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_off": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_older": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_on": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
+	"cmd_agent_server_unreachable": {
+		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
+	},
 	"cmd_agent_state_ended": {
 		"description": "`atlas agent` output: state ended"
 	},

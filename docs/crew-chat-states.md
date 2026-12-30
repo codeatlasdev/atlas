@@ -61,7 +61,7 @@ Paths: `crew/` and `chat/` are under `apps/desktop/src/lib/`; `hostd/` is `crate
 | A message sent meanwhile | a `queued` task, `chat/Composer.svelte` queue | `chat_sent_queued` | edit, remove | `chat-next-working` |
 | Stopping | `ChatState.isStopping` | `chat_stopping` | none | missing |
 
-## 5. Needs you
+## 5. Waiting for you
 
 | State | Comes from | Words | Action | Scene |
 |---|---|---|---|---|

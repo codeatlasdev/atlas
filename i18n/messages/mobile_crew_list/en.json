@@ -17,7 +17,7 @@
 		}
 	],
 	"mobile_crew_list_crew_deck_recruit": "Recruit",
-	"mobile_crew_list_crew_deck_recruit_crewmate": "Recruit a crewmate",
+	"mobile_crew_list_crew_deck_recruit_crewmate": "New crewmate",
 	"mobile_crew_list_crew_deck_working": "{working} working",
 	"mobile_crew_list_crew_screen_about_crewmates": "About crewmates",
 	"mobile_crew_list_crew_screen_atlas_crew_runs_agents": "Atlas Crew runs agents around the clock on a Linux server you own. Install it there once, pair the server, and recruit crewmates from here.",

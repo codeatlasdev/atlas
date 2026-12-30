@@ -56,6 +56,9 @@ function bare(words: readonly string[]): { words: string[]; marked: boolean } {
 			i++;
 			skipFlags(/^-[sk]$/);
 			i++; // the duration
+		} else if (w === "atlas" && words[i + 1] === "term" && words[i + 2] === "run" && words.indexOf("--", i) > 0) {
+			// hostd starts it: it takes the machine as if typed here.
+			i = words.indexOf("--", i) + 1;
 		} else break;
 	}
 	const rest = words.slice(i);

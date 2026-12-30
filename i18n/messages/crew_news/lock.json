@@ -11,9 +11,9 @@
     "crew_news_a_crew_server_that_is_updating_says_updating_not_title": "7b24bbff11b7",
     "crew_news_a_crew_server_that_is_updating_says_updating_not_try": "48207039d895",
     "crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "d6947b9cccac",
-    "crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "3293fb5f5bbe",
+    "crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "734b2465c80e",
     "crew_news_a_job_description_no_longer_becomes_a_crewmate_s_title": "d57a3dc59962",
-    "crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "e0000309ce5e",
+    "crew_news_a_job_description_no_longer_becomes_a_crewmate_s_try": "8d8c5cefabf8",
     "crew_news_a_merge_hold_that_resolves_on_evidence_title": "43cd8816b9a3",
     "crew_news_a_merge_hold_that_resolves_on_evidence_try": "aee3f79f24ce",
     "crew_news_a_people_section_on_the_server_page_and_the_same_title": "8aa756afc295",
@@ -49,7 +49,7 @@
     "crew_news_join_two_computers_with_a_short_code_title": "78ec1a31c5b8",
     "crew_news_join_two_computers_with_a_short_code_try": "5821bba8eb17",
     "crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "8ce0f85e0390",
-    "crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "6490e1c3c852",
+    "crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "eb23635f9be9",
     "crew_news_nothing_you_typed_is_lost_when_you_look_title": "a26d90a973ae",
     "crew_news_nothing_you_typed_is_lost_when_you_look_try": "a90c7d2e8c3d",
     "crew_news_one_conversation_per_issue_pull_request_or_chat_title": "bfa0fb357bd6",
@@ -83,6 +83,8 @@
     "crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "6febc65e87be",
     "crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_try": "78f22dcabb0f",
     "crew_news_what_s_new_in_the_crew_lists_only_what_is_about_title": "842113f9c108",
-    "crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "8b56ba286160"
+    "crew_news_what_s_new_in_the_crew_lists_only_what_is_about_try": "8b56ba286160",
+    "crew_news_your_crew_on_a_server_sees_what_your_agents_do_title": "b11b1371aa28",
+    "crew_news_your_crew_on_a_server_sees_what_your_agents_do_try": "a5daaf7a78ab"
   }
 }

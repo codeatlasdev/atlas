@@ -10,6 +10,7 @@ Pick the lightest level that covers the change:
 | Level | Run | Covers |
 |---|---|---|
 | 0 | `bun run test`, `cargo test` | logic, stores, protocol, Rust↔TS contracts |
+| 0 | `bun run ui:see <scene> [--click "Name"] [--type "Field=text"] [--wait "text"] [--shot /tmp/a.png]`, then `bun run ui:check <scene>` | how one screen looks and answers, in WebKit over a fake backend: no window, no instance, no Chrome, no script of your own. Start here; no scene yet? Add one ([docs/contributing.md](../../../docs/contributing.md)) |
 | 1 | `bun run desktop:lab` (macOS) | any Svelte screen, HMR, against an invisible instance: [lab-mirror.md](lab-mirror.md) |
 | 2 | `bun run desktop:agent` | native surfaces, GPU terminal, gestures, flicker, CSP/IPC of the bundle |
 

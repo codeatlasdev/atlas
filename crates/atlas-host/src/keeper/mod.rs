@@ -161,6 +161,9 @@ pub struct Hello {
     pub revision: u16,
     /// Terminals it holds.
     pub held: u32,
+    /// The login it started in is over (`atlas_core::sys::login_ended`), and what it would start is in there too.
+    /// `false` from a keeper of before 1.5.0-alpha.34, which does not say.
+    pub login_ended: bool,
 }
 
 /// One terminal the keeper holds.
@@ -360,6 +363,7 @@ impl Keeper {
                 pid: c.u32()?,
                 revision: c.u16()?,
                 held: c.u32()?,
+                login_ended: c.u8().is_some_and(|x| x != 0),
             })
         })()
         .ok_or_else(bad)
@@ -565,11 +569,22 @@ pub fn same_identity(dir: &Path) -> bool {
     if fault("STALE").is_some() {
         return false;
     }
-    let me = atlas_core::sys::responsible_pid(std::process::id());
-    pid(dir).is_none_or(|k| atlas_core::sys::responsible_pid(k) == me)
+    let over = atlas_core::sys::login_ended();
+    if !over && Keeper::at(dir).hello().is_ok_and(|k| k.login_ended) {
+        return false;
+    }
+    let me = std::process::id();
+    let responsible = atlas_core::sys::responsible_pid;
+    pid(dir).is_none_or(|k| {
+        let (mine, its) = (responsible(me), responsible(k));
+        // Once a macOS login is over every process there answers for itself: no other keeper could be had, and there is
+        // no permission left to lose. In a login that goes on, one that answers for itself may be an older build's.
+        mine == its || (over && mine == Some(me) && its == Some(k))
+    })
 }
 
-/// End every program the keeper of `dir` holds, and the keeper (an uninstall after a hostd that crashed).
+/// End every program the keeper of `dir` holds, and the keeper (an uninstall after a hostd that crashed, a login that
+/// is over).
 pub fn end(dir: &Path) {
     let k = Keeper::at(dir);
     let Ok(held) = k.list() else {

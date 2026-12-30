@@ -40,7 +40,7 @@ enum Commands {
     Chat(commands::chat::ChatArgs),
 
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
-    Term(commands::hostd::TermArgs),
+    Term(commands::term::TermArgs),
 
     /// The other agents of this computer, and messages to them
     Agent(commands::agent::AgentArgs),

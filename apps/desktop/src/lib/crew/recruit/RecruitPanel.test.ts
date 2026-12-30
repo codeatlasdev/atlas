@@ -140,6 +140,17 @@ test("Recruit on the offer card creates the crewmate once; before that nothing e
 	expect(opened).toEqual([[HOST, "new1"]]);
 }, 20_000);
 
+// Real app, 2026-12-30: the thread went to its end before the card had loaded, and Recruit was 500 px below the window.
+test("the thread goes to its end again once the offer card is there", async () => {
+	const { target } = open();
+	const withCard = [];
+	target.querySelector(".thread").scrollTo = () =>
+		withCard.push(!!target.querySelector("[data-testid=offer-card]"));
+	await toOffer(target, "Fix failing CI", "Chopper");
+	await tick();
+	expect(withCard.at(-1)).toBe(true);
+}, 20_000);
+
 test("Cancel on the offer card closes the panel and creates nothing", async () => {
 	const { target, closed } = open();
 	await toOffer(target, "Review every PR", "Zoro");

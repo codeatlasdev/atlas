@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { m } from "#lib/i18n/m.ts";
+	import { takeFocus } from "#lib/dom/node.ts";
 	import { MIDDLE, nudge, rectOf, type Point, type Rect } from "./region.ts";
 
 	let {
@@ -40,8 +41,6 @@
 			rect = nudge(rect, e.key, e.shiftKey);
 		}
 	}
-
-	const focused = (node: HTMLElement) => node.focus();
 </script>
 
 <form
@@ -66,7 +65,7 @@
 			tabindex="0"
 			aria-label={m.chat_picture_mark_box()}
 			aria-describedby={hint}
-			{@attach focused}
+			{@attach takeFocus}
 			onkeydown={keydown}
 			onpointerdown={(e) => {
 				e.preventDefault();

@@ -57,6 +57,71 @@ pub fn mem_footprint(pid: u32) -> Option<u64> {
     imp::mem_footprint(pid)
 }
 
+/// Whether the login this process started in is over while it goes on (macOS: a logout it survived, or the window server
+/// was killed). Its way to the system's services is then dead for good, and so is that of all it starts: no window, no
+/// SSH, no signing, not even the name of its user. Always `false` on other systems.
+pub fn login_ended() -> bool {
+    told_login().unwrap_or_else(bootstrap_is_dead)
+}
+
+/// Variables that name what belongs to one login: a command handed to a process of another login goes without them.
+pub const LOGIN_VARS: &[&str] = &[
+    "SSH_AUTH_SOCK",
+    "SECURITYSESSIONID",
+    "LaunchInstanceID",
+    "XPC_FLAGS",
+    "XPC_SERVICE_NAME",
+    "ATLAS_TEST_LOGIN",
+];
+
+/// Tests (debug builds): `ATLAS_TEST_LOGIN` is `over` or `open` for a process and all it starts.
+fn told_login() -> Option<bool> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    match std::env::var("ATLAS_TEST_LOGIN").ok()?.as_str() {
+        "over" => Some(true),
+        "open" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc points at the `mach2` crate for two declarations this file already has
+fn bootstrap_is_dead() -> bool {
+    /// `TASK_BOOTSTRAP_PORT`
+    const BOOTSTRAP: libc::c_int = 4;
+    /// `MACH_PORT_DEAD`: what the kernel answers for a port whose other side is gone.
+    const DEAD: libc::mach_port_t = libc::mach_port_t::MAX;
+    unsafe extern "C" {
+        fn task_get_special_port(
+            task: libc::mach_port_t,
+            which: libc::c_int,
+            port: *mut libc::mach_port_t,
+        ) -> libc::kern_return_t;
+        fn mach_port_deallocate(
+            task: libc::mach_port_t,
+            name: libc::mach_port_t,
+        ) -> libc::kern_return_t;
+    }
+    // Asked of the kernel: libSystem's own `bootstrap_port` is 0 in some processes started after the login ended.
+    let mut port = 0;
+    // SAFETY: writes to `port`, which is this function's; a port it gives comes with a reference that is given back.
+    unsafe {
+        let task = libc::mach_task_self();
+        let answered = task_get_special_port(task, BOOTSTRAP, &mut port) == 0;
+        if answered && port != 0 && port != DEAD {
+            mach_port_deallocate(task, port);
+        }
+        answered && port == DEAD
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bootstrap_is_dead() -> bool {
+    false
+}
+
 /// CPU time `pid` has used, in milliseconds; `None` when it is gone or another user's.
 #[cfg(target_os = "macos")]
 #[allow(deprecated)] // libc points at the `mach2` crate for two declarations this file already links
@@ -104,6 +169,17 @@ pub fn cpu_ms(pid: u32) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// launchd is asked the same thing another way: it names the login of whoever asks, and cannot for one that is over.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_login_is_over_when_launchd_no_longer_knows_it() {
+        let named = std::process::Command::new("/bin/launchctl")
+            .arg("managername")
+            .output()
+            .unwrap();
+        assert_eq!(login_ended(), !named.status.success());
+    }
 
     #[test]
     fn our_own_pid_is_alive_and_a_freed_one_is_not() {

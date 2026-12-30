@@ -19,7 +19,7 @@
 	 * content card and have WebKit hide the menu altogether (#1438).
 	 */
 	import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
-	import { onBody } from "#lib/dom/onBody.ts";
+	import { onBody } from "#lib/dom/node.ts";
 
 	let { items }: { items: PointerMenuItem[] } = $props();
 

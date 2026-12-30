@@ -332,6 +332,8 @@ const LONG: &[&str] = &[
     "mail_put",
     "mail_state",
     "mail_list",
+    // The messages it carries become crewmates' tasks, like `mail_put`; `mail::publish` asks again when it fails.
+    "my_work",
     // A session file of any size.
     "mail_read",
     // Git, for the repository of the folder.
@@ -905,7 +907,11 @@ async fn ensure_in_within(
     handshake: Duration,
 ) -> Result<HostClient> {
     match HostClient::connect_dir_within(dir, client, handshake).await {
-        Ok(c) => return Ok(c),
+        Ok(c) => {
+            #[cfg(unix)]
+            crate::service::hostd::bring_over(dir, atlas);
+            return Ok(c);
+        }
         // A live daemon that is slow to say hello (a busy box, a lock held) or wedged is not ours to kill: its
         // terminals and crew agents would die with it. Report it; the user restarts it knowingly.
         Err(e) if !is_unusable(&e) => {

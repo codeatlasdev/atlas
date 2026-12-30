@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "b91fb41b05f0165b2614d2400d1d2b6b3e8365db"
+source_sha: "c797be68919120ad13653f57904c410b06b34377"
 translation: machine
 ---
 
@@ -186,7 +186,7 @@ Duas coisas a mais sobre o ditado, ambas nos motores do próprio celular. O prot
 
 ### Linhas de ferramenta, a faixa de trabalho e o que precisa de você
 
-A conversa mostra as chamadas de ferramenta de uma tarefa como linhas com seu status (executando, concluída, falhou e quanto tempo cada uma levou) para todo engine, uma faixa "Trabalhando · N" na aba Crew diz quem está trabalhando e o que cada um está fazendo, e o chip "Precisa de você" abre uma lista de tudo que espera por você nos seus crew servers (chamadas retidas, perguntas, cards parados, paradas por orçamento, tarefas que falharam), da mais antiga para a mais nova, com há quanto tempo espera e o que responder significa. Tocar em uma entrada abre a conversa daquele crewmate na tarefa, onde você responde. O celular pede esses pushes com `push_wants` ao conectar e lê a lista com `crew_attention` (escopo `read`); um crew server anterior a isso mantém os passos de sempre. O card de revisão de uma tarefa aparece quando ela termina (concluída, falhou ou cancelada). Veja [Eventos da execução e o que precisa de você](crew.md#eventos-da-execucao-e-o-que-precisa-de-voce).
+A conversa mostra as chamadas de ferramenta de uma tarefa como linhas com seu status (executando, concluída, falhou e quanto tempo cada uma levou) para todo engine, uma faixa "Trabalhando · N" na aba Crew diz quem está trabalhando e o que cada um está fazendo, e o chip "Esperando por você" abre uma lista de tudo que espera por você nos seus crew servers (chamadas retidas, perguntas, cards parados, paradas por orçamento, tarefas que falharam), da mais antiga para a mais nova, com há quanto tempo espera e o que responder significa. Tocar em uma entrada abre a conversa daquele crewmate na tarefa, onde você responde. O celular pede esses pushes com `push_wants` ao conectar e lê a lista com `crew_attention` (escopo `read`); um crew server anterior a isso mantém os passos de sempre. O card de revisão de uma tarefa aparece quando ela termina (concluída, falhou ou cancelada). Veja [Eventos da execução e o que precisa de você](crew.md#eventos-da-execucao-e-o-que-precisa-de-voce).
 
 ### Atividade ao vivo e imagens no chat do Crew
 

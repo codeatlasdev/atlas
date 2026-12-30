@@ -9,6 +9,7 @@
 	"cmd_machine_before": "Quem estava com a memória logo antes:",
 	"cmd_machine_check_tail": "A pergunta lá mostra o id terminado em …{tail}. Confirme só se for igual.",
 	"cmd_machine_code_unknown": "Nenhum computador mostra esse código. Ele pode ter sido usado ou vencido, ou o relógio de um dos dois computadores está errado em mais de uma hora. Um Atlas antigo não mostra código: cole o link.",
+	"cmd_machine_crew_code": "Esse código é de um crew server ou de um celular. O de um crew server vai no app do Atlas, em Adicionar um crew server.",
 	"cmd_machine_critical": "{at}: a pressão de memória ficou crítica.",
 	"cmd_machine_declare_it": "ou no atlas.yaml em actions: {line}",
 	"cmd_machine_disk": "Disco: {free} livre de {total}.",

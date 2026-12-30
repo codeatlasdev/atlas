@@ -16,7 +16,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../test/uiKit.ts")).installUiKit();
+const uiKit = await import("../../../test/uiKit.ts");
+await uiKit.installUiKit();
+await uiKit.useRealKit("DropdownMenu", "TextField", "Button");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ProjectPage } = await import("./ProjectPage.svelte");
@@ -96,6 +98,11 @@ test("alone, an agent that asks is waiting for you, and there is no team area", 
 	expect(page.textContent).toContain("Allow: git push");
 	expect(page.textContent).not.toContain("Board");
 	expect(page.textContent).not.toContain("Organization");
+});
+
+test("alone, the line of participants says Add instead of a lone plus", async () => {
+	const page = await render([{ key: "", name: "This computer", crewmates: [], ok: true }]);
+	expect(page.querySelector(".participants").textContent.trim()).toBe("Add");
 });
 
 test("a crewmate of this repository working on a server is in the same list, one of another is not", async () => {
@@ -217,6 +224,37 @@ test("a chosen computer that cannot be read: the words stay in the box and nothi
 	} finally {
 		unread = false;
 	}
+});
+
+test("a crewmate of a server says where it is and what it does, and a computer that is off says so", async () => {
+	const mate = { ...zoro, running_task: { id: "t-z" } };
+	const page = await render([{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [mate] }]);
+	const doing = () => page.querySelector(".participants .doing").textContent;
+	expect(doing()).toStartWith("box · ");
+	expect(doing()).not.toContain("computer off");
+	crew.servers = [{ key: "ssh:box", name: "box", ok: false, conn: "unreachable", crewmates: [mate] }];
+	await tick();
+	flushSync();
+	expect(doing()).toMatch(/^box · since .+, computer off$/);
+});
+
+test("Message on a crewmate opens the box for it on the page, ready to type in", async () => {
+	const page = await render(box);
+	const press = page.querySelector('[aria-label="Message Zoro"]');
+	// Chromium (Windows) and the keyboard leave the focus on the button that was pressed.
+	press.focus();
+	press.click();
+	for (let i = 0; i < 100 && !page.querySelector('input[placeholder="Message to Zoro"]'); i++) {
+		await new Promise((r) => setTimeout(r, 10));
+		flushSync();
+	}
+	const field = page.querySelector('input[placeholder="Message to Zoro"]');
+	expect(field).not.toBeNull();
+	expect(document.activeElement === field).toBe(true);
+	press.focus();
+	press.click();
+	flushSync();
+	expect(document.activeElement === field).toBe(true);
 });
 
 test("a working crewmate has its second line, and its chip says where it is and what it does", async () => {

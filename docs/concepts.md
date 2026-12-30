@@ -58,7 +58,7 @@ atlas dev stop           stop everything gracefully
 
 **Panel.** The first tab of every worktree: stack health, live CPU and memory per service, the setup strip and service cards.
 
-**Agent.** A coding agent CLI (omp, Claude Code, Codex) running in a worktree terminal. Hooks report its state to the app: working, needs you, done.
+**Agent.** A coding agent CLI (omp, Claude Code, Codex) running in a worktree terminal. Hooks report its state to the app: working, waiting for you, done.
 
 **Dock.** A side or bottom region around the panes: the left dock holds the explorer, search and source control; the right dock holds agent history and listening ports; the bottom dock is a terminal tab group.
 

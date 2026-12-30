@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "078bbf0f0a17271968a96fd78d2e4890c5d54f01"
+source_sha: "25800d8d4816beba2dcedcf1e326abba31f48a56"
 translation: machine
 ---
 
@@ -672,11 +672,14 @@ Procura a versão mais nova do seu [canal de versões](versioning.md#canais) (co
 
 ```text
 atlas term ls | read <pty> [--lines N] | send <pty> <text> [--enter] | kill <pty> [--force] | wait <pty> --for exit|idle [--timeout S]   [--json]
+atlas term run [--stdin] [--timeout S] -- <comando>   [--json]
 ```
 
 Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado do agente: `wait --for idle` retorna quando o turno de um agente termina); caso contrário, fala com o `atlas hostd` local. `send --enter` para uma aba de agente envia o texto como um prompt. O `wait` sai com 2 no timeout.
 
 `kill` recusa, com saída 3, um terminal cujo fim perderia trabalho (um programa em primeiro plano, um agente trabalhando, os ajudantes ou comandos dele em segundo plano): com `--json` a resposta é `{"code": "term.would_lose", "args": {...}}`, ou `term.unknown_loss` quando o host não consegue saber. `--force` encerra mesmo assim.
+
+`run` faz o host de terminais iniciar o comando, nesta pasta e com este ambiente, e sai com o código de saída do comando (124 quando o `--timeout`, de 600 s por padrão, o encerrou). Serve para um terminal que o macOS deixou em um login que ele encerrou: ali `git push`, assinatura de commit, SSH e abrir janelas falham, e pelo host funcionam. A saída aparece quando o comando termina.
 
 **De dentro de um agente**, o `send` só digita em outro agente que esteja parado ou trabalhando: é assim que um agente passa um prompt a outro. Ele recusa, com saída 3 e `{"code": "term.agent_refused", "args": {"pty", "reason"}, "message", "next"}`, o terminal de quem chama (`own`), um terminal sem agente em primeiro plano, que é o seu shell (`no_agent`), um agente esperando uma aprovação ou uma resposta (`needs_person`) e um terminal cujo estado não dá para saber (`unknown`). O que ele digita é texto: caracteres imprimíveis, quebras de linha, tabs e um Enter no fim; teclas de controle são recusadas (`control_keys`). O host de terminais checa a cada escrita; não existe `--force`, e uma pessoa não é afetada. Uma instância que um agente abriu para os próprios testes (`atlas app --agent`) aceita qualquer coisa.
 

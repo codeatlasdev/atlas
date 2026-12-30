@@ -140,9 +140,10 @@
 
 	let thread = $state<HTMLElement>();
 	let box = $state<HTMLTextAreaElement>();
+	const toEnd = () => void tick().then(() => thread?.scrollTo({ top: thread.scrollHeight }));
 	$effect(() => {
 		void [flow.messages.length, flow.question, flow.typing, flow.step, flow.error];
-		void tick().then(() => thread?.scrollTo({ top: thread.scrollHeight }));
+		toEnd();
 	});
 	$effect(() => {
 		void [flow.focusInput, flow.question];
@@ -337,7 +338,7 @@
 					{/if}
 					{#if q.step === "offer"}<Lazy
 							load={() => import("./OfferCard.svelte")}
-							props={{ flow, oncancel: cancel }}
+							props={{ flow, oncancel: cancel, onshown: toEnd }}
 						/>{/if}
 				</div>
 			</div>

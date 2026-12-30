@@ -266,6 +266,7 @@
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_why_code_unknown": "Add a computer failed.",
+	"computers_why_crew_code": "Add a computer refused: the short code typed was made by a crew server or for a phone.",
 	"computers_why_needs_person": {
 		"description": "Computers: settings, Run on and away notices"
 	},

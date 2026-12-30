@@ -171,7 +171,7 @@ void main() {
     );
     await settle(t);
     expect(
-      find.text('Needs you'),
+      find.text('Waiting for you'),
       findsNothing,
       reason: 'no entry fell back to the generic title',
     );
@@ -267,7 +267,7 @@ void main() {
       );
       await settle(t);
       expect(find.text('Working · 2'), findsOneWidget);
-      expect(find.text('Needs you · 2'), findsOneWidget);
+      expect(find.text('Waiting for you · 2'), findsOneWidget);
       expect(find.text('Pat'), findsNothing, reason: 'folded until opened');
       await t.tap(find.text('Working · 2'));
       await t.pump();
@@ -294,7 +294,7 @@ void main() {
         ),
       );
       await settle(t);
-      expect(find.text('Needs you · 2'), findsOneWidget);
+      expect(find.text('Waiting for you · 2'), findsOneWidget);
       expect(t.takeException(), isNull, reason: 'a RenderFlex overflow');
     },
   );
@@ -327,14 +327,14 @@ void main() {
         );
         await settle(t);
         expect(find.text('Working · 2'), findsOneWidget);
-        expect(find.text('Needs you · 2'), findsOneWidget);
+        expect(find.text('Waiting for you · 2'), findsOneWidget);
         expect(t.takeException(), isNull, reason: 'a RenderFlex overflow');
         await t.tap(find.text('Working · 2'));
         await t.pump();
         expect(find.text('Pat'), findsOneWidget);
         expect(t.takeException(), isNull, reason: 'an opened row overflowed');
         // Nothing is drawn past the phone's width.
-        for (final text in ['Working · 2', 'Needs you · 2']) {
+        for (final text in ['Working · 2', 'Waiting for you · 2']) {
           final box = t.getRect(find.text(text));
           expect(box.right, lessThanOrEqualTo(393), reason: text);
           expect(box.left, greaterThanOrEqualTo(0), reason: text);
@@ -360,7 +360,7 @@ void main() {
     );
     await settle(t);
     expect(find.textContaining('Working'), findsNothing);
-    expect(find.textContaining('Needs you'), findsNothing);
+    expect(find.textContaining('Waiting for you'), findsNothing);
   });
 
   testWidgets(

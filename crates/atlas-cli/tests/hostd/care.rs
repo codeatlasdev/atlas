@@ -281,6 +281,55 @@ async fn a_blocked_runtime_leaves_a_stack_sample_and_is_reported() {
     assert!(h.0.try_wait().unwrap().is_none(), "reported, not ended");
 }
 
+/// 2026-12-30: the window server was killed, macOS ended the login, and hostd went on in it. Every new terminal was cut
+/// off from the system (no window, no SSH, no signing) and nothing said why. The keeper starts the terminals, so a
+/// restart must replace it too.
+#[tokio::test]
+async fn a_hostd_whose_login_ended_says_so_and_a_restart_replaces_its_keeper() {
+    let d = tempfile::tempdir().unwrap();
+    let look = ("ATLAS_HOSTD_DISK_MS", "100");
+    let sleeper = || json!({"cwd": d.path(), "argv": ["/bin/sleep", "60"], "cols": 80, "rows": 24});
+    let (mut h, c) = start(d.path(), &[("ATLAS_TEST_LOGIN", "over"), look]).await;
+    c.call("pty_create", sleeper()).await.unwrap();
+    let mut told = false;
+    for _ in 0..200 {
+        told = c.call("info", json!({})).await.unwrap()["login_ended"] == true;
+        if told {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(told, "{}", log_of(d.path()));
+    assert_eq!(check(d.path())["login_ended"], true);
+    let keeper = || atlas_host::keeper::pid(d.path());
+    wait_for("a keeper", || keeper().is_some()).await;
+    let old = keeper();
+    // Something hostd does not end by itself: a keeper that holds a running program refuses to leave.
+    atlas_host::keeper::Keeper::at(d.path())
+        .spawn(&atlas_host::keeper::Spawn {
+            id: "stays",
+            argv: &["/bin/sleep".into(), "60".into()],
+            cwd: d.path().to_str().unwrap(),
+            env: &[],
+            cols: 0,
+            rows: 0,
+            umask: 0o022,
+            pipes: true,
+        })
+        .unwrap();
+    c.call("shutdown", json!({})).await.unwrap();
+    wait_for("hostd to end", || h.0.try_wait().unwrap().is_some()).await;
+    let (_h, c) = start(d.path(), &[look]).await;
+    c.call("pty_create", sleeper()).await.unwrap();
+    wait_for("the next keeper", || keeper().is_some()).await;
+    assert_ne!(
+        keeper(),
+        old,
+        "the old login's keeper starts broken terminals"
+    );
+    c.call("shutdown", json!({})).await.unwrap();
+}
+
 /// The write errors are injected (a folder without write permission), never by filling this computer's disk.
 #[tokio::test]
 async fn a_folder_that_cannot_be_written_keeps_terminals_and_is_said_once_until_it_can() {

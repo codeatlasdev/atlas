@@ -47,6 +47,18 @@ test("an agent typed in a terminal is listed, with its session's name and the wo
 	expect(a.tab.worktreeId).toBe("gate");
 });
 
+// Real app, 2026-12-30: the sidebar listed "/p/t/p/work-7" while the agent was fixing the cart.
+test("a title that is only the folder is no name: it is called by what it was asked", () => {
+	for (const title of ["/w/gate", "~/w/gate", "\u03c0 /w/gate", "C:\\w\\gate"]) {
+		ws.titles = { p: title };
+		says({ prompt: "Fix the **cart** total" });
+		expect(openAgents()[0].name).toBe("Fix the cart total");
+	}
+	// A name with a slash in it is still a name.
+	ws.titles = { p: "fix/gate" };
+	expect(openAgents()[0].name).toBe("fix/gate");
+});
+
 test("without any title it is called by the agent's name, not Terminal", () => {
 	says({});
 	expect(openAgents()[0].name).toBe("omp");

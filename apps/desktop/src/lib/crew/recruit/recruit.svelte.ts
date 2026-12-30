@@ -35,7 +35,7 @@ import {
 	type RecruitStep,
 	type RoleKey,
 } from "#lib/crew/crewSetup.ts";
-import { readyEngines } from "#lib/crew/readyEngines.ts";
+import { readyEngines, readyHere } from "#lib/crew/readyEngines.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
@@ -337,8 +337,8 @@ export class RecruitFlow {
 	private async hostHere(): Promise<void> {
 		await hostCall("crew_host_start", {});
 		await crew.refreshHost("");
-		if (!(await readyEngines("")).includes(this.draft.agent))
-			throw new Error(m.crew_recruit_here_no_engine());
+		// Only the one it will run on: another that takes 20 s to answer would hold the form on "Recruiting…".
+		if (!(await readyHere(this.draft.agent))) throw new Error(m.crew_recruit_here_no_engine());
 	}
 
 	/** A Retry is reading the server: the button shows it. */

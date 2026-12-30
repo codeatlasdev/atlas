@@ -46,6 +46,8 @@
     "desktop:check": "cd apps/desktop && bun install --frozen-lockfile && bun run check",
     "desktop:test": "bun install --frozen-lockfile --cwd apps/desktop && bun run --cwd apps/desktop icons && bun run --cwd apps/desktop test",
     "desktop:link": "cargo run -q -p atlas-cli -- link --desktop",
+    "ui:see": "bun run --cwd apps/desktop ui:see",
+    "ui:check": "bun run --cwd apps/desktop ui:check",
     "site:dev": "cd site && bun install --frozen-lockfile && bun run dev",
     "site:build": "cd site && bun install --frozen-lockfile && bun run build && bun run check:app-links",
     "site:check": "cd site && bun install --frozen-lockfile && bun run check",

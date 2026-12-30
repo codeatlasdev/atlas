@@ -31,7 +31,7 @@
 	"shell_project_header_use_as_project": "Use as project",
 	"shell_space_view_config_problems": "atlas.yaml has problems",
 	"shell_space_view_hint": "The sidebar and project header still work.",
-	"shell_space_view_integration_body": "Atlas and Atlas Mobile show {label}'s state (working, needs you, done) through its hooks.",
+	"shell_space_view_integration_body": "Atlas and Atlas Mobile show {label}'s state (working, waiting for you, done) through its hooks.",
 	"shell_space_view_integration_enable": "Enable",
 	"shell_space_view_integration_not_now": "Not now",
 	"shell_space_view_integration_title": "Enable {label} integration",

@@ -3,6 +3,7 @@
 	"hostd_notice_chat_off": "O chat está desligado no host de terminais. Os terminais continuam funcionando.",
 	"hostd_notice_comes_back": "Volta por conta própria.",
 	"hostd_notice_crew_off": "O Crew está desligado no host de terminais. Os terminais continuam funcionando.",
+	"hostd_notice_login_ended": "O sistema abriu um novo login e o host de terminais não conseguiu acompanhar. Abrir janelas, SSH e assinar commits falham nos terminais até o host de terminais reiniciar.",
 	"hostd_notice_phone_off": "A ligação com o celular está desligada no host de terminais. Os terminais continuam funcionando.",
 	"hostd_notice_unwritable": "O host de terminais não consegue gravar no disco. Os terminais e chats continuam, mas nada novo é salvo até ele conseguir.",
 	"hostd_wire_agent_busy": "Este computador está ocupado lendo outras conversas. Tente de novo em instantes.",

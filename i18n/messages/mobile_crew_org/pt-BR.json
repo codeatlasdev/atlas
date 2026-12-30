@@ -31,7 +31,7 @@
 	"mobile_crew_org_row_label": "{name}, {role}. {state}.",
 	"mobile_crew_org_state_archived": "Arquivado",
 	"mobile_crew_org_state_idle": "Ocioso",
-	"mobile_crew_org_state_needs_you": "Precisa de você",
+	"mobile_crew_org_state_needs_you": "Esperando por você",
 	"mobile_crew_org_state_paused": "Pausado",
 	"mobile_crew_org_state_working": "Trabalhando",
 	"mobile_crew_org_team_add": "Adicionar equipe",

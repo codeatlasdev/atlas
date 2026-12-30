@@ -49,7 +49,7 @@
 	"mobile_home_onboarding_settings_mobile_pair_phone": "Configurações → Mobile → Parear um celular",
 	"mobile_home_onboarding_skip": "Pular",
 	"mobile_home_project_tile_down": "{failed} fora do ar",
-	"mobile_home_project_tile_needs": "precisa de você · {text}",
+	"mobile_home_project_tile_needs": "esperando por você · {text}",
 	"mobile_home_project_tile_no_agent_here": "Nenhum agente aqui",
 	"mobile_home_project_tile_tap_open": "Toque para abrir",
 	"mobile_home_project_tile_up": "{up}/{length} no ar",

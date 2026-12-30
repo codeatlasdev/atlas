@@ -4,6 +4,7 @@
 	 * editable in place, "Change look", and Recruit (or Finish setup for a crewmate an older client left half set up).
 	 * Recruit is the only thing that creates anything; a failure shows under the card and the card stays.
 	 */
+	import { onMount } from "svelte";
 	import { Button, ChipGroup, RadioGroup, Spinner } from "@codeatlasdev/ui";
 	import {
 		CircleAlert,
@@ -28,7 +29,17 @@
 	import type { RecruitFlow } from "./recruit.svelte.ts";
 	import type { OfferEdit } from "./recruitTypes.ts";
 
-	let { flow, oncancel }: { flow: RecruitFlow; oncancel?: () => void } = $props();
+	let {
+		flow,
+		oncancel,
+		onshown,
+	}: {
+		flow: RecruitFlow;
+		oncancel?: () => void;
+		/** The card is on the page: it loads after its question, and Recruit is at its end. */
+		onshown?: () => void;
+	} = $props();
+	onMount(() => onshown?.());
 
 	type Field = OfferEdit["field"];
 	// The open field and its words are the conversation's: leaving the panel does not lose them.

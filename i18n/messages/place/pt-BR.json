@@ -4,9 +4,12 @@
 	"place_answer": "Responder",
 	"place_ask_placeholder": "O que fazer agora?",
 	"place_asked": "perguntou",
+	"place_asked_your": "{who} perguntou ao seu {agent}",
 	"place_atlas_version": "Atlas {version}",
 	"place_command_crew": "Ir para um crewmate",
 	"place_command_project": "Página do projeto",
+	"place_computer_off": "computador desligado",
+	"place_computer_off_since": "desde {time}, computador desligado",
 	"place_computers_connect_ready": "Conectar um servidor que já roda o Atlas",
 	"place_computers_more": "Mais para todos os servidores",
 	"place_computers_title": "Computadores e servidores",
@@ -15,6 +18,11 @@
 	"place_group_crewmates": "Crewmates",
 	"place_in_order": "Depois, em ordem",
 	"place_invite_body": "Um crewmate cuida de pull requests, do CI ou do que você pedir, mesmo quando você não está.",
+	"place_message": "Mensagem",
+	"place_message_named": "Mandar mensagem para {name}",
+	"place_message_send": "Enviar",
+	"place_message_to": "Mensagem para {name}",
+	"place_message_unlisted": "Ainda não dá para mandar mensagem para {name}. Tente de novo em instantes.",
 	"place_next_title": "A seguir",
 	"place_nothing_running": "Nada está rodando neste projeto.",
 	"place_now": "Agora",
@@ -23,6 +31,16 @@
 	"place_people": "Pessoas",
 	"place_profile_of": "Ver perfil: {name}",
 	"place_rename_of": "Renomear {name}",
+	"place_seen_no": "Seu crew não vê seus agentes",
+	"place_seen_yes": "Seu crew em {servers} vê seus agentes",
+	"place_sees_switch": "Meu crew em {server} vê meus agentes neste projeto",
+	"place_sees_title": "Quem vê meus agentes",
+	"place_sees_what": "Um crewmate vê o nome, o estado, o título e os arquivos alterados de cada agente. Nunca a conversa.",
+	"place_sees_why_members": "Há outras pessoas em {server}, então ele não fica sabendo dos seus agentes. Isso funciona quando o servidor é só seu.",
+	"place_sees_why_no_crewmate": "Nenhum crewmate em {server} trabalha neste projeto. Adicione um para ligar isto.",
+	"place_sees_why_no_link": "Adicione {server} como um dos seus computadores para ligar: rode atlas machine share nele e use o código em Adicionar computador. Ou adicione o servidor por SSH.",
+	"place_sees_why_older": "{server} roda um Atlas mais antigo. Atualize para ligar isto.",
+	"place_sees_why_unreachable": "{server} não está respondendo. Volta a funcionar quando ele voltar.",
 	"place_server_lives": [
 		{
 			"declarations": [
@@ -41,7 +59,11 @@
 			}
 		}
 	],
+	"place_talk_all": "Todas as mensagens",
+	"place_talk_older": "{count} mais antigas",
+	"place_talk_title": "Mensagens",
 	"place_this_computer": "Este computador",
+	"place_told_your": "{who} avisou o seu {agent}",
 	"place_work": "Terminais e chats",
 	"place_working_title": "Trabalhando agora"
 }

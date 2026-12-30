@@ -204,7 +204,10 @@ fn step(hub: &Arc<Hub>) -> Steps {
         let mut chats = Vec::new();
         let mut mates = Vec::new();
         for m in open {
-            if m.state == State::Waiting && m.expires_at <= now && m.task.is_none() {
+            if m.state == State::Waiting && m.expires_at <= now
+                // A message to a crewmate with a task waits for that task.
+                && (m.task.is_none() || !crewmates::is_party(&m.to))
+            {
                 end(hub, store, &m.id, State::Expired, None);
                 continue;
             }

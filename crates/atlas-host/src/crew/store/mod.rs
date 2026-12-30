@@ -814,6 +814,10 @@ pub struct Task {
     pub trigger_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_full: Option<String>,
+    /// The agent's own words, kept when Atlas added notes of its own to the reply: what another agent is answered
+    /// with (`mail::crewmates`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
     #[serde(default)]
     pub summarized: bool,
     /// What a client reads aloud of the finished reply (#648): the agent's `spoken:` line, else the first
@@ -1089,6 +1093,7 @@ impl Task {
             steps: vec![],
             reply: None,
             reply_full: None,
+            said: None,
             summarized: false,
             spoken: String::new(),
             answer: None,

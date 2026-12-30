@@ -1,3 +1,7 @@
+<!--
+	SSH hosts a person saved that no computer was added by: kept as they were (test, remove, a project on them), with
+	one press to make each a computer.
+-->
 <script module lang="ts">
 	/** The folder typed for a new remote project outlives the settings page. */
 	let addPath = $state("");
@@ -7,7 +11,7 @@
 	import { onMount } from "svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
-	import { Button, Select, Spinner, StatusChip, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Select, Spinner, StatusChip, toast } from "@codeatlasdev/ui";
 	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
@@ -19,12 +23,14 @@
 	import Row from "#lib/settings/Row.svelte";
 	import TextInput from "#lib/settings/TextInput.svelte";
 	import { sshStatusView } from "#lib/settings/sshStatus.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { hostsNotAdded } from "#lib/computers/view.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let aliases = $state<string[]>([]);
-	let hosts = $state<string[]>([]);
+	let { onadd }: { onadd: (alias: string) => void } = $props();
+
+	let saved = $state<string[]>([]);
 	let status = $state<Record<string, string>>({});
-	let pick = $state("");
 	let tests = $state<Record<string, string>>({});
 	let addHost = $state("");
 	let adding = $state(false);
@@ -33,19 +39,22 @@
 
 	async function load() {
 		try {
-			// `Host prod` twice is a legal ssh config.
-			aliases = dedupeBy(await invoke<string[]>("ssh_config_hosts"));
 			const s = await api.settings();
-			hosts = Array.isArray(s.sshHosts)
+			saved = Array.isArray(s.sshHosts)
 				? dedupeBy((s.sshHosts as { alias: string }[]).map((h) => h.alias))
 				: [];
 			status = await invoke<Record<string, string>>("ssh_status");
-			addHost ||= hosts[0] ?? "";
+			addHost ||= saved[0] ?? "";
 			loadError = null;
 		} catch (e) {
 			loadError = errText(e);
 		}
 	}
+
+	const hosts = $derived(hostsNotAdded(saved, computers.list));
+	$effect(() => {
+		if (!hosts.includes(addHost)) addHost = hosts[0] ?? "";
+	});
 
 	const hold = useHold();
 	onMount(() => {
@@ -56,13 +65,6 @@
 		);
 		return () => void off.then((u) => u());
 	});
-
-	async function add() {
-		if (!pick) return;
-		await invoke("ssh_add", { alias: pick }).catch((e) => toast.error(errText(e)));
-		pick = "";
-		await load();
-	}
 
 	async function test(alias: string) {
 		tests[alias] = "…";
@@ -112,46 +114,27 @@
 	<LoadError what="ssh" error={loadError} />
 {/if}
 
-<Group title={m.settings_agents_ssh_your_hosts()}>
-	{#each hosts as h (h)}
-		{@const view = sshStatusView(status[h])}
-		<Row label={h} description={tests[h] ?? undefined}>
-			<StatusChip status={view.tone} label={view.label} />
-			{#if status[h] === "connecting"}<Spinner size={11} />{/if}
-			<Button size="sm" variant="outlined" onclick={() => test(h)}>
-				{m.crew_settings_engine_section_test_connection()}
-			</Button>
-			<Button size="sm" variant="ghost" onclick={() => remove(h)}>{m.common_action_remove()}</Button>
-			{#snippet below()}
-				{#if view.detail}<div class="err ca-selectable">
-						{view.detail}
-					</div>{/if}
-			{/snippet}
-		</Row>
-	{:else}
-		<Row
-			id="ssh-hosts"
-			label={m.settings_agents_ssh_no_hosts()}
-			description={m.settings_agents_ssh_no_hosts_description()}
-		/>
-	{/each}
-	<Row
-		id={hosts.length ? "ssh-hosts" : undefined}
-		label={m.settings_agents_ssh_add_host_label()}
-		description={m.settings_agents_ssh_add_host_description()}
-	>
-		<div class="select">
-			<Select
-				size="sm"
-				placeholder={m.settings_agents_ssh_pick_placeholder()}
-				value={pick}
-				options={aliases.filter((a) => !hosts.includes(a)).map((a) => ({ value: a, label: a }))}
-				onchange={(v) => (pick = v)}
-			/>
-		</div>
-		<Button size="sm" disabled={!pick} onclick={add}>{m.settings_agents_ssh_add_host()}</Button>
-	</Row>
-</Group>
+{#if hosts.length}
+	<Group title={m.computers_ssh_title()} description={m.computers_ssh_description()}>
+		{#each hosts as h, i (h)}
+			{@const view = sshStatusView(status[h])}
+			<Row id={i === 0 ? "ssh-hosts" : undefined} label={h} description={tests[h] ?? undefined}>
+				<StatusChip status={view.tone} label={view.label} />
+				{#if status[h] === "connecting"}<Spinner size={11} />{/if}
+				<Button size="sm" variant="outlined" onclick={() => test(h)}>
+					{m.crew_settings_engine_section_test_connection()}
+				</Button>
+				<Button size="sm" onclick={() => onadd(h)}>{m.computers_ssh_add()}</Button>
+				<Button size="sm" variant="ghost" onclick={() => remove(h)}>{m.common_action_remove()}</Button>
+				{#snippet below()}
+					{#if view.detail}<div class="err ca-selectable">
+							{view.detail}
+						</div>{/if}
+				{/snippet}
+			</Row>
+		{/each}
+	</Group>
+{/if}
 
 {#if hosts.length}
 	<Group

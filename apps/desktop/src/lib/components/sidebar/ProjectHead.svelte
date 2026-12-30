@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from "#lib/components/Lazy.svelte";
 	/**
 	 * A project: its icon, name, live status. The active one also acts as its own `main` row
 	 * when it has no other worktrees (a lone "main" child would be redundant).
@@ -17,6 +18,7 @@
 	import { twinHint } from "./model.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	let { r, active, onAgent }: { r: ProjectView; active: boolean; onAgent?: (worktreeId: string) => void } =
 		$props();
@@ -91,7 +93,11 @@
 	{#if r.missing}<span class="gone">
 			{r.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
 		</span>{/if}
-	{#if r.host}<span class="chip">{r.host.replace(/^ssh:/, "")}</span>{/if}
+	{#if computers.elsewhere(r.computer)}<Lazy
+			load={() => import("#lib/computers/ComputerTag.svelte")}
+			props={{ id: r.computer }}
+		/>
+	{:else if r.host}<span class="chip">{r.host.replace(/^ssh:/, "")}</span>{/if}
 	{#if r.pinned}<Pin size={10} class="pin" />{/if}
 	<span class="meta">
 		{#if r.running}<span class="count">{up}/{live?.services.length || r.services_total}</span>{/if}

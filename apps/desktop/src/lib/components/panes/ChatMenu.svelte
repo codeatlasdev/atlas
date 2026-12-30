@@ -10,7 +10,18 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
-	let { worktreeId, groupId }: { worktreeId: string; groupId: string } = $props();
+	let {
+		worktreeId,
+		groupId,
+		target,
+		problem = false,
+	}: {
+		worktreeId: string;
+		groupId: string;
+		/** Where a new chat starts, when it is not this folder (`Run on`). */
+		target?: string | undefined;
+		problem?: boolean;
+	} = $props();
 
 	let past = $state<ChatSummary[]>([]);
 	$effect(() => {
@@ -25,13 +36,15 @@
 	const agent = $derived(agents.first(true)?.id);
 
 	function start(agent: string) {
+		const at = target ?? worktreeId;
 		void setOpenAs(agent, "chat");
-		void agents.launch(worktreeId, agent, { groupId, chat: true });
+		if (at !== worktreeId) ws.select(at);
+		void agents.launch(at, agent, { groupId: at === worktreeId ? groupId : undefined, chat: true });
 	}
 </script>
 
 {#if agent}
-	<DropdownMenuItem onclick={() => start(agent)}>
+	<DropdownMenuItem disabled={problem} onclick={() => start(agent)}>
 		{#snippet icon()}<MessageCircle />{/snippet}
 		{m.project_chat_new()}
 		<span class="kbd">{shortcutFor("atlas::NewAgentChat") ?? ""}</span>

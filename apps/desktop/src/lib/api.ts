@@ -67,6 +67,10 @@ export interface ProjectView {
 	branch: string | null;
 	/** `ssh:<alias>` for checkouts on an SSH host. */
 	host: string | null;
+	/** The id of the computer it is on; absent means this one. */
+	computer?: string;
+	/** Its origin, normalised (`github.com/owner/repo`): one repository on two computers. */
+	remote?: string | null;
 	/** User-chosen icon and color; null = automatic. */
 	identity: Identity | null;
 	/** The checkout's folder is gone from this machine (null = present, or an SSH project). */

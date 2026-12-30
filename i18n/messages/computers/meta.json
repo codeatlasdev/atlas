@@ -1,0 +1,293 @@
+{
+	"computers_access_none": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_access_none_hint": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_access_since": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_access_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_description": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_failed": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_failed_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_field": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_from_ssh_config": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_placeholder": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_steps": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_there_add": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_there_description": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_there_empty": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_there_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_there_up": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_way_code": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_way_code_name": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_add_way_ssh": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_added": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_agents_none": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_agents_working": {
+		"description": "i18n-allow pt-zero: only called with a count above 0 (view.ts factsLine)"
+	},
+	"computers_alone": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_engines_installed": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_engines_none": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_load_error": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_more": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_notice_away": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_notice_away_since": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_notice_update": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_reading": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_remove_agents": {
+		"description": "i18n-allow pt-zero: only shown when agents > 0 (ComputersSettings remove)"
+	},
+	"computers_remove_nothing": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_remove_projects": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_remove_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_rename_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_agents": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_allow": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_can": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_commands": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_files": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_only_yours": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_refuse": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_request_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_revoke": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_revoke_body": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_revoke_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_add_there": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_blocked": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_choose": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_gone": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_no_project": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_not_confirmed": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_on": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_on_name": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_run_same_project": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_copied": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_copy": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_expired": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_label": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_left": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_new": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_show": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_stop": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_share_warning": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_ssh_add": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_ssh_description": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_ssh_title": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_away": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_away_since": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_connecting": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_live": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_live_direct": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_live_relay": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_live_ssh": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_state_update_needed": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_step_install": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_step_pair": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_step_reach": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_step_start": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_tab_description": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_tab_label": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_tag_away": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_this_one": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_try_again": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_bad_code": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_bad_link": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_needs_person": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_other": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_outdated": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_removed": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_ssh": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_unknown": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_why_unreachable": {
+		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_yours": {
+		"description": "Computers: settings, Run on and away notices"
+	}
+}

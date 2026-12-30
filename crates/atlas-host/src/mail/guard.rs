@@ -66,10 +66,13 @@ pub(crate) async fn guard(
             req.env.entry("ATLAS_AGENT".into()).or_insert("1".into());
             None
         }
-        HostCmd::AgentInterrupt { .. }
-        | HostCmd::AgentApprove { .. }
+        HostCmd::AgentInterrupt { .. } => person_only(&who).err().map(Err),
+        // A card, not a message: refused as answering one is, which every screen has words for.
+        HostCmd::AgentApprove { .. }
         | HostCmd::AgentApproveVoice { .. }
-        | HostCmd::AgentApprovalInput { .. } => person_only(&who).err().map(Err),
+        | HostCmd::AgentApprovalInput { .. } => person_only(&who)
+            .err()
+            .map(|_| Err(crate::crew::approval::refusal("answer a call").into())),
         HostCmd::AgentSend { pane, text, .. } => {
             Some(agent_send(hub.clone(), who, pane.clone(), text.clone()).await)
         }

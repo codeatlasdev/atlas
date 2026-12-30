@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use atlas_core::progress::Coded;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::Mode;
-use crate::crew::members::{Ability, ability_of};
+use crate::crew::members::{self, Ability, Role, ability_of};
 use crate::protocol::{APPROVAL_FORBIDDEN, Failure, HostCmd};
 use crate::server::Hub;
 
@@ -72,11 +72,24 @@ fn needs_asker(cmd: &HostCmd, crew_server: bool) -> bool {
         }
 }
 
-fn person_does(what: &str) -> Coded {
-    Coded::new(
-        APPROVAL_FORBIDDEN,
-        json!({}),
-        format!("an agent that is not in Bypass cannot do this: a person does it, {what}"),
+/// The code a refusal of `cmd` carries, which every screen has words for. A card, a mode and whatever a crewmate's own
+/// process is refused: `crew.approval.forbidden`, as [`super::owner_only`] says it. Anything else an agent is refused:
+/// `crew.member.forbidden`, the crew's "that needs the owner", naming the ability.
+fn refused_as(asker: Asker, cmd: &HostCmd) -> (&'static str, Value) {
+    let ability = match cmd {
+        // Filed under the computer for its members; to an agent it is the start of the crew.
+        HostCmd::CrewHostStart {} => Ability::Crew,
+        _ => ability_of(cmd),
+    };
+    if matches!(asker, Asker::Crewmate(_))
+        || ability == Ability::Answer
+        || matches!(cmd, HostCmd::CrewmateSetApproval { .. })
+    {
+        return (APPROVAL_FORBIDDEN, json!({}));
+    }
+    (
+        members::FORBIDDEN,
+        json!({"role": Role::Operator.name(), "needs": Role::Owner.name(), "ability": ability.name()}),
     )
 }
 
@@ -88,6 +101,14 @@ pub(crate) fn rights(asker: Asker, cmd: &mut HostCmd, crew: &Crew) -> Result<(),
     if !needs_asker(cmd, crew.server) {
         return Ok(());
     }
+    let (code, args) = refused_as(asker, cmd);
+    let person_does = |what: &str| {
+        Coded::new(
+            code,
+            args.clone(),
+            format!("an agent that is not in Bypass cannot do this: a person does it, {what}"),
+        )
+    };
     let (level, mate_process) = match asker {
         Asker::Agent(level) => (level, false),
         Asker::Crewmate(level) => (level, true),
@@ -154,28 +175,31 @@ pub(crate) fn rights(asker: Asker, cmd: &mut HostCmd, crew: &Crew) -> Result<(),
                 ))
             }
         }
-        // Relayed to a crew server, whose crewmates' modes are not known here.
         HostCmd::CrewCall {
             cmd: name, args, ..
-        } => {
-            let mut inner = HostCmd::crew_inner(name, args).map_err(|_| person_does(elsewhere))?;
-            let there = Crew {
-                server: false,
-                hosting: true,
-                mates: Vec::new(),
-                default_level: 2,
-            };
-            rights(asker, &mut inner, &there)?;
-            if let HostCmd::CrewmateTask {
-                read_only: true, ..
-            } = inner
-            {
-                args["read_only"] = true.into();
-            }
-            Ok(())
-        }
+        } => relayed(asker, name, args, person_does(elsewhere)),
         _ => Err(person_does(elsewhere)),
     }
+}
+
+/// [`rights`] for a command relayed to a crew server, whose crewmates' modes are not known here: what it would take as
+/// the strongest of them.
+fn relayed(asker: Asker, name: &str, args: &mut Value, unreadable: Coded) -> Result<(), Coded> {
+    let mut inner = HostCmd::crew_inner(name, args).map_err(|_| unreadable)?;
+    let there = Crew {
+        server: false,
+        hosting: true,
+        mates: Vec::new(),
+        default_level: 2,
+    };
+    rights(asker, &mut inner, &there)?;
+    if let HostCmd::CrewmateTask {
+        read_only: true, ..
+    } = inner
+    {
+        args["read_only"] = true.into();
+    }
+    Ok(())
 }
 
 /// [`rights`] for the connection `conn`: nothing for a person's.

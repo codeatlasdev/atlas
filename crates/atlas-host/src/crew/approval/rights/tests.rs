@@ -99,3 +99,28 @@ fn reach_and_hosting_are_a_persons_everywhere_and_a_server_keeps_its_own_rules()
     // Asked again where crewmates already live, it changes nothing: `atlas crew create` sends it every time.
     assert_eq!(run(asks, &crew(false), "crew_host_start", &pair), Yes);
 }
+
+/// A refusal says what was refused, in a code the screens have words for.
+#[test]
+fn a_refusal_carries_the_code_of_what_was_refused() {
+    let code = |asker: Asker, name: &str, args: Value| {
+        let mut cmd = HostCmd::crew_inner(name, &args).unwrap();
+        rights(asker, &mut cmd, &crew(false)).unwrap_err().code
+    };
+    let asks = Asker::Agent(Some(0));
+    let answer = json!({"id": "ask", "ask_id": "a", "text": "y"});
+    let mode = json!({"id": "ask", "mode": "bypass"});
+    for (name, args) in [("crewmate_answer", answer), ("crewmate_set_approval", mode)] {
+        assert_eq!(code(asks, name, args), "crew.approval.forbidden", "{name}");
+    }
+    let pair = json!({});
+    assert_eq!(
+        code(asks, "mobile_pair_start", pair.clone()),
+        "crew.member.forbidden"
+    );
+    let mate = Asker::Crewmate(Some(0));
+    assert_eq!(
+        code(mate, "mobile_pair_start", pair),
+        "crew.approval.forbidden"
+    );
+}

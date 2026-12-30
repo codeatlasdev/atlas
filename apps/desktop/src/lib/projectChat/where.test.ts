@@ -2,6 +2,7 @@
 // An empty chat can work in a worktree of its own: created by the app's worktree command, with the message delivered
 // there once, and typing never blocked while it is made.
 import "../../../test/setup.ts";
+import { toast } from "@codeatlasdev/ui";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
@@ -51,6 +52,8 @@ afterAll(() => {
 	Object.assign(ws.doc, saved.doc);
 	store.refresh = saved.refresh;
 	store.projects = saved.projects;
+	// The refused worktree said so in a toast, and the store of toasts is every later file's too.
+	toast.items.forEach((t) => toast.remove(t.id));
 });
 
 let tab;

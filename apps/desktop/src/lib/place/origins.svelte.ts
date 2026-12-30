@@ -24,6 +24,9 @@ export function loadOrigins(projects: readonly ProjectView[]): void {
 	}
 }
 
+/** Whether it is known which repository `p` is, or there is nothing to read. */
+export const originRead = (p: ProjectView): boolean => !!(p.host || p.missing) || p.id in urls;
+
 export const crewOf = (p: ProjectView): ProjectCrew =>
 	crewOfProject({ root: p.root, key: repoKey(urls[p.id] ?? p.last_remote) }, crew.servers);
 

@@ -122,3 +122,23 @@ test("the filter finds a crewmate of a project that is not open", async () => {
 	unmount(app);
 	target.remove();
 });
+
+// The person's own terminals sit under this list: they must not move when the crew is read.
+test("the room of the project's crew is kept until it is read, then it is the list's own", async () => {
+	const { default: ProjectPeople } = await import("./ProjectPeople.svelte");
+	localStorage.setItem("atlas.place.peopleRoom.shop", "120");
+	const project = { id: "shop", name: "shop", kind: "project", root: "/p/shop", parent: null };
+	store.projects = [project];
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "loading", crewmates: [] }];
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(ProjectPeople, { target, props: { project } }));
+	const roster = target.querySelector(".roster");
+	expect(roster.style.minHeight).toBe("120px");
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [] }];
+	flushSync();
+	expect(roster.style.minHeight).toBe("");
+	unmount(app);
+	target.remove();
+	localStorage.removeItem("atlas.place.peopleRoom.shop");
+});

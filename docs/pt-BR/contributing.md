@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "26a5575937d03c6e3b74ddcf203d728d2f1b73cc"
+source_sha: "aa1f89748516b27663938575cdb2ac8675a4c3ae"
 translation: machine
 ---
 
@@ -247,7 +247,7 @@ As instâncias de agente mantêm um store do WebKit cada uma (o WKWebView ignora
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Instância isolada (HOME, hostd e ponte próprios; `--stop`, `--gc`) | sim (display virtual privado) | sim: sway headless próprio + sessão D-Bus própria em `/tmp/atlas-agent-<name>/run`; nunca a sua sessão Wayland/X11/D-Bus | não |
+| Instância isolada (HOME, hostd e ponte próprios; `--stop`, `--gc`) | sim (janela fora de todas as telas) | sim: sway headless próprio + sessão D-Bus própria em `/tmp/atlas-agent-<name>/run`; nunca a sua sessão Wayland/X11/D-Bus | não |
 | `debug info\|state\|eval\|logs\|wait\|click\|type\|a11y\|perf\|resize` | sim | sim | não |
 | `debug shot` da página, `--selector`, `--rect`, `--window` | sim (snapshot do WKWebView, ScreenCaptureKit) | sim: o `grim` lê o compositor da própria instância (precisa de `sway`, `grim`); `--full` também; os retângulos são em px CSS da página | não |
 | `debug record` (`--seconds N` ou `--until <selector>`, `--fps`) | sim (ScreenCaptureKit, `.mov`) | sim: quadros do `grim` do compositor da instância enviados ao `ffmpeg` (precisa do `ffmpeg` com libx264), H.264 de taxa constante em `.mov`/`.mp4`; o resultado informa os `frames` realmente capturados e o `max_gap_ms`, então uma máquina lenta aparece como menos quadros, não como um vídeo mais rápido | não |

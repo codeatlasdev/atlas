@@ -1,6 +1,6 @@
 //! Native UI that lives outside the app's window, behind ONE gate.
 //!
-//! An agent instance (`ATLAS_AGENT=1`, `agent_mode.rs`) keeps its window on a private virtual display, but app-level
+//! An agent instance (`ATLAS_AGENT=1`, `agent_mode.rs`) keeps its window outside every display, but app-level
 //! native UI is placed by the OS on the user's active display: a message box, a file picker, a notification banner, a
 //! context menu popped at the cursor, the browser or Finder opened by a link. On 2026-11-18 the watchdog's
 //! "Atlas could not display its window" alert covered the maintainer's screen while an agent was proving a cold-start

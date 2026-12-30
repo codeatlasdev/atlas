@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "25800d8d4816beba2dcedcf1e326abba31f48a56"
+source_sha: "38ff7530304f51faa9fe66df96cd4c34cd03104d"
 translation: machine
 ---
 
@@ -416,7 +416,7 @@ atlas app --agent --stop [--name NAME]        # para uma instância, ou todas
 atlas app --agent --restart --name NAME       # encerra o app dela e o inicia de novo
 ```
 
-Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e vive em um display virtual privado, então nunca aparece no seu desktop. `--restart` encerra o app como o Sair do usuário e o inicia de novo com o mesmo `HOME`, hostd e ambiente, então os terminais continuam rodando e a nova execução restaura o workspace; imprime a mesma linha de pronto. Use-o em vez de encerrar à mão, o que deixa o diretório da instância para ser recolhido. `--scratch` povoa o `HOME` dela só com as suas configurações de aparência (tema, terminal, dock, sons), nunca servidores, hosts, projetos ou tokens. A instância não faz ssh para nenhuma máquina que você não tenha citado em `ATLAS_AGENT_SSH_ALLOW`, e o `--stop` guarda os logs das últimas 5 instâncias em `/tmp/atlas-agent.logs/`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
+Só em builds de debug (dentro do repositório atlas ou a partir de `target/debug/atlas`). A instância tem `HOME`, diretório do hostd e socket de debug próprios em `/tmp/atlas-agent-<name>/`, sem ícone no Dock nem na bandeja, nunca toma o foco e tem a janela fora de todas as telas, então nunca aparece no seu desktop. `--restart` encerra o app como o Sair do usuário e o inicia de novo com o mesmo `HOME`, hostd e ambiente, então os terminais continuam rodando e a nova execução restaura o workspace; imprime a mesma linha de pronto. Use-o em vez de encerrar à mão, o que deixa o diretório da instância para ser recolhido. `--scratch` povoa o `HOME` dela só com as suas configurações de aparência (tema, terminal, dock, sons), nunca servidores, hosts, projetos ou tokens. A instância não faz ssh para nenhuma máquina que você não tenha citado em `ATLAS_AGENT_SSH_ALLOW`, e o `--stop` guarda os logs das últimas 5 instâncias em `/tmp/atlas-agent.logs/`. `bun run desktop:agent` o encapsula e gera o bundle quando ele não existe. Detalhes: [App Desktop](desktop.md#instâncias-de-agente-bun-run-desktopagent), seção sobre instâncias de agente.
 
 #### `atlas app debug`
 

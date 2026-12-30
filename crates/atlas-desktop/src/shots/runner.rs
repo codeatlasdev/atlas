@@ -76,9 +76,7 @@ fn displays_now() -> Vec<DisplayInfo> {
         .into_iter()
         .map(|d| {
             let frame = Rect::new(d.bounds.x, d.bounds.y, d.bounds.w, d.bounds.h);
-            let scale = crate::display_mac::display_mode(d.id)
-                .filter(|m| frame.w > 0.0 && m.pixels.0 > 0.0)
-                .map_or(1.0, |m| (m.pixels.0 / frame.w).max(1.0));
+            let scale = crate::display_mac::scale(d.id, frame.w);
             DisplayInfo {
                 id: d.id,
                 frame,

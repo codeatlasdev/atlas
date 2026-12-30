@@ -120,7 +120,7 @@ impl Content {
                     let frame = rect(d.frame());
                     Display {
                         id: d.displayID(),
-                        scale: pixel_scale(d.displayID(), frame),
+                        scale: crate::display_mac::scale(d.displayID(), frame.w),
                         frame,
                     }
                 })
@@ -176,14 +176,6 @@ impl Content {
         };
         NSArray::from_retained_slice(&list)
     }
-}
-
-/// Pixels per point of display `id`: the pixel width of its current mode over its width in points. A display
-/// without a readable mode is 1× rather than a failed capture.
-fn pixel_scale(id: u32, frame: Rect) -> f64 {
-    crate::display_mac::display_mode(id)
-        .filter(|m| frame.w > 0.0 && m.pixels.0 > 0.0)
-        .map_or(1.0, |m| (m.pixels.0 / frame.w).max(1.0))
 }
 
 /// What a still is of.

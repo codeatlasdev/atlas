@@ -1,8 +1,8 @@
 //! `atlas app --agent`: an isolated Atlas Desktop for an agent to debug, screenshot and record, which never
 //! appears on the user's desktop.
 //!
-//! The instance runs with `ATLAS_AGENT=1` (debug builds only: no Dock icon or tray, never focused, its window parked
-//! on a private virtual display, see `crates/atlas-desktop/src/agent_mode.rs`), its own `HOME`, `ATLAS_HOSTD_DIR`
+//! The instance runs with `ATLAS_AGENT=1` (debug builds only: no Dock icon or tray, never focused, its window outside
+//! every display, see `crates/atlas-desktop/src/agent_mode.rs`), its own `HOME`, `ATLAS_HOSTD_DIR`
 //! and `ATLAS_DEBUG_SOCK`, so any number of agents run side by side without sharing a bridge, a hostd or a config.
 //! Everything of one instance lives in one short directory (`/tmp/atlas-agent-<name>`; a unix socket path is limited
 //! to 104 bytes). `--stop` ends exactly the processes recorded there, never a process it did not start. `--restart`
@@ -238,15 +238,14 @@ pub(super) fn running_exe(pid: u32) -> Option<PathBuf> {
     Some(PathBuf::from(p.to_str()?.trim_end_matches(" (deleted)")))
 }
 
-/// Longest a start waits for another instance that is starting (it holds the lock for its display setup).
+/// Longest a start waits for another instance that is starting.
 const START_PATIENCE: Duration = Duration::from_secs(120);
-/// After the bridge answers, the instance keeps the lock this long: its window placement and guard have run.
+/// Linux: how long after its window is shown an instance must still be there to count as started.
+#[cfg(target_os = "linux")]
 const START_SETTLE: Duration = Duration::from_secs(2);
 
-/// Only one agent instance may be STARTING at a time: a start creates and configures a virtual display, which
-/// changes the machine's display layout, and two starts doing it together left a window on the user's screen
-/// (concurrent starts also got empty mode lists). Exclusive `flock` on a file in the temp root, released on drop
-/// and by the OS if the process dies.
+/// Only one agent instance may be STARTING at a time: names are given in turn, and a start is heavy. Exclusive `flock` on
+/// a file in the temp root, released on drop and by the OS if the process dies.
 pub struct StartLock {
     /// Held for its `Drop`: closing the descriptor releases the lock.
     _file: std::fs::File,
@@ -322,10 +321,6 @@ pub fn start(o: StartOpts) -> Result<()> {
             );
         },
     )?;
-    // macOS: nothing starts while no real display is awake (macOS would defer removing a virtual display made then,
-    // and it would outlive its instance) or while orphan agent displays are listed (a new one only stacks another).
-    #[cfg(target_os = "macos")]
-    atlas_core::agent_display::check_start(Duration::from_secs(3)).map_err(anyhow::Error::msg)?;
     // Linux: Ctrl-C or SIGTERM while the display and the app come up stops what is already running, then exits.
     #[cfg(target_os = "linux")]
     atlas_core::sys::watch_interrupts();
@@ -483,7 +478,7 @@ fn launch(s: &Session, mut rec: Record) -> Result<()> {
                 Readiness::Waiting => {}
             }
         }
-        // The app ends itself on a refusal (exit 3: its window would not have been provably on its own display) and
+        // The app ends itself on a refusal (exit 3: its window would not have been provably off the user's screen) and
         // after a dry run (exit 0, nothing shown). Report either from its log, never as a mystery.
         if let Some(status) = child.try_wait()? {
             let log = std::fs::read(s.log()).unwrap_or_default();
@@ -533,8 +528,7 @@ fn launch(s: &Session, mut rec: Record) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    // The window is shown (the lock is held until now), but give the display a moment to settle before the next
-    // instance reconfigures the layout.
+    #[cfg(target_os = "linux")]
     std::thread::sleep(START_SETTLE);
     // An interrupt (Ctrl-C reaches the app too: same process group) or a crash during the settle is not "ready".
     #[cfg(target_os = "linux")]
@@ -633,9 +627,6 @@ pub fn restart(name: &str) -> Result<()> {
         },
     )?;
     let (s, rec) = restartable(&root, name)?;
-    // Before quitting: an app that cannot start again must not be quit.
-    #[cfg(target_os = "macos")]
-    atlas_core::agent_display::check_start(Duration::from_secs(3)).map_err(anyhow::Error::msg)?;
     #[cfg(target_os = "linux")]
     atlas_core::sys::watch_interrupts();
     hold_instance(&Registry::open(), &s, &rec.session, Owner::current())?;
@@ -692,7 +683,7 @@ enum Readiness {
 }
 
 /// Ready = the bridge of THIS pid answers, runs in agent mode and its window is shown (the app shows it only after
-/// the placement decision passed, so a visible window is one that is on its own virtual display).
+/// the placement decision passed, so a visible window is one the user cannot see).
 fn readiness(info: &serde_json::Value, pid: u32) -> Readiness {
     if info["pid"].as_u64() != Some(u64::from(pid)) {
         return Readiness::Waiting;
@@ -813,9 +804,7 @@ fn stop_one(s: &Session) -> Result<()> {
 }
 
 /// `--gc`: delete the WebKit stores of agent instances that no longer exist (left by crashes, or by
-/// instances stopped before `--stop` cleaned them up), and (macOS) list the virtual displays of instances that no
-/// longer exist. Live instances and the user's own store are kept. A virtual display cannot be removed by another
-/// process than its creator: the report says what clears the ones left.
+/// instances stopped before `--stop` cleaned them up). Live instances and the user's own store are kept.
 pub fn gc() -> Result<()> {
     let root = temp_root()?;
     let live: Vec<String> = existing(&root)
@@ -844,16 +833,6 @@ pub fn gc() -> Result<()> {
         "{}",
         t!("cmd_desktop_gc_instances_kept", count = live.len())
     );
-    #[cfg(target_os = "macos")]
-    {
-        let orphans = atlas_core::agent_display::orphan_displays();
-        if orphans.is_empty() {
-            // i18n-ignore: developer command output, like the lines above
-            println!("0 orphan agent display(s)");
-        } else {
-            println!("{}", atlas_core::agent_display::orphan_report(&orphans));
-        }
-    }
     Ok(())
 }
 
@@ -1073,7 +1052,7 @@ mod tests {
     }
 
     /// Incident (three agent instances started together): one window showed on the user's built-in display.
-    /// Starts configure the machine's displays, so only one instance may be starting at a time.
+    /// Only one instance may be starting at a time.
     #[test]
     fn a_second_start_waits_for_the_first_to_finish_and_says_so() {
         let dir = tempfile::tempdir().unwrap();
@@ -1136,7 +1115,7 @@ mod tests {
         assert_eq!(get("ATLAS_AGENT"), Some("1"));
     }
 
-    /// The agent display exists only if the socket (and so the bridge) can bind: macOS refuses paths over 103 bytes.
+    /// An instance can only be driven if the socket (and so the bridge) can bind: macOS refuses paths over 103 bytes.
     #[test]
     fn a_socket_path_macos_cannot_bind_is_refused_up_front() {
         let long = "x".repeat(24);

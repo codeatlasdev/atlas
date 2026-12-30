@@ -45,7 +45,7 @@ Everything works while the window is unfocused or hidden-behind; `click`/`type` 
 | Need | File |
 |---|---|
 | every `debug` subcommand, `record`, `wait`, `a11y`, `perf`; gesture, flicker and selection benches; `window.__atlas` | [commands.md](commands.md) |
-| how an instance is isolated, the virtual display, the fail-closed `ShowGranted` proof, start serialization, `ATLAS_AGENT_DRYRUN`, Linux (headless sway), proving you left his screen alone | [instances.md](instances.md) |
+| how an instance is isolated, the window outside every display, the fail-closed `ShowGranted` proof, start serialization, `ATLAS_AGENT_DRYRUN`, Linux (headless sway), proving you left his screen alone | [instances.md](instances.md) |
 | let the human watch (`desktop:mirror`), Atlas Lab, dev icon, migration e2e | [lab-mirror.md](lab-mirror.md) |
 
-Never start two instances at once, and never start one to test display code before `ATLAS_AGENT_DRYRUN=1 atlas desktop --agent` has logged a sane decision ([instances.md](instances.md)). Check CSP and IPC on the **bundled** build (`tauri://localhost`), not only on Vite.
+Never start one to test window placement before `ATLAS_AGENT_DRYRUN=1 atlas desktop --agent` has logged a sane decision ([instances.md](instances.md)). Check CSP and IPC on the **bundled** build (`tauri://localhost`), not only on Vite.

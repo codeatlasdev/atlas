@@ -11,7 +11,7 @@
 //! always-on-top window without a taskbar entry.
 //!
 //! Agent instances (`agent_mode`): the dock window is built but never shown by itself. `dock_show` is the only way,
-//! and it goes through `agent_display::park_and_show` (the virtual display and the watchdog) there, never
+//! and it goes through `agent_display::park_and_show` (outside every display, watched) there, never
 //! `Window::show`, so the dock cannot reach the user's displays (guard test in `agent_display.rs`).
 //!
 //! Hotkeys are `tauri-plugin-global-shortcut` chords (Carbon `RegisterEventHotKey` on macOS: no Accessibility
@@ -381,7 +381,7 @@ fn show_on_main(app: &AppHandle) {
 }
 
 /// Order the dock in. The user's app shows it (non-activating, see `dock_mac.rs`); an agent instance only through
-/// the guarded virtual display path.
+/// the guarded path outside every display.
 fn show(app: &AppHandle) {
     let Some(win) = app.get_webview_window(LABEL) else {
         return;

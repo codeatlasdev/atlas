@@ -1,7 +1,7 @@
 /**
  * The page side of the agent debug bridge (`atlas desktop debug …`): wait, click, type, accessibility tree, perf,
  * element rects and a store summary. Everything is DOM events and reads inside the webview, never OS input, so it
- * works while the window is behind others, unfocused or on a virtual display, and never touches the user's mouse,
+ * works while the window is behind others, unfocused or outside every display, and never touches the user's mouse,
  * keyboard or focus. Debug builds expose it as `window.__atlasDebug` (shell/session.svelte.ts).
  */
 

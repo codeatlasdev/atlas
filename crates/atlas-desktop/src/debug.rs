@@ -404,7 +404,7 @@ async fn handle<R: Runtime>(app: &AppHandle<R>, raw: &Value) -> Result<Value, St
 }
 
 /// `hide`: order the main window out, or show it again through the agent's guarded placement (`park_and_show`
-/// re-checks that the frame is wholly on our own virtual display). Agent instances only.
+/// re-checks that no display shows it). Agent instances only.
 #[cfg(target_os = "macos")]
 async fn hide<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<Value, String> {
     use objc2::{msg_send, runtime::AnyObject};

@@ -49,7 +49,8 @@ test("an agent typed in a terminal is listed, with its session's name and the wo
 
 // Real app, 2026-12-30: the sidebar listed "/p/t/p/work-7" while the agent was fixing the cart.
 test("a title that is only the folder is no name: it is called by what it was asked", () => {
-	for (const title of ["/w/gate", "~/w/gate", "\u03c0 /w/gate", "C:\\w\\gate"]) {
+	// The last two are the shell's own, written when the person typed the command: fish's, and zsh's or bash's.
+	for (const title of ["/w/gate", "~/w/gate", "\u03c0 /w/gate", "C:\\w\\gate", "omp /w/gate", "omp"]) {
 		ws.titles = { p: title };
 		says({ prompt: "Fix the **cart** total" });
 		expect(openAgents()[0].name).toBe("Fix the cart total");

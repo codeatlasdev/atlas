@@ -1,6 +1,6 @@
 // bun run desktop:agent [--name N] [--scratch] [--stop] [--restart]
-// An isolated Atlas Desktop for an agent: own HOME, hostd and debug socket, never on the user's desktop (macOS: virtual
-// display, no Dock icon, no focus; Linux: its own headless sway and D-Bus session bus). Builds the debug app and the CLI
+// An isolated Atlas Desktop for an agent: own HOME, hostd and debug socket, never on the user's desktop (macOS: a window
+// outside every display, no Dock icon, no focus; Linux: its own headless sway and D-Bus session bus). Builds the debug app and the CLI
 // when missing, then starts it through `atlas desktop --agent`, which prints `ATLAS_DEBUG_SOCK=<socket>`. See AGENTS.md
 // "Debugging Atlas Desktop".
 import { accessSync, constants, statSync } from "node:fs";

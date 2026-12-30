@@ -49,7 +49,7 @@ export const posterArgs = (input: string, spec: LoopSpec, out: string, top = 0):
 /** A 2x window PNG as the 2000 px wide JPEG the site's stills use. */
 export const shotArgs = (input: string, out: string, top = 0): string[] => ["-i", input, "-vf", `${trim(top)}scale=2000:-2:flags=lanczos`, "-frames:v", "1", "-q:v", "3", out];
 
-/** Where the app window starts in a capture's frame at second `at`: the top rows are the virtual display's wallpaper (window-rect.ts). */
+/** Where the app window starts in a capture's frame at second `at`: the top rows may be what is behind it (window-rect.ts). */
 export async function topRowOf(video: string, at: number): Promise<number> {
 	const tmp = join(mkdtempSync(join(tmpdir(), "atlas-studio-top-")), "top.png");
 	try {
@@ -108,7 +108,7 @@ export async function main(argv: string[]): Promise<void> {
 			built.push({ name: `shot-${s.name}.jpg`, file: out, profile: "site-shot" });
 			console.log(`✓ shot-${s.name}`);
 		}
-		// the vhs take is a terminal window, not a capture of the virtual display: no wallpaper rows
+		// the vhs take is a terminal window, not a capture of the app: no such rows
 		if (wants("loop-tui")) await make(TUI_LOOP, assetPath(TUI_LOOP.capture), 0);
 
 		// nothing replaces a published file until every new one lints clean

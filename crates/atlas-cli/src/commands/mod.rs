@@ -59,6 +59,7 @@ pub(crate) mod update_pkg;
 pub mod update_prompt;
 pub mod url;
 pub mod version;
+pub mod work;
 pub mod wt;
 
 /// Every top-level atlas subcommand implements this trait.
@@ -69,7 +70,7 @@ pub trait AtlasCommand {
     async fn run(self) -> Result<()>;
 }
 
-/// SIGTERM, the signal `atlas share --stop` and `atlas proxy stop` send, for a long-running command that must clean up
+/// SIGTERM, the signal `atlas dev share --stop` and `atlas dev proxy stop` send, for a long-running command that must clean up
 /// (its children, its state file) before it exits. Never on Windows, which ends the process without a signal.
 pub(crate) async fn terminated() {
     #[cfg(unix)]

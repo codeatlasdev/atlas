@@ -80,10 +80,10 @@ Measure with nothing else compiling (a concurrent `cargo install` turned 49 s in
 A new worktree builds cold. `bun run wt:new <branch>` clones a finished `target/` for you (APFS shares the blocks, so it takes seconds and little disk). By hand, for a worktree made another way:
 
 ```bash
-atlas wt seed --from ../atlas-wt-other --to ../atlas-wt-new   # any worktree with a finished build
+atlas work seed --from ../atlas-wt-other --to ../atlas-wt-new   # any worktree with a finished build
 ```
 
-Do not copy `target/` with `cp`: Cargo can then take the other checkout's build as fresh and run its code ([cargo#12516](https://github.com/rust-lang/cargo/issues/12516)). `atlas wt seed` leaves out the units of the workspace's own packages ([Seeding](configuration.md#seeding-seed)). It prints what it did as JSON; where it cannot clone, the first build is cold. Do not clone a tree that is building right now. Measured 2026-12-23, `cargo nextest run -p atlas-host --no-run`, one run each on a busy machine (load 15-47, so read the crate counts before the seconds): cold 481 s and 345 crates compiled; seeded at another path 75 s and 5 (the workspace's own); the second run in the seeded tree 1 s and 0. The clone of an 8.4 GB `target/` took 3 s.
+Do not copy `target/` with `cp`: Cargo can then take the other checkout's build as fresh and run its code ([cargo#12516](https://github.com/rust-lang/cargo/issues/12516)). `atlas work seed` leaves out the units of the workspace's own packages ([Seeding](configuration.md#seeding-seed)). It prints what it did as JSON; where it cannot clone, the first build is cold. Do not clone a tree that is building right now. Measured 2026-12-23, `cargo nextest run -p atlas-host --no-run`, one run each on a busy machine (load 15-47, so read the crate counts before the seconds): cold 481 s and 345 crates compiled; seeded at another path 75 s and 5 (the workspace's own); the second run in the seeded tree 1 s and 0. The clone of an 8.4 GB `target/` took 3 s.
 
 Rejected: fixed, reused worktree slots. Seeding keeps a worktree per task and already skips all but the workspace crates.
 

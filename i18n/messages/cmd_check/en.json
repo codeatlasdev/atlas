@@ -19,5 +19,5 @@
 	"cmd_check_rerun": "run only this one: {command}",
 	"cmd_check_resumed": "↷ {id}: not repeated, passed on these bytes ({by}, {at})",
 	"cmd_check_setup": "set up first: {command}",
-	"cmd_check_tree_changed": "✗ The files changed while the checks ran, so nothing is proven. Run atlas check again."
+	"cmd_check_tree_changed": "✗ The files changed while the checks ran, so nothing is proven. Run atlas work check again."
 }

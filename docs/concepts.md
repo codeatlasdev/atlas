@@ -45,7 +45,7 @@ The **runner** is the engine that owns the services: scheduler, health checks, c
 ```text
 atlas dev --detach   start the runner and return
 atlas dev            attach a TUI (D detaches; services keep running)
-atlas down           stop everything gracefully
+atlas dev stop           stop everything gracefully
 ```
 
 ## Atlas Desktop vocabulary
@@ -68,7 +68,7 @@ atlas down           stop everything gracefully
 
 ## Skill
 
-Instructions for AI agents, compiled into the `atlas` binary so they always match the version you run. `atlas setup` or `atlas install` copies them to `~/.agents/skills/` (and to `~/.claude/skills/` for Claude Code). The skills are `atlas` (the dev environment), `atlas-desktop` (driving the app with `atlas wt|term|browser|file`), `atlas-install` and `bun` (using Bun 1.5 right in a project that runs on it).
+Instructions for AI agents, compiled into the `atlas` binary so they always match the version you run. `atlas setup` or `atlas install` copies them to `~/.agents/skills/` (and to `~/.claude/skills/` for Claude Code). The skills are `atlas` (the dev environment), `atlas-desktop` (driving the app with `atlas work|term|browser|file`), `atlas-install` and `bun` (using Bun 1.5 right in a project that runs on it).
 
 ## Where Atlas keeps things
 
@@ -79,6 +79,6 @@ Instructions for AI agents, compiled into the `atlas` binary so they always matc
 | `~/.atlas/desktop/` | desktop settings (`settings.json`), projects, workspace layout, themes |
 | `~/.atlas/worktrees/` | worktrees created by the desktop app |
 | `~/.atlas/hostd.*`, `~/.atlas/hostd/` | the terminal host: socket, token, pid, log, scrollback |
-| `~/.atlas/desktop.sock` | control socket of the running desktop app (`atlas wt`, `atlas term`…) |
+| `~/.atlas/desktop.sock` | control socket of the running desktop app (`atlas work`, `atlas term`…) |
 | `~/.atlas/omp-plugin/` | the omp plugin written by `atlas setup omp` |
 | `~/.agents/skills/` | bundled skills for omp and Codex |

@@ -29,7 +29,7 @@ Run the suite with `--isolate`. If it passes, the leak is proved: fix the leak o
 
 ## Size
 
-`--parallel` alone starts one worker per core: cap it (`--parallel=4`). Where `atlas` runs, put a whole suite behind the machine's queue: `atlas run --heavy -- <command>`.
+`--parallel` alone starts one worker per core: cap it (`--parallel=4`). Where `atlas` runs, put a whole suite behind the machine's queue: `atlas work run --heavy -- <command>`.
 
 `--shard=i/n --timings=<file>` balances CI machines by time; `--update-timings` writes the file.
 

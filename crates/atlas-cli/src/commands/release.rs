@@ -1,4 +1,4 @@
-//! Shared release plumbing for `atlas update` and `atlas desktop`: repo constants and a
+//! Shared release plumbing for `atlas update` and `atlas app`: repo constants and a
 //! verified download of public release assets (signed `SHA256SUMS` from the release policy's
 //! `signed_since` on, the per-asset `.sha256` before it).
 

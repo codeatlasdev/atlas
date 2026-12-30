@@ -192,7 +192,7 @@ async fn note(cwd: &Path, home: &Path, soft: Instant) -> Option<String> {
         let more = if files.len() > FILES { ", …" } else { "" };
         out.push_str(&format!("\n- {who}: {}{more}", named.join(", ")));
     }
-    out.push_str("\nConflicts and next commands: atlas status");
+    out.push_str("\nConflicts and next commands: atlas work status");
     Some(out)
 }
 

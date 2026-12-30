@@ -1,4 +1,4 @@
-//! `atlas wt save`: the uncommitted work goes to `backup/<branch>` through a scratch index, so HEAD, the index and the
+//! `atlas work save`: the uncommitted work goes to `backup/<branch>` through a scratch index, so HEAD, the index and the
 //! files do not move.
 
 use std::collections::BTreeMap;
@@ -199,7 +199,7 @@ pub async fn save(t: &Tree, local: bool, dry_run: bool) -> Result<Saved, Refusal
                 "commit-tree",
                 &shot.tree,
                 "-m",
-                "atlas wt save",
+                "atlas work save",
                 "-p",
                 &head,
             ];
@@ -218,7 +218,7 @@ pub async fn save(t: &Tree, local: bool, dry_run: bool) -> Result<Saved, Refusal
                 Refusal::new(
                     "wt.push",
                     e,
-                    Some(format!("atlas wt save {}", saved.branch)),
+                    Some(format!("atlas work save {}", saved.branch)),
                 )
             })?;
     } else {

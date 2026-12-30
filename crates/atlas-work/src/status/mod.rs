@@ -115,7 +115,7 @@ pub struct Row {
     /// Unix seconds: the newest of the HEAD reflog and the changed files. `null` with no worktree.
     pub last_activity: Option<u64>,
     pub group: Group,
-    /// The last `atlas check` of the tree of HEAD: asked of clean rows somebody may act on.
+    /// The last `atlas work check` of the tree of HEAD: asked of clean rows somebody may act on.
     pub proof: Option<Proven>,
     pub agents: Vec<Agent>,
     pub overlaps: Vec<Overlap>,
@@ -590,7 +590,7 @@ fn group(rows: &mut [Row], here: Option<&str>, now: u64) {
     }
 }
 
-/// The last `atlas check` of each clean row somebody may act on, and what it changes of the next command.
+/// The last `atlas work check` of each clean row somebody may act on, and what it changes of the next command.
 async fn prove(seen: &Seen<'_>, rows: &mut [Row]) {
     let asked: Vec<usize> = (0..rows.len())
         .filter(|&i| {

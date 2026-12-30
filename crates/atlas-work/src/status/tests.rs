@@ -1,4 +1,4 @@
-//! `atlas status` on real clones, with a `gh` that answers in gh's own shapes.
+//! `atlas work status` on real clones, with a `gh` that answers in gh's own shapes.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -187,11 +187,11 @@ async fn local_work_decides_before_github_does() {
     assert_eq!(said(&d, "fresh"), ("no_commit", None, false));
     assert_eq!(
         said(&d, "free"),
-        ("no_commit", Some("atlas wt done free"), false)
+        ("no_commit", Some("atlas work done free"), false)
     );
     assert_eq!(
         said(&d, "dirty"),
-        ("uncommitted", Some("atlas wt save dirty"), false)
+        ("uncommitted", Some("atlas work save dirty"), false)
     );
     assert_eq!(said(&d, "squashed"), ("landed", None, false));
     assert_eq!(
@@ -217,7 +217,7 @@ async fn local_work_decides_before_github_does() {
         .await;
     assert_eq!(
         said(&d, "squashed"),
-        ("landed", Some("atlas wt done squashed"), false)
+        ("landed", Some("atlas work done squashed"), false)
     );
     assert_eq!(said(&d, "fresh"), ("no_commit_yet", None, false));
 
@@ -315,15 +315,21 @@ async fn pushed_work_is_decided_by_its_pull_request_and_ci() {
     );
     assert_eq!(
         said(&d, "ready"),
-        ("ready", Some("atlas land 7 --dry-run"), true)
+        ("ready", Some("atlas work land 7 --dry-run"), true)
     );
     assert_eq!(
         said(&d, "remote-only"),
-        ("ready", Some("atlas land 8 --dry-run"), true)
+        ("ready", Some("atlas work land 8 --dry-run"), true)
     );
     assert!(row(&d, "remote-only").worktree.is_none());
-    assert_eq!(said(&d, "green"), ("unproven", Some("atlas check"), false));
-    assert_eq!(said(&d, "noci"), ("unproven", Some("atlas check"), false));
+    assert_eq!(
+        said(&d, "green"),
+        ("unproven", Some("atlas work check"), false)
+    );
+    assert_eq!(
+        said(&d, "noci"),
+        ("unproven", Some("atlas work check"), false)
+    );
 
     r.answer("annotations", serde_json::json!([{"annotation_level": "failure", "message": "Process completed with exit code 1."}]));
     commit(&r.main, "moved.txt", "m\n");
@@ -333,7 +339,7 @@ async fn pushed_work_is_decided_by_its_pull_request_and_ci() {
     assert_eq!(row(&d, "red").why, "red: Rust");
     assert_eq!(
         said(&d, "ready"),
-        ("green_behind", Some("atlas land 7"), false)
+        ("green_behind", Some("atlas work land 7"), false)
     );
 
     // GitHub down: unread, never "no pull request".
@@ -516,7 +522,7 @@ fn a_session_hears_only_of_worktrees_in_its_own_folders() {
         "{note}"
     );
     assert!(
-        note.lines().count() <= 5 && note.contains("atlas status"),
+        note.lines().count() <= 5 && note.contains("atlas work status"),
         "{note}"
     );
     // Out of time it says nothing, never half a thought.
@@ -714,7 +720,7 @@ fn a_subagent_is_the_session_that_started_it() {
     assert_eq!(holder::root_session("x".into(), None), "x");
 }
 
-/// A whole `atlas check` of the tree of HEAD turns "check it" into "land it", for as long as it counts.
+/// A whole `atlas work check` of the tree of HEAD turns "check it" into "land it", for as long as it counts.
 #[tokio::test]
 async fn a_proved_tree_is_ready_to_land() {
     let r = Repo::new();
@@ -727,7 +733,10 @@ async fn a_proved_tree_is_ready_to_land() {
         status(&dir, opts).await.unwrap()
     };
     let d = ask().await;
-    assert_eq!(said(&d, "proved"), ("unproven", Some("atlas check"), false));
+    assert_eq!(
+        said(&d, "proved"),
+        ("unproven", Some("atlas work check"), false)
+    );
 
     let proofs = r.main.join(".git/atlas-proofs");
     std::fs::create_dir(&proofs).unwrap();
@@ -740,7 +749,7 @@ async fn a_proved_tree_is_ready_to_land() {
     let d = ask().await;
     assert_eq!(
         said(&d, "proved"),
-        ("proven", Some("atlas land proved"), false)
+        ("proven", Some("atlas work land proved"), false)
     );
     assert!(row(&d, "proved").proof.as_ref().unwrap().fresh);
 

@@ -1,4 +1,4 @@
-//! `atlas check`: run what a change reaches and prove the exact tree. The list of checks is `affected.checks` of the
+//! `atlas work check`: run what a change reaches and prove the exact tree. The list of checks is `affected.checks` of the
 //! project's `atlas.yaml` (read alone, so what a proof covers is in the tree it proves); a path none of them knows runs
 //! all of them.
 
@@ -289,7 +289,7 @@ fn plan(
         return Err(Report::refuse(
             "check.unknown_id",
             format!("no check '{id}' (there are: {})", ids.join(", ")),
-            Some("atlas check --dry-run --all".into()),
+            Some("atlas work check --dry-run --all".into()),
         ));
     }
     if !req.only.is_empty() {
@@ -332,7 +332,7 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
         ..Report::default()
     };
     // The same scope as this run: a computed list may give another command for another one.
-    let mut again = String::from("atlas check");
+    let mut again = String::from("atlas work check");
     if let Some(b) = req.base {
         again.push_str(&format!(" --base {}", atlas_core::heavy::sh_quote(b)));
     }
@@ -451,7 +451,7 @@ fn conclude(
         report.code = Some("check.tree_changed");
         report.message =
             Some("the work tree changed while the checks ran: nothing is proven".into());
-        report.next = Some("atlas check".into());
+        report.next = Some("atlas work check".into());
         return;
     }
     let unrun = report.checks.iter().any(|c| c.status == Status::Planned);
@@ -463,9 +463,9 @@ fn conclude(
         return;
     }
     let id = if req.all {
-        "atlas check --all"
+        "atlas work check --all"
     } else {
-        "atlas check"
+        "atlas work check"
     };
     match proofs.record_gate(&tree, id, report.base.as_deref()) {
         Ok(()) => report.proved = true,
@@ -475,7 +475,7 @@ fn conclude(
             report.message = Some(format!(
                 "the checks passed but the proof was not written: {e}"
             ));
-            report.next = Some("atlas check --resume".into());
+            report.next = Some("atlas work check --resume".into());
         }
     }
 }

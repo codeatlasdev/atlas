@@ -87,14 +87,14 @@ impl Repo {
                 stop(
                     "land.detached",
                     "HEAD is detached: name the branch",
-                    Some("atlas land <branch>".into()),
+                    Some("atlas work land <branch>".into()),
                 )
             })?;
         if self.default_base().is_ok_and(|b| b == branch) {
             return Err(stop(
                 "land.on_base",
                 format!("'{branch}' is the base: name the branch to land"),
-                Some("atlas land --list".into()),
+                Some("atlas work land --list".into()),
             ));
         }
         Ok(branch)

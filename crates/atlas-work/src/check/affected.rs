@@ -1,4 +1,4 @@
-//! `atlas affected` and the MCP tool `atlas_affected`: one answer.
+//! `atlas work affected` and the MCP tool `atlas_affected`: one answer.
 
 use std::path::{Component, Path, PathBuf};
 

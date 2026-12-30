@@ -65,7 +65,7 @@ pub struct Facts<'a> {
     pub ci: Option<&'a Ci>,
     /// GitHub could not be read: no pull request or CI here means nothing.
     pub blind: bool,
-    /// `atlas check` proved this very tree, and the proof still counts.
+    /// `atlas work check` proved this very tree, and the proof still counts.
     pub proven: bool,
 }
 
@@ -165,7 +165,7 @@ impl std::fmt::Display for Why {
             Self::Draft => f.write_str("green draft"),
             Self::Behind(n) => write!(f, "green but {n} behind the base branch"),
             Self::Ready => f.write_str("green and up to date"),
-            Self::Proven => f.write_str("proved by atlas check, no pull request"),
+            Self::Proven => f.write_str("proved by atlas work check, no pull request"),
             Self::Unproven => f.write_str("no proof of this tree"),
             Self::Nothing => Ok(()),
         }
@@ -212,7 +212,7 @@ pub fn decide(f: &Facts) -> Next {
 
 /// What the worktree itself decides, before any remote is asked.
 fn on_disk(f: &Facts, w: &Tree, at: &str) -> Option<Next> {
-    // What `atlas wt` takes: the branch, else the folder's name.
+    // What `atlas work` takes: the branch, else the folder's name.
     let folder = || std::path::Path::new(w.path).file_name()?.to_str();
     let target = q(f.branch.or_else(folder).unwrap_or_default());
     // Locked by nobody and no process inside: whatever is unsaved here, no one is coming back for it.
@@ -224,7 +224,7 @@ fn on_disk(f: &Facts, w: &Tree, at: &str) -> Option<Next> {
         let next = if w.main {
             format!("{at} status")
         } else {
-            format!("atlas wt save {target}")
+            format!("atlas work save {target}")
         };
         return Some(say(next, Why::Uncommitted(dirty), orphan && !w.main));
     }
@@ -245,7 +245,7 @@ fn on_disk(f: &Facts, w: &Tree, at: &str) -> Option<Next> {
         if new && w.mine {
             return Some(say(None, Why::NoCommitYet, false));
         }
-        return Some(say(format!("atlas wt done {target}"), why, false));
+        return Some(say(format!("atlas work done {target}"), why, false));
     }
     if f.branch.is_none() {
         return Some(say(
@@ -265,7 +265,7 @@ fn in_the_way(f: &Facts, at: &str, branch: &str) -> Option<Next> {
         let next = if w.is_some() {
             format!("{at} merge {}", q(f.base))
         } else {
-            format!("atlas wt new {branch}")
+            format!("atlas work new {branch}")
         };
         return Some(say(next, Why::Conflicts(f.conflicts.to_vec()), true));
     }
@@ -337,16 +337,16 @@ fn publish(f: &Facts, branch: &str) -> Next {
             return say(format!("gh pr ready {n}"), Why::Draft, true);
         }
         return match f.behind {
-            Some(b @ 1..) => say(format!("atlas land {n}"), Why::Behind(b), false),
-            _ => say(format!("atlas land {n} --dry-run"), Why::Ready, true),
+            Some(b @ 1..) => say(format!("atlas work land {n}"), Why::Behind(b), false),
+            _ => say(format!("atlas work land {n} --dry-run"), Why::Ready, true),
         };
     }
     if f.branch.is_none() {
         say(None, Why::Nothing, false)
     } else if f.proven {
-        say(format!("atlas land {branch}"), Why::Proven, false)
+        say(format!("atlas work land {branch}"), Why::Proven, false)
     } else {
-        say("atlas check".to_string(), Why::Unproven, false)
+        say("atlas work check".to_string(), Why::Unproven, false)
     }
 }
 

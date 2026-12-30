@@ -376,8 +376,8 @@ mod tests {
     // A command that is not migrated keeps its English help in pt-BR: partial catalogs are safe.
     #[test]
     fn commands_outside_the_migrated_set_stay_english() {
-        let stock = render(&tree(), &["down"]);
-        let localized = render(&localize(tree(), "pt-BR"), &["down"]);
+        let stock = render(&tree(), &["dev", "stop"]);
+        let localized = render(&localize(tree(), "pt-BR"), &["dev", "stop"]);
         assert_eq!(stock, localized);
     }
 }

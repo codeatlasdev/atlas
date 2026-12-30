@@ -39,6 +39,7 @@ atlas-deploy = { path = "../atlas-deploy" }
 atlas-core = { path = "../atlas-core" }
 atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }
+atlas-look = { path = "../atlas-look" }
 atlas-skills = { path = "../atlas-skills" }
 atlas-host = { path = "../atlas-host" }
 base64 = { workspace = true }

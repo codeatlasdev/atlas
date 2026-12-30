@@ -41,7 +41,7 @@ fn a_command_that_answers_checks_is_the_list() {
     assert_eq!(read("args"), "\n");
 
     let all = p.run_with(|r| r.all = true);
-    assert_eq!(all.checks[0].rerun, "atlas check --all --only n");
+    assert_eq!(all.checks[0].rerun, "atlas work check --all --only n");
     assert_eq!(read("args"), "\n--all\n");
 }
 
@@ -97,7 +97,7 @@ fn a_check_that_writes_the_tree_runs_after_every_other_and_alone() {
     assert!(r.ok, "{r:?}");
 }
 
-/// The golden of #1027: this repository's plugin gives `atlas check` the plan `bun run check:changed` prints, in a
+/// The golden of #1027: this repository's plugin gives `atlas work check` the plan `bun run check:changed` prints, in a
 /// temporary copy of its scripts beside a small crate workspace.
 #[test]
 fn the_plugin_of_this_repository_plans_what_check_changed_plans() {

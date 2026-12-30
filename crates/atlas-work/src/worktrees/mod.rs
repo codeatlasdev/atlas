@@ -5,7 +5,7 @@
 //! port offsets, [`clean`] for "would removing this lose work?". [`local`] is hostd's own create/list/remove
 //! of a checkout on this machine; it follows the layout and rules of the desktop's `worktree_create`.
 //!
-//! `atlas wt` is [`repo`] (who asks, about which repository), [`new`], [`save`], [`done`], [`journal`] (restore),
+//! `atlas work` is [`repo`] (who asks, about which repository), [`new`], [`save`], [`done`], [`journal`] (restore),
 //! [`gc`] and [`adopt`].
 
 pub mod adopt;

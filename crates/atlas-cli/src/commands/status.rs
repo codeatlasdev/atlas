@@ -1,4 +1,4 @@
-//! `atlas status`: every worktree of this repository and every open pull request, and one next command for each
+//! `atlas work status`: every worktree of this repository and every open pull request, and one next command for each
 //! (`atlas_work::status`). This file asks hostd and `atlas dev` what the core cannot know, and prints.
 
 use std::path::Path;
@@ -367,14 +367,14 @@ fn summary(doc: &Document, line: &mut impl FnMut(String)) {
     let idle = of(Group::Idle).count();
     if idle > 0 {
         line(format!(
-            "{}  → atlas wt gc",
+            "{}  → atlas work clean",
             t!("cmd_status_group_idle", n = idle)
         ));
     }
     let can_go = of(Group::CanGo).count();
     if can_go > 0 {
         line(format!(
-            "{}  → atlas wt gc",
+            "{}  → atlas work clean",
             t!("cmd_status_group_can_go", n = can_go)
         ));
     }

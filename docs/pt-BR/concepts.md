@@ -1,7 +1,7 @@
 ---
 title: "Conceitos"
 source: concepts.md
-source_sha: "4af6067aef8d2e5c1144f92d5313262ee1b16893"
+source_sha: "acac6fc1d8a49760afa8240bb53137a389e69460"
 translation: machine
 ---
 
@@ -47,7 +47,7 @@ O **runner** é o motor que controla os serviços: agendador, health checks, soc
 ```text
 atlas dev --detach   start the runner and return
 atlas dev            attach a TUI (D detaches; services keep running)
-atlas down           stop everything gracefully
+atlas dev stop           stop everything gracefully
 ```
 
 ## Vocabulário do Atlas Desktop
@@ -70,7 +70,7 @@ O `atlas hostd` é um daemon por usuário que o Atlas Desktop inicia. Ele contro
 
 ## Skill
 
-Instruções para agentes de IA, compiladas dentro do binário `atlas` para sempre corresponderem à versão que você roda. O `atlas setup` ou o `atlas install` as copia para `~/.agents/skills/` (e para `~/.claude/skills/`, no caso do Claude Code). As skills são `atlas` (o ambiente de desenvolvimento), `atlas-desktop` (controlar o app com `atlas wt|term|browser|file`), `atlas-install` e `bun` (usar o Bun 1.5 direito num projeto que roda nele).
+Instruções para agentes de IA, compiladas dentro do binário `atlas` para sempre corresponderem à versão que você roda. O `atlas setup` ou o `atlas install` as copia para `~/.agents/skills/` (e para `~/.claude/skills/`, no caso do Claude Code). As skills são `atlas` (o ambiente de desenvolvimento), `atlas-desktop` (controlar o app com `atlas work|term|browser|file`), `atlas-install` e `bun` (usar o Bun 1.5 direito num projeto que roda nele).
 
 ## Onde o Atlas mantém as coisas
 
@@ -81,6 +81,6 @@ Instruções para agentes de IA, compiladas dentro do binário `atlas` para semp
 | `~/.atlas/desktop/` | configurações do desktop (`settings.json`), projetos, layout do workspace, temas |
 | `~/.atlas/worktrees/` | worktrees criadas pelo app desktop |
 | `~/.atlas/hostd.*`, `~/.atlas/hostd/` | o host de terminais: socket, token, pid, log, scrollback |
-| `~/.atlas/desktop.sock` | socket de controle do app desktop em execução (`atlas wt`, `atlas term`…) |
+| `~/.atlas/desktop.sock` | socket de controle do app desktop em execução (`atlas work`, `atlas term`…) |
 | `~/.atlas/omp-plugin/` | o plugin do omp escrito por `atlas setup omp` |
 | `~/.agents/skills/` | skills incluídas para o omp e o Codex |

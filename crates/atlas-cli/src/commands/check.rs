@@ -1,4 +1,4 @@
-//! `atlas check`: the thin caller of `atlas_work::check`. A person reads lines, a program reads `--json`.
+//! `atlas work check`: the thin caller of `atlas_work::check`. A person reads lines, a program reads `--json`.
 
 use anyhow::Result;
 use atlas_i18n::t;

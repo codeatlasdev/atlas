@@ -293,7 +293,7 @@ pub(crate) async fn run_on_exit_update() {
                     "  {}",
                     t!(
                         "cmd_update_exit_runner_old",
-                        command = "\x1b[1matlas down && atlas dev --detach\x1b[0m"
+                        command = "\x1b[1matlas dev stop && atlas dev --detach\x1b[0m"
                     )
                 );
             }

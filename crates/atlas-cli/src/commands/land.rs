@@ -1,4 +1,4 @@
-//! `atlas land`: the thin caller of `atlas_work::land`. A person reads lines, a program reads `--json`.
+//! `atlas work land`: the thin caller of `atlas_work::land`. A person reads lines, a program reads `--json`.
 
 use std::path::Path;
 use std::time::Duration;

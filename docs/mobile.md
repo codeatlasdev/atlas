@@ -71,7 +71,7 @@ One path for the connection and one for the states, so a new screen does not inv
 | `worktree` | `true` for a linked worktree (its `.git` is a file pointing at `<main>/.git/worktrees/<name>`), so the phone can fold worktrees under `repo` |
 | `pinned` | the registry entry's pin (`false` when unset) |
 
-Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
+Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-dev-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
 
 Entries whose folder no longer exists on disk are left out. The stacks of the entries are asked concurrently.
 

@@ -1,4 +1,4 @@
-//! The "Done when" of `atlas wt` (#1494) against real repositories: a bare `origin`, a sandboxed `~/.atlas`, no `gh`.
+//! The "Done when" of `atlas work` (#1494) against real repositories: a bare `origin`, a sandboxed `~/.atlas`, no `gh`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

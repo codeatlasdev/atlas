@@ -69,7 +69,7 @@ pub struct Service {
     pub fix: Option<String>,
 }
 
-/// The local proxy's https: on once `atlas proxy trust` installed its CA.
+/// The local proxy's https: on once `atlas dev proxy trust` installed its CA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Https {
     Trusted,
@@ -254,7 +254,7 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             name: "desktop app",
             status: Status::Warn,
             detail: t_in!(tag, "cmd_misc_dc_app_missing"),
-            fix: Some("atlas desktop".into()),
+            fix: Some("atlas app".into()),
         },
         None => Check {
             name: "desktop app",
@@ -304,7 +304,7 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             name: "local https",
             status: Status::Warn,
             detail: t_in!(tag, "cmd_misc_dc_https_untrusted"),
-            fix: Some("atlas proxy trust".into()),
+            fix: Some("atlas dev proxy trust".into()),
         },
     });
     v.push(match &f.stale_skills {
@@ -673,7 +673,7 @@ mod tests {
         f.app = None;
         assert_eq!(
             get(&evaluate(&f), "desktop app").fix.as_deref(),
-            Some("atlas desktop")
+            Some("atlas app")
         );
         f.gui = false;
         assert_eq!(get(&evaluate(&f), "desktop app").status, Status::Ok);
@@ -748,7 +748,7 @@ mod tests {
         );
     }
 
-    // #875: before `atlas proxy trust` the proxy's URLs stay http, and doctor names the one command that changes it;
+    // #875: before `atlas dev proxy trust` the proxy's URLs stay http, and doctor names the one command that changes it;
     // a trusted CA and https turned off are both fine.
     #[test]
     fn local_https_names_atlas_proxy_trust_until_the_ca_is_trusted() {
@@ -757,7 +757,7 @@ mod tests {
         let c = evaluate(&f);
         let h = get(&c, "local https");
         assert_eq!(h.status, Status::Warn);
-        assert_eq!(h.fix.as_deref(), Some("atlas proxy trust"));
+        assert_eq!(h.fix.as_deref(), Some("atlas dev proxy trust"));
         for ok in [Https::Trusted, Https::Off] {
             f.https = ok;
             let c = evaluate(&f);

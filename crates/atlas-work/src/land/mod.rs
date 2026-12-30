@@ -1,4 +1,4 @@
-//! `atlas land`: merge the base into a change in a worktree of its own, prove the exact result and end as `land:` of the
+//! `atlas work land`: merge the base into a change in a worktree of its own, prove the exact result and end as `land:` of the
 //! base's atlas.yaml says. Nothing about progress is stored: what already landed is read from git and GitHub, so the
 //! same command after a kill does only the rest.
 
@@ -278,7 +278,7 @@ fn attempts(req: &Request, repo: &tree::Repo, name: &str, change: &mut Change) -
     Err(stop(
         "land.moving",
         format!("{why} {ATTEMPTS} times in a row: try again when it is quiet"),
-        Some(format!("atlas land {}", change.branch)),
+        Some(format!("atlas work land {}", change.branch)),
     ))
 }
 
@@ -344,7 +344,7 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
             // Without a pull request the person runs the same landing.
             change
                 .next
-                .get_or_insert_with(|| format!("atlas land {}", t.branch));
+                .get_or_insert_with(|| format!("atlas work land {}", t.branch));
         }
         worktree.remove();
         return Ok(Again::Done);
@@ -503,7 +503,7 @@ fn wait_for_github(
                     return Err(stop(
                         "land.checks_failed",
                         format!("GitHub checks of the head: {}", reasons.join("; ")),
-                        Some(format!("atlas land {}", t.branch)),
+                        Some(format!("atlas work land {}", t.branch)),
                     ));
                 }
                 github::Checks::Pending(names) => names,
@@ -513,7 +513,7 @@ fn wait_for_github(
             return Err(stop(
                 "land.checks_pending",
                 format!("still waiting for: {}", pending.join(", ")),
-                Some(format!("atlas land {}", t.branch)),
+                Some(format!("atlas work land {}", t.branch)),
             ));
         }
         (req.on_event)(Event::AwaitingChecks {
@@ -549,7 +549,7 @@ fn merge(
         return Err(stop(
             "land.merge_refused",
             format!("`{command}` refused: {said}"),
-            Some(format!("atlas land {}", t.branch)),
+            Some(format!("atlas work land {}", t.branch)),
         ));
     }
     // Believed only when git or GitHub say so: a command may only have queued the merge.
@@ -564,7 +564,7 @@ fn merge(
         Err(stop(
             "land.not_merged",
             format!("`{command}` succeeded, but #{pr} is not merged"),
-            Some(format!("atlas land {pr}")),
+            Some(format!("atlas work land {pr}")),
         ))
     }
 }

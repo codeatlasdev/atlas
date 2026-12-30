@@ -62,7 +62,7 @@ fn a_new_worktree_ends_in_the_home_and_a_refusal_names_the_next_command() {
         (
             &serde_json::json!(false),
             &serde_json::json!("wt.untracked"),
-            &serde_json::json!("atlas wt save fix")
+            &serde_json::json!("atlas work save fix")
         )
     );
 }

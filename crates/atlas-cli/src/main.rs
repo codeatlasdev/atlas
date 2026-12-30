@@ -5,16 +5,17 @@ use clap::{Parser, Subcommand};
 use commands::AtlasCommand;
 use std::ffi::OsString;
 
+mod catalog;
 mod cli_i18n;
 mod commands;
 mod numfmt;
+mod screens;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "atlas",
     about = "Atlas — dev environment orchestrator",
     version = env!("CARGO_PKG_VERSION"),
-    after_help = "Open a folder or file in Atlas Desktop:  atlas <path>   (atlas .)\nRun a command as a service of this folder's stack:  atlas -- <cmd…>",
 )]
 struct Cli {
     #[command(subcommand)]
@@ -23,52 +24,47 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Who is doing what in this repository, and the life of a change: start, check, land, remove
+    Work {
+        #[command(subcommand)]
+        command: commands::work::WorkCommands,
+    },
+
     /// Start the development environment TUI
     Dev(commands::dev::DevArgs),
 
-    /// Every worktree and open pull request of this repository: who holds it, what is only on this disk, who else
-    /// changes the same files, and one next command (`atlas dev --status` is the running stack)
-    Status(commands::status::StatusArgs),
+    /// Ship a release to a server: atomic swap, health-gated restarts, auto-rollback
+    Deploy(atlas_deploy::DeployArgs),
 
-    /// Stop the running atlas (runner or TUI) and every service it started
-    Down(commands::down::DownArgs),
+    /// Drive the project chats without the app: list, send, follow, answer, export
+    Chat(commands::chat::ChatArgs),
 
-    /// Check this machine: `--hygiene` finds orphaned Atlas processes and the disk Atlas owns
-    Doctor(commands::doctor::DoctorArgs),
+    /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
+    Term(commands::hostd::TermArgs),
 
-    /// Run a command through the machine-wide queue of heavy jobs (`atlas run --heavy -- cargo test`)
-    /// and/or the task cache (`atlas run --cache -- cargo test`)
-    Run(commands::heavy::RunArgs),
+    // `bot` is the pre-rename name: kept (hidden) for scripts and docs written before Atlas Crew.
+    /// Manage Atlas Crew servers (where crewmates run): install, login, status, logs
+    #[command(alias = "bot")]
+    Crew(commands::crew::CrewArgs),
 
-    /// The task cache shared by every worktree: status, gc, clear
-    Cache {
-        #[command(subcommand)]
-        command: commands::cache::CacheCommands,
-    },
+    /// Wire atlas into your AI agent (omp, claude-code, codex): MCP server, skills, hooks
+    Setup(commands::setup::SetupArgs),
 
-    /// The machine-wide queue of heavy jobs (builds, test suites): who runs, who waits
-    Heavy {
-        #[command(subcommand)]
-        command: commands::heavy::HeavyCommands,
-    },
+    /// Open Atlas Desktop (installs the matching release on first run), its browser, files and diffs
+    App(commands::desktop::DesktopArgs),
 
-    /// What the computer is short of and who is using it
+    /// What the computer is short of, who is using it, the queue of heavy jobs and the task cache
     Machine {
         #[command(subcommand)]
         command: commands::machine::MachineCommands,
     },
 
-    /// The local proxy that serves every running service at its name (http://api.shop.localhost)
-    Proxy {
-        #[command(subcommand)]
-        command: commands::proxy::ProxyCommands,
-    },
+    /// Update atlas to the latest version
+    #[command(alias = "up")]
+    Update(commands::self_update::UpdateArgs),
 
-    /// Where a service answers: its URL through the local proxy, or localhost:<port>
-    Url(commands::url::UrlArgs),
-
-    /// A public https URL to one running service, through a cloudflared tunnel (webhooks, phones, reviewers)
-    Share(commands::share::ShareArgs),
+    /// Check this machine: `--hygiene` finds orphaned Atlas processes and the disk Atlas owns
+    Doctor(commands::doctor::DoctorArgs),
 
     /// Initialize atlas.yaml for the current project
     Init(commands::init::InitArgs),
@@ -79,30 +75,9 @@ enum Commands {
         command: commands::config::ConfigCommands,
     },
 
-    #[command(next_help_heading = "Crew")]
-    /// Manage Atlas Crew servers (where crewmates run): install, login, status, logs
-    // `bot` is the pre-rename name: kept (hidden) for scripts and docs written before Atlas Crew.
-    #[command(alias = "bot")]
-    Crew(commands::crew::CrewArgs),
-
-    #[command(next_help_heading = "Deploy")]
-    /// Ship a release to a server: atomic swap, health-gated restarts, auto-rollback
-    Deploy(atlas_deploy::DeployArgs),
-
-    #[command(next_help_heading = "Maintenance")]
-    /// Update atlas to the latest version
-    #[command(alias = "up")]
-    Update(commands::self_update::UpdateArgs),
-
-    #[command(next_help_heading = "Skills")]
-    /// Manage CodeAtlas AI skills
-    Skills {
-        #[command(subcommand)]
-        command: commands::skills::SkillsCommands,
-    },
-
-    /// Wire atlas into your AI agent (omp, claude-code, codex): MCP server, skills, hooks
-    Setup(commands::setup::SetupArgs),
+    /// Run the MCP server (stdio) so AI agents can read logs/status and control services
+    #[command(hide = true)]
+    Mcp(commands::mcp::McpArgs),
 
     /// Agent hook handler (event JSON on stdin, response JSON on stdout); run by the agent, not by hand
     #[command(hide = true)]
@@ -120,60 +95,31 @@ enum Commands {
     #[command(hide = true, name = "crash-fingerprint")]
     CrashFingerprint(commands::crash_fingerprint::CrashFingerprintArgs),
 
-    /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
-    Term(commands::hostd::TermArgs),
-
-    /// Drive the project chats without the app: list, send, follow, answer, export
-    Chat(commands::chat::ChatArgs),
-
-    /// Run what the change reaches and prove the exact tree (`affected.checks` of atlas.yaml)
-    Check(commands::check::CheckArgs),
-
-    /// Land branches or pull requests on the base, one at a time, proven (`land:` of atlas.yaml)
-    Land(commands::land::LandArgs),
-
-    /// What a change affects: the answer of the MCP tool `atlas_affected`
-    Affected(commands::affected::AffectedArgs),
-
-    /// Worktrees: make one ready, save it, remove it only with proof, bring it back
-    Wt {
-        #[command(subcommand)]
-        command: commands::wt::WtCommands,
-        #[arg(long, global = true)]
-        json: bool,
-    },
-
-    /// Control the Atlas Desktop embedded browser: goto, snapshot, click, fill, screenshot
-    Browser(commands::wt::BrowserArgs),
-
-    /// Open files and diffs in Atlas Desktop
-    File(commands::wt::FileArgs),
-
-    /// Run the MCP server (stdio) so AI agents can read logs/status and control services
-    Mcp(commands::mcp::McpArgs),
-
-    /// Open Atlas Desktop (installs the matching release on first run)
-    Desktop(commands::desktop::DesktopArgs),
-
-    /// Print version information
-    Version(commands::version::VersionArgs),
-
-    /// Remove atlas from this machine
-    Uninstall(commands::uninstall::UninstallArgs),
-
     /// Install atlas into ~/.atlas/bin and configure PATH
     #[command(hide = true)]
     Install(commands::install::InstallArgs),
 
-    /// Alias for update
-    #[command(name = "self-update", hide = true)]
-    SelfUpdate(commands::self_update::UpdateArgs),
+    /// Remove atlas from this machine
+    #[command(hide = true)]
+    Uninstall(commands::uninstall::UninstallArgs),
 
-    #[command(next_help_heading = "Development")]
+    /// Manage CodeAtlas AI skills
+    #[command(hide = true)]
+    Skills {
+        #[command(subcommand)]
+        command: commands::skills::SkillsCommands,
+    },
+
+    /// Print version information
+    #[command(hide = true)]
+    Version(commands::version::VersionArgs),
+
     /// Symlink the installed atlas to the local debug build for in-repo testing
+    #[command(hide = true)]
     Link(commands::link::LinkArgs),
 
     /// Restore the release binary after `atlas link`
+    #[command(hide = true)]
     Unlink(commands::link::UnlinkArgs),
 }
 
@@ -237,12 +183,22 @@ async fn serve() {
 /// What the command line asked for, after the path/typo decision.
 #[derive(Debug)]
 enum Action {
-    /// `atlas` alone: print help.
+    /// `atlas --help`, or `atlas` alone where there is no terminal.
     Help,
+    /// `atlas` alone.
+    Home,
+    /// `atlas <group> --help`
+    GroupHelp(Vec<String>),
+    /// `atlas --version`
+    Version,
     /// `atlas -- <cmd…>`
     Adhoc(Vec<String>),
     /// `atlas <path>`
     OpenPath(OsString),
+    /// `atlas --help --json`
+    HelpJson,
+    /// A command that does not exist and has a successor.
+    Moved(catalog::Moved, bool),
     Command(Commands),
 }
 
@@ -256,6 +212,29 @@ fn parse(argv: &[OsString]) -> Result<Action, clap::Error> {
 }
 
 /// [`parse`] with the file-system check injected (`exists`), so the precedence is testable.
+/// The group whose screen `argv` (already rewritten) asks for: `work --help`, `help machine queue`.
+fn help_of(argv: &[OsString]) -> Option<Vec<String>> {
+    let words: Vec<&str> = argv.iter().skip(1).filter_map(|a| a.to_str()).collect();
+    let path = match words.split_first()? {
+        (&"help", path) => path,
+        _ => match words.split_last()? {
+            (&("--help" | "-h"), path) => path,
+            _ => return None,
+        },
+    };
+    const SCREENS: &[&str] = &["work", "dev", "app", "machine"];
+    let group = path.first().is_some_and(|w| SCREENS.contains(w));
+    let leaf = {
+        use clap::CommandFactory;
+        let mut cmd = &Cli::command();
+        for w in path {
+            cmd = cmd.find_subcommand(w)?;
+        }
+        !cmd.has_subcommands()
+    };
+    (group && !leaf).then(|| path.iter().map(ToString::to_string).collect())
+}
+
 /// The command line as clap parses it, with the help of the migrated commands in the display
 /// language (`cli_i18n`). `--help` and usage errors print in that language; nothing else changes.
 fn command() -> clap::Command {
@@ -274,6 +253,44 @@ fn parse_with(
     exists: impl Fn(&OsString) -> bool,
 ) -> Result<Action, clap::Error> {
     use clap::CommandFactory;
+    let words: Vec<String> = argv
+        .iter()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let asked_json = words.iter().any(|w| w == "--json");
+    let rest: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .filter(|w| *w != "--json")
+        .collect();
+    match rest[..] {
+        [] if !asked_json => return Ok(Action::Home),
+        ["--help" | "-h" | "help"] if asked_json => return Ok(Action::HelpJson),
+        ["--help" | "-h" | "help"] => return Ok(Action::Help),
+        ["--version" | "-V"] => return Ok(Action::Version),
+        _ => {}
+    }
+    // A lone word that is a folder opens it, whatever it is called.
+    let folder = words.len() == 1 && argv.get(1).is_some_and(&exists);
+    if let Some(moved) = catalog::moved(&words)
+        && !folder
+    {
+        return Ok(Action::Moved(moved, asked_json));
+    }
+    let rewritten: Vec<OsString>;
+    let argv = match catalog::rewrite(&words) {
+        Some(new) => {
+            rewritten = argv
+                .first()
+                .cloned()
+                .into_iter()
+                .chain(new.into_iter().map(OsString::from))
+                .collect();
+            &rewritten[..]
+        }
+        None => argv,
+    };
     match argv.get(1) {
         Some(a) if a == "--" => {
             let cmd: Vec<String> = argv[2..]
@@ -296,21 +313,98 @@ fn parse_with(
         }
         _ => {}
     }
-    Ok(match parse_cli(argv)?.command {
+    if let Some(path) = help_of(argv) {
+        return Ok(Action::GroupHelp(path));
+    }
+    let parsed = match parse_cli(argv) {
+        Ok(cli) => cli,
+        Err(e) => {
+            return match catalog::suggest(&words, &Cli::command()) {
+                Some(moved) if e.kind() == clap::error::ErrorKind::InvalidSubcommand => {
+                    Ok(Action::Moved(moved, asked_json))
+                }
+                _ => Err(e),
+            };
+        }
+    };
+    Ok(match parsed.command {
         None => Action::Help,
         Some(c) => Action::Command(c),
     })
 }
 
+fn print_help() -> Result<()> {
+    let out = atlas_look::Out::stdout();
+    print!("{}", screens::help(out, atlas_core::lang::resolve()));
+    Ok(())
+}
+
+/// The actions that only print: the screens, the tree for agents and the answer to a wrong word.
+fn show(screen: Action) -> Result<()> {
+    match screen {
+        Action::Help => return print_help(),
+        Action::Home => {
+            let out = atlas_look::Out::stdout();
+            if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                return print_help();
+            }
+            let here = std::env::current_dir()?;
+            let home = screens::Home::read(&here, commands::self_update::known_update());
+            print!("{}", screens::home(out, atlas_core::lang::resolve(), &home));
+            commands::self_update::spawn_background_check();
+            return Ok(());
+        }
+        Action::GroupHelp(path) => {
+            use clap::CommandFactory;
+            let mut root = Cli::command();
+            root.build();
+            let lang = atlas_core::lang::resolve();
+            match screens::group_help(atlas_look::Out::stdout(), lang, &root, &path) {
+                Some(text) => print!("{text}"),
+                None => command().print_help()?,
+            }
+            return Ok(());
+        }
+        Action::Version => {
+            print!("{}", screens::version(atlas_look::Out::stdout()));
+            return Ok(());
+        }
+        Action::HelpJson => {
+            use clap::CommandFactory;
+            println!("{}", catalog::json_tree(Cli::command()));
+            return Ok(());
+        }
+        Action::Moved(moved, json) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "ok": false,
+                        "code": "cli.unknown_command",
+                        "message": format!("`{}` is not a command", moved.typed),
+                        "next": moved.next,
+                    })
+                );
+            } else {
+                let lang = atlas_core::lang::resolve();
+                eprint!(
+                    "{}",
+                    screens::moved(atlas_look::Out::stderr(), lang, &moved)
+                );
+            }
+            std::process::exit(2);
+        }
+        Action::Adhoc(_) | Action::OpenPath(_) | Action::Command(_) => {}
+    }
+    Ok(())
+}
+
 async fn run() -> Result<()> {
     let command = match parse(&std::env::args_os().collect::<Vec<_>>()) {
         Ok(Action::Command(c)) => c,
-        Ok(Action::Help) => {
-            command().print_help()?;
-            return Ok(());
-        }
         Ok(Action::Adhoc(argv)) => return commands::open::run_adhoc(&argv).await,
         Ok(Action::OpenPath(word)) => return commands::open::open_path(&word, None),
+        Ok(screen) => return show(screen),
         Err(e) => chrome::exit_clap(e, atlas_core::lang::resolve()),
     };
     // Rust ignores SIGPIPE, so `atlas version | head` panics on the closed pipe. Short-lived
@@ -328,7 +422,7 @@ async fn run() -> Result<()> {
         atlas_core::sys::default_sigpipe();
     }
 
-    let is_update = matches!(command, Commands::Update(_) | Commands::SelfUpdate(_));
+    let is_update = matches!(command, Commands::Update(_));
     // MCP is a long-lived stdio protocol and hooks are machine-to-machine (stdout is parsed
     // by the agent): no update check, no notices.
     let is_mcp = matches!(
@@ -341,7 +435,7 @@ async fn run() -> Result<()> {
                 | commands::crew::CrewCommands::McpGate(_)
         )
     ) || matches!(
-        command,
+        &command,
         Commands::Mcp(_)
             | Commands::Hook(_)
             | Commands::Hostd(_)
@@ -349,65 +443,40 @@ async fn run() -> Result<()> {
             | Commands::CrashFingerprint(_)
             | Commands::Term(_)
             | Commands::Chat(_)
-            | Commands::Wt { .. }
-            | Commands::Check(_)
-            | Commands::Affected(_)
-            | Commands::Land(_)
-            | Commands::Browser(_)
-            | Commands::File(_)
-            | Commands::Run(_)
-            | Commands::Cache { .. }
-            | Commands::Heavy { .. }
+            | Commands::Work { .. }
             | Commands::Machine { .. }
-            | Commands::Status(_)
-            | Commands::Proxy { .. }
-            | Commands::Url(_)
-            | Commands::Share(_)
-    );
+    ) || matches!(&command, Commands::Dev(a) if a.command.as_ref().is_some_and(|c| c.is_quiet()))
+        || matches!(&command, Commands::App(a) if a.sub.as_ref().is_some_and(|c| c.is_quiet()));
 
     if !is_update && !is_mcp {
         commands::self_update::spawn_background_check();
     }
 
     match command {
+        Commands::Work { command } => command.run().await?,
         Commands::Dev(args) => args.run().await?,
-        Commands::Status(args) => args.run().await?,
-        Commands::Down(args) => args.run().await?,
+        Commands::Deploy(args) => args.run().await?,
+        Commands::Chat(args) => args.run().await?,
+        Commands::Term(args) => args.run().await?,
+        Commands::Crew(args) => args.run().await?,
+        Commands::Setup(args) => args.run().await?,
+        Commands::App(args) => args.run().await?,
+        Commands::Machine { command } => command.run().await?,
+        Commands::Update(args) => args.run().await?,
         Commands::Doctor(args) => args.run().await?,
         Commands::Init(args) => args.run().await?,
-        Commands::Run(args) => args.run().await?,
-        Commands::Cache { command } => command.run().await?,
-        Commands::Heavy { command } => command.run().await?,
-        Commands::Machine { command } => command.run().await?,
-        Commands::Proxy { command } => command.run().await?,
-        Commands::Url(args) => args.run().await?,
-        Commands::Share(args) => args.run().await?,
         Commands::Config { command } => command.run()?,
-        Commands::Deploy(args) => args.run().await?,
-        Commands::Update(args) => args.run().await?,
-        Commands::SelfUpdate(args) => args.run().await?,
-        Commands::Install(args) => args.run().await?,
-        Commands::Uninstall(args) => args.run().await?,
-        Commands::Setup(args) => args.run().await?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,
         Commands::Hostd(args) => (*args).run().await?,
         Commands::CrewSpawn(args) => args.run().await?,
         Commands::CrashFingerprint(args) => args.run().await?,
-        Commands::Term(args) => args.run().await?,
-        Commands::Chat(args) => args.run().await?,
-        Commands::Check(args) => args.run().await?,
-        Commands::Land(args) => args.run().await?,
-        Commands::Affected(args) => args.run().await?,
-        Commands::Wt { command, json } => (commands::wt::WtArgs { command, json }).run().await?,
-        Commands::Browser(args) => args.run().await?,
-        Commands::File(args) => args.run().await?,
-        Commands::Desktop(args) => args.run().await?,
-        Commands::Version(args) => args.run().await?,
+        Commands::Install(args) => args.run().await?,
+        Commands::Uninstall(args) => args.run().await?,
         Commands::Skills { command } => command.run().await?,
+        Commands::Version(args) => args.run().await?,
         Commands::Link(args) => args.run().await?,
         Commands::Unlink(args) => args.run().await?,
-        Commands::Crew(args) => args.run().await?,
     }
 
     // The TUI is gone and its services are stopped: install an update the user accepted
@@ -443,7 +512,7 @@ mod tests {
         ));
         assert!(matches!(
             parse_with(&argv(&["down"]), everything_exists),
-            Ok(Action::Command(Commands::Down(_)))
+            Ok(Action::Command(Commands::Dev(_)))
         ));
         // The folder is reachable by spelling it as a path.
         assert!(matches!(
@@ -468,20 +537,27 @@ mod tests {
         assert!(parse_with(&argv(&["nots"]), only_notes).is_err());
     }
 
-    // Decision: a word that is neither errors with clap's usual "unrecognized subcommand" and
-    // its suggestion, exactly as before this change.
+    // Decision: a word that is neither is answered with the command that was meant, else with clap's own error.
     #[test]
-    fn a_typo_errors_with_clap_unknown_command_and_a_suggestion() {
-        let err = parse(&argv(&["devv"])).unwrap_err();
+    fn a_typo_names_the_command_that_was_meant() {
+        match parse(&argv(&["devv"])) {
+            Ok(Action::Moved(m, false)) => assert_eq!(m.next, "atlas dev"),
+            other => panic!("{other:?}"),
+        }
+        let err = parse(&argv(&["xyzzy"])).unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
-        let text = err.to_string();
-        assert!(text.contains("unrecognized subcommand 'devv'"), "{text}");
-        assert!(text.contains("'dev'"), "suggestion missing: {text}");
     }
 
     #[test]
-    fn bare_atlas_prints_help_and_dash_dash_collects_the_command() {
-        assert!(matches!(parse(&argv(&[])), Ok(Action::Help)));
+    fn bare_atlas_is_home_and_dash_dash_collects_the_command() {
+        assert!(matches!(parse(&argv(&[])), Ok(Action::Home)));
+        assert!(matches!(parse(&argv(&["--help"])), Ok(Action::Help)));
+        for group in [&["work", "--help"][..], &["help", "heavy"], &["dev", "-h"]] {
+            assert!(
+                matches!(parse(&argv(group)), Ok(Action::GroupHelp(_))),
+                "{group:?}"
+            );
+        }
         match parse(&argv(&["--", "node", "-e", "x"])).unwrap() {
             Action::Adhoc(v) => assert_eq!(v, ["node", "-e", "x"]),
             other => panic!("{other:?}"),

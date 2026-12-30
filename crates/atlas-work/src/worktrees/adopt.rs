@@ -1,4 +1,4 @@
-//! `atlas wt adopt`: every worktree made elsewhere moves into the home with `git worktree move`, lock and reason
+//! `atlas work adopt`: every worktree made elsewhere moves into the home with `git worktree move`, lock and reason
 //! included. One with a process inside or somebody else's lock stays and says why.
 
 use std::path::{Path, PathBuf};

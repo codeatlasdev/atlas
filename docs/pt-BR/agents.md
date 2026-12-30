@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "08bcd7ffc25324670f17a52464dfc35f1c8f0b09"
+source_sha: "593c569843501624f87cf8bab00b5a5c0a199cbd"
 translation: machine
 ---
 
@@ -58,9 +58,9 @@ O `atlas hook` fica escondido no `--help` e quem o roda é o agente, não você.
 
 ### A trava de parada
 
-Em um projeto que declara verificações ([`affected`](configuration.md#affected)), um turno que editou arquivos não termina sem verificação. Quando ele acaba (`Stop` no Claude Code e no Codex, `session_stop` no omp), o hook compara a worktree com a da última parada, ou a do início da sessão. Um turno que não editou nada, ou uma árvore que o [`atlas check`](cli.md#atlas-check) já provou, recebe silêncio. Senão, rodam as verificações leves que a mudança alcança, 20 s no total, e as já provadas nesses mesmos bytes não se repetem. Uma verificação pesada, ou uma que escreve arquivos, nunca é iniciada por um hook.
+Em um projeto que declara verificações ([`affected`](configuration.md#affected)), um turno que editou arquivos não termina sem verificação. Quando ele acaba (`Stop` no Claude Code e no Codex, `session_stop` no omp), o hook compara a worktree com a da última parada, ou a do início da sessão. Um turno que não editou nada, ou uma árvore que o [`atlas work check`](cli.md#atlas-work-check) já provou, recebe silêncio. Senão, rodam as verificações leves que a mudança alcança, 20 s no total, e as já provadas nesses mesmos bytes não se repetem. Uma verificação pesada, ou uma que escreve arquivos, nunca é iniciada por um hook.
 
-O agente é mandado de volta quando uma verificação leve falha (com as últimas linhas dela e o comando que a repete) ou, uma vez por árvore, para saber quais verificações ninguém rodou (`atlas check`). No máximo duas rodadas por turno. Uma verificação que não consegue rodar aqui (dependência não instalada) é dita a você com o comando de preparação e não manda o agente de volta. Subagentes não passam pela trava, e qualquer problema na própria trava deixa o agente parar. `agents: { stop_gate: false }` no `atlas.yaml` a desliga.
+O agente é mandado de volta quando uma verificação leve falha (com as últimas linhas dela e o comando que a repete) ou, uma vez por árvore, para saber quais verificações ninguém rodou (`atlas work check`). No máximo duas rodadas por turno. Uma verificação que não consegue rodar aqui (dependência não instalada) é dita a você com o comando de preparação e não manda o agente de volta. Subagentes não passam pela trava, e qualquer problema na própria trava deixa o agente parar. `agents: { stop_gate: false }` no `atlas.yaml` a desliga.
 
 Depois de uma chamada de ferramenta, um serviço do `atlas dev` que passou a `failed` entra uma vez no contexto do agente, com a última linha de erro.
 

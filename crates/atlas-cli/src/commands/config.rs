@@ -11,6 +11,8 @@ pub enum ConfigCommands {
     Check {
         #[arg(short, long, default_value = ".")]
         dir: String,
+        #[arg(long)]
+        json: bool,
     },
     /// Print the JSON Schema for atlas.yaml to stdout
     Schema,
@@ -238,43 +240,68 @@ impl ConfigCommands {
                 }
                 Ok(())
             }
-            Self::Check { dir } => {
-                let root = PathBuf::from(expand_tilde(&dir));
-                let (config, errors) = atlas_config::load_checked(&root)?;
-                if errors.is_empty() {
-                    for w in atlas_config::warnings(&config) {
-                        eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
-                    }
-                    println!(
-                        "{}",
-                        t!(
-                            "cmd_misc_config_valid",
-                            path = root.join("atlas.yaml").display().to_string()
-                        )
-                    );
-                    if config.port_offset > 0 {
-                        let mut ports: Vec<_> = config
-                            .services
-                            .iter()
-                            .filter_map(|(n, s)| Some((n, s.port?)))
-                            .collect();
-                        ports.sort();
-                        println!(
-                            "{}",
-                            t!(
-                                "cmd_misc_config_ports",
-                                offset = u64::from(config.port_offset)
-                            )
-                        );
-                        for (name, port) in ports {
-                            println!("  {name}: {port}");
-                        }
-                    }
-                    return Ok(());
-                }
-                eprintln!("{}", atlas_config::render_errors(&errors, "atlas.yaml"));
-                std::process::exit(1);
-            }
+            Self::Check { dir, json } => check(&dir, json),
         }
     }
+}
+
+/// `atlas config check`: every problem at once; exit 1 when there is one.
+fn check(dir: &str, json: bool) -> Result<()> {
+    let root = PathBuf::from(expand_tilde(dir));
+    let (config, errors) = atlas_config::load_checked(&root)?;
+    if json {
+        let warnings: Vec<String> = atlas_config::warnings(&config)
+            .iter()
+            .map(|w| w.render())
+            .collect();
+        let errors: Vec<_> = errors
+            .iter()
+            .map(|e| {
+                serde_json::json!({"file": e.file, "path": e.path, "code": e.code,
+                                "args": e.args, "message": e.message})
+            })
+            .collect();
+        let ok = errors.is_empty();
+        println!(
+            "{}",
+            serde_json::json!({"ok": ok, "errors": errors, "warnings": warnings})
+        );
+        if !ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if errors.is_empty() {
+        for w in atlas_config::warnings(&config) {
+            eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
+        }
+        println!(
+            "{}",
+            t!(
+                "cmd_misc_config_valid",
+                path = root.join("atlas.yaml").display().to_string()
+            )
+        );
+        if config.port_offset > 0 {
+            let mut ports: Vec<_> = config
+                .services
+                .iter()
+                .filter_map(|(n, s)| Some((n, s.port?)))
+                .collect();
+            ports.sort();
+            println!(
+                "{}",
+                t!(
+                    "cmd_misc_config_ports",
+                    offset = u64::from(config.port_offset)
+                )
+            );
+            for (name, port) in ports {
+                println!("  {name}: {port}");
+            }
+        }
+        return Ok(());
+    }
+    eprintln!("{}", atlas_config::render_errors(&errors, "atlas.yaml"));
+    std::process::exit(1);
 }

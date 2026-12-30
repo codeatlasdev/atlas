@@ -56,14 +56,14 @@ pub(super) fn merged(
                 .unwrap_or_else(|| "the checks did not pass".into()),
             report
                 .next
-                .or_else(|| Some(format!("atlas land {}", t.branch))),
+                .or_else(|| Some(format!("atlas work land {}", t.branch))),
         ));
     }
     if !report.proved {
         return Err(stop(
             "land.no_proof",
             "the checks left no proof of the merged tree",
-            Some(format!("atlas land {}", t.branch)),
+            Some(format!("atlas work land {}", t.branch)),
         ));
     }
     Ok(())

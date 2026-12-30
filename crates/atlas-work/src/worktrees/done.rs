@@ -1,4 +1,4 @@
-//! `atlas wt done`: a worktree goes only with proof that nothing is lost, and the branch stays.
+//! `atlas work done`: a worktree goes only with proof that nothing is lost, and the branch stays.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -246,7 +246,7 @@ fn in_use(ctx: &Ctx, repo: &Repo, t: &Tree, cwds: &Cwds) -> Result<(), Refusal> 
         return refuse(
             "wt.nested",
             format!("another worktree is inside it: {}", nested.path.display()),
-            Some(format!("atlas wt done {}", nested.name())),
+            Some(format!("atlas work done {}", nested.name())),
         );
     }
     let inside = processes_inside(&t.path, cwds).map_err(|e| {
@@ -330,7 +330,7 @@ pub(super) async fn judge(
             kept: found.keep,
         });
     }
-    let save_it = Some(format!("atlas wt save {name}"));
+    let save_it = Some(format!("atlas work save {name}"));
     let (code, message) = if !untracked.is_empty() {
         let n = untracked.len();
         ("wt.untracked", format!("{n} untracked file(s) in {path}"))
@@ -434,7 +434,7 @@ pub async fn done(ctx: &Ctx, repo: &Repo, name: &str, dry_run: bool) -> Result<D
                 t.path.display()
             ),
             Some(format!(
-                "atlas wt restore {}",
+                "atlas work restore {}",
                 t.branch.clone().unwrap_or_else(|| t.name())
             )),
         ));
@@ -483,7 +483,7 @@ pub(super) async fn remove(
             return Err(Refusal::new(
                 "wt.changed",
                 message,
-                Some(format!("atlas wt done {}", t.name())),
+                Some(format!("atlas work done {}", t.name())),
             ));
         }
         let now = changes(t).await?;

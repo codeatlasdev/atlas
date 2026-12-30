@@ -1,4 +1,4 @@
-//! `atlas wt new`: hostd's [`local::create`](super::local::create) for the caller of a command, idempotent.
+//! `atlas work new`: hostd's [`local::create`](super::local::create) for the caller of a command, idempotent.
 
 use std::path::Path;
 
@@ -93,7 +93,7 @@ pub async fn new(ctx: &Ctx, repo: &Repo, req: New<'_>) -> Result<Made, Refusal> 
         return Err(Refusal::new(
             "wt.branch_exists",
             format!("{branch} exists already; --from only starts a new branch"),
-            Some(format!("atlas wt new {}", req.name)),
+            Some(format!("atlas work new {}", req.name)),
         ));
     }
     if req.dry_run {

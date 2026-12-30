@@ -7,32 +7,32 @@ metadata:
 
 # Atlas Desktop automation
 
-Atlas Desktop exposes worktree management, terminals, browser and file navigation through the `atlas wt`, `atlas term`, `atlas browser` and `atlas file` CLI commands when the app is running (`atlas desktop`).
+Atlas Desktop exposes worktree management, terminals, browser and file navigation through the `atlas work`, `atlas term`, `atlas app browser` and `atlas app open` CLI commands when the app is running (`atlas app`).
 
 ## Rules
 
 - **Never kill a pty of another agent's session**: check `atlas term ls` first; tabs with an `agent` column belong to a running agent.
-- `atlas wt new` runs the setup script before it answers (it can take minutes). Worktrees work with the app closed.
+- `atlas work new` runs the setup script before it answers (it can take minutes). Worktrees work with the app closed.
 - `browser snapshot` → `browser click @eN` → `browser snapshot` is the safe loop; refs expire after each snapshot.
-- Verify changes by reading the file (`atlas file open`) or the terminal output, not by re-running the command.
+- Verify changes by reading the file (`atlas app open`) or the terminal output, not by re-running the command.
 
 ## Worktrees
 
 ```bash
 # List all worktrees of this repository (git's, so also the ones Atlas did not make)
-atlas wt ls --json
+atlas work ls --json
 
 # A ready worktree, locked for you, with an agent in the app
-atlas wt new fix-login --open --agent omp --prompt "fix the login bug" --json
+atlas work new fix-login --open --agent omp --prompt "fix the login bug" --json
 # → {"ok":true,"path":"…","branch":"…",…}
 
 # Resolve the worktree from inside a checkout (needs the app)
-atlas wt current --json     # or atlas wt current /path/to/file
+atlas work current --json     # or atlas work current /path/to/file
 
 # Back up uncommitted work, then remove (only with proof; the branch stays)
-atlas wt save fix-login
-atlas wt done fix-login
-atlas wt restore fix-login   # bring it back
+atlas work save fix-login
+atlas work done fix-login
+atlas work restore fix-login   # bring it back
 ```
 
 A refusal is `{"ok":false,"code":"…","next":"…"}`: run `next`, never remove the folder by hand.
@@ -67,29 +67,29 @@ The loop: snapshot → get @refs → click/fill → snapshot.
 
 ```bash
 # Navigate to a URL (opens an embedded browser tab)
-atlas browser goto http://localhost:3000 --json
+atlas app browser goto http://localhost:3000 --json
 
 # Take an accessibility snapshot (returns nodes with @eN refs)
-atlas browser snapshot --json
+atlas app browser snapshot --json
 
 # Click an element
-atlas browser click @e3
+atlas app browser click @e3
 
 # Fill a form field
-atlas browser fill @e5 "user@example.com"
+atlas app browser fill @e5 "user@example.com"
 
 # Screenshot the current page (returns the PNG path)
-atlas browser screenshot
+atlas app browser screenshot
 ```
 
 ## Files
 
 ```bash
 # Open a file in the editor tab (by relative path)
-atlas file open src/main.ts --worktree /path/to/checkout
+atlas app open src/main.ts --worktree /path/to/checkout
 
 # Open the Diff/Changes tab
-atlas file diff --worktree /path/to/checkout
+atlas app diff --worktree /path/to/checkout
 ```
 
 ## Settings read by the CLI

@@ -149,7 +149,7 @@ fn message() -> driver::Message {
 #[test]
 fn codex_is_told_to_ask_nothing_in_bypass_and_goes_back_to_what_it_was() {
     let turn = |usual: (Value, Value), modes: &[&str]| {
-        let adapter = adapter::of("codex").unwrap();
+        let adapter = adapter::of(std::path::Path::new("/nobody"), "codex").unwrap();
         let mut d = adapter.driver(PathBuf::from("/work"), None);
         let mut out = driver::Outs::new();
         d.hello(&mut out);
@@ -186,7 +186,7 @@ fn codex_is_told_to_ask_nothing_in_bypass_and_goes_back_to_what_it_was() {
 
 #[test]
 fn opencode_runs_with_auto_only_in_bypass() {
-    let adapter = adapter::of("opencode").unwrap();
+    let adapter = adapter::of(std::path::Path::new("/nobody"), "opencode").unwrap();
     let mut d = adapter.driver(PathBuf::from("/work"), None);
     let mut out = driver::Outs::new();
     let mut auto = |mode: Option<&str>| {

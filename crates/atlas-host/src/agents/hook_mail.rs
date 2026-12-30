@@ -32,7 +32,7 @@ impl AgentHub {
 
     /// The agent of `pane` said its session ended.
     pub(crate) fn ended(&self, pane: &str) -> bool {
-        self.ended.lock().contains(pane)
+        self.panes.lock().get(pane).is_some_and(|s| s.ended)
     }
 
     /// `file` is the transcript of a subagent of `pane`'s session.

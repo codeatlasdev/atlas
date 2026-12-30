@@ -15,7 +15,7 @@ import type {
 	Trigger,
 } from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
-import { modeOf } from "#lib/crew/permissionMode.ts";
+import { modeOf, toWire } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, syncField, updateSavedRef } from "#lib/crew/settings/autosave.ts";
@@ -255,7 +255,8 @@ export class CrewmateSettings {
 	/** Switch the mode (`crewmate_set_approval`); on a refusal the select goes back to the mode hostd still has. */
 	async saveMode(crewmate: Crewmate) {
 		const hostKey = crew.selected?.hostKey;
-		if (!hostKey || this.mode === modeOf(crewmate)) return;
+		// A server up to 1.5.0-alpha.33 has a weaker `bypass` that shows as Bypass too: choosing it again sends the real one.
+		if (!hostKey || toWire(this.mode, crew.policyOf(hostKey)) === (crewmate.mode ?? modeOf(crewmate))) return;
 		const ok = await this.modeField.run(() => crew.setMode(hostKey, crewmate.id, this.mode));
 		if (!ok) this.mode = modeOf(crewmate);
 	}

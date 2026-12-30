@@ -71,8 +71,15 @@ pub(crate) fn rule(
     };
     match bound {
         Some(h) if stops(&h) => Some(h),
-        bound => any.or(bound),
+        // A hold of the child's own ties with "an ancestor's file cannot be read", and lets the call through here.
+        bound => unread(task).or(any).or(bound),
     }
+}
+
+/// What an ancestor of `task` could not read when it delegated the work: it may have denied the call.
+fn unread(task: Option<&Task>) -> Option<Hit> {
+    let why = task?.run.inherited.as_ref()?.unreadable.as_ref()?;
+    Some(Hit::unreadable(std::slice::from_ref(why)))
 }
 
 /// Whether `hit` ends a call in Bypass.

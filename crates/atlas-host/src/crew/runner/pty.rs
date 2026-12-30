@@ -27,6 +27,12 @@ use crate::protocol::{Mode, PtyCreate, Scope};
 use crate::pty::Session;
 use crate::server::Hub;
 
+/// The mode a terminal agent is launched in for `task`: the crew's refusal of Bypass and the lineage of a delegated task count,
+/// because hostd sees no call of an agent that runs with its own bypass flag.
+pub(crate) fn launch_mode(hub: &Hub, crewmate: &Crewmate, task: &Task) -> crate::crew::store::Mode {
+    crate::crew::approval::effective_mode(hub, crewmate, Some(task))
+}
+
 /// What a terminal agent is started with. An agent that can ask (claude, omp) never gets its bypass flags: hostd
 /// decides each call through its hook (`crew::approval`) from the crewmate's mode, and the agent's own ask mode
 /// is said explicitly (`ask_args`, `claude --permission-mode default`), so a user's settings file cannot widen it.
@@ -335,8 +341,7 @@ async fn run_pty_inner(
         "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
-    // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
-    let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
+    let mode = launch_mode(hub, crewmate, task);
     // In tests a fake binary can be injected; production always uses the agent def.
     let own_argv = || {
         let mut argv = launch_argv(agent_def, mode, &prompt);

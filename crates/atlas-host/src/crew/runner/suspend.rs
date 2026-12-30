@@ -711,8 +711,10 @@ fn card_of(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<(Task, TaskAct
 /// Wait for the answer of a suspended call, for its expiry and for the policy changing under it. A future, not a process.
 async fn watch(hub: Arc<Hub>, crewmate_id: String, task_id: String, mut prompt: Prompt) {
     let mut changes = hub.crew.approvals.subscribe();
-    // The rule that decided the call by itself when the policy changed under it.
-    let mut woken: Option<crate::crew::policy::Hit> = None;
+    // The rule that decided the call by itself when the policy changed under it: also before this listened (a switch while the
+    // turn was ending, an update of hostd).
+    let mut woken = card_of(&hub, &crewmate_id, &task_id)
+        .and_then(|(task, _)| reclassify(&hub, &crewmate_id, &task, &prompt.req, "none".into()));
     loop {
         let Some((task, TaskAction::Approval(card))) = card_of(&hub, &crewmate_id, &task_id) else {
             // Cancelled or ended meanwhile: nothing waits.

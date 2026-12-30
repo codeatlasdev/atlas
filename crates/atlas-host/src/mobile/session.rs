@@ -6,7 +6,7 @@ use iroh::endpoint::Connection;
 use serde_json::{Value, json};
 use tokio::io::BufReader;
 
-use super::{Scope, line_scope, required_scope};
+use super::{Scope, line_scope, scope_here};
 use crate::protocol::{self, HostCmd, Request};
 use crate::server::{Hub, LongLine, read_line};
 
@@ -174,7 +174,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 continue;
             }
         };
-        let scope = match required_scope(&req.cmd) {
+        let scope = match scope_here(&hub, &req.cmd) {
             Ok(s) => s,
             Err(e) => {
                 // A call the member's role refuses says so, naming the role, whatever the device: "not available on

@@ -107,6 +107,8 @@ use outcome::{audit_task, update_task};
 // Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
 pub(crate) use pty::launch_argv;
+#[cfg(test)]
+pub(crate) use pty::launch_mode;
 use pty::run_one_pty;
 #[cfg(all(test, unix))]
 pub(crate) use recover::TEST_BEFORE_INTERRUPT;

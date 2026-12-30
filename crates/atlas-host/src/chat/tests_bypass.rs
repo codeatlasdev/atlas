@@ -120,6 +120,9 @@ async fn a_new_chat_starts_as_the_last_one_of_its_engine_was_set() {
     let open = serde_json::from_value(open).unwrap();
     let theirs = handle_coded(&rig.hub, open, "agent:7").await.unwrap();
     assert_eq!(theirs["options"]["mode"], Value::Null, "{theirs}");
+    // And theirs, which nobody set, is not what the person's next one starts from.
+    let after = view(new("claude")).await;
+    assert_eq!(after["mode"], "bypassPermissions", "{after}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -182,6 +185,31 @@ fn codex_is_told_to_ask_nothing_in_bypass_and_goes_back_to_what_it_was() {
     assert_eq!(turn(own(), &["bypassPermissions", "manual"]), own());
     let asks = (json!("on-request"), json!({"type": "workspaceWrite"}));
     assert_eq!(turn(open(), &["manual"]), asks);
+}
+
+/// The person chose before codex had opened the thread; what its `config.toml` says does not take the choice back on screen.
+#[test]
+fn a_codex_chat_shows_the_mode_the_person_chose_before_the_thread_opened() {
+    for (chosen, shown) in [
+        (None, "bypassPermissions"),
+        (Some("manual"), "manual"),
+        (Some("bypassPermissions"), "bypassPermissions"),
+    ] {
+        let mut d = adapter::of("codex")
+            .unwrap()
+            .driver(PathBuf::from("/work"), None);
+        let mut out = driver::Outs::new();
+        d.hello(&mut out);
+        if let Some(mode) = chosen {
+            d.set(driver::Setting::Mode, mode, &mut out).unwrap();
+        }
+        let thread = json!({"id": 2, "result": {"thread": {"id": "th1"}, "model": "x",
+                            "approvalPolicy": "never", "sandbox": {"type": "dangerFullAccess"}}});
+        for line in [json!({"id": 1, "result": {}}), thread] {
+            d.line(&line, &mut out);
+        }
+        assert_eq!(d.options().mode.as_deref(), Some(shown), "{chosen:?}");
+    }
 }
 
 #[test]

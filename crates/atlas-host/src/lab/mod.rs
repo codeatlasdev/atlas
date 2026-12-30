@@ -310,14 +310,17 @@ pub fn route(cmd: &HostCmd) -> Route {
 
 /// A lab's answer to one request, or `None` when this binary's own code should answer it
 /// (`Route::Local`). `name`/`args` are the wire request, so a forwarded call reaches main exactly as
-/// it was sent. `Attach` is handled by the connection ([`Link`]), never here.
+/// it was sent. `Attach` is handled by the connection ([`Link`]), never here. `agent`: whoever asked the lab is not
+/// the person (`mail::power`), and main is told so.
 pub(crate) async fn dispatch(
     lab: &Lab,
+    agent: bool,
     cmd: &HostCmd,
     name: &str,
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match route(cmd) {
+        Route::Main if agent => Some(lab.call_as_agent(name, args.clone()).await),
         Route::Main => Some(lab.call(name, args.clone()).await),
         Route::Refuse(why) => Some(Err(why.to_string())),
         Route::Local | Route::Attach => None,
@@ -329,12 +332,26 @@ pub struct Lab {
     /// Main's directory: the project registry is read from here, never written.
     main_dir: PathBuf,
     client: Mutex<Option<HostClient>>,
+    /// A second connection, named an agent's: what an agent asks of the lab reaches main as an agent's. Main cannot
+    /// tell which one (it does not see the lab's callers), so it takes it for one that may not write to anyone.
+    for_agents: Mutex<Option<HostClient>>,
 }
 
 /// A connection to main whose snapshot is already in the lab's hub, with its pushes buffered since before it.
 pub(crate) struct Seeded {
     client: HostClient,
     events: tokio::sync::broadcast::Receiver<crate::client::HostEvent>,
+}
+
+async fn forward(client: &HostClient, cmd: &str, args: Value) -> Result<Value, String> {
+    client.call(cmd, args).await.map_err(|e| {
+        let msg = format!("{e:#}");
+        if msg.contains("disconnected") {
+            MAIN_DOWN.to_string()
+        } else {
+            msg
+        }
+    })
 }
 
 /// Why a forwarded call could not reach main.
@@ -368,6 +385,7 @@ pub async fn connect(main_dir: &Path, lab_dir: &Path) -> Result<(Arc<Lab>, HostC
     let lab = Arc::new(Lab {
         main_dir: main_dir.to_path_buf(),
         client: Mutex::new(Some(client.clone())),
+        for_agents: Mutex::new(None),
     });
     Ok((lab, client))
 }
@@ -380,14 +398,28 @@ impl Lab {
     /// Forward one command to main and return its reply (its errors verbatim).
     pub async fn call(&self, cmd: &str, args: Value) -> Result<Value, String> {
         let client = self.client.lock().clone().ok_or(MAIN_DOWN)?;
-        client.call(cmd, args).await.map_err(|e| {
-            let msg = format!("{e:#}");
-            if msg.contains("disconnected") {
-                MAIN_DOWN.to_string()
-            } else {
-                msg
+        forward(&client, cmd, args).await
+    }
+
+    /// [`call`](Self::call) for a caller of the lab that is not the person.
+    async fn call_as_agent(&self, cmd: &str, args: Value) -> Result<Value, String> {
+        let held = self.for_agents.lock().clone();
+        let client = match held {
+            Some(c) => c,
+            None => {
+                let c = HostClient::connect_dir(&self.main_dir, "agent:lab")
+                    .await
+                    .map_err(|_| MAIN_DOWN.to_string())?;
+                *self.for_agents.lock() = Some(c.clone());
+                c
             }
-        })
+        };
+        let res = forward(&client, cmd, args).await;
+        // A main that restarted: the next call connects again.
+        if res.as_ref().is_err_and(|e| e == MAIN_DOWN) {
+            *self.for_agents.lock() = None;
+        }
+        res
     }
 
     /// `(pane_key, cwd)` of main's live terminals that belong to a pane: what the project list

@@ -224,7 +224,9 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                     );
                     let cmd = req.cmd;
                     tokio::spawn(async move {
-                        if let Some(res) = crate::lab::dispatch(&lab, &cmd, &name, &args).await {
+                        if let Some(res) =
+                            crate::lab::dispatch(&lab, false, &cmd, &name, &args).await
+                        {
                             let _ = tx.send(protocol::reply(id, res));
                         }
                     });

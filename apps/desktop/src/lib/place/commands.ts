@@ -13,16 +13,9 @@ const nav = () => import("#lib/crew/workspace/navigate.svelte.ts");
 const views = () => import("#lib/crew/crewViews.ts");
 const hasCrew = () => crewWaiting.mates.length > 0;
 
-/** Groups, the organization, integrations and the servers. */
+/** The organization, integrations and the servers. */
 const serverCommands = () =>
 	named([
-		{
-			id: "atlas::NewCrewGroup",
-			on: "anywhere",
-			label: () => m.crew_workspace_sidebar_new_group(),
-			run: () => void import("#lib/crew/org/groupActions.svelte.ts").then(({ newGroup }) => newGroup()),
-			when: hasCrew,
-		},
 		{
 			id: "atlas::CrewOrganization",
 			on: "anywhere",
@@ -66,20 +59,6 @@ export const crewCommands = (): Command[] => [
 			label: () => m.chat_decision_region(),
 			run: () => (ws.view = "waiting"),
 		},
-		// The open crewmate's own, as ⌘K offered them beside it.
-		...(["profile", "rename"] as const).map((action) => ({
-			id: action === "profile" ? "atlas::CrewmateProfile" : "atlas::RenameCrewmate",
-			on: ["crew" as const],
-			label: () => (action === "profile" ? m.crew_nav_menu_profile() : m.common_action_rename()),
-			run: () =>
-				void Promise.all([actions(), import("#lib/stores/crew.svelte.ts")]).then(
-					([{ handleContextAction }, { crew }]) => {
-						const open = crew.selected;
-						if (open) void handleContextAction(open.hostKey, open.crewmateId, action);
-					},
-				),
-			when: hasCrew,
-		})),
 		{
 			id: "atlas::Computers",
 			on: "anywhere",

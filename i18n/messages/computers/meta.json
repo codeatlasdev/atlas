@@ -171,6 +171,7 @@
 	"computers_run_same_project": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_run_unread": "Toast when the chosen computer cannot be read",
 	"computers_share_copied": {
 		"description": "Computers: settings, Run on and away notices"
 	},

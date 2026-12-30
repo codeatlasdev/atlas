@@ -113,6 +113,7 @@
 	"computers_run_on": "Run on",
 	"computers_run_on_name": "Run on: {name}",
 	"computers_run_same_project": "Same project on {name}: use it",
+	"computers_run_unread": "Atlas could not read your computers, so nothing was started: you chose where this project runs. Try again. {error}",
 	"computers_share_copied": "Copied",
 	"computers_share_copy": "Copy the code",
 	"computers_share_expired": "The code expired",

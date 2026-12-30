@@ -113,6 +113,7 @@
 	"computers_run_on": "Rodar em",
 	"computers_run_on_name": "Rodar em: {name}",
 	"computers_run_same_project": "É o mesmo projeto em {name}: usar",
+	"computers_run_unread": "O Atlas não conseguiu ler seus computadores, então nada foi iniciado: você escolheu onde este projeto roda. Tente de novo. {error}",
 	"computers_share_copied": "Copiado",
 	"computers_share_copy": "Copiar o código",
 	"computers_share_expired": "O código expirou",

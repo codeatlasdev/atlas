@@ -75,14 +75,16 @@ void main() {
   test('the entry reads as its pull requests, the failing one blocked', () {
     final entry = parseAttention(
       jsonDecode(
-        File(
-          '../../testdata/crew/crew_attention_merge_ready.json',
-        ).readAsStringSync(),
+        File('../../testdata/crew/crew_attention_merge_ready.json')
+            .readAsStringSync(),
       ),
     )!.single;
     expect(entry.kind, AttentionKind.mergeReady);
     expect(entry.ready, 2);
-    expect(entry.prs.where((p) => p.mergeable).map((p) => p.head), ['a1', 'c1']);
+    expect(entry.prs.where((p) => p.mergeable).map((p) => p.head), [
+      'a1',
+      'c1',
+    ]);
     expect(entry.prs[1].blocker, 'checks_failed');
   });
 
@@ -90,9 +92,8 @@ void main() {
     final computer = _Computer();
     final entry = parseAttention(
       jsonDecode(
-        File(
-          '../../testdata/crew/crew_attention_merge_ready.json',
-        ).readAsStringSync(),
+        File('../../testdata/crew/crew_attention_merge_ready.json')
+            .readAsStringSync(),
       ),
     )!.single;
     await t.binding.setSurfaceSize(const Size(393, 852));
@@ -207,13 +208,22 @@ void main() {
     expect(find.text('Merge'), findsNothing);
     await t.tap(find.text('Retry'));
     await settle(t);
-    expect([for (final m in computer.sent) m['cmd']], contains('crew_prs_ready'));
+    expect([
+      for (final m in computer.sent) m['cmd'],
+    ], contains('crew_prs_ready'));
   });
 
-  testWidgets('the switch is on for the pull request the watch names', (t) async {
-    final watch = (jsonDecode(
-      File('../../testdata/crew/crew_pr_watch.json').readAsStringSync(),
-    )['triggers'] as List).single as Map<String, dynamic>;
+  testWidgets('the switch is on for the pull request the watch names', (
+    t,
+  ) async {
+    final watch =
+        (jsonDecode(
+                      File('../../testdata/crew/crew_pr_watch.json')
+                          .readAsStringSync(),
+                    )['triggers']
+                    as List)
+                .single
+            as Map<String, dynamic>;
     for (final (n, on) in [(7, true), (8, false)]) {
       await t.pumpWidget(
         demoWrap(
@@ -235,5 +245,4 @@ void main() {
       expect(t.widget<SwitchListTile>(find.byType(SwitchListTile)).value, on);
     }
   });
-
 }

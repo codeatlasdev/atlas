@@ -112,8 +112,7 @@ Map<String, dynamic> _approveVerdict(String key) => key == 'bypass'
 void main() {
   group('the contract: what hostd really answers', () {
     test('every approval verdict reads as its kind, with its reason', () {
-      VoiceVerdict v(String k) =>
-          VoiceVerdict.fromJson(_approveVerdict(k));
+      VoiceVerdict v(String k) => VoiceVerdict.fromJson(_approveVerdict(k));
       expect(v('allow').kind, VoiceVerdictKind.allow);
       expect(v('deny').kind, VoiceVerdictKind.deny);
       expect(v('unclear').kind, VoiceVerdictKind.unclear);
@@ -452,8 +451,7 @@ void main() {
       testWidgets(
         'verdict $key: hostd already answered, the app says so and sends no answer of its own',
         (t) async {
-          final host = _approvalHost()
-            ..approveVerdict = _approveVerdict(key);
+          final host = _approvalHost()..approveVerdict = _approveVerdict(key);
           final rig = _Rig(t, host);
           await rig.pump();
           await rig.answerByVoice('whatever was said');
@@ -499,8 +497,7 @@ void main() {
       testWidgets(
         '$key: the reason is said, nothing is decided and the buttons stay',
         (t) async {
-          final host = _approvalHost()
-            ..approveVerdict = _approveVerdict(key);
+          final host = _approvalHost()..approveVerdict = _approveVerdict(key);
           final rig = _Rig(t, host);
           await rig.pump();
           await rig.answerByVoice('allow');

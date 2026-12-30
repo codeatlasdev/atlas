@@ -455,7 +455,11 @@ void main() {
       await settle(t);
       var saved = _computer.calls('crew_settings_set').last;
       expect(saved['default_approval'], 'bypass');
-      expect(saved['allow_bypass'], isTrue);
+      expect(
+        saved.containsKey('allow_bypass'),
+        isFalse,
+        reason: 'what did not change is not sent: it would need `approve`',
+      );
 
       // Turning Bypass off falls the default back to Ask, and the option goes. The switch is scrolled to: a card
       // added to this list must not decide whether it is on screen.

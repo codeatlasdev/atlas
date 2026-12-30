@@ -335,16 +335,16 @@ fn create(
     }
     let resumable = session_id.is_some();
     // A new chat goes on with what the person last chose for this engine, whatever the project.
-    let last = record::all(&hub.dir)
-        .into_iter()
-        .filter(|r| r.agent == agent)
-        .max_by_key(|r| r.updated_ms)
-        .unwrap_or_default();
+    let mut before = record::all(&hub.dir);
+    before.retain(|r| r.agent == agent);
+    before.sort_unstable_by_key(|r| std::cmp::Reverse(r.updated_ms));
+    // Each by itself: a chat an agent opened chose nothing.
+    let last = |of: fn(&Record) -> &Option<String>| before.iter().find_map(|r| of(r).clone());
     let record = Record {
-        model: last.model,
-        effort: last.effort,
+        model: last(|r| &r.model),
+        effort: last(|r| &r.effort),
         // The mode is a person's word: an agent does not open a chat that is let do more than it is.
-        mode: last.mode.filter(|_| !origin.starts_with("agent:")),
+        mode: last(|r| &r.mode).filter(|_| !origin.starts_with("agent:")),
         conversation: crate::paths::new_id(),
         agent,
         cwd,

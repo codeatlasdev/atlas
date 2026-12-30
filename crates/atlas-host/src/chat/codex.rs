@@ -203,7 +203,10 @@ impl Codex {
                 self.thread = Some(id);
                 self.usual = (r["approvalPolicy"].clone(), r["sandbox"].clone());
                 let open = self.usual.0 == "never" && self.usual.1["type"] == "dangerFullAccess";
-                self.options.mode = Some(if open { BYPASS } else { MANUAL }.into());
+                // What the person chose here stands; its own settings only speak for a thread nobody set.
+                if self.bypass.is_none() {
+                    self.options.mode = Some(if open { BYPASS } else { MANUAL }.into());
+                }
                 self.options.model = self
                     .options
                     .model

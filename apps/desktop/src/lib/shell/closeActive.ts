@@ -1,9 +1,9 @@
-/** What ⌘W does, by what is on screen. */
+/** What ⌘W and its kin (close others, all, the editors) do, by what is on screen. */
 import { dismissTopLayer, toast } from "@codeatlasdev/ui";
 import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { modalOpen } from "#lib/modalOpen.ts";
-import { requestClose, requestCloseLoose } from "#lib/shell/closeTab.ts";
+import { closeGroup, requestClose, requestCloseLoose } from "#lib/shell/closeTab.ts";
 import { surface } from "#lib/shell/surface.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
 import { pinned } from "#lib/stores/tabs.ts";
@@ -42,4 +42,25 @@ export async function closeOnScreen() {
 		return;
 	}
 	await requestClose([t.id]);
+}
+
+export async function closeOthers() {
+	if (ws.view === "file") return requestCloseLoose(loose.files.filter((f) => f !== loose.active));
+	const g = ws.view === "worktree" ? ws.focusedGroup(ws.selected!.id) : undefined;
+	if (g) await closeGroup(g.id, g.activeTab ?? undefined);
+}
+
+export async function closeAll() {
+	if (ws.view === "file") return requestCloseLoose([...loose.files]);
+	if (ws.view === "worktree") await closeGroup(ws.openGroup(ws.selected!.id).id);
+}
+
+export async function closeEditors() {
+	if (ws.view !== "worktree") return;
+	await requestClose(
+		ws
+			.tabsOf(ws.selected!.id)
+			.filter((t) => t.kind === "editor")
+			.map((t) => t.id),
+	);
 }

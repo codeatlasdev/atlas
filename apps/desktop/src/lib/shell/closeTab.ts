@@ -29,26 +29,9 @@ export async function requestCloseLoose(paths: string[]) {
 export const closeGroup = (groupId: string, keep?: string) =>
 	requestClose(closable(ws.group(groupId)?.order ?? [], (id) => ws.tab(id), keep));
 
-/** ⌘W. Its rules load with the first press (`closeActive.ts`), not with the shell. */
-export const closeActive = async () => (await import("./closeActive.ts")).closeOnScreen();
-
-export async function closeOthers() {
-	if (ws.view === "file") return requestCloseLoose(loose.files.filter((f) => f !== loose.active));
-	const g = ws.view === "worktree" ? ws.focusedGroup(ws.selected!.id) : undefined;
-	if (g) await closeGroup(g.id, g.activeTab ?? undefined);
-}
-
-export async function closeAll() {
-	if (ws.view === "file") return requestCloseLoose([...loose.files]);
-	if (ws.view === "worktree") await closeGroup(ws.openGroup(ws.selected!.id).id);
-}
-
-export async function closeEditors() {
-	if (ws.view !== "worktree") return;
-	await requestClose(
-		ws
-			.tabsOf(ws.selected!.id)
-			.filter((t) => t.kind === "editor")
-			.map((t) => t.id),
-	);
-}
+/** The keys and menu items that close by what is on screen: their rules load with the first use, not with the shell. */
+const byScreen = () => import("./closeActive.ts");
+export const closeActive = async () => (await byScreen()).closeOnScreen();
+export const closeOthers = async () => (await byScreen()).closeOthers();
+export const closeAll = async () => (await byScreen()).closeAll();
+export const closeEditors = async () => (await byScreen()).closeEditors();

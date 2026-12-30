@@ -2062,6 +2062,36 @@ async fn a_phone_reads_and_writes_crew_settings_by_scope() {
     c.call("shutdown", json!({})).await.ok();
 }
 
+// A phone sends every setting it shows with each save, `allow_bypass: true` among them: what does not change asks for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_may_not_approve_saves_a_setting_and_cannot_turn_bypass_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, mut phone, node) = paired(tmp.path()).await;
+    let act = json!({"node_id": node, "scopes": ["read", "act"]});
+    c.call("mobile_set_scopes", act).await.unwrap();
+    let all = |short: bool| json!({"short_replies": short, "default_approval": "ask", "allow_bypass": true});
+    let r = phone.call("crew_settings_set", all(false)).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    let r = phone.call("crew_settings_get", json!({})).await.unwrap();
+    assert_eq!(r["data"]["short_replies"], false, "saved: {r}");
+
+    c.call("crew_settings_set", json!({"allow_bypass": false}))
+        .await
+        .unwrap();
+    let r = phone.call("crew_settings_set", all(true)).await.unwrap();
+    assert_eq!(r["error"], "forbidden: approve", "it turns Bypass on: {r}");
+    let mode = json!({"default_approval": "bypass"});
+    let r = phone.call("crew_settings_set", mode).await.unwrap();
+    assert_eq!(r["error"], "forbidden: approve", "{r}");
+    let r = phone.call("crew_settings_get", json!({})).await.unwrap();
+    assert_eq!(
+        (&r["data"]["allow_bypass"], &r["data"]["short_replies"]),
+        (&json!(false), &json!(false)),
+        "a refused write changes nothing: {r}"
+    );
+    c.call("shutdown", json!({})).await.ok();
+}
+
 // Guards PhoneCrewAudit gap 7: a secret typed on the phone (the `provide_secret` card answers with
 // `crewmate_action_answer {value}`, relayed as `crew_call {args: {value}}`) was written to `audit.log` in
 // clear: only top-level `text|message|title|body|data` were redacted. The log names the command and the

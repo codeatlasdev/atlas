@@ -568,7 +568,8 @@ class CrewSettings {
           : shortRepliesModel,
       if (!old || defaultMode != was!.defaultMode)
         'default_approval': wireMode(defaultMode, was?.allowFullBypass),
-      'allow_bypass': allowBypass,
+      if (was == null || allowBypass != was.allowBypass)
+        'allow_bypass': allowBypass,
       // An old server's two switches are our one: Bypass off must leave no crewmate running unasked.
       if (old && allowBypass != was!.allowBypass)
         'allow_full_bypass': allowBypass,

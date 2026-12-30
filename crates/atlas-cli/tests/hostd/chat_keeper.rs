@@ -454,6 +454,33 @@ async fn a_question_open_at_kill_9_is_still_open_and_its_answer_arrives_once() {
     }
 }
 
+/// A hostd up to 1.5.0-alpha.33 showed cards in Bypass: one that waits when the new hostd takes the engine back is answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_that_waited_through_an_update_is_not_asked_again_in_bypass() {
+    let e = Engine::Claude;
+    let mut rig = Rig::new();
+    let (card, _) = e.card(false);
+    let (script, text) = stream(e, 4, &card, &[]);
+    rig.script(&script);
+    let c = rig.start().await;
+    let chat = open(&rig, &c, e).await;
+    send(&c, &chat, "m1", "go").await;
+    until(&c, &chat, "a card", |l| {
+        l["event"]["type"] == "approval_held"
+    })
+    .await;
+    rig.kill();
+    let file = rig.hostd().join("chat").join(&chat).join("record.json");
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    record["mode"] = json!("bypassPermissions");
+    std::fs::write(&file, record.to_string()).unwrap();
+    let c = rig.start().await;
+    let t = done(&c, &chat).await;
+    assert_once(&t, &text);
+    assert_eq!(rig.answers(e), 1);
+    assert_eq!(count(&t, "approval_resolved"), 1);
+}
+
 async fn update_mid_turn(e: Engine) {
     let mut rig = Rig::new();
     let (script, text) = stream(e, 40, &[], &["!wait go"]);

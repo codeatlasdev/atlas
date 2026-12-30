@@ -658,6 +658,28 @@ fn is_bypass(mode: Option<&str>) -> bool {
     mode.is_some_and(|m| crate::crew::store::Mode::parse(m) == Ok(crate::crew::store::Mode::Bypass))
 }
 
+/// [`required_scope`] for a request this hostd answers itself. A phone sends the settings it shows with every save: one that is
+/// already so is not a change, and needs what the rest of the save needs.
+pub(crate) fn scope_here(hub: &Hub, cmd: &HostCmd) -> Result<Scope, &'static str> {
+    let scope = required_scope(cmd)?;
+    if let HostCmd::CrewSettingsSet {
+        default_approval,
+        allow_bypass,
+        ..
+    } = cmd
+        && scope == Scope::Approve
+    {
+        let now = hub.crew.store.load_crew_settings();
+        let allows = *allow_bypass == Some(true) && !now.allow_bypass;
+        let starts = is_bypass(default_approval.as_deref())
+            && now.default_approval != crate::crew::store::Mode::Bypass;
+        if !allows && !starts {
+            return Ok(Scope::Act);
+        }
+    }
+    Ok(scope)
+}
+
 /// The scope a mobile request needs; `Err` = never available from a phone.
 pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     use HostCmd as C;

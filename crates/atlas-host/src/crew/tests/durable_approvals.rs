@@ -672,6 +672,38 @@ async fn a_restart_while_suspended_keeps_the_call_and_the_answer_still_resumes()
     rig.finish().await;
 }
 
+// The crewmate was put in Bypass while nothing listened (a server up to 1.5.0-alpha.33 kept such a card in Bypass, and an update
+// brings it here): the card that waits is not one more question.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_waited_through_an_update_is_not_asked_again_in_bypass() {
+    let mut rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    rig.client.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let store = crate::crew::store::CrewStore::new(&rig.dir);
+    let mut c = store.load_crewmate(&rig.crewmate).unwrap();
+    c.mode = crate::crew::store::Mode::Bypass;
+    store.save_crewmate(&c).unwrap();
+    rig.client = daemon(&rig.dir).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let d = rig.audit("approval_decision").await;
+    let e = d.iter().find(|e| e["suspended"] == true).expect("audited");
+    assert_eq!(
+        (e["decision"].as_str(), e["source"].as_str()),
+        (Some("allow"), Some("mode")),
+        "{e}"
+    );
+    rig.finish().await;
+}
+
 // Rollback: an older hostd reads the task log with a `TaskAction` that lacks the `approval` kind. A line it cannot parse is
 // skipped (and kept), so the task reads as its last record it can parse: running, which that hostd resumes and asks again.
 // The line below is the real producer's, with the kind renamed as an older reader sees an unknown one.

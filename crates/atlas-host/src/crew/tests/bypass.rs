@@ -220,6 +220,76 @@ async fn a_policy_file_that_cannot_be_read_refuses_the_call_in_bypass_and_asks_n
     assert!(rig.pending().await.is_empty());
 }
 
+/// A readable `hold` does not end a call in Bypass, so it must not hide that another file, which may deny it, cannot be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_that_can_be_read_does_not_hide_a_policy_file_that_cannot() {
+    let rig = rig("claude", "bypass").await;
+    let own = json!({"scope": "crewmate", "id": rig.id, "rules": [ask_release()]});
+    rig.client.call("crew_policy_set", own).await.unwrap();
+    let ship = || rig.decided("t1", "Bash", bash("make release"));
+    assert_eq!(ship().await, ALLOW(), "every file reads: nothing is asked");
+    let crew = rig.dir.join("crew/policy/crew.json");
+    std::fs::create_dir_all(crew.parent().unwrap()).unwrap();
+    std::fs::write(&crew, "{ not json").unwrap();
+    let r = ship().await;
+    assert_eq!(r["behavior"], "deny", "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("policy.unreadable"),
+        "{r}"
+    );
+    std::fs::remove_file(&crew).unwrap();
+
+    // The file of the crewmate that delegated the task could not be read when it was made.
+    store(&rig, "t-child", |t| {
+        t["source"] = json!("delegation");
+        t["started_by"] = json!("delegated");
+        t["run"] = json!({"inherited": {"mode": "ask", "unreadable": "crew.json: not json"}});
+    });
+    let r = rig.decided("t-child", "Bash", bash("make release")).await;
+    assert_eq!(r["behavior"], "deny", "{r}");
+    assert!(rig.pending().await.is_empty(), "and nobody is asked");
+}
+
+/// A terminal agent that cannot ask is launched with its own bypass flag, so hostd never sees its calls: the crew's refusal of
+/// Bypass has to reach the launch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_agent_gets_no_bypass_flag_once_the_crew_forbids_bypass() {
+    use crate::crew::runner::{launch_argv, launch_mode};
+    use crate::crew::store::Mode;
+    let rig = rig("claude", "ask").await;
+    let codex = json!({"name": "Term", "role": "r", "agent": "codex", "approval": "auto"});
+    let made = rig.client.call("crewmate_create", codex).await.unwrap();
+    let hub = super::fixture::hub_of(&rig.dir).await;
+    let codex = atlas_core::agents::get("codex").unwrap();
+    let (free, asks) = (
+        launch_argv(codex, Mode::Bypass, "go"),
+        launch_argv(codex, Mode::Ask, "go"),
+    );
+    assert_ne!(free, asks, "codex has a flag of its own for Bypass");
+    let crewmate = || {
+        hub.crew
+            .store
+            .load_crewmate(made["id"].as_str().unwrap())
+            .unwrap()
+    };
+    let launched = |marks: &Value| {
+        let mut v = serde_json::to_value(Task::new("webhook", "go")).unwrap();
+        for (k, m) in marks.as_object().unwrap() {
+            v[k] = m.clone();
+        }
+        let task: Task = serde_json::from_value(v).unwrap();
+        launch_argv(codex, launch_mode(&hub, &crewmate(), &task), "go")
+    };
+    for (task, marks) in kinds() {
+        assert_eq!(launched(&marks), free, "{task}: Bypass asks nobody");
+    }
+    let forbid = json!({"allow_bypass": false});
+    rig.client.call("crew_settings_set", forbid).await.unwrap();
+    for (task, marks) in kinds() {
+        assert_eq!(launched(&marks), asks, "{task}: the crew forbids Bypass");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_that_waited_is_decided_the_moment_the_owner_switches_to_bypass() {
     let rig = rig("claude", "ask").await;

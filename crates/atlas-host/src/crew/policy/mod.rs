@@ -730,8 +730,8 @@ struct Rules<'a> {
 
 impl Rules<'_> {
     fn verdict(&self, call: &Call, shipped: bool) -> Option<Hit> {
-        let shipped: &[Rule] = if shipped { &defaults::DEFAULTS } else { &[] };
-        let rules = shipped
+        let defaults: &[Rule] = if shipped { &defaults::DEFAULTS } else { &[] };
+        let rules = defaults
             .iter()
             .map(|r| ("default", r))
             .chain(
@@ -745,7 +745,8 @@ impl Rules<'_> {
             Err(e) => (None, Some(e)),
         };
         match hit {
-            Some(h) if h.effect != Effect::Allow => Some(h),
+            // Without the shipped rules this is Bypass, where a hold lets the call through as an allow does.
+            Some(h) if h.effect == Effect::Deny || (shipped && h.effect == Effect::Hold) => Some(h),
             // A file that cannot be used may have held what an allow lets through.
             _ if wrong.is_some() || !self.broken.is_empty() => {
                 let why: Vec<String> = self.broken.iter().cloned().chain(wrong).collect();

@@ -138,33 +138,7 @@ pub(super) async fn prepare_task(
     };
     // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
     let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
-    // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
-    let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
-        &hub.crew.dir,
-        &crewmate.id,
-        hub.crew.store.isolated(&crewmate.id).as_ref(),
-    )) {
-        // A repository whose profile lists services gives the task ports of its own (`crate::crew::devenv`).
-        // Branches: the work tree lets a task move only its own (`spawn::sandbox`), so a new one is made under its namespace.
-        let branches = format!(
-            "Git: make your own branches only as {}/<name>, and push with `git push origin HEAD:<branch>`; the work tree allows no other local branch names.\n",
-            project::task_branch(&crewmate.id, &task.id)
-        );
-        if hub.crew.devenv.env(&task.id).is_empty() {
-            format!(
-                "Other tasks of this crewmate run at the same time, each in its own work tree. \
-                 Do not start services (atlas dev) for this task: another task may need the same ports.\n{branches}"
-            )
-        } else {
-            format!(
-                "Other tasks of this crewmate run at the same time, each in its own work tree. \
-                 Your task has ports of its own: start the services it needs only with atlas_start_service, \
-                 never with atlas dev or a dev server of your own.\n{branches}"
-            )
-        }
-    } else {
-        String::new()
-    };
+    let beside = beside_note(hub, crewmate, task, &work_dir);
     let prompt = task_prompt(
         !hub.crew_host,
         crewmate,
@@ -197,6 +171,36 @@ pub(super) async fn prepare_task(
         standing: prompt.0,
         request: prompt.1,
     })
+}
+
+/// A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
+fn beside_note(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> String {
+    if std::path::Path::new(work_dir).starts_with(project::tasks_dir(
+        &hub.crew.dir,
+        &crewmate.id,
+        hub.crew.store.isolated(&crewmate.id).as_ref(),
+    )) {
+        // A repository whose profile lists services gives the task ports of its own (`crate::crew::devenv`).
+        // Branches: the work tree lets a task move only its own (`spawn::sandbox`), so a new one is made under its namespace.
+        let branches = format!(
+            "Git: make your own branches only as {}/<name>, and push with `git push origin HEAD:<branch>`; the work tree allows no other local branch names.\n",
+            project::task_branch(&crewmate.id, &task.id)
+        );
+        if hub.crew.devenv.env(&task.id).is_empty() {
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Do not start services (atlas dev) for this task: another task may need the same ports.\n{branches}"
+            )
+        } else {
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Your task has ports of its own: start the services it needs only with atlas_start_service, \
+                 never with atlas dev or a dev server of your own.\n{branches}"
+            )
+        }
+    } else {
+        String::new()
+    }
 }
 
 /// What a follow-up is told before its request (`runner::follow_up::block`); empty for any other task. A follow-up of a task that is

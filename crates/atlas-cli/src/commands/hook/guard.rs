@@ -38,7 +38,7 @@ pub(super) fn session_context(cwd: &Path) -> Option<String> {
             )
         }
         Err(_) => format!(
-            "atlas dev is NOT running for {}. If you need the stack, start it with the atlas MCP tool `atlas_up`. Never run `atlas dev` yourself; the atlas MCP tools and `atlas dev --status` are safe.",
+            "atlas dev is NOT running for {}. If you need the stack, start it with the atlas MCP tool `atlas_up`. Never run `atlas dev` yourself; the atlas MCP tools and `atlas dev status` are safe.",
             root.display()
         ),
     };
@@ -126,8 +126,8 @@ pub(super) fn pre_push(refs: &str) -> Result<(), String> {
     .unwrap_or_else(|_| Err("refused: the pre-push guard failed".into())) // i18n-ignore: for the agent
 }
 
-const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev --status`. If it is not running, start it with the MCP tool `atlas_up`.";
-const REASON_PKG_DEV: &str = "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools or `atlas dev --status` to inspect it, and start it with the MCP tool `atlas_up` if it is down.";
+const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev status`. If it is not running, start it with the MCP tool `atlas_up`.";
+const REASON_PKG_DEV: &str = "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools or `atlas dev status` to inspect it, and start it with the MCP tool `atlas_up` if it is down.";
 
 /// Block reason when `command` (run from `cwd`) would start the interactive stack.
 /// Only commands inside an Atlas project (atlas.yaml in `cwd` or a parent) are judged.
@@ -210,8 +210,15 @@ fn atlas_dev_args(segment: &str) -> Option<&str> {
     (args.starts_with(char::is_whitespace) && !args.contains([';', '&', '|'])).then_some(args)
 }
 
-/// `--status`, `--ci`, `--headless` (also `--flag=…`), `-h`, `--help` never start the TUI.
+/// A subcommand (`status`, `stop`, `url`, `share`, `proxy`), or `--status`, `--ci`, `--headless` (also `--flag=…`), `-h`,
+/// `--help`, never start the TUI.
 fn has_safe_flag(args: &str) -> bool {
+    if matches!(
+        args.split_whitespace().next(),
+        Some("status" | "stop" | "url" | "share" | "proxy")
+    ) {
+        return true;
+    }
     args.split_whitespace().any(|t| {
         matches!(t, "--status" | "--ci" | "--headless" | "-h" | "--help")
             || ["--status=", "--ci=", "--headless="]
@@ -314,6 +321,11 @@ mod tests {
             ("echo hi\natlas dev", true, true),
             ("false || atlas dev", true, true),
             ("atlas dev --status", true, false),
+            ("atlas dev status", true, false),
+            ("atlas dev status --json", true, false),
+            ("atlas dev url web", true, false),
+            ("atlas dev proxy status", true, false),
+            ("atlas dev web", true, true),
             ("atlas dev --ci", true, false),
             ("atlas dev --ci --timeout 5", true, false),
             ("atlas dev --headless", true, false),

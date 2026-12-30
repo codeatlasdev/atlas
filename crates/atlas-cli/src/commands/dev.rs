@@ -153,7 +153,7 @@ impl AtlasCommand for DevArgs {
                     println!("{}", Out::stdout().said(Mark::Live, &already));
                 }
             }
-            println!("{}", Out::stdout().next("atlas dev --status", ""));
+            println!("{}", Out::stdout().next("atlas dev status", ""));
             Ok(())
         } else if self.runner {
             atlas_tui::run_runner(&root, &select, &self.adhoc).await
@@ -165,7 +165,7 @@ impl AtlasCommand for DevArgs {
             if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
                 // i18n-ignore: the hint is for agents and scripts that start `atlas dev` without a terminal; it names the commands they should use instead (docs/cli.md).
                 eprintln!(
-                    "atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev --status' or 'atlas dev --ci'."
+                    "atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev status' or 'atlas dev --ci'."
                 );
                 std::process::exit(2);
             }

@@ -235,7 +235,7 @@ atlas dev [SERVICE...] [--profile <NAME>]... [--no-deps] [-d, --dir <DIR>]
 | `--timeout <SECONDS>` | `60` | Maximum wait in `--ci` mode. |
 | `--status` | off | Print the state of an already-running `atlas dev` and exit. Reads only; starts nothing. |
 
-Without `--detach`/`--headless`/`--ci`/`--status`, `atlas dev` runs the [TUI](tui.md). **If a runner (`--detach` or `--headless`) already owns the project it attaches to it instead** (same dashboard, services keep running when you leave; see [Attached mode](tui.md#attached-mode)); `SERVICE…` / `--profile` are ignored then, with a toast. If stdin or stdout is not a terminal it prints `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev --status' or 'atlas dev --ci'.` and exits **2**.
+Without `--detach`/`--headless`/`--ci`/`--status`, `atlas dev` runs the [TUI](tui.md). **If a runner (`--detach` or `--headless`) already owns the project it attaches to it instead** (same dashboard, services keep running when you leave; see [Attached mode](tui.md#attached-mode)); `SERVICE…` / `--profile` are ignored then, with a toast. If stdin or stdout is not a terminal it prints `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev status' or 'atlas dev --ci'.` and exits **2**.
 
 Precedence if flags are combined: `--status`, then `--detach`, then `--ci`, then `--headless`.
 

@@ -46,7 +46,7 @@ fn the_mcp_tool_and_the_command_print_the_same_document() {
     let (error, text) = client.call("atlas_work_status", json!({}));
     assert!(!error, "{text}");
     let printed = Command::new(BIN)
-        .args(["status", "--json"])
+        .args(["work", "status", "--json"])
         .current_dir(dir.path())
         .envs(envs)
         .output()

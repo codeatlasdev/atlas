@@ -875,7 +875,7 @@ async fn a_checkout_with_the_crewmates_own_token_is_audited() {
     let lines = own
         .client
         .call(
-            "crew_audit",
+            "crewmate_audit",
             json!({"id": own.id, "kind": "secret_read", "limit": 20}),
         )
         .await

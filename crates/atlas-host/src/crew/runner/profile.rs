@@ -27,7 +27,7 @@ use super::guard::{self, OVERRIDE, RETRY};
 use super::outcome::finish_task;
 use crate::crew::actor::Actor;
 use crate::crew::gitrun::Git;
-use crate::crew::profile::toolchain::{Missing, RustGap, agent_path};
+use crate::crew::profile::toolchain::{Missing, RustGap, agent_path, queue_wrapper};
 use crate::crew::profile::{self, Profile};
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
 use crate::crew::triggers;
@@ -76,7 +76,8 @@ impl Blocked {
             Blocked::Gate(gate) => vec![atlas_i18n::t!(
                 "cmd_hostd_profile_gate_queued",
                 path = profile::PATH,
-                gate = gate.as_str()
+                gate = gate.as_str(),
+                wrapper = queue_wrapper(gate)
             )],
         }
     }

@@ -63,7 +63,7 @@
     "cmd_hostd_omp_mcp_old": "3dfaed77ba5a",
     "cmd_hostd_pair_no_address": "4ca84347e9ee",
     "cmd_hostd_part_off": "331a5ab28061",
-    "cmd_hostd_profile_gate_queued": "109f854eadf7",
+    "cmd_hostd_profile_gate_queued": "8f6466e0fe74",
     "cmd_hostd_profile_invalid": "e27ce3fb56fd",
     "cmd_hostd_profile_rust_missing": "cf098229936b",
     "cmd_hostd_profile_rust_parts_missing": "8089e11ccbde",

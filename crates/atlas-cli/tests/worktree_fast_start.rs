@@ -165,7 +165,7 @@ fn a_warm_worktree_runs_neither_the_build_nor_the_install_again() {
     let f = fixture();
     let cold = ready(&f, "cold", false);
     assert!(
-        cold.build_log.contains("atlas cache: stored"),
+        cold.build_log.contains("atlas machine cache: stored"),
         "the cold build runs and fills the cache: {}",
         cold.build_log
     );
@@ -174,7 +174,7 @@ fn a_warm_worktree_runs_neither_the_build_nor_the_install_again() {
 
     let warm = ready(&f, "warm", true);
     assert!(
-        warm.build_log.contains("atlas cache: hit"),
+        warm.build_log.contains("atlas machine cache: hit"),
         "the warm build is a cache hit: {}",
         warm.build_log
     );

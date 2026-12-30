@@ -71,6 +71,17 @@ fn time(seconds: f64) -> String {
     format!("{seconds:.1}s")
 }
 
+/// `known since …`, beside a failure that is on the board of the repository.
+pub(super) fn known(k: &check::Known) -> String {
+    let issue = k.issue.map(|n| format!(" (#{n})")).unwrap_or_default();
+    t!(
+        "cmd_work_board_known_beside",
+        since = k.since.as_str(),
+        by = super::work_board::who(&k.by),
+        why = format!("{}{issue}", k.why)
+    )
+}
+
 fn describe(o: &Outcome) -> String {
     let id = o.id.as_str();
     let mut text = match o.status {
@@ -112,6 +123,10 @@ fn describe(o: &Outcome) -> String {
     for slow in &o.slowest {
         text.push_str(&format!("\n  {} {}", time(slow.seconds), slow.name));
     }
+    if let Some(found) = &o.known {
+        text.push('\n');
+        text.push_str(&known(found));
+    }
     if o.status == Status::Failed {
         if let Some(tail) = &o.tail {
             text.push('\n');
@@ -144,6 +159,9 @@ fn summary(r: &Report, dry_run: bool) {
         Some("check.failed" | "check.cannot_run") => {}
         Some(_) => println!("{}", t!("cmd_check_refused", reason = message)),
         None => {}
+    }
+    if let Some(detail) = &r.board_unread {
+        println!("{}", t!("cmd_work_board_unread", detail = detail.as_str()));
     }
     if !r.ok {
         return;

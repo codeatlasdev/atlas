@@ -117,6 +117,18 @@ pub struct Outcome {
     pub slowest: Vec<Slow>,
     /// The worktree that proved a resumed one, and when.
     pub proved_by: Option<proof::By>,
+    /// The failure is on the board of the repository: it still fails.
+    pub known: Option<Known>,
+}
+
+/// A failure somebody recorded with `atlas work known`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Known {
+    /// `2026-12-29 14:05`, this computer's time.
+    pub since: String,
+    pub why: String,
+    pub issue: Option<u64>,
+    pub by: crate::board::By,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -137,6 +149,8 @@ pub struct Report {
     pub checks: Vec<Outcome>,
     /// The `affected.checks` to add, when the project declares none.
     pub example: Option<String>,
+    /// Why the board could not be asked about a failure: the known ones are of the last copy.
+    pub board_unread: Option<String>,
 }
 
 impl Report {
@@ -339,28 +353,7 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
     if req.all {
         again.push_str(" --all");
     }
-    let planned: Vec<Outcome> = plan
-        .checks
-        .iter()
-        .map(|(c, why)| Outcome {
-            id: c.id.clone(),
-            command: c.run.clone(),
-            status: Status::Planned,
-            code: None,
-            message: None,
-            exit: None,
-            seconds: 0.0,
-            waited: 0.0,
-            budget: c.budget,
-            why: why.clone(),
-            log: None,
-            rerun: format!("{again} --only {}", c.id),
-            next: None,
-            tail: None,
-            slowest: Vec::new(),
-            proved_by: None,
-        })
-        .collect();
+    let planned = planned_of(&plan.checks, &again);
     if req.dry_run {
         report.checks = planned;
         return Ok(report);
@@ -383,8 +376,14 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
         toolchains: run::Toolchains::default(),
     };
     let done: Vec<Mutex<Option<Outcome>>> = planned.iter().map(|_| Mutex::new(None)).collect();
+    // Asked only once something failed: a run that passes never reads the board.
+    let board = std::sync::OnceLock::new();
     let one = |i: usize| {
-        let outcome = ctx.run(&plan.checks[i].0, planned[i].clone());
+        let mut outcome = ctx.run(&plan.checks[i].0, planned[i].clone());
+        if outcome.status == Status::Failed {
+            let (board, _) = board.get_or_init(|| read_board(&repo.top, req.light_until.is_none()));
+            outcome.known = known_of(board, &outcome);
+        }
         (req.on_done)(&outcome);
         *done[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
     };
@@ -407,12 +406,61 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
     });
     // What changes the tree starts after everything that reads it, one at a time.
     writing.iter().for_each(|&i| one(i));
+    report.board_unread = board.into_inner().and_then(|(_, unread)| unread);
     report.checks = done
         .into_iter()
         .filter_map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()))
         .collect();
     conclude(req, &repo, &proofs, plan.unchanged, &mut report);
     Ok(report)
+}
+
+/// The checks of a plan before any of them runs; `again` runs the same scope.
+fn planned_of(checks: &[AnsweredCheck], again: &str) -> Vec<Outcome> {
+    checks
+        .iter()
+        .map(|(c, why)| Outcome {
+            id: c.id.clone(),
+            command: c.run.clone(),
+            status: Status::Planned,
+            code: None,
+            message: None,
+            exit: None,
+            seconds: 0.0,
+            waited: 0.0,
+            budget: c.budget,
+            why: why.clone(),
+            log: None,
+            rerun: format!("{again} --only {}", c.id),
+            next: None,
+            tail: None,
+            slowest: Vec::new(),
+            proved_by: None,
+            known: None,
+        })
+        .collect()
+}
+
+/// The board and why it is not fresh. A stop hook (`ask: false`) has no time for the network.
+fn read_board(dir: &Path, ask: bool) -> (crate::board::Board, Option<String>) {
+    let unread = ask
+        .then(|| crate::board::Refresh::start(dir).wait(std::time::Duration::from_secs(5)))
+        .flatten();
+    match crate::board::read(dir) {
+        Ok(board) => (board, unread),
+        Err(e) => (crate::board::Board::default(), Some(e)),
+    }
+}
+
+fn known_of(board: &crate::board::Board, o: &Outcome) -> Option<Known> {
+    let output = o.tail.as_deref().unwrap_or_default();
+    let e = board.known(crate::board::now(), &o.id, output)?;
+    Some(Known {
+        since: crate::board::date(e.at),
+        why: e.why.clone(),
+        issue: e.issue,
+        by: e.by.clone(),
+    })
 }
 
 /// The verdict of the run and the proof of the whole tree it leaves, takes back or does not touch.

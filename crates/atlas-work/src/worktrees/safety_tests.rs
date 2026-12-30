@@ -246,10 +246,11 @@ async fn a_worktree_without_a_declared_setup_installs_from_a_shared_store() {
         std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let mut probe = atlas_core::login_env::current();
+    // The rest of the PATH stays: the probe is process-wide, and the tests beside this one need `cargo`.
+    let rest = probe.path().unwrap_or("/usr/bin:/bin");
+    let path = format!("{}:{rest}", bin.display());
     probe.vars.retain(|(k, _)| k != "PATH");
-    probe
-        .vars
-        .push(("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())));
+    probe.vars.push(("PATH".into(), path));
     let _probe = atlas_core::login_env::install(probe);
     let installs = |wt: &Path| {
         let mut lines: Vec<String> = std::fs::read_to_string(&log)

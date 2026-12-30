@@ -55,15 +55,37 @@ impl Repo {
     }
 
     pub(crate) fn fetch(&self) -> Step<()> {
-        self.git(&["fetch", "--quiet", "--prune", "origin"])
-            .map(drop)
+        // The board of the repository comes on the same fetch.
+        let board = format!("remote.origin.fetch={}", crate::board::FETCH_REFSPEC);
+        self.git(&["-c", &board, "fetch", "--quiet", "--prune", "origin"])
             .map_err(|e| {
                 stop(
                     "land.fetch",
                     format!("git fetch origin: {e}"),
                     Some("git fetch origin".into()),
                 )
-            })
+            })?;
+        crate::board::fetched(&self.top);
+        Ok(())
+    }
+
+    /// Refuses while somebody holds the repository, as of the last fetch.
+    pub(crate) fn held(&self) -> Step<()> {
+        let board = crate::board::read(&self.top)
+            .map_err(|e| stop("land.board_unreadable", e, Some("atlas update".into())))?;
+        let Some(hold) = board.hold(crate::board::now()) else {
+            return Ok(());
+        };
+        Err(stop(
+            "land.held",
+            format!(
+                "{} holds the repository until {}: {}",
+                hold.by.who(),
+                crate::board::date(hold.until.unwrap_or_default()),
+                hold.why
+            ),
+            Some("atlas work release".into()),
+        ))
     }
 
     pub(crate) fn commit(&self, rev: &str) -> Option<String> {

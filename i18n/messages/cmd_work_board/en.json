@@ -1,0 +1,20 @@
+{
+	"cmd_work_board_claim_done": "Claimed {paths} until {until}",
+	"cmd_work_board_claimed": "Claimed by {who} until {until}: {paths}",
+	"cmd_work_board_failed": "The board could not be read or written: {detail}",
+	"cmd_work_board_held": "Nothing lands until {until}. {who}: {why}",
+	"cmd_work_board_hold_done": "Held until {until}: nothing lands on any computer",
+	"cmd_work_board_hold_too_long": "An agent holds for 2 h at most. A person can hold longer",
+	"cmd_work_board_known": "Known failure {check}, since {since}: {why}",
+	"cmd_work_board_known_beside": "Known since {since} ({by}): {why}. It still fails",
+	"cmd_work_board_known_done": "Recorded {check} as a known failure until {until}",
+	"cmd_work_board_not_yours": "An agent releases only its own. A person can release any",
+	"cmd_work_board_nothing": "There was nothing to release",
+	"cmd_work_board_refused": "The remote did not accept the board: {detail}",
+	"cmd_work_board_release_next": "when you are done",
+	"cmd_work_board_released": "Released {what}",
+	"cmd_work_board_unreachable": "The remote cannot be reached: {detail}",
+	"cmd_work_board_unread": "The board could not be updated, this is the last copy: {detail}",
+	"cmd_work_board_who_agent": "an agent of {name} on {computer}",
+	"cmd_work_board_who_person": "{name} on {computer}"
+}

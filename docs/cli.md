@@ -352,6 +352,23 @@ A change that stops does not stop the others: it names its code, its files and t
 
 At the guard's [strict level](configuration.md#agents), an agent without the person's grant does not merge (`merge`), nor push to a protected base (`push`): the change ends `ready` with `land.no_grant`. A change that edits how it is checked (the `affected:` block, or a file `affected.command` names) says so (`edits_checks`), and there a grant does not count: a person lands it (`land.edits_checks`).
 
+## The repository board: `hold`, `release`, `claim`, `known`
+
+```
+atlas work hold "<why>" [--for 2h] [--json]
+atlas work release [<claimed path|check>] [--json]
+atlas work claim <path|glob>… [--why <text>] [--for 1d] [--json]
+atlas work known <check|test> "<why>" [--issue N] [--for 30d] [--json]
+```
+
+Every computer and person with push access to `origin` sees the same board, with no server: one small JSON in one ref of that remote, `refs/atlas/board`, which only Atlas writes. `status`, `check` and `land` read it; offline they use the last copy and say so.
+
+- `hold`: `land` refuses in every clone, saying who, why and until when. An agent holds for 2 h at most and releases its own; a person releases any.
+- `claim`: shows in `status` and in the note an agent reads as it starts. A warning, never a block.
+- `known`: a failed check or test says `known since …` beside it. It still fails.
+
+Ended entries leave at the next write; the board keeps 200 at most.
+
 ## `atlas affected`
 
 ```

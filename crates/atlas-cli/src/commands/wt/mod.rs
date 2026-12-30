@@ -38,6 +38,8 @@ fn jprint(v: &Value, json: bool) {
 
 #[derive(Debug, Subcommand)]
 pub enum WtCommands {
+    #[command(flatten)]
+    Board(super::work_board::BoardCommands),
     /// List worktrees, the ones Atlas did not create too
     Ls {
         /// Repository (path, or a project's name or id); default: the one of the current folder
@@ -181,6 +183,7 @@ impl AtlasCommand for WtArgs {
     async fn run(self) -> Result<()> {
         let j = self.json;
         let v = match self.command {
+            WtCommands::Board(command) => return super::work_board::run(command, j),
             WtCommands::Tidy { apply, projects } => return tidy_cmd(apply, projects, j),
             WtCommands::Untidy => {
                 let report = tidy::undo(&registry::path().map_err(anyhow::Error::msg)?, None)

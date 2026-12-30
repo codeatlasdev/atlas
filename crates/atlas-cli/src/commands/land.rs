@@ -118,6 +118,10 @@ fn describe(e: &Event) -> String {
                     id = o.id.as_str(),
                     log = o.log.as_deref().unwrap_or_default()
                 );
+                if let Some(known) = &o.known {
+                    text.push('\n');
+                    text.push_str(&super::check::known(known));
+                }
                 if let Some(tail) = &o.tail {
                     text.push('\n');
                     text.push_str(tail);

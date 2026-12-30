@@ -1,0 +1,22 @@
+{
+  "pt-BR": {
+    "cmd_work_board_claim_done": "b03497c345cf",
+    "cmd_work_board_claimed": "34c6d8c8206f",
+    "cmd_work_board_failed": "7b17ee9dc068",
+    "cmd_work_board_held": "3d826131c589",
+    "cmd_work_board_hold_done": "0465d04152d5",
+    "cmd_work_board_hold_too_long": "ff934e6e3825",
+    "cmd_work_board_known": "c1a84990587c",
+    "cmd_work_board_known_beside": "ca45d30d715f",
+    "cmd_work_board_known_done": "0330d0e8d056",
+    "cmd_work_board_not_yours": "5a19204059d0",
+    "cmd_work_board_nothing": "d72f771d41c1",
+    "cmd_work_board_refused": "ea2ea2eee118",
+    "cmd_work_board_release_next": "0b448f77f56a",
+    "cmd_work_board_released": "f605d0934dc5",
+    "cmd_work_board_unreachable": "30a8af896125",
+    "cmd_work_board_unread": "0314cb973140",
+    "cmd_work_board_who_agent": "b1aae91b89c1",
+    "cmd_work_board_who_person": "cf95e2272b85"
+  }
+}

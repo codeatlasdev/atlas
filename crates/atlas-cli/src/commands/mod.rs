@@ -59,6 +59,7 @@ pub(crate) mod update_pkg;
 pub mod update_prompt;
 pub mod url;
 pub mod version;
+pub mod work_board;
 pub mod wt;
 
 /// Every top-level atlas subcommand implements this trait.

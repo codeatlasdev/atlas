@@ -302,6 +302,7 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
         change.head = Some(source);
         return Ok(Again::Done);
     }
+    repo.held()?;
     // A merged or closed pull request of this branch says nothing about new commits on it.
     let pr = t.pr.as_ref().filter(|p| p.state == "OPEN");
     change.pr = pr.map(|p| p.number);
@@ -358,6 +359,8 @@ fn attempt(req: &Request, repo: &tree::Repo, t: &Target, change: &mut Change) ->
     if repo.commit(&format!("origin/{}", t.branch)).as_deref() != Some(head.as_str()) {
         return Ok(Again::Moved("the branch moved while GitHub checked"));
     }
+    // A hold taken while the checks ran counts.
+    repo.held()?;
     if how == LandHow::Push {
         if !worktree.push(&format!("HEAD:refs/heads/{}", t.base))? {
             return Ok(Again::Moved("the base refused a fast-forward"));

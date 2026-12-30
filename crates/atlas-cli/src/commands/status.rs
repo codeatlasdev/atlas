@@ -393,6 +393,9 @@ fn render(doc: &Document, every: bool) -> String {
     } else {
         summary(doc, &mut line);
     }
+    super::work_board::lines(&doc.board)
+        .into_iter()
+        .for_each(&mut line);
     let m = &doc.machine;
     let free = m.disk_free_bytes.map_or_else(
         || "?".into(),

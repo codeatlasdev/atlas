@@ -1,0 +1,23 @@
+{
+  "pt-BR": {
+    "cmd_github_account": "9d9d47cce07c",
+    "cmd_github_app": "0863114cb63b",
+    "cmd_github_ci_status": "20b425a67ca2",
+    "cmd_github_clone": "b7cfc7b17029",
+    "cmd_github_comment_prs": "9ad31c0c597b",
+    "cmd_github_none": "8d4ffdaa1e2a",
+    "cmd_github_old": "19fd5e44aea8",
+    "cmd_github_open_prs": "6ca76382df5d",
+    "cmd_github_title": "1b616c128f3a",
+    "cmd_github_why_app_not_installed": "4d7998e9e269",
+    "cmd_github_why_app_permission": "80082386e18b",
+    "cmd_github_why_isolated": "461414eada1f",
+    "cmd_github_why_no_access": "2d6eefd00b53",
+    "cmd_github_why_not_connected": "432bb1876b89",
+    "cmd_github_why_org_approval": "72cae308297b",
+    "cmd_github_why_read_only": "5e8b5420b019",
+    "cmd_github_why_scope": "6d5e4484e5d0",
+    "cmd_github_why_sso": "675de8ca8288",
+    "cmd_github_why_unreachable": "7674073e0a0b"
+  }
+}

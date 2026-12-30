@@ -247,12 +247,17 @@ pub fn run() -> i32 {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn dir(crew_dir: &Path) -> PathBuf {
+    crew_dir.join("shims")
+}
+
 /// `<crew dir>/shims`, with `gh` in it linked to `exe` (the `atlas` binary): the directory a crewmate that is not its
 /// own Linux user gets first on its `PATH`. A crewmate that is its own user cannot have `PATH` set by hostd (the spawn
 /// helper pins it), so the installer links `gh` into the helper's engine directory instead (`atlas crew install`).
 #[cfg(unix)]
 pub(crate) fn ensure_dir(crew_dir: &Path, exe: &Path) -> std::io::Result<PathBuf> {
-    let dir = crew_dir.join("shims");
+    let dir = dir(crew_dir);
     // tree-access: hostd's own directory in the crew dir, never a crewmate's tree
     std::fs::create_dir_all(&dir)?;
     let link = dir.join("gh");

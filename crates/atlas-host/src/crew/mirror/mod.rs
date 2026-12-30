@@ -25,7 +25,7 @@ use super::spawn::layout::Isolated;
 
 /// Answers a password prompt from the environment, for one origin only (see [`token_scope`]). Reset first: hostd's
 /// git must use nothing of the crew user's own setup.
-const HELPER: &str =
+pub(crate) const HELPER: &str =
     "!f() { echo username=x-access-token; echo \"password=$ATLAS_GIT_TOKEN\"; }; f";
 /// The origin the login may be sent to: `https://github.com` and nothing else (a project on another host, or a
 /// redirect to one, never gets the operator's GitHub token as a password). Tests may use a loopback server.

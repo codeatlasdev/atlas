@@ -87,8 +87,6 @@
 	"crew_workspace_github_sign_in_failed": "Error toast when the GitHub device sign-in on a crew server ended with an error and the server gave no reason.",
 	"crew_workspace_hero_favorite_label": "Accessible name of the large first mate button at the top of the sidebar; {name} is the crewmate.",
 	"crew_workspace_integration_detail_back_to_integrations": "Accessible name of the back arrow of an integration's detail page.",
-	"crew_workspace_integration_detail_integration_skills": "Accessible name of the list of skills on an integration's detail page.",
-	"crew_workspace_integration_detail_skills": "Title of the skills card on an integration's detail page.",
 	"crew_workspace_integration_detail_view_source": "Link on an integration's detail page: opens its source code.",
 	"crew_workspace_integration_detail_view_source_for_name": "Accessible name of the View source link; {name} is the integration.",
 	"crew_workspace_model_picker_choose": "Placeholder of the model picker once the gateway listed its models.",

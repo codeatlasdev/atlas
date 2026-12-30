@@ -13,6 +13,34 @@ import { m } from "#lib/i18n/m.ts";
 export interface ServerGithubStatus {
 	installed: boolean;
 	login: string | null;
+	/** The slug of the server's GitHub App, when it has one. Absent on an older hostd, like `can`. */
+	app?: string | null;
+	/** What the connection lets crewmates do, and why not (hostd checks the crewmates' repositories). */
+	can?: Record<GithubCapability, GithubAbility>;
+}
+
+export const GITHUB_CAPABILITIES = ["clone", "open_prs", "comment_prs", "ci_status"] as const;
+export type GithubCapability = (typeof GITHUB_CAPABILITIES)[number];
+
+export type GithubProblem =
+	| "not_connected"
+	| "scope"
+	| "org_approval"
+	| "sso"
+	| "no_access"
+	| "read_only"
+	| "app_not_installed"
+	| "app_permission"
+	| "isolated"
+	| "unreachable";
+
+export interface GithubAbility {
+	ok: boolean;
+	why?: GithubProblem;
+	/** `owner/name` of the repository the reason is about. */
+	repo?: string;
+	/** The GitHub page that fixes it. */
+	url?: string;
 }
 
 /** Active device-flow login for one crew server. */
@@ -58,10 +86,10 @@ class GitHubCrewStore {
 	isStarting(hostKey: string): boolean {
 		return this._starting.has(hostKey);
 	}
-	/** True when at least one crew server has a GitHub login. */
+	/** True when at least one crew server has a GitHub login or app. */
 	get connected(): boolean {
 		for (const s of this._statuses.values()) {
-			if (s.login) return true;
+			if (s.login || s.app) return true;
 		}
 		return false;
 	}
@@ -186,9 +214,8 @@ class GitHubCrewStore {
 	async logout(hostKey: string): Promise<boolean> {
 		try {
 			await hostCall("crew_github_logout", { host: hostKey });
-			const next = new Map(this._statuses);
-			next.set(hostKey, { installed: true, login: null });
-			this._statuses = next;
+			// An app may still be there: only the server knows what is left.
+			await this.loadServer(hostKey);
 			return true;
 		} catch (e) {
 			toast.error(errText(e));

@@ -1,10 +1,9 @@
 <script lang="ts">
-	/** IntegrationDetail — one integration's page: header, description, accounts (GitHub only) and its skills. */
-	import { ArrowLeft, Check, ExternalLink } from "@lucide/svelte";
+	/** IntegrationDetail — one integration's page: header, description and, for GitHub, what each server can do with it. */
+	import { ArrowLeft, ExternalLink } from "@lucide/svelte";
 	import BrandIcon from "#lib/crew/BrandIcon.svelte";
 	import CloseButton from "#lib/crew/integrations/CloseButton.svelte";
 	import GithubAccounts from "#lib/crew/integrations/GithubAccounts.svelte";
-	import IntegrationCard from "#lib/crew/integrations/IntegrationCard.svelte";
 	import type { Integration } from "#lib/crew/integrations.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -52,25 +51,7 @@
 <p class="detail-description">{integration.description}</p>
 
 {#if integration.id === "github"}
-	<GithubAccounts />
-
-	<IntegrationCard title={m.crew_workspace_integration_detail_skills()} count={integration.skills.length}>
-		<ul class="skills-list" aria-label={m.crew_workspace_integration_detail_integration_skills()}>
-			{#each integration.skills as skill (skill.label)}
-				<li class="skill-row" class:skill-row--unavailable={!skill.available}>
-					{#if skill.available}
-						<span class="skill-check" aria-hidden="true"><Check size={13} /></span>
-					{:else}
-						<span class="skill-soon" aria-label={m.crew_workspace_integrations_catalog_coming_soon()}>–</span>
-					{/if}
-					<span class="skill-label">{skill.label}</span>
-					{#if !skill.available}
-						<span class="skill-badge">{m.crew_workspace_integrations_catalog_coming_soon()}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	</IntegrationCard>
+	<GithubAccounts {onclose} />
 {/if}
 
 <style>
@@ -154,50 +135,5 @@
 		font-size: 13.5px;
 		color: var(--ca-text-secondary);
 		line-height: 1.5;
-	}
-
-	/* ─── Skills list ────────────────────────────────────────────── */
-	.skills-list {
-		list-style: none;
-		margin: 0;
-		padding: 4px 0;
-	}
-
-	.skill-row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 7px 14px;
-		font-size: 13px;
-		color: var(--ca-text-primary);
-	}
-
-	.skill-row--unavailable {
-		color: var(--ca-text-disabled);
-	}
-
-	.skill-check {
-		color: var(--ca-semantic-success);
-		flex: none;
-	}
-
-	.skill-soon {
-		width: 13px;
-		text-align: center;
-		color: var(--ca-text-disabled);
-		flex: none;
-	}
-
-	.skill-label {
-		flex: 1;
-	}
-
-	.skill-badge {
-		font-size: 10.5px;
-		padding: 2px 7px;
-		border-radius: 999px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		color: var(--ca-text-disabled);
-		white-space: nowrap;
 	}
 </style>

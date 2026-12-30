@@ -27,12 +27,14 @@
 
 mod agui;
 mod apt;
+mod ask;
 mod audit;
 mod binary;
 mod browsers;
 mod create;
 mod dry_run;
 mod first_mate;
+mod github;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -55,6 +57,8 @@ mod transfer;
 mod units;
 mod update;
 mod voice;
+
+use ask::{ask_yes_no, read_line};
 
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::PathBuf;
@@ -113,6 +117,8 @@ pub enum CrewCommands {
     Resources(Box<resources::ResourcesArgs>),
     /// Pull requests of a crew server: list the ready ones, merge them, watch one until it merges
     Prs(Box<prs::PrsArgs>),
+    /// What the server's GitHub connection lets its crewmates do
+    Github(Box<github::GithubArgs>),
     /// The tokens of a crew server's AG-UI endpoint: list, mint (for an app's end users too), revoke
     Agui(Box<agui::AguiArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
@@ -235,6 +241,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Prs(a) => a.run().await,
+            CrewCommands::Github(a) => a.run().await,
             CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,
@@ -368,22 +375,6 @@ impl AtlasCommand for UninstallArgs {
         println!("{}", transfer::gone_notice(&self.ssh_target, &inv));
         Ok(())
     }
-}
-
-fn read_line() -> Result<String> {
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    Ok(line)
-}
-
-/// A yes/no question on stderr; an empty answer is `default`. `y`/`yes`, and `s`/`sim` for the pt-BR `[S/n]`.
-fn ask_yes_no(question: &str, default: bool) -> Result<bool> {
-    eprint!("{question}");
-    std::io::stderr().flush().ok();
-    Ok(match read_line()?.trim().to_lowercase().as_str() {
-        "" => default,
-        a => matches!(a, "y" | "yes" | "s" | "sim"),
-    })
 }
 
 // ── export / import ───────────────────────────────────────────────────────────

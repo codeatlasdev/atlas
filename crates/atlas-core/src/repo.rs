@@ -112,7 +112,9 @@ pub fn key(url: &str) -> Option<String> {
 }
 
 /// `url` as it may be shown or handed to the app: no user, password, query or fragment. A path on disk is itself.
-/// `None` when what is left could still carry a secret (a password with a `/` in it reads as part of the path).
+/// `None` when what is left could still carry a secret (a password with a `/` in it reads as part of the path), and for
+/// `user:password@host:path`: without a scheme git reads `user` as the host and the rest as the path, so there is no
+/// part that is certainly the address.
 pub fn without_credentials(url: &str) -> Option<String> {
     let url = url.trim();
     let shown = if let Some((scheme, rest)) = url.split_once("://") {
@@ -128,6 +130,9 @@ pub fn without_credentials(url: &str) -> Option<String> {
         let slash = url.find('/').unwrap_or(url.len());
         match url[..slash].find(':') {
             Some(colon) if colon > 1 => {
+                if url[..slash].find('@').is_some_and(|at| at > colon) {
+                    return None;
+                }
                 let at = url[..slash].rfind('@').map_or(0, |at| at + 1);
                 url[at..].to_string()
             }
@@ -344,6 +349,8 @@ mod tests {
                 Some("ssh://github.com:2222/o/r"),
             ),
             ("git@github.com:o/r.git", Some("github.com:o/r.git")),
+            // To git this is the host `x-access-token`, not github.com: cutting at the `@` would show a remote that
+            // nothing uses, and `key` names no repository here either.
             ("x-access-token:ghp_SECRET@github.com:o/r", None),
             ("https://ghp/SECRET@github.com/o/r", None),
             ("/srv/git/r.git", Some("/srv/git/r.git")),

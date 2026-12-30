@@ -34,6 +34,16 @@ pub fn spawn_detached(cmd: &mut std::process::Command) -> io::Result<std::proces
     }
 }
 
+/// Pass on none of the handles this process was born with: Windows gives a child a copy of every inheritable handle of its
+/// parent, not only its input and output, and that child gives them to its own. A terminal host then held the pipe an update
+/// wrote to, and whoever read it waited for as long as the host lived (#1590). They stay ours to use, and `Command`
+/// still hands a child its own input and output. Call it first in `main`, before any other thread can start a child.
+/// No-op elsewhere: on Unix a child keeps only its first three files.
+pub fn keep_handles() {
+    #[cfg(windows)]
+    imp::keep_handles();
+}
+
 /// Spawn options that only mean something on one OS, for std and tokio commands alike.
 pub trait CommandExt {
     /// Windows: no console window (`CREATE_NO_WINDOW`), which a child of the console-less app would flash.

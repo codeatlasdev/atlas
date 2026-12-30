@@ -92,8 +92,8 @@ pub use signal::{interrupted, truncate_on_stop_signal, watch_interrupts};
 #[cfg(windows)]
 pub use spawn::shell_open;
 pub use spawn::{
-    CommandExt, detach, detach_tokio, no_new_privs, shell, shell_argv, shell_script, shell_tokio,
-    spawn_detached,
+    CommandExt, detach, detach_tokio, keep_handles, no_new_privs, shell, shell_argv, shell_script,
+    shell_tokio, spawn_detached,
 };
 #[cfg(windows)]
 pub use tasks::{adopt_task, ask_to_stop, end_tasks, own_group_tokio};

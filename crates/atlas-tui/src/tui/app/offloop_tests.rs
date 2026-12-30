@@ -12,9 +12,9 @@ use ratatui::layout::{Position, Size};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::{Event, EventHandler};
 use crate::runtime::manager::ServiceManager;
+use atlas_config::{ProjectConfig, ServiceDef};
 
 /// Answers the first request with 200 and then never answers again; counts the connections.
 async fn answers_once() -> (u16, Arc<AtomicUsize>) {
@@ -178,7 +178,7 @@ async fn detecting_devices_does_not_hold_the_loop() {
     let mut app = App::new(cfg, manager, rx, events, false);
     app.update(Message::ShowDevicePicker {
         action_key: 'i',
-        platform: crate::config::SessionPlatform::Android,
+        platform: atlas_config::SessionPlatform::Android,
     });
     app.execute_effects().await;
     assert!(

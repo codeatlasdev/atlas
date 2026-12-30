@@ -13,7 +13,7 @@ use atlas_core::taskcache::{Cache, Spec};
 use serde_json::{Value, json};
 
 use super::tools::{ToolResult, opt_str};
-use crate::config::{self, ActionConfig, ProjectConfig};
+use atlas_config::{ActionConfig, ProjectConfig};
 
 fn opt_str_list(args: &Value, k: &str) -> Result<Option<Vec<String>>, String> {
     match args.get(k) {
@@ -32,7 +32,7 @@ fn opt_str_list(args: &Value, k: &str) -> Result<Option<Vec<String>>, String> {
 }
 
 fn load(root: &Path) -> Result<ProjectConfig, String> {
-    config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map(|(c, _)| c)
         .map_err(|e| format!("{e:#}"))
 }

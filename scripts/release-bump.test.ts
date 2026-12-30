@@ -34,6 +34,9 @@ beforeAll(() => {
 		put(`crates/${name}/Cargo.toml`, `[package]\nname = "${name}"\nversion = "1.0.0-alpha.1"\nedition = "2021"\n\n[dependencies]\n${deps}`);
 		put(`crates/${name}/src/lib.rs`, "\n");
 	}
+	// A part with its own version and tags: the release leaves it where it is.
+	put("crates/atlas-deploy/Cargo.toml", '[package]\nname = "atlas-deploy"\nversion = "0.1.0"\nedition = "2021"\n');
+	put("crates/atlas-deploy/src/lib.rs", "\n");
 	put("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n## [1.0.0-alpha.1] - 2026-01-01\n\n### Added\n\n- First.\n");
 	put("changes/a-fix.md", "---\nsection: Fixed\nareas: cli\n---\n**A fix.** It works.\n");
 	sh("cargo", "generate-lockfile", "--offline", "--quiet");
@@ -97,6 +100,13 @@ const merged = (sha: string, list: string, headTree = "TREE") => ({
 });
 
 describe("the version bump of a fully tested parent", () => {
+	test("moves every crate but the ones with their own version", () => {
+		const at = (path: string) => sh("git", "show", `${bump}:${path}`);
+		expect(at("crates/atlas-core/Cargo.toml")).toContain('version = "1.0.0-alpha.2"');
+		expect(at("crates/atlas-deploy/Cargo.toml")).toContain('version = "0.1.0"');
+		expect(at("Cargo.lock")).toContain('name = "atlas-deploy"\nversion = "0.1.0"');
+	});
+
 	test("exactly what the release writes: the push skips its tests and the release gate does not wait", () => {
 		expect(script("ci-tested.ts", [bump], dispatched(parent)).out).toBe("true");
 		const gate = script("ci-passed.ts", [bump], dispatched(parent));

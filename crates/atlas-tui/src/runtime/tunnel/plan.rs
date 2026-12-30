@@ -5,20 +5,13 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::{PID_FILE, SSH_BIN_ENV};
-use crate::config::TunnelConfig;
+use super::PID_FILE;
 use crate::runtime::process;
+use atlas_config::TunnelConfig;
+use atlas_core::ssh::SSH_BIN_ENV;
 
 /// First reconnect delay; doubles up to `reconnect_cooldown`.
 pub(super) const BACKOFF_START: Duration = Duration::from_secs(5);
-
-/// The ssh executable: `$ATLAS_SSH_BIN` when set, else `ssh` from PATH.
-pub fn ssh_bin() -> String {
-    std::env::var(SSH_BIN_ENV)
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "ssh".to_string())
-}
 
 /// Argument vector for the forwarding ssh. `BatchMode` so it can never prompt
 /// on a terminal the TUI owns; `ExitOnForwardFailure` so a taken local port is

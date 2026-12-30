@@ -381,12 +381,12 @@ actions:
         let dir = project(BEFORE);
         let p = plan(dir.path()).unwrap();
         assert!(apply(&p).unwrap());
-        let (cfg, errors) = crate::config::load_checked(dir.path()).unwrap();
+        let (cfg, errors) = crate::load_checked(dir.path()).unwrap();
         assert!(errors.is_empty(), "{errors:?}");
-        let addresses = crate::runtime::manager::addresses_of(&cfg);
+        let addresses = cfg.addresses();
         let web = &cfg.services["web"];
         assert_eq!(
-            crate::config::refs::expand(&web.env["VITE_API_URL"], Some("web"), &addresses),
+            crate::refs::expand(&web.env["VITE_API_URL"], Some("web"), &addresses),
             "http://localhost:3001/v1"
         );
         // Nothing left to do: a second run finds no edit.
@@ -398,10 +398,10 @@ actions:
             .unwrap()
             .replace("    port: 3001\n", "    port: 4001\n");
         std::fs::write(&file, moved).unwrap();
-        let (cfg, _) = crate::config::load_checked(dir.path()).unwrap();
-        let addresses = crate::runtime::manager::addresses_of(&cfg);
+        let (cfg, _) = crate::load_checked(dir.path()).unwrap();
+        let addresses = cfg.addresses();
         assert_eq!(
-            crate::config::refs::expand(
+            crate::refs::expand(
                 &cfg.services["web"].env["VITE_API_URL"],
                 Some("web"),
                 &addresses

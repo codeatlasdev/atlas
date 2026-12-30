@@ -279,7 +279,7 @@ pub fn service_url(root_dir: &Path, service: &str) -> Result<UrlInfo, UrlError> 
             state: Some(if r.off { "off".into() } else { r.state }),
         });
     }
-    let (mut cfg, _) = crate::config::load_or_detect_in(root_dir, atlas_core::lang::DEFAULT)
+    let (mut cfg, _) = atlas_config::load_or_detect_in(root_dir, atlas_core::lang::DEFAULT)
         .map_err(|e| UrlError::Config(format!("{e:#}")))?;
     crate::runtime::proxy::adopt(&mut cfg, root_dir);
     let Some(addr) = cfg.address(service) else {
@@ -384,6 +384,22 @@ pub fn live_status(root_dir: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #881: a `routes:` entry is addressable by `atlas url` like a service with that port.
+    #[test]
+    fn a_route_has_a_service_url() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("atlas.yaml"),
+            "name: shop\nservices:\n  api:\n    command: 'mail'\n    port: 3001\nroutes:\n  mailpit: 8025\n",
+        )
+        .unwrap();
+        let url = service_url(dir.path(), "mailpit").unwrap();
+        assert_eq!(
+            (url.hostname.as_deref(), url.port),
+            (Some("mailpit.shop.localhost"), Some(8025))
+        );
+    }
 
     fn write_status(dir: &Path, pid: u32, updated_at: u64) {
         std::fs::create_dir_all(dir.join(".logs")).unwrap();

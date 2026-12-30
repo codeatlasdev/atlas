@@ -416,6 +416,20 @@ impl ProjectConfig {
         Some(self.address_scope().address(service, port))
     }
 
+    /// Where every service and `routes:` entry answers, by name.
+    pub fn addresses(&self) -> HashMap<String, atlas_core::address::ServiceAddress> {
+        let scope = self.address_scope();
+        self.services
+            .iter()
+            .map(|(name, def)| (name.clone(), scope.address(name, def.port)))
+            .chain(
+                self.routes
+                    .iter()
+                    .map(|(name, port)| (name.clone(), scope.address(name, Some(*port)))),
+            )
+            .collect()
+    }
+
     /// Every name with an address, services and `routes:` together, sorted: what `atlas url` accepts.
     pub fn addressable(&self) -> Vec<String> {
         let mut names: Vec<String> = self
@@ -752,7 +766,7 @@ impl ServiceDef {
             return self.command.clone();
         }
         let (r, port) = (self.remote.as_ref()?, self.port?);
-        Some(r.forward_command(&crate::runtime::tunnel::ssh_bin(), port))
+        Some(r.forward_command(&atlas_core::ssh::ssh_bin(), port))
     }
 
     /// The restart policy in effect: a `remote:` forward without an explicit one restarts

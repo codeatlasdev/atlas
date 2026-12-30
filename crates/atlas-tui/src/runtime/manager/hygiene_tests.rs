@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
+use atlas_config::{ProjectConfig, ServiceDef};
 use atlas_core::hygiene::{self, Kind, Owner, Registry, SESSION_ENV};
 use atlas_core::procs;
 

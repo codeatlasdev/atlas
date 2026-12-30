@@ -155,3 +155,13 @@ pub(crate) fn assert_null_in_status(
         assert_eq!(json.pointer(key), Some(&serde_json::Value::Null), "{key}");
     }
 }
+
+/// Give SIGPIPE back its Unix default, so a short-lived command piped into `head` ends quietly instead of panicking on
+/// the closed pipe. Call before any thread is spawned or anything is written; a no-op on Windows.
+pub fn default_sigpipe() {
+    // SAFETY: no handler of ours is replaced, only the ignore Rust installs.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}

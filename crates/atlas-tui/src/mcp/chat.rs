@@ -108,9 +108,9 @@ async fn act(root: &Path, args: &Value, caller: &Caller, tool: &str, argv: &[&st
         );
     };
     // English: a program reads this.
-    let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (cfg, _) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| format!("{e:#}"))?;
-    if let crate::config::Verdict::Denied(msg) = cfg.agents.decide("chat", conversation, &[]) {
+    if let atlas_config::Verdict::Denied(msg) = cfg.agents.decide("chat", conversation, &[]) {
         record(Outcome::Denied, Some(msg.clone()));
         return Err(msg);
     }

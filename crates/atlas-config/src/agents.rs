@@ -294,12 +294,12 @@ mod tests {
 
     #[test]
     fn project_config_parses_agents_and_defaults_to_open() {
-        let cfg: crate::config::ProjectConfig = serde_norway::from_str(
+        let cfg: crate::ProjectConfig = serde_norway::from_str(
             "name: p\nservices: { api: { command: x } }\nagents: { control: deny }",
         )
         .unwrap();
         assert_eq!(cfg.agents.control, Some(Mode::Deny));
-        let cfg: crate::config::ProjectConfig =
+        let cfg: crate::ProjectConfig =
             serde_norway::from_str("name: p\nservices: { api: { command: x } }").unwrap();
         assert!(cfg.agents.is_open());
     }

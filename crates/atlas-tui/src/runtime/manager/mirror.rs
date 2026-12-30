@@ -87,7 +87,7 @@ impl ServiceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ProjectConfig, ServiceDef};
+    use atlas_config::{ProjectConfig, ServiceDef};
 
     fn cfg() -> ProjectConfig {
         ProjectConfig {

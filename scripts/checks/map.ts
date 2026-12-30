@@ -28,7 +28,7 @@ const RUST = [
 	"scripts/term-agent-gen.ts",
 	"scripts/term-agent-judge.ts",
 	"docs/perf/terminal-linux-baseline.json",
-	"atlas.yaml", // crates/atlas-tui/src/config/tests.rs validates the repo's own config (include_str!)
+	"atlas.yaml", // crates/atlas-config/src/tests.rs validates the repo's own config (include_str!)
 	"testdata/crew/**", // the crew contract fixtures: atlas-host and atlas-desktop write and compare them
 ];
 
@@ -66,7 +66,7 @@ export const AREAS: Record<string, string[]> = {
 		"README.md",
 		"CHANGELOG.md",
 		"changes/**",
-		"crates/{atlas-cli,atlas-tui,atlas-desktop,atlas-host}/src/**",
+		"crates/{atlas-cli,atlas-config,atlas-deploy,atlas-tui,atlas-desktop,atlas-host}/src/**",
 		"crates/atlas-core/src/lang.rs",
 		"crates/atlas-desktop/Info.plist",
 	],
@@ -144,7 +144,7 @@ export const CI_RUNS_ALL: string[] = [".github/workflows/**", ".github/actions/*
 export const EMBEDS: [string, string][] = [
 	["apps/desktop/**", "atlas-desktop"],
 	["skills/**", "atlas-skills"],
-	["atlas.yaml", "atlas-tui"],
+	["atlas.yaml", "atlas-config"],
 	// The crew fixtures are written and compared by atlas-host's tests (and atlas-desktop's, which depends on it).
 	["testdata/crew/**", "atlas-host"],
 ];

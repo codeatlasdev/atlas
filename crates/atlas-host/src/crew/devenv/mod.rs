@@ -206,12 +206,7 @@ impl Devenv {
             .lock()
             .get(task_id)
             .and_then(|e| e.offset)
-            .map(|n| {
-                vec![(
-                    atlas_tui::config::PORT_OFFSET_ENV.to_string(),
-                    n.to_string(),
-                )]
-            })
+            .map(|n| vec![(atlas_config::PORT_OFFSET_ENV.to_string(), n.to_string())])
             .unwrap_or_default()
     }
 

@@ -41,7 +41,7 @@ pub fn routes_of(tree: &Tree, root: &Path, files: &[String]) -> Result<Vec<Strin
     let (declared, actions) = match tree {
         Tree::Own => {
             // The gate's reasons are machine text (stored, sent to the desktop as data): English.
-            let (cfg, _) = atlas_tui::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+            let (cfg, _) = atlas_config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
                 .map_err(|e| format!("{e:#}"))?;
             let actions: Vec<ActionInputs> = cfg
                 .actions
@@ -57,7 +57,7 @@ pub fn routes_of(tree: &Tree, root: &Path, files: &[String]) -> Result<Vec<Strin
         }
         Tree::Isolated(_) => {
             let declared = match tree.read_text(root, "atlas.yaml")? {
-                Some(yaml) => atlas_tui::config::affected_of(&yaml)
+                Some(yaml) => atlas_config::affected_of(&yaml)
                     .map_err(|e| format!("{e:#}"))?
                     .map(|a| a.declared()),
                 None => None,

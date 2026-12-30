@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
+use atlas_config::{DeployConfig, DeployTarget};
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
-use atlas_tui::config::{DeployConfig, DeployTarget};
 
 use super::remote::Remote;
 
@@ -25,13 +25,13 @@ pub(super) struct Ctx {
 impl Ctx {
     pub fn load(dir: &str, target: Option<&str>) -> Result<Self> {
         let start = PathBuf::from(expand_tilde(dir));
-        let root = atlas_tui::config::find_root(&start).with_context(|| {
+        let root = atlas_config::find_root(&start).with_context(|| {
             t!(
                 "cmd_deploy_ctx_no_atlas_yaml",
                 dir = start.display().to_string()
             )
         })?;
-        let project = atlas_tui::config::load(&root)?;
+        let project = atlas_config::load(&root)?;
         let cfg = project
             .deploy
             .with_context(|| t!("cmd_deploy_ctx_no_deploy_section"))?;
@@ -89,7 +89,7 @@ pub(super) fn step(msg: &str) {
 }
 
 pub(super) fn die(code: i32, msg: &str) -> ! {
-    eprintln!("{} {msg}", crate::chrome::error());
+    eprintln!("{} {msg}", atlas_i18n::chrome::error());
     std::process::exit(code);
 }
 

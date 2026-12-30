@@ -9,9 +9,9 @@ use ratatui::backend::TestBackend;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::manager::ServiceManager;
+use atlas_config::{ProjectConfig, ServiceDef};
 
 fn app(dir: &std::path::Path) -> App {
     let mut services = HashMap::new();

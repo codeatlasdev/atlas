@@ -42,7 +42,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 | Change | Where |
 |---|---|
 | a new `atlas` subcommand | `crates/atlas-cli/src/commands/` |
-| config, validation, schema | `crates/atlas-tui/src/config/` |
+| config, validation, schema | `crates/atlas-config/src/` |
 | scheduling, health, restarts | `crates/atlas-tui/src/runtime/manager/` |
 | MCP tools and resources | `crates/atlas-tui/src/mcp/` |
 | terminals, exec, files | `crates/atlas-host/` |

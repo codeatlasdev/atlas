@@ -6,7 +6,7 @@ import type { Found, Violation } from "../baseline.ts";
 import { lineOf, readText, rel, walk } from "../util.ts";
 
 /** User-facing crates; the baseline and the ratchet cover these `src` dirs. */
-export const RUST_DIRS = ["crates/atlas-cli/src", "crates/atlas-tui/src", "crates/atlas-desktop/src", "crates/atlas-host/src"];
+export const RUST_DIRS = ["crates/atlas-cli/src", "crates/atlas-tui/src", "crates/atlas-config/src", "crates/atlas-deploy/src", "crates/atlas-desktop/src", "crates/atlas-host/src"];
 
 const MACRO = /\b(?:println|eprintln|print|eprint|bail|anyhow)!\s*\(\s*/g;
 export const LETTERS = /\p{L}/u;

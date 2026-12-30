@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use atlas_tui::config::{DeployKind, DeployTarget};
+use atlas_config::{DeployKind, DeployTarget};
 
-use super::remote::shq;
+use atlas_core::ssh::shq;
 
 pub struct Plan<'a> {
     pub app: &'a str,

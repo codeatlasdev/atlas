@@ -21,7 +21,7 @@ use atlas_i18n::t;
 use clap::Args;
 
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::Remote;
+use atlas_deploy::remote::Remote;
 
 use super::binary;
 use super::browsers;

@@ -8,8 +8,8 @@ use tokio::sync::mpsc;
 
 use super::ServiceManager;
 use super::types::ManagerEvent;
-use crate::config::{DependsOn, ProjectConfig, RestartPolicy, ServiceDef};
 use crate::runtime::service::ServiceState;
+use atlas_config::{DependsOn, ProjectConfig, RestartPolicy, ServiceDef};
 
 fn svc(cmd: &str) -> ServiceDef {
     ServiceDef {
@@ -666,7 +666,7 @@ async fn autostart_false_is_not_booted_but_starts_on_demand() {
             (
                 "lazy",
                 ServiceDef {
-                    autostart: Some(crate::config::Autostart::No),
+                    autostart: Some(atlas_config::Autostart::No),
                     ..svc("sleep 30")
                 },
             ),
@@ -703,12 +703,12 @@ fn manager_selected(
             .collect::<HashMap<_, _>>(),
         ..Default::default()
     };
-    let req = crate::config::SelectionRequest {
+    let req = atlas_config::SelectionRequest {
         services: select.iter().map(|s| s.to_string()).collect(),
         profiles: vec![],
         no_deps,
     };
-    let selection = crate::config::resolve_selection(&config, &req).unwrap();
+    let selection = atlas_config::resolve_selection(&config, &req).unwrap();
     let (tx, rx) = mpsc::unbounded_channel();
     (
         ServiceManager::with_selection(PathBuf::from(dir.path()), &config, tx, &selection),
@@ -844,7 +844,7 @@ async fn status_file_carries_exit_code_restarts_and_uptime() {
 async fn a_service_named_on_the_command_line_boots_despite_autostart_false() {
     let dir = tempfile::tempdir().unwrap();
     let lazy = |cmd: &str| ServiceDef {
-        autostart: Some(crate::config::Autostart::No),
+        autostart: Some(atlas_config::Autostart::No),
         ..svc(cmd)
     };
     let (mut m, mut rx) = manager_selected(

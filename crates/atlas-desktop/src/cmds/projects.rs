@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use atlas_host::worktrees::naming::free_offset;
 use atlas_host::worktrees::tidy;
-use atlas_tui::{config, status};
+use atlas_tui::status;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 
@@ -125,21 +125,21 @@ struct Detail {
 fn read_config(
     root: &Path,
 ) -> (
-    Option<config::ProjectConfig>,
+    Option<atlas_config::ProjectConfig>,
     Option<String>,
     ConfigSourceView,
 ) {
     if root.join("atlas.yaml").is_file() {
-        return match config::load_checked(root) {
+        return match atlas_config::load_checked(root) {
             Ok((cfg, errs)) => (
                 Some(cfg),
-                (!errs.is_empty()).then(|| config::render_errors(&errs, "atlas.yaml")),
+                (!errs.is_empty()).then(|| atlas_config::render_errors(&errs, "atlas.yaml")),
                 ConfigSourceView::File,
             ),
             Err(err) => (None, Some(format!("{err:#}")), ConfigSourceView::File),
         };
     }
-    match config::load_or_detect(root) {
+    match atlas_config::load_or_detect(root) {
         Ok((cfg, _)) => (Some(cfg), None, ConfigSourceView::Detected),
         Err(err) => (None, Some(format!("{err:#}")), ConfigSourceView::Detected),
     }
@@ -389,7 +389,7 @@ fn probe(entries: &[Entry], picked: &Path) -> Result<Probe, String> {
     let found = root.join("atlas.yaml").is_file().then(|| root.clone());
     let name = found
         .as_deref()
-        .and_then(|r| config::load(r).ok())
+        .and_then(|r| atlas_config::load(r).ok())
         .map(|c| c.name)
         .or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| root.to_string_lossy().into_owned());

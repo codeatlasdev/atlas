@@ -741,7 +741,7 @@ fn dev() -> Result<()> {
             "{}",
             t!(
                 "cmd_desktop_dev_exited",
-                status = crate::chrome::exit_text(st)
+                status = atlas_i18n::chrome::exit_text(st)
             )
         );
     }

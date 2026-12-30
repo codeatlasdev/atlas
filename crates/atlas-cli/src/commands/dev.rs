@@ -59,7 +59,7 @@ impl AtlasCommand for DevArgs {
                 }
             }
         }
-        let select = atlas_tui::SelectionRequest {
+        let select = atlas_config::SelectionRequest {
             services: self.services,
             profiles: self.profiles,
             no_deps: self.no_deps,

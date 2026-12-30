@@ -115,8 +115,8 @@ mod tests {
     // `UPDATE_FIXTURES=1` regenerates it.
     #[test]
     fn service_json_carries_port_conflict_as_its_own_object_and_matches_the_fixture() {
-        use crate::config::{ProjectConfig, ServiceDef};
         use crate::runtime::port_conflict::PortConflict;
+        use atlas_config::{ProjectConfig, ServiceDef};
         let cfg = ProjectConfig {
             name: "t".into(),
             services: std::collections::HashMap::from([(
@@ -205,7 +205,7 @@ mod tests {
     }
 
     fn probed_manager() -> (tempfile::TempDir, ServiceManager) {
-        use crate::config::{ProjectConfig, ReadyProbe, ServiceDef};
+        use atlas_config::{ProjectConfig, ReadyProbe, ServiceDef};
         let def = |ready: Option<ReadyProbe>| ServiceDef {
             command: Some(crate::runtime::process::test_sh("sleep 30")),
             port: Some(3000),
@@ -320,7 +320,7 @@ mod tests {
     /// `UPDATE_FIXTURES=1` regenerates it.
     #[tokio::test]
     async fn service_memory_fixture_is_the_real_wire_output() {
-        use crate::config::{ProjectConfig, ServiceDef};
+        use atlas_config::{ProjectConfig, ServiceDef};
         const MB: u64 = 1 << 20;
         let def = |warn: Option<&str>| ServiceDef {
             command: Some(crate::runtime::process::test_sh("sleep 30")),

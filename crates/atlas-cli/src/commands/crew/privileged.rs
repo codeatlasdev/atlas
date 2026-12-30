@@ -9,7 +9,7 @@
 use anyhow::{Context, Result};
 use atlas_i18n::t;
 
-use crate::commands::deploy::remote::{Output, Remote};
+use atlas_deploy::remote::{Output, Remote};
 
 use super::binary;
 

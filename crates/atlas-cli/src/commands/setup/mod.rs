@@ -610,7 +610,7 @@ fn check_code(hooks_installed: bool, differs: bool) -> i32 {
 
 fn run_agent(agent: Agent, args: HarnessArgs) -> Result<()> {
     let env = Env::from_process()?;
-    let project_root = atlas_tui::config::find_root(&env.cwd);
+    let project_root = atlas_config::find_root(&env.cwd);
     let project_root = project_root.map(|r| r.canonicalize().unwrap_or(r));
 
     if args.refresh {

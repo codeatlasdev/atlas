@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use atlas_tui::config::ProjectConfig;
+use atlas_config::ProjectConfig;
 use serde_json::{Value, json};
 
 use super::create::hook_env;
@@ -58,7 +58,7 @@ mod tests {
     fn cfg(yaml: &str) -> (tempfile::TempDir, ProjectConfig) {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("atlas.yaml"), yaml).unwrap();
-        let c = atlas_tui::config::load(d.path()).unwrap();
+        let c = atlas_config::load(d.path()).unwrap();
         (d, c)
     }
 

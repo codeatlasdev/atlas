@@ -144,7 +144,7 @@ pub fn resolve(config: &ProjectConfig, req: &SelectionRequest) -> Result<Selecti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::project::{DependsOn, ServiceDef};
+    use crate::project::{DependsOn, ServiceDef};
 
     fn svc(deps: &[&str]) -> ServiceDef {
         ServiceDef {

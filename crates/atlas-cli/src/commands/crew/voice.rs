@@ -29,7 +29,7 @@ use atlas_i18n::t;
 use clap::{Args, Subcommand};
 
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::Output;
+use atlas_deploy::remote::Output;
 
 use super::browsers::TargetArgs;
 use super::layout::WHICH_USER;

@@ -63,7 +63,7 @@ use atlas_i18n::t;
 use clap::{Args, Subcommand};
 
 use super::AtlasCommand;
-use super::deploy::remote::Remote;
+use atlas_deploy::remote::Remote;
 use install::host_from_target;
 
 #[derive(Debug, Args)]

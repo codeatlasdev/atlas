@@ -61,9 +61,9 @@ impl ServiceManager {
 /// if the line signals a phase transition. Returns None for ordinary log lines.
 pub(super) fn detect_mobile_phase(
     line: &str,
-    platform: &crate::config::SessionPlatform,
+    platform: &atlas_config::SessionPlatform,
 ) -> Option<types::MobileBuildPhase> {
-    use crate::config::SessionPlatform;
+    use atlas_config::SessionPlatform;
     use types::MobileBuildPhase::*;
 
     // Shared: cargo output

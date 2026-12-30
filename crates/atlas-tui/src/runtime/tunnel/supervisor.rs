@@ -10,15 +10,16 @@ use tokio::sync::mpsc;
 
 use super::plan::{
     is_ssh_name, kill_pid, net_signature, next_backoff, pid_alive, reason_or,
-    should_reconnect_on_net_change, should_reuse, ssh_args, ssh_bin, ssh_identity,
+    should_reconnect_on_net_change, should_reuse, ssh_args, ssh_identity,
 };
 use super::{ALERT_NAME, LOG_NAME, PID_FILE, PidRecord, TunnelStatus};
-use crate::config::TunnelConfig;
 use crate::runtime::health;
 use crate::runtime::logs::{LogStream, spawn_line_pump};
 use crate::runtime::manager::ManagerEvent;
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
+use atlas_config::TunnelConfig;
+use atlas_core::ssh::ssh_bin;
 
 /// How long a freshly spawned ssh gets to open the local port.
 const READY_TIMEOUT: Duration = Duration::from_secs(15);

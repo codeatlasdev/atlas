@@ -1,12 +1,15 @@
+//! `atlas.yaml`: its types, loading, validation, migration and JSON Schema. No runtime, no UI: what reads the config
+//! (the deploy CLI, the runtime, the desktop) depends on this crate only.
+
 pub mod adhoc;
 mod affected;
 mod agents;
-pub mod explain;
 mod loader;
 pub mod migrate;
 mod project;
 pub mod refs;
 mod selection;
+mod size;
 mod validate;
 mod worktree_setup;
 
@@ -23,6 +26,7 @@ pub use project::{
     RestartPolicy, ServiceDef, SessionPlatform, TunnelConfig, grouped_actions,
 };
 pub use selection::{Selection, SelectionRequest, resolve as resolve_selection};
+pub use size::parse_size;
 pub use validate::{
     BUILTIN_KEYS, ConfigError, json_schema, render_errors, render_errors_in, warnings,
 };

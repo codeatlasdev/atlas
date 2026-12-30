@@ -340,8 +340,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App, hide_operation: bool) {
             .map(|p| p.label())
             .unwrap_or_else(|| t!("tui_runtime_widgets_phase_running"));
         let icon = match app.sessions.platforms.get(label) {
-            Some(crate::config::SessionPlatform::Ios) => " ",
-            Some(crate::config::SessionPlatform::Android) => " ",
+            Some(atlas_config::SessionPlatform::Ios) => " ",
+            Some(atlas_config::SessionPlatform::Android) => " ",
             None => "",
         };
         lead.push(Span::styled(

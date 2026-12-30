@@ -39,6 +39,7 @@ const _auditGroups = <String, AuditGroup>{
   'task_finished': AuditGroup.tasks,
   'config_changed': AuditGroup.config,
   'secret_set': AuditGroup.config,
+  'secret_read': AuditGroup.config,
   'memory_changed': AuditGroup.config,
   'profile_changed': AuditGroup.config,
   'engine_login_started': AuditGroup.config,
@@ -56,6 +57,7 @@ String auditKindLabelIn(AppLocalizations l, String kind) => switch (kind) {
   'task_finished' => l.mobile_crew_audit_crew_ops_models_task_finished,
   'config_changed' => l.mobile_crew_audit_crew_ops_models_setting_changed,
   'secret_set' => l.mobile_crew_audit_crew_ops_models_secret_set,
+  'secret_read' => l.mobile_crew_audit_kind_secret_read,
   'memory_changed' => l.mobile_crew_audit_kind_memory_changed,
   'profile_changed' => l.mobile_crew_audit_kind_profile_changed,
   'engine_login_started' => l.mobile_crew_audit_crew_ops_models_sign_started,
@@ -307,6 +309,8 @@ class AuditEntry {
         );
       case 'secret_set':
         return l.mobile_crew_audit_secret_set_line('${raw['name'] ?? '?'}');
+      case 'secret_read':
+        return l.mobile_crew_audit_secret_read_line('${raw['name'] ?? '?'}');
       case 'memory_changed':
         return l.mobile_crew_audit_memory_changed(
           raw['bytes'] ?? 0,

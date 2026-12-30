@@ -180,7 +180,7 @@ test("the first-run tour opens once every server answered and the crew is empty"
 });
 
 test("with no crew server no tour sets one up: this computer can host a crewmate", async () => {
-	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 	crewOnboarding.open = false;
 	localStorage.removeItem("crew:onboarding:seen");
 	crew.selected = null;

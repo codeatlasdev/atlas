@@ -143,6 +143,7 @@ fn starts_hostd(mut args: impl Iterator<Item = OsString>) -> bool {
 }
 
 fn main() {
+    atlas_core::sys::keep_handles();
     // The terminal keeper (#1568) is this binary under a hidden first argument, before anything else of `atlas`
     // starts: it is one small thread for as long as any terminal lives.
     #[cfg(unix)]

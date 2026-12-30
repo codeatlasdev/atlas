@@ -20,7 +20,16 @@
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { p, onAgent }: { p: ProjectView; onAgent?: (worktreeId: string) => void } = $props();
+	let {
+		p,
+		onAgent,
+		agentShown = false,
+	}: {
+		p: ProjectView;
+		onAgent?: (worktreeId: string) => void;
+		/** The tab on screen is an agent's: its own row is the one marked. */
+		agentShown?: boolean;
+	} = $props();
 
 	const w = $derived(ws.worktree(p.id));
 	const live = $derived(store.live[p.id]);
@@ -40,7 +49,7 @@
 	const label = $derived(p.parent ? (w?.name ?? p.root.split("/").pop()) : m.sidebar_worktree_row_main());
 	const branch = $derived(branchHint(p.branch, label ?? ""));
 	/** The selected row paints with its space's accent, which it carries itself: on `.app` it would restyle the chrome (#452). */
-	const active = $derived(ws.view === "worktree" && store.selected === p.id);
+	const active = $derived(ws.view === "worktree" && store.selected === p.id && !agentShown);
 
 	/** The `…` button: right-click on the row opens the same menu through it. */
 	let menuTrigger: HTMLButtonElement | undefined = $state();

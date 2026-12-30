@@ -66,6 +66,33 @@ fn apply_keeps_session_fields_across_events() {
     assert!(hub.apply("omp", &json!({"payload":{}})).is_none());
 }
 
+// Incident (2026-12-29): an omp typed by hand in a terminal was no agent anywhere in the app. The app makes the terminal the
+// agent's while it runs, so it has to hear when the agent left, and when another one came.
+#[test]
+fn a_client_hears_that_the_agent_left_the_terminal_and_that_one_came_back() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let mut say = |event: &str| {
+        hub.apply(
+            "omp",
+            &json!({"pane_key": "t1", "payload": {"event": event, "session_id": "s1"}}),
+        );
+        let mut last = Value::Null;
+        while let Ok(ev) = rx.try_recv() {
+            if ev["ev"] == "agent_status" {
+                last = ev["status"].clone();
+            }
+        }
+        last
+    };
+    assert!(say("session_start").get("ended").is_none());
+    say("agent_start");
+    say("agent_end");
+    assert_eq!(say("session_shutdown")["ended"], true);
+    assert!(say("session_start").get("ended").is_none());
+    assert_eq!(serde_json::to_value(hub.idle("t1")).unwrap()["ended"], true);
+}
+
 // Incident: an omp crewmate showed only "Working" / "Planning", never "Reading app.ts": omp's extension reports a tool
 // as `tool_call`, and hostd only turned Claude's `pre_tool_use`/`post_tool_use` into steps, so no crewmate task ever had one.
 #[test]

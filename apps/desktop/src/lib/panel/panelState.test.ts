@@ -17,7 +17,7 @@ const { default: ChartsProbe } = await import("../../../test/ChartsProbe.svelte"
 await mockModule(resolve(import.meta.dir, "./Charts.svelte"), () => ({ default: ChartsProbe }));
 await (
 	await import("../../../test/uiKit.ts")
-).useRealKit("Button", "Spinner", "EmptyState", "Tooltip", "Kbd");
+).useRealKit("Button", "ButtonGroup", "Spinner", "EmptyState", "Tooltip", "Kbd");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { metrics } = await import("./metrics.svelte.ts");

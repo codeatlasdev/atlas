@@ -50,9 +50,9 @@ impl Drop for Rig {
 }
 
 /// A turn: the session, one finished tool call, then it waits at the gate `go` and answers `words`. It notes its pid, and
-/// every earlier one that still runs.
+/// every earlier one that still runs. One that was killed and is not collected yet has a number and runs nothing.
 const TURN: &str = r#"if [ "$1" = auth ]; then echo '{"loggedIn": true}'; exit 0; fi
-for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+for p in $(cat $R/pids 2>/dev/null); do case "$(ps -o stat= -p $p)" in ""|Z*) ;; *) echo $p >> $R/overlap ;; esac; done
 echo $$ >> $R/pids
 echo '{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[]}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}'
@@ -608,7 +608,7 @@ async fn a_pending_permission_is_the_same_card_after_a_restart() {
 /// time) is refused: only the RPC is an engine at work.
 const OMP_PROBES: &str = r#"case "$1" in --help) echo "  --only-mcp"; exit 0;; --version) echo 16.0.0; exit 0;; models) echo '{"models":[{"provider":"anthropic","id":"m"}]}'; exit 0;; esac
 case "$*" in *"--mode rpc"*) ;; *) exit 1;; esac
-for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+for p in $(cat $R/pids 2>/dev/null); do case "$(ps -o stat= -p $p)" in ""|Z*) ;; *) echo $p >> $R/overlap ;; esac; done
 echo $$ >> $R/pids
 line() { IFS= read -r l && printf '%s\n' "$l" >> $R/input; }
 echo '{"type":"ready"}'
@@ -816,9 +816,19 @@ async fn kill_loop(engine: &str, turn: &str) {
         }
         assert_eq!(audit(&c, &id, "task_finished").await, 1, "round {round}");
         assert!(audit(&c, &id, "tool_call").await <= 1, "round {round}");
-        assert_eq!(rig.lines("overlap"), Vec::<String>::new(), "round {round}");
+        assert_eq!(
+            rig.lines("overlap"),
+            Vec::<String>::new(),
+            "round {round}: engines {:?}",
+            rig.engines()
+        );
         assert_chain(&c, &id).await;
         c.call("crewmate_delete", json!({"id": id})).await.unwrap();
+        // The next round's engine is another crewmate's: this one's end is not in its way.
+        wait_for("the round's engines to be ended", || {
+            !rig.engines().into_iter().any(alive)
+        })
+        .await;
     }
     eprintln!("kill loop ({engine}): {ROUNDS} rounds, {unknown} ended as unknown");
     // Only a kill inside the few writes that end a task leaves its delivery unknown.
@@ -826,9 +836,6 @@ async fn kill_loop(engine: &str, turn: &str) {
         unknown <= ROUNDS / 8,
         "{unknown} of {ROUNDS} ended as unknown"
     );
-    for pid in rig.engines() {
-        assert!(!alive(pid), "an engine was left running");
-    }
 }
 
 #[tokio::test]
@@ -842,7 +849,7 @@ async fn kill_loop_every_task_ends_once_with_its_words_once() {
 /// A fake codex that runs hostd's hooks as codex does: it reports in, asks before each command, and the stream shows a
 /// command after it was allowed. The second one is allowed before the gate `go` and shown after it.
 const CODEX: &str = r#"case "$1" in exec) ;; *) echo 'Logged in using ChatGPT'; exit 0;; esac
-for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+for p in $(cat $R/pids 2>/dev/null); do case "$(ps -o stat= -p $p)" in ""|Z*) ;; *) echo $p >> $R/overlap ;; esac; done
 echo $$ >> $R/pids
 gate() { echo "$1" | $ATLAS crew gate codex >/dev/null 2>>$R/gate.err || exit 1; }
 pre() { gate '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"'"$1"'"}}'; }
@@ -862,7 +869,7 @@ echo '{"type":"item.completed","item":{"id":"item_2","type":"agent_message","tex
 echo '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}'"#;
 
 const OPENCODE: &str = r#"case "$1" in run) ;; *) exit 0;; esac
-for p in $(cat $R/pids 2>/dev/null); do kill -0 $p 2>/dev/null && echo $p >> $R/overlap; done
+for p in $(cat $R/pids 2>/dev/null); do case "$(ps -o stat= -p $p)" in ""|Z*) ;; *) echo $p >> $R/overlap ;; esac; done
 echo $$ >> $R/pids
 echo '{"type":"step_start","sessionID":"ses_a","part":{"type":"step-start"}}'
 echo '{"type":"tool_use","sessionID":"ses_a","part":{"id":"p1","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}}'

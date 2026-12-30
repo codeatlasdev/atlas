@@ -101,11 +101,10 @@ impl AgentHub {
 
     /// The panes whose agent still runs: neither its session ended nor its program exited.
     pub(crate) fn live(&self) -> Vec<(String, AgentStatus)> {
-        let ended = self.ended.lock().clone();
         self.panes
             .lock()
             .iter()
-            .filter(|(pane, _)| !ended.contains(*pane))
+            .filter(|(_, st)| !st.ended)
             .map(|(pane, st)| (pane.clone(), st.clone()))
             .collect()
     }
@@ -540,10 +539,7 @@ fn tree_reply(
 impl AgentHub {
     /// What the agent of `pane` last said, unless its session ended or its program exited.
     pub(crate) fn live_status(&self, pane: &str) -> Option<AgentStatus> {
-        if self.ended.lock().contains(pane) {
-            return None;
-        }
-        self.status_of(pane)
+        self.status_of(pane).filter(|st| !st.ended)
     }
 
     /// The helpers of `st`'s session that still run. `None`: its files were not all read, so nothing can be said.

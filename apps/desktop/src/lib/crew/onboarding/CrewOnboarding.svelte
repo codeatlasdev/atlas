@@ -105,12 +105,10 @@
 	aria-label={m.crew_onboarding_atlas_crew_setup()}
 	data-testid="crew-onboarding"
 >
-	<!-- Progress bar + Skip -->
-	<div class="top-bar">
-		<div class="progress-track" role="progressbar" aria-valuenow={Math.round(ob.progress * 100)}>
-			<div class="progress-fill" style:width="{ob.progress * 100}%"></div>
-		</div>
-		<button class="skip-btn" onclick={ob.finish}>{m.crew_onboarding_skip()}</button>
+	<!-- The band of the window's own buttons: it moves the window and holds nothing to press (#1591). -->
+	<div class="title-band" data-tauri-drag-region></div>
+	<div class="progress-track" role="progressbar" aria-valuenow={Math.round(ob.progress * 100)}>
+		<div class="progress-fill" style:width="{ob.progress * 100}%"></div>
 	</div>
 
 	<!-- Two-column body -->
@@ -172,7 +170,7 @@
 				{/key}
 			</div>
 
-			<!-- Same row, same height, same slots on every step: Back left, primary right. -->
+			<!-- Same row, same height, same slots on every step: Back left, Skip and primary right. -->
 			<div class="footer" class:shadow={underFooter} data-testid="onboarding-footer">
 				<button
 					class="back-btn back-slot"
@@ -182,6 +180,7 @@
 				>
 					<ChevronLeft size={15} />{m.common_action_back()}
 				</button>
+				<button class="skip-btn" onclick={ob.finish}>{m.crew_onboarding_skip()}</button>
 				<button
 					class="primary-btn primary-slot"
 					data-testid="onboarding-primary"
@@ -242,22 +241,14 @@
 		min-width: 600px;
 	}
 
-	/* ─── Top bar ────────────────────────────────────────────────── */
-	.top-bar {
+	/* ─── Top ────────────────────────────────────────────────────── */
+	.title-band {
 		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		gap: 0;
-		height: 36px;
-		/* macOS: the traffic lights sit over the top ~40px of the window; keep the bar clear of them. */
-		margin-top: calc(var(--title-pad) + var(--title-row) - 8px);
-	}
-	:global(html.opaque-window) .top-bar {
-		margin-top: 0;
+		height: calc(var(--title-pad) + var(--title-row));
 	}
 
 	.progress-track {
-		flex: 1;
+		flex-shrink: 0;
 		height: 3px;
 		background: var(--ca-surface-sunken);
 	}
@@ -270,13 +261,15 @@
 
 	.skip-btn {
 		flex-shrink: 0;
-		padding: 8px 20px;
+		margin-left: auto;
+		height: 44px;
+		padding: 0 12px;
 		background: none;
 		border: none;
 		color: var(--ca-text-secondary);
-		font-size: 13px;
+		font-size: 14px;
 		cursor: pointer;
-		border-radius: 0;
+		border-radius: 8px;
 		transition: color 140ms;
 	}
 
@@ -330,8 +323,7 @@
 	.footer {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
+		gap: 12px;
 		box-sizing: border-box;
 		height: 84px;
 		padding: 0 clamp(32px, 6cqi, 96px) 0 clamp(48px, 9cqi, 140px);
@@ -344,6 +336,7 @@
 	}
 
 	.back-slot {
+		flex: none;
 		width: 88px;
 		justify-content: flex-start;
 	}
@@ -354,11 +347,14 @@
 		justify-content: center;
 		gap: 8px;
 		box-sizing: border-box;
-		width: 220px;
-		height: 44px;
-		padding: 0 20px;
+		/* As wide as the row leaves in a small or zoomed window, where a long label takes two lines. */
+		flex: 0 1 220px;
+		min-width: 0;
+		height: auto;
+		min-height: 44px;
+		padding: 4px 14px;
 		font-size: 14.5px;
-		white-space: nowrap;
+		line-height: 1.2;
 	}
 
 	.docs-link {

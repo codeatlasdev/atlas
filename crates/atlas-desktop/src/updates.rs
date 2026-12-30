@@ -12,9 +12,11 @@ use atlas_core::github::GithubError;
 use atlas_i18n::t;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::cmds::atlas_bin;
+
+mod until_exit;
+use until_exit::until_exit;
 
 const REPO: &str = "codeatlasdev/atlas";
 
@@ -472,25 +474,6 @@ pub async fn releases_between(from: String, to: String) -> Result<Vec<ReleaseNot
     .map_err(|e| e.to_string())?
 }
 
-/// Forward lines as `updates://log` (and `@@atlas` protocol lines as `updates://progress`);
-/// returns the last non-empty plain line (the error, on failure).
-async fn pump<R: tokio::io::AsyncRead + Unpin>(rd: R, app: AppHandle) -> String {
-    let mut lines = BufReader::new(rd).lines();
-    let mut last = String::new();
-    while let Ok(Some(l)) = lines.next_line().await {
-        let clean = atlas_tui::runtime::text::strip_ansi(&l);
-        if let Some(p) = parse_progress(&clean) {
-            let _ = app.emit("updates://progress", p);
-            continue;
-        }
-        if !clean.trim().is_empty() {
-            last = clean.clone();
-        }
-        let _ = app.emit("updates://log", clean);
-    }
-    last
-}
-
 /// Run an atlas CLI subcommand, streaming each output line as `updates://log`.
 /// Only one install runs at a time in this process; the CLI's own lock covers other processes.
 async fn stream(app: &AppHandle, args: &[&str]) -> Result<(), String> {
@@ -506,10 +489,16 @@ async fn stream(app: &AppHandle, args: &[&str]) -> Result<(), String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| t!("native_updates_cannot_run_atlas", error = e.to_string()))?;
-    let out = child.stdout.take().expect("piped");
-    let err = child.stderr.take().expect("piped");
-    let (_, last_err) = tokio::join!(pump(out, app.clone()), pump(err, app.clone()));
-    let st = child.wait().await.map_err(|e| e.to_string())?;
+    let (st, last_err) = until_exit(&mut child, |line| {
+        if let Some(p) = parse_progress(&line) {
+            let _ = app.emit("updates://progress", p);
+            return None;
+        }
+        let _ = app.emit("updates://log", &line);
+        (!line.trim().is_empty()).then_some(line)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if st.success() {
         Ok(())
     } else {

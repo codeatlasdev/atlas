@@ -30,7 +30,7 @@ await mockModule("@codeatlasdev/ui/charts", () => ({
 }));
 for (const f of ["PanelHeader", "PanelKpis", "PanelStatus"])
 	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
-await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
+await (await import("../../../test/uiKit.ts")).useRealKit("Button", "ButtonGroup", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { metrics } = await import("./metrics.svelte.ts");

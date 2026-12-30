@@ -8,6 +8,7 @@
 	"mobile_crew_automations_automation_editor_sheet_edit_automation": "Editar automação",
 	"mobile_crew_automations_automation_editor_sheet_new_automation": "Nova automação",
 	"mobile_crew_automations_automation_editor_sheet_prompt": "Prompt",
+	"mobile_crew_automations_automation_editor_sheet_rest_on_computer": "O restante desta automação é editado no computador.",
 	"mobile_crew_automations_automation_editor_sheet_trigger": "Gatilho",
 	"mobile_crew_automations_automation_editor_sheet_what_should_do_when": "O que {crewmateName} deve fazer quando isso disparar?",
 	"mobile_crew_automations_automations_at": "{dayLabel}, {timeLabel}{tzNote}",

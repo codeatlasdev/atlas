@@ -23,7 +23,9 @@ export async function bringBack(tabs: Tab[], list: PtySummary[]): Promise<PtySum
 			!p.returned.restored &&
 			tabs.some(
 				(t) =>
-					t.pty === p.pty && !t.watch && !(t.agent && t.session && p.returned?.command.kind !== "resume"),
+					t.pty === p.pty &&
+					!t.watch &&
+					!(t.agent && !t.typed && t.session && p.returned?.command.kind !== "resume"),
 			),
 	);
 	if (!lost.length) return list;
@@ -38,6 +40,13 @@ export function returnedIn(tabs: Tab[], ptys: Record<string, PtySummary>): Retur
 		const back = pty && !tab.watch ? ptys[pty]?.returned : undefined;
 		if (!pty || !back) return [];
 		if (back.command.kind === "resume") return [{ tab, pty, how: "run", line: back.command.line }];
-		return [{ tab, pty, how: tab.agent && tab.session && !back.restored ? "session" : "none", line: "" }];
+		return [
+			{
+				tab,
+				pty,
+				how: tab.agent && !tab.typed && tab.session && !back.restored ? "session" : "none",
+				line: "",
+			},
+		];
 	});
 }

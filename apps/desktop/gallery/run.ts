@@ -82,6 +82,8 @@ const LAYOUT_RULES = new Set<string>([
 	"under-scrim",
 	"over-modal",
 	"under-notice",
+	"under-window-buttons",
+	"uneven-pair",
 ]);
 
 async function open(page: Tab, url: string) {

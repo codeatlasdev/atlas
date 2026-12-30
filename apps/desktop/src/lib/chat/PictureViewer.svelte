@@ -363,10 +363,19 @@
 		font-size: 12.5px;
 	}
 	header {
+		/* With the viewer's own 8px, as tall as the band of the window's buttons: the picture starts under them. */
+		min-height: calc(var(--title-pad) + var(--title-row) - 8px);
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
+	}
+	/* The viewer covers the window, whose own buttons are drawn over it: left on macOS, right elsewhere (#1591). */
+	:global(html:not(.opaque-window)) header {
+		padding-left: var(--lights-inset);
+	}
+	:global(html.custom-chrome) header {
+		padding-right: var(--caption-controls);
 	}
 	.caption {
 		flex: 1;

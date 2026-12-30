@@ -4,37 +4,51 @@ library;
 /// The kind discriminant of a crewmate automation trigger.
 /// JSON: `{"type": "schedule", "cron": "…"}` etc. (serde tag = "type").
 sealed class TriggerKind {
-  const TriggerKind();
+  const TriggerKind([this.extra = const {}]);
+
+  /// The fields this build has no name for (and those the editor has no control for), written back untouched:
+  /// saving replaces the whole automation on the server.
+  final Map<String, dynamic> extra;
 
   factory TriggerKind.fromJson(Map<String, dynamic> j) {
     final type = j['type'] as String? ?? '';
+    Map<String, dynamic> rest(Set<String> known) => {
+      for (final e in j.entries)
+        if (e.key != 'type' && !known.contains(e.key)) e.key: e.value,
+    };
     return switch (type) {
-      'schedule' => ScheduleTrigger(cron: j['cron'] as String? ?? ''),
+      'schedule' => ScheduleTrigger(
+        cron: j['cron'] as String? ?? '',
+        extra: rest(const {'cron'}),
+      ),
       'interval' => IntervalTrigger(
         everySecs: (j['every_secs'] as num?)?.toInt() ?? 60,
+        extra: rest(const {'every_secs'}),
       ),
-      'webhook' => WebhookTrigger(token: j['token'] as String? ?? ''),
+      'webhook' => WebhookTrigger(
+        token: j['token'] as String? ?? '',
+        extra: rest(const {'token'}),
+      ),
       'github' => GithubTrigger(
         repo: j['repo'] as String? ?? '',
         events: (j['events'] as List?)?.cast<String>() ?? const [],
-        extra: {
-          for (final e in j.entries)
-            if (e.key != 'type' && e.key != 'repo' && e.key != 'events')
-              e.key: e.value,
-        },
+        extra: rest(const {'repo', 'events'}),
       ),
       'file' => FileTrigger(
         path: j['path'] as String? ?? '',
         glob: j['glob'] as String?,
+        extra: rest(const {'path', 'glob'}),
       ),
       'crewmate' => CrewmateTrigger(
         fromCrewmate: j['from_crewmate'] as String? ?? '',
         on: j['on'] as String? ?? 'done',
+        extra: rest(const {'from_crewmate', 'on'}),
       ),
       'service' => ServiceTrigger(
         projectDir: j['project_dir'] as String? ?? '',
         service: j['service'] as String? ?? '',
         on: j['on'] as String? ?? 'failed',
+        extra: rest(const {'project_dir', 'service', 'on'}),
       ),
       // A kind a newer crew server added: kept as it came, shown read-only, sent back unchanged on save.
       _ => UnknownTrigger(Map<String, dynamic>.of(j)),
@@ -54,46 +68,56 @@ class UnknownTrigger extends TriggerKind {
 }
 
 class ScheduleTrigger extends TriggerKind {
-  const ScheduleTrigger({required this.cron});
+  const ScheduleTrigger({
+    required this.cron,
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final String cron;
   @override
-  Map<String, dynamic> toJson() => {'type': 'schedule', 'cron': cron};
+  Map<String, dynamic> toJson() => {...extra, 'type': 'schedule', 'cron': cron};
 }
 
 class IntervalTrigger extends TriggerKind {
-  const IntervalTrigger({required this.everySecs});
+  const IntervalTrigger({
+    required this.everySecs,
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final int everySecs;
   @override
   Map<String, dynamic> toJson() => {
+    ...extra,
     'type': 'interval',
     'every_secs': everySecs,
   };
 }
 
 class WebhookTrigger extends TriggerKind {
-  const WebhookTrigger({required this.token});
+  const WebhookTrigger({
+    required this.token,
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final String token;
   @override
-  Map<String, dynamic> toJson() => {'type': 'webhook', 'token': token};
+  Map<String, dynamic> toJson() => {
+    ...extra,
+    'type': 'webhook',
+    'token': token,
+  };
 }
 
 class GithubTrigger extends TriggerKind {
   const GithubTrigger({
     required this.repo,
     required this.events,
-    this.extra = const {},
+    Map<String, dynamic> extra = const {},
     this.filters = const [],
-  });
+  }) : super(extra);
   final String repo;
   final List<String> events;
 
   /// The rules the issue or PR must all pass (`field`, `op`, `value`: a list), written only when there are some.
   final List<Map<String, dynamic>> filters;
 
-  /// The fields the editor has no control for (authors, allow_auto, handle, assignee, ...),
-  /// written back untouched: saving an edit replaces the whole automation on the server, so
-  /// dropping them reset `authors` and `allow_auto` to their defaults.
-  final Map<String, dynamic> extra;
   @override
   Map<String, dynamic> toJson() => {
     ...extra,
@@ -105,11 +129,16 @@ class GithubTrigger extends TriggerKind {
 }
 
 class FileTrigger extends TriggerKind {
-  const FileTrigger({required this.path, this.glob});
+  const FileTrigger({
+    required this.path,
+    this.glob,
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final String path;
   final String? glob;
   @override
   Map<String, dynamic> toJson() => {
+    ...extra,
     'type': 'file',
     'path': path,
     if (glob != null) 'glob': glob,
@@ -117,11 +146,16 @@ class FileTrigger extends TriggerKind {
 }
 
 class CrewmateTrigger extends TriggerKind {
-  const CrewmateTrigger({required this.fromCrewmate, required this.on});
+  const CrewmateTrigger({
+    required this.fromCrewmate,
+    required this.on,
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final String fromCrewmate;
   final String on; // 'done' | 'failed'
   @override
   Map<String, dynamic> toJson() => {
+    ...extra,
     'type': 'crewmate',
     'from_crewmate': fromCrewmate,
     'on': on,
@@ -133,12 +167,14 @@ class ServiceTrigger extends TriggerKind {
     required this.projectDir,
     required this.service,
     required this.on,
-  });
+    Map<String, dynamic> extra = const {},
+  }) : super(extra);
   final String projectDir;
   final String service;
   final String on; // 'failed' | 'recovered'
   @override
   Map<String, dynamic> toJson() => {
+    ...extra,
     'type': 'service',
     'project_dir': projectDir,
     'service': service,
@@ -160,7 +196,11 @@ class Trigger {
     this.limits = Limits.none,
     this.session,
     this.sendSession = false,
+    this.extra = const {},
   });
+
+  /// Fields of the trigger this build does not know, sent back as they came.
+  final Map<String, dynamic> extra;
   final String id;
   final TriggerKind kind;
   final bool enabled;
@@ -199,9 +239,34 @@ class Trigger {
     invalid: j['invalid'] as String?,
     limits: Limits.fromJson(j),
     session: j['session'] as String?,
+    extra: {
+      for (final e in j.entries)
+        if (!_known.contains(e.key)) e.key: e.value,
+    },
   );
 
+  static const _known = {
+    'id',
+    'kind',
+    'enabled',
+    'prompt',
+    'last_fired',
+    'tz',
+    'next_fire',
+    'invalid',
+    'session',
+    'cooldown_s',
+    'max_per_hour',
+    'max_queued',
+    'missed',
+    'quiet_ok',
+    'read_only',
+    'actions',
+    'card_timeout_minutes',
+  };
+
   Map<String, dynamic> toJson() => {
+    ...extra,
     'id': id,
     'kind': kind.toJson(),
     'enabled': enabled,
@@ -233,6 +298,7 @@ class Trigger {
     limits: limits ?? this.limits,
     session: session != null ? session() : this.session,
     sendSession: sendSession,
+    extra: extra,
   );
 }
 

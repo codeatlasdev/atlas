@@ -66,9 +66,11 @@ const REOPENABLE: Record<string, true> = {
 	pr: true,
 };
 
-export function snapshot(t: Omit<ClosedTab, "index">, index: number): ClosedTab | null {
+export function snapshot(t: Omit<ClosedTab, "index"> & { typed?: true }, index: number): ClosedTab | null {
 	if (!(t.kind in REOPENABLE)) return null;
-	const { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, conversation } = t;
+	const { kind, label, customLabel, path, url, argv, env, cwd, prNumber, conversation } = t;
+	// What comes back is the terminal; the agent somebody typed in it does not.
+	const agent = t.typed ? undefined : t.agent;
 	return { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, conversation, index };
 }
 

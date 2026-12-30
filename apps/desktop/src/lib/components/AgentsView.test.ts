@@ -46,9 +46,23 @@ test("clicking the activity of a closed tab opens the worktree it happened in", 
 	expect(ws.view).toBe("worktree");
 });
 
+test("a session whose tab and worktree are both gone has nowhere to go, and its line says so", () => {
+	const kept = ws.doc.feed;
+	ws.doc.feed = [{ ts: 1, worktreeId: "removed", tabId: "gone", agent: "omp", state: "done", text: "Bye" }];
+	const host = document.createElement("div");
+	document.body.append(host);
+	const view = flushSync(() => mount(AgentsView, { target: host, props: { mode: "agents" } }));
+	expect(host.querySelector("button.line").disabled).toBe(true);
+	unmount(view);
+	host.remove();
+	ws.doc.feed = kept;
+});
+
 // The header counted "1 total" above "No agent activity yet": only working agents were listed.
 test("every open agent is listed, whatever its state, and opens from there", () => {
-	ws.doc.tabs = [{ id: "idle1", worktreeId: "w", kind: "terminal", agent: "omp", pty: "p" }];
+	ws.doc.tabs = [
+		{ id: "idle1", worktreeId: "w", kind: "terminal", label: "omp", agent: "omp", pty: "p", createdAt: 1 },
+	];
 	ws.doc.feed = [];
 	const host = document.createElement("div");
 	document.body.append(host);

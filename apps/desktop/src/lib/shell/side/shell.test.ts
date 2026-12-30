@@ -51,7 +51,8 @@ test("both sidebars read in one order: the switch, the search, the places, then 
 		const el = render();
 		expect(order(el)).toEqual(["switch", "search", "settings"]);
 		const places = [...el.querySelectorAll("[data-side='place']")];
-		expect(places.length).toBeGreaterThanOrEqual(2);
+		// Projects has one, Agents: its list and its board are two looks of one page.
+		expect(places.length).toBeGreaterThanOrEqual(1);
 		// Every place says its name.
 		for (const p of places) expect(p.textContent.trim()).toMatch(/\p{L}{3}/u);
 		expect(el.querySelector("[data-side='search'] input").placeholder).not.toBe("");

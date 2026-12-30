@@ -5,7 +5,16 @@
 import { source } from "./source.ts";
 
 export type LayoutRule =
-	"spill" | "offscreen" | "overlap" | "cut" | "off-line" | "under-scrim" | "over-modal" | "under-notice";
+	| "spill"
+	| "offscreen"
+	| "overlap"
+	| "cut"
+	| "off-line"
+	| "under-scrim"
+	| "over-modal"
+	| "under-notice"
+	| "under-window-buttons"
+	| "uneven-pair";
 
 export interface LayoutFinding {
 	rule: LayoutRule;
@@ -33,20 +42,20 @@ const shown = (el: Element) =>
 
 const clear = (color: string) => color === "transparent" || /^rgba\(.*,\s*0\)$|\/\s*0\)$/.test(color);
 
+const edged = (css: CSSStyleDeclaration) =>
+	!clear(css.backgroundColor) ||
+	css.backgroundImage !== "none" ||
+	css.boxShadow !== "none" ||
+	["Top", "Right", "Bottom", "Left"].some(
+		(side) =>
+			parseFloat(css.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 &&
+			!clear(css.getPropertyValue(`border-${side.toLowerCase()}-color`)),
+	);
+
 /** Does the element draw an edge a person sees: is text past it "outside the box"? */
 function boxed(el: Element, css: CSSStyleDeclaration) {
 	if (css.display === "inline" || css.display === "contents") return false;
-	if (el.matches("button, input, select, textarea, td, th, dialog, .ca-floating")) return true;
-	return (
-		!clear(css.backgroundColor) ||
-		css.backgroundImage !== "none" ||
-		css.boxShadow !== "none" ||
-		["Top", "Right", "Bottom", "Left"].some(
-			(side) =>
-				parseFloat(css.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 &&
-				!clear(css.getPropertyValue(`border-${side.toLowerCase()}-color`)),
-		)
-	);
+	return el.matches("button, input, select, textarea, td, th, dialog, .ca-floating") || edged(css);
 }
 
 /** The outermost ancestor that hands down the inherited value which keeps the line from breaking or centres it. */
@@ -228,7 +237,10 @@ function middle(node: Text, line: DOMRect) {
 			'H<span style="display:inline-block;width:0;height:1cap;vertical-align:baseline"></span>';
 		document.body.append(probe);
 		const cap = probe.lastElementChild!.getBoundingClientRect();
-		metrics = { baseline: cap.bottom - textRects(probe.firstChild!)[0].top, cap: cap.height };
+		metrics = {
+			baseline: cap.bottom - textRects(probe.firstChild!)[0].top,
+			cap: cap.height,
+		};
 		probe.remove();
 		fonts.set(font, metrics);
 	}
@@ -293,7 +305,9 @@ function offLine(add: (f: LayoutFinding) => void) {
 			if (line.left < box.right - SLACK && line.right > box.left + SLACK) continue;
 			if (Math.min(line.bottom, box.bottom) - Math.max(line.top, box.top) < box.height / 3) continue;
 			// A paragraph, or a title over a second line: the icon answers to the block, not to one line.
-			if (rects.some((r) => Math.abs(r.top - line.top) > 1)) break;
+			const block = [...row.children].find((c) => c.contains(node) && !c.contains(icon));
+			const lines = block ? [...texts(block)].flatMap((t) => textRects(t)) : rects;
+			if (lines.some((r) => Math.abs(r.top - line.top) > line.height / 2)) break;
 			const at = drawn(icon);
 			if (at === undefined) break;
 			const off = at - middle(node, line);
@@ -329,7 +343,11 @@ function stamp(records: MutationRecord[]) {
 	}
 }
 const arrivals = new MutationObserver(stamp);
-arrivals.observe(document, { subtree: true, childList: true, characterData: true });
+arrivals.observe(document, {
+	subtree: true,
+	childList: true,
+	characterData: true,
+});
 for (const [proto, method] of [
 	[globalThis.HTMLDialogElement?.prototype, "showModal"],
 	[globalThis.HTMLElement?.prototype, "showPopover"],
@@ -424,9 +442,87 @@ function underNotice(add: (f: LayoutFinding) => void) {
 	}
 }
 
+/**
+ * The window's own buttons are drawn over every screen: the traffic lights on the left on macOS, and on Windows and most
+ * of Linux what `WindowControls` draws on the right. Nothing of a screen that takes the whole window is under them: a
+ * press meant for its Close or Skip closed the window (#1591). Judged for both systems, whatever this one is.
+ */
+function underWindowButtons(add: (f: LayoutFinding) => void) {
+	const full = (r: DOMRect) =>
+		r.left <= SLACK && r.top <= SLACK && r.right >= innerWidth - SLACK && r.bottom >= innerHeight - SLACK;
+	const covers = [...document.querySelectorAll("[data-native-cover]")].filter(
+		(el) => shown(el) && full(el.getBoundingClientRect()),
+	);
+	if (!covers.length) return;
+	const root = document.documentElement;
+	const was = root.className;
+	const band = document.createElement("div");
+	document.body.append(band);
+	for (const [system, side, width] of [
+		["macOS", "left", "var(--lights-inset, 70px)"],
+		["Windows", "right", "var(--caption-controls, 138px)"],
+	] as const) {
+		// The classes app.html gives the page there.
+		root.classList.toggle("opaque-window", system === "Windows");
+		root.classList.toggle("custom-chrome", system === "Windows");
+		band.style.cssText = `position:fixed;visibility:hidden;top:0;${side}:0;width:${width};height:calc(var(--title-pad, 8px) + var(--title-row, 40px))`;
+		const b = band.getBoundingClientRect();
+		const under = (r: DOMRect) =>
+			Math.min(r.right, b.right) - Math.max(r.left, b.left) > SLACK &&
+			Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > SLACK;
+		for (const cover of covers) {
+			const drawn: [Element, DOMRect[]][] = [];
+			for (const node of texts(cover)) drawn.push([node.parentElement!, textRects(node)]);
+			// A backdrop that takes a press anywhere is not a button somebody aims at.
+			for (const el of cover.querySelectorAll(CONTROLS))
+				if (!full(el.getBoundingClientRect())) drawn.push([el, [el.getBoundingClientRect()]]);
+			for (const [el, rects] of drawn)
+				if (shown(el) && rects.some(under))
+					add({
+						rule: "under-window-buttons",
+						selector: name(el),
+						source: source(el),
+						detail: `under the window's own buttons on ${system}: hard to read, and a press closes the window`,
+					});
+		}
+	}
+	band.remove();
+	root.className = was;
+}
+
+/** Two buttons that touch (Start and its arrow) are one thing to the eye: the same top and the same bottom. */
+function uneven(add: (f: LayoutFinding) => void) {
+	const press = "button, a[href], [role=button]";
+	for (const el of document.body.querySelectorAll(press)) {
+		const next = el.nextElementSibling;
+		const other = next?.matches(press) ? next : next?.querySelector(press);
+		if (!other || !shown(el) || !shown(other)) continue;
+		const [a, b] = [el.getBoundingClientRect(), other.getBoundingClientRect()];
+		if (Math.abs(b.left - a.right) > 2 || Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top)) continue;
+		if (!edged(getComputedStyle(el)) || !edged(getComputedStyle(other))) continue;
+		if (Math.abs(a.top - b.top) > 0.5 || Math.abs(a.bottom - b.bottom) > 0.5)
+			add({
+				rule: "uneven-pair",
+				selector: name(other),
+				source: source(other),
+				detail: `${b.height.toFixed(1)} px tall beside ${name(el)}, which is ${a.height.toFixed(1)}: use the kit's ButtonGroup with two of the same button`,
+			});
+	}
+}
+
 export function layout(): LayoutFinding[] {
 	const found = new Map<string, LayoutFinding>();
 	const add = (f: LayoutFinding) => void found.set(`${f.rule}|${f.selector}|${f.source}`, f);
-	for (const rule of [escaped, offscreen, overlapping, offLine, layers, underNotice]) rule(add);
+	for (const rule of [
+		escaped,
+		offscreen,
+		overlapping,
+		offLine,
+		layers,
+		underNotice,
+		underWindowButtons,
+		uneven,
+	])
+		rule(add);
 	return [...found.values()];
 }

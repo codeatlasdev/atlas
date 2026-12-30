@@ -28,6 +28,8 @@ export interface Tab {
 	path?: string;
 	url?: string;
 	agent?: string;
+	/** The agent was typed by hand in a plain terminal: the tab is the agent's only while it runs there. */
+	typed?: true;
 	/** The agent's own session, as its resume flag takes it: Restart continues it. */
 	session?: string;
 	prNumber?: number;
@@ -88,6 +90,8 @@ export interface FeedEntry {
 	agent: string;
 	state: string;
 	text?: string;
+	/** The agent's own session: the same one goes on in another tab after a resume. */
+	session?: string;
 }
 
 /** A removed worktree's workspace state, see `goneStash.ts`. */

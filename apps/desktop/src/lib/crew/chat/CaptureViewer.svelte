@@ -119,6 +119,13 @@
 		gap: 12px;
 		font-size: 13px;
 	}
+	/* The viewer covers the window, whose own buttons are drawn over it: left on macOS, right elsewhere (#1591). */
+	:global(html:not(.opaque-window)) header {
+		padding-left: var(--lights-inset);
+	}
+	:global(html.custom-chrome) header {
+		padding-right: var(--caption-controls);
+	}
 	.caption {
 		font-weight: 600;
 	}

@@ -56,3 +56,19 @@ for (const opensFirst of [true, false]) {
 		expect(localStorage.getItem("crew:onboarding:seen")).toBe("1");
 	});
 }
+
+// Skip is one press beside the main button: an address typed before it was gone when the setup was opened again.
+test("the address typed for a server is still there after Skip, and gone once a server was added", async () => {
+	const { Onboarding } = await import("./onboarding.svelte.ts");
+	const first = new Onboarding(() => {});
+	first.sshTarget = "me@box";
+	first.portText = "2222";
+	first.sshPassword = "secret";
+	first.finish();
+	const again = new Onboarding(() => {});
+	expect([again.sshTarget, again.portText, again.sshPassword]).toEqual(["me@box", "2222", ""]);
+	again.launchedNow = "ssh:atlas-crew@box";
+	again.finish();
+	const next = new Onboarding(() => {});
+	expect([next.sshTarget, next.portText]).toEqual(["", "22"]);
+});

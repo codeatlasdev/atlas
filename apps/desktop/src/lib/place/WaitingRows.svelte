@@ -4,14 +4,16 @@
 	 * for (held calls, questions, parked cards, budget stops, failed tasks, pull requests ready), each answered where it
 	 * stands or one click from where it is answered.
 	 */
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { ChevronRight } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { clock } from "#lib/clock.svelte.ts";
 	import { ageMs, type AttentionEntry } from "#lib/crew/attention.ts";
 	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
-	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import FaceMark from "#lib/crew/FaceMark.svelte";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+	import { loadOrigins, projectOfMate } from "#lib/place/origins.svelte.ts";
 	import { deliveriesText } from "#lib/crew/chat/taskNotes.ts";
 	import { fmtElapsed } from "#lib/crew/chat/taskView.ts";
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
@@ -42,65 +44,98 @@
 	const project = (id: string) => store.projects.find((p) => p.id === id)?.name ?? "";
 	const there = (worktreeId: string) => computers.elsewhere(ws.worktree(worktreeId)?.computer)?.name;
 
+	$effect(() => {
+		if (entries.length) loadOrigins(store.projects);
+	});
+
+	// Oldest first, whoever waits.
+	const items = $derived(
+		[
+			...agents.map((a) => ({ key: a.tab.id, since: a.since, a, x: null })),
+			...entries.map((x) => ({ key: `${x.hostKey}:${x.entry.id}`, since: x.entry.since, a: null, x })),
+		].sort((p, q) => p.since - q.since),
+	);
+
+	/** The task a crew entry is about: its question is there, not in the list of what waits. */
+	const taskOf = (hostKey: string, e: AttentionEntry) =>
+		crew.boardTasks.get(crewmateKey(hostKey, e.crewmateId))?.find((t) => t.id === e.taskId);
+	const read = new Set<string>();
+	$effect(() => {
+		for (const { hostKey, entry } of entries) {
+			if ((entry.kind !== "question" && entry.kind !== "card") || read.has(entry.id)) continue;
+			read.add(entry.id);
+			untrack(() => void (taskOf(hostKey, entry) || crew.refreshCrewmateBoardTasks(entry.crewmateId)));
+		}
+	});
+
 	function open(hostKey: string, crewmateId: string, taskId: string) {
 		void crewNav.openChat(hostKey, crewmateId, taskId);
 	}
 </script>
 
 <ul>
-	{#each agents as a (a.tab.id)}
-		<li data-kind="agent">
-			<div class="item">
-				<button class="entry" onclick={() => showAgent(a.tab)}>
-					<span class="face agent" aria-hidden="true"><AgentLogo agent={a.agent} size={18} /></span>
-					<span class="what">{a.name}</span>
-					<span class="means">{[project(a.repoId), there(a.at), a.said].filter(Boolean).join(" · ")}</span>
-					<span class="age"
-						>{m.crew_run_attention_waiting({ age: fmtElapsed(Math.max(0, now - a.since)) })}</span
+	{#each items as { key, a, x } (key)}
+		{#if a}
+			<li data-kind="agent">
+				<div class="item">
+					<button class="entry" onclick={() => showAgent(a.tab)}>
+						<span class="face agent" aria-hidden="true"><AgentLogo agent={a.agent} size={18} /></span>
+						<span class="what">{a.name}</span>
+						<span class="means">{[project(a.repoId), there(a.at), a.said].filter(Boolean).join(" · ")}</span>
+						<span class="age"
+							>{m.crew_run_attention_waiting({ age: fmtElapsed(Math.max(0, now - a.since)) })}</span
+						>
+						<ChevronRight class="go" size={16} aria-hidden="true" />
+					</button>
+					<div class="act">
+						<Button size="sm" onclick={() => showAgent(a.tab)}>{m.place_answer()}</Button>
+					</div>
+				</div>
+			</li>
+		{:else if x}
+			{@const { hostKey, entry, readAt } = x}
+			{@const task = taskOf(hostKey, entry)}
+			{@const mate = crew.allCrewmates.find(
+				(x) => x.hostKey === hostKey && x.crewmate.id === entry.crewmateId,
+			)?.crewmate}
+			<li data-kind={entry.kind}>
+				<div class="item">
+					<button
+						class="entry"
+						aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
+						onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
 					>
-					<ChevronRight class="go" size={16} aria-hidden="true" />
-				</button>
-				<div class="act">
-					<Button size="sm" onclick={() => showAgent(a.tab)}>{m.place_answer()}</Button>
+						<span class="face" aria-hidden="true">
+							<FaceMark seed={entry.crewmateId} look={mate?.look} state="needs_you" size={28} />
+						</span>
+						<span class="what">{attentionTitle(entry, task)}</span>
+						<span class="means">
+							{[
+								entry.crewmateName,
+								projectOfMate(hostKey, entry.crewmateId),
+								// A question shown in full says what answering takes.
+								attentionTitle(entry, task) === attentionTitle(entry) ? answerMeaning(entry) : undefined,
+								whoLine(entry, sharedPeople(hostKey)?.people, everyone),
+								deliveriesText({ deliveries: entry.unreached }, entry.forMember),
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+						<span class="age">
+							{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
+						</span>
+						<ChevronRight class="go" size={16} aria-hidden="true" />
+					</button>
+					<div class="act">
+						<AttentionActions
+							{hostKey}
+							{entry}
+							onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
+						/>
+					</div>
 				</div>
-			</div>
-		</li>
-	{/each}
-	{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
-		{@const mate = crew.allCrewmates.find(
-			(x) => x.hostKey === hostKey && x.crewmate.id === entry.crewmateId,
-		)?.crewmate}
-		<li data-kind={entry.kind}>
-			<div class="item">
-				<button
-					class="entry"
-					aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
-					onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
-				>
-					<span class="face" aria-hidden="true">
-						<CrewmateFace seed={entry.crewmateId} look={mate?.look} state="needs_you" size={32} />
-					</span>
-					<span class="what">{attentionTitle(entry)}</span>
-					<span class="means">
-						{[
-							entry.crewmateName,
-							answerMeaning(entry),
-							whoLine(entry, sharedPeople(hostKey)?.people, everyone),
-							deliveriesText({ deliveries: entry.unreached }, entry.forMember),
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					</span>
-					<span class="age">
-						{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
-					</span>
-					<ChevronRight class="go" size={16} aria-hidden="true" />
-				</button>
-				<div class="act">
-					<AttentionActions {hostKey} {entry} onopen={() => open(hostKey, entry.crewmateId, entry.taskId)} />
-				</div>
-			</div>
-		</li>
+			</li>
+		{/if}
 	{/each}
 </ul>
 

@@ -34,6 +34,10 @@ const projectOf = (repoId: string) => store.projects.find((p) => p.id === repoId
 const engineOf = (agent: string) => builtinAgent(agent)?.label ?? agent;
 const line = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
 
+/** What waits is oldest first, as on every list of it; the rest keeps its own order. */
+const waitingFirst = (a: PaletteItem, b: PaletteItem) =>
+	a.rank! - b.rank! || (a.rank === 0 ? (a.since ?? Infinity) - (b.since ?? Infinity) || 0 : 0);
+
 export function goItems(): PaletteItem[] {
 	const agentsByTab = new Map(openAgents().map((a) => [a.tab.id, a]));
 	// The tab looked at last comes first among equals.
@@ -54,6 +58,7 @@ export function goItems(): PaletteItem[] {
 				{
 					id: tab.id,
 					rank,
+					since: a?.since,
 					group: [
 						m.crew_chat_header_needs_you(),
 						m.crew_chat_header_working(),
@@ -70,8 +75,7 @@ export function goItems(): PaletteItem[] {
 					run: (split) => goTab(tab.id, split),
 				},
 			];
-		})
-		.sort((a, b) => a.rank! - b.rank!);
+		});
 
 	const shown = new Set(ws.doc.tabs.map((t) => t.conversation));
 	const worktreeAt = new Map(ws.doc.worktrees.map((w) => [w.path, w]));
@@ -101,6 +105,7 @@ export function goItems(): PaletteItem[] {
 	const mates = crewWaiting.mates.map((c): PaletteItem => ({
 		id: `crewmate:${c.hostKey}:${c.id}`,
 		rank: c.rank,
+		since: c.since,
 		group: [m.crew_chat_header_needs_you(), m.crew_chat_header_working(), m.place_group_crewmates()][c.rank]!,
 		label: c.name,
 		description: c.role.split("\n", 1)[0],
@@ -111,7 +116,7 @@ export function goItems(): PaletteItem[] {
 				crewNav.openChat(c.hostKey, c.id),
 			),
 	}));
-	return [...open, ...closed, ...mates].sort((a, b) => a.rank! - b.rank!);
+	return [...open, ...closed, ...mates].sort(waitingFirst);
 }
 
 /** Jump palette: recent terminals and worktrees, every worktree by repo, then the commands. */

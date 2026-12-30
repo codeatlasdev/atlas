@@ -146,3 +146,13 @@ test("crewmates are listed with the chats, the one that needs you first", () => 
 		crewWaiting.mates = [];
 	}
 });
+
+test("what waits is listed oldest first", () => {
+	const mate = (id, name, since) => ({ hostKey: "", id, name, role: "", rank: 0, since });
+	crewWaiting.mates = [mate("n", "Nami", 2000), mate("z", "Zoro", 1000)];
+	const names = jumpItems()
+		.filter((i) => i.face)
+		.map((i) => i.label);
+	crewWaiting.mates = [];
+	expect(names).toEqual(["Zoro", "Nami"]);
+});

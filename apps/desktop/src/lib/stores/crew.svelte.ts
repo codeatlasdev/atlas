@@ -1171,8 +1171,8 @@ class CrewStore {
 		this.boardLoading = false;
 	}
 
-	/** Refresh one crewmate's board tasks when a `crewmate_task` event fires while the board is open. */
-	private async refreshCrewmateBoardTasks(crewmateId: string): Promise<void> {
+	/** Read one crewmate's tasks into `boardTasks` again. */
+	async refreshCrewmateBoardTasks(crewmateId: string): Promise<void> {
 		const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
 		if (!entry) return;
 		const { hostKey, crewmate } = entry;
@@ -1944,7 +1944,10 @@ $effect.root(() => {
 		crewWaiting.count = crew.waitingCount;
 	});
 	$effect(() => {
+		const asks = crew.attentionEntries;
 		crewWaiting.mates = crew.activeCrewmates.map(({ hostKey, crewmate }) => ({
+			// Its oldest open ask: what waits is listed oldest first.
+			since: asks.find((x) => x.hostKey === hostKey && x.entry.crewmateId === crewmate.id)?.entry.since,
 			hostKey,
 			id: crewmate.id,
 			name: crewmate.name,

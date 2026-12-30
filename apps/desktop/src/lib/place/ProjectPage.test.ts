@@ -218,3 +218,10 @@ test("a chosen computer that cannot be read: the words stay in the box and nothi
 		unread = false;
 	}
 });
+
+test("a working crewmate has its second line, and its chip says where it is and what it does", async () => {
+	const mate = { ...zoro, running_task: { id: "t-z" } };
+	const page = await render([{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [mate] }]);
+	expect(page.querySelector("[aria-labelledby=working-title] .line").textContent).toBe("Working");
+	expect(page.querySelector(".participants .mate").title).toBe("Zoro · box · Working");
+});

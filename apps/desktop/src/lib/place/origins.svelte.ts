@@ -2,6 +2,7 @@
  * Owns: the repository of each project of this computer, read once per project and only when there is a crew to match
  * it with (alone, opening a project asks nothing more than before).
  */
+import { projectName } from "#lib/crew/projectRef.ts";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectView } from "#lib/api.ts";
 import { crewOfProject, repoKey, type ProjectCrew } from "#lib/place/projectCrew.ts";
@@ -29,6 +30,15 @@ export const originRead = (p: ProjectView): boolean => !!(p.host || p.missing) |
 
 export const crewOf = (p: ProjectView): ProjectCrew =>
 	crewOfProject({ root: p.root, key: repoKey(urls[p.id] ?? p.last_remote) }, crew.servers);
+
+/** The project of this computer a crewmate takes part in, else what its own record names. */
+export function projectOfMate(hostKey: string, id: string): string {
+	const found = store.sorted.find(
+		(p) => !p.parent && crewOf(p).crewmates.some((c) => c.hostKey === hostKey && c.id === id),
+	);
+	const mate = crew.servers.find((h) => h.key === hostKey)?.crewmates.find((c) => c.id === id);
+	return found?.name ?? projectName(mate?.project) ?? "";
+}
 
 /** The crewmates that take part in one of this computer's projects, as `crewmateKey`s. */
 export function crewInProjects(): Set<string> {

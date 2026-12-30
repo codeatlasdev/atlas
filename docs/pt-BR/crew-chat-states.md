@@ -1,7 +1,7 @@
 ---
 title: "Estados do chat da equipe"
 source: crew-chat-states.md
-source_sha: "4cfe425c9aad2f2c154266bb90d558ab88a6c836"
+source_sha: "0f46b31fbb9aaee2dca0adc880e432deae5471c2"
 translation: machine
 ---
 
@@ -39,7 +39,7 @@ Caminhos: `crew/` e `chat/` ficam em `apps/desktop/src/lib/`; `hostd/` é `crate
 | Estado | Vem de | Palavras | Ação | Cena |
 |---|---|---|---|---|
 | Na fila | tarefa `state: queued` | `chat_stage_queued`, tempo desde o envio | editar, remover | falta |
-| Atrás de outra tarefa | `hostd/runner/cleanup.rs` `say_held` (`stage.after`); senão a única tarefa rodando (`behindOf`) | `crew_chat_task_queued_behind` | ver a outra, editar, remover | `chat-next-held` (a linha, sem os botões) |
+| Atrás de outra tarefa | `hostd/runner/cleanup.rs` `say_held` (`stage.after`); senão a única tarefa rodando (`behindOf`) | `crew_side_next_in_line`, `crew_side_place` (uma linha sob a mensagem) | ver a outra, editar, remover | `chat-next-held` (a linha, sem os botões) |
 | Encerrando a tarefa anterior | `StageCode::CleaningPrevious`, `cleanup.rs` `clean_up` | `chat_stage_cleaning_previous` | editar, remover | `chat-next-held` |
 | Verificação da tarefa anterior | `StageCode::PreviousGate`, `clean_up` | `chat_stage_previous_gate` | editar, remover | falta |
 | A anterior demora a fechar | `StageCode::CleanupStuck`, `stop_services` | `chat_stage_cleanup_stuck` | editar, remover | falta |

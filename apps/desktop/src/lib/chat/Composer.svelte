@@ -77,6 +77,7 @@
 		accept = asDataUrls,
 		ondraft,
 		says,
+		busy,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -123,6 +124,8 @@
 		ondraft?: ((draft: Draft) => void) | undefined;
 		/** What Enter does with what is written now, when it is not the usual: the button and the line under say it. */
 		says?: ((text: string, pictures: number) => string | undefined) | undefined;
+		/** What becomes of a message sent while it works, in the place's words, where it is not simply queued. */
+		busy?: string | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -441,7 +444,7 @@
 	<div class="under">
 		{said ??
 			(working
-				? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+				? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : (busy ?? m.chat_send_queues())} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
 				: m.chat_send_hint())}
 	</div>
 </div>

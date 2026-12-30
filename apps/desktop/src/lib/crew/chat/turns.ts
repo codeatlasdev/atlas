@@ -40,6 +40,8 @@ export interface CrewContext {
 	engine?: string;
 	/** The name of the server while it is being updated. */
 	updating?: string | undefined;
+	/** A queued task's place in line (`placeInLine`); absent for none. */
+	place?: number | undefined;
 	/** The task carries the engine's sign-in card, which says why it failed. */
 	setup: boolean;
 	/** The crew has rows of its own above the message (`TurnBefore`). */
@@ -166,7 +168,7 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 	if (said) items = [said, ...items];
 
 	// The events own what a running task waits on; the task owns every other state.
-	// A message still being answered is in no queue yet: its turn has no phase to draw.
+	// A message still being answered is in no queue yet: the receipt under it says where it stands.
 	const unqueued = task.state === "queued" && task.side?.state === "answering";
 	let phase: Phase | undefined = unqueued ? undefined : PHASE[task.state];
 	let waitingOn = base.waitingOn;
@@ -224,8 +226,9 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 		...(ctx.before ? { before: true } : {}),
 		after: true,
 	};
-	if (stage) input.stage = stage;
-	// Not in the queue yet: the receipt under it says where it stands.
+	// The live line is the one place that says a message waits, and why or how far down the queue.
+	if (stage) input.stage = ctx.place ? { ...stage, place: ctx.place } : stage;
+	if (stage && task.state === "queued") sent.quiet = true;
 	if (task.state === "queued" && task.side?.state === "answering") {
 		delete sent.state;
 		delete input.stage;
@@ -307,6 +310,7 @@ export function createTurns() {
 				ctx.engine,
 				ctx.setup,
 				ctx.before,
+				ctx.place,
 				...(events?.items.map((i) => (i.kind === "approval" ? ctx.answered(i.id) : undefined)) ?? []),
 				ctx.held && ctx.answered(ctx.held.req),
 			];

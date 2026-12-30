@@ -1037,7 +1037,11 @@ async fn serve(
                     webhook_delivery.as_deref(),
                     raw.as_deref().unwrap_or_default(),
                     &parsed,
-                    bound == Some(true),
+                    bound == Some(true)
+                        // A task's own token names this task and no other (`authorize`): enough for what `mail` tells it.
+                        || (matches!(caller, Some(Caller::Task { .. }))
+                            && (path.ends_with("/atlas_agents")
+                                || path.ends_with("/atlas_agent_send"))),
                 )
                 .await
             } else {
@@ -2121,6 +2125,9 @@ fn handle_set_profile(
         let name = name.trim().to_string();
         if name.is_empty() || name.len() > 40 {
             return ("400 Bad Request", String::new());
+        }
+        if name != crewmate.name {
+            crewmate.name_changed_at = Some(crate::crew::now_s());
         }
         crewmate.name = name;
     }

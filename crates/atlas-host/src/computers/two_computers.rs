@@ -440,3 +440,48 @@ async fn two_computers_pair_through_the_public_relay() {
     let _ = pa.call("shutdown", json!({})).await;
     let _ = pb.call("shutdown", json!({})).await;
 }
+
+// An agent on one computer is an agent on the other: it answers no prompt, lifts no switch and types into nothing
+// hostd cannot prove it may.
+#[tokio::test]
+async fn an_agent_of_another_computer_is_never_the_person() {
+    let (a, _pa, b, pb) = two().await;
+    let added = join(a.path(), &pb, true).await.unwrap();
+    let name = added["name"].as_str().unwrap().to_string();
+    let terminal = shell(&pb, b.path(), "while read l; do echo got-$l; done").await;
+    pb.call("mail_quiet", json!({"on": true})).await.unwrap();
+
+    let far = computer(a.path(), "agent:cli", &name).await.unwrap();
+    for (cmd, args, code) in [
+        ("mail_quiet", json!({"on": false}), "mail.refused"),
+        (
+            "agent_approve",
+            json!({"pane": "p", "req": "r", "allow": true}),
+            "mail.refused",
+        ),
+        (
+            "pty_write",
+            json!({"pty": terminal, "data": "eWVzDQ=="}),
+            "term.agent_refused",
+        ),
+        (
+            "chat_send",
+            json!({"conversation": "c", "client_id": "k", "text": "yes"}),
+            "chat.forbidden",
+        ),
+    ] {
+        let e = far.call(cmd, args).await.expect_err(cmd);
+        assert_eq!(code_of(&e), code, "{cmd}: {e:#}");
+    }
+    let quiet = pb.call("mail_quiet", json!({})).await.unwrap();
+    assert_eq!(quiet["quiet"], true, "{quiet}");
+
+    // The person there is still the person.
+    let person = computer(a.path(), "desktop", &name).await.unwrap();
+    type_line(&person, &terminal, "hello").await;
+    person
+        .call("mail_quiet", json!({"on": false}))
+        .await
+        .unwrap();
+    let _ = pb.call("pty_kill", json!({"pty": terminal})).await;
+}

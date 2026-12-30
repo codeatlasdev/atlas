@@ -1314,7 +1314,10 @@ pub(crate) async fn conn<R, W>(
                 HostCmd::PtyDetach { .. } => Some(link.detach(args.clone()).await),
                 cmd => {
                     let name = raw_req["cmd"].as_str().unwrap_or_default();
-                    crate::lab::dispatch(lab, cmd, name, args).await
+                    // The lab's own connection is what knows who asked; main only sees the lab.
+                    let agent = crate::lab::route(cmd) == crate::lab::Route::Main
+                        && crate::mail::power(&hub, conn_id).await.is_some();
+                    crate::lab::dispatch(lab, agent, cmd, name, args).await
                 }
             };
             if let Some(res) = handled {
@@ -1570,6 +1573,9 @@ pub(crate) async fn answer(
     use atlas_core::progress::Failure;
     // What the member behind a paired device may do, before anything runs (nothing for the owner's own clients).
     crate::crew::members::authorize(hub, conn_id, &cmd)?;
+    // What a local agent or a crewmate may do with the crew here follows the power it has (`crew::approval::rights`).
+    let mut cmd = cmd;
+    crate::crew::approval::local_rights(hub, conn_id, &mut cmd).await?;
     match cmd {
         HostCmd::Exec {
             cwd,

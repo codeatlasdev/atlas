@@ -326,7 +326,7 @@ async fn kill_in_the_middle_of_a_live_upgrade_keeps_every_terminal() {
         upgrade.abort();
         // The successor serves if it already had everything; else a fresh one takes the terminals from the keeper.
         tokio::time::sleep(Duration::from_millis(1500)).await;
-        let fresh = match HostClient::connect_dir(sb.dir(), "test").await {
+        let fresh = match HostClient::connect_dir(sb.dir(), "desktop").await {
             Ok(c) if c.call("info", json!({})).await.is_ok() => None,
             _ => Some(sb.start().await),
         };

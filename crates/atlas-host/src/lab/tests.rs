@@ -278,6 +278,66 @@ async fn agent_send_through_the_lab_reaches_the_main_pty() {
     r.main.call("pty_kill", json!({"pty": pty})).await.unwrap();
 }
 
+/// Main sees one connection, the lab's: what an agent asks of the lab has to arrive there as an agent's, or every
+/// rule about agents is lifted by going through the lab.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_through_the_lab_cannot_write_or_act_as_the_person() {
+    use base64::Engine;
+    let r = Rig::new().await;
+    let lab_dir = r.tmp.path().join("lab");
+    // Named clients: a test run by an agent would otherwise name every client one.
+    let person = HostClient::connect_dir(&lab_dir, "desktop").await.unwrap();
+    let agent = HostClient::connect_dir(&lab_dir, "agent:cli")
+        .await
+        .unwrap();
+    let main = HostClient::connect_dir(&r.main_dir(), "desktop")
+        .await
+        .unwrap();
+    let pty = main
+        .call(
+            "pty_create",
+            json!({"cwd": r.tmp.path(), "argv": ["/bin/sh", "-c", "stty -echo; cat"],
+                   "scope": {"pane_key": "p1"}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let typed = |t: &str| {
+        let data = base64::engine::general_purpose::STANDARD.encode(format!("{t}\n"));
+        json!({"pty": pty, "data": data})
+    };
+    agent
+        .call("pty_write", typed("from-the-agent"))
+        .await
+        .unwrap_err();
+    // The switch that holds every agent's words is the person's to lift.
+    main.call("mail_quiet", json!({"on": true})).await.unwrap();
+    let off = json!({"on": false});
+    agent.call("mail_quiet", off.clone()).await.unwrap_err();
+    let still = main.call("mail_quiet", json!({})).await.unwrap();
+    assert_eq!(still["quiet"], true, "{still}");
+
+    person.call("mail_quiet", off).await.unwrap();
+    person
+        .call("pty_write", typed("from-the-person"))
+        .await
+        .unwrap();
+    let text = until("the person's line in main's terminal", async || {
+        let t = main
+            .call("pty_read", json!({"pty": pty, "lines": 10}))
+            .await
+            .ok()?["text"]
+            .as_str()?
+            .to_string();
+        t.contains("from-the-person").then_some(t)
+    })
+    .await;
+    assert!(!text.contains("from-the-agent"), "{text}");
+    main.call("pty_kill", json!({"pty": pty})).await.unwrap();
+}
+
 /// `pty_write` / `pty_read` / `pty_signal` go to main's terminal through the lab.
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_io_through_the_lab_acts_on_the_main_pty() {

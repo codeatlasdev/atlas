@@ -25,6 +25,8 @@ pub(crate) async fn stream<R, W>(
 {
     let conn_id = hub.next_conn.fetch_add(1, Ordering::Relaxed);
     hub.set_origin(conn_id, format!("computer:{node}"));
+    // Known to the mail from the start: what it may do to another agent is checked as a local client's is.
+    hub.mail.connected(conn_id, None, "");
     hub.subscribers.lock().insert(conn_id, tx.clone());
     crate::server::conn(hub, conn_id, Some(node), lines, tx, writer).await;
 }
@@ -79,4 +81,5 @@ pub(crate) fn name_client(hub: &Hub, conn_id: u64, client_name: &str) {
     if client_name.starts_with("agent:") {
         hub.chat.name_agent(conn_id);
     }
+    hub.mail.named(conn_id, client_name);
 }

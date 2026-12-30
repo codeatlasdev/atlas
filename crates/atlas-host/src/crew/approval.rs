@@ -58,6 +58,9 @@ use crate::protocol::{
 use crate::server::Hub;
 use atlas_core::progress::Coded;
 
+mod rights;
+pub(crate) use rights::local_rights;
+
 /// The longest comment that reaches the agent (characters): it is text a person typed into its context.
 pub(crate) const MAX_COMMENT: usize = 2000;
 

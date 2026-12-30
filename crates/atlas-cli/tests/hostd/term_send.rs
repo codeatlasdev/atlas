@@ -18,6 +18,7 @@ struct Rig {
     home: Vec<(&'static str, String)>,
     c: HostClient,
     _d: Daemon,
+    n: std::cell::Cell<u32>,
 }
 
 impl Rig {
@@ -33,7 +34,7 @@ impl Rig {
         // The agent: it keeps every line typed into it.
         script(
             &bin.join("claude"),
-            "echo ready\nwhile IFS= read -r l; do printf '%s\\n' \"$l\" >> \"$1\"; done",
+            "echo ready\nwhile IFS= read -r l; do printf '%s\\n' \"$l\" >> \"$1\"; case \"$l\" in '!'*) . \"${l#!}\" ;; esac; done",
         );
         let mut env = fake_home(&root);
         let at = root.join(home).to_string_lossy().into_owned();
@@ -42,12 +43,14 @@ impl Rig {
         env.push(("HOME", at));
         let strs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let d = spawn_with(&root, &strs);
-        let c = connect_when_up(&root).await;
+        // The app: what it writes for an agent says whose it is (`from_agent`).
+        let c = connect_when_up_as(&root, "desktop").await;
         Self {
             tmp,
             home: env,
             c,
             _d: d,
+            n: Default::default(),
         }
     }
 
@@ -80,20 +83,56 @@ impl Rig {
         assert!(r.starts_with("HTTP/1.1 2"), "{r}");
     }
 
-    /// `atlas term send`, as a person or (`Some(own terminal)`) from inside an agent.
-    fn send(&self, caller: Option<&str>, pty: &str, text: &str) -> Output {
-        let mut c = Command::new(BIN);
-        c.args(["term", "send", pty, text, "--enter", "--json"]);
-        for k in atlas_core::agents::agent_markers().chain(["ATLAS_PTY_ID"]) {
-            c.env_remove(k);
-        }
-        c.envs(self.home.iter().map(|(k, v)| (*k, v)))
-            .env(paths::DIR_ENV, self.dir())
-            .stdin(Stdio::null());
-        if let Some(own) = caller {
-            c.env("OMPCODE", "1").env("ATLAS_PTY_ID", own);
-        }
-        c.output().unwrap()
+    /// `atlas term send`, as a person or (`Some(own terminal)`) run by the agent of that terminal, which is how
+    /// hostd knows it: its exit code and what it printed.
+    async fn send(&self, caller: Option<&str>, pty: &str, text: &str) -> (i32, String) {
+        let Some(own) = caller else {
+            let mut c = Command::new(BIN);
+            c.args(["term", "send", pty, text, "--enter", "--json"]);
+            for k in atlas_core::agents::agent_markers().chain(["ATLAS_PTY_ID"]) {
+                c.env_remove(k);
+            }
+            c.envs(self.home.iter().map(|(k, v)| (*k, v)))
+                .env(paths::DIR_ENV, self.dir())
+                .stdin(Stdio::null());
+            let o = c.output().unwrap();
+            return (
+                o.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+            );
+        };
+        let n = self.n.get();
+        self.n.set(n + 1);
+        let [file, out, rc] = ["cmd", "out", "rc"].map(|k| self.dir().join(format!("{k}{n}")));
+        let env: String = self
+            .home
+            .iter()
+            .map(|(k, v)| format!("{k}='{v}' "))
+            .collect();
+        let text = text.replace('\'', r"'\''");
+        std::fs::write(
+            &file,
+            format!(
+                "( env OMPCODE=1 {env}{}='{}' '{BIN}' term send '{pty}' '{text}' --enter --json ) > '{}' 2>/dev/null < /dev/null; echo $? > '{}'\n",
+                paths::DIR_ENV,
+                self.dir().display(),
+                out.display(),
+                rc.display()
+            ),
+        )
+        .unwrap();
+        let line = B64.encode(format!("!{}\r", file.display()));
+        self.c
+            .call("pty_write", json!({"pty": own, "data": line}))
+            .await
+            .unwrap();
+        until(async || std::fs::read_to_string(&rc).is_ok_and(|c| c.ends_with('\n'))).await;
+        let code = std::fs::read_to_string(&rc)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        (code, std::fs::read_to_string(out).unwrap())
     }
 
     /// The write the desktop app makes for an agent.
@@ -107,14 +146,14 @@ impl Rig {
         self.c.call("pty_write", args).await
     }
 
-    fn refused(&self, caller: &str, pty: &str, reason: &str) {
-        self.refused_typing(caller, pty, "typed-by-the-agent", reason);
+    async fn refused(&self, caller: &str, pty: &str, reason: &str) {
+        self.refused_typing(caller, pty, "typed-by-the-agent", reason)
+            .await;
     }
 
-    fn refused_typing(&self, caller: &str, pty: &str, text: &str, reason: &str) {
-        let o = self.send(Some(caller), pty, text);
-        let said = String::from_utf8_lossy(&o.stdout);
-        assert_eq!(o.status.code(), Some(3), "{reason}: {said} {o:?}");
+    async fn refused_typing(&self, caller: &str, pty: &str, text: &str, reason: &str) {
+        let (code, said) = self.send(Some(caller), pty, text).await;
+        assert_eq!(code, 3, "{reason}: {said}");
         let v: Value = serde_json::from_str(&said).unwrap();
         assert_eq!(v["code"], "term.agent_refused");
         assert_eq!(v["args"], json!({"pty": pty, "reason": reason}), "{said}");
@@ -122,9 +161,9 @@ impl Rig {
         assert_eq!(v["next"], json!(chat), "{said}");
     }
 
-    fn sent(&self, caller: Option<&str>, pty: &str, text: &str) {
-        let o = self.send(caller, pty, text);
-        assert!(o.status.success(), "{o:?}");
+    async fn sent(&self, caller: Option<&str>, pty: &str, text: &str) {
+        let (code, said) = self.send(caller, pty, text).await;
+        assert_eq!(code, 0, "{said}");
     }
 }
 
@@ -151,44 +190,46 @@ async fn an_agent_prompts_another_agent_at_work_and_never_one_that_asks_a_person
     let (other, log) = rig.agent("other").await;
 
     // Nothing reported yet: what it is showing cannot be told.
-    rig.refused(&me, &other, "unknown");
+    rig.refused(&me, &other, "unknown").await;
 
     rig.says("other", json!({"event": "user_prompt_submit"}));
-    rig.sent(Some(&me), &other, "working-prompt");
+    rig.sent(Some(&me), &other, "working-prompt").await;
     rig.says("other", json!({"event": "stop"}));
-    rig.sent(Some(&me), &other, "idle-prompt");
+    rig.sent(Some(&me), &other, "idle-prompt").await;
 
     rig.says("other", json!({"event": "permission_request"}));
-    rig.refused(&me, &other, "needs_person");
+    rig.refused(&me, &other, "needs_person").await;
     rig.says("other", json!({"event": "user_prompt_submit"}));
     rig.says(
         "other",
         json!({"event": "pre_tool_use", "tool_name": "AskUserQuestion"}),
     );
-    rig.refused(&me, &other, "needs_person");
+    rig.refused(&me, &other, "needs_person").await;
 
     // The person still answers it.
-    rig.sent(None, &other, "the-person-answers");
+    rig.sent(None, &other, "the-person-answers").await;
     assert_eq!(
         lines(&log, "the-person-answers").await,
         "working-prompt\nidle-prompt\nthe-person-answers\n"
     );
 
     rig.says("me", json!({"event": "user_prompt_submit"}));
-    rig.refused(&me, &me, "own");
+    rig.refused(&me, &me, "own").await;
 }
 
 #[tokio::test]
 async fn an_agent_never_types_into_the_persons_shell() {
     let rig = Rig::new("home").await;
+    let (me, _) = rig.agent("me").await;
     let shell = rig.create("shell", json!(["/bin/sh", "-i"])).await;
-    rig.refused("", &shell, "no_agent");
+    rig.refused(&me, &shell, "no_agent").await;
     // Also when an agent that once ran there is still on record.
     rig.says("shell", json!({"event": "user_prompt_submit"}));
-    rig.refused("", &shell, "no_agent");
+    rig.refused(&me, &shell, "no_agent").await;
 
     let log = rig.dir().join("shell.log");
-    rig.sent(None, &shell, &format!("echo person >> '{}'", log.display()));
+    rig.sent(None, &shell, &format!("echo person >> '{}'", log.display()))
+        .await;
     assert_eq!(lines(&log, "person").await, "person\n");
 }
 
@@ -198,11 +239,13 @@ async fn an_instance_an_agent_started_for_its_tests_takes_what_that_agent_types(
     let rig = Rig::new("atlas-agent-t/home").await;
     let shell = rig.create("shell", json!(["/bin/sh", "-i"])).await;
     let log = rig.dir().join("shell.log");
+    let (me, _) = rig.agent("me").await;
     rig.sent(
-        Some(""),
+        Some(&me),
         &shell,
         &format!("echo agent >> '{}'", log.display()),
-    );
+    )
+    .await;
     assert_eq!(lines(&log, "agent").await, "agent\n");
 }
 
@@ -215,7 +258,7 @@ async fn an_agent_types_text_into_another_agent_and_never_keys() {
 
     // Shift+Tab, Ctrl-C, and a paste end that would turn the rest into keys.
     for keys in ["\x1b[Z", "\x03", "a\x1b[201~b"] {
-        rig.refused_typing(&me, &other, keys, "control_keys");
+        rig.refused_typing(&me, &other, keys, "control_keys").await;
         for data in [keys.to_string(), format!("\x1b[200~{keys}\x1b[201~")] {
             let e = rig.write_as(&me, &other, &data).await.unwrap_err();
             assert!(e.to_string().contains("only type text"), "{data:?}: {e}");
@@ -223,7 +266,7 @@ async fn an_agent_types_text_into_another_agent_and_never_keys() {
     }
 
     // A prompt of several lines: as the CLI writes it, and as the app does (paste, then Enter).
-    rig.sent(Some(&me), &other, "one\n\ttwo ✓");
+    rig.sent(Some(&me), &other, "one\n\ttwo ✓").await;
     rig.write_as(&me, &other, "\x1b[200~three\nfour\x1b[201~")
         .await
         .unwrap();

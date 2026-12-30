@@ -34,7 +34,7 @@ await mockModule(
 	},
 );
 await (await import("../../../test/uiKit.ts")).useRealKit("EmptyState", "Button", "Alert");
-const { flushSync, mount, unmount, tick } = await import("svelte");
+const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { onboarding } = await import("./state.svelte.ts");
 const { default: NoProject } = await import("../../routes/(app)/NoProject.svelte");
@@ -71,8 +71,8 @@ test("the pane offers Add project… and Find projects on this machine, and says
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(NoProject, { target }));
-	await tick();
 	try {
+		await until(() => target.querySelector("button"), "the first-project state");
 		const buttons = [...target.querySelectorAll("button")];
 		const add = buttons.find((b) => b.textContent.trim() === "Add project…");
 		const find = buttons.find((b) => b.textContent.trim() === "Find projects on this machine");

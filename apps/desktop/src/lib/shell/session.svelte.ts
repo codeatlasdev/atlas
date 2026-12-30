@@ -31,7 +31,6 @@ import { offerGhostty, startThemeCommands } from "#lib/shell/themeCommands.svelt
 import { followSelection } from "#lib/shell/selection.ts";
 import { shell } from "#lib/shell/shell.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
-import { crew } from "#lib/stores/crew.svelte.ts";
 import { browserPrefs } from "#lib/stores/browser.svelte.ts";
 import { initHostStatus } from "#lib/stores/hostStatus.svelte.ts";
 import { onboarding } from "#lib/onboarding/state.svelte.ts";
@@ -52,11 +51,13 @@ import { hooks, worktrees } from "#lib/stores/worktrees.svelte.ts";
  * The live stores, shared with `ctl.ts` (HMR-safe). Debug and dev builds also get the page side of
  * `atlas desktop debug` and the capture driver, loaded apart: a release never downloads them at startup.
  */
-function exposeStores() {
-	const stores = { ws, store, agents, worktrees, api, host, crew };
+function exposeStores(loadingCrew: Promise<typeof import("#lib/stores/crew.svelte.ts").crew>) {
+	const stores = { ws, store, agents, worktrees, api, host };
 	Object.assign(window, { __atlasCtlStores: stores });
 	if ("__ATLAS_DEBUG__" in window || import.meta.env.DEV)
-		void import("#lib/debug/install.ts").then((d) => d.installDebug(stores));
+		void Promise.all([import("#lib/debug/install.ts"), loadingCrew]).then(([d, crew]) =>
+			d.installDebug({ ...stores, crew }),
+		);
 }
 
 /** Reactive syncs between the workspace, the project registry and the OS. */
@@ -125,12 +126,18 @@ function syncEffects() {
 
 export function startSession(): () => void {
 	const fail = (e: unknown) => toast.error(errText(e));
+	let stopped = false;
 	bootMark("session:start");
 	store.init().then(() => bootMark("projects:loaded"), fail);
 	updates.init().catch(fail);
 	ws.init().then(() => bootMark("workspace:loaded"), fail);
 	agents.init().catch(fail);
-	crew.init().catch(fail);
+	// The crew's store (its servers, groups and audit) is not needed to draw the shell: it is read right after.
+	const loadingCrew = import("#lib/stores/crew.svelte.ts").then(({ crew }) => {
+		if (!stopped) crew.init().catch(fail);
+		return crew;
+	});
+	loadingCrew.catch(fail);
 	quick.init().catch(fail);
 	const stopSound = sound.init().then(
 		(f) => {
@@ -160,13 +167,12 @@ export function startSession(): () => void {
 	// The shell commands (and their ~100 labels) load right after the first paint: the registry is only read by a key
 	// chord, the palette and the shortcut list, and none of them needs it before the shell shows.
 	let unregister = () => {};
-	let stopped = false;
 	void import("#lib/shell/commands.svelte.ts").then(({ shellCommands }) => {
 		if (!stopped) unregister = register(shellCommands());
 	});
 	const stopThemeCommands = startThemeCommands();
 	hooks.launchAgent = (id, agent, prompt) => agents.launch(id, agent, { prompt });
-	exposeStores();
+	exposeStores(loadingCrew);
 	const stopFeel = nativeFeel({ blockZoom: true, allowContextMenu });
 	// A press on a terminal/browser closes menus and popovers like a press on the page does.
 	const stopNativeClicks = startNativeClicks();
@@ -219,7 +225,10 @@ export function startSession(): () => void {
 		updates.dispose();
 		ws.dispose();
 		agents.dispose();
-		crew.dispose();
+		void loadingCrew.then(
+			(crew) => crew.dispose(),
+			() => {},
+		);
 		stopFeel();
 		stopNativeClicks();
 		stopNativeFocus();

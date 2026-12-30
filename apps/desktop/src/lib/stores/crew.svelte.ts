@@ -4,6 +4,7 @@
  * Every hostd crewmate/crew command routes through `hostCall` with the server's host key in args; the local
  * daemon (key `""`) takes no host arg.
  */
+import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 import type { CrewNotice } from "#lib/crew/notify.ts";
 import { shouldNotify } from "#lib/termNotice.ts";
@@ -1897,3 +1898,9 @@ class CrewStore {
 }
 
 export const crew = new CrewStore();
+// The sidebar's badge reads this number, not the store (`crewWaiting.svelte.ts`).
+$effect.root(() => {
+	$effect(() => {
+		crewWaiting.count = crew.waitingCount;
+	});
+});

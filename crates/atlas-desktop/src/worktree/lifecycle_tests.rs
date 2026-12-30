@@ -130,6 +130,10 @@ async fn run() {
     let clean = make("clean").await;
     assert_eq!(clean.parent.as_deref(), Some("shop"));
     assert_eq!(clean.port_offset, 100);
+    assert_eq!(
+        Path::new(&clean.root),
+        home.join(".atlas/worktrees/shop/clean")
+    );
     let list = git(&repo, &["worktree", "list", "--porcelain"]);
     assert!(list.contains("locked owner=app:atlas"), "{list}");
     remove(&hub, &clean.id, false, false).await.unwrap();

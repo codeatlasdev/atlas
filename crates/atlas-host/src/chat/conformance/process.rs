@@ -47,6 +47,12 @@ const ENGINES: &[Engine] = &[
         resumes: "thread/resume",
     },
     Engine {
+        agent: "gemini",
+        script: include_str!("frames/acp-turn.jsonl"),
+        allowed: r#""optionId":"allow-once""#,
+        resumes: "session/load",
+    },
+    Engine {
         agent: "opencode",
         script: include_str!("../../crew/engine/testdata/opencode.jsonl"),
         allowed: r#""behavior":"allow""#,

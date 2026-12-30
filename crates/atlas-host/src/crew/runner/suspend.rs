@@ -28,12 +28,12 @@ use crate::crew::approval::{self, Auto, Reply, Ticket};
 use crate::crew::approval_records::{self, EventFields, Held};
 use crate::crew::engine;
 use crate::crew::policy::Effect;
-use crate::crew::run_events::RunEvent;
 use crate::crew::store::{
     ApprovalCard, ApprovalDecision, Crewmate, CrewmateSession, ProjectRef, SessionPin, Task,
     TaskAction, TaskState, WaitingOn,
 };
 use crate::crew::{events, now_s, pane};
+use crate::engine_events::RunEvent;
 use crate::server::Hub;
 
 /// The most a held call's input may weigh to be stored in the card: a larger call keeps the live wait.

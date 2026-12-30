@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::run_events::{FileDelta, FileOp};
+use crate::engine_events::{FileDelta, FileOp};
 
 /// The most files one call reports.
 const MAX_FILES: usize = 50;

@@ -89,6 +89,79 @@ pub struct AgentDef {
     pub packages: Vec<String>,
 }
 
+/// An agent a project chat speaks to over the Agent Client Protocol (`data/acp-agents.json`, or an entry of
+/// `acpAgents` in the person's `~/.atlas/desktop/settings.json`). Its abilities are what it declares when asked.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AcpAgent {
+    pub id: String,
+    pub label: String,
+    /// Program name (looked up on the login-shell PATH) or absolute path.
+    pub command: String,
+    pub args: Vec<String>,
+    /// The vendor's own install line; empty for the person's own entry.
+    pub install: String,
+    /// What the person runs to sign in.
+    pub sign_in: String,
+    /// Where the ACP command is documented; empty for the person's own entry.
+    pub proof: String,
+}
+
+impl Default for AcpAgent {
+    fn default() -> Self {
+        let none = String::new;
+        Self {
+            id: none(),
+            label: none(),
+            command: none(),
+            args: Vec::new(),
+            install: none(),
+            sign_in: none(),
+            proof: none(),
+        }
+    }
+}
+
+static ACP: LazyLock<Vec<AcpAgent>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../data/acp-agents.json"))
+        .expect("data/acp-agents.json is valid")
+});
+
+/// The agents Atlas knows how to start over ACP, in display order.
+pub fn acp_all() -> &'static [AcpAgent] {
+    &ACP
+}
+
+/// The person's own ACP agents: `acpAgents` of their desktop settings file under `home`. An entry counts with an id
+/// of `a-z0-9-` (at most 32) that no other agent uses and with a command; anything else is dropped.
+pub fn acp_of_person(home: &std::path::Path) -> Vec<AcpAgent> {
+    let Ok(text) = std::fs::read_to_string(home.join(".atlas/desktop/settings.json")) else {
+        return Vec::new();
+    };
+    let settings: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let mut out: Vec<AcpAgent> = Vec::new();
+    for entry in settings["acpAgents"].as_array().into_iter().flatten() {
+        let Ok(mut a) = serde_json::from_value::<AcpAgent>(entry.clone()) else {
+            continue;
+        };
+        let slug = !a.id.is_empty()
+            && a.id.len() <= 32
+            && a.id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        let taken =
+            get(&a.id).is_some() || acp_all().iter().chain(&out).any(|other| other.id == a.id);
+        if !slug || taken || a.command.trim().is_empty() {
+            continue;
+        }
+        if a.label.trim().is_empty() {
+            a.label = a.id.clone();
+        }
+        out.push(a);
+    }
+    out
+}
+
 static DEFS: LazyLock<Vec<AgentDef>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../data/agents.json")).expect("data/agents.json is valid")
 });
@@ -244,6 +317,49 @@ mod tests {
         assert_eq!(o.gate.as_deref(), Some("plugin"));
         let ids: Vec<_> = all().iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["omp", "claude", "codex", "opencode"]);
+    }
+
+    // An ACP agent is offered only with a proven command and a way to get it and sign in, and never under the id of
+    // an agent with a chat of its own.
+    #[test]
+    fn every_acp_agent_says_how_to_get_it_and_takes_no_built_in_id() {
+        for (i, a) in acp_all().iter().enumerate() {
+            assert!(get(&a.id).is_none(), "{}: a built-in's id", a.id);
+            assert!(acp_all()[..i].iter().all(|b| b.id != a.id), "{}", a.id);
+            for (what, text) in [
+                ("command", &a.command),
+                ("install", &a.install),
+                ("sign_in", &a.sign_in),
+                ("proof", &a.proof),
+            ] {
+                assert!(!text.is_empty(), "{}: {what}", a.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_persons_own_acp_entries_are_read_and_bad_ones_dropped() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(".atlas/desktop");
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = serde_json::json!({"acpAgents": [
+            {"id": "mine", "command": "/opt/mine", "args": ["serve"]},
+            {"id": "claude", "command": "x"},
+            {"id": "gemini", "command": "x"},
+            {"id": "Bad Id", "command": "x"},
+            {"id": "empty", "command": " "},
+            "nonsense",
+            {"id": "mine", "command": "twice"},
+        ]});
+        std::fs::write(dir.join("settings.json"), settings.to_string()).unwrap();
+        let found = acp_of_person(home.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].id.as_str(), found[0].label.as_str()),
+            ("mine", "mine")
+        );
+        assert_eq!(found[0].args, ["serve"]);
+        assert!(acp_of_person(&home.path().join("nobody")).is_empty());
     }
 
     #[test]

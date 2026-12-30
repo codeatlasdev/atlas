@@ -22,6 +22,7 @@ pub mod client;
 mod client_name;
 pub mod close;
 pub mod crew;
+mod engine_events;
 mod fs;
 mod git;
 #[cfg(unix)]

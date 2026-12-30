@@ -108,7 +108,7 @@ fn summary(hub: &Hub, crewmate: &Crewmate, call: &Call) -> String {
         },
     };
     let text = hub.crew.audit.scrubbed(&crewmate.id, &text);
-    let one = classify::summarize(&text);
+    let one = crate::engine_events::summarize(&text);
     match one.char_indices().nth(SUMMARY_CHARS) {
         Some((at, _)) => format!("{}...", &one[..at]),
         None => one,

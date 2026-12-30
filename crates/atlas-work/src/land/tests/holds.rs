@@ -17,6 +17,7 @@ fn a_hold_in_one_clone_refuses_land_in_the_other_until_released() {
     let ana = By {
         computer: "linux".into(),
         name: "ana".into(),
+        private: true,
         ..By::default()
     };
     board::hold(&other, &ana, "main is red", 3600).unwrap();

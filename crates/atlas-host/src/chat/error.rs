@@ -72,7 +72,15 @@ pub(crate) fn unsupported(agent: &str, what: &str) -> Failure {
 }
 
 pub(crate) fn missing(agent: &str, why: &str) -> Failure {
-    let install = atlas_core::agents::get(agent).map_or("", |a| a.install.as_str());
+    let install = atlas_core::agents::get(agent)
+        .map(|a| a.install.as_str())
+        .or_else(|| {
+            let acp = atlas_core::agents::acp_all().iter();
+            acp.filter(|a| a.id == agent)
+                .map(|a| a.install.as_str())
+                .next()
+        })
+        .unwrap_or_default();
     fail(ENGINE_MISSING, json!({ "agent": agent }), install, why)
 }
 

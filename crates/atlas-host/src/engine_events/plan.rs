@@ -1,4 +1,4 @@
-//! The plan a crewmate keeps while it works, as the `plan` run event (`crew::run_events`): the list its engine ticks off
+//! The plan a crewmate keeps while it works, as the `plan` run event ([`super::RunEvent`]): the list its engine ticks off
 //! through a tool call, normalized to one shape whatever the engine.
 //!
 //! | engine   | tool                  | what it carries                                                         |

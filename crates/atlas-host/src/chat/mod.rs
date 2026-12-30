@@ -9,6 +9,9 @@
 //!   own unless the person changes it.
 //! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
 
+mod acp;
+mod acp_frames;
+mod acp_host;
 mod adapter;
 mod cards;
 mod claude;
@@ -38,6 +41,8 @@ mod upload;
 mod conformance;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod tests_acp;
 #[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]
@@ -421,7 +426,7 @@ pub(crate) struct Facts {
     pub sent: Option<&'static str>,
 }
 
-fn facts_of(record: &record::Record, client_id: Option<&str>) -> Facts {
+fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Facts {
     Facts {
         conversation: record.conversation.clone(),
         agent: record.agent.clone(),
@@ -429,7 +434,8 @@ fn facts_of(record: &record::Record, client_id: Option<&str>) -> Facts {
         running: record.running.is_some(),
         released: record.released,
         mode: record.mode.clone(),
-        steers: adapter::of(&record.agent).is_some_and(|a| a.capabilities().steer),
+        steers: adapter::of(&commands::home(hub), &record.agent)
+            .is_some_and(|a| a.capabilities().steer),
         sent: client_id
             .and_then(|id| record.state_of(id))
             .map(record::SendState::name),
@@ -439,8 +445,8 @@ fn facts_of(record: &record::Record, client_id: Option<&str>) -> Facts {
 pub(crate) fn facts(hub: &Hub, conversation: &str, client_id: Option<&str>) -> Option<Facts> {
     let open = hub.chat.open.lock().get(conversation).cloned();
     match open {
-        Some(chat) => Some(facts_of(&chat.inner.lock().record, client_id)),
-        None => record::load(&hub.dir, conversation).map(|r| facts_of(&r, client_id)),
+        Some(chat) => Some(facts_of(hub, &chat.inner.lock().record, client_id)),
+        None => record::load(&hub.dir, conversation).map(|r| facts_of(hub, &r, client_id)),
     }
 }
 

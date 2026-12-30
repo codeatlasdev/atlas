@@ -1,4 +1,7 @@
 {
+	"chat_notice_acp_no_pictures": "Este agente não aceita imagens: envie a mensagem sem elas",
+	"chat_notice_acp_stop": "O agente parou antes de terminar: {reason}",
+	"chat_notice_acp_version": "Este agente fala ACP versão {version}. O Atlas fala a versão 1",
 	"chat_notice_compaction": "Conversa compactada",
 	"chat_notice_dialog_cancelled": "Um prompt foi fechado: {dialog}",
 	"chat_notice_engine_exited": "O motor parou: {why}",
@@ -8,5 +11,6 @@
 	"chat_notice_option_failed": "O motor recusou um ajuste: {why}",
 	"chat_notice_retry_fallback": "Trocou de {from} para {to}",
 	"chat_notice_session_lost": "O engine não tinha mais a sessão: uma nova foi iniciada com a conversa",
-	"chat_notice_session_restarted": "A sessão reiniciou"
+	"chat_notice_session_restarted": "A sessão reiniciou",
+	"chat_notice_sign_in": "Entre primeiro: execute {how}. O agente oferece: {methods}"
 }

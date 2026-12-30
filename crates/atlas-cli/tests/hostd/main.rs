@@ -7,6 +7,7 @@ mod agents;
 mod budgets;
 mod care;
 mod chat;
+mod chat_acp;
 mod chat_keeper;
 mod cli;
 mod common;

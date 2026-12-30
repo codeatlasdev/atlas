@@ -289,7 +289,7 @@ fn an_agent_cannot_push_the_board_by_hand() {
 fn a_board_anybody_can_read_names_no_computer_email_or_session() {
     let w = Two::new();
     let public = |session: Option<&str>| By {
-        id: format!("id-{}", session.unwrap_or("me")),
+        id: format!("writer-{}", u8::from(session.is_some())),
         computer: "adas-laptop".into(),
         name: "Ada".into(),
         email: "ada@example.com".into(),

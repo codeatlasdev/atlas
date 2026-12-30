@@ -367,9 +367,7 @@ pub(crate) fn kind_of(hub: &Hub, c: &Crewmate, tool: &str) -> Option<Kind> {
         server::Class::External => Kind {
             class: JournalClass::External,
             action: Some(crate::crew::journal::classify::MCP),
-            summary: Some(crate::crew::journal::classify::summarize(&format!(
-                "{server}.{tool}"
-            ))),
+            summary: Some(crate::engine_events::summarize(&format!("{server}.{tool}"))),
         },
     })
 }

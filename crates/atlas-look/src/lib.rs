@@ -4,12 +4,14 @@
 //! No other crate writes escape codes for a person (rule `raw-escape`). Text comes from the catalogs of the caller.
 
 mod color;
+mod live;
 mod logo;
 
 use std::io::IsTerminal;
 use std::sync::LazyLock;
 
 pub use color::Depth;
+pub use live::{Busy, Live, busy};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// No line is wider than this, whatever the terminal: a longer one is not read.

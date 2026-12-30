@@ -1,15 +1,18 @@
 //! `atlas work land`: the thin caller of `atlas_work::land`. A person reads lines, a program reads `--json`.
 
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::Result;
 use atlas_i18n::t;
+use atlas_look::{Busy, Live, Mark, Out};
 use atlas_work::check::{Queue, Status as CheckStatus};
 use atlas_work::land::{self, Change, Event, Report, Request, Status};
 use clap::Args;
 
 use super::AtlasCommand;
+use super::say;
 
 /// How often GitHub and the turn are asked again, and how long GitHub's checks may take.
 const POLL: Duration = Duration::from_secs(15);
@@ -61,7 +64,7 @@ impl AtlasCommand for LandArgs {
             if self.json {
                 println!("{}", serde_json::to_string_pretty(&queue)?);
             } else {
-                print_list(&queue);
+                print!("{}", listing(Out::stdout(), &queue));
             }
             if !queue.ok {
                 std::process::exit(1);
@@ -69,14 +72,41 @@ impl AtlasCommand for LandArgs {
             return Ok(());
         }
         let json = self.json;
-        let say = move |text: String| {
+        // Under `--json` the progress goes to stderr.
+        let out = if json { Out::stderr() } else { Out::stdout() };
+        // On a terminal the step is one living line; anywhere else each step is printed once.
+        let live = Live::stderr().on();
+        let now = Mutex::new((String::new(), None::<Busy>));
+        let on_event = |e: Event| {
+            let mut now = now.lock().unwrap_or_else(|e| e.into_inner());
+            let text = match &e {
+                Event::Checked(o) => match failed_check(out, o) {
+                    Some(text) => text,
+                    None => return,
+                },
+                _ => {
+                    let step = step(&e);
+                    if now.0 == step {
+                        return;
+                    }
+                    now.0.clone_from(&step);
+                    if live {
+                        now.1 = None;
+                        now.1 = Some(atlas_look::busy(step));
+                        return;
+                    }
+                    out.said(Mark::Live, &step)
+                }
+            };
+            // The living line goes before anything that stays.
+            now.1 = None;
+            now.0.clear();
             if json {
                 eprintln!("{text}");
             } else {
                 println!("{text}");
             }
         };
-        let on_event = move |e: Event| say(describe(&e));
         let report = land::land(&Request {
             cwd: &cwd,
             changes: &self.changes,
@@ -91,10 +121,11 @@ impl AtlasCommand for LandArgs {
             patience: PATIENCE,
             on_event: &on_event,
         });
+        now.lock().unwrap_or_else(|e| e.into_inner()).1 = None;
         if json {
             println!("{}", serde_json::to_string_pretty(&report)?);
         } else {
-            summary(&report);
+            print!("{}", summary(Out::stdout(), &report));
         }
         if !report.ok {
             std::process::exit(1);
@@ -103,28 +134,12 @@ impl AtlasCommand for LandArgs {
     }
 }
 
-fn describe(e: &Event) -> String {
+/// What the landing is doing now.
+fn step(e: &Event) -> String {
     match e {
         Event::Waiting { holder } => t!("cmd_land_waiting", holder = *holder),
         Event::Merging { branch, base } => t!("cmd_land_merging", branch = *branch, base = *base),
         Event::Checking { branch } => t!("cmd_land_checking", branch = *branch),
-        Event::Checked(o) => match o.status {
-            CheckStatus::Passed | CheckStatus::Resumed | CheckStatus::Planned => {
-                t!("cmd_land_check_passed", id = o.id.as_str())
-            }
-            _ => {
-                let mut text = t!(
-                    "cmd_land_check_failed",
-                    id = o.id.as_str(),
-                    log = o.log.as_deref().unwrap_or_default()
-                );
-                if let Some(tail) = &o.tail {
-                    text.push('\n');
-                    text.push_str(tail);
-                }
-                text
-            }
-        },
         Event::AwaitingChecks { branch, names } => t!(
             "cmd_land_awaiting",
             branch = *branch,
@@ -133,98 +148,131 @@ fn describe(e: &Event) -> String {
         Event::Restarting { branch, why } => {
             t!("cmd_land_restarting", branch = *branch, why = *why)
         }
+        // Said by `failed_check`, when it did not pass.
+        Event::Checked(_) => String::new(),
     }
 }
 
-fn line(c: &Change) -> String {
-    let branch = c.branch.as_str();
-    let mut text = match c.status {
-        Status::Landed => t!("cmd_land_landed", branch = branch),
-        Status::AlreadyLanded => t!("cmd_land_already", branch = branch),
-        Status::Ready => t!("cmd_land_ready", branch = branch),
-        Status::Planned => t!(
-            "cmd_land_planned",
-            branch = branch,
-            plan = c.message.as_deref().unwrap_or_default()
-        ),
-        Status::Stopped => t!(
-            "cmd_land_stopped",
-            branch = branch,
-            reason = c.message.as_deref().unwrap_or_default()
-        ),
+/// A check of the merged result that did not pass: its last lines and its log.
+fn failed_check(out: Out, o: &atlas_work::check::Outcome) -> Option<String> {
+    if matches!(
+        o.status,
+        CheckStatus::Passed | CheckStatus::Resumed | CheckStatus::Planned
+    ) {
+        return None;
+    }
+    let mut text = out.line(Mark::Failed, &out.strong(&o.id));
+    let tail = o.tail.as_deref().unwrap_or_default();
+    let lines = || tail.lines().filter(|l| !l.trim().is_empty());
+    for line in lines().skip(lines().count().saturating_sub(12)) {
+        text.push_str("\n    ");
+        text.push_str(line);
+    }
+    if let Some(log) = &o.log {
+        let said = t!("cmd_check_log", path = say::path(log));
+        text.push_str(&format!("\n    {}", out.dim(&said)));
+    }
+    Some(text)
+}
+
+/// What became of one change, in at most three lines: the verdict, what to know about it, what to type.
+fn change(out: Out, c: &Change) -> String {
+    let reason = c.message.as_deref().unwrap_or_default();
+    let (mark, said) = match c.status {
+        Status::Landed => (Mark::Done, t!("cmd_land_landed")),
+        Status::AlreadyLanded => (Mark::Done, t!("cmd_land_already")),
+        Status::Ready => (Mark::Done, t!("cmd_land_ready")),
+        Status::Planned => (Mark::Off, reason.to_string()),
+        Status::Stopped => (Mark::Failed, reason.to_string()),
     };
+    let pr =
+        c.pr.map_or_else(String::new, |n| format!("  {}", out.dim(&format!("#{n}"))));
+    let mut text = out.said(mark, &format!("{}{pr}   {said}", out.strong(&c.branch)));
+    let mut notes = Vec::new();
     if !c.edits_checks.is_empty() {
-        text.push('\n');
-        text.push_str(&t!(
+        notes.push(t!(
             "cmd_land_edits_checks",
             files = c.edits_checks.join(", ")
         ));
     }
     match c.code {
-        Some("land.no_grant") => {
-            text.push('\n');
-            text.push_str(&t!("cmd_land_no_grant"));
-        }
-        Some("land.edits_checks") => {
-            text.push('\n');
-            text.push_str(&t!("cmd_land_checks_held"));
-        }
+        Some("land.no_grant") => notes.push(t!("cmd_land_no_grant")),
+        Some("land.edits_checks") => notes.push(t!("cmd_land_checks_held")),
         _ => {}
     }
     for f in &c.flaky {
-        text.push('\n');
-        text.push_str(&t!(
+        notes.push(t!(
             "cmd_land_flaky",
             id = f.id.as_str(),
-            failed = f.failed_log.as_str(),
-            passed = f.passed_log.as_str()
+            failed = say::path(&f.failed_log)
         ));
+    }
+    if !notes.is_empty() {
+        text.push_str(&format!("\n    {}", out.dim(&notes.join(" · "))));
     }
     if let Some(next) = &c.next {
         text.push('\n');
-        text.push_str(&t!("cmd_land_next", command = next.as_str()));
+        text.push_str(&out.next(&say::command(next), ""));
     }
     text
 }
 
-fn summary(r: &Report) {
+fn summary(out: Out, r: &Report) -> String {
+    let mut lines: Vec<String> = r.changes.iter().map(|c| change(out, c)).collect();
     if r.changes.is_empty() {
         // Refused before any change was looked at.
-        println!(
-            "{}",
-            t!(
-                "cmd_land_refused",
-                reason = r.message.as_deref().unwrap_or_default()
-            )
-        );
+        let reason = r.message.as_deref().unwrap_or_default();
+        lines.push(out.said(Mark::Failed, reason));
         if let Some(next) = &r.next {
-            println!("{}", t!("cmd_land_next", command = next.as_str()));
+            lines.push(out.next(&say::command(next), ""));
         }
     }
-    r.changes.iter().for_each(|c| println!("{}", line(c)));
+    lines.push(String::new());
+    lines.join("\n")
 }
 
-fn print_list(q: &land::Listing) {
+/// Who lands now, then what waits and why, and the command for the first that is ready.
+fn listing(out: Out, q: &land::Listing) -> String {
+    let mut lines = Vec::new();
     if let Some(message) = &q.message {
-        println!("{}", t!("cmd_land_refused", reason = message.as_str()));
-        return;
+        lines.push(out.said(Mark::Failed, message));
+        if let Some(next) = &q.next {
+            lines.push(out.next(&say::command(next), ""));
+        }
+    } else {
+        if let Some(holder) = &q.holder {
+            lines.push(out.line(Mark::Live, &t!("cmd_land_holder", holder = holder.as_str())));
+        }
+        if q.waiting.is_empty() {
+            lines.push(out.line(Mark::Done, &t!("cmd_land_nothing")));
+        }
+        let rows: Vec<[String; 2]> = q
+            .waiting
+            .iter()
+            .map(|w| {
+                let (mark, why) = match w.why {
+                    "conflict" => (
+                        Mark::Failed,
+                        t!("cmd_land_why_conflict", files = w.files.join(", ")),
+                    ),
+                    "dirty" => (Mark::Needs, t!("cmd_land_why_dirty")),
+                    "draft" => (Mark::Off, t!("cmd_land_why_draft")),
+                    "behind" => (Mark::Off, t!("cmd_land_why_behind", count = w.behind)),
+                    "proven" => (Mark::Done, t!("cmd_land_why_proven")),
+                    _ => (Mark::Off, t!("cmd_land_why_unproven")),
+                };
+                let pr =
+                    w.pr.map_or_else(String::new, |n| format!("  {}", out.dim(&format!("#{n}"))));
+                let name = say::cut(&w.branch, out.width / 2);
+                [format!("{} {name}{pr}", out.mark(mark)), out.dim(&why)]
+            })
+            .collect();
+        lines.extend(out.columns(2, &rows));
+        if let Some(w) = q.waiting.iter().find(|w| w.why == "proven") {
+            let command = format!("atlas work land {}", atlas_core::heavy::sh_quote(&w.branch));
+            lines.push(out.next(&command, ""));
+        }
     }
-    if let Some(holder) = &q.holder {
-        println!("{}", t!("cmd_land_holder", holder = holder.as_str()));
-    }
-    if q.waiting.is_empty() {
-        println!("{}", t!("cmd_land_nothing"));
-    }
-    for w in &q.waiting {
-        let why = match w.why {
-            "conflict" => t!("cmd_land_why_conflict", files = w.files.join(", ")),
-            "dirty" => t!("cmd_land_why_dirty"),
-            "draft" => t!("cmd_land_why_draft"),
-            "behind" => t!("cmd_land_why_behind", count = w.behind),
-            "proven" => t!("cmd_land_why_proven"),
-            _ => t!("cmd_land_why_unproven"),
-        };
-        let pr = w.pr.map_or_else(String::new, |n| format!(" #{n}"));
-        println!("{}{pr}: {why}", w.branch);
-    }
+    lines.push(String::new());
+    lines.join("\n")
 }

@@ -187,6 +187,7 @@ fn gate(turn: Turn) -> Option<Answer> {
         ci: false,
         light_until: Some(turn.until),
         queue: turn.queue,
+        on_start: &|_| {},
         on_done: &|_| {},
     });
     let of = |status: Status| report.checks.iter().filter(move |c| c.status == status);

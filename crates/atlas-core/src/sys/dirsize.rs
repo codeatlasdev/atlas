@@ -3,12 +3,15 @@
 //!
 //! A size is the sum of the logical lengths of every name that is no folder, links as themselves and never followed: a
 //! hard link or a clone counts each time it is named. What cannot be read, or vanishes mid-walk, counts as nothing.
+//! [`reclaimable`] counts something else, what deleting gives back: no block a clone shares, no file another hard link
+//! keeps.
 
 use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
+use std::time::Instant;
 
 // Not in `libc`: <sys/attr.h>.
 #[cfg(target_os = "macos")]
@@ -16,6 +19,7 @@ const ATTR_CMN_ERROR: u32 = 0x2000_0000;
 
 /// More threads than this do not list an SSD any faster, and each is one less for the person at the machine.
 const MAX_WORKERS: usize = 8;
+const RECLAIM_WORKERS: usize = 2;
 
 /// One entry of a folder.
 pub(crate) struct Entry {
@@ -39,6 +43,58 @@ pub fn size(path: &Path) -> u64 {
     walk(std::slice::from_ref(&path.to_path_buf()), 1, &list)[0]
 }
 
+/// What deleting a root would free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Freed {
+    pub bytes: u64,
+    /// `false`: the time ran out before everything under it was listed, so there is at least this much.
+    pub whole: bool,
+}
+
+/// What deleting each of `roots` would free, in their order, asked until `until`. macOS asks APFS in the same call
+/// that lists a folder. The last roots are listed first.
+pub fn reclaimable(roots: &[PathBuf], until: Option<Instant>) -> Vec<Freed> {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let cut: Vec<AtomicBool> = roots.iter().map(|_| AtomicBool::new(false)).collect();
+    // More than two only wait for each other inside the file system (measured: 8 took twice the CPU for no less time).
+    let totals = walk_until(
+        roots,
+        workers.min(RECLAIM_WORKERS),
+        &list_reclaimable,
+        until.map(|until| (until, cut.as_slice())),
+    );
+    roots
+        .iter()
+        .zip(totals)
+        .zip(cut)
+        .map(|((root, total), cut)| {
+            // The walk gives a root that is a file its length.
+            let bytes = match std::fs::symlink_metadata(root) {
+                Ok(meta) if !meta.is_dir() => file_reclaimable(root, &meta),
+                _ => total,
+            };
+            Freed {
+                bytes,
+                whole: !cut.into_inner(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn file_reclaimable(path: &Path, meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    if meta.nlink() > 1 {
+        return 0;
+    }
+    super::private_size(path).unwrap_or(meta.blocks() * 512)
+}
+
+#[cfg(not(unix))]
+fn file_reclaimable(_: &Path, meta: &std::fs::Metadata) -> u64 {
+    meta.len()
+}
+
 struct Queue {
     folders: VecDeque<(PathBuf, usize)>,
     /// Folders taken and not yet listed: the walk is over when both are empty.
@@ -49,6 +105,16 @@ pub(crate) fn walk(
     roots: &[PathBuf],
     workers: usize,
     list: &(dyn Fn(&Path) -> io::Result<Vec<Entry>> + Sync),
+) -> Vec<u64> {
+    walk_until(roots, workers, list, None)
+}
+
+/// [`walk`] that lists nothing after the instant given, and marks each root it left something of.
+fn walk_until(
+    roots: &[PathBuf],
+    workers: usize,
+    list: &(dyn Fn(&Path) -> io::Result<Vec<Entry>> + Sync),
+    until: Option<(Instant, &[AtomicBool])>,
 ) -> Vec<u64> {
     let totals: Vec<AtomicU64> = roots.iter().map(|_| AtomicU64::new(0)).collect();
     let mut queue = Queue {
@@ -76,6 +142,15 @@ pub(crate) fn walk(
                 q = more.wait(q).unwrap_or_else(|e| e.into_inner());
                 continue;
             };
+            if let Some((until, cut)) = until
+                && Instant::now() >= until
+            {
+                cut[root].store(true, Ordering::Relaxed);
+                if q.folders.is_empty() && q.busy == 0 {
+                    more.notify_all();
+                }
+                continue;
+            }
             q.busy += 1;
             drop(q);
             let mut inside = Vec::new();
@@ -114,6 +189,17 @@ pub(crate) fn walk(
 
 #[cfg(target_os = "macos")]
 pub(crate) fn list(dir: &Path) -> io::Result<Vec<Entry>> {
+    bulk(dir, false)
+}
+
+/// As [`list`], with `len` the bytes that deleting the entry gives back.
+#[cfg(target_os = "macos")]
+fn list_reclaimable(dir: &Path) -> io::Result<Vec<Entry>> {
+    bulk(dir, true)
+}
+
+#[cfg(target_os = "macos")]
+fn bulk(dir: &Path, reclaimable: bool) -> io::Result<Vec<Entry>> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -135,6 +221,12 @@ pub(crate) fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         fileattr: libc::ATTR_FILE_DATALENGTH,
         forkattr: 0,
     };
+    let mut options = 0;
+    if reclaimable {
+        wanted.fileattr |= libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_ALLOCSIZE;
+        wanted.forkattr = libc::ATTR_CMNEXT_PRIVATESIZE;
+        options = u64::from(libc::FSOPT_ATTR_CMN_EXTENDED);
+    }
     let mut buf = vec![0u8; 64 * 1024];
     let mut out = Vec::new();
     loop {
@@ -145,7 +237,7 @@ pub(crate) fn list(dir: &Path) -> io::Result<Vec<Entry>> {
                 (&raw mut wanted).cast(),
                 buf.as_mut_ptr().cast(),
                 buf.len(),
-                0,
+                options,
             )
         };
         if n < 0 {
@@ -209,11 +301,35 @@ fn entry(record: &[u8]) -> io::Result<Option<Entry>> {
     };
     let modified = time(libc::ATTR_CMN_MODTIME);
     let accessed = time(libc::ATTR_CMN_ACCTIME);
-    let len = if file & libc::ATTR_FILE_DATALENGTH != 0 {
+    // Then the file's attributes in bit order (links, allocation, length), then the extended ones.
+    let mut links = 1;
+    if file & libc::ATTR_FILE_LINKCOUNT != 0 {
+        links = u32_at(record, at).ok_or_else(short)?;
+        at += 4;
+    }
+    let mut size = |returned: u32, bit: u32| -> io::Result<Option<u64>> {
+        if returned & bit == 0 {
+            return Ok(None);
+        }
         let bytes = record.get(at..at + 8).ok_or_else(short)?;
-        u64::from_ne_bytes(bytes.try_into().map_err(|_| short())?)
-    } else {
-        0
+        at += 8;
+        Ok(Some(u64::from_ne_bytes(
+            bytes.try_into().map_err(|_| short())?,
+        )))
+    };
+    let allocated = size(file, libc::ATTR_FILE_ALLOCSIZE)?;
+    let length = size(file, libc::ATTR_FILE_DATALENGTH)?;
+    let private = size(
+        u32_at(record, 20).ok_or_else(short)?,
+        libc::ATTR_CMNEXT_PRIVATESIZE,
+    )?;
+    let len = match allocated {
+        _ if kind == VDIR => 0,
+        // Not asked for: the logical length.
+        None => length.unwrap_or(0),
+        // Another name keeps it.
+        Some(_) if links > 1 => 0,
+        Some(blocks) => private.unwrap_or(blocks),
     };
     Ok(Some(Entry {
         name: std::ffi::OsString::from_vec(name.to_vec()),
@@ -228,6 +344,17 @@ fn entry(record: &[u8]) -> io::Result<Option<Entry>> {
 #[cfg(target_os = "macos")]
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// As [`list`], with `len` the bytes that deleting the entry gives back: one question per file, nothing lists them.
+#[cfg(not(target_os = "macos"))]
+fn list_reclaimable(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut entries = list(dir)?;
+    for e in entries.iter_mut().filter(|e| !e.dir) {
+        let path = dir.join(&e.name);
+        e.len = std::fs::symlink_metadata(&path).map_or(0, |m| file_reclaimable(&path, &m));
+    }
+    Ok(entries)
 }
 
 #[cfg(not(target_os = "macos"))]

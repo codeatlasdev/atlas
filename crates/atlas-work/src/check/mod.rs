@@ -74,6 +74,8 @@ pub struct Request<'a> {
     /// reported as [`Status::Planned`] and the tree is not proven.
     pub light_until: Option<Instant>,
     pub queue: Queue,
+    /// Called with the id of each check as it starts, from the thread that runs it.
+    pub on_start: &'a (dyn Fn(&str) + Sync),
     /// Called as each check ends, from the thread that ran it.
     pub on_done: &'a (dyn Fn(&Outcome) + Sync),
 }
@@ -384,6 +386,7 @@ fn run_checks(req: &Request) -> Result<Report, Box<Report>> {
     };
     let done: Vec<Mutex<Option<Outcome>>> = planned.iter().map(|_| Mutex::new(None)).collect();
     let one = |i: usize| {
+        (req.on_start)(&plan.checks[i].0.id);
         let outcome = ctx.run(&plan.checks[i].0, planned[i].clone());
         (req.on_done)(&outcome);
         *done[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);

@@ -1,34 +1,79 @@
 {
-  "cmd_status_active": "changed {age} ago",
-  "cmd_status_alive": "active",
-  "cmd_status_alive_unknown": "activity unknown",
-  "cmd_status_behind": "behind: {n}",
+  "cmd_status_behind": "{n} behind the base",
+  "cmd_status_conflicts": "conflicts",
   "cmd_status_conflicts_with": "{branch} would conflict in {files}",
+  "cmd_status_count_can_go": "{n} can go",
+  "cmd_status_count_held": "{n} held by others",
+  "cmd_status_count_idle": "{n} idle",
   "cmd_status_detached": "detached {head}",
-  "cmd_status_failed_services": "Failed services: {names}",
-  "cmd_status_gone": "quiet",
-  "cmd_status_group_can_go": "Can be removed: {n}",
-  "cmd_status_group_idle": "Idle: {n}",
-  "cmd_status_group_needs_you": "Needs you ({n})",
-  "cmd_status_group_working": "Working ({n})",
+  "cmd_status_disk_low": "only {free} free on the disk",
+  "cmd_status_failed_services": "failed services: {names}",
+  "cmd_status_green": "green",
+  "cmd_status_group_can_go": "Can go",
+  "cmd_status_group_idle": "Idle",
+  "cmd_status_group_needs_you": "Waits for you",
+  "cmd_status_group_working": "At work",
+  "cmd_status_here": "Here",
   "cmd_status_hostd_old": "Not read: agents. This hostd is older than the command: run atlas update",
   "cmd_status_locked": "locked",
-  "cmd_status_machine": "Heavy queue: {running} running, {queued} waiting · disk: {free} GiB free",
   "cmd_status_missing": "Not read: {source}: {detail}",
-  "cmd_status_more_rows": "{n} more: atlas work status --all",
+  "cmd_status_more_rows": [
+    {
+      "declarations": [
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": [
+        "nPlural"
+      ],
+      "match": {
+        "nPlural=one": "{n} more",
+        "nPlural=*": "{n} more"
+      }
+    }
+  ],
   "cmd_status_no_repository": "Cannot read this repository: {reason}",
-  "cmd_status_no_worktree": "(no worktree)",
-  "cmd_status_not_locked": "not locked",
+  "cmd_status_now": "now",
+  "cmd_status_proven": "proven",
+  "cmd_status_quiet": "nothing waits for you",
+  "cmd_status_reading": "Reading worktrees and pull requests",
   "cmd_status_same_uncommitted": "{branch} has the same file uncommitted: {files}",
   "cmd_status_session": "session {id}",
-  "cmd_status_total": "{rows} rows, {waiting} need a person (!)",
-  "cmd_status_uncommitted": "uncommitted: {n}",
-  "cmd_status_unpushed": "unpushed: {n}",
-  "cmd_status_why_behind": "green but behind the base branch by {n}",
+  "cmd_status_uncommitted": [
+    {
+      "declarations": [
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": [
+        "nPlural"
+      ],
+      "match": {
+        "nPlural=one": "{n} file not committed",
+        "nPlural=*": "{n} files not committed"
+      }
+    }
+  ],
+  "cmd_status_unpushed": [
+    {
+      "declarations": [
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": [
+        "nPlural"
+      ],
+      "match": {
+        "nPlural=one": "{n} commit not pushed",
+        "nPlural=*": "{n} commits not pushed"
+      }
+    }
+  ],
+  "cmd_status_why_behind": "{n} behind the base branch",
   "cmd_status_why_cancelled": "the run was cancelled",
   "cmd_status_why_conflicts": "conflicts with the base branch",
   "cmd_status_why_detached": "detached head with commits not on the base branch",
-  "cmd_status_why_draft": "green draft",
+  "cmd_status_why_draft": "still a draft",
   "cmd_status_why_github_unread": "could not read GitHub",
   "cmd_status_why_landed": "its content is on the base branch",
   "cmd_status_why_lost": "a runner was lost, not the change",
@@ -37,11 +82,10 @@
   "cmd_status_why_no_commit_yet": "no commit of its own yet",
   "cmd_status_why_owner_removes": "its owner removes it",
   "cmd_status_why_primary": "the primary checkout",
-  "cmd_status_why_proven": "proved by atlas work check, no pull request",
-  "cmd_status_why_ready": "green and up to date",
-  "cmd_status_why_red": "red: {job}",
-  "cmd_status_why_running": "CI running: {done}/{total} done",
-  "cmd_status_why_unproven": "no proof of this tree",
+  "cmd_status_why_ready": "ready to land",
+  "cmd_status_why_red": "CI failed",
+  "cmd_status_why_running": "CI running: {done}/{total}",
+  "cmd_status_why_unproven": "not checked yet",
   "cmd_status_why_unreadable": "git could not read this worktree",
   "cmd_status_yours": "yours"
 }

@@ -59,10 +59,19 @@
 	"cmd_link_unlinked_binary": "Result line of `atlas unlink`, after a green check. {path} is the installed binary.",
 	"cmd_link_workspace": "Detail line of `atlas link`: the Cargo workspace of the atlas repo it links from.",
 	"cmd_link_wt_adopted": "atlas work output: adopted",
+	"cmd_link_wt_back": {
+		"description": "Said after the worktree name"
+	},
 	"cmd_link_wt_bad_name": "atlas work output: bad_name",
 	"cmd_link_wt_base_age": "atlas work output: base_age",
 	"cmd_link_wt_branch_exists": "atlas work output: branch_exists",
+	"cmd_link_wt_branch_stays": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_can_remove": "atlas work output: can_remove",
+	"cmd_link_wt_can_return": {
+		"description": "Said after the worktree name"
+	},
 	"cmd_link_wt_changed": "atlas work output: changed",
 	"cmd_link_wt_conflict": "atlas work output: conflict",
 	"cmd_link_wt_database": "atlas work output: database",
@@ -70,8 +79,23 @@
 	"cmd_link_wt_env": "atlas work output: env",
 	"cmd_link_wt_exists": "atlas work output: exists",
 	"cmd_link_wt_failed": "atlas work output: failed",
+	"cmd_link_wt_from_backup": {
+		"description": "Where a restored worktree came from"
+	},
+	"cmd_link_wt_from_interrupted": {
+		"description": "Where a restored worktree came from"
+	},
+	"cmd_link_wt_from_journal": {
+		"description": "Where a restored worktree came from"
+	},
+	"cmd_link_wt_gc_at_least": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_gc_can_remove": "atlas work clean heading",
 	"cmd_link_wt_gc_freed_total": "atlas work clean --apply total",
+	"cmd_link_wt_gc_frees": {
+		"description": "Said after the command that cleans"
+	},
 	"cmd_link_wt_gc_gives_back": "atlas work clean heading: idle worktrees whose rebuildable folders can be deleted",
 	"cmd_link_wt_gc_kept_held": "atlas work clean: reason after a count of kept worktrees",
 	"cmd_link_wt_gc_kept_nested": "atlas work clean: reason after a count of kept worktrees",
@@ -81,10 +105,11 @@
 	"cmd_link_wt_gc_kept_process": "atlas work clean: reason after a count of kept worktrees",
 	"cmd_link_wt_gc_kept_unknown": "atlas work clean: reason after a count of kept worktrees",
 	"cmd_link_wt_gc_kept_work": "atlas work clean: reason after a count of kept worktrees",
+	"cmd_link_wt_gc_looking": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_gc_nothing": "atlas work clean: nothing to do",
-	"cmd_link_wt_gc_removed": "atlas work clean --apply progress",
 	"cmd_link_wt_gc_stay": "atlas work clean: the kept worktrees, counted by reason",
-	"cmd_link_wt_gc_to_do": "atlas work clean dry run: the command that does it",
 	"cmd_link_wt_gc_trimmed": "atlas work clean --apply progress",
 	"cmd_link_wt_gc_why_merged": "atlas work clean: why removing is safe",
 	"cmd_link_wt_gc_why_on_base": "atlas work clean: why removing is safe",
@@ -93,24 +118,59 @@
 	"cmd_link_wt_half_removed": "atlas work output: half_removed",
 	"cmd_link_wt_in_primary": "atlas work output: in_primary",
 	"cmd_link_wt_locked": "atlas work output: locked",
+	"cmd_link_wt_making": {
+		"description": "Text of atlas work (worktrees)"
+	},
+	"cmd_link_wt_moving": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_nested": "atlas work output: nested",
-	"cmd_link_wt_next": "atlas work output: next",
 	"cmd_link_wt_no_session": "atlas work output: no_session",
 	"cmd_link_wt_not_a_repo": "atlas work output: not_a_repo",
+	"cmd_link_wt_not_committed": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_not_opened": "atlas work output: not_opened",
 	"cmd_link_wt_not_sent": "atlas work output: not_sent",
 	"cmd_link_wt_nothing_to_restore": "atlas work output: nothing_to_restore",
+	"cmd_link_wt_on_remote": {
+		"description": "Where the save of a worktree is"
+	},
 	"cmd_link_wt_only_disk": "atlas work output: only_disk",
 	"cmd_link_wt_pr_open": "atlas work output: pr_open",
 	"cmd_link_wt_primary": "atlas work output: primary",
 	"cmd_link_wt_process": "atlas work output: process",
 	"cmd_link_wt_push": "atlas work output: push",
+	"cmd_link_wt_ready": {
+		"description": "Said after the worktree name"
+	},
 	"cmd_link_wt_removed": "atlas work output: removed",
+	"cmd_link_wt_removing": {
+		"description": "Text of atlas work (worktrees)"
+	},
+	"cmd_link_wt_restoring": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_saved": "atlas work output: saved",
+	"cmd_link_wt_saving": {
+		"description": "Text of atlas work (worktrees)"
+	},
 	"cmd_link_wt_setup_failed": "atlas work output: setup_failed",
 	"cmd_link_wt_staged": "atlas work output: staged",
 	"cmd_link_wt_submodule": "atlas work output: submodule",
+	"cmd_link_wt_there": {
+		"description": "Said after the worktree name"
+	},
 	"cmd_link_wt_unknown": "atlas work output: unknown",
 	"cmd_link_wt_unpushed": "atlas work output: unpushed",
-	"cmd_link_wt_untracked": "atlas work output: untracked"
+	"cmd_link_wt_unreadable": {
+		"description": "Text of atlas work (worktrees)"
+	},
+	"cmd_link_wt_untracked": "atlas work output: untracked",
+	"cmd_link_wt_would_make": {
+		"description": "Said after the worktree name"
+	},
+	"cmd_link_wt_would_save": {
+		"description": "Said after the worktree name"
+	}
 }

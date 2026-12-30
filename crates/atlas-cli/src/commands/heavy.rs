@@ -13,6 +13,12 @@ use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand};
 
 use super::AtlasCommand;
+use super::say;
+
+/// One line about the job's turn, on stderr: the command's own output keeps stdout.
+pub(super) fn tell(mark: Mark, text: &str) {
+    eprintln!("{}", Out::stderr().said(mark, text));
+}
 
 /// How often a waiting job re-checks the queue (a slot frees at the speed of a process exit).
 const POLL: Duration = Duration::from_millis(200);
@@ -234,9 +240,9 @@ pub(super) async fn run_job(
     let bounds = Bounds::from_env();
     let mut ticket = None::<Ticket>;
     if queue.is_some() && bounds.over(now_unix()) {
-        eprintln!(
-            "{}",
-            t!("cmd_misc_heavy_not_started_deadline", label = &label)
+        tell(
+            Mark::Failed,
+            &t!("cmd_misc_heavy_not_started_deadline", label = &label),
         );
         return Ok(heavy::EXIT_LIMIT);
     }
@@ -356,7 +362,7 @@ async fn wait_for_turn(
                         label = label
                     ),
                 };
-                eprintln!("{line}");
+                tell(Mark::Needs, &line);
             }
             heavy::Start::Held(_) => {}
         }
@@ -366,42 +372,37 @@ async fn wait_for_turn(
             } else {
                 t!("cmd_misc_heavy_interrupted_queued", label = label)
             };
-            eprintln!("{line}");
+            tell(Mark::Failed, &line);
             return Ok(Some(EXIT_INTERRUPTED));
         }
         // Nobody is left to read its result: it never starts.
         if leaves_with_parent && t.submitter_gone() {
-            eprintln!("{}", t!("cmd_misc_heavy_abandoned", label = label));
+            tell(Mark::Failed, &t!("cmd_misc_heavy_abandoned", label = label));
             return Ok(Some(EXIT_INTERRUPTED));
         }
         // The task that started it ended while it waited: it never starts.
         if bounds.over(now_unix()) {
-            eprintln!(
-                "{}",
-                t!("cmd_misc_heavy_not_started_deadline", label = label)
+            tell(
+                Mark::Failed,
+                &t!("cmd_misc_heavy_not_started_deadline", label = label),
             );
             return Ok(Some(heavy::EXIT_LIMIT));
         }
     }
     if let Some(hold) = gave_up {
         let why = describe_hold(atlas_i18n::lang(), &hold);
-        eprintln!(
-            "{}",
-            t!(
-                "cmd_misc_heavy_hold_anyway",
-                why = &why,
-                secs = gates.wait_s,
-                label = label
-            )
+        let line = t!(
+            "cmd_misc_heavy_hold_anyway",
+            why = &why,
+            secs = gates.wait_s,
+            label = label
         );
+        tell(Mark::Needs, &line);
     } else if said_queued {
-        eprintln!(
-            "{}",
-            t!(
-                "cmd_misc_heavy_got_slot",
-                label = label,
-                wait = human(queued_since.elapsed().as_secs())
-            )
+        let wait = say::took(queued_since.elapsed().as_secs_f64());
+        tell(
+            Mark::Live,
+            &t!("cmd_misc_heavy_got_slot", label = label, wait = wait),
         );
     }
     Ok(None)
@@ -519,13 +520,14 @@ async fn spawn_and_wait(
                 stop_at = None;
                 stopped = true;
                 if let Some((d, why, label)) = limit {
-                    match why {
-                        Why::Hold => eprintln!(
-                            "{}",
-                            t!("cmd_misc_heavy_stopped_hold", label = label, minutes = d.as_secs().div_ceil(60))
-                        ),
-                        Why::Deadline => eprintln!("{}", t!("cmd_misc_heavy_stopped_deadline", label = label)),
-                    }
+                    let line = match why {
+                        Why::Hold => {
+                            let minutes = d.as_secs().div_ceil(60);
+                            t!("cmd_misc_heavy_stopped_hold", label = label, minutes = minutes)
+                        }
+                        Why::Deadline => t!("cmd_misc_heavy_stopped_deadline", label = label),
+                    };
+                    tell(Mark::Failed, &line);
                 }
                 if let Some(pid) = pid {
                     end_job(pid, false);
@@ -726,7 +728,7 @@ fn human(secs: u64) -> String {
     }
 }
 
-/// What a job that must wait tells its user.
+/// What a job that must wait tells its user: its place, and who holds the slots.
 fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
     let me = &ticket.job().id;
     let ahead = st.queued.iter().take_while(|e| &e.job.id != me).count();
@@ -735,26 +737,35 @@ fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
         .iter()
         .find(|e| &e.job.id == me)
         .and_then(|e| e.eta_s);
-    let mut s = match eta {
+    let line = match eta {
         Some(eta) => t!(
             "cmd_misc_heavy_queued_eta",
             label = label,
             ahead = ahead,
-            eta = human(eta)
+            eta = say::took(eta as f64)
         ),
         None => t!("cmd_misc_heavy_queued", label = label, ahead = ahead),
     };
-    for e in &st.running {
-        s.push('\n');
-        s.push_str(&t!(
-            "cmd_misc_heavy_running_row",
-            label = &e.job.label,
-            pid = e.job.pid,
-            project = &e.job.project,
-            age = human(e.age_s)
-        ));
+    let out = Out::stderr();
+    let mut said = out.said(Mark::Live, &line);
+    if !st.running.is_empty() {
+        let running: Vec<String> = st
+            .running
+            .iter()
+            .map(|e| {
+                t!(
+                    "cmd_misc_heavy_running_row",
+                    label = &e.job.label,
+                    project = &e.job.project,
+                    age = say::took(e.age_s as f64)
+                )
+            })
+            .collect();
+        let running = t!("cmd_misc_heavy_running_now", jobs = running.join(" · "));
+        said.push('\n');
+        said.push_str(&out.fit(&format!("    {}", out.dim(&running))));
     }
-    s
+    said
 }
 
 /// The `atlas machine queue status` table.

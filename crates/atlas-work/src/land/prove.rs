@@ -30,6 +30,7 @@ pub(super) fn merged(
             ci: false,
             light_until: None,
             queue: req.queue.clone(),
+            on_start: &|_| {},
             on_done: &on_done,
         })
     };

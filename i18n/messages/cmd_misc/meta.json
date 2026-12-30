@@ -108,6 +108,9 @@
 	"cmd_misc_heavy_row_owner_gone": "A line under a job in atlas machine queue status whose submitter ended",
 	"cmd_misc_heavy_row_running": "What a running job shows in `atlas machine queue status`: its age and the estimate from past runs (? when unknown).",
 	"cmd_misc_heavy_row_waiting": "What a queued job shows in `atlas machine queue status`: how long it waits and the estimate (? when unknown).",
+	"cmd_misc_heavy_running_now": {
+		"description": "A line of atlas run about its turn in the queue of heavy jobs"
+	},
 	"cmd_misc_heavy_running_row": "Row of the wait notice of `atlas work run --heavy`: a job that holds a slot, with its age.",
 	"cmd_misc_heavy_status_busy": "First part of the header of `atlas machine queue status`: running jobs against the number of slots. The parts are joined by commas.",
 	"cmd_misc_heavy_status_load": "Optional part of the header of `atlas machine queue status`: the 5-minute load average, one decimal.",

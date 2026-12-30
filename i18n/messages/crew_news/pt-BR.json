@@ -33,6 +33,8 @@
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_try": "Peça a um crewmate para capturar uma página do seu app e abra as imagens na tarefa dele.",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Cada pessoa recebe seus próprios resultados, cards e Telegram",
 	"crew_news_each_person_gets_their_own_results_cards_and_try": "Com uma segunda pessoa no servidor, peça uma tarefa pequena a um crewmate pelo celular: o resultado vem para você e não para a outra pessoa.",
+	"crew_news_editing_an_automation_on_the_phone_no_longer_title": "Editar uma automação no celular não a muda mais",
+	"crew_news_editing_an_automation_on_the_phone_no_longer_try": "No celular, abra uma automação de webhook, mude o prompt e salve: ela continua sendo um webhook com o mesmo token.",
 	"crew_news_every_select_number_time_checkbox_radio_and_title": "Todo campo de seleção, número, hora, caixa de seleção, opção e cor do Atlas Desktop é do kit",
 	"crew_news_every_select_number_time_checkbox_radio_and_try": "Abra as configurações de um crew server, escolha Notificações e resumos e desative o resumo: o horário dele some.",
 	"crew_news_invite_a_person_with_a_link_title": "Convide uma pessoa com um link",

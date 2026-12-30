@@ -8,6 +8,7 @@
 	"mobile_crew_automations_automation_editor_sheet_edit_automation": "Text returned or tabled in automation_editor_sheet",
 	"mobile_crew_automations_automation_editor_sheet_new_automation": "Text returned or tabled in automation_editor_sheet",
 	"mobile_crew_automations_automation_editor_sheet_prompt": "Text returned or tabled in automation_editor_sheet",
+	"mobile_crew_automations_automation_editor_sheet_rest_on_computer": "Editor of an automation whose trigger the phone cannot change (a webhook): under the name of the kind",
 	"mobile_crew_automations_automation_editor_sheet_trigger": "Text returned or tabled in automation_editor_sheet",
 	"mobile_crew_automations_automation_editor_sheet_what_should_do_when": "Hint of a field in automation_editor_sheet",
 	"mobile_crew_automations_automations_at": "Text returned or tabled in automations",

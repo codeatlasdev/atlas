@@ -3,6 +3,7 @@
 /// edit) or from the defaults (a new one).
 library;
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -17,7 +18,10 @@ enum AutomationKind {
   github,
   file,
   crewmate,
-  service;
+  service,
+
+  /// A trigger the phone cannot change (a webhook, a kind it does not know): never offered, only ever kept.
+  other;
 
   String labelIn(AppLocalizations l) => switch (this) {
     schedule => l.mobile_crew_automations_automation_draft_schedule,
@@ -28,18 +32,17 @@ enum AutomationKind {
     crewmate =>
       l.mobile_crew_automations_automation_draft_after_another_crewmate,
     service => l.mobile_crew_automations_automation_draft_service,
+    other => l.mobile_crew_unknown_update,
   };
 
   static AutomationKind of(TriggerKind k) => switch (k) {
     ScheduleTrigger() => AutomationKind.schedule,
     IntervalTrigger() => AutomationKind.interval,
-    WebhookTrigger() => AutomationKind.schedule, // fallback
+    WebhookTrigger() || UnknownTrigger() => AutomationKind.other,
     GithubTrigger() => AutomationKind.github,
     FileTrigger() => AutomationKind.file,
     CrewmateTrigger() => AutomationKind.crewmate,
     ServiceTrigger() => AutomationKind.service,
-    UnknownTrigger() =>
-      AutomationKind.schedule, // never edited: the list shows it read-only
   };
 }
 
@@ -178,7 +181,13 @@ class AutomationDraft {
     cardTimeout.text = limits.cardTimeoutMinutes == null
         ? ''
         : '${limits.cardTimeoutMinutes}';
+    if (ex != null && kind != AutomationKind.other) {
+      _loadedKind = jsonEncode(_typedKind().toJson());
+    }
   }
+
+  /// What the fields of the existing kind said before anyone typed.
+  String? _loadedKind;
 
   final Trigger? existing;
   late AutomationKind kind;
@@ -311,51 +320,64 @@ class AutomationDraft {
     );
   }
 
-  /// The trigger kind the current fields describe.
+  /// The trigger kind to save. The existing one comes back as it was while its fields are untouched: the form
+  /// cannot say everything (a cron it respells, 90 seconds, a kind it has no fields for).
   TriggerKind buildKind() {
+    final old = existing?.kind;
+    if (old != null && kind == AutomationKind.other) return old;
+    final typed = _typedKind();
+    return old != null && jsonEncode(typed.toJson()) == _loadedKind
+        ? old
+        : typed;
+  }
+
+  TriggerKind _typedKind() {
+    final old = existing?.kind;
+    final extra = old != null && AutomationKind.of(old) == kind
+        ? old.extra
+        : const <String, dynamic>{};
     return switch (kind) {
       AutomationKind.schedule =>
         useCustomCron
-            ? ScheduleTrigger(cron: customCron.text.trim())
+            ? ScheduleTrigger(cron: customCron.text.trim(), extra: extra)
             : ScheduleTrigger(
                 cron: cronFromSchedule(
                   ScheduleSpec(days: days, hour: hour, minute: minute),
                 ),
+                extra: extra,
               ),
       AutomationKind.interval => () {
         final m = int.tryParse(intervalMinutes.text.trim()) ?? 60;
-        return IntervalTrigger(everySecs: max(60, m * 60));
+        return IntervalTrigger(everySecs: max(60, m * 60), extra: extra);
       }(),
       AutomationKind.github => GithubTrigger(
         repo: githubRepo.text.trim(),
         events: githubEvents.toList(),
         // What the sheet has no control for comes back untouched (see GithubTrigger.extra).
-        extra:
-            {
-                ...switch (existing?.kind) {
-                  GithubTrigger(:final extra) => extra,
-                  _ => const <String, dynamic>{},
-                },
-              }
-              ..remove('filters')
-              ..remove('follow_days')
-              ..addAll({
-                'follow_days': ?int.tryParse(githubFollowDays.text.trim()),
-              }),
+        extra: {...extra}
+          ..remove('filters')
+          ..remove('follow_days')
+          ..addAll({
+            'follow_days': ?int.tryParse(githubFollowDays.text.trim()),
+          }),
         filters: [for (final r in githubRules) r.toJson()],
       ),
       AutomationKind.file => FileTrigger(
         path: filePath.text.trim(),
         glob: fileGlob.text.trim().isNotEmpty ? fileGlob.text.trim() : null,
+        extra: extra,
       ),
       AutomationKind.crewmate => CrewmateTrigger(
         fromCrewmate: fromCrewmate.text.trim(),
         on: crewmateOn,
+        extra: extra,
       ),
+      AutomationKind.other => throw StateError('kept, never typed'),
       AutomationKind.service => ServiceTrigger(
-        projectDir: '',
+        projectDir: old is ServiceTrigger ? old.projectDir : '',
         service: service.text.trim(),
         on: serviceOn,
+        extra: extra,
       ),
     };
   }
@@ -405,21 +427,30 @@ class AutomationDraft {
       AutomationKind.file => filePath.text.trim().isNotEmpty,
       AutomationKind.crewmate => fromCrewmate.text.trim().isNotEmpty,
       AutomationKind.service => service.text.trim().isNotEmpty,
+      AutomationKind.other => true,
     };
   }
 
-  /// The trigger to save: the edited one keeps its id and enabled flag.
+  /// The trigger to save: an edited one keeps everything the sheet does not show.
   Trigger toTrigger() {
-    final tz = DateTime.now().timeZoneName; // device zone name fallback
+    final ex = existing;
+    // A new trigger, or one that changed kind without a zone, takes the device's.
+    var tz = ex?.tz;
+    if (tz == null && (ex == null || AutomationKind.of(ex.kind) != kind)) {
+      final device = DateTime.now().timeZoneName; // device zone name fallback
+      if (device.isNotEmpty) tz = device;
+    }
     return Trigger(
-      id: existing?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      id: ex?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
       kind: buildKind(),
-      enabled: existing?.enabled ?? true,
+      enabled: ex?.enabled ?? true,
       prompt: prompt.text.trim(),
-      tz: tz.isNotEmpty ? tz : null,
+      lastFired: ex?.lastFired,
+      tz: tz,
       limits: buildLimits(),
       session: session,
       sendSession: sessionEnabled,
+      extra: ex?.extra ?? const {},
     );
   }
 }

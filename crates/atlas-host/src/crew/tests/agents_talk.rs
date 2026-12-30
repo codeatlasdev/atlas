@@ -22,11 +22,14 @@ struct Rig {
     me: HostClient,
     client: HostClient,
     _lock: tokio::sync::MutexGuard<'static, ()>,
+    /// The person's terminal: its program outlives hostd, so the test ends it.
+    terminal: u32,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
         crate::crew::runner::set_test_agent_bin(None);
+        atlas_core::sys::force_kill(self.terminal);
     }
 }
 
@@ -58,9 +61,9 @@ impl Rig {
         let l = log.display();
         let call = |tool: &str, args: &str, out: &str| {
             format!(
-                "curl -s -X POST \"http://127.0.0.1:${{ATLAS_HOOK_PORT}}/crew/${{ATLAS_CREWMATE_ID}}/{tool}\" \
+                "curl -sS -D {l}/{out}.head -X POST \"http://127.0.0.1:${{ATLAS_HOOK_PORT}}/crew/$(echo \"${{ATLAS_PANE_KEY}}\" | cut -d: -f2)/{tool}\" \
                  -H \"X-Atlas-Hook-Token: ${{ATLAS_HOOK_TOKEN}}\" -H 'Content-Type: application/json' \
-                 -d \"{{\\\"pane_key\\\":\\\"${{ATLAS_PANE_KEY}}\\\",\\\"args\\\":{args}}}\" > {l}/{out}"
+                 -d \"{{\\\"pane_key\\\":\\\"${{ATLAS_PANE_KEY}}\\\",\\\"args\\\":{args}}}\" > {l}/{out} 2> {l}/{out}.err; echo $? > {l}/{out}.rc"
             )
         };
         let script = Hooks::new()
@@ -102,17 +105,27 @@ impl Rig {
             daemon(&dir).await
         };
         let me = HostClient::connect_dir(&dir, "desktop").await.unwrap();
-        me.call(
+        let made = me
+            .call(
             "pty_create",
             json!({"cwd": shop, "argv": ["/bin/sh", "-c", "sleep 600"], "scope": {"pane_key": "a"}}),
         )
         .await
         .unwrap();
+        let list = me.call("pty_list", json!({})).await.unwrap();
+        let terminal = list["ptys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pty"] == made["pty"])
+            .and_then(|p| p["pid"].as_u64())
+            .unwrap_or_else(|| panic!("{list}")) as u32;
         let rig = Self {
             tmp,
             me,
             client,
             _lock: lock,
+            terminal,
         };
         rig.says(json!({"event": "session_start", "session_id": "s", "cwd": shop}));
         rig.says(
@@ -199,8 +212,15 @@ impl Rig {
             .unwrap()
             .to_string();
         wait_task_state(&self.client, id, &task, "done", HANG).await;
-        serde_json::from_str(&self.read("seen"))
-            .unwrap_or_else(|e| panic!("{e}: {}", self.read("seen")))
+        serde_json::from_str(&self.read("seen")).unwrap_or_else(|e| {
+            panic!(
+                "{e}: curl {} {}{}{}",
+                self.read("seen.rc"),
+                self.read("seen.err"),
+                self.read("seen.head"),
+                self.read("seen")
+            )
+        })
     }
 
     async fn mail(&self) -> Vec<Value> {
@@ -268,6 +288,7 @@ async fn a_question_to_a_crewmate_is_answered_as_mail_and_it_sees_my_agent_and_i
     };
     assert_eq!(reply["from"], "Rui", "{reply}");
     assert_eq!(reply["text"], "your claude has cart.css open", "{reply}");
+    assert!(reply["task"].is_string(), "{reply}");
 
     let seen: Value = serde_json::from_str(&rig.read("seen")).unwrap();
     assert_eq!(names(&seen), ["Ana", "shop/claude"], "{seen}");
@@ -339,8 +360,11 @@ async fn a_task_the_person_did_not_start_here_and_a_project_turned_off_show_noth
     let on = json!({"cwd": shop, "on": true});
     rig.me.call("mail_crew_sees", on).await.unwrap();
     assert_eq!(names(&rig.task(&id, "desktop").await), ["shop/claude"]);
-    let carry = json!({"id": id, "session": "continue"});
-    rig.client.call("crewmate_update", carry).await.unwrap();
+    // Set in the store: the command takes it for headless engines alone, and this fake agent runs in a terminal.
+    let hub = hub_of(&rig.tmp.path().join("hostd")).await;
+    let mut rui = hub.crew.store.load_crewmate(&id).unwrap();
+    rui.session = crate::crew::store::SessionMode::Continue;
+    hub.crew.store.save_crewmate(&rui).unwrap();
     closed(&rig, &id, "desktop", "a conversation carried across tasks").await;
 }
 
@@ -478,7 +502,6 @@ async fn on_ones_own_computer_only_the_token_of_my_own_running_task_reaches_my_a
     assert_eq!(names(&seen), ["shop/claude"], "{seen}");
     let sent = rig.read("sent");
     assert!(sent.contains(r#""to":"shop/claude""#), "{sent}");
-    let written = rig.mail().await.len();
     let ended = rig.read("token");
     assert!(ended.len() >= 16 && ended != rig.endpoint().1, "{ended}");
 
@@ -508,6 +531,7 @@ async fn on_ones_own_computer_only_the_token_of_my_own_running_task_reaches_my_a
     let mine = task("mine", |_| {});
     let (seen, _) = try_it(&mine, "mine");
     assert!(seen.contains("shop/claude"), "{seen}");
+    let written = rig.mail().await.len();
 
     let member = task("member", |t| {
         t.creator = Some(crate::crew::actor::Actor {

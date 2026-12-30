@@ -22,6 +22,9 @@ pub(crate) struct AgentMail {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to: Option<String>,
+    /// The crewmate task a message made, or a reply comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<String>,
     at: u64,
     state: State,
     /// Why it waits or was refused, as a code the reader has words for.
@@ -66,6 +69,7 @@ impl AgentMail {
             kind: m.kind,
             text: m.text.clone(),
             reply_to: m.reply_to.clone(),
+            task: m.task.clone(),
             at: m.sent_at,
             state: m.state,
             why,

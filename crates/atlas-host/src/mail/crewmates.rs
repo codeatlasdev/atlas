@@ -364,7 +364,15 @@ pub(super) fn advance(hub: &Hub, m: &Message) {
         TaskState::Running | TaskState::WaitingAction => super::delivered(hub, store, &m.id),
         TaskState::Done => {
             super::delivered(hub, store, &m.id);
-            let said = task.reply.as_deref().or(task.result.as_deref());
+            // Its own words: what Atlas notes on the work is read on the task, by the person.
+            let own = task
+                .said
+                .as_deref()
+                .map(crate::crew::runner::spoken::without_line);
+            let said = own
+                .as_deref()
+                .or(task.reply.as_deref())
+                .or(task.result.as_deref());
             match said.filter(|t| !t.trim().is_empty()) {
                 // An answer to a crewmate's own question is not answered back.
                 Some(said) if m.reply_to.is_none() => answer(hub, store, m, said),
@@ -457,7 +465,8 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
             delivered_at: None,
             read_at: None,
             tries: 0,
-            task: None,
+            // The task the words come from, where the rest of what it did is read.
+            task: m.task.clone(),
             read_only: false,
         };
         // Not kept: tried again at the next step.

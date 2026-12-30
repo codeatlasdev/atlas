@@ -99,6 +99,14 @@ for (const [file, el] of ROWS) {
 	});
 }
 
+// #1591: a screen over the whole window put its Close under the window's own, and a press closed Atlas.
+for (const file of ["lib/crew/chat/CaptureViewer.svelte", "lib/chat/PictureViewer.svelte"])
+	test(`${file}: the row with its Close clears the caption buttons`, () => {
+		const css = rules(compile(read(file), { filename: file, generate: "client" }).css?.code ?? "");
+		const band = px(caption("windows")["--caption-controls"], {});
+		expect(chromePadding(css, "header", caption("windows"))).toBeGreaterThanOrEqual(band);
+	});
+
 test("the evaluator resolves what the rows use (guards the test itself)", () => {
 	const v = { "--caption-controls": "0px" };
 	expect(px("max(10px, var(--caption-controls))", v)).toBe(10);

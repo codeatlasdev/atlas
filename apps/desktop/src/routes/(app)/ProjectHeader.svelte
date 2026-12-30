@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Button,
+		ButtonGroup,
 		toast,
 		DropdownMenu,
 		DropdownMenuItem,
@@ -204,7 +205,7 @@
 				{m.shell_project_header_stop()}
 			</Button>
 		{:else if !onPanel}
-			<div class="split" class:has-menu={p.profiles.length > 0}>
+			<ButtonGroup aria-label={m.shell_project_header_start()}>
 				<Button
 					size="sm"
 					title={empty ? m.panel_no_services_yet() : m.shell_project_header_stack_hint()}
@@ -220,14 +221,15 @@
 				{#if p.profiles.length}
 					<DropdownMenu align="end">
 						{#snippet triggerChild(props)}
-							<button
-								type="button"
+							<Button
 								{...props}
-								class="split-arrow"
+								size="sm"
+								disabled={busy || !!p.error || empty}
 								aria-label={m.shell_project_header_start_with_profile()}
 							>
-								<ChevronDown size={13} />
-							</button>
+								<!-- An icon alone goes in the icon slot, which centres it. -->
+								{#snippet leading()}<ChevronDown size={13} />{/snippet}
+							</Button>
 						{/snippet}
 						<DropdownMenuLabel>{m.shell_project_header_start_with_profile()}</DropdownMenuLabel>
 						{#each p.profiles as prof (prof)}
@@ -237,7 +239,7 @@
 						{/each}
 					</DropdownMenu>
 				{/if}
-			</div>
+			</ButtonGroup>
 		{/if}
 	</div>
 </header>
@@ -352,8 +354,7 @@
 		gap: 4px;
 		white-space: nowrap;
 	}
-	.more,
-	.split-arrow {
+	.more {
 		border: 0;
 		background: none;
 		display: inline-flex;
@@ -363,8 +364,6 @@
 		height: 28px;
 		border-radius: 7px;
 		color: var(--ca-text-secondary);
-	}
-	.more {
 		transition:
 			background 120ms ease-out,
 			color 120ms ease-out;
@@ -372,26 +371,6 @@
 	.more:hover {
 		background: var(--ca-action-hover);
 		color: var(--ca-text-primary);
-	}
-	.split {
-		display: flex;
-		align-items: stretch;
-	}
-	.split.has-menu :global(.ca-btn) {
-		border-top-right-radius: 0;
-		border-bottom-right-radius: 0;
-	}
-	.split-arrow {
-		height: 100%;
-		min-height: 28px;
-		width: 24px;
-		background: var(--ca-brand-fill);
-		color: var(--ca-brand-contrast);
-		border-radius: 0 8px 8px 0;
-		box-shadow: inset 1px 0 0 color-mix(in oklab, var(--ca-brand-contrast) 25%, transparent);
-	}
-	.split-arrow:hover {
-		background: var(--ca-brand-fill-hover);
 	}
 	.docks,
 	.ops {

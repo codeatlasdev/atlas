@@ -5,9 +5,17 @@ import { backend, hostd, loadProjects, projects } from "./common.ts";
 
 export default scene({
 	component: () => import("../../src/routes/(app)/ProjectHeader.svelte"),
-	props: { p: projects[0] },
+	// With profiles, Start has a menu beside it.
+	props: { p: { ...projects[0], profiles: ["full", "api"] } },
 	backend: {
 		...backend,
+		// A service, so Start can be pressed.
+		project_config: {
+			...backend.project_config,
+			services: [
+				{ name: "api", kind: "api", enabled: true, port: 3000, hostname: null, url: null, depends_on: [] },
+			],
+		},
 		project_save_config: null,
 		stack_start: null,
 		host_call: hostd({ fs_read: { data: "", truncated: false } }),

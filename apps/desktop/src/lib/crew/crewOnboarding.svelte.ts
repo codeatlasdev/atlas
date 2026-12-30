@@ -15,6 +15,9 @@ export const crewOnboarding = $state({
 	start: "intro" as OnboardingStart,
 	/** The way in the connect step opens on: the owner's SSH, or "Join with a code or link". */
 	mode: "ssh" as "ssh" | "join",
+	/** What was typed for a server that is not added yet: still there after Skip. Never a password. */
+	address: "",
+	port: "22",
 	/** Show the onboarding in the Atlas Crew workspace, on `step` ("connect" is "Add a crew server": no tour first), on the join way in when `mode` says so. */
 	openAt(step: OnboardingStart, mode: "ssh" | "join" = "ssh") {
 		this.start = step;

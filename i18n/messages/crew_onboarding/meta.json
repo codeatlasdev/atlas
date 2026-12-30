@@ -41,7 +41,7 @@
 	"crew_onboarding_ready_hero_greeting": "First chat bubble of the example crewmate in the last step's art.",
 	"crew_onboarding_ready_hero_online": "Tooltip of the green dot on the example crewmate's face.",
 	"crew_onboarding_ready_hero_online_caption": "Caption of the last step's art, after the bold name of the example crewmate.",
-	"crew_onboarding_skip": "Button of the onboarding top bar: closes the onboarding without finishing it.",
+	"crew_onboarding_skip": "Button beside the main one in the footer of every step: closes the onboarding without finishing it.",
 	"crew_onboarding_ssh_host_picker_connects": "Hint under the picked server; {command} is the ssh command the alias stands for, for example ssh box.",
 	"crew_onboarding_ssh_host_picker_connects_with_key": "Hint under the picked server that has its own key; {command} is the ssh command, {key} the key file path.",
 	"crew_onboarding_ssh_host_picker_empty": "Text shown in the server picker when the search matches nothing.",

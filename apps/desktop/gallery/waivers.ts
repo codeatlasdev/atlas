@@ -16,6 +16,20 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "new-tab-menu",
+		rule: "untranslated",
+		file: "",
+		selector: "Pull request",
+		reason: "a pull request has the same name in pt-BR (`i18n/style`)",
+	},
+	{
+		scene: "crew-captures",
+		rule: "dead-control",
+		file: "CaptureViewer.svelte",
+		selector: 'button ""',
+		reason: "the backdrop is pressed beside the picture; the runner presses its middle, where the picture is",
+	},
+	{
 		scene: "chat-next-mark",
 		rule: "way-out",
 		file: "",

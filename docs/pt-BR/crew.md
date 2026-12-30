@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "8c9218d36730a7485850147f084a53fff9746b40"
+source_sha: "11c4b4efe09f2490e3319e08fb68ca524d9ea0f8"
 translation: machine
 ---
 
@@ -52,7 +52,7 @@ No Windows, `ssh` e `ssh-keygen` vêm do recurso opcional **Cliente OpenSSH** (C
 
 ### Entrar em um crew server com código ou link (sem SSH)
 
-Um crew server que outra pessoa administra (o de um colega, ou o seu, a partir de um segundo computador) é adicionado sem SSH e sem a conta dona da home do crew: **Adicionar um crew server → Entrar com código ou link**, e cole o que `atlas crew pair <ssh-target>` mostra (o link `atlas-mobile://pair?…`, ou os seis dígitos junto com o **ID do servidor** que ele mostra ao lado; o cartão de pareamento do celular dá o mesmo convite). O Atlas Desktop pareia com o hostd do próprio crew server por iroh, como um celular (`atlas_host::mobile::dial`): este computador tem uma chave própria (`~/.atlas/desktop/mobile/key`), o servidor o registra como um **dispositivo** chamado `Atlas Desktop on <computador>` com `kind: desktop` (fora isso, um registro comum de celular), e funciona fora da rede local pelo relay do link. A entrada fica em `crew-servers.json` como `transport: iroh`, com o id do nó, os endereços e o relay do link; uma entrada ssh não tem nenhum desses campos e continua igual.
+Um crew server que outra pessoa administra (o de um colega, ou o seu, a partir de um segundo computador) é adicionado sem SSH e sem a conta dona da home do crew. Num computador que já tem o servidor, abra a página dele, **Dispositivos → Adicionar um dispositivo → Computador**, e copie o link; no outro, **Adicionar um crew server → Entrar com código ou link**, e cole. Sem o app, `atlas crew pair <ssh-target>` mostra o mesmo convite (o link `atlas-mobile://pair?…`, ou os seis dígitos junto com o **ID do servidor** que ele mostra ao lado; o cartão de pareamento do celular dá o mesmo convite). O Atlas Desktop pareia com o hostd do próprio crew server por iroh, como um celular (`atlas_host::mobile::dial`): este computador tem uma chave própria (`~/.atlas/desktop/mobile/key`), o servidor o registra como um **dispositivo** chamado `Atlas Desktop on <computador>` com `kind: desktop` (fora isso, um registro comum de celular), e funciona fora da rede local pelo relay do link. A entrada fica em `crew-servers.json` como `transport: iroh`, com o id do nó, os endereços e o relay do link; uma entrada ssh não tem nenhum desses campos e continua igual.
 
 - **O hostd decide.** Cada requisição é conferida com os escopos que o dono deu ao dispositivo (`read`, `act`, `approve`, `term_read`, `term_write`; o dono os muda em **Dispositivos pareados** nas configurações do Crew, e um convite dá o que um celular recebe). Uma requisição fora deles é recusada com o nome do escopo (`device.forbidden {scope}`, texto `forbidden: act`), e o Atlas Desktop mostra o que depende dele como desligado, com o motivo: a caixa de mensagem diz por que não envia tarefa, os botões de aprovação dizem que precisam de `approve`. O registro é lido de novo a cada 30 s e a cada conexão, então uma mudança de escopos aparece sem reiniciar.
 - **O que precisa de SSH continua sendo do dono.** Instalar, atualizar, os navegadores de captura, o toolchain compartilhado, o terminal de login do engine e a lista de dispositivos pareados não são oferecidos nesse servidor: as configurações do Crew mostram **Instalar, atualizar e navegadores** com o motivo ("Só o dono de <servidor> pode fazer isso: exige SSH, e este computador entrou com um código").

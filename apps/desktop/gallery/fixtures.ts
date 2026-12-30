@@ -17,6 +17,7 @@ const box = (style: string) =>
 	`<div style="width:200px;border:1px solid;font:13px/20px sans-serif;${style}"><p>${"words that need a line break ".repeat(3)}</p></div>`;
 const row = (shift: number) =>
 	`<div style="display:flex;align-items:center;gap:4px;font:13px/20px sans-serif"><span style="display:flex;position:relative;top:${shift}px">${ICON}</span><span>Label</span></div>`;
+const twoLines = `<div style="display:flex;align-items:center;gap:4px;font:13px/20px sans-serif"><span style="display:flex">${ICON}</span><span style="display:flex;flex-direction:column"><b>Name</b><small>where</small></span></div>`;
 const two = (margin: number) =>
 	`<div style="display:flex;font:13px/20px sans-serif"><button style="width:40px;flex:none;position:relative;left:${margin}px">one</button><button>two</button></div>`;
 const layer = (left: number) =>
@@ -35,6 +36,17 @@ const room = (bottom: number) =>
 const copy = (position: "relative" | "absolute") =>
 	`<div style="position:relative;display:flex;align-items:flex-start;width:fit-content;height:40px;font:13px/20px sans-serif;padding-right:${position === "absolute" ? 24 : 0}px"><span>total(Item)</span><button aria-label="Copy" style="position:${position};${position === "absolute" ? "right:2px" : "left:6px"};top:9px;display:flex;padding:0;border:0">${ICON}</button></div>`;
 
+/** A screen over the whole window, with something of its own in a corner. */
+const cover = (corner: string) =>
+	`<div data-native-cover style="position:fixed;inset:0;font:13px/20px sans-serif">${corner}</div>`;
+const closeAt = (right: number) =>
+	cover(`<button style="position:absolute;top:8px;right:${right}px">close</button>`);
+const captionAt = (left: number) =>
+	cover(`<p style="position:absolute;top:8px;left:${left}px;margin:0">caption</p>`);
+
+const pair = (height: number) =>
+	`<div style="display:flex;align-items:center;font:13px/20px sans-serif"><button style="height:28px;margin:0;border:0;background:#36c">Start</button><button aria-label="More" style="height:${height}px;width:24px;margin:0;border:0;background:#36c"></button></div>`;
+
 export const FIXTURES: Fixture[] = [
 	{ rule: "spill", fault: box("white-space:nowrap"), clean: box("") },
 	{ rule: "offscreen", fault: layer(-50), clean: layer(10) },
@@ -45,6 +57,8 @@ export const FIXTURES: Fixture[] = [
 		clean: box("white-space:nowrap;overflow:auto"),
 	},
 	{ rule: "off-line", fault: row(1.5), clean: row(0) },
+	// Beside a name over a second line, the icon is on the middle of the two.
+	{ rule: "off-line", fault: row(8.5), clean: twoLines },
 	// Within half a pixel on the Retina grid, a whole one on the grid of a 1x screen (CI's Mac).
 	{ rule: "off-line", fault: row(1.5), clean: row(-0.6) },
 	// A button that floats over the corner of a code block (copy) has its own place, whatever word of the code ends near it.
@@ -56,6 +70,15 @@ export const FIXTURES: Fixture[] = [
 		clean: `<dialog>question</dialog>${later("dialog")}`,
 	},
 	// On screen before the dialog: put back into the top layer it covers the dialog; left alone it stays under it.
-	{ rule: "over-modal", fault: card(true), clean: card(false), then: "<dialog>settings</dialog>" },
+	{
+		rule: "over-modal",
+		fault: card(true),
+		clean: card(false),
+		then: "<dialog>settings</dialog>",
+	},
 	{ rule: "under-notice", fault: room(20), clean: room(100) },
+	// Windows and Linux draw their buttons on the right, macOS on the left.
+	{ rule: "under-window-buttons", fault: closeAt(8), clean: closeAt(150) },
+	{ rule: "under-window-buttons", fault: captionAt(8), clean: captionAt(90) },
+	{ rule: "uneven-pair", fault: pair(32), clean: pair(28) },
 ];

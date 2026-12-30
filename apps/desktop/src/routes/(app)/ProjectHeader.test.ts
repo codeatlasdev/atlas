@@ -25,6 +25,7 @@ await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit(
 	"Button",
+	"ButtonGroup",
 	"Spinner",
 	"Kbd",
 	"Tooltip",

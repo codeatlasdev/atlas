@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 // test render nothing when an editor suite happened to run before it.
 const KIT_COMPONENTS = [
 	"Button",
+	"ButtonGroup",
 	"Dialog",
 	"Drawer",
 	"Tooltip",

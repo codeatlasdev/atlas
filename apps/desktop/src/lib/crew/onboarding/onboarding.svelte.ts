@@ -13,7 +13,7 @@ import { crew } from "#lib/stores/crew.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-import { SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
+import { crewOnboarding, SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 import { openSigninPty, watchSigninPty, writeSigninLine } from "./signinPty.ts";
@@ -92,9 +92,19 @@ export class Onboarding {
 		this.launchedNow = key;
 		this.finish();
 	});
-	sshTarget = $state("");
+	get sshTarget(): string {
+		return crewOnboarding.address;
+	}
+	set sshTarget(address: string) {
+		crewOnboarding.address = address;
+	}
 	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
-	portText = $state("22");
+	get portText(): string {
+		return crewOnboarding.port;
+	}
+	set portText(port: string) {
+		crewOnboarding.port = port;
+	}
 	/** The port the form means: 22 for a blank field, NaN for one that is not a port (see `portInvalid`). */
 	get sshPort(): number {
 		const text = this.portText.trim();
@@ -325,6 +335,11 @@ export class Onboarding {
 			localStorage.setItem(SEEN_KEY, "1");
 		} catch {
 			/* private browsing */
+		}
+		// The server is added: the next one starts blank.
+		if (this.launchedNow) {
+			this.sshTarget = "";
+			this.portText = "22";
 		}
 		this.ondone();
 	};

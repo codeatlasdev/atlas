@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { Button, DropdownMenu, DropdownMenuItem, DropdownMenuLabel, Spinner } from "@codeatlasdev/ui";
+	import {
+		Button,
+		ButtonGroup,
+		DropdownMenu,
+		DropdownMenuItem,
+		DropdownMenuLabel,
+		Spinner,
+	} from "@codeatlasdev/ui";
 	import {
 		ChevronDown,
 		CircleCheck,
@@ -117,7 +124,7 @@
 			{/if}
 		</div>
 		{#if verdict.kind === "stopped"}
-			<div class="start">
+			<ButtonGroup aria-label={m.panel_start_invite_start()}>
 				<Button disabled={busy || disabled} onclick={() => onstart()}>
 					{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Play
 								size={13}
@@ -133,7 +140,8 @@
 								disabled={busy || disabled}
 								aria-label={m.shell_project_header_start_with_profile()}
 							>
-								<ChevronDown size={14} />
+								<!-- An icon alone goes in the icon slot, which centres it. -->
+								{#snippet leading()}<ChevronDown size={14} />{/snippet}
 							</Button>
 						{/snippet}
 						<DropdownMenuLabel>{m.shell_project_header_start_with_profile()}</DropdownMenuLabel>
@@ -142,7 +150,7 @@
 						{/each}
 					</DropdownMenu>
 				{/if}
-			</div>
+			</ButtonGroup>
 		{/if}
 	</div>
 
@@ -261,10 +269,6 @@
 	}
 	.signal {
 		color: var(--ca-semantic-warning);
-	}
-	.start {
-		display: flex;
-		gap: 2px;
 	}
 	.lamps {
 		display: flex;

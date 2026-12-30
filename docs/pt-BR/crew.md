@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "d031da9b45a6444b715481a43820b7e824731b20"
+source_sha: "2c1efaaaf032053e5e9d9e29428d354d2cb35fdf"
 translation: machine
 ---
 
@@ -365,7 +365,7 @@ Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conect
 Uma mensagem que você escreve no chat de um crewmate quando ele não pode começá-la (está trabalhando, espera um card, tem tarefas na fila ou todas as vagas de agente estão ocupadas) é respondida enquanto isso (cap `crew_side_answer`):
 
 1. **Um recibo, na hora.** A resposta do `crewmate_task` já traz `side`: por que a mensagem espera, o pedido em que o crewmate está e o passo do plano.
-2. **Uma resposta, ao lado do trabalho.** O hostd consulta uma segunda conversa do mesmo engine: uma pergunta, uma resposta, **sem ferramentas**, sem sessão, no modelo barato (`claude-haiku-4-5`, ou o papel `smol` do omp). Ela recebe as tarefas em execução com plano e últimos passos, o que elas esperam, a fila, os últimos resultados e a memória do crewmate, até onde o papel de quem enviou permite ver. Nunca escreve na conversa em execução. Não ocupa vaga de agente; um servidor escreve no máximo 2 dessas respostas ao mesmo tempo, dá 30 segundos a cada uma, e mensagens que chegam juntas são respondidas juntas. Conta no uso e no orçamento diário do crewmate.
+2. **Uma resposta, ao lado do trabalho.** O hostd consulta uma segunda conversa do mesmo engine: uma pergunta, uma resposta, **sem ferramentas**, sem sessão, no modelo barato (`claude-haiku-4-5`, ou o papel `smol` do omp). Ela recebe as tarefas em execução com plano e últimos passos, o que elas esperam, a fila, os últimos resultados e a memória do crewmate, até onde o papel de quem enviou permite ver. Dos segredos do crewmate recebe só o login do próprio engine (a chave de API ou o token e a base URL), cada um lido pelo broker como qualquer segredo (a política, um lease, `secret_read` com `declared_via: "sign_in"`), e roda numa pasta do hostd, não numa árvore de trabalho. Nunca escreve na conversa em execução. Não ocupa vaga de agente; um servidor escreve no máximo 2 dessas respostas ao mesmo tempo, dá 30 segundos a cada uma, e mensagens que chegam juntas são respondidas juntas. Conta no uso e no orçamento diário do crewmate.
 3. **O que acontece com a mensagem.** `now`: a resposta bastou, então a tarefa fica `done` com essas palavras e nunca roda ("Fazer também em seguida" no chat a envia de novo como trabalho). `after`: é trabalho, algo a mudar ou há dúvida, então entra na fila como antes, com as suas palavras.
 
 Só `claude` e `omp` têm um modo de pergunta única sem ferramentas. Em `codex`, `opencode` e agentes remotos, e sempre que a resposta não vem (sem login, um erro, orçamento esgotado, crewmate em pausa), o recibo diz isso e a mensagem vai para a fila: uma mensagem nunca fica sem retorno e nunca se perde. Um hostd que reinicia no meio pergunta de novo. Imagem anexada, continuação de tarefa e tarefa de UI são sempre trabalho. Telegram, celular, automações e clientes que não enviam `route` funcionam como antes.

@@ -60,7 +60,7 @@ mod voice;
 
 use ask::{ask_yes_no, read_line};
 
-use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::io::IsTerminal as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};

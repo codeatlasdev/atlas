@@ -3,7 +3,7 @@
 //! Every terminal, program and hostd here is the test's own.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use atlas_host::{HostClient, paths};

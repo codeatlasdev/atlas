@@ -195,7 +195,7 @@ fn a_codex_chat_shows_the_mode_the_person_chose_before_the_thread_opened() {
         (Some("manual"), "manual"),
         (Some("bypassPermissions"), "bypassPermissions"),
     ] {
-        let mut d = adapter::of("codex")
+        let mut d = adapter::of(std::path::Path::new("/nobody"), "codex")
             .unwrap()
             .driver(PathBuf::from("/work"), None);
         let mut out = driver::Outs::new();

@@ -617,6 +617,13 @@ async fn an_agent_asks_a_crewmate_of_this_computer_by_name() {
 curl -s -X POST "http://127.0.0.1:${ATLAS_HOOK_PORT}/hook/claude" -H "X-Atlas-Hook-Token: ${ATLAS_HOOK_TOKEN}" \
   -d "{\"pane_key\":\"${ATLAS_PANE_KEY}\",\"payload\":{\"event\":\"agent_end\",\"will_continue\":false,\"text\":\"nobody is on the cart\"}}""#,
     );
+    // The login shell's PATH finds `bin/claude` first: there a crewmate's terminal goes on to the crewmate above.
+    script(
+        &rig.path("bin/claude"),
+        &format!(
+            "case \"$ATLAS_PANE_KEY\" in crew:*) exec \"$HOME/.local/bin/claude\" \"$@\" ;; esac\n{AGENT}"
+        ),
+    );
     let made = json!({"name": "Rui", "role": "r", "agent": "claude", "approval": "auto"});
     let rui = rig.c.call("crewmate_create", made).await.unwrap()["id"].clone();
     let a = rig.agent("a").await;

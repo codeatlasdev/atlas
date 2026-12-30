@@ -191,10 +191,11 @@ pub(super) fn submit(args: &RunArgs) -> Result<i32> {
             serde_json::json!({"id": id, "label": label, "log": log, "wait": wait})
         );
     } else {
-        println!(
-            "{}",
-            t!("cmd_misc_heavy_detached", label = &label, id = &id)
-        );
+        let out = atlas_look::Out::stdout();
+        let said = t!("cmd_misc_heavy_detached", label = &label, id = &id);
+        println!("{}", out.said(atlas_look::Mark::Live, &said));
+        let wait = format!("atlas machine queue wait {id} --timeout 300");
+        println!("{}", out.next(&wait, ""));
     }
     Ok(0)
 }

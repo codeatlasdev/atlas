@@ -350,9 +350,16 @@ async fn gc_changes_nothing_without_apply_and_removes_only_what_landed() {
 
     let repo = w.open().await;
     git(&w.repo, &["fetch", "-q", "origin"]);
-    let rows = gc::gc(&w.ctx, &repo, false, std::time::Duration::ZERO, &|_| {})
-        .await
-        .unwrap();
+    let rows = gc::gc(
+        &w.ctx,
+        &repo,
+        false,
+        std::time::Duration::ZERO,
+        None,
+        &|_| {},
+    )
+    .await
+    .unwrap();
     let seen: Vec<_> = rows.iter().map(|r| (r.name.as_str(), r.action)).collect();
     assert_eq!(
         seen,
@@ -360,9 +367,16 @@ async fn gc_changes_nothing_without_apply_and_removes_only_what_landed() {
     );
     assert!(landed.is_dir() && idle.join("node_modules/x/index.js").is_file());
 
-    gc::gc(&w.ctx, &repo, true, std::time::Duration::ZERO, &|_| {})
-        .await
-        .unwrap();
+    gc::gc(
+        &w.ctx,
+        &repo,
+        true,
+        std::time::Duration::ZERO,
+        None,
+        &|_| {},
+    )
+    .await
+    .unwrap();
     assert!(!landed.exists());
     assert!(!idle.join("node_modules").exists());
     assert!(idle.join("new.txt").is_file());
@@ -434,6 +448,7 @@ async fn a_branch_inside_a_merged_batch_is_done() {
         &repo,
         false,
         std::time::Duration::from_secs(3600),
+        None,
         &|_| {},
     )
     .await

@@ -97,6 +97,7 @@ impl Project {
                 },
                 slots: 1,
             },
+            on_start: &|_| {},
             on_done: &quiet,
         };
         set(&mut req);

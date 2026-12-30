@@ -467,6 +467,7 @@ dependencies = [
  "atlas-deploy",
  "atlas-host",
  "atlas-i18n",
+ "atlas-look",
  "atlas-proxy",
  "atlas-skills",
  "atlas-tui",

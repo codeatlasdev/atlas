@@ -4,12 +4,14 @@
 //! No other crate writes escape codes for a person (rule `raw-escape`). Text comes from the catalogs of the caller.
 
 mod color;
+mod live;
 mod logo;
 
 use std::io::IsTerminal;
 use std::sync::LazyLock;
 
 pub use color::Depth;
+pub use live::{Busy, Live, busy};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// No line is wider than this, whatever the terminal: a longer one is not read.
@@ -119,6 +121,11 @@ impl Out {
         self.fit(&format!("  {} {text}", self.mark(mark)))
     }
 
+    /// [`line`](Self::line) that is never cut: a sentence that may hold a path, an address or a command to copy.
+    pub fn said(self, mark: Mark, text: &str) -> String {
+        format!("  {} {text}", self.mark(mark))
+    }
+
     /// `    → command   why`: what to do now. The command is never cut: it is there to be copied.
     pub fn next(self, command: &str, why: &str) -> String {
         let line = format!("    {} {command}", self.accent("→"));
@@ -192,6 +199,17 @@ impl Out {
         }
         out
     }
+}
+
+/// `path` as a person reads it: what is under the home folder starts with `~`.
+pub fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    home.filter(|h| !h.is_empty())
+        .and_then(|h| path.strip_prefix(h).ok().map(|rest| rest.to_path_buf()))
+        .map_or_else(
+            || path.display().to_string(),
+            |rest| format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        )
 }
 
 /// How many cells `text` takes on the screen, its colours not counted.

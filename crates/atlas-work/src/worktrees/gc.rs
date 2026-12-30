@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -30,6 +30,9 @@ pub struct Row {
     pub proof: Option<Proof>,
     /// Physical bytes this frees; blocks shared with a clone are not counted.
     pub bytes: u64,
+    /// The time to measure ran out: there is at least `bytes`.
+    #[serde(skip)]
+    pub at_least: bool,
     /// What `trim` deletes, relative to the worktree.
     pub folders: Vec<String>,
     /// Unix seconds of the last work seen in it.
@@ -117,14 +120,17 @@ fn marked(wt: &Path) -> Vec<String> {
 }
 
 /// Every worktree but the primary, judged at once; with `apply`, what can go goes, one at a time, and `done` hears of
-/// each as it happens. What fails for one stays with that one.
+/// each as it happens. What fails for one stays with that one. Each row is measured as soon as it is judged; with
+/// `within`, only until that long after the start, and a row then says `at_least`.
 pub async fn gc(
     ctx: &Ctx,
     repo: &Repo,
     apply: bool,
     idle: Duration,
+    within: Option<Duration>,
     done: &dyn Fn(&Row),
 ) -> Result<Vec<Row>, Refusal> {
+    let until = within.map(|d| Instant::now() + d);
     let mut broken = HashMap::new();
     if apply {
         let _ = git(&repo.root, &["fetch", "-q", "--prune", "origin"]).await;
@@ -145,13 +151,18 @@ pub async fn gc(
         let (turns, hub, cwds, broken) = (&turns, &hub, &cwds, &broken);
         async move {
             let _turn = turns.acquire().await;
-            let row = match broken.get(&t.path) {
-                Some(code) => Row {
-                    reason: Some(code),
-                    ..Row::new(t)
-                },
+            let (mut row, sizes) = match broken.get(&t.path) {
+                Some(code) => (
+                    Row {
+                        reason: Some(code),
+                        ..Row::new(t)
+                    },
+                    Sizes::default(),
+                ),
                 None => look(ctx, repo, t, idle, hub, cwds).await,
             };
+            drop(_turn);
+            measure(&mut row, sizes, until).await;
             (t, row)
         }
     }))
@@ -169,6 +180,40 @@ pub async fn gc(
     Ok(rows)
 }
 
+/// What a row frees: what is under `freed`, less what under `kept` goes to the journal and stays on the disk.
+#[derive(Default)]
+struct Sizes {
+    freed: Vec<PathBuf>,
+    kept: Vec<PathBuf>,
+}
+
+/// Size walks at once: more only wait for each other inside the file system.
+static WALKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn measure(row: &mut Row, sizes: Sizes, until: Option<Instant>) {
+    if sizes.freed.is_empty() {
+        return;
+    }
+    let _turn = WALKS.acquire().await;
+    let walked = tokio::task::spawn_blocking(move || {
+        // What is kept is listed first: a part of it never makes `at least` say more than there is.
+        let taken = sizes.freed.len();
+        let mut roots = sizes.freed;
+        roots.extend(sizes.kept);
+        let found = atlas_core::sys::dirsize::reclaimable(&roots, until);
+        let (freed, kept) = found.split_at(taken);
+        let total = |f: &[atlas_core::sys::dirsize::Freed]| f.iter().map(|f| f.bytes).sum::<u64>();
+        (
+            total(freed).saturating_sub(total(kept)),
+            found.iter().any(|f| !f.whole),
+        )
+    })
+    .await;
+    if let Ok((bytes, cut)) = walked {
+        (row.bytes, row.at_least) = (bytes, cut);
+    }
+}
+
 impl Row {
     fn new(t: &Tree) -> Self {
         Self {
@@ -178,13 +223,14 @@ impl Row {
             reason: None,
             proof: None,
             bytes: 0,
+            at_least: false,
             folders: Vec::new(),
             last_used: None,
         }
     }
 }
 
-/// What would happen to `t`. Changes nothing; bytes are measured only for what would be removed or trimmed.
+/// What would happen to `t`, and what there is to measure for it. Changes nothing.
 async fn look(
     ctx: &Ctx,
     repo: &Repo,
@@ -192,8 +238,9 @@ async fn look(
     idle: Duration,
     hub: &done::Hub,
     cwds: &done::Cwds,
-) -> Row {
+) -> (Row, Sizes) {
     let mut row = Row::new(t);
+    let mut sizes = Sizes::default();
     let used = last_used(t).await;
     row.last_used = used.and_then(|at| Some(at.duration_since(UNIX_EPOCH).ok()?.as_secs()));
     let verdict = done::judge(ctx, repo, t, Some(hub), cwds).await;
@@ -213,9 +260,8 @@ async fn look(
     if remove {
         // What goes to the journal stays on the disk for 14 days.
         row.action = Action::Remove;
-        let all = measure(vec![t.path.clone()]).await;
-        let kept = kept.iter().map(|rel| t.path.join(rel)).collect();
-        row.bytes = all.saturating_sub(measure(kept).await);
+        sizes.freed.push(t.path.clone());
+        sizes.kept = kept.iter().map(|rel| t.path.join(rel)).collect();
     } else if !matches!(row.reason, Some("wt.locked" | "wt.process" | "wt.nested"))
         // Unknown is not idle.
         && used.is_some_and(|at| at.elapsed().unwrap_or_default() >= idle)
@@ -224,20 +270,10 @@ async fn look(
         row.folders = rebuildable(&t.path).await;
         if !row.folders.is_empty() {
             row.action = Action::Trim;
-            row.bytes = measure(row.folders.iter().map(|rel| t.path.join(rel)).collect()).await;
+            sizes.freed = row.folders.iter().map(|rel| t.path.join(rel)).collect();
         }
     }
-    row
-}
-
-/// Size walks at once: more only fight over the file system (measured: 24 took twice the CPU for no less time).
-static WALKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-
-async fn measure(paths: Vec<PathBuf>) -> u64 {
-    let _turn = WALKS.acquire().await;
-    tokio::task::spawn_blocking(move || paths.iter().map(|p| physical(p)).sum())
-        .await
-        .unwrap_or_default()
+    (row, sizes)
 }
 
 /// Does what [`look`] said, after asking again: somebody may have come in since.
@@ -287,42 +323,4 @@ async fn last_used(t: &Tree) -> Option<SystemTime> {
         )
         .filter_map(|p| std::fs::symlink_metadata(p).ok()?.modified().ok())
         .max()
-}
-
-/// The bytes deleting `path` gives back.
-fn physical(path: &Path) -> u64 {
-    let mut total = 0;
-    let mut todo: Vec<PathBuf> = vec![path.to_path_buf()];
-    while let Some(p) = todo.pop() {
-        let Ok(meta) = std::fs::symlink_metadata(&p) else {
-            continue;
-        };
-        if meta.is_dir() {
-            todo.extend(
-                std::fs::read_dir(&p)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|e| e.path()),
-            );
-        } else {
-            total += file_bytes(&p, &meta);
-        }
-    }
-    total
-}
-
-/// A hard link with another name elsewhere frees nothing.
-#[cfg(unix)]
-fn file_bytes(path: &Path, meta: &std::fs::Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    if meta.nlink() > 1 {
-        return 0;
-    }
-    atlas_core::sys::private_size(path).unwrap_or(meta.blocks() * 512)
-}
-
-#[cfg(not(unix))]
-fn file_bytes(_: &Path, meta: &std::fs::Metadata) -> u64 {
-    meta.len()
 }

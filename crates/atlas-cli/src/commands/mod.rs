@@ -43,6 +43,7 @@ pub mod open;
 pub mod proxy;
 pub mod release;
 pub(crate) mod run_cache;
+mod say;
 pub mod self_update;
 pub mod setup;
 pub mod share;

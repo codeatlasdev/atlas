@@ -171,6 +171,7 @@ fn a_tree_atlas_check_already_proved_is_silent() {
             gates: Gates::from_env(),
             slots: 1,
         },
+        on_start: &|_| {},
         on_done: &|_| {},
     });
     assert!(report.proved, "{report:?}");

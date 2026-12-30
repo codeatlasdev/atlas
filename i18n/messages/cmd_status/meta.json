@@ -1,47 +1,71 @@
 {
-  "cmd_status_active": "atlas status: when a worktree was last worked in; age like 5m, 3h, 2d",
-  "cmd_status_alive": "atlas status: the holder is there",
-  "cmd_status_alive_unknown": "atlas status: cannot tell whether the holder is there",
-  "cmd_status_behind": "atlas status: commits behind the base branch",
-  "cmd_status_conflicts_with": "atlas status: merging with that worktree would conflict",
-  "cmd_status_detached": "atlas status: a worktree with no branch",
-  "cmd_status_failed_services": "atlas status: services of atlas dev that failed",
-  "cmd_status_gone": "atlas status: the holder shows no sign of life",
-  "cmd_status_group_can_go": "atlas status: how many worktrees can be removed",
-  "cmd_status_group_idle": "atlas status: how many worktrees nobody is working in",
-  "cmd_status_group_needs_you": "atlas status: heading of the rows waiting for the reader",
-  "cmd_status_group_working": "atlas status: heading of the worktrees somebody is in",
-  "cmd_status_hostd_old": "atlas status: hostd cannot list the agents",
-  "cmd_status_locked": "atlas status: locked by someone Atlas does not know",
-  "cmd_status_machine": "atlas status: the machine",
-  "cmd_status_missing": "atlas status: a source that could not be read",
-  "cmd_status_more_rows": "atlas status: rows left out of the short table",
-  "cmd_status_no_repository": "atlas status error",
-  "cmd_status_no_worktree": "atlas status: a pull request with no worktree here",
-  "cmd_status_not_locked": "atlas status: nobody holds the worktree",
-  "cmd_status_same_uncommitted": "atlas status: a shared file not committed, so no merge test sees it",
-  "cmd_status_session": "atlas status: held by an agent session",
-  "cmd_status_total": "atlas status: last line",
-  "cmd_status_uncommitted": "atlas status: files not committed",
-  "cmd_status_unpushed": "atlas status: commits not pushed",
-  "cmd_status_why_behind": "atlas status reason",
-  "cmd_status_why_cancelled": "atlas status reason",
-  "cmd_status_why_conflicts": "atlas status reason",
-  "cmd_status_why_detached": "atlas status reason",
-  "cmd_status_why_draft": "atlas status reason: a draft pull request with green CI",
-  "cmd_status_why_github_unread": "atlas status reason",
-  "cmd_status_why_landed": "atlas status reason",
-  "cmd_status_why_lost": "atlas status reason",
-  "cmd_status_why_no_checks": "atlas status reason",
-  "cmd_status_why_no_commit": "atlas status reason",
-  "cmd_status_why_no_commit_yet": "atlas status reason",
-  "cmd_status_why_owner_removes": "atlas status reason",
-  "cmd_status_why_primary": "atlas status reason",
-  "cmd_status_why_proven": "atlas status reason",
-  "cmd_status_why_ready": "atlas status reason",
-  "cmd_status_why_red": "atlas status reason: a CI job failed",
-  "cmd_status_why_running": "atlas status reason",
-  "cmd_status_why_unproven": "atlas status reason: atlas check has not passed on it",
-  "cmd_status_why_unreadable": "atlas status reason",
-  "cmd_status_yours": "atlas status: the worktree is held by the caller"
+	"cmd_status_behind": "atlas status: commits behind the base branch",
+	"cmd_status_conflicts": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_conflicts_with": "atlas status: merging with that worktree would conflict",
+	"cmd_status_count_can_go": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_count_held": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_count_idle": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_detached": "atlas status: a worktree with no branch",
+	"cmd_status_disk_low": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_failed_services": "atlas status: services of atlas dev that failed",
+	"cmd_status_green": {
+		"description": "All checks of the pull request passed"
+	},
+	"cmd_status_group_can_go": "atlas status: how many worktrees can be removed",
+	"cmd_status_group_idle": "atlas status: how many worktrees nobody is working in",
+	"cmd_status_group_needs_you": "atlas status: heading of the rows waiting for the reader",
+	"cmd_status_group_working": "atlas status: heading of the worktrees somebody is in",
+	"cmd_status_here": {
+		"description": "Title of the block about the worktree the person stands in"
+	},
+	"cmd_status_hostd_old": "atlas status: hostd cannot list the agents",
+	"cmd_status_locked": "atlas status: locked by someone Atlas does not know",
+	"cmd_status_missing": "atlas status: a source that could not be read",
+	"cmd_status_more_rows": "atlas status: rows left out of the short table. i18n-allow pt-zero: status.rs says it only when rows are hidden",
+	"cmd_status_no_repository": "atlas status error",
+	"cmd_status_now": {
+		"description": "How long ago: less than a minute"
+	},
+	"cmd_status_proven": {
+		"description": "A tree that atlas work check proved"
+	},
+	"cmd_status_quiet": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_reading": {
+		"description": "Text of atlas work status"
+	},
+	"cmd_status_same_uncommitted": "atlas status: a shared file not committed, so no merge test sees it",
+	"cmd_status_session": "atlas status: held by an agent session",
+	"cmd_status_uncommitted": "atlas status: files not committed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
+	"cmd_status_unpushed": "atlas status: commits not pushed. i18n-allow pt-zero: status.rs says it only when the count is above 0",
+	"cmd_status_why_behind": "atlas status reason",
+	"cmd_status_why_cancelled": "atlas status reason",
+	"cmd_status_why_conflicts": "atlas status reason",
+	"cmd_status_why_detached": "atlas status reason",
+	"cmd_status_why_draft": "atlas status reason: a draft pull request with green CI",
+	"cmd_status_why_github_unread": "atlas status reason",
+	"cmd_status_why_landed": "atlas status reason",
+	"cmd_status_why_lost": "atlas status reason",
+	"cmd_status_why_no_checks": "atlas status reason",
+	"cmd_status_why_no_commit": "atlas status reason",
+	"cmd_status_why_no_commit_yet": "atlas status reason",
+	"cmd_status_why_owner_removes": "atlas status reason",
+	"cmd_status_why_primary": "atlas status reason",
+	"cmd_status_why_ready": "atlas status reason",
+	"cmd_status_why_red": "atlas status reason: a CI job failed",
+	"cmd_status_why_running": "atlas status reason",
+	"cmd_status_why_unproven": "atlas status reason: atlas check has not passed on it",
+	"cmd_status_why_unreadable": "atlas status reason",
+	"cmd_status_yours": "atlas status: the worktree is held by the caller"
 }

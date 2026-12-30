@@ -10,6 +10,7 @@
 	"cmd_github_title": "First line of atlas crew github. {server} is the SSH target.",
 	"cmd_github_why_app_not_installed": "atlas crew github: why a row fails.",
 	"cmd_github_why_app_permission": "atlas crew github: why a row fails.",
+	"cmd_github_why_gh_missing": "atlas crew github: why a row fails.",
 	"cmd_github_why_isolated": "atlas crew github: why a row fails.",
 	"cmd_github_why_no_access": "atlas crew github: why a row fails.",
 	"cmd_github_why_not_connected": "atlas crew github: why a row fails.",
@@ -17,5 +18,6 @@
 	"cmd_github_why_read_only": "atlas crew github: why a row fails.",
 	"cmd_github_why_scope": "atlas crew github: why a row fails.",
 	"cmd_github_why_sso": "atlas crew github: why a row fails.",
-	"cmd_github_why_unreachable": "atlas crew github: why a row fails."
+	"cmd_github_why_unreachable": "atlas crew github: why a row fails.",
+	"cmd_github_workflow_refused": "atlas crew github: after GitHub refused such a push."
 }

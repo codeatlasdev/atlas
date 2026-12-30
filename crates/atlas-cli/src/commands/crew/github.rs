@@ -43,6 +43,7 @@ fn row(capability: &str, can: &Value) -> String {
         "app_not_installed" => t!("cmd_github_why_app_not_installed", url = url),
         "app_permission" => t!("cmd_github_why_app_permission", url = url),
         "isolated" => t!("cmd_github_why_isolated"),
+        "gh_missing" => t!("cmd_github_why_gh_missing", url = url),
         _ => t!("cmd_github_why_unreachable"),
     };
     format!("✗ {name}: {why}")
@@ -65,6 +66,9 @@ fn lines(server: &str, status: &Value) -> Vec<String> {
             .iter()
             .map(|c| row(c, &can[*c])),
     );
+    if status.get("workflow_refused").is_some() {
+        out.push(t!("cmd_github_workflow_refused"));
+    }
     out
 }
 

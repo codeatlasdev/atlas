@@ -69,10 +69,11 @@ class GithubCard extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
-        TextButton(
-          onPressed: onDisconnect,
-          child: Text(context.l10n.mobile_crew_profile_github_card_disconnect),
-        ),
+        if (!status!.viaApp)
+          TextButton(
+            onPressed: onDisconnect,
+            child: Text(context.l10n.mobile_crew_profile_github_card_disconnect),
+          ),
       ],
     );
   }

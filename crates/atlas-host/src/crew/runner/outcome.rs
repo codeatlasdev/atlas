@@ -276,6 +276,14 @@ pub(crate) fn finish_task(
     // Every ending lands here: the commands of this run are no evidence for any other. What they created on GitHub
     // is kept first (`crew::created`): the tape is the only place that says so.
     crate::crew::created::note(hub, &crewmate.id, &task.id);
+    // A push refused for lack of the workflow permission is said in the result, with what allows it.
+    let refused = crate::crew::github::workflows::note(hub, &crewmate.id, &task.id);
+    let outcome = match refused {
+        Some(note) => outcome
+            .map(|r| format!("{r}\n\n{note}"))
+            .map_err(|e| format!("{e}\n\n{note}")),
+        None => outcome,
+    };
     hub.crew.tape.forget(&task.id);
     hub.crew.journal.forget(&task.id);
     // Its leases end with it (`crew::secrets`): a read after this is a new one, decided and audited again.

@@ -36,6 +36,13 @@ pub(super) async fn prepare_task(
 ) -> Option<Prepared> {
     // A crewmate given its repository before profiles existed has no policy for it yet.
     super::profile::template(hub, crewmate);
+    // A revoked token of its own: nothing of the project is fetched with anybody else's login, and the task says why.
+    if hub.crew.dry_run().is_none() && revoked_for_project(hub, crewmate) {
+        let why = atlas_i18n::t_in!(hub.crew.telegram.lang(), "cmd_hostd_github_token_revoked");
+        finish_task(hub, crewmate, task, Err(why), vec![]);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return None;
+    }
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
     // A dry run reaches no GitHub: there is no login to wait for.
@@ -122,6 +129,12 @@ pub(super) async fn prepare_task(
         crate::crew::github::app::commit_note(&missing)
     } else {
         String::new()
+    };
+    // Without a GitHub project the task runs, told that it has no GitHub credential.
+    let commits = if crate::crew::secrets::github_token_revoked(hub, &crewmate.id) {
+        format!("{commits}{REVOKED_NOTE}")
+    } else {
+        commits
     };
     // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
     let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
@@ -538,6 +551,15 @@ fn task_prompt(
     );
     (standing, request)
 }
+
+/// Whether the crewmate's project is on GitHub and its own token was revoked.
+pub(crate) fn revoked_for_project(hub: &Hub, crewmate: &Crewmate) -> bool {
+    matches!(&crewmate.project, Some(ProjectRef::Git { url, .. }) if url.contains("github.com"))
+        && crate::crew::secrets::github_token_revoked(hub, &crewmate.id)
+}
+
+const REVOKED_NOTE: &str = "Your GITHUB_TOKEN was revoked: you have no GitHub credential. Say so when the task needs GitHub, \
+and never look for another login.\n";
 
 /// What a crewmate of a GitHub project does with its commits.
 const PULL_REQUEST_RULE: &str = "When your work ends in commits, push them to a branch and open the pull request yourself \

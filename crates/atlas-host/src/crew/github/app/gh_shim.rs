@@ -182,7 +182,9 @@ pub fn plan(
         repo: None,
     };
     // A token of the crewmate's own stays its own.
-    if env("GH_TOKEN").is_some() || env("GITHUB_TOKEN").is_some() {
+    // Set and empty is unset, to `gh` too: what a crewmate with a leased or revoked token of its own is given.
+    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty());
+    if set("GH_TOKEN") || set("GITHUB_TOKEN") {
         return Ok(untouched(program));
     }
     let (Some(ep), Some(repo)) = (Endpoint::from_env(env), target_repo(args, env, cwd)) else {

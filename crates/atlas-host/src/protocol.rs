@@ -1618,7 +1618,11 @@ pub enum HostCmd {
     CrewGithubStatus {},
     /// Ensure gh installed, start `gh auth login --web`, return device code+URL.
     #[serde(rename = "crew_github_login_start")]
-    CrewGithubLoginStart {},
+    CrewGithubLoginStart {
+        /// Also ask to change workflow files (`--scopes workflow`). Off unless the person chose it.
+        #[serde(default)]
+        workflows: bool,
+    },
     /// Poll running login: pending/done/error. On done configures git.
     #[serde(rename = "crew_github_login_poll")]
     CrewGithubLoginPoll {},

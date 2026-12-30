@@ -134,6 +134,10 @@
 			}
 		}
 	],
+	"cmd_hostd_github_push_refused_app": "GitHub refused a push that changes a workflow file. To allow it, set up the GitHub App again with Allow editing workflows on.",
+	"cmd_hostd_github_push_refused_login": "GitHub refused a push that changes a workflow file. To allow it, sign in to GitHub again with workflow files allowed (Integrations, GitHub).",
+	"cmd_hostd_github_push_refused_token": "GitHub refused a push that changes a workflow file. To allow it, give the crewmate's GITHUB_TOKEN the workflow permission.",
+	"cmd_hostd_github_token_revoked": "This crewmate's GITHUB_TOKEN was revoked, so nothing was done on GitHub. Set it again or delete it.",
 	"cmd_hostd_imported": "imported {name} ({new_id})",
 	"cmd_hostd_imported_group": "imported group {name} ({new_id})",
 	"cmd_hostd_imported_group_renamed": "imported group {name} ({new_id}), was {old_id}",

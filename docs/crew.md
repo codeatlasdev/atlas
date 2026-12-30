@@ -1238,9 +1238,9 @@ The Crew board (below) shows every queued, working, waiting and finished task ac
 
 One connection gives a crewmate all four things: clone private repositories, open pull requests, comment on them and read CI. Connect `gh` (below) or create a [GitHub App](#github-app); nothing else has to be set up.
 
-In Atlas Desktop, Integrations → GitHub starts a device-code login (`crew_github_login_start`, then `crew_github_login_poll`). hostd installs `gh` under the crew user's home if it is missing, asks for GitHub CLI's scopes plus `workflow` (a CI fix edits workflow files), configures git to use it and, on a server whose git has no `user.name`/`user.email`, sets them to the account (`<id>+<login>@users.noreply.github.com`). All of it is in the server's git config and `gh`'s own files, so a crewmate that is already working uses it from its next command. `crew_github_logout` removes the login, `crew_github_login_cancel` stops a login that was started. A task that needs GitHub waits in a **Connect GitHub** action and resumes when the login completes, or when the app is installed on its project.
+In Atlas Desktop, Integrations → GitHub starts a device-code login (`crew_github_login_start`, then `crew_github_login_poll`). hostd installs `gh` under the crew user's home if it is missing, asks for GitHub CLI's own scopes (`workflow`, which lets a push change `.github/workflows` and so decides what runs with the CI secrets, only when you turn on **Allow changing workflow files**), configures git to use it and, on a server whose git has no `user.name`/`user.email`, sets them to the account (`<id>+<login>@users.noreply.github.com`). All of it is in the server's git config and `gh`'s own files, so a crewmate that is already working uses it from its next command. `crew_github_logout` removes the login, `crew_github_login_cancel` stops a login that was started. A task that needs GitHub waits in a **Connect GitHub** action and resumes when the login completes, or when the app is installed on its project.
 
-A crewmate with a `GITHUB_TOKEN` secret of its own needs no login: git and `gh` use the token, and it commits as that account.
+A crewmate with a `GITHUB_TOKEN` secret of its own needs no login: git and `gh` use the token, and it commits as that account. Its token is never replaced by the server's login: after a revoke, a task of a GitHub project fails saying so. A push GitHub refuses because it changes a workflow file is said in the task's result, and `crew_github_status` reports it as `workflow_refused: {by, repo}` until the connection has the permission.
 
 **Opening the pull request is the default.** A crewmate of a GitHub project whose work ends in commits pushes them to a branch and opens the pull request without being asked, unless the task says otherwise. It never merges it.
 
@@ -1256,6 +1256,7 @@ A crewmate with a `GITHUB_TOKEN` secret of its own needs no login: git and `gh` 
 | `no_access`, `read_only` | the account cannot see the repository, or cannot push to it | `url` |
 | `app_not_installed`, `app_permission` | the app does not cover the repository, or lacks a permission | `url` |
 | `isolated` | crewmates run as their own Linux users and never receive the crew user's `gh` login: it only clones for them | create a GitHub App |
+| `gh_missing` | only the app, and `gh` is not installed | install `gh` |
 | `unreachable` | GitHub did not answer | check again |
 
 ### GitHub App

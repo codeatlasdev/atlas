@@ -9,7 +9,7 @@ fn github_commands_parse_under_their_wire_names() {
     assert!(matches!(status.cmd, HostCmd::CrewGithubStatus {}));
     let start: Request =
         serde_json::from_str(r#"{"id":2,"cmd":"crew_github_login_start","args":{}}"#).unwrap();
-    assert!(matches!(start.cmd, HostCmd::CrewGithubLoginStart {}));
+    assert!(matches!(start.cmd, HostCmd::CrewGithubLoginStart { .. }));
     let poll: Request =
         serde_json::from_str(r#"{"id":3,"cmd":"crew_github_login_poll","args":{}}"#).unwrap();
     assert!(matches!(poll.cmd, HostCmd::CrewGithubLoginPoll {}));

@@ -63,9 +63,17 @@
 				return m.crew_workspace_integrations_github_why_app_permission();
 			case "isolated":
 				return m.crew_workspace_integrations_github_why_isolated();
+			case "gh_missing":
+				return m.crew_workspace_integrations_github_why_gh_missing();
 			default:
 				return m.crew_workspace_integrations_github_why_unreachable();
 		}
+	}
+
+	/** The server's settings, where its GitHub App is made. */
+	function serverSettings() {
+		onclose();
+		crewNav.openSettings({ hostKey, section: "integrations" });
 	}
 
 	/** The button of a reason; `null` when the row's own Connect already is it. */
@@ -86,16 +94,12 @@
 				return open(m.crew_workspace_integrations_github_fix_repo());
 			case "app_not_installed":
 				return open(m.crew_workspace_integrations_github_fix_install());
+			case "gh_missing":
+				return open(m.crew_workspace_integrations_github_fix_gh());
 			case "app_permission":
 				return open(m.crew_workspace_integrations_github_fix_permission());
 			case "isolated":
-				return {
-					label: m.crew_workspace_integrations_github_fix_create_app(),
-					run: () => {
-						onclose();
-						crewNav.openSettings({ hostKey, section: "integrations" });
-					},
-				};
+				return { label: m.crew_workspace_integrations_github_fix_create_app(), run: serverSettings };
 			default:
 				return null;
 		}
@@ -130,6 +134,23 @@
 			</li>
 		{/each}
 	</ul>
+	{#if status.workflow_refused}
+		{@const byApp = status.workflow_refused.by === "app"}
+		<div class="gh-refused">
+			<span>
+				{m.crew_workspace_integrations_github_workflow_refused({ repo: status.workflow_refused.repo ?? "" })}
+			</span>
+			<Button
+				variant="outlined"
+				size="sm"
+				onclick={byApp ? serverSettings : () => void githubCrew.startLogin(hostKey, true)}
+			>
+				{byApp
+					? m.crew_workspace_integrations_github_fix_create_app()
+					: m.crew_workspace_integrations_github_fix_workflows()}
+			</Button>
+		</div>
+	{/if}
 	{#if Object.keys(reasons).length}
 		<div class="gh-again">
 			<Button variant="ghost" size="sm" onclick={() => void githubCrew.loadServer(hostKey)}>
@@ -166,6 +187,16 @@
 	.why {
 		flex: 1;
 		min-width: 12em;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.gh-refused {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 4px 14px;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}

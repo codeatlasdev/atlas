@@ -12,10 +12,12 @@ import fixture from "../../../../../../testdata/crew/crew_github_status.json" wi
 let HOST = "";
 let n = 0;
 const calls: string[] = [];
+const sent: { cmd: string; args?: Record<string, unknown> }[] = [];
 const opened: string[] = [];
 let status: () => Promise<unknown>;
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (c: string, a: { cmd: string; url?: string }) => {
+	invoke: async (c: string, a: { cmd: string; url?: string; args?: Record<string, unknown> }) => {
+		sent.push(a);
 		if (c === "open_url") opened.push(a.url!);
 		calls.push(a.cmd);
 		if (a.cmd === "crew_github_status") return status();
@@ -26,7 +28,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Skeleton");
+await uiKit.useRealKit("Button", "Skeleton", "Switch");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: GithubAccounts } = await import("./GithubAccounts.svelte");
@@ -37,6 +39,7 @@ let done: () => void;
 beforeEach(() => {
 	calls.length = 0;
 	opened.length = 0;
+	sent.length = 0;
 	HOST = `ssh:atlas-crew@box${++n}`;
 	crew.servers = [{ key: HOST, name: "box", ok: true, crewmates: [] }];
 });
@@ -167,4 +170,25 @@ test("an older server says it must be updated, never that something is coming so
 	await settle();
 	expect(t.textContent).toContain("Update this server");
 	expect(marks(t)).toEqual([]);
+});
+
+const logins = () => sent.filter((c) => c.cmd === "crew_github_login_start").map((c) => c.args?.workflows);
+
+test("changing workflow files is off unless the person turns it on before signing in", async () => {
+	status = async () => fixture.logged_out;
+	const t = show();
+	await settle();
+	button(t, "Connect").click();
+	await settle();
+	expect(logins()).toEqual([false]);
+});
+
+test("a refused workflow push says so and signs in again with the permission", async () => {
+	status = async () => ({ ...fixture.logged_in, workflow_refused: { by: "login", repo: "acme/web" } });
+	const t = show();
+	await settle();
+	expect(t.textContent).toContain("workflow file in acme/web was refused");
+	button(t, "Sign in again with workflow files").click();
+	await settle();
+	expect(logins()).toEqual([true]);
 });

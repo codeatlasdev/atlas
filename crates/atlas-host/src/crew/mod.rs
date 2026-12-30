@@ -801,7 +801,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         }
 
         HostCmd::CrewGithubStatus {} => github::status::status(hub).await,
-        HostCmd::CrewGithubLoginStart {} => github::login_start(hub).await,
+        HostCmd::CrewGithubLoginStart { workflows } => github::login_start(hub, workflows).await,
         HostCmd::CrewGithubLoginPoll {} => github::login_poll(hub).await,
         HostCmd::CrewGithubLoginCancel {} => github::login_cancel(hub).await,
         HostCmd::CrewGithubLogout {} => github::logout(hub).await,

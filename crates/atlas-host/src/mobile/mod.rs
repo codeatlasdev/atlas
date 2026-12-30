@@ -895,7 +895,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewGithubAppStatus {}
         | C::CrewGithubAppRemove {} => return Err("not available on mobile"),
         C::CrewGithubStatus {} | C::CrewGithubLoginPoll {} => Scope::Read,
-        C::CrewGithubLoginStart {} | C::CrewGithubLoginCancel {} | C::CrewGithubLogout {} => Scope::Act,
+        C::CrewGithubLoginStart { .. } | C::CrewGithubLoginCancel {} | C::CrewGithubLogout {} => Scope::Act,
         C::CrewmateActionAnswer { .. }
         | C::CrewmateActionAnswerVoice { .. }
         | C::CrewGithubConnectResume {} => Scope::Act,

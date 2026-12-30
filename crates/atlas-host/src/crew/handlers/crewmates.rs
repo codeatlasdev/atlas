@@ -970,6 +970,9 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     let Some(project @ ProjectRef::Git { .. }) = crewmate.project.clone() else {
         return;
     };
+    if crate::crew::runner::prompt::revoked_for_project(hub, crewmate) {
+        return;
+    }
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
     let git = crate::crew::secrets::git_for_checkout(

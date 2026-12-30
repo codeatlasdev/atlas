@@ -45,7 +45,7 @@ use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
 
 pub(crate) use api::Routed;
-pub(crate) use record::Identity;
+pub(crate) use record::{AppRecord, Identity};
 // Only the Unix-only `crew::tests::github_app` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
 pub(crate) use http::TEST_API_BASE;
@@ -110,9 +110,18 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
     out.map_err(Failure::from)
 }
 
+/// Nor does the `gh` of a crewmate with a token of its own reach the server's login: an empty configuration is one that is
+/// signed in nowhere.
+fn sign_gh_out(hub: &Hub, env: &mut Vec<(String, String)>) {
+    let none = hub.crew.dir.join("no-gh-login");
+    env.push(("GH_CONFIG_DIR".into(), none.to_string_lossy().into_owned()));
+    env.push(("GH_TOKEN".into(), String::new()));
+    env.push(("GITHUB_TOKEN".into(), String::new()));
+}
+
 /// Crewmates open and comment pull requests with `gh`, which an app-only server may not have yet. Linux only: the
 /// release the installer downloads is the Linux one.
-async fn ensure_gh() {
+pub(super) async fn ensure_gh() {
     if cfg!(all(target_os = "linux", not(test)))
         && let Some(home) = dirs::home_dir()
         && let Err(e) = super::cli::ensure_gh_installed(&home).await
@@ -333,13 +342,17 @@ pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(Strin
         env::git_env(
             &exe.to_string_lossy(),
             who.as_ref(),
-            !isolated,
+            // A crewmate with a token of its own, revoked or refused, never gets the server's login instead.
+            !isolated && !own,
             hooks.as_deref(),
             co_author.as_deref(),
         )
     } else {
         env::later_app_env(&exe.to_string_lossy(), who.as_ref())
     };
+    if own && !isolated {
+        sign_gh_out(hub, &mut out);
+    }
     // The directory is on `PATH` with or without an app; `gh` appears in it once there is one, so an agent already
     // running finds it at its next command.
     #[cfg(unix)]

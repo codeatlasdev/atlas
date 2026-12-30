@@ -10,6 +10,7 @@
 	"cmd_github_title": "GitHub em {server}",
 	"cmd_github_why_app_not_installed": "instale o GitHub App no repositório: {url}",
 	"cmd_github_why_app_permission": "falta uma permissão ao GitHub App: {url}",
+	"cmd_github_why_gh_missing": "o gh não está instalado no servidor: {url}",
 	"cmd_github_why_isolated": "os crewmates aqui rodam como usuários próprios e nunca recebem o seu login; configure um GitHub App",
 	"cmd_github_why_no_access": "esta conta não enxerga {repo}: {url}",
 	"cmd_github_why_not_connected": "conecte o GitHub no Atlas Desktop: Integrações do servidor",
@@ -17,5 +18,6 @@
 	"cmd_github_why_read_only": "esta conta só consegue ler {repo}: {url}",
 	"cmd_github_why_scope": "o login não tem acesso aos repositórios; entre de novo",
 	"cmd_github_why_sso": "{repo} pede autorização de single sign-on: {url}",
-	"cmd_github_why_unreachable": "o GitHub não respondeu; tente de novo"
+	"cmd_github_why_unreachable": "o GitHub não respondeu; tente de novo",
+	"cmd_github_workflow_refused": "Um push que muda um arquivo de workflow foi recusado. Entre de novo permitindo arquivos de workflow, ou configure o app com eles."
 }

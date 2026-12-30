@@ -243,7 +243,13 @@ fn atlas_run_as_gh_gives_the_real_gh_a_token_for_a_covered_repo_and_nothing_othe
 // `atlas` under its own name is still `atlas`: the shim is chosen by the name it was started under, nothing else.
 #[test]
 fn atlas_under_its_own_name_is_not_the_shim() {
-    let o = Command::new(BIN).arg("--help").output().unwrap();
+    // With no `gh` to be found, the shim would end 127 saying so: `atlas` answers with its own help.
+    let empty = tempfile::tempdir().unwrap();
+    let o = Command::new(BIN)
+        .arg("--help")
+        .env("PATH", empty.path())
+        .output()
+        .unwrap();
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("Usage"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("atlas help --json"));
 }

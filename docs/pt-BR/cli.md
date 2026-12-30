@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "31ef5210d122482c1035d626394161b45ee632fc"
+source_sha: "078bbf0f0a17271968a96fd78d2e4890c5d54f01"
 translation: machine
 ---
 
@@ -237,7 +237,7 @@ atlas dev [SERVICE...] [--profile <NAME>]... [--no-deps] [-d, --dir <DIR>]
 | `--timeout <SECONDS>` | `60` | Espera máxima no modo `--ci`. |
 | `--status` | desligado | Imprime o estado de um `atlas dev` já em execução e sai. Só lê; não inicia nada. |
 
-Sem `--detach`/`--headless`/`--ci`/`--status`, o `atlas dev` roda a [TUI](tui.md). **Se um runner (`--detach` ou `--headless`) já é dono do projeto, ele se conecta a esse runner** (mesmo painel, os serviços continuam rodando quando você sai; veja [TUI](tui.md#modo-anexado), modo conectado); `SERVICE…` / `--profile` são ignorados nesse caso, com um toast. Se o stdin ou o stdout não é um terminal, imprime `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev --status' or 'atlas dev --ci'.` e sai com **2**.
+Sem `--detach`/`--headless`/`--ci`/`--status`, o `atlas dev` roda a [TUI](tui.md). **Se um runner (`--detach` ou `--headless`) já é dono do projeto, ele se conecta a esse runner** (mesmo painel, os serviços continuam rodando quando você sai; veja [TUI](tui.md#modo-anexado), modo conectado); `SERVICE…` / `--profile` são ignorados nesse caso, com um toast. Se o stdin ou o stdout não é um terminal, imprime `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev status' or 'atlas dev --ci'.` e sai com **2**.
 
 Precedência quando as flags são combinadas: `--status`, depois `--detach`, depois `--ci`, depois `--headless`.
 

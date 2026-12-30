@@ -102,7 +102,7 @@ fn the_same_work_in_another_folder_is_a_hit_that_runs_nothing() {
     assert!(!text(&second.stdout).contains("to-stderr"));
     assert!(text(&second.stderr).contains("to-stderr"));
     assert!(
-        text(&second.stderr).contains("atlas cache: hit"),
+        text(&second.stderr).contains("atlas machine cache: hit"),
         "{}",
         text(&second.stderr)
     );
@@ -222,7 +222,7 @@ fn two_processes_caching_the_same_key_leave_one_valid_entry() {
     let v: Value = serde_json::from_slice(&atlas_cache(&e, &["status", "--json"]).stdout).unwrap();
     assert_eq!(v["entries"], 1);
     let hit = cached(&e, &a, &job(&e), &[]);
-    assert!(text(&hit.stderr).contains("atlas cache: hit"));
+    assert!(text(&hit.stderr).contains("atlas machine cache: hit"));
 }
 
 #[test]

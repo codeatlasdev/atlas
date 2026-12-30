@@ -2,7 +2,7 @@
 //
 // OMP hook for Atlas projects (a directory tree containing atlas.yaml), installed by
 // `atlas setup omp` as part of the ~/.atlas/omp-plugin plugin:
-//   1. first agent turn of a session: inject `atlas dev --status` (once per session)
+//   1. first agent turn of a session: inject `atlas dev status` (once per session)
 //   2. tool_call guard: block commands (bash, or hub `start`) that would start the interactive `atlas dev` TUI, and a
 //      command atlas.yaml declares heavy that is run outside the machine queue (`atlas machine queue check`)
 //   3. tool_call agent guard: `atlas hook omp guard` decides what the call may do (other people's checkouts, shared
@@ -60,7 +60,8 @@ function devScriptIsAtlasDev(root: string): boolean {
 }
 
 const ATLAS_DEV = /^(?:(?:\S*\/)?atlas|(?:bunx|npx)\s+atlas)\s+dev(\s[^;&|]*)?$/;
-const SAFE_FLAGS = /(^|\s)(--(status|ci|headless)(\s|=|$)|-h(\s|$)|--help(\s|$))/;
+/** A subcommand of `atlas dev`, or a flag, that never starts the TUI. */
+const SAFE_FLAGS = /^\s*(status|stop|url|share|proxy)(\s|$)|(^|\s)(--(status|ci|headless)(\s|=|$)|-h(\s|$)|--help(\s|$))/;
 const PKG_DEV = /^(?:(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?dev|(?:bunx|npx)\s+atlas\s+dev)(\s|$)/;
 
 /** Returns a block reason when `command` (run from `cwd`) starts the interactive stack. */
@@ -71,10 +72,10 @@ function blockReason(command: string, cwd: string): string | undefined {
 		const segment = raw.trim().replace(/^(?:\w+=\S*\s+)+/, "");
 		const atlasDev = segment.match(ATLAS_DEV);
 		if (atlasDev && !SAFE_FLAGS.test(atlasDev[1] ?? "")) {
-			return "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status`, or run the `/atlas:diagnose <service>` prompt. If it is not running, start it with the MCP tool atlas_up.";
+			return "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev status`, or run the `/atlas:diagnose <service>` prompt. If it is not running, start it with the MCP tool atlas_up.";
 		}
 		if (PKG_DEV.test(segment) && devScriptIsAtlasDev(root)) {
-			return "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status` to inspect it, run the `/atlas:diagnose <service>` prompt, and start it with the MCP tool atlas_up if it is down.";
+			return "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev status` to inspect it, run the `/atlas:diagnose <service>` prompt, and start it with the MCP tool atlas_up if it is down.";
 		}
 	}
 	return undefined;
@@ -187,10 +188,10 @@ export default function atlasHook(pi: HookApi): void {
 							: lines;
 					body = `atlas dev is RUNNING for ${root}:\n${shown.join("\n")}\nUse the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) to inspect or control it. Never run \`atlas dev\` yourself.`;
 				} else {
-					body = `atlas dev is NOT running for ${root}. If you need the stack, start it with the atlas MCP tool atlas_up. Never run \`atlas dev\` yourself; the atlas MCP tools and \`atlas dev --status\` are safe.`;
+					body = `atlas dev is NOT running for ${root}. If you need the stack, start it with the atlas MCP tool atlas_up. Never run \`atlas dev\` yourself; the atlas MCP tools and \`atlas dev status\` are safe.`;
 				}
 			} catch {
-				body = `Atlas project at ${root} (atlas.yaml found). Could not read \`atlas dev --status\`. Never run \`atlas dev\` yourself; start it with the atlas MCP tool atlas_up and use the atlas MCP tools.`;
+				body = `Atlas project at ${root} (atlas.yaml found). Could not read \`atlas dev status\`. Never run \`atlas dev\` yourself; start it with the atlas MCP tool atlas_up and use the atlas MCP tools.`;
 			}
 			return { message: { customType: "atlas-context", content: body, display: true, attribution: "agent" } };
 		} catch {

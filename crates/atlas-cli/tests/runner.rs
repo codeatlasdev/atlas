@@ -244,9 +244,10 @@ fn detach_status_attach_control_detach_down() {
     let out = p.atlas_ok(&["dev", "--detach"]);
     assert!(out.contains("atlas runner started (pid "), "{out}");
     assert!(
-        out.contains("attach: atlas dev") && out.contains("stop: atlas down"),
+        out.contains("attach: atlas dev") && out.contains("stop: atlas dev stop"),
         "{out}"
     );
+    assert!(out.contains("atlas dev status"), "{out}");
     let pid = p.runner_pid().expect("runner wrote its status file");
     assert!(alive(pid), "runner outlives the command that started it");
     // What the cleanup trusts before a SIGKILL: this pid is this project's runner, and this test process is not.

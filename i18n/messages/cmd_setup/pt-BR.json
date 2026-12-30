@@ -110,7 +110,7 @@
 	"cmd_setup_steps_opencode_crew": "Em crew servers: o plugin repassa pelo Atlas as aprovações de permissão remotas",
 	"cmd_setup_steps_opencode_restart": "Reinicie o opencode para ele carregar o plugin de `~/.config/opencode/plugins/`",
 	"cmd_setup_steps_opencode_verify": "Verifique: com o opencode rodando em um terminal do Atlas Desktop, o app mostra as mudanças de estado do agente",
-	"cmd_setup_steps_status_hint": "Em um projeto do atlas, o agente agora recebe `atlas dev --status` no início da sessão",
+	"cmd_setup_steps_status_hint": "Em um projeto do atlas, o agente agora recebe `atlas dev status` no início da sessão",
 	"cmd_setup_title_install": "Configurar o atlas para {label}",
 	"cmd_setup_title_uninstall": "Desinstalar o atlas do {label}",
 	"cmd_setup_toml_servers_not_table": "`{key}` não é uma tabela"

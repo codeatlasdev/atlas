@@ -134,6 +134,7 @@
 		"description": "atlas help screens: cmd_machine",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_machine_add": "One line of atlas machine --help: the add command.",
 	"help_cmd_machine_cache": {
 		"description": "atlas help screens: cmd_machine_cache",
 		"distinct": "a line of the help screens"
@@ -154,6 +155,7 @@
 		"description": "atlas help screens: cmd_machine_incidents",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_machine_ls": "One line of atlas machine --help: the ls command.",
 	"help_cmd_machine_queue": {
 		"description": "atlas help screens: cmd_machine_queue",
 		"distinct": "a line of the help screens"
@@ -170,6 +172,9 @@
 		"description": "atlas help screens: cmd_machine_queue_wait",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_machine_remove": "One line of atlas machine --help: the remove command.",
+	"help_cmd_machine_rename": "One line of atlas machine --help: the rename command.",
+	"help_cmd_machine_share": "One line of atlas machine --help: the share command.",
 	"help_cmd_machine_status": {
 		"description": "atlas help screens: cmd_machine_status",
 		"distinct": "a line of the help screens"

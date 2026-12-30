@@ -110,7 +110,7 @@
 	"cmd_setup_steps_opencode_crew": "For crew servers: the plugin proxies remote permission approvals via Atlas",
 	"cmd_setup_steps_opencode_restart": "Restart opencode so it picks up the plugin from `~/.config/opencode/plugins/`",
 	"cmd_setup_steps_opencode_verify": "Verify: Atlas Desktop shows agent state changes when opencode runs in its terminal",
-	"cmd_setup_steps_status_hint": "In an atlas project, the agent now gets `atlas dev --status` at session start",
+	"cmd_setup_steps_status_hint": "In an atlas project, the agent now gets `atlas dev status` at session start",
 	"cmd_setup_title_install": "Set up atlas for {label}",
 	"cmd_setup_title_uninstall": "Uninstall atlas from {label}",
 	"cmd_setup_toml_servers_not_table": "`{key}` is not a table"

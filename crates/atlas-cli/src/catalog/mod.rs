@@ -32,6 +32,9 @@ pub const WORK: [(&str, &[&str]); 5] = [
 /// Commands that only look. Every command that runs is here or in [`WRITES`].
 #[cfg(test)]
 const READS: &[&str] = &[
+    "crew github",
+    "crew places",
+    "machine ls",
     "agent",
     "agent ls",
     "agent read",
@@ -98,6 +101,12 @@ const READS: &[&str] = &[
 
 /// Commands that can change something: files, processes, a server, another agent.
 const WRITES: &[&str] = &[
+    "agent crew",
+    "crew create",
+    "machine add",
+    "machine remove",
+    "machine rename",
+    "machine share",
     "agent ask",
     "agent inbox",
     "agent quiet",

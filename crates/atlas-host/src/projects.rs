@@ -727,3 +727,16 @@ mod tests {
         );
     }
 }
+
+/// Removes a worktree of this computer, its running stack stopped first.
+pub(crate) async fn remove_worktree(
+    hub: &crate::server::Hub,
+    id: &str,
+) -> Result<serde_json::Value, atlas_core::progress::Failure> {
+    atlas_work::worktrees::local::remove(hub.data_dir(), id, &|root| {
+        Box::pin(async move {
+            let _ = atlas_tui::runner::down(&root, std::time::Duration::from_secs(10)).await;
+        })
+    })
+    .await
+}

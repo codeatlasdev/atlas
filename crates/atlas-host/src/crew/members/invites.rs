@@ -491,7 +491,7 @@ pub(crate) fn start(hub: std::sync::Weak<Hub>) {
 // ---- the owner's commands --------------------------------------------------------------------------------------
 
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     sweep(hub);
@@ -763,7 +763,7 @@ fn pending_of(hub: &Hub, token: &str) -> Result<Record, Failure> {
 
 /// What the join sheet shows before anyone joins. A wrong token is counted; a right one changes nothing.
 pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let r = pending_of(hub, token)?;
@@ -840,7 +840,7 @@ pub(crate) struct Join<'a> {
 /// Redeem the invite: a member with the invited role, and the device `node` paired as theirs with that role's ceiling as
 /// its scopes. Single use: the invite is spent before anything else is written, and given back if the rest fails.
 pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let rec = pending_of(hub, j.token)?;

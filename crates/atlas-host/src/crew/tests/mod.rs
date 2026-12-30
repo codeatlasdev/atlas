@@ -289,6 +289,8 @@ mod omp_mcp;
 #[cfg(unix)]
 mod org;
 #[cfg(unix)]
+mod own_computer;
+#[cfg(unix)]
 mod owner_only;
 #[cfg(unix)]
 mod pause;

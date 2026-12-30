@@ -30,10 +30,11 @@
     "crew_recruit_field_name": "6cc5df35f033",
     "crew_recruit_field_project": "6c6b7df3070f",
     "crew_recruit_field_role": "f32f4c4ddc5a",
-    "crew_recruit_field_server": "f7c523f9bbdf",
+    "crew_recruit_field_where": "411ed77afa45",
     "crew_recruit_filter_no_match": "8f9ed3fd7363",
     "crew_recruit_filter_projects": "a25b1ead0bcf",
     "crew_recruit_finish_intro": "7d82a121d07e",
+    "crew_recruit_here_no_engine": "fdb96d4f71fe",
     "crew_recruit_look_option": "c35a12381e3c",
     "crew_recruit_look_shuffle": "729078c1b331",
     "crew_recruit_mode_fixed": "cc64555a1d4a",
@@ -76,6 +77,7 @@
     "crew_recruit_unnamed": "9f4810cb9dd9",
     "crew_recruit_unreachable": "aff275ec9fd9",
     "crew_recruit_unreachable_offline": "8f529955de71",
-    "crew_recruit_waking": "787475ce5c66"
+    "crew_recruit_waking": "787475ce5c66",
+    "crew_recruit_where_here_hint": "39f82a846080"
   }
 }

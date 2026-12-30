@@ -524,6 +524,10 @@
       "optional": [],
       "required": []
     },
+    "crew_host_start": {
+      "optional": [],
+      "required": []
+    },
     "crew_pause": {
       "optional": [],
       "required": []

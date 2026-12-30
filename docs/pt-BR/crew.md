@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "2f5379617bc9046fc1ef9fa8aed1034b69fc5154"
+source_sha: "a506aabe34a6318af85c8b3f1639f68e4ade40b9"
 translation: machine
 ---
 
@@ -17,7 +17,32 @@ O Atlas Crew roda agentes de IA 24 horas por dia em um servidor Linux seu, sem d
 | **tarefa** | um prompt em que um crewmate trabalha, uma de cada vez por crewmate |
 | **automação** | algo que inicia uma tarefa sozinho: um agendamento, um intervalo, um webhook, um evento do GitHub, uma mudança em arquivo, outro crewmate ou um serviço (`triggers` no protocolo) |
 
-Seções: [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Política de notificações](#política-de-notificações) · [Desktop](#atlas-app) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Segredos](#segredos) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
+Seções: [No seu próprio computador](#no-seu-próprio-computador) · [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Política de notificações](#política-de-notificações) · [Desktop](#atlas-app) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Segredos](#segredos) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
+
+## No seu próprio computador
+
+Um crewmate também pode morar no seu Mac, PC com Windows ou desktop Linux. Não há nada para instalar: recrute-o no Atlas Desktop e escolha **Este computador** em **Onde** (é a escolha já feita quando você não tem servidor), ou pelo terminal:
+
+```sh
+atlas crew places                                   # este computador, seus outros computadores, seus crew servers
+atlas crew create Nami --role "Revisa pull requests" --project ~/code/app
+atlas crew create Nami --role "..." --on meuservidor   # o mesmo, em um servidor
+```
+
+O `atlas hostd` em execução passa a hospedar crewmates, continua ligado enquanto houver um e volta quando você entra na conta depois de reiniciar. Veja no que ele difere de um crew server:
+
+| | Crew server | Seu computador |
+|---|---|---|
+| Trabalha | o tempo todo | enquanto o computador está ligado e acordado |
+| Roda como | um usuário Linux próprio, um por crewmate com isolamento | **você**, com seus arquivos, seus logins e sua rede; nada o separa de você |
+| Depois de ficar desligado | | as tarefas na fila continuam; um agendamento perdido segue a política de execuções perdidas da automação (por padrão, roda uma vez) |
+| Regras de egress, limites de memória, containers, navegadores | sim | não |
+| Sair do GitHub pelo Atlas | sim | recusado: o login é seu (`gh auth logout`) |
+| Windows | | ainda não comprovado em um PC real: o hostd volta pela sua chave `Run` |
+
+Os clientes ficam sabendo: `crewmate_list` responde `host: {"always_on": false}`, com `off: {since, until}` da última vez que o computador esteve desligado.
+
+O `atlas hostd` mantém seus terminais separados da crew: quando a parte da crew não consegue iniciar, ela é desligada e os terminais continuam. No macOS e no Linux os terminais também sobrevivem a uma queda do hostd; no Windows, não.
 
 ## Instalar um crew server
 

@@ -47,6 +47,13 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return { kind, size: 0, mtime: 0 };
 		}
 		if (cmd === "crew_recruit_turn") return turn?.(args);
+		if (cmd === "crew_engine_status")
+			return {
+				engines: [
+					{ engine: "claude", state: "signed_in" },
+					{ engine: "codex", state: "needs_signin" },
+				],
+			};
 		if (cmd === "crewmate_create") return { id: "new1" };
 		if (cmd === "exec") {
 			const argv = args.argv as string[];
@@ -573,11 +580,13 @@ test("a server that is still connecting is read anyway; only one that failed is 
 	expect(flow.question.step).toBe("role");
 });
 
-test("with no crew server at all the onboarding adds one", async () => {
-	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+test("with no crew server the crewmate is recruited on this computer, which starts hosting with nothing installed", async () => {
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: false }];
 	const flow = await started({});
-	expect(flow.noEngine).toBe(true);
-	expect(flow.unreachable).toBe("");
+	expect(flow.hostKey).toBe("");
+	expect(flow.noEngine).toBe(false);
+	expect(flow.question.step).toBe("role");
+	expect(sent("crew_host_start")).toHaveLength(1);
 });
 
 test("a git URL is read on the crew server: an unreadable one is refused inline, with Connect GitHub for GitHub", async () => {

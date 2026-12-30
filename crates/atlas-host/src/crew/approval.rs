@@ -2310,7 +2310,7 @@ pub(crate) fn set_approval(
     mode: &str,
     origin: &str,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "change a permission mode")?;

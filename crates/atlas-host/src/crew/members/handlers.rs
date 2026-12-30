@@ -22,7 +22,7 @@ use atlas_core::progress::Coded;
 const MAX_NAME: usize = 64;
 
 pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {

@@ -49,7 +49,7 @@ pub(super) async fn daemon_with(
 /// `daemon`) has let go of its socket and its pid file: a daemon started before that finds the lock held, ends with
 /// "another atlas hostd is running" and nobody ever connects. A server that ends before a client got in is a failed start and says why,
 /// instead of leaving the connect loop to run out its minute with the error thrown away.
-async fn start(dir: &Path, opts: ServeOpts) -> HostClient {
+pub(super) async fn start(dir: &Path, opts: ServeOpts) -> HostClient {
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     while !ended(dir) && std::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(25)).await;

@@ -1682,6 +1682,10 @@ pub enum HostCmd {
     /// The shared Rust toolchains of this crew server and what its projects pin that they lack (`crew::toolchain`):
     /// `{isolated, rustup_home, proxies, toolchains: [{name, components}], projects: [{file, channel, components, targets,
     /// missing, met, fix}]}`. Read-only.
+    /// This computer hosts crewmates from now on (`crew::place`); a person's own request, idempotent. Replies
+    /// `{always_on}`.
+    #[serde(rename = "crew_host_start")]
+    CrewHostStart {},
     #[serde(rename = "crew_toolchain_status")]
     CrewToolchainStatus {},
     /// `atlas crew toolchain sync` tells hostd what it installed, for the audit line `toolchain_synced`. Owner only.

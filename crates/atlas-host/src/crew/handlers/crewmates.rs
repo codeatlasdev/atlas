@@ -195,7 +195,12 @@ pub(crate) fn list(hub: &Hub) -> Result<Value, String> {
         .into_iter()
         .map(|b| crewmate_json_in(hub, b, Some(&org)))
         .collect();
-    Ok(json!({ "crewmates": list, "paused": hub.crew.is_paused() }))
+    let mut v = json!({ "crewmates": list, "paused": hub.crew.is_paused() });
+    // A crew server is always on; a person's own computer says it is not, and when it last was off.
+    if !hub.crew_host {
+        v["host"] = crate::crew::place::state(&hub.dir);
+    }
+    Ok(v)
 }
 
 /// One crewmate as every client reads it (`crewmate_list`, and the reply of `crewmate_set_approval`).

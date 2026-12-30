@@ -268,6 +268,20 @@ pub(crate) fn is(cmd: &HostCmd) -> bool {
     )
 }
 
+/// The engines tell their turns to the mail, and waiting messages are handed over.
+pub(crate) fn start(hub: &Arc<Hub>) {
+    let weak = Arc::downgrade(hub);
+    hub.agents
+        .on_hook(move |pane, agent, body| hook(&weak.upgrade()?, pane, agent, body));
+    tokio::spawn(run(Arc::downgrade(hub)));
+}
+
+/// The reply to a mail command, when this connection may ask it.
+pub(crate) async fn answer(hub: &Arc<Hub>, cmd: HostCmd, conn: u64) -> Result<Value, Failure> {
+    crate::crew::members::authorize(hub, conn, &cmd)?;
+    handle(hub, cmd, conn).await
+}
+
 /// The mail commands.
 pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn: u64) -> Result<Value, Failure> {
     let origin = hub.origin_of(conn);

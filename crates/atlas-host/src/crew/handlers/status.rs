@@ -38,7 +38,7 @@ pub(crate) enum Change {
 /// `telegram:<chat>`). A crewmate's own process (`crewmate:<id>`) is refused: it would stop itself, or lift
 /// what the owner put on it. Replies `{id, status}` with the status the crewmate has afterwards.
 pub(crate) fn change(hub: &Hub, id: &str, change: Change, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "pause, resume or archive a crewmate")?;

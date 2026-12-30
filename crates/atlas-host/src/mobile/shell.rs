@@ -21,7 +21,7 @@ async fn resolve_cwd(
     crewmate: Option<&str>,
 ) -> Result<PathBuf, String> {
     let dir = hub.data_dir();
-    if hub.crew_host {
+    if hub.crew_host || (crewmate.is_some() && hub.hosts_crew()) {
         // A crew server has no project registry: its folders are the crew home and its crewmates' work trees.
         if project.is_some() || worktree.is_some() {
             return Err(

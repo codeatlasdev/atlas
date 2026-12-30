@@ -61,7 +61,7 @@ const USERNAME: &str = "x-access-token";
 /// `crew_github_app_*`. `origin` is who is on the connection: a phone never sets the app up (its scopes already
 /// refuse these commands; this is the second lock).
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     if origin.starts_with("phone:") {

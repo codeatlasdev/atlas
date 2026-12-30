@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, daemon, fake_agent, hub_of, lock_agent_bin, log_live_task, use_agent_bin,
+    Hooks, daemon, fake_agent, hub_of, lock_agent_bin, log_live_task, start, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
+use crate::server::ServeOpts;
 
 const HANG: Duration = atlas_core::scaling::HANG;
 
@@ -45,6 +46,11 @@ impl Rig {
     /// The person's `claude` works in `shop` (terminal `a`), with `cart.css` and a `.env` changed. The crewmate
     /// agent asks `atlas_agents`, tries to write to `shop/claude`, and answers.
     async fn new() -> Self {
+        Self::on(false).await
+    }
+
+    /// On the crew server of [`Rig::new`], or (`own`) on the person's own computer, asked to host crewmates.
+    async fn on(own: bool) -> Self {
         let lock = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let log = tmp.path().join("log");
@@ -58,6 +64,7 @@ impl Rig {
             )
         };
         let script = Hooks::new()
+            .shell(&format!("printf %s \"$ATLAS_HOOK_TOKEN\" > {l}/token"))
             .shell(&call("atlas_agents", "{}", "seen"))
             .shell(&call(
                 "atlas_agent_send",
@@ -83,7 +90,17 @@ impl Rig {
         std::fs::write(shop.join(".env"), "KEY=1").unwrap();
 
         let dir = tmp.path().join("hostd");
-        let client = daemon(&dir).await;
+        let client = if own {
+            let opts = ServeOpts {
+                mobile_loopback: true,
+                ..Default::default()
+            };
+            let client = start(&dir, opts).await;
+            client.call("crew_host_start", json!({})).await.unwrap();
+            client
+        } else {
+            daemon(&dir).await
+        };
         let me = HostClient::connect_dir(&dir, "desktop").await.unwrap();
         me.call(
             "pty_create",
@@ -104,9 +121,8 @@ impl Rig {
         rig
     }
 
-    /// A hook of the person's agent.
-    fn says(&self, payload: Value) {
-        use std::io::{Read, Write};
+    /// hostd's hook endpoint: its port and the global token.
+    fn endpoint(&self) -> (u16, String) {
         let file = crate::paths::hook_endpoint(&self.tmp.path().join("hostd"));
         let env = std::fs::read_to_string(file).unwrap();
         let get = |k: &str| {
@@ -115,21 +131,32 @@ impl Rig {
                 .unwrap()
                 .to_string()
         };
-        let body = json!({"pane_key": "a", "payload": payload}).to_string();
-        let mut s = std::net::TcpStream::connect((
-            "127.0.0.1",
-            get("ATLAS_HOOK_PORT").parse::<u16>().unwrap(),
-        ))
-        .unwrap();
+        (
+            get("ATLAS_HOOK_PORT").parse().unwrap(),
+            get("ATLAS_HOOK_TOKEN"),
+        )
+    }
+
+    /// A `POST` to the hook server with `token`: the whole answer.
+    fn post(&self, token: &str, route: &str, body: &Value) -> String {
+        use std::io::{Read, Write};
+        let body = body.to_string();
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.endpoint().0)).unwrap();
         write!(
             s,
-            "POST /hook/claude HTTP/1.1\r\nHost: x\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            get("ATLAS_HOOK_TOKEN"),
+            "POST {route} HTTP/1.1\r\nHost: x\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .unwrap();
         let mut reply = String::new();
         s.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    /// A hook of the person's agent.
+    fn says(&self, payload: Value) {
+        let body = json!({"pane_key": "a", "payload": payload});
+        let reply = self.post(&self.endpoint().1, "/hook/claude", &body);
         assert!(reply.starts_with("HTTP/1.1 2"), "{reply}");
     }
 
@@ -440,4 +467,67 @@ async fn a_checkout_with_a_remote_that_was_turned_off_stays_hidden() {
     let off = json!({"cwd": only, "on": false});
     rig.me.call("mail_crew_sees", off).await.unwrap();
     closed(&rig, &id, "desktop", "one of its remotes is off").await;
+}
+
+// On a person's own computer no kernel says which task calls: the task's own token does, and nothing else is let in.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_ones_own_computer_only_the_token_of_my_own_running_task_reaches_my_agents() {
+    let rig = Rig::on(true).await;
+    let id = rig.rui("shop").await;
+    let seen = rig.task(&id, "desktop").await;
+    assert_eq!(names(&seen), ["shop/claude"], "{seen}");
+    let sent = rig.read("sent");
+    assert!(sent.contains(r#""to":"shop/claude""#), "{sent}");
+    let written = rig.mail().await.len();
+    let ended = rig.read("token");
+    assert!(ended.len() >= 16 && ended != rig.endpoint().1, "{ended}");
+
+    let list = format!("/crew/{id}/atlas_agents");
+    let send = format!("/crew/{id}/atlas_agent_send");
+    let dir = rig.tmp.path().join("hostd");
+    let hub = hub_of(&dir).await;
+    // What one token gets for the pane of `task`, listing and writing.
+    let try_it = |token: &str, task: &str| {
+        let pane = format!("crew:{id}:{task}");
+        let seen = rig.post(token, &list, &json!({"pane_key": pane, "args": {}}));
+        let args = json!({"to": "shop/claude", "text": "let me in"});
+        let sent = rig.post(token, &send, &json!({"pane_key": pane, "args": args}));
+        (seen, sent)
+    };
+    // A running task as `change` leaves it, with the token its agent would be started with.
+    let task = |name: &str, change: fn(&mut crate::crew::store::Task)| {
+        let mut t = crate::crew::store::Task::new("desktop", "look");
+        t.id = name.to_string();
+        t.state = crate::crew::store::TaskState::Running;
+        change(&mut t);
+        hub.crew.store.append_task(&id, &t).unwrap();
+        hub.crew.task_hooks.issue(&id, name).unwrap()
+    };
+
+    // The same hand-made task, the person's own, is let in: what follows is refused for what sets it apart.
+    let mine = task("mine", |_| {});
+    let (seen, _) = try_it(&mine, "mine");
+    assert!(seen.contains("shop/claude"), "{seen}");
+
+    let member = task("member", |t| {
+        t.creator = Some(crate::crew::actor::Actor {
+            id: "bia".into(),
+            ..crate::crew::actor::Actor::person("desktop")
+        });
+    });
+    let webhook = task("webhook", |t| t.trigger_id = Some("w".into()));
+    let crewmates = hub.crew.store.ensure_hook_token(&id).unwrap();
+    let global = rig.endpoint().1;
+    for (why, token, name) in [
+        ("another member's task", &member, "member"),
+        ("a webhook's task", &webhook, "webhook"),
+        ("the crewmate's token", &crewmates, "mine"),
+        ("the global token", &global, "mine"),
+        ("an ended task's token", &ended, "mine"),
+    ] {
+        let (seen, sent) = try_it(token, name);
+        assert!(!seen.contains("shop/claude"), "{why}: {seen}");
+        assert!(!sent.contains(r#""to":"shop/claude""#), "{why}: {sent}");
+    }
+    assert_eq!(rig.mail().await.len(), written, "something was sent");
 }

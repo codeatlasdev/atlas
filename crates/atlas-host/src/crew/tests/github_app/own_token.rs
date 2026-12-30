@@ -16,8 +16,8 @@ impl Own {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("hostd");
         let client = daemon(&dir).await;
-        let id = super::fixture::create_crewmate(&client, "Own").await;
-        let hub = super::fixture::hub_of(&dir).await;
+        let id = crate::crew::tests::fixture::create_crewmate(&client, "Own").await;
+        let hub = crate::crew::tests::fixture::hub_of(&dir).await;
         let mut c = hub.crew.store.load_crewmate(&id).unwrap();
         c.project = Some(crate::crew::store::ProjectRef::Git {
             url: "https://github.com/acme/web.git".into(),

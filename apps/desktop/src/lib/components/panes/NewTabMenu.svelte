@@ -23,6 +23,7 @@
 	import { pinned } from "#lib/stores/tabs.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	let { groupId, onrename }: { groupId: string; onrename: (tabId: string) => void } = $props();
 
@@ -30,6 +31,18 @@
 	const active = $derived(ws.tab(g?.activeTab));
 	const w = $derived(ws.worktree(g?.worktreeId));
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId));
+	/** With several computers, where `Run on` (loaded with the menu) says work of this folder starts. */
+	let there = $state<{ project?: string; target?: string | undefined }>({});
+	const target = $derived(computers.several ? (there.project === w?.id ? there.target : undefined) : w?.id);
+
+	function start(agent: string) {
+		if (!target) return;
+		if (target === w?.id) return void agents.launch(target, agent, { groupId, chat: false });
+		store.selected = target;
+		ws.select(target);
+		void agents.launch(target, agent, { chat: false });
+	}
+
 	const newTabKey = $derived(shortcutFor("workspace::NewTerminal"));
 
 	function openKind(kind: "services" | "logs" | "config") {
@@ -60,14 +73,20 @@
 		{m.crew_chat_header_terminal()}
 		<span class="kbd">{shortcutFor("workspace::NewTerminal") ?? ""}</span>
 	</DropdownMenuItem>
+	{#if w && computers.several}
+		<Lazy load={() => import("#lib/computers/RunOnSub.svelte")} props={{ projectId: w.id, there }} />
+	{/if}
 	{#each agents.list.filter((a) => a.installed) as a (a.id)}
-		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, a.id, { groupId, chat: false })}>
+		<DropdownMenuItem brandIcon disabled={!target} onclick={() => start(a.id)}>
 			{#snippet icon()}<AgentLogo agent={a.id} bare />{/snippet}
 			{m.workbench_new_tab_menu_new_session({ label: a.label })}
 		</DropdownMenuItem>
 	{/each}
 	{#if w && !w.hostId}
-		<Lazy load={() => import("./ChatMenu.svelte")} props={{ worktreeId: w.id, groupId }} />
+		<Lazy
+			load={() => import("./ChatMenu.svelte")}
+			props={{ worktreeId: w.id, groupId, target, problem: !target }}
+		/>
 	{/if}
 	{#if project && project.kind !== "folder"}
 		<DropdownMenuItem onclick={() => openKind("services")}>

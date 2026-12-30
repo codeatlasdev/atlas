@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { useNow } from "#lib/clock.svelte.ts";
-	import { EmptyState, Card, Select } from "@codeatlasdev/ui";
+	import { EmptyState, Card, Select, SegmentedControl } from "@codeatlasdev/ui";
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { mail } from "#lib/mail/mail.svelte.ts";
 	import Art from "#lib/art/Art.svelte";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
@@ -86,6 +88,18 @@
 		<span class="sub">{m.workbench_agents_summary({ working: running.length, total: panes.length })}</span>
 	{/if}
 	{#if mode === "agents"}
+		<SegmentedControl
+			size="sm"
+			aria-label={m.mail_show()}
+			value={mail.page}
+			items={[
+				{ value: "activity", label: m.mail_show_activity() },
+				{ value: "messages", label: m.mail_show_messages() },
+			]}
+			onchange={(v) => (mail.page = v as "activity" | "messages")}
+		/>
+	{/if}
+	{#if mode === "agents" && mail.page === "activity"}
 		<div class="filters">
 			<Select
 				size="sm"
@@ -181,6 +195,8 @@
 			{/each}
 		</div>
 	{/if}
+{:else if mail.page === "messages"}
+	<Lazy load={() => import("#lib/mail/AgentsTalk.svelte")} props={{}} />
 {:else if !open.length && !feed.length}
 	{@render none(
 		repo !== "all" || stateFilter !== "all"

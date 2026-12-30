@@ -12,6 +12,9 @@
 	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
+	import MailSlip from "#lib/mail/MailSlip.svelte";
+	import { mail } from "#lib/mail/mail.svelte.ts";
+	import { ofTab, pairs, placePairs, withMail, type Pair } from "#lib/mail/view.ts";
 	import WallActions from "#lib/chat/WallActions.svelte";
 	import { wallOf } from "#lib/chat/wall.ts";
 	import { provideFinish } from "#lib/chat/finishPlace.ts";
@@ -81,6 +84,15 @@
 		),
 	);
 	const working = $derived(v(() => c.running !== undefined));
+	/** The messages between this agent and others, each where it happened among the turns. */
+	const talk = $derived(pairs(ofTab(mail.list, c.id)));
+	const placed = $derived(
+		placePairs(
+			turns.map((t) => ({ id: t.input.id, startedAt: t.turn?.startedAt ?? t.input.sent?.at })),
+			talk,
+		),
+	);
+	const shownTurns = $derived(talk.length ? withMail(turns, placed) : turns);
 	const agent = $derived(v(() => c.agent || tab.agent || ""));
 	const label = $derived(builtinAgent(agent)?.label ?? agent);
 	const offline = $derived(v(() => c.offline) || ws.hostDown);
@@ -127,6 +139,7 @@
 	});
 
 	onMount(() => {
+		if (!mail.ready) void mail.load();
 		void c.open().then(async () => {
 			// hostd keeps the draft; the box reads it through the app's own copy.
 			const kept = await c.keptDraft();
@@ -356,6 +369,17 @@
 	}
 </script>
 
+{#snippet slips(list: Pair[] | undefined)}
+	{#each list ?? [] as pair (pair.first.id)}
+		<div class="slip-row"><MailSlip {pair} here={c.id} /></div>
+	{/each}
+{/snippet}
+{#snippet mailBefore(id: string)}{@render slips(placed.before.get(id))}{/snippet}
+{#snippet mailAfter(id: string)}{@render slips(placed.after.get(id))}{/snippet}
+{#snippet mailOnly()}
+	<div class="mail-only">{@render slips(talk)}</div>
+{/snippet}
+
 <div class="project-chat">
 	<header>
 		<AgentLogo {agent} size={14} />
@@ -401,8 +425,9 @@
 		<Chat
 			bind:this={chat}
 			bind:transcript
-			{turns}
+			turns={shownTurns}
 			options={{ offline, folder: c.cwd }}
+			empty={talk.length ? mailOnly : undefined}
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
@@ -439,7 +464,7 @@
 				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
 				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 			}}
-			snippets={{ errorActions: wall }}
+			snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
 			composer={{
 				draftKey: c.id,
 				working,
@@ -525,6 +550,19 @@
 {/snippet}
 
 <style>
+	.slip-row {
+		padding: 3px 0;
+	}
+	.mail-only {
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		width: 100%;
+		max-width: 776px;
+		margin: 0 auto;
+		padding: 10px 20px;
+		box-sizing: border-box;
+	}
 	.project-chat {
 		flex: 1;
 		display: flex;

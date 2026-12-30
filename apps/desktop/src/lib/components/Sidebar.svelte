@@ -1,11 +1,12 @@
 <script lang="ts">
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
-	import { Checkbox, IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
+	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
 	import { Bot, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -272,7 +273,10 @@
 	</nav>
 	{#if hasArchived}
 		<div class="archived">
-			<Checkbox bind:checked={sidebar.showArchived} label={m.sidebar_show_archived()} />
+			<!-- Only with archived worktrees: the box keeps the control's height while it loads. -->
+			<Lazy load={() => import("./sidebar/ShowArchived.svelte")} props={{}}>
+				{#snippet pending()}<div class="archived-pending"></div>{/snippet}
+			</Lazy>
 		</div>
 	{/if}
 	<SidebarFooter />
@@ -367,6 +371,9 @@
 	}
 	.archived {
 		padding: 6px 18px;
+	}
+	.archived-pending {
+		height: var(--ca-space-7);
 	}
 
 	/* Row base shared by the "creating" placeholders and the worktree rows (their hover and selection: side.css). */

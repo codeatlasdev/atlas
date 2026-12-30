@@ -1,15 +1,10 @@
 <script lang="ts">
-	import { Button, EmptyState, Skeleton } from "@codeatlasdev/ui";
-	import Art from "#lib/art/Art.svelte";
+	import { Skeleton } from "@codeatlasdev/ui";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
-	import { kbd } from "#lib/keys.ts";
-	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { showFirstProject, showStanding } from "#lib/onboarding/flow.ts";
 	import { onboarding } from "#lib/onboarding/state.svelte.ts";
 	import { welcome } from "#lib/onboarding/welcome.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
-	import { m } from "#lib/i18n/m.ts";
 
 	// The standing state is a fresh start: after "Skip for now" the flow sits at `done`, which renders no steps,
 	// and the pane showed a bare globe with nothing to click (Windows first-run pass, 1.5.0-alpha.24).
@@ -36,29 +31,10 @@
 			<Lazy load={() => import("#lib/onboarding/Hero.svelte")} props={{ onfinish: () => welcome.reset() }} />
 		{:else if showFirstProject(onboarding.state, onboarding.ready, store.projects.length, onboarding.firstRun)}
 			<!-- No overlay and no Hero (agent instances, a dismissed welcome): never a blank pane for a new user. -->
-			<EmptyState
-				title={m.shell_home_no_project_first_title()}
-				description={m.shell_home_no_project_first_hint()}
-			>
-				{#snippet art()}<Art scene="no-project" size="lg" />{/snippet}
-				{#snippet actions()}
-					<Button onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
-					<Button variant="glass" onclick={showDiscover}>{m.shell_home_no_project_discover()}</Button>
-				{/snippet}
-			</EmptyState>
+			<Lazy load={() => import("./NoProjectState.svelte")} props={{ first: true }} />
 		{/if}
 	{:else}
-		<EmptyState
-			title={m.shell_home_no_project_none_title()}
-			description={m.shell_home_no_project_pick_a_worktree({
-				key: shortcutFor("atlas::Jump") ?? kbd("cmd-k"),
-			})}
-		>
-			{#snippet art()}<Art scene="pick-worktree" size="lg" />{/snippet}
-			{#snippet actions()}
-				<Button variant="glass" onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
-			{/snippet}
-		</EmptyState>
+		<Lazy load={() => import("./NoProjectState.svelte")} props={{ first: false }} />
 	{/if}
 </div>
 

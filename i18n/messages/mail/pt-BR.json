@@ -1,0 +1,54 @@
+{
+	"mail_agents": "Agentes",
+	"mail_agents_none": "Nenhum agente rodando.",
+	"mail_all": "Todas as mensagens",
+	"mail_ask": "Pergunta",
+	"mail_between_agents": "Mensagem entre agentes",
+	"mail_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} mensagem",
+				"countPlural=*": "{count} mensagens"
+			}
+		}
+	],
+	"mail_from": "De",
+	"mail_go_to": "Ir para {name}",
+	"mail_load_error": "Não foi possível ler as mensagens",
+	"mail_messages": "Mensagens",
+	"mail_none_body": "Quando um agente escreve para outro, você vê aqui e nas duas conversas.",
+	"mail_none_title": "Nenhuma mensagem ainda",
+	"mail_quiet_off_body": "Pare todas com este botão: nenhuma mensagem é entregue até você ligar de novo.",
+	"mail_quiet_off_title": "Os agentes podem trocar mensagens",
+	"mail_quiet_on_body": "Nenhum agente recebe mensagem, e quem enviar fica sabendo.",
+	"mail_quiet_on_title": "As mensagens entre agentes estão paradas",
+	"mail_quiet_switch": "Mensagens entre agentes",
+	"mail_sent_to": "Enviada para",
+	"mail_show": "Exibir",
+	"mail_show_activity": "Atividade",
+	"mail_show_messages": "Mensagens",
+	"mail_spoke": "Quem falou com quem",
+	"mail_state_answered": "Respondida",
+	"mail_state_delivered": "Entregue",
+	"mail_state_expired": "Expirou",
+	"mail_state_read": "Lida",
+	"mail_state_refused": "Não entregue",
+	"mail_state_waiting": "Aguardando",
+	"mail_why_away": "Aquele computador está fora do ar.",
+	"mail_why_busy": "Ele está ocupado; recebe no próximo passo.",
+	"mail_why_draft": "Você está escrevendo para ele; a mensagem espera.",
+	"mail_why_ended": "Essa sessão terminou. Retome para entregar.",
+	"mail_why_limit": "O limite de mensagens entre os dois foi atingido.",
+	"mail_why_other": "Não foi possível entregar ({code}).",
+	"mail_why_permission": "Ele está esperando sua permissão.",
+	"mail_why_quiet": "As mensagens estão paradas.",
+	"mail_why_repeat": "O mesmo texto acabou de ser enviado, então foi descartado.",
+	"mail_you": "Você"
+}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	/** One worktree of a project: agent glyph, name/branch, linked PR, services count, menu. */
 	import { primaryKey } from "#lib/keys.ts";
 	import { Ellipsis, GitBranch, Pin } from "@lucide/svelte";
@@ -93,6 +95,10 @@
 			{label}
 			{#if branch}<small class="branch">{branch}</small>{/if}
 		</span>
+		{#if computers.elsewhere(p.computer)}<Lazy
+				load={() => import("#lib/computers/ComputerTag.svelte")}
+				props={{ id: p.computer }}
+			/>{/if}
 		{#if w?.linkedPr}
 			{@const v = pr.views[p.id]}
 			<span class="chip" class:bad={v && rollup(v) === "failed"}>

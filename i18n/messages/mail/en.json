@@ -1,0 +1,54 @@
+{
+	"mail_agents": "Agents",
+	"mail_agents_none": "No agent is running.",
+	"mail_all": "All messages",
+	"mail_ask": "Question",
+	"mail_between_agents": "Message between agents",
+	"mail_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} message",
+				"countPlural=*": "{count} messages"
+			}
+		}
+	],
+	"mail_from": "From",
+	"mail_go_to": "Go to {name}",
+	"mail_load_error": "Couldn't read the messages",
+	"mail_messages": "Messages",
+	"mail_none_body": "When an agent writes to another, you see it here and in both conversations.",
+	"mail_none_title": "No message yet",
+	"mail_quiet_off_body": "Stop them all with this switch: no message is delivered until you turn it on again.",
+	"mail_quiet_off_title": "Agents can message each other",
+	"mail_quiet_on_body": "No agent receives a message, and whoever sends one is told so.",
+	"mail_quiet_on_title": "Messages between agents are stopped",
+	"mail_quiet_switch": "Messages between agents",
+	"mail_sent_to": "Sent to",
+	"mail_show": "Show",
+	"mail_show_activity": "Activity",
+	"mail_show_messages": "Messages",
+	"mail_spoke": "Who spoke with whom",
+	"mail_state_answered": "Answered",
+	"mail_state_delivered": "Delivered",
+	"mail_state_expired": "Expired",
+	"mail_state_read": "Read",
+	"mail_state_refused": "Not delivered",
+	"mail_state_waiting": "Waiting",
+	"mail_why_away": "That computer is away.",
+	"mail_why_busy": "It is busy; it gets this at the next step.",
+	"mail_why_draft": "You are writing to it; it waits for you.",
+	"mail_why_ended": "That session ended. Resume it to deliver.",
+	"mail_why_limit": "The limit of messages between these two was reached.",
+	"mail_why_other": "It could not be delivered ({code}).",
+	"mail_why_permission": "It is waiting for your permission.",
+	"mail_why_quiet": "Messages are stopped.",
+	"mail_why_repeat": "The same text was just sent, so it was dropped.",
+	"mail_you": "You"
+}

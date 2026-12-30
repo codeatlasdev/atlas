@@ -65,6 +65,8 @@ export interface Worktree {
 	linkedPr?: number;
 	/** `local` or `ssh:<alias>`. */
 	hostId?: string;
+	/** The computer it is on; absent means this one. */
+	computer?: string;
 	/** A plain folder (`ProjectView.kind === "folder"`): no Panel tab, no worktree crumb, explorer and editor only. */
 	plain?: boolean;
 	comment?: string;

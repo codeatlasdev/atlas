@@ -31,6 +31,9 @@ export default scene({
 		host_diagnostics: null,
 		host_call: hostd({
 			fs_read: { data: "", truncated: false },
+			// What choosing the crewmate's row opens reads.
+			crewmate_tasks: { tasks: [] },
+			crew_run_since: { events: [], more: false },
 			chat_list: {
 				chats: [
 					{

@@ -17,6 +17,21 @@ use std::path::{Path, PathBuf};
 use super::helper::{Endpoint, ask};
 use crate::crew::project::parse_github_repo;
 
+/// What `GH_TOKEN` is for a crewmate with a token of its own. Not empty: `gh` reads an empty one as unset and goes on to
+/// the system keyring, where the person's login is; a token in the environment wins over it. Not a token, so GitHub takes
+/// it from nobody, and the shim reads it as "ask hostd".
+pub(crate) const NO_LOGIN: &str = "atlas-no-gh-login";
+
+/// Whether `gh <args>` acts on nothing at GitHub.
+fn local_only(args: &[String]) -> bool {
+    args.first().is_none_or(|a| {
+        matches!(
+            a.as_str(),
+            "--version" | "version" | "--help" | "help" | "completion"
+        )
+    })
+}
+
 /// Whether the program was started under the name `gh`.
 pub fn invoked_as(argv0: Option<&std::ffi::OsStr>) -> bool {
     argv0
@@ -165,7 +180,8 @@ pub struct Launch {
     pub repo: Option<String>,
 }
 
-/// Decide how to run `gh <args>` in `cwd`. `Err` only when there is no real `gh` to run.
+/// Decide how to run `gh <args>` in `cwd`. `Err` when there is no real `gh` to run, or when a crewmate with a token of its
+/// own was refused it: then nothing runs, and the text says why.
 pub fn plan(
     args: &[String],
     env: &dyn Fn(&str) -> Option<String>,
@@ -181,26 +197,46 @@ pub fn plan(
         token: None,
         repo: None,
     };
-    // A token of the crewmate's own stays its own.
-    // Set and empty is unset, to `gh` too: what a crewmate with a leased or revoked token of its own is given.
-    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty());
+    // A token of the crewmate's own, in its environment, stays its own.
+    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty() && v != NO_LOGIN);
     if set("GH_TOKEN") || set("GITHUB_TOKEN") {
         return Ok(untouched(program));
     }
-    let (Some(ep), Some(repo)) = (Endpoint::from_env(env), target_repo(args, env, cwd)) else {
+    // Its own token, leased or revoked: hostd answers for every command, with a repository or without.
+    let own = env("GH_TOKEN").is_some_and(|v| v == NO_LOGIN);
+    if own && local_only(args) {
         return Ok(untouched(program));
-    };
-    let body = serde_json::json!({"pane_key": ep.pane_key, "host": "github.com", "path": repo});
-    // Not covered (404), no app, hostd gone: the real gh, untouched. It may have a login of its own.
-    let token = ask(&ep, &body.to_string(), std::time::Duration::from_secs(25))
-        .ok()
-        .and_then(|v| v["password"].as_str().map(str::to_string));
-    Ok(Launch {
-        program,
-        args: args.to_vec(),
-        repo: token.as_ref().map(|_| repo),
-        token,
-    })
+    }
+    let repo = target_repo(args, env, cwd);
+    if !own && repo.is_none() {
+        return Ok(untouched(program));
+    }
+    let answer = Endpoint::from_env(env)
+        .ok_or_else(|| "not running inside a crewmate task".to_string())
+        .and_then(|ep| {
+            let body = serde_json::json!({"pane_key": ep.pane_key, "host": "github.com", "path": repo.as_deref().unwrap_or_default()});
+            ask(&ep, &body.to_string(), std::time::Duration::from_secs(25))
+        })
+        .and_then(|v| {
+            v["password"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "hostd sent no token".to_string())
+        });
+    match answer {
+        Ok(token) => Ok(Launch {
+            program,
+            args: args.to_vec(),
+            repo,
+            token: Some(token),
+        }),
+        // i18n-ignore: stderr of the gh shim, read by the agent
+        Err(why) if own => Err(format!(
+            "atlas: your GITHUB_TOKEN was refused: {why}. The person changes it in this crewmate's secrets; do not look for another login."
+        )),
+        // Not covered, no app, hostd gone: the real gh, untouched. It may have a login of its own.
+        Err(_) => Ok(untouched(program)),
+    }
 }
 
 /// Run as `gh`: plan, then become the real `gh` (on Unix `exec`, so signals and the terminal are its own), with

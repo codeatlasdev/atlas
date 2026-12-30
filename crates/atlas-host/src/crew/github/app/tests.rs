@@ -1003,6 +1003,9 @@ fn the_shim_is_recognised_by_the_name_it_was_started_under() {
 // ── #644: Co-authored-by, enforced by a commit-msg hook ──────────────────────
 
 #[cfg(unix)]
+mod own_token;
+
+#[cfg(unix)]
 mod hooks_with_real_git {
     use super::super::hooks;
     use super::*;

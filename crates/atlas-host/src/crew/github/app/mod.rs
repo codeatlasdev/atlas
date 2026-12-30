@@ -110,13 +110,13 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
     out.map_err(Failure::from)
 }
 
-/// Nor does the `gh` of a crewmate with a token of its own reach the server's login: an empty configuration is one that is
-/// signed in nowhere.
+/// Nor does the `gh` of a crewmate with a token of its own reach the server's login: an empty configuration, and a token in
+/// the environment that is nobody's ([`gh_shim::NO_LOGIN`]), which wins over the system keyring.
 fn sign_gh_out(hub: &Hub, env: &mut Vec<(String, String)>) {
     let none = hub.crew.dir.join("no-gh-login");
     env.push(("GH_CONFIG_DIR".into(), none.to_string_lossy().into_owned()));
-    env.push(("GH_TOKEN".into(), String::new()));
-    env.push(("GITHUB_TOKEN".into(), String::new()));
+    env.push(("GH_TOKEN".into(), gh_shim::NO_LOGIN.into()));
+    env.push(("GITHUB_TOKEN".into(), gh_shim::NO_LOGIN.into()));
 }
 
 /// Crewmates open and comment pull requests with `gh`, which an app-only server may not have yet. Linux only: the
@@ -165,17 +165,6 @@ pub(crate) async fn credential_reply(
             "git_credential: only github.com".into(),
         );
     }
-    // The repo git is talking to; without a path (an old git, a URL with none) the crewmate's own project.
-    let repo = v["path"]
-        .as_str()
-        .and_then(helper::repo_of_path)
-        .or_else(|| project_repo(hub, crewmate_id));
-    let Some(repo) = repo else {
-        return refuse(
-            "422 Unprocessable Entity",
-            "git_credential: no repository to make a token for".into(),
-        );
-    };
     // A crewmate with a `GITHUB_TOKEN` of its own keeps it over the app, as a lease like any other (a revoked one is
     // refused, never replaced by the app's).
     if !matches!(
@@ -200,6 +189,17 @@ pub(crate) async fn credential_reply(
             Err(c) => crate::crew::secrets::route::refusal(&c),
         };
     }
+    // The repo git is talking to; without a path (an old git, a URL with none) the crewmate's own project.
+    let repo = v["path"]
+        .as_str()
+        .and_then(helper::repo_of_path)
+        .or_else(|| project_repo(hub, crewmate_id));
+    let Some(repo) = repo else {
+        return refuse(
+            "422 Unprocessable Entity",
+            "git_credential: no repository to make a token for".into(),
+        );
+    };
     // Every crewmate asks here, app or not (it may be connected while the task runs): none set up is not a refusal to audit.
     if matches!(hub.crew.github_app.record(), Ok(None)) {
         return refuse(

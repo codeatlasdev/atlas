@@ -34,6 +34,7 @@ export default scene({
 			pty_attach: { cols: 80, rows: 24, title: "zsh", exited: null },
 			pty_detach: null,
 			pty_kill: null,
+			pty_close: null,
 			pty_running: {
 				loses: false,
 				known: true,

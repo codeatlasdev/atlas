@@ -12,9 +12,11 @@ use atlas_core::github::GithubError;
 use atlas_i18n::t;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::cmds::atlas_bin;
+
+mod until_exit;
+use until_exit::until_exit;
 
 const REPO: &str = "codeatlasdev/atlas";
 
@@ -472,48 +474,6 @@ pub async fn releases_between(from: String, to: String) -> Result<Vec<ReleaseNot
     .map_err(|e| e.to_string())?
 }
 
-/// How long the last lines of a command that ended may take to arrive.
-const LAST_LINES: std::time::Duration = std::time::Duration::from_secs(2);
-
-async fn pump<R: tokio::io::AsyncRead + Unpin>(rd: R, mut line: impl FnMut(String)) {
-    let mut lines = BufReader::new(rd).lines();
-    while let Ok(Some(l)) = lines.next_line().await {
-        line(atlas_tui::runtime::text::strip_ansi(&l));
-    }
-}
-
-/// Hand each output line of `child` to `heard` until it EXITS; how it ended, and the last thing it said on stderr (the
-/// error, on failure) as `heard` returned it. Not until its output ends: what it leaves running (the terminal host that
-/// an update starts) may hold the pipes for as long as it lives (#1590).
-async fn until_exit(
-    child: &mut tokio::process::Child,
-    heard: impl Fn(String) -> Option<String>,
-) -> std::io::Result<(std::process::ExitStatus, String)> {
-    let out = child.stdout.take().expect("piped");
-    let err = child.stderr.take().expect("piped");
-    let last = parking_lot::Mutex::new(String::new());
-    let read = async {
-        tokio::join!(
-            pump(out, |l| drop(heard(l))),
-            pump(err, |l| {
-                if let Some(said) = heard(l) {
-                    *last.lock() = said;
-                }
-            })
-        )
-    };
-    tokio::pin!(read);
-    let status = tokio::select! {
-        status = child.wait() => {
-            let _ = tokio::time::timeout(LAST_LINES, read.as_mut()).await;
-            status?
-        }
-        _ = read.as_mut() => child.wait().await?,
-    };
-    let last = last.lock().clone();
-    Ok((status, last))
-}
-
 /// Run an atlas CLI subcommand, streaming each output line as `updates://log`.
 /// Only one install runs at a time in this process; the CLI's own lock covers other processes.
 async fn stream(app: &AppHandle, args: &[&str]) -> Result<(), String> {
@@ -790,34 +750,6 @@ pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{GithubError, newest};
-
-    /// #1590: the terminal host that an update starts held the update's output open, and the screen stayed on
-    /// "Updating…" for as long as that host lived.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn an_update_is_over_when_its_command_exits_whatever_it_left_running() {
-        use std::process::Stdio;
-        let mut child = tokio::process::Command::new("sh")
-            .args(["-c", "echo installed; echo 'no room' >&2; sleep 8 & exit 3"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let heard = parking_lot::Mutex::new(Vec::new());
-        let over = super::until_exit(&mut child, |l| {
-            heard.lock().push(l.clone());
-            Some(l)
-        });
-        let (status, last) = tokio::time::timeout(std::time::Duration::from_secs(6), over)
-            .await
-            .expect("still waiting for the output of what the command left running")
-            .unwrap();
-        assert_eq!((status.code(), last.as_str()), (Some(3), "no room"));
-        let mut heard = heard.into_inner();
-        heard.sort();
-        assert_eq!(heard, ["installed", "no room"]);
-    }
 
     /// The menu sweep lost "Release on GitHub" and "Check now" when GitHub was slow or refused its runner: what is on
     /// Settings ▸ General must not depend on an answer from the network in a sweep's instance.

@@ -30,6 +30,7 @@ void main() {
         'task_finished',
         'config_changed',
         'secret_set',
+        'secret_read',
         'approval_mode_changed',
         'memory_changed',
         'profile_changed',
@@ -69,6 +70,7 @@ void main() {
         'Mode changed from Ask to Accept edits (answered by desktop)',
       );
       expect(by['secret_set']!.summaryIn(_l), 'Set secret GITHUB_TOKEN');
+      expect(by['secret_read']!.summaryIn(_l), 'Used secret GITHUB_TOKEN');
       expect(
         by['memory_changed']!.summaryIn(_l),
         'Memory is now 30 bytes (by the owner (desktop))',
@@ -165,7 +167,7 @@ void main() {
         final entries = parseAudit(_fixture('crewmate_audit.json'));
         Set<String> kinds(AuditGroup? g) =>
             filterAudit(entries, g).map((e) => e.kind).toSet();
-        expect(kinds(null), hasLength(9));
+        expect(kinds(null), hasLength(10));
         expect(kinds(AuditGroup.tools), {'tool_call'});
         expect(kinds(AuditGroup.tasks), {
           'task_queued',
@@ -175,6 +177,7 @@ void main() {
         expect(kinds(AuditGroup.config), {
           'config_changed',
           'secret_set',
+          'secret_read',
           'memory_changed',
           'profile_changed',
         });

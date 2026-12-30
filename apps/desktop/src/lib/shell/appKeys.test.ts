@@ -5,7 +5,7 @@ import "../../../test/setup.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
-import fixture from "#lib/__fixtures__/computers.json";
+import fixture from "#lib/__fixtures__/computers-scene.json";
 
 let unreadable = false;
 let kept: unknown;
@@ -78,7 +78,7 @@ const copy = (id, computer, root) => ({
 	kind: "project",
 	root,
 	computer,
-	remote: "r/shop",
+	key: "github.com/acme/shop",
 	parent: null,
 });
 beforeEach(() => {

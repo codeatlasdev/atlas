@@ -8,7 +8,7 @@ import { m } from "#lib/i18n/m.ts";
 import type { Computer } from "./types.ts";
 import { shownLink, sinceWords } from "./view.ts";
 
-type Place = Pick<ProjectView, "id" | "name" | "computer" | "remote" | "parent">;
+type Place = Pick<ProjectView, "id" | "name" | "computer" | "key" | "parent">;
 
 /** What the person chose before, kept in the settings. */
 export interface Remembered {
@@ -63,10 +63,10 @@ export function runOn(
 		let project: Place | undefined;
 		let suggestion: Place | undefined;
 		if (own?.id === computer.id) project = from;
-		else if (root.remote) project = there.find((p) => p.remote === root.remote);
+		else if (root.key) project = there.find((p) => p.key === root.key);
 		else {
 			project = there.find((p) => p.id === remembered.same[sameKey(from, computer.id)]);
-			if (!project) suggestion = there.find((p) => !p.remote && p.name === root.name);
+			if (!project) suggestion = there.find((p) => !p.key && p.name === root.name);
 		}
 		return { computer, project, suggestion, ...blockedBy(computer, project, suggestion, now) };
 	});

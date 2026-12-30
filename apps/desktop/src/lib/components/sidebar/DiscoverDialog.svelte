@@ -50,7 +50,7 @@
 	/** Missing project → the discovered folder that is probably its new home. */
 	const moves = $derived(
 		store.missing.flatMap((p) => {
-			const hit = movedCopy({ name: p.name, remote: p.last_remote }, discovery.found, discovery.registered);
+			const hit = movedCopy({ name: p.name, key: p.key }, discovery.found, discovery.registered);
 			return hit ? [{ project: p, hit }] : [];
 		}),
 	);

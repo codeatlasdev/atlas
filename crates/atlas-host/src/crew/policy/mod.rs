@@ -83,7 +83,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::crew::approval::Call;
-use crate::crew::store::groups::normalize_repo_url;
 pub use rule::Origin;
 pub(crate) use rule::{Effect, Rule};
 
@@ -122,19 +121,8 @@ impl Scope {
     }
 }
 
-/// The key of a project: its repository URL, normalized, without the scheme (`github.com/codeatlasdev/ac`).
-/// `None` for a URL that names no repository. GitHub names are not case sensitive, so a `github.com` key is lower
-/// case: `CodeAtlasDev/AC` and `codeatlasdev/ac` are one project, and one file.
-pub(crate) fn project_key(url: &str) -> Option<String> {
-    let https = crate::crew::project::ssh_to_https(url.trim());
-    let normalized = normalize_repo_url(&https).ok()?;
-    let key = normalized.split_once("://")?.1;
-    Some(if key.starts_with("github.com/") {
-        key.to_ascii_lowercase()
-    } else {
-        key.to_string()
-    })
-}
+/// The key of a project, which names its policy file ([`atlas_core::repo::key`]).
+pub(crate) use atlas_core::repo::key as project_key;
 
 /// What a call is judged for.
 pub(crate) struct Who<'a> {

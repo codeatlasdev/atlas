@@ -69,8 +69,10 @@ export interface ProjectView {
 	host: string | null;
 	/** The id of the computer it is on; absent means this one. */
 	computer?: string;
-	/** Its origin, normalised (`github.com/owner/repo`): one repository on two computers. */
-	remote?: string | null;
+	/** The repository's one name (`github.com/owner/repo`), `origin`'s first; compared as is, never made here. */
+	key?: string | null;
+	/** The keys of every remote, `key` first. */
+	keys?: string[];
 	/** User-chosen icon and color; null = automatic. */
 	identity: Identity | null;
 	/** The checkout's folder is gone from this machine (null = present, or an SSH project). */

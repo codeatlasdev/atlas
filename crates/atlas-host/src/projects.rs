@@ -100,6 +100,7 @@ pub async fn list(
                 "repo": c.repo,
                 "branch": c.branch,
                 "worktree": c.worktree,
+                "key": c.key,
                 "pinned": e.pinned,
             })
         })
@@ -115,6 +116,8 @@ struct Checkout {
     project: bool,
     /// The main repository's root (a main checkout's own root); `None` when not git.
     repo: Option<String>,
+    /// The repository's one name ([`atlas_core::repo::key`]), `origin`'s first.
+    key: Option<String>,
     /// HEAD's branch; `None` when detached or not git.
     branch: Option<String>,
     /// A linked worktree of `repo`.
@@ -142,6 +145,7 @@ impl Checkout {
             return Self {
                 project: has_config || is_project_root(root),
                 repo: None,
+                key: None,
                 branch: None,
                 worktree: false,
             };
@@ -180,6 +184,7 @@ impl Checkout {
         Self {
             project: true,
             repo: Some(repo.to_string_lossy().into_owned()),
+            key: atlas_core::repo::keys_of(root).into_iter().next(),
             branch,
             worktree,
         }

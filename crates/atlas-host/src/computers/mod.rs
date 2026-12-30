@@ -819,7 +819,7 @@ fn folders(path: Option<&str>) -> Result<Value, String> {
         .iter()
         .map(|(name, p)| json!({"path": shown(p), "name": name, "git": p.join(".git").exists()}))
         .collect();
-    let remote = origin::git_remote(&dir).and_then(|u| origin::public_origin(&u));
+    let remote = origin::git_remote(&dir).and_then(|u| atlas_core::repo::key(&u));
     Ok(json!({"path": shown(&dir), "remote": remote, "folders": folders}))
 }
 

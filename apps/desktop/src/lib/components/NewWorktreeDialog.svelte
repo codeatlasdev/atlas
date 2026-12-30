@@ -50,7 +50,7 @@
 							!q.parent &&
 							q.id !== p.id &&
 							!computers.elsewhere(q.computer) &&
-							(p.remote ? q.remote === p.remote : q.name === p.name),
+							(p.key ? q.key === p.key : q.name === p.name),
 					)),
 		),
 	);

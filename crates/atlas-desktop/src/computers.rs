@@ -426,9 +426,8 @@ mod tests {
             since: 1_798_000_000_000,
             last_seen: 1_798_000_100_000,
         }];
-        let remote = atlas_work::worktrees::origin::public_origin(
-            "https://x-access-token:ghp_SECRET@github.com/Org/Repo.git",
-        );
+        let repo_key =
+            atlas_core::repo::key("https://x-access-token:ghp_SECRET@github.com/Org/Repo.git");
         let entry = crate::registry::Entry {
             id: "p1".into(),
             root: "/home/m/shop".into(),
@@ -443,7 +442,8 @@ mod tests {
         };
         let mut project = serde_json::to_value(crate::cmds::projects::view_of(&entry)).unwrap();
         // Read from a file of this computer in the app; the value is the normalisation's own.
-        project["remote"] = json!(remote);
+        project["key"] = json!(repo_key);
+        project["keys"] = json!([repo_key]);
         assert!(!project.to_string().contains("SECRET"));
         crate::cmds::projects::tests::check_fixture(
             "computers.json",

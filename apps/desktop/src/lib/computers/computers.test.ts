@@ -11,7 +11,7 @@ const byId = (id: string) => computers.find((c) => c.id === id)!;
 const win = byId("n-win");
 const NOW = win.since! + 60_000;
 
-const shop = { id: "shop", name: "shop", computer: "n-mac", remote: "github.com/acme/shop", parent: null };
+const shop = { id: "shop", name: "shop", computer: "n-mac", key: "github.com/acme/shop", parent: null };
 const onBuild = { ...shop, id: "shop-box", computer: "n-build" };
 const onWin = { ...shop, id: "shop-win", computer: "n-win" };
 const projects = [shop, onBuild, onWin];
@@ -69,8 +69,8 @@ test("a linked worktree runs on the choice of its project", () => {
 });
 
 test("a folder with the same name and no origin is only a suggestion until the person says so", () => {
-	const local = { ...shop, remote: null };
-	const there = { ...onBuild, remote: null };
+	const local = { ...shop, key: null };
+	const there = { ...onBuild, key: null };
 	const before = runOn("shop", [local, there], computers, chose("n-build"), NOW);
 	expect(before.chosen?.project).toBeUndefined();
 	expect(before.chosen?.suggestion?.id).toBe("shop-box");
@@ -80,7 +80,7 @@ test("a folder with the same name and no origin is only a suggestion until the p
 });
 
 test("another repository with the same name is not the project", () => {
-	const other = { ...onBuild, remote: "github.com/else/shop" };
+	const other = { ...onBuild, key: "github.com/else/shop" };
 	const r = runOn("shop", [shop, other], computers, chose("n-build"), NOW);
 	expect(r.chosen?.project).toBeUndefined();
 	expect(r.chosen?.suggestion).toBeUndefined();

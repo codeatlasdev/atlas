@@ -14,7 +14,6 @@ import {
 	groupFound,
 	matchesQuery,
 	movedCopy,
-	normalizeRemote,
 	SPOTLIGHT,
 	splitFound,
 	parsePrefs,
@@ -130,20 +129,9 @@ test("a found folder's stack shows its label, an unknown one shows the id", () =
 	expect(stackLabel("cobol")).toBe("cobol");
 });
 
-test("remotes normalize across ssh/https/case", () => {
-	expect(normalizeRemote("git@github.com:Org/Repo.git")).toBe("github.com/org/repo");
-	expect(normalizeRemote("https://user:tok@github.com/org/repo/")).toBe("github.com/org/repo");
-	expect(normalizeRemote("ssh://git@github.com/org/repo")).toBe("github.com/org/repo");
-});
-
-test("moved copy: remote beats name, ambiguity yields nothing, registered folders are ignored", () => {
-	const list = [
-		f("/n/renamed", { remote: "https://github.com/org/app" }),
-		f("/o/app", { remote: "git@github.com:other/x.git" }),
-	];
-	expect(movedCopy({ name: "app", remote: "git@github.com:Org/app.git" }, list, new Set())?.path).toBe(
-		"/n/renamed",
-	);
+test("moved copy: the repository beats the name, ambiguity yields nothing, registered folders are ignored", () => {
+	const list = [f("/n/renamed", { key: "github.com/org/app" }), f("/o/app", { key: "github.com/other/x" })];
+	expect(movedCopy({ name: "app", key: "github.com/org/app" }, list, new Set())?.path).toBe("/n/renamed");
 	expect(movedCopy({ name: "app" }, list, new Set())?.path).toBe("/o/app");
 	const dup = [f("/x/app"), f("/y/app")];
 	expect(movedCopy({ name: "app" }, dup, new Set())).toBeNull();

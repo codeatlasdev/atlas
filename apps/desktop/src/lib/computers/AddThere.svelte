@@ -48,7 +48,7 @@
 			await store.refresh();
 			const from = store.projects.find((p) => p.id === source);
 			if (from) {
-				if (!from.remote) await confirmSame(sameKey(from, id), made.id);
+				if (!from.key) await confirmSame(sameKey(from, id), made.id);
 				await choose(choiceKey(from), id);
 			}
 			close();

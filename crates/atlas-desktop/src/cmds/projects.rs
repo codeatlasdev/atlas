@@ -48,8 +48,11 @@ pub struct ProjectView {
     last_remote: Option<String>,
     /// The id of the computer the checkout is on; `None` for an SSH host, and until this computer's own is known.
     computer: Option<String>,
-    /// `origin` as `host/owner/repo` (never the URL, which can carry a token).
-    remote: Option<String>,
+    /// The repository's one name (`atlas_core::repo::key`): what says this project and a crewmate's are the same.
+    /// `origin`'s, else the first other remote's; none for a folder, an SSH checkout or a repository with no remote.
+    key: Option<String>,
+    /// The keys of every remote, `key` first: a fork's clone works on its upstream too.
+    keys: Vec<String>,
 }
 
 /// Why a local project cannot be opened. A folder without `atlas.yaml` is not missing: its stack is detected.
@@ -203,7 +206,25 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| e.root.clone())
     });
+    let keys = if let Some(h) = e.host.as_deref() {
+        // Another computer said its own; an SSH host is never asked here.
+        h.starts_with(crate::computers::PREFIX)
+            .then(|| crate::computers::origin_of(&e.id))
+            .flatten()
+            .into_iter()
+            .collect()
+    } else if missing.is_some() {
+        known
+            .and_then(|k| k.remote.as_deref())
+            .and_then(atlas_core::repo::key)
+            .into_iter()
+            .collect()
+    } else {
+        atlas_core::repo::keys_of(root)
+    };
     ProjectView {
+        key: keys.first().cloned(),
+        keys,
         id: e.id.clone(),
         root: e.root.clone(),
         name,
@@ -227,23 +248,14 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             None => crate::computers::own_id(),
             Some(h) => h.strip_prefix(crate::computers::PREFIX).map(str::to_string),
         },
-        remote: match &e.host {
-            None if missing.is_none() => {
-                use atlas_work::worktrees::origin;
-                origin::git_remote(root).and_then(|u| origin::public_origin(&u))
-            }
-            Some(h) if h.starts_with(crate::computers::PREFIX) => {
-                crate::computers::origin_of(&e.id)
-            }
-            _ => None,
-        },
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,
         kind: d.kind,
         last_remote: known
             .filter(|_| missing.is_some())
-            .and_then(|k| k.remote.clone()),
+            .and_then(|k| k.remote.as_deref())
+            .and_then(atlas_core::repo::without_credentials),
         missing,
     }
 }
@@ -991,7 +1003,7 @@ pub(crate) mod tests {
         let v = view(&e, Some(&known));
         assert_eq!(v.missing, Some(Missing::Root));
         assert_eq!(v.name, "Billing");
-        assert_eq!(v.last_remote.as_deref(), Some("git@h:o/r.git"));
+        assert_eq!(v.last_remote.as_deref(), Some("h:o/r.git"));
         // Nothing known: the folder name.
         assert_eq!(view(&e, None).name, "gone");
         // A present project ignores stale knowledge.

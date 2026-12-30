@@ -12,7 +12,10 @@ export interface Found {
 	services: number;
 	error: string | null;
 	branch: string | null;
+	/** The URL without user or password, to show and search. */
 	remote: string | null;
+	/** The repository's one name; made by the app's Rust side, compared as is. */
+	key?: string | null;
 	/** Seconds since the epoch. */
 	modified: number | null;
 	has_config: boolean;
@@ -111,30 +114,19 @@ export function stackLabel(id: string): string {
 	return Object.hasOwn(STACK_MESSAGES, id) ? STACK_MESSAGES[id]!() : id;
 }
 
-/** `git@github.com:Org/Repo.git` and `https://github.com/org/repo/` are the same remote. */
-export function normalizeRemote(url: string): string {
-	let u = url
-		.trim()
-		.replace(/\/+$/, "")
-		.replace(/\.git$/, "");
-	u = u.replace(/^[a-z+]+:\/\//, "").replace(/^[^@/]*@/, "");
-	return u.replace(":", "/").toLowerCase();
-}
-
 /**
- * Which discovered folder is the moved copy of a missing project: same remote first, then the
+ * Which discovered folder is the moved copy of a missing project: same repository first, then the
  * same name. Only an unambiguous match counts, and only folders that are not registered.
  */
 export function movedCopy(
-	missing: { name: string; remote?: string | null },
+	missing: { name: string; key?: string | null },
 	found: Found[],
 	registered: ReadonlySet<string>,
 ): Found | null {
 	const pool = addable(found, registered);
 	const only = (xs: Found[]) => (xs.length === 1 ? xs[0] : null);
-	if (missing.remote) {
-		const r = normalizeRemote(missing.remote);
-		const hit = only(pool.filter((f) => f.remote && normalizeRemote(f.remote) === r));
+	if (missing.key) {
+		const hit = only(pool.filter((f) => f.key === missing.key));
 		if (hit) return hit;
 	}
 	return only(pool.filter((f) => f.name === missing.name));

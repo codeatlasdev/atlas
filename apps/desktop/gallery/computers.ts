@@ -25,14 +25,14 @@ export const many = Array.from({ length: 40 }, (_, i) => {
 
 /** The shop's copy on build-box, and a project that is only on it. */
 export const placed = [
-	...projects.map((p) => ({ ...p, computer: "n-mac", remote: "github.com/acme/shop" })),
+	...projects.map((p) => ({ ...p, computer: "n-mac", key: "github.com/acme/shop" })),
 	{
 		...projects[0],
 		id: "shop-box",
 		name: "shop",
 		root: "/home/deploy/shop",
 		computer: "n-build",
-		remote: "github.com/acme/shop",
+		key: "github.com/acme/shop",
 		branch: "main",
 	},
 	{
@@ -41,7 +41,7 @@ export const placed = [
 		name: "documentation-of-the-shop-platform",
 		root: "C:/code/docs",
 		computer: "n-win",
-		remote: "github.com/acme/docs",
+		key: "github.com/acme/docs",
 		branch: "main",
 	},
 ];

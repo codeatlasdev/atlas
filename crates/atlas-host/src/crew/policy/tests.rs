@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use super::{Effect, Origin, PolicyStore, Who};
+use super::{Effect, Origin, PolicyStore, Who, project_key};
 use crate::crew::approval::Call;
 
 const PUSH: (&str, Effect) = ("default.git-push-protected", Effect::Deny);
@@ -607,5 +607,31 @@ fn env_split_string_and_the_other_wrappers_do_not_hide_what_they_run() {
             Some(PUSH.0.to_string()).map(|id| (id, PUSH.1)),
             "{line}"
         );
+    }
+}
+
+/// The key names the policy and capability files: every URL an older hostd accepted keeps the name it had, so no
+/// project's rules stop applying after an update, and a downgrade finds them.
+#[test]
+fn a_repository_keeps_the_file_name_an_older_hostd_gave_it() {
+    for (url, name) in [
+        (
+            "https://github.com/CodeAtlasDev/AC.git",
+            "github.com/codeatlasdev/ac",
+        ),
+        (
+            "git@github.com:codeatlasdev/ac.git",
+            "github.com/codeatlasdev/ac",
+        ),
+        ("https://GitLab.com/Group/Repo/", "gitlab.com/Group/Repo"),
+        (
+            "https://git.example.com:8443/o/r.git",
+            "git.example.com:8443/o/r",
+        ),
+        ("https://git.example.com:443/o/r", "git.example.com/o/r"),
+        ("https://git.example.com/solo.git", "git.example.com/solo"),
+        ("https://gitlab.com/g/\u{fc}", "gitlab.com/g/%C3%BC"),
+    ] {
+        assert_eq!(project_key(url).as_deref(), Some(name), "{url}");
     }
 }

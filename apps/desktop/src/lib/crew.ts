@@ -387,6 +387,8 @@ export interface Crewmate {
 	engine?: CrewmateEngineView;
 	/** Linked project (set during onboarding or later in profile). */
 	project?: CrewmateProject;
+	/** Its repository's one name, as hostd made it; absent with no Git project and on an older crew server. */
+	project_key?: string;
 	/** Triggers configured for this crewmate. */
 	triggers?: Trigger[];
 	/**

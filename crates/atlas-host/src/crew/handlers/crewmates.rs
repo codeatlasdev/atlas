@@ -113,6 +113,9 @@ fn crewmate_value(c: &Crewmate) -> Result<Value, String> {
     let mut v = serde_json::to_value(c).map_err(|e| e.to_string())?;
     v["approval"] = json!(c.mode.legacy());
     v["spoken_replies"] = json!(c.spoken_replies);
+    if let Some(key) = crate::crew::approval::project_key_of(c) {
+        v["project_key"] = json!(key);
+    }
     Ok(v)
 }
 
@@ -331,6 +334,10 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
                 "result": t.result,
                 "attachments": agent,
             });
+        }
+        // Its repository's one name: what a client matches its own projects against.
+        if let Some(key) = crate::crew::approval::project_key_of(&b) {
+            v["project_key"] = json!(key);
         }
         // The crew group it is in; absent for the default group (a client from before groups ignores it).
         if let Some(group) = hub.crew.store.group_of(&b.id) {

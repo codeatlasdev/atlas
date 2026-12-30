@@ -94,6 +94,7 @@ pub(crate) fn failure(e: GroupError) -> Failure {
 pub(crate) fn group_json(hub: &Hub, g: &Group, members: &[String]) -> Value {
     let mut v = serde_json::to_value(g).unwrap_or_default();
     v["members"] = json!(members);
+    v["project_keys"] = json!(g.keys().collect::<Vec<_>>());
     v["status"] = json!(hub.crew.store.group_status(&g.id).as_str());
     // What the group carries for its members (#805): the defaults. The instructions are `group_instructions`; a
     // secret is never here, its names are `group_secrets`.

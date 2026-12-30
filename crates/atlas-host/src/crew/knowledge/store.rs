@@ -73,9 +73,48 @@ impl Knowledge {
         self.dir.join(scope.file())
     }
 
+    /// The files that hold records of `scope`: its own, and for a repository those written when its scope was spelled
+    /// as the URL was typed (`project:https://github.com/Acme/API`). A record stays in the file it was born in, so an
+    /// older hostd still reads what changed.
+    fn files(&self, scope: &Scope) -> Vec<PathBuf> {
+        let own = self.path(scope);
+        if !matches!(scope, Scope::Project(_)) {
+            return vec![own];
+        }
+        // tree-access: hostd's own knowledge folder under the hostd dir; names are hashes
+        let Ok(rd) = std::fs::read_dir(&self.dir) else {
+            return vec![own];
+        };
+        let mut files: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p != &own
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("project-") && n.ends_with(".jsonl"))
+                    && read_file(p)
+                        .records
+                        .first()
+                        .is_some_and(|r| Scope::parse(&r.scope).is_ok_and(|s| &s == scope))
+            })
+            .collect();
+        // The older files first: their records are the older ones.
+        files.sort();
+        files.push(own);
+        files
+    }
+
     /// The records of one scope: the last version of each id, oldest first.
     pub(crate) fn read(&self, scope: &Scope) -> Vec<Record> {
-        read_file(&self.path(scope)).records
+        let mut records: Vec<Record> = self
+            .files(scope)
+            .iter()
+            .flat_map(|p| read_file(p).records)
+            .collect();
+        records.iter_mut().for_each(spell);
+        records.sort_by_key(|r| r.ts);
+        records
     }
 
     /// Every record of every scope.
@@ -90,7 +129,9 @@ impl Knowledge {
             .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
             .collect();
         files.sort();
-        files.iter().flat_map(|p| read_file(p).records).collect()
+        let mut records: Vec<Record> = files.iter().flat_map(|p| read_file(p).records).collect();
+        records.iter_mut().for_each(spell);
+        records
     }
 
     pub(crate) fn find(&self, id: &str) -> Option<Record> {
@@ -269,8 +310,22 @@ impl Tx<'_> {
     pub(crate) fn append(&self, rec: &Record, now: u64) -> io::Result<()> {
         self.k.ensure_dir()?;
         let scope = Scope::parse(&rec.scope).map_err(io::Error::other)?;
-        let path = self.k.path(&scope);
-        let line = serde_json::to_string(rec).map_err(io::Error::other)?;
+        let held = self.k.files(&scope).into_iter().find_map(|p| {
+            let found = read_file(&p).records.into_iter().find(|r| r.id == rec.id)?;
+            Some((p, found.scope))
+        });
+        let (path, line) = match held {
+            // Kept as its file spells the scope.
+            Some((path, scope)) => (
+                path,
+                serde_json::to_string(&Record {
+                    scope,
+                    ..rec.clone()
+                }),
+            ),
+            None => (self.k.path(&scope), serde_json::to_string(rec)),
+        };
+        let line = line.map_err(io::Error::other)?;
         let len = jsonl::append_line(&path, &line, true)?;
         if len > COMPACT_FROM_BYTES {
             // A compaction that fails costs only space: the lines are all still there.
@@ -287,7 +342,12 @@ impl Tx<'_> {
 
     /// Every version of `id` gone from its file.
     pub(crate) fn remove(&self, scope: &Scope, id: &str) -> io::Result<()> {
-        let path = self.k.path(scope);
+        let path = self
+            .k
+            .files(scope)
+            .into_iter()
+            .find(|p| jsonl::read_lines(p).iter().any(|l| is_line_of(l, id)))
+            .unwrap_or_else(|| self.k.path(scope));
         let kept: Vec<String> = jsonl::read_lines(&path)
             .into_iter()
             .filter(|l| !is_line_of(l, id))
@@ -300,6 +360,15 @@ impl Tx<'_> {
             };
         }
         paths::write_private(&path, (kept.join("\n") + "\n").as_bytes())
+    }
+}
+
+/// The record's scope in today's spelling.
+fn spell(r: &mut Record) {
+    if r.scope.starts_with("project:")
+        && let Ok(s) = Scope::parse(&r.scope)
+    {
+        r.scope = s.name_key();
     }
 }
 
@@ -580,5 +649,41 @@ mod tests {
         assert_eq!(k.mark_of("a"), None);
         std::fs::write(t.path().join("knowledge").join(MARKS), "{nope").unwrap();
         assert_eq!(k.mark_of("anyone").unwrap().reason, "marks_unreadable");
+    }
+
+    /// Knowledge written when a repository's scope was spelled as its URL was typed is still this repository's.
+    #[test]
+    fn records_under_an_older_spelling_of_the_repository_are_read_changed_and_removed_in_place() {
+        let t = tempfile::tempdir().unwrap();
+        let k = Knowledge::new(t.path());
+        let old = Scope::Project("https://github.com/Acme/API".into());
+        std::fs::create_dir_all(t.path().join("knowledge")).unwrap();
+        let old_file = t.path().join("knowledge").join(old.file());
+        let line = serde_json::to_string(&rec("a", &old, "one", 1)).unwrap();
+        std::fs::write(&old_file, line + "\n").unwrap();
+
+        let now = Scope::parse("project:https://github.com/acme/api").unwrap();
+        assert_eq!(Scope::parse(&old.name_key()).unwrap(), now);
+        let read = k.read(&now);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].scope, now.name_key());
+        assert_eq!(k.all()[0].scope, now.name_key());
+
+        k.write(|tx| {
+            tx.append(&rec("a", &now, "one, better", 2), 1000).unwrap();
+            tx.append(&rec("b", &now, "two", 1), 1000).unwrap();
+        });
+        let texts: Vec<String> = k.read(&now).into_iter().map(|r| r.text).collect();
+        assert_eq!(texts, ["one, better", "two"]);
+        // The older hostd reads its own file and sees the change under its own spelling.
+        let kept = read_file(&old_file).records;
+        assert_eq!(
+            (kept[0].text.as_str(), kept[0].scope.clone()),
+            ("one, better", old.name_key())
+        );
+
+        k.write(|tx| tx.remove(&now, "a").unwrap());
+        let ids: Vec<String> = k.read(&now).into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["b"]);
     }
 }

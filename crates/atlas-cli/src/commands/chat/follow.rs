@@ -115,6 +115,20 @@ fn human(event: &Value, line: &Value) {
             tool = str_of(event, "tool"),
             ask = str_of(&line["ask"], "id")
         )),
+        // Why an agent took nothing: without these a person only reads that the turn failed.
+        "notice" => {
+            let param = |key: &str| str_of(&event["params"], key);
+            match str_of(event, "code") {
+                "sign_in" => out(&t!(
+                    "cmd_chat_sign_in",
+                    how = param("how"),
+                    methods = param("methods")
+                )),
+                "acp_version" => out(&t!("cmd_chat_acp_version", version = param("version"))),
+                "acp_no_pictures" => out(&t!("cmd_chat_no_pictures")),
+                _ => {}
+            }
+        }
         _ => {}
     }
 }
@@ -136,7 +150,7 @@ pub(super) async fn follow(
     json: bool,
 ) -> Result<(), Fail> {
     // Listening before the replay, so nothing falls between them.
-    let mut pushed = host.0.events();
+    let mut pushed = host.client.events();
     let mut f = Follow {
         turn: String::new(),
         since,

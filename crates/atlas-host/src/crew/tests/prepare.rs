@@ -584,7 +584,8 @@ async fn a_hung_gh_is_killed_at_the_deadline_with_its_children() {
     assert!(err.contains("timed out"), "{err}");
 
     // The settings row asks `gh --version` first: a hung gh reads as not installed, at once.
-    let status = crate::crew::github::status().await.unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let status = client.call("crew_github_status", json!({})).await.unwrap();
     assert_eq!(status["installed"], false, "{status}");
 
     let (gh, child) = (

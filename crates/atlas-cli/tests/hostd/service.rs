@@ -36,7 +36,7 @@ impl Sandbox {
         for d in [&home, &dir, &agents] {
             std::fs::create_dir_all(d).unwrap();
         }
-        let random = paths::random_hex(6).unwrap();
+        let random = atlas_core::sys::random_hex(6).unwrap();
         let label = format!("{}{random}", atlas_host::service::hostd::TEST_PREFIX);
         let account = account_home().unwrap();
         for p in [&home, &dir, &agents] {
@@ -354,7 +354,7 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
     wait_for("the job to leave", || s.job_pid().is_none()).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(s.job_pid().is_none(), "a clean stop was restarted");
-    assert!(HostClient::connect_dir(&s.dir, "test").await.is_err());
+    assert!(HostClient::connect_dir(&s.dir, "desktop").await.is_err());
 
     let started = Instant::now();
     s.ok(&["term", "ls"]);

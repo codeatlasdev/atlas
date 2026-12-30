@@ -304,7 +304,7 @@ function summary({ results, seconds, gate, resume }: Report) {
 	if (resume && ids("resumed").length) console.log(`  RESUMED, not run now (proved earlier on these bytes): ${ids("resumed").join(", ")}`);
 }
 
-/** `atlas heavy status --json`: what a heavy check would wait for. Null without atlas. */
+/** `atlas machine queue status --json`: what a heavy check would wait for. Null without atlas. */
 export function heavyQueue(): unknown {
 	const atlas = Bun.which("atlas");
 	if (!atlas) return null;

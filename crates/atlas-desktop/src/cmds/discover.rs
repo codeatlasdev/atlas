@@ -78,6 +78,8 @@ pub struct Found {
     pub error: Option<String>,
     pub branch: Option<String>,
     pub remote: Option<String>,
+    /// `atlas_core::repo::key` of the remote.
+    pub key: Option<String>,
     /// Seconds since the epoch of the last change to atlas.yaml (or the folder).
     pub modified: Option<u64>,
     /// `atlas.yaml` exists here (`false` = a candidate that could use `atlas init`).
@@ -177,24 +179,10 @@ fn mtime(p: &Path) -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
-/// Branch from `.git/HEAD` (a worktree's `.git` is a file pointing at its gitdir).
-fn git_dir(root: &Path) -> Option<PathBuf> {
-    let dot = root.join(".git");
-    if dot.is_dir() {
-        return Some(dot);
-    }
-    let text = std::fs::read_to_string(&dot).ok()?;
-    let rel = text.trim().strip_prefix("gitdir:")?.trim();
-    let p = Path::new(rel);
-    Some(if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        root.join(p)
-    })
-}
-
+/// Branch from `.git/HEAD`.
 pub fn git_branch(root: &Path) -> Option<String> {
-    let head = std::fs::read_to_string(git_dir(root)?.join("HEAD")).ok()?;
+    let head =
+        std::fs::read_to_string(atlas_work::worktrees::origin::git_dir(root)?.join("HEAD")).ok()?;
     let head = head.trim();
     match head.strip_prefix("ref: refs/heads/") {
         Some(b) => Some(b.to_string()),
@@ -202,34 +190,7 @@ pub fn git_branch(root: &Path) -> Option<String> {
     }
 }
 
-/// `url` of `[remote "origin"]` from the git config (worktrees share the main repo's config).
-pub fn git_remote(root: &Path) -> Option<String> {
-    let gd = git_dir(root)?;
-    let common = std::fs::read_to_string(gd.join("commondir"))
-        .ok()
-        .map(|c| gd.join(c.trim()))
-        .unwrap_or(gd);
-    let text = std::fs::read_to_string(common.join("config")).ok()?;
-    let mut in_origin = false;
-    for line in text.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            in_origin = l.replace(' ', "") == r#"[remote"origin"]"#;
-        } else if in_origin && let Some(v) = l.strip_prefix("url") {
-            let v = v.trim_start().strip_prefix('=')?.trim();
-            return (!v.is_empty()).then(|| v.to_string());
-        }
-    }
-    None
-}
-
-/// `git@github.com:org/Repo.git`, `https://github.com/org/repo/` → `github.com/org/repo`.
-pub fn normalize_remote(url: &str) -> String {
-    let u = url.trim().trim_end_matches('/').trim_end_matches(".git");
-    let u = u.split_once("://").map_or(u, |(_, rest)| rest);
-    let u = u.rsplit_once('@').map_or(u, |(_, rest)| rest);
-    u.replacen(':', "/", 1).to_lowercase()
-}
+pub use atlas_work::worktrees::origin::git_remote;
 
 fn stack_of(dir: &Path) -> Option<&'static str> {
     let has = |f: &str| dir.join(f).is_file();
@@ -274,7 +235,9 @@ pub fn inspect(dir: &Path, root: &Path, nested: bool) -> Found {
         services,
         error,
         branch: git_branch(dir),
-        remote: git_remote(dir),
+        // The URL in the git config can carry a token: the app gets neither the user nor the password.
+        remote: git_remote(dir).and_then(|u| atlas_core::repo::without_credentials(&u)),
+        key: git_remote(dir).and_then(|u| atlas_core::repo::key(&u)),
         modified: mtime(&dir.join(if has_config { "atlas.yaml" } else { "." })),
         has_config,
         nested,
@@ -475,8 +438,8 @@ pub fn parse_mdfind(text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Which of the `found` projects is the moved copy of a missing one: same normalized `origin`
-/// URL first, then the same name. `None` when nothing (or more than one candidate) fits.
+/// Which of the `found` projects is the moved copy of a missing one: same `origin`
+/// repository first, then the same name. `None` when nothing (or more than one candidate) fits.
 pub fn match_moved<'a>(
     missing_name: &str,
     missing_remote: Option<&str>,
@@ -487,11 +450,12 @@ pub fn match_moved<'a>(
         let first = it.next()?;
         it.next().is_none().then_some(first)
     };
-    if let Some(r) = missing_remote.map(normalize_remote) {
-        let by_remote =
-            unique(Box::new(usable().filter(|f| {
-                f.remote.as_deref().map(normalize_remote).as_deref() == Some(&r)
-            })));
+    if let Some(r) = missing_remote {
+        let by_remote = unique(Box::new(usable().filter(|f| {
+            f.remote
+                .as_deref()
+                .is_some_and(|x| atlas_core::repo::same(x, r))
+        })));
         if by_remote.is_some() {
             return by_remote;
         }
@@ -821,6 +785,21 @@ mod tests {
     }
 
     #[test]
+    fn what_the_app_is_told_of_a_found_project_has_no_token() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join(".git")).unwrap();
+        std::fs::write(
+            t.path().join(".git/config"),
+            "[remote \"origin\"]\n\turl = https://x-access-token:ghp_SECRET@github.com/Org/Repo.git\n",
+        )
+        .unwrap();
+        let found = serde_json::to_value(inspect(t.path(), t.path(), false)).unwrap();
+        assert!(!found.to_string().contains("SECRET"), "{found}");
+        assert_eq!(found["key"], "github.com/org/repo");
+        assert_eq!(found["remote"], "https://github.com/Org/Repo.git");
+    }
+
+    #[test]
     fn worktree_gitdir_files_resolve_branch_and_shared_remote() {
         let t = tempfile::tempdir().unwrap();
         let main = t.path().join("main/.git");
@@ -840,18 +819,6 @@ mod tests {
         assert_eq!(git_remote(&wt).as_deref(), Some("https://h/o/r"));
     }
 
-    #[test]
-    fn remotes_normalize_across_ssh_https_and_case() {
-        let n = normalize_remote;
-        assert_eq!(n("git@github.com:Org/Repo.git"), "github.com/org/repo");
-        assert_eq!(n("https://github.com/org/repo/"), "github.com/org/repo");
-        assert_eq!(
-            n("https://user:tok@github.com/org/repo.git"),
-            "github.com/org/repo"
-        );
-        assert_eq!(n("ssh://git@github.com/org/repo"), "github.com/org/repo");
-    }
-
     fn found(name: &str, path: &str, remote: Option<&str>) -> Found {
         Found {
             path: path.into(),
@@ -861,6 +828,7 @@ mod tests {
             error: None,
             branch: None,
             remote: remote.map(Into::into),
+            key: remote.and_then(atlas_core::repo::key),
             modified: None,
             has_config: true,
             nested: false,

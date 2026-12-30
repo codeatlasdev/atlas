@@ -20,7 +20,7 @@ await (
 ).useRealKit("Button", "Select", "Spinner", "StatusChip", "SettingItem", "TextField");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: TextInput } = await import("./TextInput.svelte");
-const { default: SshSettings } = await import("#lib/components/SshSettings.svelte");
+const { default: SshHosts } = await import("#lib/place/SshHosts.svelte");
 
 let app;
 afterEach(() => {
@@ -56,7 +56,7 @@ test("what was typed is saved when the field goes away, once", () => {
 });
 
 test("Add project is ready while the folder is being typed", async () => {
-	app = mount(SshSettings, { target: document.body });
+	app = mount(SshHosts, { target: document.body, props: { onadd: () => {} } });
 	const input = () => (flushSync(), document.querySelector('input[placeholder="/home/you/project"]'));
 	await until(input, "the folder field");
 	type(input(), "/srv/shop");

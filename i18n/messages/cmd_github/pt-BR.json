@@ -1,0 +1,23 @@
+{
+	"cmd_github_account": "Conectado como @{login}",
+	"cmd_github_app": "GitHub App: {name}",
+	"cmd_github_ci_status": "Ler o status do CI",
+	"cmd_github_clone": "Clonar repositórios privados",
+	"cmd_github_comment_prs": "Comentar em pull requests",
+	"cmd_github_none": "Não conectado",
+	"cmd_github_old": "Este servidor é antigo demais para dizer o que funciona. Rode: atlas crew update {server}",
+	"cmd_github_open_prs": "Abrir pull requests",
+	"cmd_github_title": "GitHub em {server}",
+	"cmd_github_why_app_not_installed": "instale o GitHub App no repositório: {url}",
+	"cmd_github_why_app_permission": "falta uma permissão ao GitHub App: {url}",
+	"cmd_github_why_gh_missing": "o gh não está instalado no servidor: {url}",
+	"cmd_github_why_isolated": "os crewmates aqui rodam como usuários próprios e nunca recebem o seu login; configure um GitHub App",
+	"cmd_github_why_no_access": "esta conta não enxerga {repo}: {url}",
+	"cmd_github_why_not_connected": "conecte o GitHub no Atlas Desktop: Integrações do servidor",
+	"cmd_github_why_org_approval": "a organização de {repo} não aprovou o GitHub CLI: {url}",
+	"cmd_github_why_read_only": "esta conta só consegue ler {repo}: {url}",
+	"cmd_github_why_scope": "o login não tem acesso aos repositórios; entre de novo",
+	"cmd_github_why_sso": "{repo} pede autorização de single sign-on: {url}",
+	"cmd_github_why_unreachable": "o GitHub não respondeu; tente de novo",
+	"cmd_github_workflow_refused": "Um push que muda um arquivo de workflow foi recusado. Entre de novo permitindo arquivos de workflow, ou configure o app com eles."
+}

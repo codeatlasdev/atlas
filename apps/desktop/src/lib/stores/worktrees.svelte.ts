@@ -62,6 +62,7 @@ class Worktrees {
 				linkedPr: prev?.linkedPr,
 				agent: prev?.agent,
 				hostId: p.host ?? undefined,
+				computer: p.computer,
 				plain: p.kind === "folder",
 			});
 			// "Use as project" (or a folder gaining a `.git`) turns a plain folder into a project: it gets its Panel now.
@@ -81,7 +82,8 @@ class Worktrees {
 	}
 
 	/** Create and select a worktree; resolves with its id once git is done. */
-	async create(req: CreateRequest): Promise<string | undefined> {
+	/** `terminal: false`: the caller puts its own tab there, so no empty terminal opens. */
+	async create(req: CreateRequest, open: { terminal?: boolean } = {}): Promise<string | undefined> {
 		const { promise, resolve } = Promise.withResolvers<string | undefined>();
 		let creationId = "";
 		const early: WorktreeProgress[] = [];
@@ -99,7 +101,7 @@ class Worktrees {
 			} else if (p.step === "done" && p.worktree) {
 				off();
 				delete this.creations[creationId];
-				resolve(await this.finish(p, req));
+				resolve(await this.finish(p, req, open.terminal ?? true));
 			}
 		};
 		const off = await listen<WorktreeProgress>("worktree://progress", (e) => {
@@ -124,7 +126,7 @@ class Worktrees {
 		return promise;
 	}
 
-	private async finish(p: WorktreeProgress, req: CreateRequest): Promise<string> {
+	private async finish(p: WorktreeProgress, req: CreateRequest, terminal: boolean): Promise<string> {
 		const w = p.worktree!;
 		await store.refresh();
 		this.sync(store.projects);
@@ -143,7 +145,7 @@ class Worktrees {
 		this.report(p.seed, setupTab?.pty ?? null);
 		if (req.agent && req.agent !== "blank" && hooks.launchAgent)
 			await hooks.launchAgent(w.id, req.agent, req.prompt);
-		else if (!p.setup) await ws.newTerminal(w.id);
+		else if (!p.setup && terminal) await ws.newTerminal(w.id);
 		return w.id;
 	}
 

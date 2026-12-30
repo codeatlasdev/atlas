@@ -9,6 +9,8 @@
 	import { onMount, type Snippet } from "svelte";
 	import { ask } from "#lib/stores/ask.svelte.ts";
 	import { joinGate } from "#lib/crew/invite/joinGate.svelte.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { place } from "#lib/place/place.svelte.ts";
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
@@ -21,14 +23,7 @@
 	import LeftDock from "#lib/shell/LeftDock.svelte";
 	import TabSwitcher from "#lib/shell/TabSwitcher.svelte";
 	import WindowControls from "#lib/shell/WindowControls.svelte";
-	import {
-		commandItems,
-		createItems,
-		fileItems,
-		jumpItems,
-		palettes,
-		symbolItems,
-	} from "#lib/shell/palettes.svelte.ts";
+	import { commandItems, fileItems, palettes, symbolItems } from "#lib/shell/palettes.svelte.ts";
 	import { branchPicker, branchItems, createBranchItems } from "#lib/stores/branch.svelte.ts";
 	import { startReadyGate } from "#lib/shell/ready.svelte.ts";
 	import { startSession } from "#lib/shell/session.svelte.ts";
@@ -46,13 +41,10 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
-	// A crew server's settings page is part of the Crew workspace: a deep link or a search hit that names it goes there.
-	$effect(() => {
-		if (updates.crewServer) ws.appMode = "crew";
-	});
 	// Back / Forward bound the content's native swipe zone: tell the engine when the history starts or stops having one.
 	$effect(() => {
 		void [shell.canGo(-1), shell.canGo(1)];
@@ -71,6 +63,7 @@
 
 	onMount(() => {
 		bootMark("layout:mounted");
+		void import("#lib/computers/actions.ts").then((a) => a.load());
 		void import("#lib/errors/crashCards.svelte.ts").then(async ({ crashCards }) => {
 			await crashCards.load();
 			crashPending = !!crashCards.card;
@@ -101,40 +94,27 @@
 	layer, and every layer carries all four itself (`shell.layerVars`, SpacePager).
 -->
 <div class="app">
-	{#if ws.appMode === "crew"}
-		<!-- The crew workspace loads when it is first opened, not at startup (bundle-budget.json): until it arrives,
-		     an empty box of its size and ground holds its place, so the rail does not shift and nothing flashes. -->
-		<Lazy load={() => import("#lib/crew/CrewWorkspace.svelte")} props={{}}>
-			{#snippet pending()}<div class="crew-pending" aria-hidden="true"></div>{/snippet}
-		</Lazy>
-	{:else}
-		<div class="window-ground" aria-hidden="true"></div>
-		<LeftDock {accent} />
-		<main class="content" class:full={!docks.sidebar} use:swipe={historySwipe()}>
-			<div class="space-wash" aria-hidden="true" style:--space-tint={tint}></div>
-			<div class="space-edge" aria-hidden="true"></div>
-			<div class="nav-chip nav-chip-prev" aria-hidden="true" style:--space-accent={accent}>
-				<ChevronLeft size={18} />
-			</div>
-			<div class="nav-chip nav-chip-next" aria-hidden="true" style:--space-accent={accent}>
-				<ChevronRight size={18} />
-			</div>
-			<div class="space-view">
-				<CrashProbe id="app" />
-				{@render children()}
-			</div>
-		</main>
-	{/if}
+	<div class="window-ground" aria-hidden="true"></div>
+	<LeftDock {accent} />
+	<main class="content" class:full={!docks.sidebar} use:swipe={historySwipe()}>
+		<div class="space-wash" aria-hidden="true" style:--space-tint={tint}></div>
+		<div class="space-edge" aria-hidden="true"></div>
+		<div class="nav-chip nav-chip-prev" aria-hidden="true" style:--space-accent={accent}>
+			<ChevronLeft size={18} />
+		</div>
+		<div class="nav-chip nav-chip-next" aria-hidden="true" style:--space-accent={accent}>
+			<ChevronRight size={18} />
+		</div>
+		<div class="space-view">
+			<CrashProbe id="app" />
+			{@render children()}
+		</div>
+	</main>
 </div>
 
 <Lazy load={() => import("#lib/components/HostNotice.svelte")} props={{ part: "disk" as const }} />
 
-<Palette
-	bind:open={palettes.jump}
-	placeholder={m.shell_layout_palette_jump()}
-	items={jumpItems}
-	dynamic={createItems}
-/>
+<LazyOpen when={palettes.jump} load={() => import("#lib/shell/JumpPalette.svelte")} />
 <Palette bind:open={palettes.commands} placeholder={m.shell_layout_palette_commands()} items={commandItems} />
 <LazyOpen when={worktrees.newDialog.open} load={() => import("#lib/components/NewWorktreeDialog.svelte")} />
 <LazyOpen when={!!pr.createFor} load={() => import("#lib/components/CreatePrDialog.svelte")} />
@@ -156,9 +136,18 @@
 		props={{}}
 	/>{/if}
 <DevLine />
-{#if ws.appMode !== "crew"}<Onboarding />{/if}
+<!-- The app's tour and checklist wait while a crewmate or a server is on screen. -->
+{#if ws.view !== "crew"}<Onboarding />{/if}
+<LazyOpen
+	when={crewOnboarding.open || place.newTask || !!place.catalog}
+	load={() => import("#lib/place/CrewOverlays.svelte")}
+/>
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
+<LazyOpen
+	when={!!(computers.requests.length || computers.addThere)}
+	load={() => import("#lib/computers/ComputerDialogs.svelte")}
+/>
 <!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
 <MachineDrawer />
 <TabSwitcher />

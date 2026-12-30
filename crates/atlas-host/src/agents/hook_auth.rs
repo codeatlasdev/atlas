@@ -25,6 +25,9 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "delegate",
     "task_status",
     "my_tasks",
+    // The other agents of the project, and a message to one (`mail::crewmates`).
+    "atlas_agents",
+    "atlas_agent_send",
     // What the task may use (`crew::resources`, #710).
     "my_limits",
     // Organization memory (`crew::knowledge`): the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -85,6 +88,20 @@ pub(crate) fn via_gateway_ok(
         // A task token is for a crewmate with no namespace: it has no gateway to come in on.
         (Some(_), Caller::Global | Caller::Task { .. }) => false,
     }
+}
+
+/// Whether a request speaks as a crewmate: one of its routes, or an event of its pane. On a person's own computer
+/// hostd's global token, which every process of the account can read, may not (`docs/crew.md`).
+pub(crate) fn speaks_as_a_crewmate(path: &str, body: &Value) -> bool {
+    if let Some(rest) = path.strip_prefix("/crew/") {
+        return rest
+            .split_once('/')
+            .is_some_and(|(_, sub)| AGENT_ROUTES.contains(&sub));
+    }
+    path.starts_with("/hook/")
+        && body["pane_key"]
+            .as_str()
+            .is_some_and(pane::is_crewmate_pane)
 }
 
 /// Decide whether `caller` may `POST path` with `body` (the parsed JSON, `Null` for a body that is not
@@ -304,6 +321,8 @@ mod tests {
             routes,
             [
                 "ask",
+                "atlas_agent_send",
+                "atlas_agents",
                 "capabilities",
                 "capture",
                 "containers_needed",
@@ -346,6 +365,32 @@ mod tests {
                 Verdict::Forbidden,
                 "{sub:?}"
             );
+        }
+    }
+
+    // `atlas_agents` and `atlas_agent_send` speak for who the token says: the crewmate of the path, and the task of the
+    // pane, which a task's token cannot name for another. What the body says in `args` is only to whom and what.
+    #[test]
+    fn the_agents_routes_take_the_caller_from_the_token_never_from_the_body() {
+        let task = Caller::Task {
+            crewmate: A.into(),
+            task: "t1".into(),
+        };
+        for sub in ["atlas_agents", "atlas_agent_send"] {
+            let own = format!("/crew/{A}/{sub}");
+            let other = format!("/crew/{B}/{sub}");
+            let body = |pane: String| json!({"pane_key": pane, "args": {"crewmate": B, "from": B}});
+            let mine = body(format!("crew:{A}:t1"));
+            assert_eq!(authorize(&task, &own, &mine), Verdict::Allow, "{sub}");
+            assert_eq!(authorize(&task, &other, &mine), Verdict::Forbidden, "{sub}");
+            for pane in [format!("crew:{A}:t2"), format!("crew:{B}:t1")] {
+                assert_eq!(
+                    authorize(&task, &own, &body(pane.clone())),
+                    Verdict::Forbidden,
+                    "{sub} for {pane}"
+                );
+            }
+            assert_eq!(authorize(&me(), &other, &mine), Verdict::Forbidden, "{sub}");
         }
     }
 

@@ -12,9 +12,51 @@ export interface Waiver {
 	/** The control or anchor, when the rule must stay on for the rest of the file. */
 	selector?: string;
 	reason: string;
+	/** On screen only when its answer arrives in time: not finding it is no fault. */
+	sometimes?: boolean;
 }
 
 export const WAIVERS: Waiver[] = [
+	{
+		scene: "crewmate",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+		sometimes: true,
+	},
+	{
+		scene: "code-invite",
+		rule: "moved",
+		file: "InviteDialog.svelte",
+		reason: "the dialog grows from the form into the invite that the press asked for",
+	},
+	{
+		scene: "sidebar-team",
+		rule: "moved",
+		file: "AgentRow.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "jump",
+		rule: "text-lost",
+		file: "Palette.svelte",
+		reason: "a search palette opens empty every time",
+	},
+	{
+		scene: "chat-where",
+		rule: "moved",
+		file: "Start.svelte",
+		reason:
+			"the centred start of an empty chat moves once when the folder's facts arrive after the box, as before this choice",
+	},
+	{
+		scene: "ship-card",
+		rule: "way-out",
+		file: "",
+		reason: "the card stands alone: in the app the changes around it say what git refused and hold the retry",
+	},
 	{
 		scene: "new-tab-menu",
 		rule: "untranslated",
@@ -127,13 +169,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "the same button in pt-BR (the narrow window)",
 	},
 	{
-		scene: "crew-sidebar-8",
-		rule: "offscreen",
-		file: "CrewmateListRow.svelte",
-		reason:
-			"REAL, open for alpha.34 (atlas#1545): in the 700x620 window a crewmate's right-click menu runs past the bottom edge; a height cap did not make it flip",
-	},
-	{
 		scene: "files",
 		rule: "off-line",
 		file: "Explorer.svelte",
@@ -156,7 +191,19 @@ export const WAIVERS: Waiver[] = [
 		selector: "Run now",
 		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
-	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
+	{
+		scene: "crewmate",
+		rule: "dead-control",
+		file: "WorkspaceEmpty.svelte",
+		selector: "Add a server",
+		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
+	},
+	{
+		scene: "files",
+		rule: "crash",
+		file: "Explorer.svelte",
+		reason: "a folder cannot list one name twice",
+	},
 ];
 
 /**
@@ -188,7 +235,17 @@ export function applyWaivers(
 	});
 	if (waive)
 		for (const w of WAIVERS)
-			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
+			if (scenes.includes(w.scene) && !used.has(w) && !w.sometimes && (retina || w.rule !== "off-line"))
 				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
 	return { open, waived };
+}
+
+/** One scene's line of the run: what is open, and what a waiver covers apart from it. */
+export function verdict(
+	r: { findings: Finding[]; failed: string[] },
+	how: { waive: boolean; retina: boolean },
+) {
+	const { open, waived } = applyWaivers(r.findings, [], how, []);
+	const left = open.length + r.failed.length;
+	return `${left ? `${left} to look at` : "clean"}${waived.length ? `, ${waived.length} waived` : ""}`;
 }

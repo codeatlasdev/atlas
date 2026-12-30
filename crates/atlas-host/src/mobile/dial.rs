@@ -16,11 +16,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::ALPN;
+use super::short_code::{self, Found, Miss, Rendezvous};
 use crate::HostClient;
 
 /// How long to wait for the server to accept a connection: an offline server or an unreachable relay must end as
 /// "can't reach", not hang.
 const CONNECT_DEADLINE: Duration = Duration::from_secs(15);
+
+/// What a computer that typed the code is told when nobody there said yes.
+pub(crate) const NOT_CONFIRMED: &str = "not confirmed";
 
 /// The close code hostd gives a device it revoked (`Mobile::revoke`).
 pub const REVOKED: u32 = 1;
@@ -33,7 +37,7 @@ pub enum DialKind {
     BadLink,
     /// The server did not answer: offline, asleep, or no relay and no address that works.
     Unreachable,
-    /// The server answered the code with "bad code": a mistyped one (five wrong tries cancel it).
+    /// The server answered the code with "bad code": a mistyped one (a node that tries five wrong ones is refused, and twenty in all end the code).
     BadCode,
     /// The code is past its two minutes, or none is in progress (it was used, replaced or cancelled).
     CodeExpired,
@@ -54,6 +58,12 @@ pub enum DialKind {
     InviteGithub,
     /// The link is from a newer Atlas (`v` above [`INVITE_LINK_VERSION`]): update first, the join continues after.
     InviteNewer,
+    /// The person on the other computer did not say yes.
+    NotConfirmed,
+    /// The short code found nothing: wrong, used, replaced, past its time, or an Atlas there that publishes none.
+    CodeUnknown,
+    /// A short code cannot be looked up: no internet on this computer.
+    Offline,
     Other,
 }
 
@@ -97,7 +107,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn endpoint_addr(&self) -> Result<EndpointAddr, DialError> {
+    pub(crate) fn endpoint_addr(&self) -> Result<EndpointAddr, DialError> {
         let id: PublicKey = self.node.parse().map_err(|_| bad_node(&self.node))?;
         let mut addr = EndpointAddr::new(id);
         for a in &self.addrs {
@@ -133,18 +143,25 @@ pub struct PairLink {
 impl PairLink {
     /// The link of `mobile::pair_url`. Surrounding spaces and a trailing newline are what a paste brings.
     pub fn parse(input: &str) -> Result<Self, DialError> {
+        Self::parse_scheme(input, "atlas-mobile")
+    }
+
+    /// The link a computer shows for another one (`mobile::computer_url`).
+    pub(crate) fn parse_computer(input: &str) -> Result<Self, DialError> {
+        Self::parse_scheme(input, "atlas-computer")
+    }
+
+    fn parse_scheme(input: &str, scheme: &str) -> Result<Self, DialError> {
         let input = input.trim();
-        let url = url::Url::parse(input).map_err(|_| {
+        let bad = || {
             DialError::new(
                 DialKind::BadLink,
-                "not a pairing link (it starts with atlas-mobile://pair)",
+                format!("not a pairing link (it starts with {scheme}://pair)"),
             )
-        })?;
-        if url.scheme() != "atlas-mobile" || url.host_str() != Some("pair") {
-            return Err(DialError::new(
-                DialKind::BadLink,
-                "not a pairing link (it starts with atlas-mobile://pair)",
-            ));
+        };
+        let url = url::Url::parse(input).map_err(|_| bad())?;
+        if url.scheme() != scheme || url.host_str() != Some("pair") {
+            return Err(bad());
         }
         let (mut node, mut code, mut name, mut relay) = (None, None, None, None);
         let mut addrs = Vec::new();
@@ -290,6 +307,8 @@ pub struct Dialer {
     relay: bool,
     loopback: bool,
     deadline: Duration,
+    /// Where short codes are looked up.
+    pub(crate) rendezvous: Rendezvous,
     endpoint: tokio::sync::OnceCell<Endpoint>,
 }
 
@@ -300,6 +319,7 @@ impl Dialer {
             relay: true,
             loopback: false,
             deadline: CONNECT_DEADLINE,
+            rendezvous: Rendezvous::Public,
             endpoint: tokio::sync::OnceCell::new(),
         }
     }
@@ -314,6 +334,7 @@ impl Dialer {
         let mut d = Self::new(super::load_or_create_key(dir)?);
         d.relay = std::env::var("ATLAS_MOBILE_RELAY").as_deref() != Ok("0");
         d.loopback = std::env::var("ATLAS_MOBILE_LOOPBACK").is_ok_and(|v| v == "1");
+        d.rendezvous = Rendezvous::from_env(d.relay);
         Ok(d)
     }
 
@@ -326,6 +347,7 @@ impl Dialer {
 
     /// Relays off and loopback only: a test that dials a hostd of the same machine.
     pub(crate) fn offline(mut self) -> Self {
+        self.rendezvous = Rendezvous::Off;
         self.relay = false;
         self.loopback = true;
         self
@@ -336,6 +358,24 @@ impl Dialer {
     pub(crate) fn with_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
         self
+    }
+
+    /// The dialer that dials from `endpoint`, which already holds `key`: a hostd dials other computers from its gateway.
+    pub(crate) fn on(key: SecretKey, endpoint: Endpoint) -> Self {
+        let mut d = Self::new(key);
+        d.endpoint = tokio::sync::OnceCell::new_with(Some(endpoint));
+        d
+    }
+
+    /// Who shows the short code `typed`.
+    pub async fn find(&self, typed: &str) -> Result<Found, DialError> {
+        let code = short_code::normalize(typed).ok_or_else(|| {
+            DialError::new(
+                DialKind::BadLink,
+                "a code is ten letters and digits, like K7QF2-M9XTP",
+            )
+        })?;
+        self.rendezvous.find(&code).await.map_err(miss)
     }
 
     pub fn node_id(&self) -> String {
@@ -415,6 +455,31 @@ impl Dialer {
         Ok(l)
     }
 
+    /// Pair as another computer of this person with the computer `link` names. The answer waits for the person there to
+    /// say yes, so it takes as long as they do (`within`).
+    pub(crate) async fn pair_computer(
+        &self,
+        link: &PairLink,
+        name: &str,
+        within: Duration,
+    ) -> Result<Link, DialError> {
+        let mut l = self.open(&link.target).await?;
+        l.client
+            .call_within(
+                "pair",
+                json!({"code": link.code, "name": name, "kind": super::OWN, "os": std::env::consts::OS}),
+                within,
+            )
+            .await
+            .map_err(|e| refusal(&e))?;
+        l.info = l
+            .client
+            .call("info", json!({}))
+            .await
+            .map_err(|e| refusal(&e))?;
+        Ok(l)
+    }
+
     /// What the join sheet shows before anyone joins (`invite_preview`): the server, the owner, the role, what it can do. A
     /// wrong code counts against the invite it names. Nothing is paired.
     pub async fn invite_preview(&self, link: &InviteLink) -> Result<Value, DialError> {
@@ -464,6 +529,17 @@ impl Dialer {
     }
 }
 
+/// What a short code that found nothing means.
+pub(crate) fn miss(m: Miss) -> DialError {
+    match m {
+        Miss::Unknown => DialError::new(DialKind::CodeUnknown, "no computer shows that code"),
+        Miss::Offline => DialError::new(
+            DialKind::Offline,
+            "the code could not be looked up: no internet",
+        ),
+    }
+}
+
 /// What a failed request of a dial means. hostd's own words are matched (`mobile::Mobile::pair`, `session::run`).
 fn refusal(e: &anyhow::Error) -> DialError {
     let text = format!("{e:#}");
@@ -471,6 +547,7 @@ fn refusal(e: &anyhow::Error) -> DialError {
         "bad code" => DialKind::BadCode,
         "code expired" | "no pairing in progress" => DialKind::CodeExpired,
         "not paired" => DialKind::Removed,
+        NOT_CONFIRMED => DialKind::NotConfirmed,
         _ if e.downcast_ref::<crate::client::Unanswered>().is_some() => DialKind::Unreachable,
         _ if e
             .downcast_ref::<atlas_core::progress::Coded>()

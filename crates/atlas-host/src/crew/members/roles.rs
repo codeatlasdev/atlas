@@ -330,7 +330,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }
-        | C::CrewGithubLoginStart {}
+        | C::CrewGithubLoginStart { .. }
         | C::CrewGithubLoginCancel {}
         | C::CrewGithubLogout {}
         | C::CrewGithubConnectResume {}
@@ -409,6 +409,14 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PtyRestore { .. }
         // A project chat runs the person's agent on their machine, as a terminal does.
         | C::Chat(_)
+        // Words for the person's own agents, on their machine.
+        | C::Agents {}
+        | C::MailPut { .. }
+        | C::MailState { .. }
+        | C::MailList { .. }
+        | C::MailRead { .. }
+        | C::MailQuiet { .. }
+        | C::MailCrewSees { .. }
         | C::PtyOpen { .. }
         | C::PtyRead { .. }
         | C::PtyResumeWith { .. }
@@ -458,7 +466,9 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::GitPush { .. }
         | C::GitPrCreate { .. }
         | C::CrewServers {}
-        | C::CrewCall { .. } => Ability::Computer,
+        | C::CrewHostStart {}
+        | C::CrewCall { .. }
+        | C::Computer(_) => Ability::Computer,
     }
 }
 

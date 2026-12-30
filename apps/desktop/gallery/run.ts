@@ -28,7 +28,7 @@ import type { Target } from "./probe.ts";
 import { notPassed, pageKey, recordPass } from "./resume.ts";
 import { destructive, judgeFrames, STATES, type State } from "./states.ts";
 import { SITE } from "./vite.config.ts";
-import { applyWaivers } from "./waivers.ts";
+import { applyWaivers, verdict } from "./waivers.ts";
 
 export interface Finding {
 	scene: string;
@@ -759,9 +759,10 @@ async function main() {
 			const judged = async (scene: string) => {
 				rmSync(join(out, scene), { recursive: true, force: true });
 				const r = await runScene(browser, base, scene, page);
-				const faults = r.findings.length + r.failed.length;
-				if (!faults) recordPass(out, scene, key);
-				console.error(`${++ended}/${left.length} ${scene}: ${faults ? `${faults} to look at` : "clean"}`);
+				if (!(r.findings.length + r.failed.length)) recordPass(out, scene, key);
+				console.error(
+					`${++ended}/${left.length} ${scene}: ${verdict(r, { waive: !values["no-waivers"], retina })}`,
+				);
 				return r;
 			};
 			for (const r of await Promise.all(left.map(judged))) {

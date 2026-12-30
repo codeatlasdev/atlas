@@ -8,6 +8,7 @@
 	import { relativeTime } from "#lib/i18n/fmt.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
+	import { onPairingEnded } from "#lib/components/pairing/pairingEnded.ts";
 	import PairCard from "#lib/components/mobile/PairCard.svelte";
 	import PairHelp from "#lib/components/mobile/PairHelp.svelte";
 	import ComputerPair from "#lib/crew/settings/ComputerPair.svelte";
@@ -44,7 +45,7 @@
 	// "connected now" and "last seen" stay true.
 	usePoll(
 		1000,
-		() => online && !!list.pairing && left > 0,
+		() => online && (kind === "computer" ? list.alive(clk.now) : left > 0),
 		() => void list.load(),
 	);
 	usePoll(
@@ -53,6 +54,8 @@
 		() => void list.load(),
 	);
 	onDestroy(() => list.stopPair());
+	// svelte-ignore state_referenced_locally
+	onDestroy(onPairingEnded(hostKey, () => list.codeEnded()));
 
 	// The dialog is the pairing: closing it drops the code and whatever was being replaced.
 	$effect(() => {
@@ -176,7 +179,8 @@
 			now={clk.now}
 			busy={list.starting}
 			error={list.startError}
-			onstart={() => void list.startPair()}
+			ended={list.ended}
+			onstart={() => void list.startPair(list.replacing)}
 		/>
 	{:else}
 		<PairCard
@@ -186,6 +190,7 @@
 			error={list.startError}
 			paired={list.justPaired}
 			server
+			ended={list.ended}
 			onstart={() => void list.startPair(list.replacing)}
 		/>
 		<PairHelp pairing={list.pairing && left > 0 ? list.pairing.p : null} />

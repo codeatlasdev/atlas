@@ -36,10 +36,18 @@ pub(super) async fn prepare_task(
 ) -> Option<Prepared> {
     // A crewmate given its repository before profiles existed has no policy for it yet.
     super::profile::template(hub, crewmate);
+    // A revoked token of its own: nothing of the project is fetched with anybody else's login, and the task says why.
+    if hub.crew.dry_run().is_none() && revoked_for_project(hub, crewmate) {
+        let why = atlas_i18n::t_in!(hub.crew.telegram.lang(), "cmd_hostd_github_token_revoked");
+        finish_task(hub, crewmate, task, Err(why), vec![]);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return None;
+    }
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
     // A dry run reaches no GitHub: there is no login to wait for.
     if hub.crew.dry_run().is_none()
+        && !crate::crew::secrets::has_own_github_token(hub, &crewmate.id)
         && !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
@@ -122,10 +130,52 @@ pub(super) async fn prepare_task(
     } else {
         String::new()
     };
+    // Without a GitHub project the task runs, told that it has no GitHub credential.
+    let commits = if crate::crew::secrets::github_token_revoked(hub, &crewmate.id) {
+        format!("{commits}{REVOKED_NOTE}")
+    } else {
+        commits
+    };
     // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
     let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
-    // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
-    let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
+    let beside = beside_note(hub, crewmate, task, &work_dir);
+    let prompt = task_prompt(
+        !hub.crew_host,
+        crewmate,
+        &work_dir,
+        &memory,
+        &knowledge.text,
+        &format!(
+            "{beside}{profile}{}{}{commits}{secrets}{}{}{}{}{}",
+            crate::mail::crewmates::prompt_line(hub, crewmate, task),
+            attachments::prompt_block(&staged),
+            crate::crew::resources::prompt_note(
+                hub,
+                &crewmate.id,
+                &task.id,
+                task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+            ),
+            crate::crew::voice::prompt_note(task),
+            super::spoken::instruction(crewmate),
+            follow_up_block(hub, crewmate, task, followed),
+            with_branch_instruction(task)
+        ),
+        task.tz.as_deref(),
+        hub.crew.store.instructions_of(&crewmate.id).as_deref(),
+        super::org_block::block(&hub.crew.store, crewmate).as_deref(),
+        super::cards::prompt_note(hub, &crewmate.id, task),
+    );
+    Some(Prepared {
+        work_dir,
+        prompt: format!("{}{}", prompt.0, prompt.1),
+        standing: prompt.0,
+        request: prompt.1,
+    })
+}
+
+/// A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
+fn beside_note(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> String {
+    if std::path::Path::new(work_dir).starts_with(project::tasks_dir(
         &hub.crew.dir,
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
@@ -150,37 +200,7 @@ pub(super) async fn prepare_task(
         }
     } else {
         String::new()
-    };
-    let prompt = task_prompt(
-        crewmate,
-        &work_dir,
-        &memory,
-        &knowledge.text,
-        &format!(
-            "{beside}{profile}{}{commits}{secrets}{}{}{}{}{}",
-            attachments::prompt_block(&staged),
-            crate::crew::resources::prompt_note(
-                hub,
-                &crewmate.id,
-                &task.id,
-                task.run.budget.as_ref().and_then(|b| b.wall_minutes),
-            ),
-            crate::crew::voice::prompt_note(task),
-            super::spoken::instruction(crewmate),
-            follow_up_block(hub, crewmate, task, followed),
-            with_branch_instruction(task)
-        ),
-        task.tz.as_deref(),
-        hub.crew.store.instructions_of(&crewmate.id).as_deref(),
-        super::org_block::block(&hub.crew.store, crewmate).as_deref(),
-        super::cards::prompt_note(hub, &crewmate.id, task),
-    );
-    Some(Prepared {
-        work_dir,
-        prompt: format!("{}{}", prompt.0, prompt.1),
-        standing: prompt.0,
-        request: prompt.1,
-    })
+    }
 }
 
 /// What a follow-up is told before its request (`runner::follow_up::block`); empty for any other task. A follow-up of a task that is
@@ -455,10 +475,11 @@ fn tz_line(tz: Option<&str>, now_s: i64) -> String {
     }
 }
 
-/// The instructions every agent gets. It says where it runs: the crewmate lives on its own server, so the user's computer
-/// (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
+/// The instructions every agent gets. It says where it runs: on a person's own computer, or on a server from which the
+/// user's computer (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
 #[allow(clippy::too_many_arguments)]
 fn task_prompt(
+    own_computer: bool,
     crewmate: &Crewmate,
     work_dir: &str,
     memory: &Path,
@@ -482,6 +503,11 @@ fn task_prompt(
         }
         None => format!("Your working directory is {work_dir}.\n"),
     };
+    // A finished task with commits ends as a pull request without anyone asking for it.
+    let pull_request = match &crewmate.project {
+        Some(ProjectRef::Git { url, .. }) if url.contains("github.com") => PULL_REQUEST_RULE,
+        _ => "",
+    };
     let tz_line = tz_line(tz, now_s() as i64);
     // The group's instructions come before the role, whole: they are not part of the role's 2000 characters. After them,
     // where the crewmate sits in the organization (#698).
@@ -501,13 +527,19 @@ fn task_prompt(
     };
     // What stays the same for every task and is a rule, not the request (where the agent runs, how to keep its memory, how to
     // ask a person): `Prepared::standing`. The rest is who it is, where it works and the task.
+    let place = if own_computer {
+        "You run on the person's own computer, as them: their files and sign-ins are within your reach, so work in your \
+         working directory and do not read or change anything the task does not need."
+    } else {
+        "You run on your own server, not on the user's computer. You cannot see the user's machine, its files or what \
+         is checked out there, and you never ask for it to be mounted or shared."
+    };
     let standing = format!(
-        "You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
-         what is checked out there, and you never ask for it to be mounted or shared.\n\
+        "{place}\n\
          Keep your memory file short, in sections that each start with a markdown heading (`## `): past {cap} KiB hostd \
          moves its oldest sections out of the file.\n\
          Never use emojis in replies.\n\
-         {asking}",
+         {pull_request}{asking}",
         cap = crate::crew::memory::CAP_BYTES / 1024,
     );
     let request = format!(
@@ -523,6 +555,20 @@ fn task_prompt(
     );
     (standing, request)
 }
+
+/// Whether the crewmate's project is on GitHub and its own token was revoked.
+pub(crate) fn revoked_for_project(hub: &Hub, crewmate: &Crewmate) -> bool {
+    matches!(&crewmate.project, Some(ProjectRef::Git { url, .. }) if url.contains("github.com"))
+        && crate::crew::secrets::github_token_revoked(hub, &crewmate.id)
+}
+
+const REVOKED_NOTE: &str = "Your GITHUB_TOKEN was revoked: you have no GitHub credential. Say so when the task needs GitHub, \
+and never look for another login.\n";
+
+/// What a crewmate of a GitHub project does with its commits.
+const PULL_REQUEST_RULE: &str = "When your work ends in commits, push them to a branch and open the pull request yourself \
+(`gh pr create`) without waiting to be asked, unless the task says otherwise. A task about an existing pull request \
+pushes to its branch. Never merge it.\n";
 
 /// Asking a person: how an agent says it needs one.
 const ASK_INSTRUCTION: &str = "If you need the user to do something (connect to GitHub, provide a secret, answer a \
@@ -572,7 +618,7 @@ pub(crate) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String
 }
 
 /// The hook endpoint the desktop wrote (`ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`), `(0, "")` when absent.
-pub(super) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
+pub(crate) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
     let env_path = dir.join("desktop").join("hook-endpoint.env");
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     let content = std::fs::read_to_string(env_path).unwrap_or_default();
@@ -592,6 +638,39 @@ pub(super) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A task of a GitHub project that ends in commits opens its pull request unasked; another project has none to open.
+    #[test]
+    fn only_a_github_project_is_told_to_open_the_pull_request() {
+        let standing = |project: serde_json::Value| {
+            let crewmate: Crewmate = serde_json::from_value(serde_json::json!({
+                "id": "c", "name": "C", "role": "r", "agent": "claude", "mode": "auto",
+                "created_at": 0, "project": project,
+            }))
+            .unwrap();
+            task_prompt(
+                false,
+                &crewmate,
+                "/w",
+                Path::new("/m"),
+                "",
+                "go",
+                None,
+                None,
+                None,
+                None,
+            )
+            .0
+        };
+        assert!(
+            standing(serde_json::json!({"kind": "git", "url": "https://github.com/o/r"}))
+                .contains("open the pull request yourself")
+        );
+        assert!(
+            !standing(serde_json::json!({"kind": "path", "path": "/p"}))
+                .contains("open the pull request yourself")
+        );
+    }
 
     // Contract (chrono → jiff migration, #540): the zone line the agent reads. The abbreviation is the zone
     // database's own (`CET`, `IST`, `-03` where a zone has no letters).

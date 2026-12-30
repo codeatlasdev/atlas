@@ -74,7 +74,7 @@ pub(crate) async fn handle(
     cmd: HostCmd,
     origin: &str,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     if origin.starts_with("crewmate:") {

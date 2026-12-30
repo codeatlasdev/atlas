@@ -15,8 +15,8 @@ use crate::host::{HostFail, HostHub};
 use crate::live::LiveHub;
 use crate::registry::{self, Entry};
 use atlas_core::worktree_lock::Lock;
-use atlas_host::worktrees::clean;
-use atlas_host::worktrees::naming::free_offset;
+use atlas_work::worktrees::clean;
+use atlas_work::worktrees::naming::free_offset;
 
 #[tauri::command]
 pub async fn worktree_remove(

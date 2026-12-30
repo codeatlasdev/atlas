@@ -1,7 +1,7 @@
 {
   "pt-BR": {
     "cmd_update_app_failed_cli_stays": "d1ad16e8a5e2",
-    "cmd_update_app_failed_no_rollback": "1ee586c62605",
+    "cmd_update_app_failed_no_rollback": "0209112b8903",
     "cmd_update_ask_continue": "0bfbecb17e3d",
     "cmd_update_ask_now": "54381ba7d888",
     "cmd_update_bad_tag": "2b85913d9ae1",
@@ -47,8 +47,8 @@
     "cmd_update_describe_run": "e4a46dcaf403",
     "cmd_update_describe_unrecognized": "f44e14d3d6f1",
     "cmd_update_describe_upgrade": "cce30030b7dc",
-    "cmd_update_desktop_could_not_follow": "8b587324bc4a",
-    "cmd_update_desktop_sync_failed": "1f61fb33373b",
+    "cmd_update_desktop_could_not_follow": "3239df72b5f5",
+    "cmd_update_desktop_sync_failed": "09c3de832f01",
     "cmd_update_dev_build": "aacec7323d3f",
     "cmd_update_downgrade_needs_confirmation": "65140ce5d9dd",
     "cmd_update_downgrade_not_newer": "34c619319a48",

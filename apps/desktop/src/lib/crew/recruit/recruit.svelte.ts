@@ -13,7 +13,7 @@
  * and answerable. The pure parts (question order, role text, look kits, names) are in crewSetup.ts.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { builtinAgent } from "#lib/agentRegistry.ts";
+import { BUILTIN_AGENTS, builtinAgent } from "#lib/agentRegistry.ts";
 import { errText } from "#lib/api.ts";
 import { invokeHost } from "#lib/host.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
@@ -36,6 +36,7 @@ import {
 	type RoleKey,
 } from "#lib/crew/crewSetup.ts";
 import { readyEngines } from "#lib/crew/readyEngines.ts";
+import { agents } from "#lib/stores/agents.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import type { EquipPart } from "#lib/crew/rig.ts";
@@ -43,6 +44,7 @@ import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/
 import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
+import { hostCall } from "#lib/host.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
 import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -65,7 +67,7 @@ type Check = { ok: true; project: CrewmateProjectRef } | { ok: false; error: str
 
 const calm = (ms: number) => (reducedMotion ? 0 : ms);
 
-/** The crew server a click without one recruits on: the first reachable one (hosts[0] is this Mac, which has no crew). */
+/** The crew server a click without one recruits on: the first reachable one; `undefined` with none (then it is this computer). */
 export function pickCrewServer() {
 	return (
 		crew.servers.find((h) => isCrewServerKey(h.key) && h.ok) ??
@@ -228,6 +230,11 @@ export class RecruitFlow {
 		return this.preview ?? this.draft.look;
 	}
 
+	/** The project the click that opened it was on. */
+	get projectPath(): string | undefined {
+		return this.seed.project?.path;
+	}
+
 	/** Answered, not yet a crewmate and not thrown away: leaving the panel must keep it. */
 	get resumable(): boolean {
 		return !this.disposed && !this.hello && this.messages.some((x) => x.kind === "user");
@@ -266,15 +273,10 @@ export class RecruitFlow {
 		if (this.existing) return;
 		this.unreachable = "";
 		this.noEngine = false;
-		if (!this.hostKey) {
-			// No crew server at all: the onboarding adds one.
-			this.noEngine = true;
-			return;
-		}
 		const known = crew.servers.find((h) => h.key === this.hostKey);
 		// Only a server whose read failed is offline. One still connecting (its tunnel coming up) is read: the engine check
-		// goes over SSH, not the tunnel.
-		if (!force && known && crew.connOf(known) === "unreachable") {
+		// goes over SSH, not the tunnel. This computer's read fails until it hosts crewmates, so it is not asked.
+		if (!force && this.hostKey && known && crew.connOf(known) === "unreachable") {
 			this.unreachable = m.crew_recruit_unreachable_offline();
 			return;
 		}
@@ -282,10 +284,10 @@ export class RecruitFlow {
 		// panel; it wakes up when an engine is ready.
 		this.typing = true;
 		this.waking = true;
-		await crew.loadPolicy(this.hostKey).catch(() => {});
 		let ready: string[];
 		try {
-			ready = await readyEngines(this.hostKey);
+			await crew.loadPolicy(this.hostKey).catch(() => {});
+			ready = await this.enginesOf(this.hostKey);
 		} catch (e) {
 			if (this.disposed) return;
 			this.typing = false;
@@ -297,7 +299,9 @@ export class RecruitFlow {
 		if (!ready.length) {
 			this.typing = false;
 			this.waking = false;
-			this.noEngine = true;
+			// The onboarding sets a server up; on this computer there is only a sign-in to do.
+			if (this.hostKey) this.noEngine = true;
+			else this.unreachable = m.crew_recruit_here_no_engine();
 			return;
 		}
 		this.useEngines(ready);
@@ -312,6 +316,29 @@ export class RecruitFlow {
 		this.waking = false;
 		this.react = { n: this.react.n + 1, part: "eyes" };
 		await this.ask("role");
+	}
+
+	/**
+	 * The engines a crewmate could run on at `key`, without changing anything there. A computer that does not host
+	 * crewmates yet cannot say which are signed in: what is installed on it is offered, and Create checks.
+	 */
+	private async enginesOf(key: string): Promise<string[]> {
+		try {
+			return await readyEngines(key);
+		} catch (e) {
+			if (key !== "") throw e;
+			return BUILTIN_AGENTS.filter((a) => agents.list.some((x) => x.id === a.id && x.installed)).map(
+				(a) => a.id,
+			);
+		}
+	}
+
+	/** This computer hosts crewmates from the press on Create (`crew_host_start`): nothing to install. */
+	private async hostHere(): Promise<void> {
+		await hostCall("crew_host_start", {});
+		await crew.refreshHost("");
+		if (!(await readyEngines("")).includes(this.draft.agent))
+			throw new Error(m.crew_recruit_here_no_engine());
 	}
 
 	/** A Retry is reading the server: the button shows it. */
@@ -513,7 +540,10 @@ export class RecruitFlow {
 				...(d.role ? { role: d.role } : {}),
 				...(d.project ? { project: projectLabel(d.project) } : {}),
 			},
-			history: this.messages.map((x) => ({ from: x.kind === "user" ? "person" : "crewmate", text: x.text })),
+			history: this.messages.map((x) => ({
+				from: x.kind === "user" ? "person" : "crewmate",
+				text: x.text,
+			})),
 		}).then(parseTurnReply);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const late = new Promise<null>(
@@ -768,7 +798,7 @@ export class RecruitFlow {
 		const name = crewServerLabel(crew.servers.find((h) => h.key === key)?.name ?? key);
 		try {
 			await crew.loadPolicy(key).catch(() => {});
-			const ready = await readyEngines(key);
+			const ready = await this.enginesOf(key);
 			if (!ready.length) {
 				this.error = m.crew_recruit_server_unusable({
 					server: name,
@@ -782,7 +812,8 @@ export class RecruitFlow {
 			void this.loadRepos();
 			const notices: string[] = [];
 			const p = this.draft.project;
-			if (p?.kind === "path" && p.path && !(await this.checkProject(p.path)).ok) {
+			// A folder of this computer is real here, and asking would need it to host already.
+			if (key !== "" && p?.kind === "path" && p.path && !(await this.checkProject(p.path)).ok) {
 				this.draft.project = null;
 				notices.push(m.crew_recruit_server_project_dropped({ path: p.path, server: name }));
 			}
@@ -837,6 +868,7 @@ export class RecruitFlow {
 				});
 				return;
 			}
+			if (this.hostKey === "") await this.hostHere();
 			const id = await crew.createCrewmate(this.hostKey, {
 				name: d.name,
 				role: d.role,

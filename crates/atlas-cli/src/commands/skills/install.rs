@@ -1,5 +1,6 @@
 use anyhow::Result;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use atlas_skills::{InstallOutcome, embedded, retired};
 
 use super::{manifest_path, skills_dir, targets};
@@ -13,28 +14,38 @@ pub fn handle(names: Vec<String>, global: bool) -> Result<()> {
 
     let results = embedded::install(&dir, &mpath, &names)?;
 
+    let out = Out::stdout();
+    let row = |mark: Mark, name: &str, what: String| {
+        println!(
+            "{}",
+            out.said(mark, &format!("{}  {}", out.strong(name), out.dim(&what)))
+        );
+    };
     let (mut installed, mut updated) = (0, 0);
     for (name, outcome) in &results {
         let version = embedded::get(name).map(|s| s.version).unwrap_or_default();
         match outcome {
             InstallOutcome::Installed => {
                 installed += 1;
-                println!(
-                    "  {name}  \x1b[32m✓\x1b[0m  {}",
-                    t!("cmd_skills_installed", version = version)
+                row(
+                    Mark::Done,
+                    name,
+                    t!("cmd_skills_installed", version = version),
                 );
             }
             InstallOutcome::Updated => {
                 updated += 1;
-                println!(
-                    "  {name}  \x1b[33m↑\x1b[0m  {}",
-                    t!("cmd_skills_updated", version = version)
+                row(
+                    Mark::Done,
+                    name,
+                    t!("cmd_skills_updated", version = version),
                 );
             }
             InstallOutcome::UpToDate => {
-                println!(
-                    "  {name}  \x1b[2m─\x1b[0m  {}",
-                    t!("cmd_skills_up_to_date", version = version)
+                row(
+                    Mark::Off,
+                    name,
+                    t!("cmd_skills_up_to_date", version = version),
                 );
             }
         }
@@ -49,11 +60,9 @@ pub fn handle(names: Vec<String>, global: bool) -> Result<()> {
             for (name, outcome) in embedded::install(&target.dir, &target.manifest, &names)? {
                 if outcome != InstallOutcome::UpToDate {
                     updated += 1;
-                    let path = target.dir.join(&name).display().to_string();
-                    println!(
-                        "\x1b[33m↑\x1b[0m  {}",
-                        t!("cmd_skills_copy_updated", path = path)
-                    );
+                    let path = atlas_look::tilde(&target.dir.join(&name));
+                    let note = t!("cmd_skills_copy_updated", path = path);
+                    println!("{}", out.said(Mark::Done, &note));
                 }
             }
         }
@@ -62,35 +71,31 @@ pub fn handle(names: Vec<String>, global: bool) -> Result<()> {
     let mut removed = 0;
     for target in &targets {
         for leftover in retired::leftovers(&target.dir, &target.manifest)? {
-            let path = leftover.path.display().to_string();
+            let path = atlas_look::tilde(&leftover.path);
             if leftover.removable {
                 retired::remove(&leftover)?;
                 removed += 1;
-                println!(
-                    "\x1b[35m-\x1b[0m  {}",
-                    t!("cmd_skills_removed", path = path)
-                );
+                let note = t!("cmd_skills_removed", path = path);
+                println!("{}", out.said(Mark::Done, &note));
             } else {
-                println!("\x1b[33m!\x1b[0m  {}", t!("cmd_skills_kept", path = path));
+                let note = t!("cmd_skills_kept", path = path);
+                println!("{}", out.said(Mark::Needs, &note));
             }
         }
     }
 
-    let dir = dir.display().to_string();
+    let dir = atlas_look::tilde(&dir);
     if installed + updated + removed == 0 {
-        println!("{}", t!("cmd_skills_nothing_changed", dir = &dir));
+        let note = t!("cmd_skills_nothing_changed", dir = &dir);
+        println!("{}", out.said(Mark::Done, &note));
     } else {
         if installed > 0 {
-            println!(
-                "\x1b[32m✓\x1b[0m  {}",
-                t!("cmd_skills_installed_total", count = installed, dir = &dir)
-            );
+            let note = t!("cmd_skills_installed_total", count = installed, dir = &dir);
+            println!("{}", out.said(Mark::Done, &note));
         }
         if updated > 0 {
-            println!(
-                "\x1b[33m↑\x1b[0m  {}",
-                t!("cmd_skills_updated_total", count = updated, dir = &dir)
-            );
+            let note = t!("cmd_skills_updated_total", count = updated, dir = &dir);
+            println!("{}", out.said(Mark::Done, &note));
         }
     }
     Ok(())

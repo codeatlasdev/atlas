@@ -98,6 +98,7 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 	}
 	if (name === "before_agent_start" && typeof event.prompt === "string") p.prompt = event.prompt;
 	if (name === "message_end") p.text = text(event.message);
+	if (name === "session_stop" && typeof event.session_file === "string") p.session_file = event.session_file;
 	if (name === "agent_end") p.will_continue = event.willContinue === true;
 	return p;
 }
@@ -142,32 +143,72 @@ function notifyWhenUpdated(pi: Api): void {
 	});
 }
 
+/** POST one event; the answer is read only for the events that carry mail. Never throws. */
+function post(name: string, event: Record<string, unknown>, ctx: Ctx): Promise<Response | void> | undefined {
+	const ep = endpoint();
+	if (!ep) return undefined;
+	const body = {
+		pane_key: process.env.ATLAS_PANE_KEY,
+		launch_token: process.env.ATLAS_LAUNCH_TOKEN,
+		tab_id: process.env.ATLAS_TAB_ID,
+		worktree_id: process.env.ATLAS_WORKTREE_ID,
+		agent: "omp",
+		payload: payload(name, event, ctx),
+	};
+	return fetch(`http://127.0.0.1:${ep.port}/hook/omp`, {
+		method: "POST",
+		headers: { "content-type": "application/json", "x-atlas-hook-token": ep.token },
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(1000),
+	}).catch(() => {});
+}
+
+/** The message another agent or the person sent this session (`atlas agent`), if hostd answered with one. */
+async function mail(name: string, event: Record<string, unknown>, ctx: Ctx): Promise<string | undefined> {
+	try {
+		const res = await post(name, event, ctx);
+		if (!res || res.status !== 200) return undefined;
+		const answer = (await res.json()) as { mail?: unknown };
+		return typeof answer.mail === "string" ? answer.mail : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Mail reaches a running omp without typing: with the result of a tool, at the end of a turn (which goes on with it)
+ * and at the start of the next one.
+ */
+function carryMail(pi: Api): void {
+	pi.on("tool_result", async (event, ctx) => {
+		const text = await mail("tool_result", event ?? {}, ctx ?? {});
+		return text ? { additionalContext: text } : undefined;
+	});
+	pi.on("session_stop", async (event, ctx) => {
+		const text = await mail("session_stop", event ?? {}, ctx ?? {});
+		return text ? { continue: true, additionalContext: text } : undefined;
+	});
+}
+
 export default function atlasStatus(pi: Api): void {
 	notifyWhenUpdated(pi);
 	registerResume(pi);
 	if (!ENDPOINT) return;
+	carryMail(pi);
 	for (const name of EVENTS) {
+		// The start of a turn also takes mail; every other event is only said.
+		if (name === "before_agent_start") {
+			pi.on(name, async (event, ctx) => {
+				const text = await mail(name, event ?? {}, ctx ?? {});
+				return text ? { message: { customType: "atlas-mail", content: text, display: true, attribution: "agent" } } : undefined;
+			});
+			continue;
+		}
 		pi.on(name, (event, ctx) => {
-			const ep = endpoint();
-			if (!ep) return undefined;
-			const body = {
-				pane_key: process.env.ATLAS_PANE_KEY,
-				launch_token: process.env.ATLAS_LAUNCH_TOKEN,
-				tab_id: process.env.ATLAS_TAB_ID,
-				worktree_id: process.env.ATLAS_WORKTREE_ID,
-				agent: "omp",
-				payload: payload(name, event ?? {}, ctx ?? {}),
-			};
-			const req = fetch(`http://127.0.0.1:${ep.port}/hook/omp`, {
-				method: "POST",
-				headers: { "content-type": "application/json", "x-atlas-hook-token": ep.token },
-				body: JSON.stringify(body),
-				signal: AbortSignal.timeout(1000),
-			}).catch(() => {});
+			const req = post(name, event ?? {}, ctx ?? {});
 			// For tool_call events hostd writes the journal start before the tool runs, so the POST must
 			// land before omp proceeds. Returning a Promise from the handler blocks omp until it settles.
-			if (name === "tool_call") return req;
-			return undefined;
+			return name === "tool_call" ? req : undefined;
 		});
 	}
 }

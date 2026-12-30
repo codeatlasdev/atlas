@@ -88,11 +88,14 @@
 				<code>{pr.replace("https://github.com/", "")}</code>
 			</a>
 		{/if}
-		<div class="actions">
-			<Button size="sm" variant="ghost" onclick={() => chat.startFollowUp(t)}
-				>{m.crew_live_follow_up()}</Button
-			>
-		</div>
+		<!-- A message answered without running left no work to follow up. -->
+		{#if t.side?.route !== "now"}
+			<div class="actions">
+				<Button size="sm" variant="ghost" onclick={() => chat.startFollowUp(t)}
+					>{m.crew_live_follow_up()}</Button
+				>
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -102,7 +105,6 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 4px;
-		margin-top: 4px;
 		min-width: 0;
 	}
 	.facts {
@@ -111,6 +113,9 @@
 		gap: 4px 10px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
+	}
+	.facts:empty {
+		display: none;
 	}
 	.model {
 		font-style: italic;
@@ -142,6 +147,9 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px;
-		margin-top: 2px;
+		/* The action is only words: they line up with the column, not the box its press fills. */
+		--ca-btn-sm-padding-x: 8px;
+		--ca-btn-sm-height: 26px;
+		margin-inline: -8px;
 	}
 </style>

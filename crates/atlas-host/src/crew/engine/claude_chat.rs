@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{ToolEvent, ToolSink, tool_result_text};
-use crate::crew::run_events::{ChildKind, ItemState};
+use crate::engine_events::{ChildKind, ItemState};
 
 /// The tools that start a sub-agent.
 const AGENT_TOOLS: [&str; 2] = ["Task", "Agent"];

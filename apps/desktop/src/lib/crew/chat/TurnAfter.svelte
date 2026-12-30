@@ -18,6 +18,7 @@
 	import type { ChatState } from "./chat.svelte.ts";
 	import { setupCardFor } from "./engineSetup.ts";
 	import ReadOnlyRefused from "./ReadOnlyRefused.svelte";
+	import SideNote from "./SideNote.svelte";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskNotes from "./TaskNotes.svelte";
 	import TaskOutcome from "./TaskOutcome.svelte";
@@ -93,11 +94,9 @@
 </script>
 
 <div class="after">
-	{#if t.state === "queued"}
-		{#if behind}
-			<div class="meta behind">{m.crew_chat_task_queued_behind({ task: behind.prompt })}</div>
-		{/if}
-		<div class="row end">
+	{#if t.side}<SideNote task={t} name={crewmate.name} {chat} />{/if}
+	{#if t.state === "queued" && t.side?.state !== "answering"}
+		<div class="row end words">
 			<button
 				type="button"
 				class="tb-btn"
@@ -265,6 +264,12 @@
 	.end {
 		justify-content: flex-end;
 	}
+	/* Actions that are only words line their words up with the column, not the box their press fills. */
+	.words {
+		--ca-btn-sm-padding-x: 8px;
+		--ca-btn-sm-height: 26px;
+		margin-inline: -8px;
+	}
 	.pick {
 		display: flex;
 		flex-direction: column;
@@ -274,14 +279,6 @@
 	.foot {
 		font-size: 11px;
 		color: var(--ca-text-secondary);
-	}
-	/* The task ahead is named on one line, however long its request. */
-	.behind {
-		align-self: flex-end;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	/* The menu is there for the pointer and the keyboard, quiet otherwise. */
 	.tools {

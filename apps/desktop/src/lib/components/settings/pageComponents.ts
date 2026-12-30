@@ -15,7 +15,7 @@ import EditorSettings from "../EditorSettings.svelte";
 import GitSettings from "../GitSettings.svelte";
 import MobileSettings from "../MobileSettings.svelte";
 import ShortcutSettings from "../ShortcutSettings.svelte";
-import SshSettings from "../SshSettings.svelte";
+import ComputersLink from "../ComputersLink.svelte";
 import TerminalSettings from "../TerminalSettings.svelte";
 import WorkspaceSettings from "../WorkspaceSettings.svelte";
 import AgentHooks from "./AgentHooks.svelte";
@@ -53,7 +53,7 @@ export const PAGE_COMPONENTS: Record<PageKey, Component> = {
 	agents: AgentSettings,
 	"integrations/shell": ShellLinks,
 	"integrations/agents": AgentHooks,
-	"integrations/ssh": SshSettings,
+	"integrations/computers": ComputersLink,
 	"integrations/mobile": MobileSettings,
 	crew: CrewSettings,
 };

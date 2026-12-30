@@ -143,13 +143,6 @@ html.custom-chrome.tiling-wm {
 	overflow: hidden;
 }
 
-/* Holds the crew workspace's place (same box and ground as `.crewmates-workspace`) while its module loads. */
-.crew-pending {
-	width: 100%;
-	height: 100%;
-	background: var(--ca-surface-base);
-}
-
 /* The pinned sidebar's column. It snaps (no width transition: that lays the content out on every frame, and native
    terminals follow each step); the sidebar itself is the left `.peek-panel.pinned`, which only slides. */
 .sidebar-slot {

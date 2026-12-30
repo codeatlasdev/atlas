@@ -22,9 +22,11 @@ pub(crate) mod receipts;
 pub(crate) mod review;
 pub(crate) mod run;
 mod session_subject;
+mod side;
 mod trigger_gate;
 pub use review::Review;
 pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
+pub use side::{Side, SideAsk, SideReason, SideRoute, SideState, SideWait};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
@@ -812,6 +814,10 @@ pub struct Task {
     pub trigger_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_full: Option<String>,
+    /// The agent's own words, kept when Atlas added notes of its own to the reply: what another agent is answered
+    /// with (`mail::crewmates`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
     #[serde(default)]
     pub summarized: bool,
     /// What a client reads aloud of the finished reply (#648): the agent's `spoken:` line, else the first
@@ -893,6 +899,9 @@ pub struct Task {
     /// never from the prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up_of: Option<String>,
+    /// The receipt and answer of a message that could not start at once (`runner::side`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     /// What this task is about when that is more than one conversation of its own: `telegram:<chat id>`, or what a channel
     /// that keeps a thread per person names (an AG-UI end user). Set by hostd where the task is made, never from anything the
     /// task says. A GitHub task has none stored: its subject is its `origin` ([`Task::subject`]).
@@ -1084,6 +1093,7 @@ impl Task {
             steps: vec![],
             reply: None,
             reply_full: None,
+            said: None,
             summarized: false,
             spoken: String::new(),
             answer: None,
@@ -1107,6 +1117,7 @@ impl Task {
             resumed: false,
             attachments: vec![],
             follow_up_of: None,
+            side: None,
             subject: None,
             ui: false,
             dictated: false,
@@ -1464,8 +1475,10 @@ impl CrewStore {
             return vec![];
         };
         rd.filter_map(|e| {
-            let id = e.ok()?.file_name().to_string_lossy().to_string();
-            if is_not_a_crewmate(&id) {
+            let e = e.ok()?;
+            let id = e.file_name().to_string_lossy().to_string();
+            // A crewmate is a folder: a file beside them (`place`'s record) is nobody.
+            if is_not_a_crewmate(&id) || e.path().is_file() {
                 return None;
             }
             self.load_crewmate(&id)

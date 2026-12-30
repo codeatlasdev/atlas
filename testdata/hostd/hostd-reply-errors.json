@@ -1,8 +1,22 @@
 {
 	"codes": [
+		"computer.unknown",
+		"computer.ambiguous",
+		"computer.unreachable",
+		"computer.removed",
+		"computer.needs_person",
+		"computer.bad_link",
+		"computer.bad_code",
+		"computer.not_confirmed",
+		"computer.code_unknown",
+		"computer.offline",
+		"computer.outdated",
+		"computer.ssh",
 		"hostd.file_too_large",
 		"hostd.part_off",
 		"hostd.updating",
+		"term.agent_refused",
+		"mail.refused",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -110,419 +124,418 @@
 	],
 	"errors": [
 		{
-			"code": "fs.not_found",
 			"args": {
 				"path": "/work/old-name.txt"
 			},
+			"code": "fs.not_found",
 			"message": "not_found"
 		},
 		{
-			"code": "fs.io",
 			"args": {
 				"kind": "permission_denied",
 				"path": "/work/locked"
 			},
+			"code": "fs.io",
 			"message": "Permission denied (os error 13)"
 		},
 		{
-			"code": "fs.io",
 			"args": {
 				"kind": "not_a_directory",
 				"path": "/work/README.md"
 			},
+			"code": "fs.io",
 			"message": "Not a directory (os error 20)"
 		},
 		{
-			"code": "fs.io",
 			"args": {
 				"kind": "is_a_directory",
 				"path": "/work/src"
 			},
+			"code": "fs.io",
 			"message": "Is a directory (os error 21)"
 		},
 		{
-			"code": "fs.io",
 			"args": {
 				"kind": "already_exists",
 				"path": "/work/src"
 			},
+			"code": "fs.io",
 			"message": "File exists (os error 17)"
 		},
 		{
-			"code": "fs.io",
 			"args": {
+				"detail": "Read-only file system (os error 30)",
 				"kind": "other",
-				"path": "/work/readonly",
-				"detail": "Read-only file system (os error 30)"
+				"path": "/work/readonly"
 			},
+			"code": "fs.io",
 			"message": "Read-only file system (os error 30)"
 		},
 		{
-			"code": "exec.spawn_failed",
 			"args": {
 				"program": "git",
 				"reason": "not_found"
 			},
+			"code": "exec.spawn_failed",
 			"message": "git: No such file or directory (os error 2)"
 		},
 		{
-			"code": "exec.spawn_failed",
 			"args": {
 				"program": "/opt/tools/lint",
 				"reason": "permission_denied"
 			},
+			"code": "exec.spawn_failed",
 			"message": "/opt/tools/lint: Permission denied (os error 13)"
 		},
 		{
-			"code": "exec.spawn_failed",
 			"args": {
+				"detail": "Exec format error (os error 8)",
 				"program": "sh",
-				"reason": "other",
-				"detail": "Exec format error (os error 8)"
+				"reason": "other"
 			},
+			"code": "exec.spawn_failed",
 			"message": "sh: Exec format error (os error 8)"
 		},
 		{
-			"code": "fs.not_found",
 			"args": {
 				"path": "/work/gone"
 			},
+			"code": "fs.not_found",
 			"message": "git: No such file or directory (os error 2)"
 		},
 		{
-			"code": "hostd.invalid_argument",
 			"args": {
 				"field": "data",
 				"reason": "bad_base64"
 			},
+			"code": "hostd.invalid_argument",
 			"message": "Invalid symbol 42, offset 0."
 		},
 		{
-			"code": "hostd.invalid_argument",
 			"args": {
 				"field": "path",
 				"reason": "no_parent"
 			},
+			"code": "hostd.invalid_argument",
 			"message": "no parent dir"
 		},
 		{
-			"code": "hostd.invalid_argument",
 			"args": {
 				"field": "argv",
 				"reason": "empty"
 			},
+			"code": "hostd.invalid_argument",
 			"message": "empty argv"
 		},
 		{
-			"code": "hostd.invalid_argument",
 			"args": {
 				"field": "org",
 				"reason": "invalid"
 			},
+			"code": "hostd.invalid_argument",
 			"message": "org: not a GitHub login"
 		},
 		{
-			"code": "crew.approval.bypass_disabled",
 			"args": {},
+			"code": "crew.approval.bypass_disabled",
 			"message": "bypass is not allowed on this crew"
 		},
 		{
-			"code": "crew.approval.unsupported_engine",
 			"args": {
 				"engine": "codex",
 				"mode": "ask"
 			},
+			"code": "crew.approval.unsupported_engine",
 			"message": "codex has no approval channel: it always runs unattended"
 		},
 		{
-			"code": "crew.approval.forbidden",
 			"args": {},
+			"code": "crew.approval.forbidden",
 			"message": "only the owner can change a permission mode"
 		},
 		{
-			"code": "crew.approval.stale",
 			"args": {},
+			"code": "crew.approval.stale",
 			"message": "this approval is for a call that has changed: look at it again"
 		},
 		{
-			"code": "crew.approval.input_unseen",
 			"args": {},
+			"code": "crew.approval.input_unseen",
 			"message": "this call's input was too large for the event and this app did not show it: update the app, or approve it on a screen that shows the input"
 		},
 		{
-			"code": "crew.crewmate.archived",
 			"args": {
 				"id": "crewmate-1"
 			},
+			"code": "crew.crewmate.archived",
 			"message": "crewmate crewmate-1 is archived"
 		},
 		{
-			"code": "crew.github_app.exists",
 			"args": {},
+			"code": "crew.github_app.exists",
 			"message": "a GitHub App is already set up on this server: remove it first"
 		},
 		{
-			"code": "crew.github_app.code_expired",
 			"args": {},
+			"code": "crew.github_app.code_expired",
 			"message": "the code is used or older than an hour: start the setup again"
 		},
 		{
-			"code": "crew.github_app.conversion_failed",
 			"args": {
 				"status": 503
 			},
+			"code": "crew.github_app.conversion_failed",
 			"message": "GitHub refused the conversion: down"
 		},
 		{
-			"code": "crew.github_app.none",
 			"args": {},
+			"code": "crew.github_app.none",
 			"message": "no GitHub App is set up on this server"
 		},
 		{
-			"code": "crew.github_app.forbidden",
 			"args": {},
+			"code": "crew.github_app.forbidden",
 			"message": "only the owner sets up the GitHub App"
 		},
 		{
-			"code": "crew.voice.off",
 			"args": {},
+			"code": "crew.voice.off",
 			"message": "voice is turned off on this crew"
 		},
 		{
-			"code": "crew.voice.not_installed",
 			"args": {},
+			"code": "crew.voice.not_installed",
 			"message": "no voice engine is installed on this crew server (atlas crew voice install)"
 		},
 		{
-			"code": "crew.voice.engine_failed",
 			"args": {
-				"engine": "whisper.cpp (small)",
-				"detail": "whisper-cli exited with status 1"
+				"detail": "whisper-cli exited with status 1",
+				"engine": "whisper.cpp (small)"
 			},
+			"code": "crew.voice.engine_failed",
 			"message": "whisper.cpp (small) failed: whisper-cli exited with status 1"
 		},
 		{
-			"code": "crew.voice.too_long",
 			"args": {
 				"max_seconds": 300
 			},
+			"code": "crew.voice.too_long",
 			"message": "dictation is capped at 300 seconds"
 		},
 		{
-			"code": "crew.voice.bad_audio",
 			"args": {},
+			"code": "crew.voice.bad_audio",
 			"message": "the audio is not 16 kHz mono 16-bit PCM WAV"
 		},
 		{
-			"code": "crew.voice.forbidden",
 			"args": {},
+			"code": "crew.voice.forbidden",
 			"message": "only the owner can change the voice settings"
 		},
 		{
-			"code": "crew.group.not_found",
 			"args": {
 				"id": "g-1a2b"
 			},
+			"code": "crew.group.not_found",
 			"message": "group g-1a2b not found"
 		},
 		{
-			"code": "crew.group.name_taken",
 			"args": {
 				"name": "Alpha"
 			},
+			"code": "crew.group.name_taken",
 			"message": "a group named Alpha already exists"
 		},
 		{
-			"code": "crew.group.not_empty",
 			"args": {
 				"id": "g-1a2b",
 				"members": 2
 			},
+			"code": "crew.group.not_empty",
 			"message": "group Alpha still has 2 member(s); move them out first"
 		},
 		{
-			"code": "crew.group.forbidden",
 			"args": {},
+			"code": "crew.group.forbidden",
 			"message": "only the owner can use crew groups"
 		},
 		{
-			"code": "crew.group.slots_over_server",
 			"args": {
-				"sum": 5,
-				"server": 4
+				"server": 4,
+				"sum": 5
 			},
+			"code": "crew.group.slots_over_server",
 			"message": "the groups' max_agents add up to 5, more than the server's 4"
 		},
 		{
-			"code": "crew.group.project_outside",
 			"args": {
 				"group": "g-1a2b",
 				"project": "https://github.com/acme/beta"
 			},
+			"code": "crew.group.project_outside",
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
 		},
 		{
-			"code": "crew.project.folder_outside",
 			"args": {
 				"path": "/srv/demo-app"
 			},
+			"code": "crew.project.folder_outside",
 			"message": "/srv/demo-app is a folder outside the crewmate's own directory: a crewmate that runs as its own user can only work in a git project or in a folder inside its own directory; give it a git URL"
 		},
 		{
-			"code": "crew.engine_account.key_refused",
 			"args": {
 				"engine": "claude",
 				"reason": "rejected",
 				"status": 401
 			},
+			"code": "crew.engine_account.key_refused",
 			"message": "the provider refused the key (HTTP 401): check it and add it again"
 		},
 		{
-			"code": "crew.engine_account.unsupported",
 			"args": {
 				"engine": "omp",
 				"reason": "engine"
 			},
+			"code": "crew.engine_account.unsupported",
 			"message": "omp takes one sign-in only: it has no accounts to add"
 		},
 		{
-			"code": "crew.engine_account.unsupported",
 			"args": {
 				"engine": "codex",
 				"reason": "isolated_codex"
 			},
+			"code": "crew.engine_account.unsupported",
 			"message": "codex subscription accounts cannot be kept where crewmates run as their own Linux user: add an API key account"
 		},
 		{
-			"code": "crew.capability.forbidden",
 			"args": {},
+			"code": "crew.capability.forbidden",
 			"message": "only the owner can read or change what crewmates may use"
 		},
 		{
-			"code": "crew.capability.not_found",
 			"args": {
 				"id": "linear"
 			},
+			"code": "crew.capability.not_found",
 			"message": "linear not found"
 		},
 		{
-			"code": "crew.capability.invalid",
 			"args": {
 				"field": "definition"
 			},
+			"code": "crew.capability.invalid",
 			"message": "name is not a server name"
 		},
 		{
-			"code": "crew.capability.core",
 			"args": {},
+			"code": "crew.capability.core",
 			"message": "grant \"x\": ask_user is a core tool"
 		},
 		{
-			"code": "crew.capability.limit",
 			"args": {
 				"max": 64
 			},
+			"code": "crew.capability.limit",
 			"message": "at most 64 entries or servers"
 		},
 		{
-			"code": "crew.capability.secret",
 			"args": {
-				"server": "linear",
-				"name": "LINEAR_API_KEY"
+				"name": "LINEAR_API_KEY",
+				"server": "linear"
 			},
+			"code": "crew.capability.secret",
 			"message": "the server linear needs the secret LINEAR_API_KEY and this crewmate cannot lease it: set it for the crewmate or its group (or restore it) first"
 		},
 		{
-			"code": "crew.secret.unknown",
 			"args": {
 				"name": "NPM_TOKEN"
 			},
+			"code": "crew.secret.unknown",
 			"message": "no secret named NPM_TOKEN for this crewmate"
 		},
 		{
-			"code": "crew.dry_run.invalid",
 			"args": {
 				"field": "events",
 				"reason": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
 			},
+			"code": "crew.dry_run.invalid",
 			"message": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
 		},
 		{
-			"code": "crew.replay.newer",
 			"args": {
-				"version": 2,
-				"max": 1
+				"max": 1,
+				"version": 2
 			},
+			"code": "crew.replay.newer",
 			"message": "this replay is format 2; this atlas reads up to 1: update atlas"
 		},
 		{
-			"code": "crew.knowledge.not_found",
 			"args": {
 				"id": "k-1a2b"
 			},
+			"code": "crew.knowledge.not_found",
 			"message": "knowledge record k-1a2b not found"
 		},
 		{
-			"code": "crew.knowledge.full",
 			"args": {
 				"scope": "team:g-1a2b"
 			},
+			"code": "crew.knowledge.full",
 			"message": "the scope team:g-1a2b already holds 200 records; retract or delete some first"
 		},
 		{
-			"code": "crew.knowledge.forbidden",
 			"args": {},
+			"code": "crew.knowledge.forbidden",
 			"message": "only the owner can use organization memory"
 		},
 		{
-			"code": "crew.team.not_found",
 			"args": {
 				"id": "t-9f"
 			},
+			"code": "crew.team.not_found",
 			"message": "team t-9f not found"
 		},
 		{
-			"code": "crew.team.name_taken",
 			"args": {
 				"name": "Builders"
 			},
+			"code": "crew.team.name_taken",
 			"message": "a team named Builders already exists in the group"
 		},
 		{
-			"code": "crew.team.not_empty",
 			"args": {
 				"id": "t-9f",
 				"members": 2
 			},
+			"code": "crew.team.not_empty",
 			"message": "team t-9f still has 2 member(s); move them out first"
 		},
 		{
-			"code": "crew.org.forbidden",
 			"args": {},
+			"code": "crew.org.forbidden",
 			"message": "only the owner can change teams and where a crewmate sits"
 		},
 		{
-			"code": "crew.org.no_group",
 			"args": {
 				"id": "crewmate-1"
 			},
+			"code": "crew.org.no_group",
 			"message": "crewmate crewmate-1 is in no group: create a group to use teams, then move it in"
 		},
 		{
-			"code": "crew.org.cross_group",
 			"args": {
 				"field": "reports_to",
 				"id": "crewmate-2"
 			},
+			"code": "crew.org.cross_group",
 			"message": "reports_to: crewmate-2 is not a crewmate of this crewmate's group"
 		},
 		{
-			"code": "crew.org.self",
 			"args": {},
+			"code": "crew.org.self",
 			"message": "a crewmate cannot report to itself"
 		},
 		{
-			"code": "crew.org.cycle",
 			"args": {
 				"chain": [
 					"b",
@@ -530,491 +543,587 @@
 					"boss"
 				]
 			},
+			"code": "crew.org.cycle",
 			"message": "that would make a cycle: b -> a -> boss"
 		},
 		{
-			"code": "crew.org.too_deep",
 			"args": {
 				"max": 8
 			},
+			"code": "crew.org.too_deep",
 			"message": "a chain of managers is at most 8 long"
 		},
 		{
-			"code": "crew.org.policy_bound",
 			"args": {
 				"team": "t-9f"
 			},
+			"code": "crew.org.policy_bound",
 			"message": "team t-9f has policy rules or a budget: change this on the desktop"
 		},
 		{
-			"code": "crew.audit.forbidden",
 			"args": {},
+			"code": "crew.audit.forbidden",
 			"message": "only the owner can read the audit chain"
 		},
 		{
-			"code": "crew.audit.key_unavailable",
 			"args": {},
+			"code": "crew.audit.key_unavailable",
 			"message": "the audit key cannot be read or written: Permission denied (os error 13)"
 		},
 		{
-			"code": "crew.recruit.engine_failed",
 			"args": {
 				"engine": "claude",
 				"why": "claude took over 45s"
 			},
+			"code": "crew.recruit.engine_failed",
 			"message": "claude could not answer: claude took over 45s"
 		},
 		{
-			"code": "crew.recruit.unsupported_engine",
 			"args": {
 				"engine": "codex"
 			},
+			"code": "crew.recruit.unsupported_engine",
 			"message": "codex cannot speak for a crewmate being recruited"
 		},
 		{
-			"code": "crew.trigger.not_found",
 			"args": {
 				"id": "crew-1",
 				"trigger": "nightly"
 			},
+			"code": "crew.trigger.not_found",
 			"message": "crewmate crew-1 has no automation nightly"
 		},
 		{
-			"code": "crew.trigger.disabled",
 			"args": {
 				"id": "crew-1",
 				"trigger": "nightly"
 			},
+			"code": "crew.trigger.disabled",
 			"message": "automation nightly of crewmate crew-1 is off: turn it on first"
 		},
 		{
-			"code": "crew.trigger.held",
 			"args": {},
+			"code": "crew.trigger.held",
 			"message": "the crew server, the group or the crewmate is paused: nothing starts until it is resumed"
 		},
 		{
-			"code": "crew.trigger.skipped",
 			"args": {
 				"reason": "cooldown"
 			},
+			"code": "crew.trigger.skipped",
 			"message": "the automation did not start: cooldown"
 		},
 		{
-			"code": "crew.member.forbidden",
 			"args": {
-				"role": "viewer",
 				"ability": "secrets",
-				"needs": "owner"
+				"needs": "owner",
+				"role": "viewer"
 			},
+			"code": "crew.member.forbidden",
 			"message": "only the owner can manage secrets: your role on this crew is viewer"
 		},
 		{
-			"code": "crew.member.forbidden",
 			"args": {
-				"role": "viewer",
 				"ability": "task",
-				"needs": "operator"
+				"needs": "operator",
+				"role": "viewer"
 			},
+			"code": "crew.member.forbidden",
 			"message": "to send or cancel tasks you need the operator role: yours on this crew is viewer"
 		},
 		{
-			"code": "crew.member.forbidden",
 			"args": {
-				"role": "operator",
 				"ability": "secrets",
-				"needs": "owner"
+				"needs": "owner",
+				"role": "operator"
 			},
+			"code": "crew.member.forbidden",
 			"message": "only the owner can manage secrets: your role on this crew is operator"
 		},
 		{
-			"code": "crew.member.forbidden",
 			"args": {
-				"role": "operator",
 				"ability": "policy",
-				"needs": "owner"
+				"needs": "owner",
+				"role": "operator"
 			},
+			"code": "crew.member.forbidden",
 			"message": "only the owner can change the rules a crewmate works under: your role on this crew is operator"
 		},
 		{
-			"code": "crew.member.forbidden",
 			"args": {
-				"role": "operator",
 				"ability": "members",
-				"needs": "owner"
+				"needs": "owner",
+				"role": "operator"
 			},
+			"code": "crew.member.forbidden",
 			"message": "only the owner can manage members and their devices: your role on this crew is operator"
 		},
 		{
-			"code": "crew.member.unknown",
 			"args": {
 				"member": "m-1a2b3c4d"
 			},
+			"code": "crew.member.unknown",
 			"message": "this device belongs to a member this crew no longer has: the owner has to assign it again"
 		},
 		{
-			"code": "crew.member.not_found",
 			"args": {
 				"id": "m-1a2b3c4d"
 			},
+			"code": "crew.member.not_found",
 			"message": "member m-1a2b3c4d not found"
 		},
 		{
-			"code": "crew.member.owner_fixed",
 			"args": {
 				"what": "role"
 			},
+			"code": "crew.member.owner_fixed",
 			"message": "the owner's role cannot be changed: a crew has one owner"
 		},
 		{
-			"code": "crew.card.answered",
 			"args": {
+				"at": 1772452920,
 				"member": "m-1a2b3c4d",
-				"name": "Ana",
-				"at": 1772452920
+				"name": "Ana"
 			},
+			"code": "crew.card.answered",
 			"message": "already answered by Ana"
 		},
 		{
-			"code": "crew.card.end_user_only",
 			"args": {
 				"name": "Eduardo",
 				"via": "Koatla"
 			},
+			"code": "crew.card.end_user_only",
 			"message": "this card is a question to Eduardo: only they can answer it"
 		},
 		{
-			"code": "device.forbidden",
 			"args": {
 				"scope": "term_write"
 			},
+			"code": "device.forbidden",
 			"message": "forbidden: term_write"
 		},
 		{
-			"code": "crew.invite.invalid",
 			"args": {},
+			"code": "crew.invite.invalid",
 			"message": "this invite is not valid: check the link or the code, or ask for a new invite"
 		},
 		{
-			"code": "crew.invite.expired",
 			"args": {
-				"server": "box",
-				"owner": "Ana"
+				"owner": "Ana",
+				"server": "box"
 			},
+			"code": "crew.invite.expired",
 			"message": "this invite has expired: ask the owner for a new one"
 		},
 		{
-			"code": "crew.invite.used",
 			"args": {
 				"server": "box"
 			},
+			"code": "crew.invite.used",
 			"message": "this invite was already used: ask the owner for a new one"
 		},
 		{
-			"code": "crew.invite.revoked",
 			"args": {
-				"server": "box",
-				"owner": "Ana"
+				"owner": "Ana",
+				"server": "box"
 			},
+			"code": "crew.invite.revoked",
 			"message": "this invite was revoked: ask the owner for a new one"
 		},
 		{
-			"code": "crew.invite.locked",
 			"args": {
-				"server": "box",
-				"owner": "Ana"
+				"owner": "Ana",
+				"server": "box"
 			},
+			"code": "crew.invite.locked",
 			"message": "this invite is locked after five wrong tries: ask the owner for a new one"
 		},
 		{
-			"code": "crew.invite.not_found",
 			"args": {
 				"id": "i-1a2b3c4d"
 			},
+			"code": "crew.invite.not_found",
 			"message": "invite i-1a2b3c4d not found"
 		},
 		{
-			"code": "crew.invite.not_pending",
 			"args": {
 				"id": "i-1a2b3c4d",
 				"state": "redeemed"
 			},
+			"code": "crew.invite.not_pending",
 			"message": "invite i-1a2b3c4d is redeemed: make a new invite"
 		},
 		{
-			"code": "crew.invite.github",
 			"args": {
 				"login": "luan-dev",
 				"why": "unknown"
 			},
+			"code": "crew.invite.github",
 			"message": "GitHub has no account named luan-dev: check the spelling, or leave it empty"
 		},
 		{
-			"code": "crew.invite.github",
 			"args": {
 				"login": "luan-dev",
 				"why": "unreachable"
 			},
+			"code": "crew.invite.github",
 			"message": "cannot reach GitHub to check luan-dev: try again, or leave the account empty and add it later"
 		},
 		{
-			"code": "worktree.locked",
 			"args": {
+				"owner": "session:01a2490f",
 				"path": "/work/shop-wt/fix-login",
-				"reason": "owner=session:01a2490f guard work",
-				"owner": "session:01a2490f"
+				"reason": "owner=session:01a2490f guard work"
 			},
+			"code": "worktree.locked",
 			"message": "/work/shop-wt/fix-login is held by session:01a2490f (owner=session:01a2490f guard work). Whoever holds the lock lets it go (git worktree unlock); Atlas never removes a worktree it did not lock."
 		},
 		{
-			"code": "worktree.locked",
 			"args": {
 				"path": "/work/shop-wt/fix-login",
 				"reason": "do not touch"
 			},
+			"code": "worktree.locked",
 			"message": "/work/shop-wt/fix-login is locked: do not touch. Whoever holds the lock lets it go (git worktree unlock); Atlas never removes a worktree it did not lock."
 		},
 		{
-			"code": "pty.input_full",
 			"args": {
-				"pty": "p1",
-				"limit": 8388608
+				"limit": 8388608,
+				"pty": "p1"
 			},
+			"code": "pty.input_full",
 			"message": "not typed: the program has not read what was already sent to it"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.unknown_engine",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.engine_missing",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.unknown_conversation",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.bad_folder",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.bad_session",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.session_in_terminal",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.released",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.busy",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.release_cancelled",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.unsupported",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.ask_gone",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.not_queued",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.empty_message",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.store_failed",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.forbidden",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.folder_not_trusted",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.record_newer",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.record_unreadable",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.too_many",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.picture_gone",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.upgrading",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.bad_answer",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.bad_upload",
-			"args": {
-				"agent": "codex",
-				"root": "/work/shop",
-				"next": "atlas chat list"
-			},
 			"message": "a chat failed"
 		},
 		{
-			"code": "hostd.request_too_large",
 			"args": {
 				"max": 1048576
 			},
+			"code": "hostd.request_too_large",
 			"message": "too large"
 		},
 		{
-			"code": "agent.session_missing",
 			"args": {
 				"pane": "p1"
 			},
+			"code": "agent.session_missing",
 			"message": "no session for pane"
 		},
 		{
-			"code": "agent.session_unreadable",
 			"args": {
 				"pane": "p1"
 			},
+			"code": "agent.session_unreadable",
 			"message": "s.jsonl: permission denied"
 		},
 		{
-			"code": "agent.busy",
 			"args": {
 				"pane": "p1"
 			},
+			"code": "agent.busy",
 			"message": "too many sessions are being read: ask again"
+		},
+		{
+			"args": {
+				"pty": "p1",
+				"reason": "needs_person"
+			},
+			"code": "term.agent_refused",
+			"message": "not typed: an agent may only type into another agent that is idle or working"
+		},
+		{
+			"args": {
+				"next": "atlas agent quiet off",
+				"reason": "quiet"
+			},
+			"code": "mail.refused",
+			"message": "agents are not writing to each other now: a person turned it off"
+		},
+		{
+			"args": {
+				"computer": "linux"
+			},
+			"code": "computer.unknown",
+			"message": "there is no computer linux here"
+		},
+		{
+			"args": {
+				"computer": "linux"
+			},
+			"code": "computer.ambiguous",
+			"message": "two"
+		},
+		{
+			"args": {
+				"name": "linux",
+				"why": "no answer within 15s"
+			},
+			"code": "computer.unreachable",
+			"message": "no route to linux answered: no answer within 15s"
+		},
+		{
+			"args": {
+				"name": "linux"
+			},
+			"code": "computer.removed",
+			"message": "linux no longer lets this computer in"
+		},
+		{
+			"args": {},
+			"code": "computer.needs_person",
+			"message": "only a person at this computer may do this"
+		},
+		{
+			"args": {
+				"why": "self"
+			},
+			"code": "computer.bad_link",
+			"message": "that is this computer"
+		},
+		{
+			"args": {
+				"why": "bad code"
+			},
+			"code": "computer.bad_code",
+			"message": "bad code"
+		},
+		{
+			"args": {
+				"why": "not confirmed"
+			},
+			"code": "computer.not_confirmed",
+			"message": "not confirmed"
+		},
+		{
+			"args": {},
+			"code": "computer.code_unknown",
+			"message": "no computer shows that code"
+		},
+		{
+			"args": {},
+			"code": "computer.offline",
+			"message": "no internet"
+		},
+		{
+			"args": {
+				"name": "linux"
+			},
+			"code": "computer.outdated",
+			"message": "update it"
+		},
+		{
+			"args": {
+				"why": "Permission denied (publickey)."
+			},
+			"code": "computer.ssh",
+			"message": "ssh"
 		},
 		{
 			"args": {

@@ -31,7 +31,7 @@ pub use launch::{Exec, TurnCtx};
 #[cfg(all(test, unix))]
 pub(crate) mod tests;
 
-use super::run_events::{ChildKind, ItemState};
+use crate::engine_events::{ChildKind, ItemState};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
@@ -244,7 +244,7 @@ impl TurnCancel {
 
     /// The handle of one turn of a task: with a secret of its own.
     pub(crate) fn for_turn() -> Self {
-        let secret = crate::paths::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
+        let secret = atlas_core::sys::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
         Self {
             secret: Some(secret.into()),
             ..Self::new()
@@ -718,7 +718,7 @@ pub(crate) enum ToolEvent<'a> {
     /// same field an agent's own title sets.
     Step(&'a str),
     /// The agent's checklist after one of its calls changed it, for an engine whose plan tool is an operation on a list
-    /// hostd cannot see (omp's `todo`): its `phases`, as the call's result reports them (`crew::run_plan::from_omp`).
+    /// hostd cannot see (omp's `todo`): its `phases`, as the call's result reports them (`engine_events::from_omp`).
     Todos(&'a serde_json::Value),
     /// Something the owner should read in the task that is not a tool call: a dialog the engine asked and hostd could not
     /// show (cancelled), a session that could not be continued. One line, added to the task's steps.

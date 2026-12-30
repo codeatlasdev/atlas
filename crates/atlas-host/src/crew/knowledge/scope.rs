@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::crew::store::groups::{normalize_repo_url, valid_id};
-use crate::crew::store::{CrewStore, Crewmate, ProjectRef};
+use crate::crew::store::{CrewStore, Crewmate};
 
 /// What a scope is about. Also the key of the write policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,7 +101,9 @@ impl Scope {
         match Kind::parse(kind) {
             Some(Kind::Team) if valid_id(rest) => Ok(Self::Team(rest.into())),
             Some(Kind::Crewmate) if valid_id(rest) => Ok(Self::Crewmate(rest.into())),
-            Some(Kind::Project) => normalize_repo_url(rest).map(Self::Project),
+            Some(Kind::Project) => {
+                normalize_repo_url(rest).map(|url| Self::Project(canonical(url)))
+            }
             _ => Err(format!("{key:?} is not a scope")),
         }
     }
@@ -116,6 +118,11 @@ impl Scope {
     }
 }
 
+/// `https://<key>`: the one spelling of a repository in a scope, however its URL was typed.
+fn canonical(url: String) -> String {
+    atlas_core::repo::key(&url).map_or(url, |k| format!("https://{k}"))
+}
+
 /// The scopes `crewmate` belongs to, widest first: the crew, its team, its repository, itself. A record scoped to
 /// team T is readable by C exactly when `team_of(C) == Some(T)`: a crewmate in no team (or in another team of its
 /// group) has no such scope. **The one place that says who is in which scope.**
@@ -124,10 +131,8 @@ pub(crate) fn scopes_of(store: &CrewStore, crewmate: &Crewmate) -> Vec<Scope> {
     if let Some(t) = store.team_of(&crewmate.id) {
         v.push(Scope::Team(t));
     }
-    if let Some(ProjectRef::Git { url, .. }) = &crewmate.project
-        && let Ok(url) = normalize_repo_url(url)
-    {
-        v.push(Scope::Project(url));
+    if let Some(key) = crate::crew::approval::project_key_of(crewmate) {
+        v.push(Scope::Project(format!("https://{key}")));
     }
     v.push(Scope::Crewmate(crewmate.id.clone()));
     v
@@ -170,14 +175,17 @@ pub(crate) fn offered(store: &CrewStore, with_records: &[String]) -> Vec<Value> 
         }
     }
     let crewmates = store.list_crewmates();
-    let mut projects: Vec<String> = groups.iter().flat_map(|g| g.projects.clone()).collect();
-    for c in &crewmates {
-        if let Some(ProjectRef::Git { url, .. }) = &c.project
-            && let Ok(url) = normalize_repo_url(url)
-        {
-            projects.push(url);
-        }
-    }
+    let mut projects: Vec<String> = groups
+        .iter()
+        .flat_map(|g| g.projects.clone())
+        .map(canonical)
+        .collect();
+    projects.extend(
+        crewmates
+            .iter()
+            .filter_map(crate::crew::approval::project_key_of)
+            .map(|k| format!("https://{k}")),
+    );
     projects.sort();
     projects.dedup();
     out.extend(

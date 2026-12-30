@@ -202,6 +202,7 @@ async fn call_tool(
         "delegate" | "task_status" | "my_tasks" | "my_limits" | "knowledge_add"
         | "knowledge_search" | "knowledge_retract" => post_task_tool(name, args, client, env).await,
         "gate" | "gate_status" => post_task_tool(name, args, client, env).await,
+        "atlas_agents" | "atlas_agent_send" => post_task_tool(name, args, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
         }
@@ -361,6 +362,32 @@ fn project_tools() -> Vec<Value> {
         }
     }));
     tools
+}
+
+/// The tools a crewmate shares with the agents of a computer, by the same names (`mail::crewmates`).
+fn agent_tools() -> Vec<Value> {
+    let Value::Array(all) = atlas_tui::mcp::tools::catalogue() else {
+        return vec![];
+    };
+    all.into_iter()
+        .filter_map(|mut t| {
+            t["description"] = json!(match t["name"].as_str()? {
+                "atlas_agents" => {
+                    "The other agents working where you do: the crewmates of this computer and, when your person \
+                     started this task, their own agents in your project: {agents: [{name, kind, engine, worktree, \
+                     state, since, title, files, computer}]}. `files` are what each changes and has not committed. \
+                     Look before you edit a file somebody else may have open."
+                }
+                "atlas_agent_send" => {
+                    "Write to another agent by its name from atlas_agents: {id, state, to}. It is told you are \
+                     another agent and that you approve nothing. To ask something, say so: the answer comes to you \
+                     as a later task."
+                }
+                _ => return None,
+            });
+            Some(t)
+        })
+        .collect()
 }
 
 // ─── ask_user ─────────────────────────────────────────────────────────────────
@@ -661,6 +688,7 @@ fn tools_list() -> Value {
     let mut tools = crew_tools();
     if let Value::Array(list) = &mut tools {
         list.extend(project_tools());
+        list.extend(agent_tools());
     }
     tools
 }
@@ -1147,6 +1175,8 @@ mod tests {
             [
                 "approve",
                 "ask_user",
+                "atlas_agent_send",
+                "atlas_agents",
                 "atlas_logs",
                 "atlas_logs_search",
                 "atlas_start_service",

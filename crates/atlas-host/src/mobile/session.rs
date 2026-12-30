@@ -47,6 +47,9 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             let a = &v["args"];
             asked += 1;
             let res: Result<Value, protocol::Failure> = match v["cmd"].as_str() {
+                Some("pair") if a["kind"].as_str() == Some(super::OWN) => {
+                    super::own::pair(&hub, &conn, &node, a).await
+                }
                 Some("pair") => m
                     .pair(
                         &node,
@@ -59,7 +62,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 Some("invite_preview") => {
                     let r = crate::crew::members::invites::preview(
                         &hub,
-                        a["invite"].as_str().unwrap_or_default(),
+                        &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
                     );
                     if r.is_ok() {
                         let _ = tx.force(protocol::reply_failure(id, r));
@@ -71,7 +74,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                     &hub,
                     &node,
                     crate::crew::members::invites::Join {
-                        token: a["invite"].as_str().unwrap_or_default(),
+                        token: &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
                         name: a["name"].as_str().unwrap_or_default(),
                         device: a["device"].as_str().unwrap_or_default(),
                         kind: a["kind"].as_str(),
@@ -80,6 +83,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 )
                 .await
                 .map(|mut d| {
+                    m.spend_invite_code(a["invite"].as_str().unwrap_or_default());
                     d["hostname"] = json!(crate::server::hostname());
                     d
                 }),
@@ -118,6 +122,10 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         }
     } else {
         m.track(&node, &conn);
+    }
+    // Another computer of this person is served as the local socket is, one connection per stream.
+    if m.is_own(&node) {
+        return super::own::run(&hub, &conn, &node, lines, tx, writer).await;
     }
     // Pushes (broadcasts, terminal output) pass this phone's scopes as they are now,
     // so a scope taken away on the desktop stops them at once; replies go straight out.
@@ -216,7 +224,9 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                     );
                     let cmd = req.cmd;
                     tokio::spawn(async move {
-                        if let Some(res) = crate::lab::dispatch(&lab, &cmd, &name, &args).await {
+                        if let Some(res) =
+                            crate::lab::dispatch(&lab, false, &cmd, &name, &args).await
+                        {
                             let _ = tx.send(protocol::reply(id, res));
                         }
                     });
@@ -268,7 +278,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
 
 /// Answers here, and says so, a `ping` (proof of life for a phone that heard nothing for a moment: nothing to read,
 /// scope or audit) and a paired phone scanning a new code (it lost its local list): already trusted.
-fn at_once(raw: &Value, dev: &super::Device, id: u64, tx: &crate::pty::Out) -> bool {
+pub(crate) fn at_once(raw: &Value, dev: &super::Device, id: u64, tx: &crate::pty::Out) -> bool {
     let data = match raw["cmd"].as_str() {
         Some("ping") => json!({}),
         Some("pair") => json!({"device": dev, "hostname": crate::server::hostname()}),

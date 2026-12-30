@@ -39,7 +39,7 @@ const { agents } = await import("#lib/stores/agents.svelte.ts");
 const agentList = agents.list;
 const { quick } = await import("#lib/stores/quick.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
-const { default: SshSettings } = await import("./SshSettings.svelte");
+const { default: SshHosts } = await import("#lib/place/SshHosts.svelte");
 const { default: AgentSettings } = await import("./AgentSettings.svelte");
 
 let app;
@@ -53,8 +53,8 @@ afterEach(() => {
 	quick.list = [];
 	document.body.innerHTML = "";
 });
-const show = (C) => {
-	app = mount(C, { target: document.body });
+const show = (C, props = {}) => {
+	app = mount(C, { target: document.body, props });
 	flushSync();
 };
 const q = (sel) => (flushSync(), document.querySelector(sel));
@@ -62,7 +62,7 @@ const q = (sel) => (flushSync(), document.querySelector(sel));
 test("removing an SSH host asks first and names the projects on it", async () => {
 	settings = { sshHosts: [{ alias: "box" }] };
 	store.projects = [{ id: "r", name: "shop", root: "/srv/shop", host: "box" }];
-	show(SshSettings);
+	show(SshHosts, { onadd: () => {} });
 	const remove = () =>
 		[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === m.common_action_remove());
 	await until(() => (flushSync(), remove()), "the host");

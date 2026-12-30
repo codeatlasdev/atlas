@@ -1,0 +1,21 @@
+{
+  "pt-BR": {
+    "cmd_check_affected_builds": "c6576ee0ea9d",
+    "cmd_check_affected_failed": "88e85156ea67",
+    "cmd_check_affected_files": "c649a968c166",
+    "cmd_check_affected_routes": "98f9fb8aa935",
+    "cmd_check_affected_tasks": "c5654a26b8b5",
+    "cmd_check_affected_tests": "68f05093bc60",
+    "cmd_check_cannot_run": "4408546fa78d",
+    "cmd_check_failed": "4bc5c2128c3e",
+    "cmd_check_log": "62d956c2be70",
+    "cmd_check_not_declared": "48092f06b605",
+    "cmd_check_not_proved": "b65f7bd1ca5c",
+    "cmd_check_nothing": "def656f76eb1",
+    "cmd_check_over_budget": "7c6f5595a33a",
+    "cmd_check_proved": "fd40a0830c68",
+    "cmd_check_resumed": "7cd1d808cce8",
+    "cmd_check_summary_failed": "afde1fddcf8d",
+    "cmd_check_tree_changed": "57219320df4c"
+  }
+}

@@ -59,12 +59,17 @@ pub(crate) struct Missing {
 }
 
 impl Profile {
-    /// The `gate`, when it starts with `atlas run` (`atlas run --heavy -- bun run check`): the `gate` tool already runs
-    /// the gate through the heavy queue, so the wrapper is refused and not run twice.
+    /// The `gate`, when it starts with `atlas run` or `atlas work run` (`atlas run --heavy -- bun run check`): the `gate`
+    /// tool already runs the gate through the heavy queue, so the wrapper is refused and not run twice.
     pub(crate) fn queued_gate(&self) -> Option<&str> {
         let gate = self.gate.as_deref()?;
         let mut words = gate.split_whitespace();
-        (words.next() == Some("atlas") && words.next() == Some("run")).then_some(gate)
+        let atlas = words.next() == Some("atlas");
+        let run = match words.next() {
+            Some("work") => words.next() == Some("run"),
+            word => word == Some("run"),
+        };
+        (atlas && run).then_some(gate)
     }
 
     /// The `toolchain` entries whose program is in none of the directories of `path`, in the profile's order. With
@@ -85,6 +90,11 @@ impl Profile {
             })
             .collect()
     }
+}
+
+/// The part of a [`Profile::queued_gate`] that puts it in the queue, as the project wrote it: up to `--`, or all of it.
+pub(crate) fn queue_wrapper(gate: &str) -> &str {
+    gate.find(" -- ").map_or(gate, |at| &gate[..at + 3])
 }
 
 /// Whether `program` is one of rustup's proxies (or a cargo subcommand): what a profile's `toolchain` names when the

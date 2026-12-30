@@ -100,6 +100,7 @@ pub async fn list(
                 "repo": c.repo,
                 "branch": c.branch,
                 "worktree": c.worktree,
+                "key": c.key,
                 "pinned": e.pinned,
             })
         })
@@ -115,6 +116,8 @@ struct Checkout {
     project: bool,
     /// The main repository's root (a main checkout's own root); `None` when not git.
     repo: Option<String>,
+    /// The repository's one name ([`atlas_core::repo::key`]), `origin`'s first.
+    key: Option<String>,
     /// HEAD's branch; `None` when detached or not git.
     branch: Option<String>,
     /// A linked worktree of `repo`.
@@ -142,6 +145,7 @@ impl Checkout {
             return Self {
                 project: has_config || is_project_root(root),
                 repo: None,
+                key: None,
                 branch: None,
                 worktree: false,
             };
@@ -180,6 +184,7 @@ impl Checkout {
         Self {
             project: true,
             repo: Some(repo.to_string_lossy().into_owned()),
+            key: atlas_core::repo::keys_of(root).into_iter().next(),
             branch,
             worktree,
         }
@@ -345,6 +350,19 @@ pub async fn action(dir: &Path, id: &str, key: &str, confirmed: bool) -> Result<
     )
     .await?;
     Ok(json!({"text": text}))
+}
+
+/// Removes a worktree of this computer, its running stack stopped first.
+pub(crate) async fn remove_worktree(
+    hub: &crate::server::Hub,
+    id: &str,
+) -> Result<serde_json::Value, atlas_core::progress::Failure> {
+    atlas_work::worktrees::local::remove(hub.data_dir(), id, &|root| {
+        Box::pin(async move {
+            let _ = atlas_tui::runner::down(&root, std::time::Duration::from_secs(10)).await;
+        })
+    })
+    .await
 }
 
 #[cfg(test)]

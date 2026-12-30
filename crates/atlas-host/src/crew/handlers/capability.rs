@@ -16,8 +16,8 @@ use crate::crew::capability::{
 };
 use crate::crew::events;
 use crate::crew::store::{groups::valid_id, now_s};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 pub const FORBIDDEN: &str = "crew.capability.forbidden";
 pub const NOT_FOUND: &str = "crew.capability.not_found";

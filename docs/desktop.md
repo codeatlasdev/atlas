@@ -7,7 +7,7 @@ description: "Atlas Desktop: spaces, worktrees, agents, review, the embedded bro
 
 Atlas Desktop is a native app (Tauri 2 + Svelte 5) for macOS (Apple silicon), Windows 10/11 (x64, one click with `Atlas-Setup.exe`) and Linux (x86_64). The GPU terminal is macOS only, agent test instances (with stills, recording, Lab and the mirror) run on macOS and Linux, and the built-in capture of your own windows is macOS only; on Windows and Linux terminals use xterm.js. It lists every atlas project in a sidebar and lets you start and stop each stack. It shows services live, streams and searches logs, runs actions, and edits `atlas.yaml` with validation.
 
-It is a client of the same runners as the CLI: **Start** runs `atlas dev --detach`, and **Stop** is `atlas down`. The app, an attached TUI and an AI agent (through [MCP](mcp.md)) all see and control the same live state. Quitting or closing the app never stops a stack.
+It is a client of the same runners as the CLI: **Start** runs `atlas dev --detach`, and **Stop** is `atlas dev stop`. The app, an attached TUI and an AI agent (through [MCP](mcp.md)) all see and control the same live state. Quitting or closing the app never stops a stack.
 
 Contents: [Getting around](#getting-around) · [Install](#install) · [Updates](#updates) · [Architecture](#architecture) · [Projects and worktrees](#projects-and-worktrees) · [Tabs and panes](#tabs-and-panes) · [Agents](#agents) · [SSH hosts](#ssh-hosts) · [Keyboard](#keyboard) · [Automation](#automation) · [Developing the app](#developing-the-app)
 
@@ -56,7 +56,7 @@ The release is decided the instant your fingers lift (not after a quiet gap), th
 ## Install
 
 ```sh
-atlas desktop
+atlas app
 ```
 
 The first run downloads the `Atlas.app` that matches your CLI version from the public GitHub release (with `curl`, checksum verified), installs it into `/Applications`, and opens it. Later runs just open it. You can also download `Atlas-<version>-aarch64-apple-darwin.dmg` from the release by hand.
@@ -90,7 +90,7 @@ The CLI and the app are released together with the same version, and they update
 - **What's new in the Crew:** the Crew's footer menu has its own item, which opens a page of the Crew's headlines in the versions after the last one you saw there, newest first (a skipped version lists both): each headline has one thing to try (the `Try:` line under it in `CHANGELOG.md`) and, when a screen exists for it, **Show me**, which opens that screen (a deep link, not a tour). The page ships inside the app, in your display language, so it works offline. The dot on the footer shows when such a version exists, or when a crew server (not this computer's) now runs a newer Atlas than when you last looked; a desktop update with nothing for the Crew leaves it dark, and a first run has no dot. Opening the item clears it. When there is nothing new the page says *You're up to date* and shows the last release that had something to try. **Every change for the Crew** opens the release notes sheet scoped to the Crew (the entries whose `<!-- areas: … -->` marker names `crew`), read from the public repository. The same page is on the site at `/changelog/crew/`.
 - **After an update:** the first launch of the new version shows a one-time _Updated to X_ card with **See what's new**, opening the same sheet for that version.
 - **Commands:** ⌘K → _Check for updates_ (checks now and says what it found, or opens the sheet) and _What's new_. Settings → General → Updates shows both versions, when it last checked, **Check now**, the **Update channel** cards, the auto-check switch and a link to the full changelog.
-- **Repair:** **Reinstall app** in the sheet, or `atlas desktop --install --latest`.
+- **Repair:** **Reinstall app** in the sheet, or `atlas app --install --latest`.
 - **Terminal host:** `atlas update` ends with a _Terminal host_ step (`@@atlas phase terminal-host`): the running `atlas hostd` is compared with the new version and handed over live (no terminal is lost), restarted silently when no terminal runs, or, when terminals run and features such as language servers would stay off, you are asked first (`Restart now and end N terminals? [y/N]`). It never ends a terminal without your yes; if you decline or run without a TTY, it prints what is stale and the command to fix it. See [`atlas hostd`](#keeping-the-terminal-host-current).
 
 ### Keeping the terminal host current
@@ -109,7 +109,7 @@ An idle host does not linger forever: with **no running terminal, no connected c
 
 `atlas update` (the app runs the same command) verifies the SHA-256 of every download (the CLI tarball and the app tarball) and refuses an asset without a checksum. It takes `~/.atlas/.update.lock` (`flock`, released by the kernel if the process dies), so a second update from another terminal or window stops with a clear message. The CLI is replaced in place after a backup of the previous one (`~/.atlas/bin/.atlas.prev`); if the app then cannot be brought to the same version the CLI is restored and the error says so, so the two never sit on different versions in silence. With `ATLAS_UPDATE_PROGRESS=1` the CLI prints `@@atlas phase|bytes|rollback|host|managed …` lines next to its normal output (`managed homebrew|package` means the CLI exited 0 but installed nothing because Homebrew or a system package manager owns this Atlas: the app shows how to update it instead of "Atlas is up to date"); the app turns them into the step list and the progress bar, and an older CLI without them still advances the steps from its plain text.
 
-The app is replaced the same way on every OS: the previous app stays until the new one is verified, and an update that fails or is killed never leaves you without Atlas Desktop. **macOS:** the new bundle is built next to `Atlas.app` (`.Atlas.app.new`), the old one moves to `.Atlas.app.old`, the new one takes its place and only then is the old one deleted. If the process dies between the two renames, the next `atlas`/`atlas desktop` run puts `.Atlas.app.old` back before doing anything else. **Linux:** the previous AppImage is kept as `~/.local/bin/.atlas-desktop.prev` until the new one is in place and its version recorded, and put back when either fails. **Windows:** the install folder (`%LOCALAPPDATA%\Atlas`) moves aside to `Atlas.prev` before the installer runs; if the installer fails, leaves no `atlas-desktop.exe`, or leaves a version other than the wanted one (the `DisplayVersion` it registers), the folder is restored. A running Atlas on Windows keeps the folder locked, so the update stops before touching it and asks you to close the app. Staging files and folders are removed on every path, including a full disk. When the app is a symlink to a dev build (`atlas link --desktop`) and the CLI is not linked, `atlas update` leaves the app alone and prints one line saying so.
+The app is replaced the same way on every OS: the previous app stays until the new one is verified, and an update that fails or is killed never leaves you without Atlas Desktop. **macOS:** the new bundle is built next to `Atlas.app` (`.Atlas.app.new`), the old one moves to `.Atlas.app.old`, the new one takes its place and only then is the old one deleted. If the process dies between the two renames, the next `atlas`/`atlas app` run puts `.Atlas.app.old` back before doing anything else. **Linux:** the previous AppImage is kept as `~/.local/bin/.atlas-desktop.prev` until the new one is in place and its version recorded, and put back when either fails. **Windows:** the install folder (`%LOCALAPPDATA%\Atlas`) moves aside to `Atlas.prev` before the installer runs; if the installer fails, leaves no `atlas-desktop.exe`, or leaves a version other than the wanted one (the `DisplayVersion` it registers), the folder is restored. A running Atlas on Windows keeps the folder locked, so the update stops before touching it and asks you to close the app. Staging files and folders are removed on every path, including a full disk. When the app is a symlink to a dev build (`atlas link --desktop`) and the CLI is not linked, `atlas update` leaves the app alone and prints one line saying so.
 
 ## Architecture
 
@@ -159,28 +159,28 @@ When the terminal host cannot be reached, one toast (with a count if it repeats)
 - the outage toast only stays while the host is really unreachable: a failure shorter than 3 seconds (the moment of a live handoff) shows nothing, and `host://reconnected` or a successful terminal list dismisses a toast and the pane notice _Terminal host not reachable_.
 - exit codes of programs adopted by a takeover come from kqueue (`NOTE_EXITSTATUS`) on macOS, registered at adoption; where that is unavailable the exit is still detected but its code is reported as unknown.
 
-### The shell: one logic for both workspaces
+### The shell: the project is the one place
 
-Projects and Crew are the same screen with different content. Someone who learned one finds everything in the other without looking. Both sidebars are built from `apps/desktop/src/lib/shell/side/`; `shell.test.ts` there and the gallery scene `shell-pair` hold them to this table.
+There is one window: the sidebar holds your projects, and crewmates, servers and your own terminals are in it. There is no separate workspace for the Crew. The sidebar is built from `apps/desktop/src/lib/shell/side/` and `apps/desktop/src/lib/place/`.
 
-| What | Where and in what form, in both | Why |
+| What | Where | Why |
 |---|---|---|
-| Go to the other workspace | A two-part switch with names, **Projects** and **Crew**, at the top. No rail at the window's edge, no "Back to projects" | One way, always on screen, that says where you are |
-| Find | A field under the switch filters the list below; the jump key beside it opens the palette | A labelled field teaches; a lone magnifier does not |
-| Places | Rows with icon and name (Agents; Chat, Board, Needs you, Organization) | An icon without a name teaches nothing |
-| Add | A dashed **+** tile at the end of the strip above Settings (Add project / Find projects, at the end of the project icons; New crewmate, beside the crew server) | It sits beside what it adds to |
-| Settings | A named row, bottom left. It opens the app's Settings (in the Crew, on its Crew page) | The same word opens the same kind of thing. A crew server's own page stays in the server menu |
-| Status | On the row it is about, in words when it asks for something. Above Settings only what there is to decide (update, terminal host, crew server) | A colour or an icon alone is not read |
-| Notifications | The bell, first of the actions of every header of the main column | One place to look |
-| Header | What this is, its state, then actions | Read left to right |
+| A project | Its row. Clicking the open project's name opens its **page** | One place answers who does what |
+| Participants | Under the open project: **People** (on a shared server) and **Crewmates**, then your terminals, chats and agents, by the computer they run on | Who is here, before what is running |
+| Other crewmates | At the end of the list, folded: the ones that take part in no project of this computer | Nobody is lost |
+| Add | One **+** on the open project's row; a section's own **+** shows with the pointer or the keyboard on it | One way to add something |
+| Waiting for you | One place, shown when something waits: your agents and every crewmate | One list |
+| Board | A place, when there is a crew | All tasks across crewmates |
+| Computers and servers | A named row above Settings | Where things run has one page |
+| Settings | A named row, bottom left | The same word opens the same thing |
 
-**Parts.** A row is 30 px (13 px, weight 500); a crewmate's row adds a face and a second line, a worktree's a branch. A section title is 11 px, weight 650, normal case, with a chevron and a count at the right. There is one selected state: a tint with a 2 px bar on the left. Its colour is the rule, not the screen: a row that belongs to a project (the project, its worktrees) takes that project's colour; a place and a crewmate take the accent. The places end with one gap and a hairline before what is listed under them. A count is at the right of its row; a count of what waits for you is amber. Text never goes below 10 px, small capitals are not used, and rows are not boxed in cards.
+**The project's page**, top to bottom: the goal (a crew group's mission, when it has one), **Waiting for you** with its answer buttons, **Working now** (one row per piece of work, yours first, with its live line and where it runs), a box that starts an agent with what you type, then **Next** and **Done today**, folded. Alone, with no crew, it has no team section; it says once how to get a first crewmate.
 
-**The first mate** is the first row of the crew, marked with a star and two lines of what it says. It has no card of its own: a tinted card reads as selected, and the shell has one selected state.
+**A crewmate's page** is its conversation, with what it is doing **now** and what comes **then, in order** under its header.
 
-**Order.** The crew keeps the person's order, and ⌘1…⌘9 follow it: a crewmate that starts to wait does not jump to the top. The count on **Needs you** says how many wait, and that place lists them all.
+**Parts.** A row is 30 px (13 px, weight 500); a worktree's adds a branch, and a crewmate under a project is one line: face, name and what it is doing. There is one selected state: a tint with a 2 px bar on the left. A count is at the right of its row; a count of what waits for you is amber.
 
-**Once per view.** "Needs you" is counted on the place that lists it, and said on the row or card where it is answered. No second pill, strip or line repeats the count. The projects switch shows the crew's count, and a dot on the button that shows a hidden sidebar does, because neither has the place on screen.
+**Order.** ⌘1…⌘9 with a crewmate on screen follow the sidebar: the open project's crewmates, then the others.
 
 ### Startup
 
@@ -227,13 +227,13 @@ Projects (main checkouts) are stored in `~/.atlas/desktop/projects.json`. Add th
 
 Each project groups its **git worktrees** in the sidebar. **New worktree** (⌘N, or `+` on the project) asks for a name (blank = random), an agent and an optional first prompt; a GitHub PR or issue URL works as the name. Advanced: branch name and base ref. Atlas then:
 
-1. creates `~/.atlas/worktrees/<repo>/<name>` on branch `<git user>/<name>` from `origin/<default>` (`git worktree add`), records the base (`branch.<b>.base`) and sets `push.autoSetupRemote`; The folder is the same for the app, `atlas wt create`, the phone and this repository's `wt:new`; a second repository with the same folder name gets `<repo>-<id>` (local checkouts), a taken name gets `-2`, and a volume with under 1 GB free is refused;
+1. creates `~/.atlas/worktrees/<repo>/<name>` on branch `<git user>/<name>` from `origin/<default>` (`git worktree add`), records the base (`branch.<b>.base`) and sets `push.autoSetupRemote`; The folder is the same for the app, `atlas work new`, the phone and this repository's `wt:new`; a second repository with the same folder name gets `<repo>-<id>` (local checkouts), a taken name gets `-2`, and a volume with under 1 GB free is refused;
 2. applies `worktree.shared`, **seeds** the heavy directories (`node_modules`, `target`) from the main checkout by copy-on-write clone so the install and build are incremental (`worktree.seed`; skipped, never copied, where the file system cannot clone), and runs `worktree.setup` from `atlas.yaml` in a "Setup" terminal ([configuration](configuration.md#worktree));
 3. gives the worktree a **port offset** (100, 200, …) so its stack runs next to the main checkout's (`ATLAS_PORT_OFFSET`).
 
 Deleting a worktree stops its stack, runs `worktree.archive`, removes the checkout and deletes the branch unless it is unmerged (then it is kept, and a toast says so). Settings → Workspaces sets the worktree folder and branch name prefix, and **Clean up** lists worktrees with size, last commit and git state. Worktrees created outside Atlas are imported.
 
-Sidebar: glyph = agent state (spinner working, `?` needs you, ✓ done, • idle), **bold** = unread, chips for PR and port offset (the offset chip is hidden once services have named URLs). Each service card shows its [named URL](cli.md#atlas-proxy) (`http://web.shop--coral.localhost`) with buttons to open it in the app's browser or the system browser and to copy it; a worktree on another machine keeps the port button, opened through an ssh forward, since a `.localhost` name resolves to this machine. ⌘-click selects several; ⌘⇧⌫ deletes the selection or the row under the pointer. **Agents** has every open agent, by what it needs, as a list or as a board; under the list, **History** has one line for each session that is over.
+Sidebar: glyph = agent state (spinner working, `?` needs you, ✓ done, • idle), **bold** = unread, chips for PR and port offset (the offset chip is hidden once services have named URLs). Each service card shows its [named URL](cli.md#atlas-dev-proxy) (`http://web.shop--coral.localhost`) with buttons to open it in the app's browser or the system browser and to copy it; a worktree on another machine keeps the port button, opened through an ssh forward, since a `.localhost` name resolves to this machine. ⌘-click selects several; ⌘⇧⌫ deletes the selection or the row under the pointer. **Agents** has every open agent, by what it needs, as a list or as a board; under the list, **History** has one line for each session that is over.
 
 ### Plain folders
 
@@ -259,7 +259,7 @@ A text file (not an image, PDF or media file) with **no project above it** (no `
 
 A Markdown file also gets a bar over the editor: **Bold**, **Italic**, **Heading** (cycles plain, H1, H2, H3), **Bulleted list**, **Numbered list**, **Link**, and **Preview** (the rendered file, **Edit source** to come back). Each button toggles, works on every selection range and is one undo step. **Open folder** adds the file's folder to the sidebar (a plain folder, so still no services) and continues there in the full editor; **Open as project** also promotes it.
 
-A file inside a project, or inside a folder you added, opens in that project as before (`atlas src/main.rs` opens the project, then the file). Images, PDFs and media have no light viewer, so a loose one opens inside its folder (plain-folder mode). Quick Open (⌘P) in a plain folder walks the folder (`.gitignore` honoured; `node_modules`, `target`, `build`, `dist`, caches and dot folders other than `.github`, `.vscode`, `.atlas`, `.husky` skipped; at most 20,000 files and 2 seconds), off the UI thread, and caches the list until the file watcher reports a change under the folder. Time to first paint of a loose file is recorded as the `loose:first-paint` performance measure, from the moment the editor mounts (`atlas desktop debug eval 'return performance.getEntriesByName("loose:first-paint").map(e => e.duration)'` in an agent instance).
+A file inside a project, or inside a folder you added, opens in that project as before (`atlas src/main.rs` opens the project, then the file). Images, PDFs and media have no light viewer, so a loose one opens inside its folder (plain-folder mode). Quick Open (⌘P) in a plain folder walks the folder (`.gitignore` honoured; `node_modules`, `target`, `build`, `dist`, caches and dot folders other than `.github`, `.vscode`, `.atlas`, `.husky` skipped; at most 20,000 files and 2 seconds), off the UI thread, and caches the list until the file watcher reports a change under the folder. Time to first paint of a loose file is recorded as the `loose:first-paint` performance measure, from the moment the editor mounts (`atlas app debug eval 'return performance.getEntriesByName("loose:first-paint").map(e => e.duration)'` in an agent instance).
 
 ## Tabs and panes
 
@@ -283,7 +283,7 @@ Every worktree opens on its **Panel** (the old Services tab; the tab kind is sti
 - **Actions** (header **Actions** menu): every `actions:` entry of `atlas.yaml`, grouped like the TUI help (ungrouped first), with its bare key. Destructive ones (those with `confirm:`) are marked with a warning icon and ask first; disabled ones say why in their tooltip (stack stopped, already running, interactive session). While an action runs the button shows a spinner and its label, with progress in the operation strip; when it finishes a small chip (or a toast, for a project you are not looking at) reports the result. The same actions stay in the command palette (⌘⇧P) and on their bare keys.
 - **Action output** (click the running indicator on the Actions button, **View output** at the bottom of the Actions menu or on the result chip, or ⌘⇧P → _Show action output_, unbound by default): a drawer on the right that keeps the output of the last 10 action runs of the project (up to 5000 lines each). The list shows newest first with a status dot (running / finished / failed), start time and duration; the selected run shows its output with ANSI colors, follows the end while it runs (scroll up to stop following), and offers **Copy** (plain text) and **Run again**. `path:line[:col]` references open in the editor and URLs in the preview browser (⇧ for the system browser). Opening the app mid-run shows what the runner kept: the last 500 lines of each recent run, with a note when earlier lines were dropped (the full output is always in `.logs/action-<slug>.log`); a runner older than this feature simply has no replay.
 - **Activity** (header button with an unread count, or ⌘⇧P → _Show activity_): a drawer on the right with the stack's events grouped by time (_Just now_, _5 min ago_, _Today 19:00_…). Bursts collapse into one row (`server restarted 3×` instead of a stopped / starting / running row each), dots are colored by state, and **All / Errors / Restarts / Actions** filter the list. Click a row to open that service's logs at that moment.
-- **Machine** (header gauge button, or ⌘⇧P → _Show machine load and agents_): a drawer on the right answering "why is this machine slow, and what is each agent running?". **Load and memory** are two gauges (5-minute load over the cores, memory in use) with a line where the heavy-job gates hold a job back (`0.75 × cores` load plus the share of the heavy jobs that run, 20% free memory by default); a gauge turns red past its line and the heading names the gate that is holding. **Heavy jobs** is the machine-wide queue (`atlas run --heavy`): holders, waiters and their ETA. **Agents and terminals** lists every running terminal, agents first, with its state (working, waiting, blocked, done), what the agent was asked, and the CPU and memory of its whole process tree. **Services by memory** shows the eight heaviest services of every running project with the memory trend and budget note (leak suspected, over `memory_warn`, rising +N MB/min). **Heavy run history** lists the last runs of each label with average, max and last duration, and a `N% slower` / `N% faster` note when the last run left a 10% band around the earlier average. **Task cache** shows the cache of `atlas run --cache` (see [cli.md](cli.md#task-cache-atlas-run---cache-atlas-cache)): the hit rate (hits over hits plus misses, `–` before the first run), the time saved in total and over the last 7 days (the original duration of every run a hit skipped), the size against the `cache.max_bytes` cap (the bar turns red from 90%, where eviction of the least recently used entries starts), the five projects that saved the most time, and **Clear cache**, which asks first and then runs the same code as `atlas cache clear` (`cache_clear`). **Orphans and disk** shows the session-hygiene report (orphaned processes, disk per project, what a fix frees) and reads "Not available in this version" where that command is absent. Everything comes from one command, `machine_report`, refreshed every 3 s only while the drawer is open and the window visible.
+- **Machine** (header gauge button, or ⌘⇧P → _Show machine load and agents_): a drawer on the right answering "why is this machine slow, and what is each agent running?". **Load and memory** are two gauges (5-minute load over the cores, memory in use) with a line where the heavy-job gates hold a job back (`0.75 × cores` load plus the share of the heavy jobs that run, 20% free memory by default); a gauge turns red past its line and the heading names the gate that is holding. **Heavy jobs** is the machine-wide queue (`atlas work run --heavy`): holders, waiters and their ETA. **Agents and terminals** lists every running terminal, agents first, with its state (working, waiting, blocked, done), what the agent was asked, and the CPU and memory of its whole process tree. **Services by memory** shows the eight heaviest services of every running project with the memory trend and budget note (leak suspected, over `memory_warn`, rising +N MB/min). **Heavy run history** lists the last runs of each label with average, max and last duration, and a `N% slower` / `N% faster` note when the last run left a 10% band around the earlier average. **Task cache** shows the cache of `atlas work run --cache` (see [cli.md](cli.md#task-cache-atlas-work-run---cache-atlas-machine-cache)): the hit rate (hits over hits plus misses, `–` before the first run), the time saved in total and over the last 7 days (the original duration of every run a hit skipped), the size against the `cache.max_bytes` cap (the bar turns red from 90%, where eviction of the least recently used entries starts), the five projects that saved the most time, and **Clear cache**, which asks first and then runs the same code as `atlas machine cache clear` (`cache_clear`). **Orphans and disk** shows the session-hygiene report (orphaned processes, disk per project, what a fix frees) and reads "Not available in this version" where that command is absent. Everything comes from one command, `machine_report`, refreshed every 3 s only while the drawer is open and the window visible.
 
 - **Status block** (top): what needs you now. A service that failed, hangs or is degraded is named with the reason, its last error line, **Logs** and **Restart** (three are told in full, the rest are red rows). Otherwise: _All N services are running_ with an **Open** button for each service with a browser address, those the config says answer HTTP first (`health` or `open_url` on http(s), `ready.http`, `open_key`); databases and caches are not offered (their row copies the connection URL), _Starting: n of N ready_, or _Everything is stopped_ with the one **Start** (and the profile menu; the window header hides its own Start here). One small bar per service shows its colour. Uptime, restarts in the last hour and errors in the last 5 minutes appear only when there are some.
 - **Service rows**, failed and starting first. A row has the state ring, name and a second line with what is not normal (state, errors, memory warning), the port, CPU and memory; the restart badge and the open or copy button sit beside them. The arrow (or Space) opens its details: address with copy and both browsers, CPU and memory sparklines of the last ~2 minutes, command, last log line and `depends_on` chips. Hover, focus or right-click gives **Restart**, **Stop** / **Start**, **Logs** and **Terminal** (opened in the service's `dir`). A [memory](configuration.md#memory) warning appears only when there is something to say, in amber (red over `max_memory`).
@@ -401,7 +401,7 @@ A terminal that ended says who ended it: you, the program leaving, a signal, or 
 
 ## Automation
 
-With the app open, `atlas wt`, `atlas term`, `atlas browser` and `atlas file` drive it through `~/.atlas/desktop.sock` ([CLI](cli.md#atlas-wt)); the `atlas-desktop` skill teaches agents to use them.
+With the app open, `atlas work`, `atlas term`, `atlas app browser` and `atlas app open` drive it through `~/.atlas/desktop.sock` ([CLI](cli.md#atlas-work-new-to-clean)); the `atlas-desktop` skill teaches agents to use them.
 
 ## Memory pressure
 
@@ -440,7 +440,7 @@ The dock never takes focus from the app you are in: on macOS its window is a non
 
 How it works: like the tray, the dock is a second webview (`/dock`, label `dock`) that owns no stores. Its window is built at startup only while the pill is on (macOS by default); with the pill off (the default on Windows and Linux) there is no window and no web process until something shows it (Settings → Agents, the hide key, the summon key, a capture sent to an agent), which builds it off the event loop and shows it once its page has painted (`dock_ready`). The hide key stays registered either way. The main window publishes the agent terminals it knows (`dockFeed.svelte.ts` → `dock_publish`: tab, pty, agent, project, worktree, state, last message; omp chat tabs are left out, they take input through their protocol), `dock.rs` caches them and forwards `dock://snapshot`. Delivery does not go through any webview: `dock_send` looks the pty up in the cached snapshot and `agent/send.rs` writes the bracketed paste and Enter to hostd itself, serialized per terminal. `agents.send` in the app calls the same code (`agent_send`), so there is one implementation. The state machine and target resolution are pure (`lib/dock.ts`, `dock.test.ts`); Rust reads the snapshot's JSON from the same fixture the producer test pins (`__fixtures__/dock-snapshot.json`).
 
-Agent instances (`desktop:agent`): the dock window is built but never shown by itself, owns no global hotkey and never becomes key. `dock_show` (call it from `atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("dock_show")'`) shows it on the instance's virtual display through `agent_display::park_and_show` and the watchdog, like the main window; the `atlas desktop debug shot` and `capture` commands target the main window, so capture the dock by sending `{"cmd":"capture_shot","args":{"window":"dock","out":"/tmp/dock.png"}}` to the instance's `ATLAS_DEBUG_SOCK` (same request the CLI sends, with the window label the CLI does not expose).
+Agent instances (`desktop:agent`): the dock window is built but never shown by itself, owns no global hotkey and never becomes key. `dock_show` (call it from `atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("dock_show")'`) shows it on the instance's virtual display through `agent_display::park_and_show` and the watchdog, like the main window; the `atlas app debug shot` and `capture` commands target the main window, so capture the dock by sending `{"cmd":"capture_shot","args":{"window":"dock","out":"/tmp/dock.png"}}` to the instance's `ATLAS_DEBUG_SOCK` (same request the CLI sends, with the window label the CLI does not expose).
 
 Not in this version (the design is in the dock proposal, `dock.rs` keeps one table of hotkey actions for them): voice and push-to-talk, approve/deny from the card, launching an agent from the dock, Windows and Linux panels. Screenshots, recordings and GIFs are the next section.
 
@@ -476,7 +476,7 @@ Pressing a capture key while the overlay is up toggles it (same key) or switches
 
 Windows of capture: overlay (one per display, covers the real screen, never built in an agent instance), the card stack (one window, resized to its cards by `surface::quick_stack_frame`), HUD, editor, and the pins (`shots-pin-<n>`). All go through `shots::surface::show` (the overlay through `runner::order_in`, the same gate) and every later move or resize through `surface::place`, whose rule (`relayout`) never sets a position in an agent instance; they run on the main thread and, in an agent instance (`desktop:agent`), go through the guarded virtual display like the dock (guard test in `agent_display.rs`). All but the editor and the pins are excluded from the picture by window id.
 
-**Capture never activates Atlas.** Every capture window is an `NSPanel` with the non-activating style, built that way before it is ever shown (`surface::build` → `dock_mac::make_panel`, on the main thread). The style alone is not enough: `NSPanel` tells the window server (`kCGSPreventsActivationTagBit`) only while it initialises, and these windows start as ordinary Tauri windows, so `make_panel` also sends `_setPreventsActivation:` (the call `NSPanel` makes itself). Without the tag the first mouse-down on the window (the drag of a region) activated Atlas and raised its main window over the app you were capturing. Right before a capture window is ordered in, `dock_mac::ensure_nonactivating` reads the real state back (`Activation`: class, style, tag; the decision is `Activation::safe`, unit-tested) and converts again if it is not safe; a window that still is not safe is not shown at all. The overlay, HUDs and pins get Esc, Space and their keys through `dock_mac::overlay_keys`, which makes the panel key without activating the app (a no-op in agent instances). Nothing in a capture calls `show_main`, `set_focus` or `activate`. To check a build, in a debug build: `atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("shots_debug_activation")'` answers `{active, frontmost, windows: [{label, panel, nonactivatingStyle, preventsTag, safe}]}` (agent instances run with the `Prohibited` activation policy, so `active` stays false there; the per-window fields are what it proves).
+**Capture never activates Atlas.** Every capture window is an `NSPanel` with the non-activating style, built that way before it is ever shown (`surface::build` → `dock_mac::make_panel`, on the main thread). The style alone is not enough: `NSPanel` tells the window server (`kCGSPreventsActivationTagBit`) only while it initialises, and these windows start as ordinary Tauri windows, so `make_panel` also sends `_setPreventsActivation:` (the call `NSPanel` makes itself). Without the tag the first mouse-down on the window (the drag of a region) activated Atlas and raised its main window over the app you were capturing. Right before a capture window is ordered in, `dock_mac::ensure_nonactivating` reads the real state back (`Activation`: class, style, tag; the decision is `Activation::safe`, unit-tested) and converts again if it is not safe; a window that still is not safe is not shown at all. The overlay, HUDs and pins get Esc, Space and their keys through `dock_mac::overlay_keys`, which makes the panel key without activating the app (a no-op in agent instances). Nothing in a capture calls `show_main`, `set_focus` or `activate`. To check a build, in a debug build: `atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("shots_debug_activation")'` answers `{active, frontmost, windows: [{label, panel, nonactivatingStyle, preventsTag, safe}]}` (agent instances run with the `Prohibited` activation policy, so `active` stays false there; the per-window fields are what it proves).
 
 **How fast it is.** Capture opens and finishes from state that is already in memory, so a loaded Mac cannot stretch it:
 
@@ -488,7 +488,7 @@ Windows of capture: overlay (one per display, covers the real screen, never buil
 
 Contract with the pages (Rust serializes camelCase; tests serialize the real values): `shots_*` commands listed in `main.rs` (`lib/shots/commands.test.ts` fails when a page calls one that is not registered, or a registered one nobody calls), events `shots://quick-stack`, `shots://record`, `shots://overlay-init`, `shots://overlay-reset`, `shots://overlay-mode`, `shots://gif-progress`, `dock://attach`. State machines are pure (`shots/session.rs`, `lib/shots/*.ts`).
 
-Agent instances own no global hotkey, so in a debug build start a capture with `atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("shots_debug_start", {mode: "fullscreen"})'` (`region`, `window`, `record` and `gif` need the overlay, which an agent instance never builds).
+Agent instances own no global hotkey, so in a debug build start a capture with `atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("shots_debug_start", {mode: "fullscreen"})'` (`region`, `window`, `record` and `gif` need the overlay, which an agent instance never builds).
 
 ## UI kit workarounds
 
@@ -504,8 +504,8 @@ The tests run the real kit. happy-dom has no layout, top layer or hit-testing, s
 
 | Goal                                                                        | Command                                                           |
 | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Hot reload (Vite + Tauri shell; Rust changes rebuild)                       | `atlas desktop --dev` (or `bun run desktop:dev` at the repo root) |
-| Make the real `Atlas.app` (Dock, Spotlight, `atlas desktop`) run your build | `atlas link --desktop` (debug bundle; rerun to rebuild)           |
+| Hot reload (Vite + Tauri shell; Rust changes rebuild)                       | `atlas app --dev` (or `bun run desktop:dev` at the repo root) |
+| Make the real `Atlas.app` (Dock, Spotlight, `atlas app`) run your build | `atlas link --desktop` (debug bundle; rerun to rebuild)           |
 | Back to the release CLI and app                                             | `atlas unlink`                                                    |
 | Release bundle + dmg locally                                                | `bun run desktop:build` → `target/release/bundle/`                |
 | Debug `.app` only (agents, Studio capture; never builds a DMG)             | `bun run desktop:build:app` → `target/debug/bundle/macos/`        |
@@ -556,13 +556,13 @@ Debug builds (`desktop:dev` and `atlas link --desktop`) keep WebKit's context me
 
 #### Agent instances: `bun run desktop:agent`
 
-An agent that wants to look at the app must never open a window on your desktop. `atlas desktop --agent` (or `bun run desktop:agent`, which also builds the debug bundle the first time) starts an isolated instance and prints the socket to use:
+An agent that wants to look at the app must never open a window on your desktop. `atlas app --agent` (or `bun run desktop:agent`, which also builds the debug bundle the first time) starts an isolated instance and prints the socket to use:
 
 ```bash
 bun run desktop:agent -- --name a1 [--scratch]
 # atlas-agent ready name=a1 pid=123 ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
 export ATLAS_DEBUG_SOCK=/private/tmp/atlas-agent-a1/debug.sock
-atlas desktop debug state
+atlas app debug state
 bun run desktop:agent -- --restart --name a1   # quit and reopen it: same HOME, hostd and terminals
 bun run desktop:agent -- --stop --name a1      # or --stop for all of them
 ```
@@ -570,17 +570,17 @@ bun run desktop:agent -- --stop --name a1      # or --stop for all of them
 Each instance has its own `HOME`, `ATLAS_HOSTD_DIR` and bridge socket under `/tmp/atlas-agent-<name>/`, so agents run side by side and never touch your app, hostd or `~/.atlas`. `--scratch` copies only your display settings (theme, terminal, dock, sounds) into its `HOME`, never servers, hosts, projects, tokens or sockets, and the instance does not ssh to any machine you did not name in `ATLAS_AGENT_SSH_ALLOW`. The instance has no Dock icon or tray, never takes focus, and its window is placed on a private 2x `CGVirtualDisplay` that is not one of your monitors; the page there runs at the full 60 rAF/s because the display is never occluded. The display is retina (DPR 2); `ATLAS_AGENT_SCALE=1 bun run desktop:agent` gives a standard 1x display, to check what a non-retina user sees. Before showing the window the app reads its real frame back from AppKit and refuses unless it lies entirely on that display.
 
 ```bash
-atlas desktop debug info                          # pid, URL, visible, window id, agent, socket
-atlas desktop debug state                         # projects + service states, worktrees, selection
-atlas desktop debug logs [--level csp|error|warn] [--since N]   # console, uncaught errors, CSP violations
-atlas desktop debug eval 'document.title'         # expression, or a body with `return`; awaits promises
-atlas desktop debug shot x.png [--selector css | --rect x,y,w,h | --full | --window]
-atlas desktop debug record x.mov --seconds 5 | --until '[data-testid="welcome-up"]' [--fps 30]
-atlas desktop debug wait '.ready' [--timeout ms] | wait 'window.__atlas.ws.loaded' --expr
-atlas desktop debug click 'button.go' | type 'input' 'text' [--delay ms]
-atlas desktop debug resize 1100 720                # main window, logical px (320..5120); prints the page view size
-atlas desktop debug a11y [selector]               # roles, names, nesting; unnamed controls are flagged
-atlas desktop debug perf --seconds 3              # rAF/s, p50/p95/max frame ms, long tasks
+atlas app debug info                          # pid, URL, visible, window id, agent, socket
+atlas app debug state                         # projects + service states, worktrees, selection
+atlas app debug logs [--level csp|error|warn] [--since N]   # console, uncaught errors, CSP violations
+atlas app debug eval 'document.title'         # expression, or a body with `return`; awaits promises
+atlas app debug shot x.png [--selector css | --rect x,y,w,h | --full | --window]
+atlas app debug record x.mov --seconds 5 | --until '[data-testid="welcome-up"]' [--fps 30]
+atlas app debug wait '.ready' [--timeout ms] | wait 'window.__atlas.ws.loaded' --expr
+atlas app debug click 'button.go' | type 'input' 'text' [--delay ms]
+atlas app debug resize 1100 720                # main window, logical px (320..5120); prints the page view size
+atlas app debug a11y [selector]               # roles, names, nesting; unnamed controls are flagged
+atlas app debug perf --seconds 3              # rAF/s, p50/p95/max frame ms, long tasks
 ```
 
 `shot` is a `WKWebView` snapshot: no permission, retina, works with the window unfocused. `--selector` picks the first match that is visible and on screen. `click` and `type` are DOM events inside the webview, never OS input. Logs are captured from before the page's own scripts run, so load-time errors and CSP violations show up. `desktop:dev` also prints them to the terminal as `[webview <level>] …`.
@@ -623,10 +623,10 @@ What replay cannot cover: the `NSEvent` → `Sample` conversion (`sample_of` in 
 **Recording your own swipes.** In a debug build of your app (`bun run desktop:dev`, or `atlas link --desktop`), run the command and swipe on the trackpad while it records:
 
 ```bash
-atlas desktop debug gesture-record /tmp/my-swipe.json --seconds 8
+atlas app debug gesture-record /tmp/my-swipe.json --seconds 8
 ```
 
-The file is the raw event stream (timestamps, phases, deltas, pointer) with what the engine did with each event. Set `expect` in it (`zone`, `steps`: `1` next, `-1` previous, `0` stay, `untouched`) and keep it as `apps/desktop/src/lib/shell/__fixtures__/traces/recorded-<name>.json`: the Rust suite and the bench pick it up. `atlas desktop debug gesture-replay <trace.json>` feeds one into the running app in-process.
+The file is the raw event stream (timestamps, phases, deltas, pointer) with what the engine did with each event. Set `expect` in it (`zone`, `steps`: `1` next, `-1` previous, `0` stay, `untouched`) and keep it as `apps/desktop/src/lib/shell/__fixtures__/traces/recorded-<name>.json`: the Rust suite and the bench pick it up. `atlas app debug gesture-replay <trace.json>` feeds one into the running app in-process.
 
 #### Flicker sweep
 
@@ -637,7 +637,7 @@ bun scripts/flicker-sweep.ts [--only settings,terminal] [--out /tmp/flicker-swee
 bun scripts/flicker-sweep.ts --judge /tmp/x.mov [--surface name]      # judge one recording, no app
 ```
 
-It starts its own instance (`--name sweep`, scratch HOME, three throwaway repos under `/tmp/flicker-sweep-fixtures-*`: a stack with a crash-looping service, an action and an uncommitted diff, plus two neighbour spaces) and stops it at the end. One recording per surface, so a finding names its surface: boot (idle baseline), sidebar select, space switch, Panel (cards filling in, failed service), action toast and output drawer, Logs, Changes, Settings (every section), dialogs, menus and tooltips, space switches by click and by replayed trackpad gesture, window hide/restore, palette, error toast, terminal open/close, window resize with a live terminal, browser tab, tab swaps (`--list` prints them; `scripts/flicker-sweep-surfaces.ts` is the one place to add one). `atlas desktop debug resize W H` resizes the window mid-recording; `atlas desktop debug hide [--restore]` hides an agent instance's window and shows it again through the guarded placement.
+It starts its own instance (`--name sweep`, scratch HOME, three throwaway repos under `/tmp/flicker-sweep-fixtures-*`: a stack with a crash-looping service, an action and an uncommitted diff, plus two neighbour spaces) and stops it at the end. One recording per surface, so a finding names its surface: boot (idle baseline), sidebar select, space switch, Panel (cards filling in, failed service), action toast and output drawer, Logs, Changes, Settings (every section), dialogs, menus and tooltips, space switches by click and by replayed trackpad gesture, window hide/restore, palette, error toast, terminal open/close, window resize with a live terminal, browser tab, tab swaps (`--list` prints them; `scripts/flicker-sweep-surfaces.ts` is the one place to add one). `atlas app debug resize W H` resizes the window mid-recording; `atlas app debug hide [--restore]` hides an agent instance's window and shows it again through the guarded placement.
 
 **Ghost frames.** Surfaces that call `mark()` after a transition (dialogs, space switches, restore, tabs) are also ghost-judged (`ghostFrames`): the mark is taken in the page once the pager is at rest and every animation finished, and each of the 6 frames shown from 50 ms after it must match that transition's settled picture (the last frame within 1 s, before the next mark) on fewer than `minCells` cells by `delta`. A frame that does not showed an older picture: a ghost. The verdict prints `ghost frames: N` per surface and fails on any; a `[layers]` error from the page fails the sweep too. Background: [postmortems/ghost-frames.md](postmortems/ghost-frames.md).
 
@@ -650,9 +650,9 @@ Needs Screen Recording permission. It is heavy: run it alone, with the load aver
 The app records and screenshots its own windows without focusing or driving the desktop (ScreenCaptureKit inside the app; every build, local only):
 
 ```bash
-atlas desktop capture shot /tmp/x.png [--mode window|snapshot] [--size WxH]
-atlas desktop capture start /tmp/x.mov [--fps 24|30|60] [--size WxH] [--cursor]   # then: atlas desktop capture stop
-atlas desktop record --script tour.json --out /tmp/rec     # video.mov + timeline.json + shots/
+atlas app capture shot /tmp/x.png [--mode window|snapshot] [--size WxH]
+atlas app capture start /tmp/x.mov [--fps 24|30|60] [--size WxH] [--cursor]   # then: atlas app capture stop
+atlas app record --script tour.json --out /tmp/rec     # video.mov + timeline.json + shots/
 bun studio run studio/recipes/tour.ts                      # recipe -> cached clip + timeline + shots
 ```
 
@@ -660,4 +660,4 @@ bun studio run studio/recipes/tour.ts                      # recipe -> cached cl
 
 Agent instances (`ATLAS_AGENT=1`, debug builds only) have no Dock icon or tray, never take focus, and park their window on a private `CGVirtualDisplay` (2x, placed right of the user's displays, destroyed with the process). Verified: creating it leaves the user's display bounds, main display, menu bar and Spaces unchanged. `ATLAS_DEBUG_SOCK=<absolute path>` selects another instance's bridge socket.
 
-The code lives in two places: the backend is in `crates/atlas-desktop`, which reuses `atlas-tui`'s `config`, `control`, `status` and `runner`, and the frontend is in `apps/desktop` (SvelteKit SPA, `@codeatlasdev/ui`). Installs and updates always go through the CLI (`atlas update`, `atlas desktop --install`), so the terminal and the app share one download-and-replace path.
+The code lives in two places: the backend is in `crates/atlas-desktop`, which reuses `atlas-tui`'s `config`, `control`, `status` and `runner`, and the frontend is in `apps/desktop` (SvelteKit SPA, `@codeatlasdev/ui`). Installs and updates always go through the CLI (`atlas update`, `atlas app --install`), so the terminal and the app share one download-and-replace path.

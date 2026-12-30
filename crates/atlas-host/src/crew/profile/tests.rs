@@ -716,6 +716,7 @@ fn only_a_gate_that_starts_with_atlas_run_is_a_queued_gate() {
         "atlas run -- bun run check",
         "atlas   run --cache --heavy -- x",
         "atlas run",
+        "atlas work run --heavy -- bun run check",
     ] {
         assert_eq!(queued(gate).as_deref(), Some(gate), "{gate}");
     }
@@ -723,10 +724,26 @@ fn only_a_gate_that_starts_with_atlas_run_is_a_queued_gate() {
         "bun run check",
         "atlas-check run",
         "atlas dev",
+        "atlas work check",
         "cargo run atlas",
         "echo atlas run",
     ] {
         assert_eq!(queued(gate), None, "{gate}");
     }
     assert_eq!(parse("services: []\n").unwrap().queued_gate(), None);
+}
+
+// The card names the words of the project's own file, not another spelling of the command.
+#[test]
+fn the_wrapper_of_a_queued_gate_is_named_as_the_project_wrote_it() {
+    use super::toolchain::queue_wrapper;
+    assert_eq!(
+        queue_wrapper("atlas run --heavy -- bun run check"),
+        "atlas run --heavy --"
+    );
+    assert_eq!(
+        queue_wrapper("atlas work run --cache -- sh -c 'x -- y'"),
+        "atlas work run --cache --"
+    );
+    assert_eq!(queue_wrapper("atlas run"), "atlas run");
 }

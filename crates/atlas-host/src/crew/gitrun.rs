@@ -22,7 +22,11 @@ pub struct Git(How);
 #[derive(Debug, Clone)]
 enum How {
     /// hostd itself: a tree nobody else controls.
-    Local,
+    Local {
+        /// The token of the crewmate's project (its own, or the app's) for the commands that talk to the network;
+        /// without one, the server's `gh` login answers.
+        token: Option<String>,
+    },
     /// The crewmate `user`, through the spawn helper.
     #[cfg(unix)]
     Crewmate {
@@ -36,7 +40,7 @@ enum How {
 impl Git {
     /// Git run by hostd, for a tree that is not an isolated crewmate's.
     pub fn local() -> Self {
-        Self(How::Local)
+        Self(How::Local { token: None })
     }
 
     /// Git run as `user` by the spawn helper listening on `socket`.
@@ -52,27 +56,21 @@ impl Git {
     /// This git with the crewmate's own GitHub token, for the commands that talk to the network. Nothing else is
     /// ever a crewmate's token: the crew user's `gh` login is never given to a process that runs as a crewmate (it
     /// reaches every repository the operator's account can); without a token of its own the crewmate clones and
-    /// fetches from a mirror hostd keeps ([`super::mirror`]). No effect on [`Git::local`].
-    pub fn with_token(self, own: Option<String>) -> Self {
-        #[cfg(unix)]
-        {
-            let mut git = self;
-            if let How::Crewmate { token, .. } = &mut git.0 {
-                *token = own.filter(|t| !t.is_empty());
-            }
-            git
+    /// fetches from a mirror hostd keeps ([`super::mirror`]). On [`Git::local`] it answers in place of the server's `gh` login.
+    pub fn with_token(mut self, own: Option<String>) -> Self {
+        let own = own.filter(|t| !t.is_empty());
+        match &mut self.0 {
+            How::Local { token } => *token = own,
+            #[cfg(unix)]
+            How::Crewmate { token, .. } => *token = own,
         }
-        #[cfg(not(unix))]
-        {
-            let _ = own;
-            self
-        }
+        self
     }
 
-    /// Whether this crewmate has a GitHub token of its own (always `false` for [`Git::local`]).
+    /// Whether these git processes carry a token of the project's (the crewmate's own, or the app's).
     pub fn has_own_token(&self) -> bool {
         match &self.0 {
-            How::Local => false,
+            How::Local { token } => token.is_some(),
             #[cfg(unix)]
             How::Crewmate { token, .. } => token.is_some(),
         }
@@ -81,7 +79,7 @@ impl Git {
     /// Whether the helper runs it as a crewmate.
     pub fn is_crewmate(&self) -> bool {
         match &self.0 {
-            How::Local => false,
+            How::Local { .. } => false,
             #[cfg(unix)]
             How::Crewmate { .. } => true,
         }
@@ -93,7 +91,7 @@ impl Git {
         match &self.0 {
             // Not `git_program()`: that is the test override of the checkout, which a fake may hang.
             // tree-access: this is the one place that decides who runs git: the crewmate through the helper, hostd itself only for a tree of its own
-            How::Local => std::process::Command::new("git")
+            How::Local { .. } => std::process::Command::new("git")
                 .no_window()
                 .args(args)
                 .current_dir(cwd)
@@ -125,13 +123,23 @@ impl Git {
         net: bool,
     ) -> Result<Output, String> {
         match &self.0 {
-            How::Local => {
-                // hostd's own git: its own setup (the `gh` credential helper) answers a password prompt.
-                let _ = net;
+            How::Local { token } => {
                 // tree-access: this is the one place that decides who runs git: the crewmate through the helper, hostd itself only for a tree of its own
                 let mut cmd = tokio::process::Command::new(git_program());
                 cmd.no_window();
                 cmd.args(args);
+                // hostd's own git: its own setup (the `gh` credential helper) answers a password prompt, unless the
+                // project has a token of its own.
+                if net && let Some(token) = token {
+                    cmd.envs([
+                        ("GIT_CONFIG_COUNT", "2"),
+                        ("GIT_CONFIG_KEY_0", "credential.helper"),
+                        ("GIT_CONFIG_VALUE_0", ""),
+                        ("GIT_CONFIG_KEY_1", "credential.https://github.com.helper"),
+                        ("GIT_CONFIG_VALUE_1", super::mirror::HELPER),
+                        ("ATLAS_GIT_TOKEN", token.as_str()),
+                    ]);
+                }
                 if matches!(args.first(), Some(&"commit" | &"commit-tree")) {
                     cmd.envs(super::spawn::validate::COMMIT_IDENTITY);
                 }

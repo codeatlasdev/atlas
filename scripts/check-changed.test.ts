@@ -26,6 +26,9 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 		const j = JSON.parse(out);
 		expect(j.tests).toEqual(["bun scripts/changelog-lint.ts", "bun run i18n:check", "bun run release:test", "bun run typecheck:scripts", "bun run dup", "bun scripts/unused.ts --changed", "bun run rules", "bun run site:check", "bun run site:build"]);
 		expect(j.steps).toEqual(j.tests);
+		// What `atlas work check` runs: the same commands; one that writes into the tree runs alone.
+		expect(j.checks.map((c: { run: string }) => c.run)).toEqual(j.tests);
+		expect(j.checks.filter((c: { writes?: boolean }) => c.writes).map((c: { id: string }) => c.id)).toEqual(["scripts", "site-check", "site-build"]);
 		expect(j.builds).toEqual([]);
 		expect([j.tasks, j.routes]).toEqual([[], []]);
 		expect(j.base).toBeNull();

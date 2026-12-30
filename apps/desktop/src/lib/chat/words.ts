@@ -88,6 +88,8 @@ export function liveText(live: Live, now: number): string {
 			return m.chat_offline();
 		case "waiting":
 			if (live.who?.length) return m.chat_waiting_for({ who: list(live.who) });
+			if (live.place)
+				return live.place === 1 ? m.crew_side_next_in_line() : m.crew_side_place({ n: live.place });
 			return stageWords(live.code);
 		case "retrying": {
 			if (live.resetsAt !== undefined)
@@ -160,6 +162,11 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "option_failed") return m.chat_notice_option_failed({ why: params.why ?? "" });
 	if (code === "engine_exited") return m.chat_notice_engine_exited({ why: params.why ?? "" });
 	if (code === "engine_notice") return m.chat_notice_engine_notice({ message: params.message ?? "" });
+	if (code === "sign_in")
+		return m.chat_notice_sign_in({ how: params.how ?? "", methods: params.methods ?? "" });
+	if (code === "acp_version") return m.chat_notice_acp_version({ version: params.version ?? "?" });
+	if (code === "acp_no_pictures") return m.chat_notice_acp_no_pictures();
+	if (code === "acp_stop") return m.chat_notice_acp_stop({ reason: params.reason ?? "" });
 	if (code === "engine_switched") {
 		const { engine = "", lost } = params;
 		return lost

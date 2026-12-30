@@ -13,6 +13,7 @@ macro_rules! log_line {
     }};
 }
 
+pub mod agent_input;
 pub mod agents;
 pub mod bundle;
 pub mod care;
@@ -20,8 +21,9 @@ pub mod chat;
 pub mod client;
 mod client_name;
 pub mod close;
+pub mod computers;
 pub mod crew;
-mod exec;
+mod engine_events;
 mod fs;
 mod git;
 #[cfg(unix)]
@@ -32,6 +34,7 @@ pub mod keeper;
 pub mod lab;
 mod lines;
 mod lsp;
+mod mail;
 pub mod mobile;
 pub mod paths;
 mod projects;
@@ -45,7 +48,6 @@ pub mod service;
 mod testbed;
 mod update;
 pub mod upgrade;
-pub mod worktrees;
 
 pub use client::HostClient;
 

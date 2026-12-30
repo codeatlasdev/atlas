@@ -1,6 +1,6 @@
 {
   "cmd_update_app_failed_cli_stays": "Não foi possível atualizar o Atlas Desktop, então o Atlas CLI continua na v{version}",
-  "cmd_update_app_failed_no_rollback": "Não foi possível atualizar o Atlas Desktop nem desfazer a atualização da CLI ({reason}). A CLI está na v{version}; rode `atlas desktop --install` para levar o app à mesma versão.",
+  "cmd_update_app_failed_no_rollback": "Não foi possível atualizar o Atlas Desktop nem desfazer a atualização da CLI ({reason}). A CLI está na v{version}; rode `atlas app --install` para levar o app à mesma versão.",
   "cmd_update_ask_continue": "Continuar com a v{current}? [S/n]",
   "cmd_update_ask_now": "Atualizar agora? [S/n]",
   "cmd_update_bad_tag": "A tag de versão \"{tag}\" não é uma versão que o Atlas entenda",
@@ -46,8 +46,8 @@
   "cmd_update_describe_run": "Rode {command} para instalar.",
   "cmd_update_describe_unrecognized": "Nada instalável no canal {channel} (tag '{tag}' não reconhecida).",
   "cmd_update_describe_upgrade": "Atualização disponível: v{installed} → v{offered}",
-  "cmd_update_desktop_could_not_follow": "O Atlas Desktop não acompanhou a atualização: {reason} (não é fatal). Rode `atlas desktop --install`.",
-  "cmd_update_desktop_sync_failed": "O `atlas desktop --sync` falhou com {status}",
+  "cmd_update_desktop_could_not_follow": "O Atlas Desktop não acompanhou a atualização: {reason} (não é fatal). Rode `atlas app --install`.",
+  "cmd_update_desktop_sync_failed": "O `atlas app --sync` falhou com {status}",
   "cmd_update_dev_build": "Este atlas é um build de desenvolvimento ou aponta para um ({path}). O `atlas update` só substitui instalações de versões publicadas; rode `atlas unlink` para voltar à versão publicada.",
   "cmd_update_downgrade_needs_confirmation": "Voltar a uma versão anterior precisa da sua confirmação e não há terminal para perguntar. Rode em um terminal ou passe `--yes`.",
   "cmd_update_downgrade_not_newer": "O `--downgrade` só vale quando o canal {channel} oferece um build mais antigo que a v{current}, e a v{offered} é mais nova. Rode `atlas update`.",

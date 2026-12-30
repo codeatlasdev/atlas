@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "aced9262e0c2d11a4d32e759cc82e638900806cb"
+source_sha: "b91fb41b05f0165b2614d2400d1d2b6b3e8365db"
 translation: machine
 ---
 
@@ -18,7 +18,7 @@ Ele funciona com a janela do Atlas fechada, porque o hostd continua rodando: o h
 
 O celular não precisa estar no mesmo Wi-Fi: ele se conecta por um relay criptografado, ou direto ao computador quando os dois estão na mesma rede. O computador precisa continuar ligado, com o Atlas rodando. O item **O pareamento não funciona?** do card reúne essas duas observações e a da VPN, mais abaixo. Enquanto o Atlas Mobile não tem uma página pública nas lojas, o card aponta para esta página ("Ainda em testes, fora das lojas por enquanto."); as URLs das lojas ficam numa constante só, `MOBILE_APP` em `apps/desktop/src/lib/settings/mobile.ts`.
 
-O código vale uma vez. Cinco tentativas erradas o cancelam. Depois do pareamento, o celular é reconhecido pela própria chave e aparece sozinho em **Celulares pareados** enquanto o código está na tela (nesse período o painel lê a lista a cada segundo; no resto do tempo, a cada 5 s).
+O código vale uma vez. Um aparelho que erra cinco vezes é recusado, sem cancelar o código para os outros; depois de vinte erros somando todos os aparelhos, o código acaba e você gera um novo. Depois do pareamento, o celular é reconhecido pela própria chave e aparece sozinho em **Celulares pareados** enquanto o código está na tela (nesse período o painel lê a lista a cada segundo; no resto do tempo, a cada 5 s).
 
 Cada celular pareado é uma linha: **Celular A3F9** (o app envia o mesmo nome, "Atlas Mobile", para todos os celulares, então o painel dá a um celular sem nome o início da chave dele como título; **Renomear** dá um nome seu, salvo em `devices.json`), uma linha de estado (**Conectado agora**, ou **Visto pela última vez há 3 min**, depois a data do pareamento no seu idioma), um resumo de uma linha do acesso (**Acesso total**, **Somente visualização**, **Personalizado: 3 de 5**) e, no cabeçalho da linha, **Renomear**, **Atividade** e **Desparear**. **Atividade** lista o que o celular alterou recentemente, lido de `audit.log` (o texto digitado aparece só como tamanho). **Editar permissões** abre as cinco permissões, em um grupo Visualização e um grupo Controle, cada uma com o risco de concedê-la:
 
@@ -73,7 +73,7 @@ Um caminho para a conexão e outro para os estados, para que uma tela nova não 
 | `worktree` | `true` para uma worktree vinculada (o `.git` dela é um arquivo apontando para `<principal>/.git/worktrees/<nome>`), para o celular agrupá-la sob `repo` |
 | `pinned` | o fixado da entrada do registro (`false` quando ausente) |
 
-Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
+Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-dev-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
 
 Entradas cuja pasta não existe mais no disco são omitidas. As stacks das entradas são consultadas em paralelo.
 
@@ -109,7 +109,7 @@ O hostd lê um arquivo de sessão uma vez e depois só o que foi acrescentado, c
 
 ### Worktrees e agentes numa worktree
 
-O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-host/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-work/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Comando | Escopo | O que faz |
 |---|---|---|
@@ -144,7 +144,7 @@ Os crewmates vivem em crew servers (`atlas crew install`, veja [Atlas Crew](crew
 atlas crew pair user@server            # a QR code, a 6-digit code and the link; --port N for an SSH port other than 22
 ```
 
-De qualquer máquina que acesse o servidor por SSH (um laptop, um tablet com app de SSH), `atlas crew pair` pede um convite ao hostd do próprio crew server, como o usuário do crew (`atlas hostd --mobile-pair` no servidor: o mesmo `mobile_pair_start` que o desktop usa, um código, 120 segundos, cinco tentativas erradas), espera o endereço do relay para o link funcionar fora da LAN e imprime o QR (preto sobre branco, qualquer que seja o tema do terminal) com o código e o link. No Atlas Mobile: **Settings → Computers → Pair another computer** e escaneie. O celular pareia direto com o crew server e o mantém na lista de computadores pareados, então ele aparece mesmo com nenhum Mac ligado. Pareie quantos celulares quiser, um convite para cada. O Atlas Desktop aceita o mesmo convite: **Adicionar um crew server → Entrar com código ou link** o pareia como dispositivo do servidor, sem SSH ([Entrar em um crew server com código ou link](crew.md#entrar-em-um-crew-server-com-código-ou-link-sem-ssh)); o `atlas crew pair` também mostra o ID do servidor para um desktop que digita os seis dígitos separados do link.
+De qualquer máquina que acesse o servidor por SSH (um laptop, um tablet com app de SSH), `atlas crew pair` pede um convite ao hostd do próprio crew server, como o usuário do crew (`atlas hostd --mobile-pair` no servidor: o mesmo `mobile_pair_start` que o desktop usa, um código, 120 segundos, cinco tentativas erradas por aparelho e vinte ao todo), espera o endereço do relay para o link funcionar fora da LAN e imprime o QR (preto sobre branco, qualquer que seja o tema do terminal) com o código e o link. No Atlas Mobile: **Settings → Computers → Pair another computer** e escaneie. O celular pareia direto com o crew server e o mantém na lista de computadores pareados, então ele aparece mesmo com nenhum Mac ligado. Pareie quantos celulares quiser, um convite para cada. O Atlas Desktop aceita o mesmo convite: **Adicionar um crew server → Entrar com código ou link** o pareia como dispositivo do servidor, sem SSH ([Entrar em um crew server com código ou link](crew.md#entrar-em-um-crew-server-com-código-ou-link-sem-ssh)); o `atlas crew pair` também mostra o ID do servidor para um desktop que digita os seis dígitos separados do link.
 
 **Convites perdidos.** O **Adicionar crew server** do desktop também envia um convite aos seus celulares (`computer_invite`) e o guarda no computador pela vida do código (`mobile_invites`, `read`). Agora o celular pergunta a cada computador que alcança quais convites estão pendentes quando se conecta, então um convite feito enquanto o celular estava desligado ou fora de alcance aparece na aba Crew como **New crew server**. Um convite dura o mesmo que o código (120 segundos) e é descartado quando um código mais novo o substitui (um segundo pareamento iniciado), já que o link dele responderia "bad code".
 

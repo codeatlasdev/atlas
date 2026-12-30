@@ -358,7 +358,7 @@ pub(crate) fn check_origin(hub: &Hub, origin: &str, ability: Ability) -> Result<
 /// The one gate every request passes on a crew server: the ability `cmd` needs, against the role of the connection's
 /// member. Called before anything runs, per request, so a role lowered or a member removed applies to the next request.
 pub(crate) fn authorize(hub: &Hub, conn_id: u64, cmd: &HostCmd) -> Result<(), Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Ok(());
     }
     // The origin is looked up only for a connection that can be a member's (a paired phone).

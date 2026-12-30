@@ -7,8 +7,6 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
@@ -16,13 +14,15 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
-use super::term_refusal::refuse_loss;
+use super::term_list::{self, full_id};
+use super::term_refusal::{refuse_loss, send_desktop, send_hostd};
 use super::term_wait::wait;
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
 /// (`atlas crew first-mate`), the plan windows `atlas crew status` prints, and `atlas crew task`.
-pub const CREW_CALLS: [&str; 28] = [
+pub const CREW_CALLS: [&str; 29] = [
+    "crewmate_create",
     "crew_plan_usage",
     "crew_task_unblock",
     "crewmate_notify_again",
@@ -758,7 +758,28 @@ impl AtlasCommand for HostdArgs {
     }
 }
 
-#[derive(Debug, Subcommand)]
+impl TermCommands {
+    /// The terminal typed, when it is not a whole id and has to be looked up.
+    fn short_id(&mut self) -> Option<&mut String> {
+        match self {
+            TermCommands::Read { pty, .. }
+            | TermCommands::Send { pty, .. }
+            | TermCommands::Kill { pty, .. }
+            | TermCommands::Wait { pty, .. } => (pty.len() < 36).then_some(pty),
+            TermCommands::Ls | TermCommands::Back(_) => None,
+        }
+    }
+}
+
+fn ids(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["pty"].as_str())
+        .collect()
+}
+
+#[derive(Debug, Clone, Subcommand)]
 pub enum TermCommands {
     /// List terminals
     Ls,
@@ -803,19 +824,26 @@ pub struct TermArgs {
     /// Machine-readable output
     #[arg(long, global = true)]
     pub json: bool,
+    #[command(flatten)]
+    pub on: super::computers::OnArg,
 }
 
 impl AtlasCommand for TermArgs {
     async fn run(self) -> Result<()> {
         // These speak to hostd itself, also with the app open.
+        let there = self.on.client(self.json).await;
         if let TermCommands::Back(back) = &self.command {
+            if there.is_some() {
+                return Err(anyhow!(t!("cmd_hostd_term_not_on")));
+            }
             return back.run(self.json).await;
         }
-        // With the app open, go through it: it routes to SSH hosts and knows agent state.
-        if super::wt::desktop_running() {
-            return self.via_desktop();
-        }
-        let c = term_host().await?;
+        let c = match there {
+            Some(c) => c,
+            // The app routes to SSH hosts and knows agent state.
+            None if super::wt::desktop_running() => return self.via_desktop(),
+            None => term_host().await?,
+        };
         let out = |v: &Value, human: &dyn Fn(&Value)| {
             if self.json {
                 println!("{v}");
@@ -823,30 +851,17 @@ impl AtlasCommand for TermArgs {
                 human(v);
             }
         };
-        match &self.command {
+        let mut command = self.command.clone();
+        if let Some(pty) = command.short_id() {
+            let v = c.call("pty_list", json!({})).await?;
+            *pty = full_id(pty, &ids(&v["ptys"]))?;
+        }
+        match &command {
             TermCommands::Ls => {
                 let v = c.call("pty_list", json!({})).await?;
                 out(&v["ptys"], &|ptys| {
-                    for p in ptys.as_array().into_iter().flatten() {
-                        let state = match &p["exited"] {
-                            Value::Null => "running".to_string(),
-                            e => format!("exited {}", e["code"]),
-                        };
-                        let argv: Vec<&str> = p["argv"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(Value::as_str)
-                            .collect();
-                        println!(
-                            "{}  {:<10}  {}  {}  {}",
-                            p["pty"].as_str().unwrap_or(""),
-                            state,
-                            p["cwd"].as_str().unwrap_or(""),
-                            argv.join(" "),
-                            p["title"].as_str().unwrap_or("")
-                        );
-                    }
+                    let rows = term_list::from_host(ptys);
+                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
                 });
             }
             TermCommands::Read { pty, lines } => {
@@ -860,8 +875,7 @@ impl AtlasCommand for TermArgs {
                 if *enter {
                     s.push('\r');
                 }
-                c.call("pty_write", json!({"pty": pty, "data": B64.encode(s)}))
-                    .await?;
+                send_hostd(&c, pty, s, self.json).await?;
                 out(&json!({}), &|_| {});
             }
             TermCommands::Back(_) => unreachable!(),
@@ -915,31 +929,28 @@ impl TermArgs {
                 human(v);
             }
         };
-        match &self.command {
+        let mut command = self.command.clone();
+        if let Some(pty) = command.short_id() {
+            let v = call("terminal_list", json!({}), t)?;
+            *pty = full_id(pty, &ids(&v))?;
+        }
+        match &command {
             TermCommands::Ls => {
                 let v = call("terminal_list", json!({}), t)?;
-                print(&v, &|v| {
-                    for x in v.as_array().into_iter().flatten() {
-                        println!(
-                            "{}  {:8}  {}  {}",
-                            x["pty"].as_str().unwrap_or(""),
-                            x["state"].as_str().unwrap_or("-"),
-                            x["worktree"].as_str().unwrap_or(""),
-                            x["label"].as_str().unwrap_or("")
-                        );
-                    }
-                });
+                if self.json {
+                    println!("{v}");
+                } else {
+                    let worktrees = call("worktree_list", json!({ "archived": true }), t)?;
+                    let rows = term_list::from_app(&v, &worktrees);
+                    print!("{}", term_list::render(atlas_look::Out::stdout(), &rows));
+                }
             }
             TermCommands::Read { pty, lines } => {
                 let v = call("terminal_read", json!({"pty": pty, "lines": lines}), t)?;
                 print(&v, &|v| println!("{}", v["text"].as_str().unwrap_or("")));
             }
             TermCommands::Send { pty, text, enter } => {
-                call(
-                    "terminal_send",
-                    json!({"pty": pty, "text": text, "enter": enter}),
-                    t,
-                )?;
+                send_desktop(pty, text, *enter, self.json)?;
                 print(&json!({}), &|_| {});
             }
             TermCommands::Back(_) => unreachable!(),

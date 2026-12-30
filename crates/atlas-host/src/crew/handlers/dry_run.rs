@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use crate::crew::dry_run::{self, PolicyEdit, Request, SimEvent};
 use crate::crew::record;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 pub(crate) struct Args {
     pub crewmate: String,

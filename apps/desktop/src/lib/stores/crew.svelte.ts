@@ -151,6 +151,7 @@ export interface ServerEntry {
 	sessionSubjectCap?: boolean;
 	/** The server keeps the first mate (`first_mate`, #1259): `crewmate_set_first_mate` and `first_mate` on a listed crewmate. */
 	firstMateCap?: boolean;
+	sideCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -216,7 +217,7 @@ class CrewStore {
 	]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
-	/** The sidebar's order (first mate, then the list as shown), published by CrewWorkspace for ⌘1…⌘9. */
+	/** The sidebar's order (first mate, then the list as shown), published by the sidebar (place/order.svelte.ts) for ⌘1…⌘9. */
 	sidebarOrder = $state<{ hostKey: string; crewmateId: string }[]>([]);
 	/** A task the chat should scroll to and flash once it shows (set by a Board card); cleared by the chat. */
 	focusTask = $state<string | null>(null);
@@ -535,7 +536,6 @@ class CrewStore {
 		await this.refreshHost(hostKey);
 	}
 
-	/** `p` with its `approval` as this server takes it. */
 	#wire<T extends { approval?: PermissionMode }>(hostKey: string, p: T) {
 		return p.approval ? { ...p, approval: toWire(p.approval, this.policyOf(hostKey)) } : p;
 	}
@@ -679,6 +679,7 @@ class CrewStore {
 		to: { hostKey: string; crewmateId: string } | null = this.selected,
 		followUpOf?: string,
 		readOnly = false,
+		route?: "auto" | "after",
 	): Promise<CrewmateTask | undefined> {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
@@ -686,19 +687,19 @@ class CrewStore {
 		const updated = this.whenUpdated(hostKey);
 		if (updated) await updated;
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		const route = { ...hostArgs(hostKey), id: crewmateId };
+		const target = { ...hostArgs(hostKey), id: crewmateId };
 		const attachments = await toSent(
 			images,
 			(cmd, args) => hostCall(cmd, args),
 			() => crypto.randomUUID(),
-			route,
+			target,
 		);
 		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
 		const reply = await withCommandId(
-			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${readOnly}:${followUpOf ?? ""}:${prompt}`,
+			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${readOnly}:${followUpOf ?? ""}:${route ?? ""}:${prompt}`,
 			(command_id) =>
 				hostCall<{ task?: CrewmateTask } | null>("crewmate_task", {
-					...route,
+					...target,
 					prompt,
 					source: "desktop",
 					tz,
@@ -709,6 +710,8 @@ class CrewStore {
 					// Only looks: hostd refuses every call that is not a read. An older server ignores the field.
 					...(readOnly ? { read_only: true } : {}),
 					...(followUpOf ? { follow_up_of: followUpOf } : {}),
+					// Answered at once when the crewmate cannot start it now. An older server ignores the field.
+					...(route ? { route } : {}),
 					command_id,
 				}),
 		);
@@ -1167,8 +1170,7 @@ class CrewStore {
 		this.boardLoading = false;
 	}
 
-	/** Refresh one crewmate's board tasks when a `crewmate_task` event fires while the board is open. */
-	private async refreshCrewmateBoardTasks(crewmateId: string): Promise<void> {
+	async refreshCrewmateBoardTasks(crewmateId: string): Promise<void> {
 		const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
 		if (!entry) return;
 		const { hostKey, crewmate } = entry;
@@ -1572,6 +1574,7 @@ class CrewStore {
 				sessionCap: undefined,
 				sessionSubjectCap: undefined,
 				firstMateCap: undefined,
+				sideCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1675,6 +1678,7 @@ class CrewStore {
 		let sessionCap: boolean;
 		let sessionSubjectCap: boolean;
 		let firstMateCap: boolean;
+		let sideCap: boolean;
 		let prsCap: boolean;
 		let version: string | undefined;
 		try {
@@ -1696,6 +1700,7 @@ class CrewStore {
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
 			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 			firstMateCap = Array.isArray(caps) && caps.includes("first_mate");
+			sideCap = Array.isArray(caps) && caps.includes("crew_side_answer");
 			prsCap = Array.isArray(caps) && caps.includes("crew_prs");
 		} catch {
 			return;
@@ -1717,6 +1722,7 @@ class CrewStore {
 			sessionCap,
 			sessionSubjectCap,
 			firstMateCap,
+			sideCap,
 			prsCap,
 			version,
 		};
@@ -1930,9 +1936,21 @@ class CrewStore {
 }
 
 export const crew = new CrewStore();
-// The sidebar's badge reads this number, not the store (`crewWaiting.svelte.ts`).
+// The sidebar's badge and ⌘K read these, not the store (`crewWaiting.svelte.ts`).
 $effect.root(() => {
 	$effect(() => {
 		crewWaiting.count = crew.waitingCount;
+	});
+	$effect(() => {
+		const asks = crew.attentionEntries;
+		crewWaiting.mates = crew.activeCrewmates.map(({ hostKey, crewmate }) => ({
+			since: asks.find((x) => x.hostKey === hostKey && x.entry.crewmateId === crewmate.id)?.entry.since,
+			hostKey,
+			id: crewmate.id,
+			name: crewmate.name,
+			role: crewmate.role,
+			look: crewmate.look,
+			rank: crewmate.state === "needs_you" ? 0 : crewmate.state === "working" ? 1 : 2,
+		}));
 	});
 });

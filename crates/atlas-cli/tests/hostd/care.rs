@@ -36,7 +36,7 @@ fn spawn(dir: &Path, env: &[(&str, &str)]) -> Daemon {
 async fn start(dir: &Path, env: &[(&str, &str)]) -> (Daemon, HostClient) {
     let mut d = spawn(dir, env);
     for _ in 0..400 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await {
             return (d, c);
         }
         if let Some(status) = d.0.try_wait().unwrap() {
@@ -328,4 +328,30 @@ async fn a_folder_that_cannot_be_written_keeps_terminals_and_is_said_once_until_
     c.call("pty_kill", json!({"pty": pty})).await.unwrap();
     let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
     assert_eq!(log.matches("cannot write its folder").count(), 1, "{log}");
+}
+
+/// A person's own computer that hosts crewmates (no `ATLAS_CREW_HOST`): a crew that cannot start is off, and the
+/// person's terminals work.
+#[tokio::test]
+async fn on_ones_own_computer_a_crew_that_panics_leaves_the_persons_terminals() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "crew/this-computer.json", br#"{"beat":0}"#);
+    let (_h, c) = start(d.path(), &[("ATLAS_HOSTD_BREAK", "crew")]).await;
+    a_terminal_works(&c, d.path()).await;
+    let off = check(d.path())["parts_off"].clone();
+    assert_eq!(off[0]["part"], "crew", "{off}");
+    let e = c.call("crewmate_list", json!({})).await.unwrap_err();
+    assert!(format!("{e:#}").contains("crew is off"), "{e:#}");
+}
+
+/// The record that this computer hosts crewmates is a file of the crew folder, not a damaged crewmate.
+#[tokio::test]
+async fn on_ones_own_computer_the_record_is_not_listed_as_a_broken_crewmate() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "crew/this-computer.json", br#"{"beat":0}"#);
+    let (_h, c) = start(d.path(), &[]).await;
+    let list = c.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(list["crewmates"], json!([]));
+    let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
+    assert!(!log.contains("skipped, unreadable"), "{log}");
 }

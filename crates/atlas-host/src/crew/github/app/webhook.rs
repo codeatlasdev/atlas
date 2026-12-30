@@ -341,7 +341,7 @@ impl AppService {
             return Ok(());
         };
         if rec.webhook_secret.is_empty() {
-            rec.webhook_secret = crate::paths::random_hex(32).map_err(|e| e.to_string())?;
+            rec.webhook_secret = atlas_core::sys::random_hex(32).map_err(|e| e.to_string())?;
             // Kept before GitHub hears of it: a secret GitHub has and we lost verifies nothing.
             self.store.save(&rec)?;
         }

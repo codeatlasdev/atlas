@@ -1,5 +1,5 @@
-[31m✗[0m runtime: Node.js v24.24.0 is not installed in the capture runtime, run atlas crew browsers install
-[31m✗[0m runner: runner.mjs is missing, run atlas crew browsers install
-[31m✗[0m runner: browser.mjs is missing, run atlas crew browsers install
-[31m✗[0m detectors: missing (the runner imports it), run atlas crew browsers install
-[31m✗[0m browser: not installed, run atlas crew browsers install
+  ✗ runtime: Node.js v24.24.0 is not installed in the capture runtime, run atlas crew browsers install
+  ✗ runner: runner.mjs is missing, run atlas crew browsers install
+  ✗ runner: browser.mjs is missing, run atlas crew browsers install
+  ✗ detectors: missing (the runner imports it), run atlas crew browsers install
+  ✗ browser: not installed, run atlas crew browsers install

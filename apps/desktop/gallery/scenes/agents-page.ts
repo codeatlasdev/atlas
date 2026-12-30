@@ -4,7 +4,7 @@ import { crowdBackend, crowded } from "../crowd.ts";
 
 export default scene({
 	component: () => import("../InProject.svelte"),
-	props: { part: AgentsView, mode: "agents" },
+	props: { part: AgentsView },
 	backend: crowdBackend,
 	setup: () => crowded("agents"),
 });

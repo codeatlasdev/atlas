@@ -1,5 +1,9 @@
 <!-- The empty worktree's way into a chat: a new one, and the last ones of this folder. -->
 <script lang="ts">
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { startIn } from "#lib/computers/startIn.ts";
+	import { useRunOn } from "#lib/computers/useRunOn.svelte.ts";
 	import { Kbd } from "@codeatlasdev/ui";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { ago } from "#lib/components/sidebar/discovery.ts";
@@ -12,6 +16,12 @@
 	let { worktreeId }: { worktreeId: string } = $props();
 
 	const folder = $derived(ws.worktree(worktreeId));
+	/** Where a new chat starts: this folder, or the project's copy on the computer chosen. */
+	const run = useRunOn(() => worktreeId);
+	async function start(agent: string) {
+		const target = await startIn(worktreeId);
+		if (target) await agents.launch(target, agent, { chat: true });
+	}
 	const local = $derived(folder && !folder.hostId ? folder.path : undefined);
 	/** The agent a new chat would be of. */
 	const agent = $derived(local ? agents.first(true) : undefined);
@@ -28,7 +38,18 @@
 
 {#if agent}
 	<div class="chats">
-		<button class="action" onclick={() => void agents.launch(worktreeId, agent.id, { chat: true })}>
+		{#if computers.several}
+			<!-- Its height is kept while the control loads: the buttons under it never move. -->
+			<div class="run">
+				{#if run.r}
+					<Lazy
+						load={() => import("#lib/computers/RunOn.svelte")}
+						props={{ r: run.r, projectId: worktreeId }}
+					/>
+				{/if}
+			</div>
+		{/if}
+		<button class="action" disabled={!run.target} onclick={() => void start(agent.id)}>
 			<AgentLogo agent={agent.id} size={16} />
 			<b>{m.project_chat_new()}</b>
 			{#if shortcutFor("atlas::NewAgentChat")}<Kbd>{shortcutFor("atlas::NewAgentChat")}</Kbd>{/if}
@@ -57,6 +78,9 @@
 		gap: 4px;
 		margin-top: 8px;
 	}
+	.run {
+		min-height: 26px;
+	}
 	.action {
 		display: flex;
 		align-items: center;
@@ -69,7 +93,10 @@
 		font: inherit;
 		text-align: left;
 	}
-	.action:hover {
+	.action:disabled {
+		opacity: 0.55;
+	}
+	.action:not(:disabled):hover {
 		background: var(--ca-action-hover);
 	}
 	b {

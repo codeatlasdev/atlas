@@ -22,18 +22,10 @@ const { store } = await import("#lib/stores/projects.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 const { stopNativeSwipe } = await import("#lib/shell/nativeSwipe.ts");
 
-const saved = [
-	ws.doc.worktrees,
-	ws.doc.tabs,
-	store.projects,
-	store.loaded,
-	store.selected,
-	ws.view,
-	ws.appMode,
-];
+const saved = [ws.doc.worktrees, ws.doc.tabs, store.projects, store.loaded, store.selected, ws.view];
 afterAll(() => {
 	stopNativeSwipe();
-	[ws.doc.worktrees, ws.doc.tabs, store.projects, store.loaded, store.selected, ws.view, ws.appMode] = saved;
+	[ws.doc.worktrees, ws.doc.tabs, store.projects, store.loaded, store.selected, ws.view] = saved;
 	delete agents.status.typed;
 	sidebar.openRest = {};
 });
@@ -57,7 +49,7 @@ const worktree = (id) => ({
 let el;
 let app;
 beforeEach(() => {
-	ws.appMode = "ide";
+	ws.view = "worktree";
 	ws.view = "worktree";
 	const ids = Array.from({ length: 60 }, (_, i) => `wt-${i + 1}`);
 	store.projects = [project("atlas"), ...ids.map((id) => project(id, { parent: "atlas", branch: id }))];

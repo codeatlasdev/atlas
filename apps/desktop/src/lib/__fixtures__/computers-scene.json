@@ -1,0 +1,81 @@
+[
+	{
+		"id": "n-mac",
+		"name": "MacBook do Matheus",
+		"here": true,
+		"os": "macos",
+		"link": "live",
+		"agents": 2,
+		"engines": [
+			"omp",
+			"claude",
+			"codex"
+		],
+		"atlas": "1.5.0"
+	},
+	{
+		"id": "n-build",
+		"name": "build-box",
+		"here": false,
+		"os": "linux",
+		"link": "live",
+		"route": "ssh",
+		"agents": 5,
+		"engines": [
+			"claude",
+			"codex"
+		],
+		"atlas": "1.5.0",
+		"ssh": "deploy@prod"
+	},
+	{
+		"id": "n-mini",
+		"name": "Mac mini da sala",
+		"here": false,
+		"os": "macos",
+		"link": "live",
+		"route": "direct",
+		"agents": 0,
+		"engines": [
+			"omp"
+		],
+		"atlas": "1.5.0"
+	},
+	{
+		"id": "n-old",
+		"name": "old-ubuntu-server-under-the-stairs",
+		"here": false,
+		"os": "linux",
+		"link": "update_needed",
+		"why": "computer.outdated",
+		"agents": 0,
+		"engines": [],
+		"atlas": "1.3.2"
+	},
+	{
+		"id": "n-win",
+		"name": "PC do trabalho",
+		"here": false,
+		"os": "windows",
+		"link": "away",
+		"since": 1798581600000,
+		"why": "computer.unreachable",
+		"agents": 1,
+		"engines": [
+			"claude"
+		],
+		"atlas": "1.5.0"
+	},
+	{
+		"id": "n-wsl",
+		"name": "notebook",
+		"here": false,
+		"os": "linux",
+		"link": "connecting",
+		"agents": 0,
+		"engines": [
+			"codex"
+		],
+		"atlas": "1.5.0"
+	}
+]

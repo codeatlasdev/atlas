@@ -56,7 +56,9 @@
 
 use std::collections::BTreeMap;
 
-use atlas_core::progress::Coded;
+pub(crate) use atlas_core::progress::invalid_argument;
+// What a caller without hostd answers too.
+pub use atlas_core::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND, Failure, INVALID_ARGUMENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -100,6 +102,8 @@ pub const PUSH_SYNC: &str = "crew_sync";
 /// Windows has no live `upgrade`: pty handles cannot move to a successor the way Unix passes
 /// master fds, so clients restart the daemon when it has no running terminal (see
 /// `upgrade::decide`).
+pub const TERM_AGENT_GUARD: &str = "term_agent_guard";
+
 pub fn caps(crew_host: bool) -> Vec<&'static str> {
     // `push_wants` (every hostd, #696): a client chooses the pushes it gets beyond what every client always got.
     let mut v: Vec<&'static str> = vec![
@@ -109,6 +113,13 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
         "agent_sessions",
         "term_return",
+        // `from_agent` on `pty_write` (#1558): what an agent types is checked where it is written. A client that
+        // writes for an agent sends nothing to a hostd without this.
+        TERM_AGENT_GUARD,
+        // `short_code` beside `code` in pairing, invite and share replies: it finds this computer (`mobile::short_code`).
+        "short_code",
+        // `computer_*` and `folder_list`: the computers of one person (`crate::computers`).
+        "computers",
         "push",
         "update",
         "push_wants",
@@ -119,6 +130,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "approval_input_proof",
         // The chat of a project's own agents: `chat_*` commands and pushes (`crate::chat`).
         PUSH_CHAT,
+        crate::mail::CAP,
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -173,6 +185,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // `route` on `crewmate_task` and `side` on a task: a message to a busy crewmate is answered at once.
+        v.push("crew_side_answer");
         // `action_hash` on an `agent_approval` and on `agent_approve`, `grant_ttl_minutes` on `crew_policy_set` and
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
@@ -404,6 +418,10 @@ pub enum HostCmd {
     PtyWrite {
         pty: String,
         data: String,
+        /// An agent writes this (cap `term_agent_guard`): the value is its own terminal (`ATLAS_PTY_ID`, empty
+        /// outside one). Refused with `term.agent_refused` unless another agent is at work there (`agent_input`).
+        #[serde(default)]
+        from_agent: Option<String>,
     },
     PtyResize {
         pty: String,
@@ -1237,6 +1255,10 @@ pub enum HostCmd {
         /// one left in its work tree and is told its request and its reply.
         #[serde(default)]
         follow_up_of: Option<String>,
+        /// What to do when the crewmate cannot start it now: answer it at once beside the work (cap `crew_side_answer`,
+        /// `crew::runner::side`). Absent: it is queued, as before.
+        #[serde(default)]
+        route: Option<crate::crew::store::SideAsk>,
         /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
@@ -1596,7 +1618,11 @@ pub enum HostCmd {
     CrewGithubStatus {},
     /// Ensure gh installed, start `gh auth login --web`, return device code+URL.
     #[serde(rename = "crew_github_login_start")]
-    CrewGithubLoginStart {},
+    CrewGithubLoginStart {
+        /// Also ask to change workflow files (`--scopes workflow`). Off unless the person chose it.
+        #[serde(default)]
+        workflows: bool,
+    },
     /// Poll running login: pending/done/error. On done configures git.
     #[serde(rename = "crew_github_login_poll")]
     CrewGithubLoginPoll {},
@@ -1670,6 +1696,10 @@ pub enum HostCmd {
     /// The shared Rust toolchains of this crew server and what its projects pin that they lack (`crew::toolchain`):
     /// `{isolated, rustup_home, proxies, toolchains: [{name, components}], projects: [{file, channel, components, targets,
     /// missing, met, fix}]}`. Read-only.
+    /// This computer hosts crewmates from now on (`crew::place`); a person's own request, idempotent. Replies
+    /// `{always_on}`.
+    #[serde(rename = "crew_host_start")]
+    CrewHostStart {},
     #[serde(rename = "crew_toolchain_status")]
     CrewToolchainStatus {},
     /// `atlas crew toolchain sync` tells hostd what it installed, for the audit line `toolchain_synced`. Owner only.
@@ -2262,10 +2292,50 @@ pub enum HostCmd {
         #[serde(default)]
         args: Value,
     },
+    /// The live agent sessions of this computer and their names (cap `agent_mail`, `crate::mail`).
+    Agents {},
+    /// Send a message to an agent, or answer one (`reply_to`).
+    MailPut {
+        message: crate::mail::Put,
+    },
+    /// One message and its answer. `take`: the asker has the answer, no hook hands it over again.
+    MailState {
+        id: String,
+        #[serde(default)]
+        take: Option<bool>,
+    },
+    /// The messages this caller may see, newest last, 100 at most. `take`: an inbox, marked as handed over.
+    MailList {
+        #[serde(default)]
+        who: Option<String>,
+        #[serde(default)]
+        take: Option<bool>,
+        #[serde(default)]
+        before: Option<u64>,
+    },
+    /// What the agent `who` said last.
+    MailRead {
+        who: String,
+    },
+    /// The switch that stops all talk between agents; without `on`, how it stands.
+    MailQuiet {
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// Whether the crewmates of the project at `cwd` see the person's agents; without `on`, how it stands.
+    MailCrewSees {
+        cwd: String,
+        #[serde(default)]
+        on: Option<bool>,
+    },
     /// The `chat_*` commands (cap `chat_run`), declared in [`crate::chat`] and read by [`Request::from_line`]. Not an
     /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".
     #[serde(skip_deserializing)]
     Chat(crate::chat::Cmd),
+    /// The `computer_*` commands and `folder_list` (cap `computers`), declared in [`crate::computers`] and read like
+    /// the chat's.
+    #[serde(skip_deserializing)]
+    Computer(crate::computers::Cmd),
 }
 
 impl HostCmd {
@@ -2291,43 +2361,6 @@ pub fn reply_failure(id: u64, res: Result<Value, Failure>) -> String {
         }
     };
     v.to_string()
-}
-
-/// Why a request failed: a text (what every failure was), or a text with the stable `code` and `args` a client
-/// writes its own sentence from (`atlas_core::progress::Coded`). `error` on the wire is the text in both cases, so a
-/// client that has never heard of the code shows what it always showed.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Failure {
-    Text(String),
-    Coded(Coded),
-}
-
-impl From<String> for Failure {
-    fn from(s: String) -> Self {
-        Self::Text(s)
-    }
-}
-
-impl From<&str> for Failure {
-    fn from(s: &str) -> Self {
-        Self::Text(s.into())
-    }
-}
-
-impl From<Coded> for Failure {
-    fn from(c: Coded) -> Self {
-        Self::Coded(c)
-    }
-}
-
-impl From<Failure> for String {
-    /// The text a caller that does not read codes prints: what the failure always was.
-    fn from(f: Failure) -> Self {
-        match f {
-            Failure::Text(s) => s,
-            Failure::Coded(c) => c.message,
-        }
-    }
 }
 
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
@@ -2419,15 +2452,43 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `computer.unknown` | `computer` | no computer here has that name or id: nothing ran, here or elsewhere |
+/// | `computer.ambiguous` | `computer` | more than one computer has that name: name it by id |
+/// | `computer.unreachable` | `name`, `why` | no route answered |
+/// | `computer.removed` | `name` | that computer no longer lets this one in: add it again |
+/// | `computer.needs_person` | | a `computer_*` change asked by an agent, a phone or another computer |
+/// | `computer.bad_link` | `why` | not a computer's code, or this computer itself |
+/// | `computer.bad_code` | `why` | the code was used, is past its time or is not the one shown |
+/// | `computer.code_unknown` | | the short code found nothing: wrong, used, past its time, or an Atlas there without one |
+/// | `computer.offline` | | the short code could not be looked up: no internet on this computer |
+/// | `computer.not_confirmed` | | nobody on the other computer said yes |
+/// | `computer.outdated` | `name` | the other computer's Atlas knows no computers: update it |
+/// | `computer.ssh` | `why` | SSH did not get there |
+/// | `mail.refused` | `reason` (`unknown_sender`, `unknown_name`, `unknown_computer`, `ended`, `own`, `empty`, `too_long`, `quiet`, `more_power`, `repeated`, `rate`, `loop`, `no_message`, `person_only`, `members`, `renamed`), `next`, `agent?`, `computer?`, `id?` | a `mail_*` command, or an agent's `agent_send`, was refused: nothing was sent |
+/// | `term.agent_refused` | `pty`, `reason` (`own`, `no_agent`, `needs_person`, `unknown`, `control_keys`, `quiet`, `more_power`) | `pty_write` with `from_agent` into the writer's own terminal, one with no agent in front, one whose agent waits for a person, or one whose state cannot be told, or of bytes that are not text: nothing was typed |
 /// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    crate::computers::UNKNOWN,
+    crate::computers::AMBIGUOUS,
+    crate::computers::UNREACHABLE,
+    crate::computers::REMOVED,
+    crate::computers::NEEDS_PERSON,
+    crate::computers::BAD_LINK,
+    crate::computers::BAD_CODE,
+    crate::computers::NOT_CONFIRMED,
+    crate::computers::CODE_UNKNOWN,
+    crate::computers::OFFLINE,
+    crate::computers::OUTDATED,
+    crate::computers::SSH,
     FILE_TOO_LARGE,
     PART_OFF,
     UPDATING,
+    crate::agent_input::REFUSED,
+    crate::mail::REFUSED,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
@@ -2533,10 +2594,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::agents::serve::BUSY,
     crate::pty::input::INPUT_FULL,
 ];
-pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
-pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
-pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
@@ -2545,15 +2603,6 @@ pub const APPROVAL_STALE: &str = "crew.approval.stale";
 /// (`tool_input_omitted`) did not carry the `input_sha256` of that input: the client did not show it.
 pub const APPROVAL_INPUT_UNSEEN: &str = "crew.approval.input_unseen";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
-
-/// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
-pub(crate) fn invalid_argument(field: &str, reason: &str, message: impl Into<String>) -> Coded {
-    Coded::new(
-        INVALID_ARGUMENT,
-        serde_json::json!({"field": field, "reason": reason}),
-        message,
-    )
-}
 
 /// The `pty_title` push for the title a `pty_attach` answer carries, or `None` when it has none. A
 /// program that titles its terminal once, before a client attached (PowerShell does at start), would
@@ -2587,7 +2636,10 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 #[cfg(test)]
 mod parse_tests;
 #[cfg(test)]
+mod reply_errors_tests;
+#[cfg(test)]
 mod tests {
+    use atlas_core::progress::Coded;
     // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
     #[test]
     fn every_reply_code_is_listed_once() {
@@ -2700,286 +2752,5 @@ mod tests {
         let e = crate::client::reply_error(&future);
         assert!(e.downcast_ref::<Coded>().is_none());
         assert_eq!(e.to_string(), "no way");
-    }
-
-    /// Contract with the desktop: `testdata/hostd/hostd-reply-errors.json` is the REAL wire shape
-    /// of every coded failure of a request: each sample is built by the function hostd uses, written as the reply
-    /// line, read back by the client, and the `{code, args, message}` the desktop receives is what is stored, next to
-    /// [`REPLY_CODES`], which `apps/desktop/src/lib/hostReplyText.test.ts` renders from the catalog. `UPDATE_FIXTURES=1`
-    /// regenerates it.
-    #[tokio::test]
-    async fn reply_errors_json_contract() {
-        use std::io::{Error, ErrorKind as K};
-        // The OS's own words, fixed: the fixture is the same on every runner.
-        let os = |kind, text: &str| Error::new(kind, text.to_string());
-        let cwd = std::env::temp_dir();
-        let cwd = cwd.to_str().unwrap();
-        let Err(crate::protocol::Failure::Coded(empty_argv)) =
-            crate::exec::run("/", &[], &BTreeMap::new(), None, 1000).await
-        else {
-            panic!("an empty argv is a coded failure");
-        };
-        let samples = [
-            crate::fs::coded(
-                &os(K::NotFound, "No such file or directory (os error 2)"),
-                "/work/old-name.txt",
-            ),
-            crate::fs::coded(
-                &os(K::PermissionDenied, "Permission denied (os error 13)"),
-                "/work/locked",
-            ),
-            crate::fs::coded(
-                &os(K::NotADirectory, "Not a directory (os error 20)"),
-                "/work/README.md",
-            ),
-            crate::fs::coded(
-                &os(K::IsADirectory, "Is a directory (os error 21)"),
-                "/work/src",
-            ),
-            crate::fs::coded(
-                &os(K::AlreadyExists, "File exists (os error 17)"),
-                "/work/src",
-            ),
-            crate::fs::coded(
-                &os(K::Other, "Read-only file system (os error 30)"),
-                "/work/readonly",
-            ),
-            crate::exec::spawn_failed(
-                "git",
-                cwd,
-                &os(K::NotFound, "No such file or directory (os error 2)"),
-            ),
-            crate::exec::spawn_failed(
-                "/opt/tools/lint",
-                cwd,
-                &os(K::PermissionDenied, "Permission denied (os error 13)"),
-            ),
-            crate::exec::spawn_failed("sh", cwd, &os(K::Other, "Exec format error (os error 8)")),
-            // The same OS error when the working folder is the missing one.
-            crate::exec::spawn_failed(
-                "git",
-                "/work/gone",
-                &os(K::NotFound, "No such file or directory (os error 2)"),
-            ),
-            crate::fs::write("/work/a.txt", "***", None).unwrap_err(),
-            crate::fs::write("/", "", None).unwrap_err(),
-            empty_argv,
-            invalid_argument("org", "invalid", "org: not a GitHub login"),
-            crate::crew::approval::bypass_disabled(),
-            crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
-            crate::crew::approval::refusal("change a permission mode"),
-            crate::crew::approval::stale(),
-            crate::crew::approval::input_unseen(),
-            crate::crew::handlers::status::archived("crewmate-1"),
-            crate::crew::github::app::exists(),
-            crate::crew::github::app::code_expired(),
-            crate::crew::github::app::conversion_failed(503, "GitHub refused the conversion: down"),
-            crate::crew::github::app::none(),
-            crate::crew::github::app::forbidden(),
-            crate::crew::voice::off(),
-            crate::crew::voice::not_installed(),
-            crate::crew::voice::engine_failed(
-                "whisper.cpp (small)",
-                "whisper-cli exited with status 1",
-            ),
-            crate::crew::voice::too_long(),
-            crate::crew::voice::bad_audio(),
-            crate::crew::voice::forbidden(),
-            crate::crew::groups::not_found("g-1a2b"),
-            crate::crew::groups::name_taken("Alpha"),
-            crate::crew::groups::not_empty("g-1a2b", "Alpha", 2),
-            crate::crew::groups::forbidden(),
-            crate::crew::groups::slots_over_server(5, 4),
-            crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
-            crate::crew::handlers::crewmates::folder_outside("/srv/demo-app"),
-            crate::crew::engine_accounts::key_refused(
-                "claude",
-                "rejected",
-                Some(401),
-                "the provider refused the key (HTTP 401): check it and add it again",
-            ),
-            crate::crew::engine_accounts::unsupported(
-                "omp",
-                "engine",
-                "omp takes one sign-in only: it has no accounts to add",
-            ),
-            crate::crew::engine_accounts::unsupported(
-                "codex",
-                "isolated_codex",
-                "codex subscription accounts cannot be kept where crewmates run as their own Linux user: add an API key account",
-            ),
-            crate::crew::handlers::capability::forbidden_coded(),
-            crate::crew::handlers::capability::not_found_coded("linear"),
-            crate::crew::handlers::capability::invalid_coded(
-                "definition",
-                "name is not a server name",
-            ),
-            crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
-            crate::crew::handlers::capability::limit_coded(64),
-            crate::crew::handlers::capability::secret_coded("linear", "LINEAR_API_KEY"),
-            crate::crew::secrets::unknown("NPM_TOKEN"),
-            crate::crew::dry_run::invalid(
-                "events",
-                "event 2: the crewmate has no enabled trigger of kind webhook to give it to",
-            ),
-            crate::crew::dry_run::script::newer(2),
-            crate::crew::knowledge::not_found("k-1a2b"),
-            crate::crew::knowledge::full("team:g-1a2b"),
-            crate::crew::knowledge::forbidden(),
-            crate::crew::org::team_not_found("t-9f"),
-            crate::crew::org::team_name_taken("Builders"),
-            crate::crew::org::team_not_empty("t-9f", 2),
-            crate::crew::org::forbidden(),
-            crate::crew::org::no_group("crewmate-1"),
-            crate::crew::org::cross_group("reports_to", "crewmate-2"),
-            crate::crew::org::self_report(),
-            crate::crew::org::cycle(&["b".to_string(), "a".to_string(), "boss".to_string()]),
-            crate::crew::org::too_deep(),
-            crate::crew::org::policy_bound("t-9f"),
-            crate::crew::audit_chain::forbidden(),
-            crate::crew::audit_chain::key_unavailable(&os(
-                K::PermissionDenied,
-                "Permission denied (os error 13)",
-            )),
-            crate::crew::recruit::engine_failed("claude", "claude took over 45s"),
-            crate::crew::recruit::unsupported_engine("codex"),
-            crate::crew::triggers::manual::not_found("crew-1", "nightly"),
-            crate::crew::triggers::manual::disabled("crew-1", "nightly"),
-            crate::crew::triggers::manual::held(),
-            crate::crew::triggers::manual::skipped(crate::crew::triggers::gate::Reason::Cooldown),
-            crate::crew::members::forbidden(
-                crate::crew::members::Role::Viewer,
-                crate::crew::members::Ability::Secrets,
-            ),
-            crate::crew::members::forbidden(
-                crate::crew::members::Role::Viewer,
-                crate::crew::members::Ability::Task,
-            ),
-            // What a member's phone hears for a policy, a secret or a member call (it used to be "not available on mobile").
-            crate::crew::members::forbidden(
-                crate::crew::members::Role::Operator,
-                crate::crew::members::Ability::Secrets,
-            ),
-            crate::crew::members::forbidden(
-                crate::crew::members::Role::Operator,
-                crate::crew::members::Ability::Policy,
-            ),
-            crate::crew::members::forbidden(
-                crate::crew::members::Role::Operator,
-                crate::crew::members::Ability::Members,
-            ),
-            crate::crew::members::unknown("m-1a2b3c4d"),
-            crate::crew::members::not_found("m-1a2b3c4d"),
-            crate::crew::members::owner_fixed("role"),
-            crate::crew::routing::Answered {
-                member: "m-1a2b3c4d".into(),
-                name: "Ana".into(),
-                at: 1_772_452_920,
-                device: None,
-                kind: Default::default(),
-                via: None,
-            }
-            .coded(),
-            crate::crew::routing::end_user_only(&crate::crew::author::Author {
-                kind: crate::crew::author::AuthorKind::EndUser,
-                id: "koatla:u-42".into(),
-                name: "Eduardo".into(),
-                via: Some("Koatla".into()),
-            }),
-            crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
-            crate::crew::members::invites::invalid(),
-            crate::crew::members::invites::ended_coded(
-                crate::crew::members::invites::State::Expired,
-                serde_json::json!({"server": "box", "owner": "Ana"}),
-            ),
-            crate::crew::members::invites::ended_coded(
-                crate::crew::members::invites::State::Redeemed,
-                serde_json::json!({"server": "box"}),
-            ),
-            crate::crew::members::invites::ended_coded(
-                crate::crew::members::invites::State::Revoked,
-                serde_json::json!({"server": "box", "owner": "Ana"}),
-            ),
-            crate::crew::members::invites::ended_coded(
-                crate::crew::members::invites::State::Locked,
-                serde_json::json!({"server": "box", "owner": "Ana"}),
-            ),
-            crate::crew::members::invites::not_found("i-1a2b3c4d"),
-            crate::crew::members::invites::not_pending(
-                "i-1a2b3c4d",
-                crate::crew::members::invites::State::Redeemed,
-            ),
-            crate::crew::members::invites::github_failure("luan-dev", "unknown"),
-            crate::crew::members::invites::github_failure("luan-dev", "unreachable"),
-            atlas_core::worktree_lock::locked(
-                "/work/shop-wt/fix-login",
-                "owner=session:01a2490f guard work",
-            ),
-            atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
-            crate::pty::input::full("p1"),
-        ];
-        let mut chats = crate::chat::error::samples();
-        chats.push(Coded::new(
-            REQUEST_TOO_LARGE,
-            serde_json::json!({ "max": MAX_LINE_BYTES }),
-            "too large",
-        ));
-        chats.extend(crate::agents::serve::samples());
-        chats.extend(crate::care::samples());
-        chats.push(Coded::new(
-            UPDATING,
-            serde_json::json!({}),
-            "hostd is updating: ask again",
-        ));
-        let errors: Vec<Value> = samples
-            .iter()
-            .chain(&chats)
-            .map(|c| {
-                let v: Value =
-                    serde_json::from_str(&reply_failure(1, Err(c.clone().into()))).unwrap();
-                assert_eq!(v["error"], c.message.as_str(), "the text is the old one");
-                let e = crate::client::reply_error(&v);
-                let got = e
-                    .downcast_ref::<Coded>()
-                    .expect("the client reads the code")
-                    .wire();
-                assert_eq!(got, c.wire(), "the reply keeps code, args and text");
-                got
-            })
-            .collect();
-        for code in REPLY_CODES {
-            assert!(
-                errors.iter().any(|e| e["code"] == *code),
-                "no sample for {code}"
-            );
-        }
-        for e in &errors {
-            assert!(
-                REPLY_CODES.contains(&e["code"].as_str().unwrap()),
-                "{e} is not in REPLY_CODES"
-            );
-        }
-        let value = serde_json::json!({"codes": REPLY_CODES, "errors": errors});
-
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../testdata/hostd/hostd-reply-errors.json");
-        let mut buf = Vec::new();
-        let mut ser = serde_json::Serializer::with_formatter(
-            &mut buf,
-            serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-        );
-        serde::Serialize::serialize(&value, &mut ser).unwrap();
-        let fresh = String::from_utf8(buf).unwrap() + "\n";
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            std::fs::write(&path, &fresh).unwrap();
-        }
-        let committed: Value = serde_json::from_str(
-            &std::fs::read_to_string(&path).expect("fixture missing: UPDATE_FIXTURES=1"),
-        )
-        .unwrap();
-        assert_eq!(
-            committed, value,
-            "stale fixture: re-run with UPDATE_FIXTURES=1"
-        );
     }
 }

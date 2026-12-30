@@ -7,6 +7,8 @@ pub mod app;
 pub(crate) mod checks;
 mod cli;
 pub(crate) mod reply;
+pub(crate) mod status;
+pub(crate) mod workflows;
 pub(crate) use api::{Call, GhCli, GithubApi, PullRequest};
 pub(crate) use reply::REPLY_MARKER;
 
@@ -56,23 +58,62 @@ async fn auth_status_text() -> Result<Option<String>, String> {
     Ok(out.status.success().then_some(text))
 }
 
-/// `CrewGithubStatus`
-pub(super) async fn status() -> Result<Value, String> {
-    let gh_ok = crate::crew::proc::gh_output(&["--version"], "gh --version")
-        .await
-        .is_ok_and(|o| o.status.success());
-    if !gh_ok {
-        return Ok(json!({"installed": false, "login": null}));
+/// Test-only: the `GIT_CONFIG_GLOBAL` of every `git config --global` here, so a test never writes the developer's.
+#[cfg(test)]
+pub(crate) static TEST_GIT_CONFIG_GLOBAL: parking_lot::Mutex<Option<std::path::PathBuf>> =
+    parking_lot::Mutex::new(None);
+
+/// `git config --global <args>` of the crew user, whether it succeeded.
+async fn git_global(args: &[&str]) -> bool {
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.no_window().args(["config", "--global"]).args(args);
+    #[cfg(test)]
+    if let Some(file) = TEST_GIT_CONFIG_GLOBAL.lock().clone() {
+        cmd.env("GIT_CONFIG_GLOBAL", file);
     }
-    let Some(text) = auth_status_text().await? else {
-        return Ok(json!({"installed": true, "login": null}));
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
+}
+
+/// Who the commits are when the server has no git identity of its own: the GitHub account of `token` (a crewmate's
+/// own), else of the `gh` login. `None` when git already has one (it is left alone) or nobody can be asked.
+pub(crate) async fn missing_identity(token: Option<&str>) -> Option<app::Identity> {
+    if git_global(&["--get", "user.email"]).await {
+        return None;
+    }
+    let user: Value = match token {
+        Some(token) => app::http::Http::default()
+            .json(
+                reqwest::Method::GET,
+                "user",
+                app::http::Auth::Token(token),
+                None,
+            )
+            .await
+            .ok()?,
+        None => {
+            let out = crate::crew::proc::gh_output(&["api", "user"], "gh api user")
+                .await
+                .ok()?;
+            serde_json::from_slice(&out.stdout).ok()?
+        }
     };
-    let login = parse_gh_login(&text);
-    Ok(json!({"installed": true, "login": login}))
+    let (login, id) = (user["login"].as_str()?, user["id"].as_u64()?);
+    Some(app::Identity {
+        name: user["name"]
+            .as_str()
+            .filter(|n| !n.is_empty())
+            .unwrap_or(login)
+            .to_string(),
+        email: format!("{id}+{login}@users.noreply.github.com"),
+    })
 }
 
 /// `CrewGithubLoginStart`
-pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
+pub(super) async fn login_start(hub: &Hub, workflows: bool) -> Result<Value, String> {
     let home = dirs::home_dir().ok_or("no home dir")?;
     ensure_gh_installed(&home).await?;
     {
@@ -81,16 +122,22 @@ pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
     }
     // Interactive and long by design (the user completes it in a browser): not bounded, but started
     // through the one `gh` constructor.
-    let mut child = crate::crew::proc::gh_command()
-        .args([
-            "auth",
-            "login",
-            "--hostname",
-            "github.com",
-            "--git-protocol",
-            "https",
-            "--web",
-        ])
+    let mut login = crate::crew::proc::gh_command();
+    login.args([
+        "auth",
+        "login",
+        "--hostname",
+        "github.com",
+        "--git-protocol",
+        "https",
+        "--web",
+    ]);
+    // A choice, as `workflows` is for the app: on top of gh's `repo`, `read:org` and `gist`, it lets a push change
+    // `.github/workflows`, which decides what runs with the repository's CI secrets.
+    if workflows {
+        login.args(["--scopes", "workflow"]);
+    }
+    let mut child = login
         .env("BROWSER", "false")
         .env("GH_BROWSER", "false")
         .stdin(std::process::Stdio::null())
@@ -149,16 +196,12 @@ pub(super) async fn login_poll(hub: &Hub) -> Result<Value, String> {
         GithubLoginState::Done => {
             drop(g);
             gh_auth_setup_git().await?;
-            let _ = tokio::process::Command::new("git")
-                .no_window()
-                .args([
-                    "config",
-                    "--global",
-                    "url.https://github.com/.insteadOf",
-                    "git@github.com:",
-                ])
-                .status()
-                .await;
+            git_global(&["url.https://github.com/.insteadOf", "git@github.com:"]).await;
+            // In the server's git config, not an environment: a crewmate already working commits with it too.
+            if let Some(who) = missing_identity(None).await {
+                git_global(&["user.name", &who.name]).await;
+                git_global(&["user.email", &who.email]).await;
+            }
             let text = auth_status_text().await?.unwrap_or_default();
             let login = parse_gh_login(&text);
             let mut g2 = hub.crew.github_login.lock().await;
@@ -177,6 +220,10 @@ pub(super) async fn login_cancel(hub: &Hub) -> Result<Value, String> {
 
 /// `CrewGithubLogout`
 pub(super) async fn logout(hub: &Hub) -> Result<Value, String> {
+    // On a person's own computer the sign-in is theirs, not the crew's: signing it out would sign the person out.
+    if !hub.crew_host {
+        return Err("on your own computer the crew uses your GitHub sign-in: sign out with `gh auth logout`".into());
+    }
     {
         let mut g = hub.crew.github_login.lock().await;
         *g = None;
@@ -186,26 +233,8 @@ pub(super) async fn logout(hub: &Hub) -> Result<Value, String> {
         "gh auth logout",
     )
     .await;
-    let _ = tokio::process::Command::new("git")
-        .no_window()
-        .args([
-            "config",
-            "--global",
-            "--unset",
-            "credential.https://github.com.helper",
-        ])
-        .status()
-        .await;
-    let _ = tokio::process::Command::new("git")
-        .no_window()
-        .args([
-            "config",
-            "--global",
-            "--unset",
-            "url.https://github.com/.insteadOf",
-        ])
-        .status()
-        .await;
+    git_global(&["--unset", "credential.https://github.com.helper"]).await;
+    git_global(&["--unset", "url.https://github.com/.insteadOf"]).await;
     Ok(json!({}))
 }
 

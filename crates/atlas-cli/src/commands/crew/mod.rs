@@ -27,11 +27,14 @@
 
 mod agui;
 mod apt;
+mod ask;
 mod audit;
 mod binary;
 mod browsers;
+mod create;
 mod dry_run;
 mod first_mate;
+mod github;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -55,7 +58,9 @@ mod units;
 mod update;
 mod voice;
 
-use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use ask::{ask_yes_no, read_line};
+
+use std::io::IsTerminal as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -74,6 +79,10 @@ pub struct CrewArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum CrewCommands {
+    /// Where a crewmate can live: this computer, your other computers and your crew servers
+    Places(create::PlacesArgs),
+    /// Create a crewmate on a place of `atlas crew places` (this computer needs nothing set up)
+    Create(Box<create::CreateArgs>),
     /// Turn a Linux x86_64 or aarch64 server into a crew server (installs atlas hostd as a service)
     Install(install::InstallArgs),
     /// Update atlas on a crew server (keeps the previous binary, rolls back if hostd does not come back)
@@ -108,6 +117,8 @@ pub enum CrewCommands {
     Resources(Box<resources::ResourcesArgs>),
     /// Pull requests of a crew server: list the ready ones, merge them, watch one until it merges
     Prs(Box<prs::PrsArgs>),
+    /// What the server's GitHub connection lets its crewmates do
+    Github(Box<github::GithubArgs>),
     /// The tokens of a crew server's AG-UI endpoint: list, mint (for an app's end users too), revoke
     Agui(Box<agui::AguiArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
@@ -211,6 +222,8 @@ impl AtlasCommand for GitCredentialArgs {
 impl AtlasCommand for CrewArgs {
     async fn run(self) -> Result<()> {
         match self.command {
+            CrewCommands::Places(a) => a.run().await,
+            CrewCommands::Create(a) => a.run().await,
             CrewCommands::Install(a) => a.run().await,
             CrewCommands::Update(a) => a.run().await,
             CrewCommands::Uninstall(a) => a.run().await,
@@ -228,6 +241,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Prs(a) => a.run().await,
+            CrewCommands::Github(a) => a.run().await,
             CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,
@@ -354,28 +368,13 @@ impl AtlasCommand for UninstallArgs {
             );
         }
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!("cmd_crew_server_removed", target = self.ssh_target.as_str())
         );
         println!("{}", transfer::gone_notice(&self.ssh_target, &inv));
         Ok(())
     }
-}
-
-fn read_line() -> Result<String> {
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    Ok(line)
-}
-
-/// A yes/no question on stderr; an empty answer is `default`. `y`/`yes`, and `s`/`sim` for the pt-BR `[S/n]`.
-fn ask_yes_no(question: &str, default: bool) -> Result<bool> {
-    eprint!("{question}");
-    std::io::stderr().flush().ok();
-    Ok(match read_line()?.trim().to_lowercase().as_str() {
-        "" => default,
-        a => matches!(a, "y" | "yes" | "s" | "sim"),
-    })
 }
 
 // ── export / import ───────────────────────────────────────────────────────────
@@ -456,7 +455,8 @@ impl AtlasCommand for ExportArgs {
                 )
             })?;
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!(
                 "cmd_crew_exported",
                 count = m.crewmates.len(),
@@ -474,7 +474,11 @@ impl AtlasCommand for ExportArgs {
             );
         }
         if m.secrets {
-            println!("\x1b[33m!\x1b[0m {}", t!("cmd_crew_export_secrets"));
+            println!(
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Needs),
+                t!("cmd_crew_export_secrets")
+            );
         } else {
             println!("  {}", t!("cmd_crew_export_no_secrets"));
         }
@@ -544,7 +548,8 @@ impl AtlasCommand for ImportArgs {
         }
         print!("{}", o.stdout);
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!("cmd_crew_imported", target = self.ssh_target.as_str())
         );
         Ok(())
@@ -799,41 +804,71 @@ impl AtlasCommand for StatusArgs {
             return Ok(());
         }
 
-        print!("{service}");
         if !service_err.is_empty() {
             eprint!("{service_err}");
         }
-        if !hostd_out.is_empty() {
-            // i18n-ignore: a label that is the program's own name
-            println!("\nhostd:");
-            println!("{hostd_out}");
-        }
-        println!(
-            "\n{}",
-            binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
-        );
-        for line in helpers::lines(&helpers, server.as_deref(), &fix, &update) {
-            println!("{line}");
-        }
-        if separate_users == Some(false) {
-            println!("{}", t!("cmd_crew_shared_user", command = fix.as_str()));
-        }
-        if let Some(line) = helpers::binding_line(&binding) {
-            println!("{line}");
-        }
-        if let Some(line) = helpers::write_sandbox_line(&write_sandbox, separate_users) {
-            println!("{line}");
-        }
-        if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
-            println!("{line}");
-        }
+        let mut lines = vec![binary::version_line(
+            server.as_deref(),
+            env!("CARGO_PKG_VERSION"),
+        )];
+        lines.extend(helpers::lines(&helpers, server.as_deref(), &fix, &update));
+        let shared = (separate_users == Some(false))
+            .then(|| t!("cmd_crew_shared_user", command = fix.as_str()));
+        let needs = [
+            shared,
+            helpers::binding_line(&binding),
+            helpers::write_sandbox_line(&write_sandbox, separate_users),
+            helpers::unsealed_line(&unsealed, &fix),
+        ];
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        for line in plan::lines(plans.as_deref().unwrap_or_default(), now) {
-            println!("{line}");
+        let plan = plan::lines(plans.as_deref().unwrap_or_default(), now);
+        print_status(
+            &self.ssh_target,
+            &service,
+            hostd_out,
+            &lines,
+            needs.iter().flatten(),
+        );
+        for line in plan {
+            println!("  {line}");
         }
         Ok(())
+    }
+}
+
+/// `atlas crew status` for a person: the service, what hostd says, then what is behind or missing.
+fn print_status<'a>(
+    target: &str,
+    service: &str,
+    hostd: &str,
+    lines: &[String],
+    needs: impl Iterator<Item = &'a String>,
+) {
+    let out = atlas_look::Out::stdout();
+    let mark = if service.lines().next().map(str::trim) == Some("active") {
+        atlas_look::Mark::Live
+    } else {
+        atlas_look::Mark::Failed
+    };
+    println!("{}", out.said(mark, &out.strong(target)));
+    for line in service.lines() {
+        println!("    {}", out.dim(line));
+    }
+    if !hostd.is_empty() {
+        // i18n-ignore: a label that is the program's own name
+        println!("\n  hostd:");
+        for line in hostd.lines() {
+            println!("    {line}");
+        }
+    }
+    println!();
+    for line in lines {
+        println!("  {line}");
+    }
+    for line in needs {
+        println!("{}", out.said(atlas_look::Mark::Needs, line));
     }
 }
 
@@ -871,7 +906,8 @@ impl PauseArgs {
             );
         }
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             if pause {
                 t!("cmd_crew_paused", target = self.ssh_target.as_str())
             } else {
@@ -1023,7 +1059,8 @@ impl AtlasCommand for ContainersArgs {
             .and_then(|v| v["name"].as_str().map(str::to_string))
             .unwrap_or_else(|| self.crewmate.clone());
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             if on {
                 t!(
                     "cmd_crew_containers_on",
@@ -1102,7 +1139,8 @@ impl AtlasCommand for LoginArgs {
             .unwrap_or_else(|| atlas_core::crew::USER.to_owned());
 
         println!(
-            "\x1b[36m◆\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
             t!("cmd_crew_login_install_first", agent = self.agent.as_str())
         );
         println!("    {}", def.install);
@@ -1113,7 +1151,8 @@ impl AtlasCommand for LoginArgs {
         let crew = atlas_core::ssh::SshTarget::new(format!("{user}@{host}"), Some(self.ssh.port));
         let argv = crew.terminal_argv(bin);
         println!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
             t!("cmd_crew_login_opening", command = argv.join(" "))
         );
         let status = std::process::Command::new(&argv[0])
@@ -1152,7 +1191,8 @@ impl LoginArgs {
             ssh.terminal_argv(&script)
         };
         println!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
             t!(
                 "cmd_crew_login_opening_account",
                 account = label,
@@ -1188,7 +1228,8 @@ impl LoginArgs {
         let argv = atlas_core::ssh::SshTarget::new(self.ssh_target.clone(), Some(self.ssh.port))
             .terminal_argv(&script);
         println!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
             t!(
                 "cmd_crew_login_opening_crewmate",
                 id = id,

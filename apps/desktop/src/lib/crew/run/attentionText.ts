@@ -2,14 +2,25 @@
  * Owns: the words of the attention list, from what an entry is (`kind`, the card's kind) and what answering it takes.
  * One static `m.*` call per phrase, so each message stays in the chunk of the screen that uses it.
  */
+import type { CrewmateTask } from "#lib/crew.ts";
 import type { AttentionEntry } from "#lib/crew/attention.ts";
 import { authorNamed } from "#lib/crew/chat/authors.ts";
 import { needText } from "#lib/crew/chat/taskNotes.ts";
 import { displayName, type People } from "#lib/crew/people/people.ts";
 import { m } from "#lib/i18n/m.ts";
 
-/** What is wrong or asked: "Wants to run Bash", "Needs a choice"... */
-export function attentionTitle(e: AttentionEntry): string {
+/** The question a crewmate asked, from the task it asked it on. */
+function asked(e: AttentionEntry, task: CrewmateTask | undefined): string | undefined {
+	if (e.kind === "question") return task?.ask?.question;
+	if (e.kind !== "card") return undefined;
+	const action = task?.action;
+	return action?.kind === "choose" ? action.question : action?.kind === "input" ? action.label : undefined;
+}
+
+/** What is wrong or asked: the question itself when its task is known, else "Wants to run Bash", "Needs a choice"... */
+export function attentionTitle(e: AttentionEntry, task?: CrewmateTask): string {
+	const question = asked(e, task)?.trim().split("\n", 1)[0];
+	if (question) return question;
 	switch (e.kind) {
 		case "approval":
 			return m.crew_run_attention_approval({ tool: e.tool ?? "" });

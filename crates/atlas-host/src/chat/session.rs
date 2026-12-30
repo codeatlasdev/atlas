@@ -10,7 +10,8 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
-use super::adapter::Adapter;
+use super::acp_host::Shells;
+use super::adapter::{Adapter, AdapterRef};
 use super::commands;
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
@@ -23,9 +24,9 @@ use super::journal::{self, Input};
 use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
-use crate::crew::run_events::{ItemState, RunEvent};
-use crate::protocol::Failure;
+use crate::engine_events::{ItemState, RunEvent};
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The most of one raw frame the debug view keeps, in characters.
 const FRAME_MAX: usize = 4096;
@@ -48,7 +49,7 @@ pub(crate) struct Chat {
 pub(super) struct Inner {
     pub record: Record,
     pub feed: Feed,
-    pub adapter: &'static dyn Adapter,
+    pub adapter: AdapterRef,
     pub(super) driver: Box<dyn Driver>,
     /// The raw frames, for the debug view.
     pub frames: Log,
@@ -64,6 +65,8 @@ pub(super) struct Inner {
     pub(super) steering: Vec<String>,
     /// Sub-agents and background work the engine says are still alive.
     pub(super) background: std::collections::HashSet<String>,
+    /// The commands hostd runs for the engine (ACP).
+    pub(super) shells: Shells,
     /// The turns started: a late timer acts only on its own.
     pub(super) turns: u64,
     /// The engine was started for a message not sent yet: once for each, so one that dies is not started at every pause.
@@ -106,7 +109,7 @@ impl Chat {
     /// A chat from its record. One whose turn was running when a hostd stopped is told as failed here.
     pub(super) fn new(
         hub: &Arc<Hub>,
-        adapter: &'static dyn Adapter,
+        adapter: AdapterRef,
         record: Record,
         bins: Arc<Bins>,
     ) -> Arc<Self> {
@@ -115,7 +118,7 @@ impl Chat {
             feed: Feed::open(record.conversation.clone(), &dir),
             frames: Log::frames(&dir),
             releasing: false,
-            driver: driver_for(adapter, &record),
+            driver: driver_for(adapter.as_ref(), &record),
             adapter,
             record,
             engine: None,
@@ -128,6 +131,7 @@ impl Chat {
             redoing: false,
             steering: Vec::new(),
             background: Default::default(),
+            shells: Default::default(),
             bins,
         };
         let chat = Arc::new(Self {
@@ -368,6 +372,9 @@ impl Inner {
         self.turns += 1;
         self.warmed = false;
         self.stopping = false;
+        if self.record.title.is_none() {
+            self.record.title = super::record::title_of(&message.text);
+        }
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
         self.record.mark(&message.client_id, SendState::Accepted);
@@ -476,7 +483,7 @@ impl Inner {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
-                self.driver = driver_for(self.adapter, &self.record);
+                self.driver = driver_for(self.adapter.as_ref(), &self.record);
                 self.spawn(cx, &args, true)?;
                 self.log(Input::Start(self.choices()));
                 let mut set = Outs::new();
@@ -525,7 +532,11 @@ impl Inner {
             std::fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
         }
         let news = move |news| chat.news(&hub, epoch, news);
-        let kept = self.spawn_kept(cx, &program, &args, &cwd, piped, news.clone());
+        let kept = self
+            .adapter
+            .survives()
+            .then(|| self.spawn_kept(cx, &program, &args, &cwd, piped, news.clone()))
+            .flatten();
         let engine = match kept {
             Some(engine) => engine,
             None => Engine::spawn_for(
@@ -568,9 +579,13 @@ impl Inner {
                 Out::Detail(event, detail) => {
                     self.emit(cx.hub, event, map("detail", detail));
                 }
-                Out::Pictured(event, detail, pictures) => {
+                Out::Pictured(event, mut detail, pictures) => {
+                    self.shell_output(&mut detail);
                     self.emit_call(cx.hub, event, detail, &pictures);
                 }
+                Out::NoResume => self.no_resume(cx.hub),
+                Out::Client(request) => self.client_request(cx, &request),
+                Out::Shell { call_id, terminal } => self.shell_shown(cx.hub, &call_id, &terminal),
                 Out::Peek { call_id, text } => {
                     let turn = self.turn();
                     self.feed.peek(cx.hub, &turn, &call_id, &text);
@@ -615,36 +630,6 @@ impl Inner {
         } else {
             self.background.remove(id);
         }
-    }
-
-    /// The event of a call with its output; the pictures of the result become files and references.
-    pub(super) fn emit_call(
-        &mut self,
-        hub: &Hub,
-        event: RunEvent,
-        detail: Value,
-        pictures: &[Value],
-    ) {
-        let origin = match &event {
-            RunEvent::ToolEnded { tool, .. } => tool.as_str(),
-            _ => "",
-        };
-        let kept = self.keep(hub, pictures, origin);
-        let mut extra = map("detail", detail);
-        if !kept.is_empty() {
-            extra.insert("pictures".into(), kept.into());
-        }
-        self.emit(hub, event, extra);
-    }
-
-    pub(super) fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
-        let Some(chat) = record::dir(&hub.dir, &self.record.conversation) else {
-            return Vec::new();
-        };
-        sources
-            .iter()
-            .filter_map(|source| pictures::keep(&chat, source, origin))
-            .collect()
     }
 
     /// The person's message as the thread shows it, its pictures kept.
@@ -811,6 +796,7 @@ impl Inner {
             engine.kill();
         }
         self.background.clear();
+        self.shells = Default::default();
         if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation) {
             handoff::forget_process(&dir);
             if self.record.running.is_none() {
@@ -895,6 +881,7 @@ impl Inner {
         {
             engine.kill();
         }
+        self.shells.forget_released();
         self.phase(cx.hub, phase, None);
         self.record.running = None;
         self.record.sending = None;
@@ -981,14 +968,15 @@ impl Inner {
     }
 
     /// Go on with another engine: the next message starts a session of it.
-    pub(super) fn change_engine(&mut self, adapter: &'static dyn Adapter) {
+    pub(super) fn change_engine(&mut self, adapter: AdapterRef) {
+        self.driver = driver_for(adapter.as_ref(), &self.record);
         self.adapter = adapter;
-        self.driver = driver_for(adapter, &self.record);
     }
 
     /// Take the engine away to end it: nothing it says after this is heard.
     pub(super) fn take_engine(&mut self) -> Option<Engine> {
         self.background.clear();
+        self.shells = Default::default();
         self.engine.take()
     }
 }

@@ -1,6 +1,6 @@
 //! Codex engine — `codex exec --json`: one JSONL event per line (`thread.started`, `item.*`, `turn.*`).
 
-use crate::crew::run_events::{ChildKind, ItemState};
+use crate::engine_events::{ChildKind, ItemState};
 use std::path::Path;
 
 use serde_json::{Value, json};

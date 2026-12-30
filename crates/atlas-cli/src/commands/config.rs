@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 #[derive(Debug, Subcommand)]
@@ -11,6 +12,8 @@ pub enum ConfigCommands {
     Check {
         #[arg(short, long, default_value = ".")]
         dir: String,
+        #[arg(long)]
+        json: bool,
     },
     /// Print the JSON Schema for atlas.yaml to stdout
     Schema,
@@ -61,8 +64,10 @@ fn print_explain(v: &serde_json::Value) {
         Some(line) => format!("{}:{line}", show(&f["source"])),
         None => show(&f["source"]),
     };
+    let out = Out::stdout();
+    let source = |f: &serde_json::Value| out.dim(&format!("[{}]", from(f)));
     for (name, svc) in v["services"].as_object().into_iter().flatten() {
-        println!("{name}  {}", show(&svc["url"]));
+        println!("  {}  {}", out.strong(name), out.accent(&show(&svc["url"])));
         for key in [
             "port",
             "dir",
@@ -73,21 +78,21 @@ fn print_explain(v: &serde_json::Value) {
             "depends_on",
         ] {
             let f = &svc[key];
-            println!("  {key:<11} {}  [{}]", show(&f["value"]), from(f));
+            println!("    {key:<11} {}  {}", show(&f["value"]), source(f));
         }
         let cmd = &svc["command"];
         println!(
-            "  {:<11} {}  [{}]",
+            "    {:<11} {}  {}",
             "command",
             show(&cmd["written"]),
-            from(cmd)
+            source(cmd)
         );
         if cmd["runs"] != cmd["written"] {
-            println!("  {:<11} {}", "  runs", show(&cmd["runs"]));
+            println!("    {:<11} {}", "  runs", show(&cmd["runs"]));
         }
         for (k, e) in svc["env"].as_object().into_iter().flatten() {
             // i18n-ignore: `env` is the config key and the bracket a source identifier, the words `--json` uses
-            println!("  env {k}={}  [{}]", show(&e["value"]), from(e));
+            println!("    env {k}={}  {}", show(&e["value"]), source(e));
         }
     }
 }
@@ -238,43 +243,64 @@ impl ConfigCommands {
                 }
                 Ok(())
             }
-            Self::Check { dir } => {
-                let root = PathBuf::from(expand_tilde(&dir));
-                let (config, errors) = atlas_config::load_checked(&root)?;
-                if errors.is_empty() {
-                    for w in atlas_config::warnings(&config) {
-                        eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
-                    }
-                    println!(
-                        "{}",
-                        t!(
-                            "cmd_misc_config_valid",
-                            path = root.join("atlas.yaml").display().to_string()
-                        )
-                    );
-                    if config.port_offset > 0 {
-                        let mut ports: Vec<_> = config
-                            .services
-                            .iter()
-                            .filter_map(|(n, s)| Some((n, s.port?)))
-                            .collect();
-                        ports.sort();
-                        println!(
-                            "{}",
-                            t!(
-                                "cmd_misc_config_ports",
-                                offset = u64::from(config.port_offset)
-                            )
-                        );
-                        for (name, port) in ports {
-                            println!("  {name}: {port}");
-                        }
-                    }
-                    return Ok(());
-                }
-                eprintln!("{}", atlas_config::render_errors(&errors, "atlas.yaml"));
-                std::process::exit(1);
-            }
+            Self::Check { dir, json } => check(&dir, json),
         }
     }
+}
+
+/// `atlas config check`: every problem at once; exit 1 when there is one.
+fn check(dir: &str, json: bool) -> Result<()> {
+    let root = PathBuf::from(expand_tilde(dir));
+    let (config, errors) = atlas_config::load_checked(&root)?;
+    if json {
+        let warnings: Vec<String> = atlas_config::warnings(&config)
+            .iter()
+            .map(|w| w.render())
+            .collect();
+        let errors: Vec<_> = errors
+            .iter()
+            .map(|e| {
+                serde_json::json!({"file": e.file, "path": e.path, "code": e.code,
+                                "args": e.args, "message": e.message})
+            })
+            .collect();
+        let ok = errors.is_empty();
+        println!(
+            "{}",
+            serde_json::json!({"ok": ok, "errors": errors, "warnings": warnings})
+        );
+        if !ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if errors.is_empty() {
+        for w in atlas_config::warnings(&config) {
+            eprintln!("{} {}", atlas_i18n::chrome::warning(), w.render());
+        }
+        let valid = t!(
+            "cmd_misc_config_valid",
+            path = atlas_look::tilde(&root.join("atlas.yaml"))
+        );
+        println!("{}", Out::stdout().said(Mark::Done, &valid));
+        if config.port_offset > 0 {
+            let mut ports: Vec<_> = config
+                .services
+                .iter()
+                .filter_map(|(n, s)| Some((n, s.port?)))
+                .collect();
+            ports.sort();
+            let offset = t!(
+                "cmd_misc_config_ports",
+                offset = u64::from(config.port_offset)
+            );
+            println!("    {}", Out::stdout().dim(&offset));
+            for (name, port) in ports {
+                println!("    {name}: {port}");
+            }
+        }
+        return Ok(());
+    }
+    eprintln!("{}", atlas_config::render_errors(&errors, "atlas.yaml"));
+    std::process::exit(1);
 }

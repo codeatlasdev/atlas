@@ -34,14 +34,19 @@ struct Project {
 
 impl Project {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::under("atlas")
+    }
+
+    /// A project in a folder whose name starts with `prefix`.
+    fn under(prefix: &str) -> Self {
+        let dir = tempfile::Builder::new().prefix(prefix).tempdir().unwrap();
         let token = format!(
             "rt{}",
             dir.path()
                 .file_name()
                 .unwrap()
                 .to_string_lossy()
-                .replace(['.', '_'], "")
+                .replace(['.', '_', '-'], "")
         );
         std::fs::write(
             dir.path().join("atlas.yaml"),
@@ -239,9 +244,10 @@ fn detach_status_attach_control_detach_down() {
     let out = p.atlas_ok(&["dev", "--detach"]);
     assert!(out.contains("atlas runner started (pid "), "{out}");
     assert!(
-        out.contains("attach: atlas dev") && out.contains("stop: atlas down"),
+        out.contains("attach: atlas dev") && out.contains("stop: atlas dev stop"),
         "{out}"
     );
+    assert!(out.contains("atlas dev status"), "{out}");
     let pid = p.runner_pid().expect("runner wrote its status file");
     assert!(alive(pid), "runner outlives the command that started it");
     // What the cleanup trusts before a SIGKILL: this pid is this project's runner, and this test process is not.
@@ -384,6 +390,23 @@ fn detach_status_attach_control_detach_down() {
     );
     let st = p.atlas(&["dev", "--status"]);
     assert_eq!(st.status.code(), Some(3));
+}
+
+// #1475: `<root>/.logs/atlas.sock` was longer than a socket path may be (103 bytes on macOS), as in a worktree folder
+// named after an issue: the runner ran, and every command said it did not.
+#[test]
+fn a_project_in_a_very_deep_folder_is_controlled_like_any_other() {
+    let p = Project::under(&format!("wt-{}-", "a-long-issue-title-".repeat(6)));
+    assert!(p.sock().as_os_str().len() > 108);
+    p.atlas_ok(&["dev", "--detach"]);
+    let pid = p.runner_pid().unwrap();
+    let status = p.atlas_ok(&["dev", "--status"]);
+    assert!(status.contains("api"), "{status}");
+    assert!(p.sock().exists());
+
+    p.atlas_ok(&["down"]);
+    assert!(!alive(pid));
+    assert!(p.sock().symlink_metadata().is_err());
 }
 
 #[test]

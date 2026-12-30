@@ -25,6 +25,9 @@ export class InviteForm {
 	created = $state<Created | null>(null);
 	/** The role table of the server (`member_list.roles`): what each choice allows, in the hint under it. */
 	roles = $state<RoleRow[]>([]);
+	/** Unix ms the reply came: the short code's ten minutes count from here. */
+	madeAt = $state(0);
+	renewing = $state(false);
 	/** Why it failed, in the app's language (a coded rejection is already worded; anything else is hostd's own text). */
 	error = $state("");
 
@@ -71,11 +74,28 @@ export class InviteForm {
 				...(note ? { note } : {}),
 			});
 			this.created = c;
+			this.madeAt = Date.now();
 			this.phase = "done";
 			this.onCreated?.(c);
 		} catch (e) {
 			this.error = messageOf(e);
 			this.phase = "failed";
+		}
+	};
+
+	/** A new short code for the invite on screen. It takes a new secret, so the link made before stops working. */
+	renew = async () => {
+		const id = this.created?.invite.id;
+		if (!id || this.renewing) return;
+		this.renewing = true;
+		this.error = "";
+		try {
+			this.created = await hostCall<Created>("invite_renew", { host: this.server(), id });
+			this.madeAt = Date.now();
+		} catch (e) {
+			this.error = messageOf(e);
+		} finally {
+			this.renewing = false;
 		}
 	};
 

@@ -34,6 +34,41 @@ function feature(cap: string): string {
 	}
 }
 
+/** A `computer.*` refusal of hostd: the computers of one person. */
+function renderComputer(code: string, s: (k: string) => string | undefined): string | undefined {
+	const computer = s("computer") ?? "";
+	const name = s("name");
+	const why = s("why") ?? "";
+	switch (code) {
+		case "computer.unknown":
+			return m.hostd_computer_unknown({ computer });
+		case "computer.ambiguous":
+			return m.hostd_computer_ambiguous({ computer });
+		case "computer.unreachable":
+			return name ? m.hostd_computer_unreachable({ name, why }) : m.hostd_computer_no_answer({ why });
+		case "computer.removed":
+			return m.hostd_computer_removed({ name: name ?? "" });
+		case "computer.needs_person":
+			return m.hostd_computer_needs_person();
+		case "computer.bad_link":
+			return m.hostd_computer_bad_link();
+		case "computer.bad_code":
+			return m.hostd_computer_bad_code();
+		case "computer.code_unknown":
+			return m.hostd_computer_code_unknown();
+		case "computer.offline":
+			return m.hostd_computer_offline();
+		case "computer.not_confirmed":
+			return m.hostd_computer_not_confirmed();
+		case "computer.outdated":
+			return m.hostd_computer_outdated();
+		case "computer.ssh":
+			return m.hostd_computer_ssh({ why });
+		default:
+			return undefined;
+	}
+}
+
 /** A request hostd refused or could not do: a file, a program, an argument. */
 function renderRequest(code: string, s: (k: string) => string | undefined): string | undefined {
 	switch (code) {
@@ -132,6 +167,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_input_full();
 		case "agent.busy":
 			return m.hostd_wire_agent_busy();
+		case "term.agent_refused":
+			return m.hostd_wire_term_agent_refused();
+		case "mail.refused":
+			return m.hostd_wire_mail_refused();
 		case "hostd.updating":
 			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {
@@ -449,7 +488,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		default:
-			return renderRequest(code, s) ?? renderChat(code, s);
+			return renderRequest(code, s) ?? renderChat(code, s) ?? renderComputer(code, s);
 	}
 }
 
@@ -458,7 +497,7 @@ export class HostError extends Error {
 	readonly code: string;
 	readonly args: Record<string, unknown>;
 	/**
-	 * The failure as machine output (the control socket behind `atlas wt rm --json`): the stable code and hostd's
+	 * The failure as machine output (the control socket behind `atlas work done --json`): the stable code and hostd's
 	 * English, never the app's language, which is what `message` is in.
 	 */
 	readonly machine: string;

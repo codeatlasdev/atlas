@@ -18,6 +18,10 @@
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { discardGuard } from "#lib/discardGuard.ts";
+	import { useNow } from "#lib/clock.svelte.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
+	import RunOn from "#lib/computers/RunOn.svelte";
+	import { cannotStart, runOn } from "#lib/computers/runOn.ts";
 
 	const ADD = "__add__";
 	const PR_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/;
@@ -33,7 +37,27 @@
 	let refs = $state<string[]>([]);
 	let busy = $state(false);
 
-	let repos = $derived(store.sorted.filter((p) => !p.parent));
+	const clock = useNow(1000);
+	/** One entry per project: a copy on another computer is chosen with `Run on`, not listed twice. */
+	let repos = $derived(
+		store.sorted.filter(
+			(p) =>
+				!p.parent &&
+				(p.id === repoId ||
+					!computers.elsewhere(p.computer) ||
+					!store.projects.some(
+						(q) =>
+							!q.parent &&
+							q.id !== p.id &&
+							!computers.elsewhere(q.computer) &&
+							(p.key ? q.key === p.key : q.name === p.name),
+					)),
+		),
+	);
+	const run = $derived(runOn(repoId, store.projects, computers.list, computers.remembered, clock.now));
+	/** The project the worktree is made in: the copy on the computer chosen. */
+	const target = $derived(run.shown ? run.chosen?.project?.id : repoId);
+	const problem = $derived(cannotStart(run));
 	let agentOptions = $derived([
 		...agents.list.filter((a) => a.installed).map((a) => ({ value: a.id, label: a.label })),
 		{ value: "blank", label: m.git_new_worktree_dialog_blank_terminal() },
@@ -96,10 +120,11 @@
 	}
 
 	async function create() {
-		if (!repoId || repoId === ADD || busy) return;
+		if (!repoId || repoId === ADD || busy || problem || !target) return;
 		busy = true;
 		const mine = opened;
 		const typed = fields();
+		const at = target;
 		let pr: number | undefined;
 		let n = name.trim();
 		let p = prompt.trim();
@@ -109,7 +134,7 @@
 			pr = Number(prm[1]);
 			n = "";
 		} else if (ism) {
-			const root = store.projects.find((x) => x.id === repoId)?.root ?? "";
+			const root = store.projects.find((x) => x.id === at)?.root ?? "";
 			const r = await host
 				.exec(root, ["gh", "issue", "view", ism[1], "--json", "title,body"])
 				.catch(() => null);
@@ -125,7 +150,7 @@
 		worktrees.newDialog.open = false;
 		busy = false;
 		const id = await worktrees.create({
-			repoId,
+			repoId: at,
 			name: n,
 			pr,
 			branch: branch.trim() || undefined,
@@ -162,6 +187,7 @@
 			]}
 			onchange={(v) => typeof v === "string" && pickRepo(v)}
 		/>
+		<RunOn r={run} projectId={repoId} />
 		<TextField
 			label={m.git_new_worktree_dialog_name()}
 			bind:value={name}
@@ -208,7 +234,7 @@
 		<Button variant="ghost" onclick={() => (worktrees.newDialog.open = false)}>
 			{m.common_action_cancel()}
 		</Button>
-		<Button disabled={!repoId || repoId === ADD || busy} onclick={create}>
+		<Button disabled={!repoId || repoId === ADD || busy || !!problem} onclick={create}>
 			{m.git_create_pr_dialog_create()}
 		</Button>
 	{/snippet}

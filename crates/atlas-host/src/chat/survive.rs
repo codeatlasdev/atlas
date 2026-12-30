@@ -26,7 +26,7 @@ use super::record::SendState;
 use super::session::driver_for;
 use super::session::{Cx, Inner};
 #[cfg(unix)]
-use crate::crew::run_events::RunEvent;
+use crate::engine_events::RunEvent;
 #[cfg(unix)]
 use crate::server::Hub;
 
@@ -128,7 +128,7 @@ impl Inner {
         ) else {
             return false;
         };
-        self.driver = driver_for(self.adapter, &self.record);
+        self.driver = driver_for(self.adapter.as_ref(), &self.record);
         self.driver.restore(state);
         self.epoch = epoch;
         self.engine = Some(engine);

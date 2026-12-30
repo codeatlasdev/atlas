@@ -15,6 +15,7 @@ pub mod desktop_ctl;
 pub mod distro;
 pub mod domain;
 pub mod error;
+pub mod exec;
 pub mod filelist;
 pub mod fingerprint;
 pub mod fs;
@@ -44,6 +45,7 @@ pub mod project_root;
 pub mod proxy;
 pub mod redact;
 pub mod release_verify;
+pub mod repo;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod scaling;
 pub mod seed;

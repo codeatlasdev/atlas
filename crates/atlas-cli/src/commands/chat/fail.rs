@@ -162,17 +162,21 @@ impl Fail {
                 .to_string(),
             );
         } else {
-            eprintln!(
-                "{} {} [{}]",
-                atlas_i18n::chrome::error(),
-                self.sentence(),
-                self.code
-            );
+            // A person gets the sentence and the command; a pipe keeps the code an agent branches on.
+            let drawn = atlas_i18n::chrome::drawn();
+            let error = atlas_i18n::chrome::error();
+            match drawn {
+                Some(_) => eprintln!("{error} {}", self.sentence()),
+                None => eprintln!("{error} {} [{}]", self.sentence(), self.code),
+            }
             if let Some(runs) = self.args.get("runs") {
                 runs_lines(runs, |l| eprintln!("{l}"));
             }
             if let Some(next) = self.next_command() {
-                eprintln!("{}", t!("cmd_chat_next", command = next));
+                match drawn {
+                    Some(out) => eprintln!("{}", out.next(&next, "")),
+                    None => eprintln!("{}", t!("cmd_chat_next", command = next)),
+                }
             }
         }
         std::process::exit(self.exit_code());

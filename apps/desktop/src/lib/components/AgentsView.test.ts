@@ -6,7 +6,7 @@ import { tauriMock } from "../../../test/tauri.ts";
 
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../test/uiKit.ts")).useRealKit("Select", "EmptyState", "Card");
+await (await import("../../../test/uiKit.ts")).useRealKit("Select", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
@@ -38,7 +38,7 @@ afterAll(() => {
 });
 
 test("clicking the activity of a closed tab opens the worktree it happened in", () => {
-	app = flushSync(() => mount(AgentsView, { target, props: { mode: "agents" } }));
+	app = flushSync(() => mount(AgentsView, { target, props: {} }));
 	ws.view = "agents";
 	target.querySelector("button.line").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	flushSync();
@@ -51,7 +51,7 @@ test("a session whose tab and worktree are both gone has nowhere to go, and its 
 	ws.doc.feed = [{ ts: 1, worktreeId: "removed", tabId: "gone", agent: "omp", state: "done", text: "Bye" }];
 	const host = document.createElement("div");
 	document.body.append(host);
-	const view = flushSync(() => mount(AgentsView, { target: host, props: { mode: "agents" } }));
+	const view = flushSync(() => mount(AgentsView, { target: host, props: {} }));
 	expect(host.querySelector("button.line").disabled).toBe(true);
 	unmount(view);
 	host.remove();
@@ -66,7 +66,7 @@ test("every open agent is listed, whatever its state, and opens from there", () 
 	ws.doc.feed = [];
 	const host = document.createElement("div");
 	document.body.append(host);
-	const view = flushSync(() => mount(AgentsView, { target: host, props: { mode: "agents" } }));
+	const view = flushSync(() => mount(AgentsView, { target: host, props: {} }));
 	expect([...host.querySelectorAll("button.line")].map((b) => b.querySelector("b").textContent)).toEqual([
 		"omp",
 	]);
@@ -74,10 +74,10 @@ test("every open agent is listed, whatever its state, and opens from there", () 
 	host.remove();
 });
 
-const show = (mode) => {
+const show = () => {
 	const host = document.createElement("div");
 	document.body.append(host);
-	const view = flushSync(() => mount(AgentsView, { target: host, props: { mode } }));
+	const view = flushSync(() => mount(AgentsView, { target: host, props: {} }));
 	return { host, done: () => (unmount(view), host.remove()) };
 };
 
@@ -86,7 +86,7 @@ const show = (mode) => {
 test("a new event adds a row and leaves the others alone", () => {
 	ws.doc.tabs = [];
 	ws.doc.feed = [{ ts: 1, worktreeId: "w", tabId: "a", agent: "omp", state: "done" }];
-	const { host, done } = show("agents");
+	const { host, done } = show();
 	const row = host.querySelector("button.line");
 	row.focus();
 	ws.pushFeed({ ts: 2, worktreeId: "w", tabId: "b", agent: "omp", state: "working" });
@@ -108,7 +108,7 @@ test("the age of an agent's state moves with the clock", () => {
 	ws.doc.tabs = [
 		{ id: "idle1", worktreeId: "w", kind: "terminal", agent: "omp", pty: "p", createdAt: 95_000 },
 	];
-	const { host, done } = show("dashboard");
+	const { host, done } = show();
 	expect(host.textContent).toContain("5s");
 	jest.setSystemTime(220_000);
 	clock.refresh();

@@ -62,7 +62,7 @@ pub(crate) struct Builtin {
 }
 
 /// Every tool of hostd's own MCP server (`crew::mcp`): a test keeps this list and `tools/list` the same.
-pub(crate) const BUILTIN: [Builtin; 19] = [
+pub(crate) const BUILTIN: [Builtin; 21] = [
     Builtin {
         name: "approve",
         group: "approval",
@@ -139,6 +139,14 @@ pub(crate) const BUILTIN: [Builtin; 19] = [
         name: "gate",
         group: "gate",
     },
+    Builtin {
+        name: "atlas_agents",
+        group: "agents",
+    },
+    Builtin {
+        name: "atlas_agent_send",
+        group: "agents",
+    },
 ];
 
 /// The tool of hostd's own server that the agent route `sub` serves, or `None` for a route that is not one of its tools
@@ -146,7 +154,9 @@ pub(crate) const BUILTIN: [Builtin; 19] = [
 pub(crate) fn route_tool(sub: &str, body: &Value) -> Option<String> {
     match sub {
         "set_profile" | "capture" | "locate" | "ui_gate" | "set_ui" | "delegate"
-        | "task_status" | "my_tasks" | "gate" => Some(sub.to_string()),
+        | "task_status" | "my_tasks" | "gate" | "atlas_agents" | "atlas_agent_send" => {
+            Some(sub.to_string())
+        }
         "dev" => Some(body["tool"].as_str().unwrap_or_default().to_string()),
         _ => None,
     }
@@ -367,9 +377,7 @@ pub(crate) fn kind_of(hub: &Hub, c: &Crewmate, tool: &str) -> Option<Kind> {
         server::Class::External => Kind {
             class: JournalClass::External,
             action: Some(crate::crew::journal::classify::MCP),
-            summary: Some(crate::crew::journal::classify::summarize(&format!(
-                "{server}.{tool}"
-            ))),
+            summary: Some(crate::engine_events::summarize(&format!("{server}.{tool}"))),
         },
     })
 }
@@ -854,6 +862,8 @@ mod tests {
             "my_tasks",
             "gate",
             "set_profile",
+            "atlas_agents",
+            "atlas_agent_send",
         ] {
             assert_eq!(route_tool(r, &none).as_deref(), Some(r));
         }

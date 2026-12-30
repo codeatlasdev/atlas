@@ -1,0 +1,110 @@
+{
+	"mail_agents": {
+		"description": "Messages between agents"
+	},
+	"mail_agents_none": {
+		"description": "Messages between agents"
+	},
+	"mail_all": {
+		"description": "Messages between agents"
+	},
+	"mail_ask": {
+		"description": "Messages between agents"
+	},
+	"mail_between_agents": {
+		"description": "Messages between agents"
+	},
+	"mail_count": {
+		"description": "i18n-allow pt-zero: a pair exists only with a message (mail/view.ts talks)"
+	},
+	"mail_from": {
+		"description": "Messages between agents"
+	},
+	"mail_go_to": {
+		"description": "Messages between agents"
+	},
+	"mail_load_error": {
+		"description": "Messages between agents"
+	},
+	"mail_messages": {
+		"description": "Messages between agents"
+	},
+	"mail_none_body": {
+		"description": "Messages between agents"
+	},
+	"mail_none_title": {
+		"description": "Messages between agents"
+	},
+	"mail_quiet_off_body": {
+		"description": "Messages between agents"
+	},
+	"mail_quiet_off_title": {
+		"description": "Messages between agents"
+	},
+	"mail_quiet_on_body": {
+		"description": "Messages between agents"
+	},
+	"mail_quiet_on_title": {
+		"description": "Messages between agents"
+	},
+	"mail_quiet_switch": {
+		"description": "Accessible name of the on/off switch that lets agents send messages to each other"
+	},
+	"mail_sent_to": {
+		"description": "Messages between agents"
+	},
+	"mail_show_messages": {
+		"description": "Messages between agents"
+	},
+	"mail_spoke": {
+		"description": "Messages between agents"
+	},
+	"mail_state_answered": {
+		"description": "Messages between agents"
+	},
+	"mail_state_delivered": {
+		"description": "Messages between agents"
+	},
+	"mail_state_expired": {
+		"description": "Messages between agents"
+	},
+	"mail_state_read": {
+		"description": "Messages between agents"
+	},
+	"mail_state_refused": {
+		"description": "Messages between agents"
+	},
+	"mail_state_waiting": {
+		"description": "Messages between agents"
+	},
+	"mail_why_away": {
+		"description": "Messages between agents"
+	},
+	"mail_why_busy": {
+		"description": "Messages between agents"
+	},
+	"mail_why_draft": {
+		"description": "Messages between agents"
+	},
+	"mail_why_ended": {
+		"description": "Messages between agents"
+	},
+	"mail_why_limit": {
+		"description": "Messages between agents"
+	},
+	"mail_why_other": {
+		"description": "Messages between agents"
+	},
+	"mail_why_permission": {
+		"description": "Messages between agents"
+	},
+	"mail_why_quiet": {
+		"description": "Messages between agents"
+	},
+	"mail_why_repeat": {
+		"description": "Messages between agents"
+	},
+	"mail_you": {
+		"description": "Messages between agents"
+	}
+}

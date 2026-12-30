@@ -52,6 +52,7 @@ mod recover;
 mod reporting;
 mod review;
 mod session;
+pub(crate) mod side;
 pub(crate) use session::check as session_check;
 mod slots;
 pub(crate) mod spoken;
@@ -103,12 +104,10 @@ pub(crate) use outcome::finish_task as finish_task_for_test;
 #[cfg(all(test, unix))]
 pub(crate) use outcome::store_step as store_step_for_test;
 use outcome::{audit_task, update_task};
-// Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
-#[cfg(all(test, unix))]
-pub(crate) use pty::launch_argv;
-#[cfg(test)]
-pub(crate) use pty::launch_mode;
+// Only Unix-only tests reach them from outside; on Windows they would be unused imports.
 use pty::run_one_pty;
+#[cfg(all(test, unix))]
+pub(crate) use pty::{launch_argv, launch_mode};
 #[cfg(all(test, unix))]
 pub(crate) use recover::TEST_BEFORE_INTERRUPT;
 #[cfg(test)]
@@ -559,6 +558,10 @@ fn ends_without_runner(hub: &Hub, store: &CrewStore, crewmate_id: &str, task_id:
     }
     // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
     if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
+        return true;
+    }
+    // A message still being answered is held outside the queue.
+    if side::cancel(hub, crewmate_id, task_id) {
         return true;
     }
     // A task whose turn ended and is only being cleaned up after keeps the end it had.

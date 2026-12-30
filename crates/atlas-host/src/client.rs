@@ -123,6 +123,16 @@ const LONG_CALL_DEADLINE: Duration = Duration::from_secs(3600);
 /// the list exists so the test can tell "decided" from "forgotten").
 #[cfg(test)]
 const QUICK: &[&str] = &[
+    // One record written; registering hostd to start at login runs on its own, after the reply.
+    "crew_host_start",
+    // The switch that holds agents' messages: memory and one small write.
+    "mail_quiet",
+    // Memory and one small write (`computers.json`, `devices.json`).
+    "computer_confirm",
+    "computer_remove",
+    "computer_rename",
+    "computer_revoke",
+    "computer_share_cancel",
     "chat_answer",
     "chat_debug",
     "chat_draft",
@@ -286,9 +296,7 @@ const QUICK: &[&str] = &[
     "member_prefs_set",
     "member_remove",
     "member_set",
-    "invite_create",
     "invite_list",
-    "invite_renew",
     "invite_revoke",
     "pty_attach",
     "pty_resume_with",
@@ -318,6 +326,28 @@ const QUICK: &[&str] = &[
 /// hugged (they multiply, and drift): [`LONG_CALL_DEADLINE`] only caps a call, and the liveness probe (below) is what
 /// notices a wedged daemon. The note says why a command is not [`QUICK`].
 const LONG: &[&str] = &[
+    // The agent directory reads every terminal's program and the recent chats' records; a message may also be typed
+    // into a terminal or become a crewmate's task. None waits for the answer: `atlas agent ask --wait` polls.
+    "agents",
+    "mail_put",
+    "mail_state",
+    "mail_list",
+    // A session file of any size.
+    "mail_read",
+    // Git, for the repository of the folder.
+    "mail_crew_sees",
+    // A short code: a slow KDF and a record published over the internet.
+    "invite_create",
+    "invite_renew",
+    // Computers: each may dial, run ssh, install Atlas or wait for a person's yes.
+    "computer_add",
+    "computer_allow",
+    "computer_list",
+    "computer_retry",
+    "computer_share",
+    "computer_tunnel",
+    // Reads a folder of whatever size.
+    "folder_list",
     // A project chat's: each waits for an engine to start or to end.
     "chat_close",
     "chat_models",
@@ -1023,6 +1053,9 @@ async fn retire_hostd_within(dir: &Path, grace: Duration, term_wait: Duration) {
     wait_gone(pid, term_wait).await;
 }
 
+mod remote;
+pub use remote::{attach_raw_computer, computer, tunnel};
+
 /// A `pty_attach_raw` connection: `read` yields the pty's raw output (replay first);
 /// EOF when the pty exits. Dropping it detaches.
 pub struct RawPty {
@@ -1058,21 +1091,36 @@ pub async fn attach_raw_at(socket: &Path, token: &str, pty: &str, replay: bool) 
 
 /// One `{"ok":..}` line from hostd, as its `data`; [`HANDSHAKE_DEADLINE`] at most.
 async fn reply_line(r: &mut BufReader<ipc::ReadHalf>) -> Result<Value> {
-    let mut line = String::new();
-    let n = tokio::time::timeout(HANDSHAKE_DEADLINE, r.read_line(&mut line))
-        .await
-        .map_err(|_| {
-            Unanswered(format!(
-                "hostd did not answer within {}s",
-                HANDSHAKE_DEADLINE.as_secs()
-            ))
-        })??;
-    if n == 0 {
-        return Err(closed());
-    }
-    let v: Value = serde_json::from_str(&line)?;
+    reply_within(r, HANDSHAKE_DEADLINE).await
+}
+
+async fn reply_within(r: &mut BufReader<ipc::ReadHalf>, deadline: Duration) -> Result<Value> {
+    let read = async {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if r.read_line(&mut line).await? == 0 {
+                return Err(closed());
+            }
+            let v: Value = serde_json::from_str(&line)?;
+            // A push can get there before the reply: the connection hears broadcasts from its hello on.
+            if v.get("ev").is_none() {
+                return Ok(v);
+            }
+        }
+    };
+    let v = tokio::time::timeout(deadline, read).await.map_err(|_| {
+        Unanswered(format!(
+            "hostd did not answer within {}s",
+            deadline.as_secs()
+        ))
+    })??;
     if v["ok"] != true {
-        return Err(refused(v["error"].as_str().unwrap_or("error")));
+        return Err(if v["code"].is_string() {
+            reply_error(&v)
+        } else {
+            refused(v["error"].as_str().unwrap_or("error"))
+        });
     }
     Ok(v.get("data").cloned().unwrap_or(Value::Null))
 }

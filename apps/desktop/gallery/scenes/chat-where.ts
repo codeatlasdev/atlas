@@ -1,0 +1,58 @@
+import ChatTab from "#lib/components/ChatTab.svelte";
+import { saveDraft } from "#lib/chat/draft.ts";
+import { keepWhere } from "#lib/projectChat/where.ts";
+import { scene } from "../scene.ts";
+import { backend, hostd, loadProjects } from "./common.ts";
+
+/** An empty chat that will work in a new worktree: the branch name comes from what is being written. */
+export default scene({
+	component: () => Promise.resolve({ default: ChatTab }),
+	props: {
+		tab: {
+			id: "t1",
+			worktreeId: "shop",
+			kind: "chat",
+			conversation: "c2",
+			agent: "claude",
+			label: "Claude Code",
+		},
+	},
+	backend: {
+		agent_mail: [],
+		agent_names: [],
+		agent_quiet: false,
+		...backend,
+		git_files: [],
+		git_status: { branch: "main", upstream: null, ab: null, entries: [] },
+		worktree_create: { creation_id: "k" },
+		git_run: { code: 0, stdout: "", stderr: "" },
+		git_diff: { files: [], base: null },
+		host_call: hostd({
+			chat_open: {
+				conversation: "c2",
+				agent: "claude",
+				cwd: "/projects/shop",
+				running: false,
+				released: false,
+				capabilities: { steer: true, models: true, effort: true, modes: true, images: true, terminal: true },
+				options: { model: "opus", mode: "default", modes: ["default", "plan"] },
+				queue: { items: [], paused: false },
+				draft: null,
+				asks: [],
+			},
+			chat_since: { gen: 1, seq: 0, events: [] },
+			chat_models: { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
+			chat_draft: {},
+			chat_list: { chats: [] },
+			chat_send: { state: "accepted", queued: false },
+			chat_release: { session_id: null, argv: ["claude"], cwd: "/projects/shop" },
+			exec: { code: 1, stdout: "", stderr: "" },
+		}),
+	},
+	setup: async () => {
+		await loadProjects();
+		keepWhere("shop", "new");
+		saveDraft("c2", { text: "Add the coupon field to the cart and cover it with a test", images: [] });
+	},
+	frame: "frame-chat",
+});

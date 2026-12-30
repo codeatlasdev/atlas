@@ -1,4 +1,4 @@
-//! Pieces of the self-update shared by `atlas update` and `atlas desktop --sync`:
+//! Pieces of the self-update shared by `atlas update` and `atlas app --sync`:
 //! the single-update lock, the machine-readable progress protocol the app reads, and the
 //! rollback of the CLI when the app could not follow.
 
@@ -14,7 +14,7 @@ use atlas_i18n::t;
 pub const PROGRESS_ENV: &str = "ATLAS_UPDATE_PROGRESS";
 
 /// Set by an `atlas update` that holds [`UpdateLock`] on the child processes it spawns
-/// (`atlas desktop --sync`), so they do not wait on their own parent.
+/// (`atlas app --sync`), so they do not wait on their own parent.
 pub const HOLDS_LOCK_ENV: &str = "ATLAS_UPDATE_HOLDS_LOCK";
 
 /// Phases of an update, in order. The ids are the contract with `apps/desktop/src/lib/updates.ts`.
@@ -334,7 +334,7 @@ mod tests {
         let msg = format!("{e:#}");
         assert!(msg.contains("could not be rolled back"), "{msg}");
         assert!(msg.contains("CLI is v1.1.0"), "{msg}");
-        assert!(msg.contains("atlas desktop --install"), "{msg}");
+        assert!(msg.contains("atlas app --install"), "{msg}");
     }
 
     #[test]

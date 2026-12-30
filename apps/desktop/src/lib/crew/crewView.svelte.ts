@@ -1,14 +1,14 @@
 /**
- * Crew view switcher state: 'chat' (default), 'board', 'attention' (what needs a person, across every crewmate) or
- * 'organization' (groups, teams, who reports to whom and what each is doing, #698).
- * Persisted in localStorage so the chosen view survives reloads.
+ * Which crew view `ws.view === "crew"` shows: 'chat' (default, a crewmate's page), 'board' or 'organization' (groups,
+ * teams, who reports to whom and what each is doing, #698). Persisted in localStorage so it survives reloads; a value
+ * an older version saved ("attention", now the "waiting for you" view) reads as 'chat'.
  */
 
 const LS_KEY = "atlas.crewView";
 
-export type CrewView = "chat" | "board" | "attention" | "organization";
+export type CrewView = "chat" | "board" | "organization";
 
-const VIEWS: CrewView[] = ["chat", "board", "attention", "organization"];
+const VIEWS: CrewView[] = ["chat", "board", "organization"];
 
 class CrewViewStore {
 	// Only known views: a stale saved value (the removed "office") would render an empty panel.

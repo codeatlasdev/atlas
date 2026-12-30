@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::AgentHub;
-use super::hook_auth::{Caller, Verdict, authorize, scrub, via_gateway_ok};
+use super::hook_auth::{Caller, Verdict, authorize, scrub, speaks_as_a_crewmate, via_gateway_ok};
 use crate::paths;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -799,7 +799,7 @@ pub(crate) async fn start(
     }
     let listener = bind_loopback(fixed_port).await?;
     let port = listener.local_addr()?.port();
-    let token = paths::random_hex(24)?;
+    let token = atlas_core::sys::random_hex(24)?;
     *hub.port.lock() = port;
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
@@ -1007,7 +1007,13 @@ async fn serve(
         let valid = parsed.is_some();
         let mut parsed = parsed.unwrap_or(Value::Null);
         let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
-            if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
+            let impostor = matches!(c, Caller::Global)
+                && speaks_as_a_crewmate(&path, &parsed)
+                && crew_hub
+                    .as_ref()
+                    .and_then(|w| w.upgrade())
+                    .is_some_and(|h| !h.crew_host);
+            if !impostor && via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
                 authorize(c, &path, &parsed)
             } else {
                 Verdict::Forbidden
@@ -1031,7 +1037,11 @@ async fn serve(
                     webhook_delivery.as_deref(),
                     raw.as_deref().unwrap_or_default(),
                     &parsed,
-                    bound == Some(true),
+                    bound == Some(true)
+                        // A task's own token names this task and no other (`authorize`): enough for what `mail` tells it.
+                        || (matches!(caller, Some(Caller::Task { .. }))
+                            && (path.ends_with("/atlas_agents")
+                                || path.ends_with("/atlas_agent_send"))),
                 )
                 .await
             } else {
@@ -1351,8 +1361,13 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
         return ("404 Not Found", String::new());
     }
     if !decision {
-        hub.apply(agent, v);
-        return ("204 No Content", String::new());
+        return match hub
+            .apply(agent, v)
+            .and_then(|(pane, _)| hub.mail_for(&pane, agent, v))
+        {
+            Some(mail) => ("200 OK", serde_json::json!({ "mail": mail }).to_string()),
+            None => ("204 No Content", String::new()),
+        };
     }
     // Permission prompt: block until a phone answers (or `DECISION_WAIT`). Hooks without a
     // pane key cannot be routed to a tab, so they get no remote answer.
@@ -1436,6 +1451,16 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
+        "atlas_agents" | "atlas_agent_send" => {
+            let send = subpath == "atlas_agent_send";
+            tool_reply(crate::mail::crewmates::route(
+                hub,
+                crewmate_id,
+                v,
+                send,
+                bound,
+            ))
+        }
         "my_limits" => tool_reply(crate::crew::resources::my_limits(hub, crewmate_id, v)),
         "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
             Ok(c) => (
@@ -2100,6 +2125,9 @@ fn handle_set_profile(
         let name = name.trim().to_string();
         if name.is_empty() || name.len() > 40 {
             return ("400 Bad Request", String::new());
+        }
+        if name != crewmate.name {
+            crewmate.name_changed_at = Some(crate::crew::now_s());
         }
         crewmate.name = name;
     }

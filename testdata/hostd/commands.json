@@ -97,6 +97,10 @@
         "pane"
       ]
     },
+    "agents": {
+      "optional": [],
+      "required": []
+    },
     "agents_overview": {
       "optional": [
         "rev"
@@ -291,6 +295,72 @@
       ],
       "required": [
         "dir"
+      ]
+    },
+    "computer_add": {
+      "optional": [],
+      "required": [
+        "target"
+      ]
+    },
+    "computer_allow": {
+      "optional": [],
+      "required": [
+        "name",
+        "node"
+      ]
+    },
+    "computer_confirm": {
+      "optional": [],
+      "required": [
+        "allow",
+        "request"
+      ]
+    },
+    "computer_list": {
+      "optional": [
+        "probe"
+      ],
+      "required": []
+    },
+    "computer_remove": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_rename": {
+      "optional": [
+        "computer"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "computer_retry": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_revoke": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_share": {
+      "optional": [],
+      "required": []
+    },
+    "computer_share_cancel": {
+      "optional": [],
+      "required": []
+    },
+    "computer_tunnel": {
+      "optional": [],
+      "required": [
+        "computer"
       ]
     },
     "crew_agui_engine_get": {
@@ -509,7 +579,9 @@
       "required": []
     },
     "crew_github_login_start": {
-      "optional": [],
+      "optional": [
+        "workflows"
+      ],
       "required": []
     },
     "crew_github_logout": {
@@ -517,6 +589,10 @@
       "required": []
     },
     "crew_github_status": {
+      "optional": [],
+      "required": []
+    },
+    "crew_host_start": {
       "optional": [],
       "required": []
     },
@@ -1041,6 +1117,7 @@
         "dictated",
         "follow_up_of",
         "read_only",
+        "route",
         "tz",
         "ui"
       ],
@@ -1130,6 +1207,12 @@
         "argv",
         "cwd"
       ]
+    },
+    "folder_list": {
+      "optional": [
+        "path"
+      ],
+      "required": []
     },
     "fs_list": {
       "optional": [],
@@ -1511,6 +1594,48 @@
         "name"
       ]
     },
+    "mail_crew_sees": {
+      "optional": [
+        "on"
+      ],
+      "required": [
+        "cwd"
+      ]
+    },
+    "mail_list": {
+      "optional": [
+        "before",
+        "take",
+        "who"
+      ],
+      "required": []
+    },
+    "mail_put": {
+      "optional": [],
+      "required": [
+        "message"
+      ]
+    },
+    "mail_quiet": {
+      "optional": [
+        "on"
+      ],
+      "required": []
+    },
+    "mail_read": {
+      "optional": [],
+      "required": [
+        "who"
+      ]
+    },
+    "mail_state": {
+      "optional": [
+        "take"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "member_add": {
       "optional": [
         "github"
@@ -1791,7 +1916,9 @@
       ]
     },
     "pty_write": {
-      "optional": [],
+      "optional": [
+        "from_agent"
+      ],
       "required": [
         "data",
         "pty"

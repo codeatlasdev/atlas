@@ -30,7 +30,9 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { crewView } from "#lib/crew/crewView.svelte.ts";
-import { openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
+import { crewNav, openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
+import { showView } from "#lib/crew/crewViews.ts";
+import { goProject } from "#lib/place/go.ts";
 import {
 	docks,
 	toggleAllDocks,
@@ -161,8 +163,7 @@ function paletteCommands(): Command[] {
 			id: "atlas::Jump",
 			on: "anywhere",
 			label: () => m.shell_commands_jump(),
-			// One ⌘K: in the Crew workspace it jumps between crewmates, elsewhere between worktrees and terminals.
-			run: () => (ws.appMode === "crew" ? (palettes.crew = true) : (palettes.jump = true)),
+			run: () => (palettes.jump = true),
 		},
 		{
 			id: "file_finder::Toggle",
@@ -187,6 +188,15 @@ function paletteCommands(): Command[] {
 
 const hasLocalWt = () => !!ws.selected && !ws.selected.hostId;
 
+/** A command that starts something: in the selected project on the computer `Run on` chose (`startIn.ts`). */
+const starting = (start: (id: string) => unknown) => () => {
+	const id = ws.selected!.id;
+	void import("#lib/computers/startIn.ts").then(async ({ startIn }) => {
+		const there = await startIn(id);
+		if (there) await start(there);
+	});
+};
+
 /** The agent tab in front, when its agent has a chat. */
 function activeAgentTab() {
 	const w = ws.selected;
@@ -201,7 +211,7 @@ function chatCommands(): Command[] {
 			id: "atlas::NewAgentChat",
 			on: PROJECTS,
 			label: () => m.project_chat_new(),
-			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(ws.selected!.id)),
+			run: starting((id) => import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(id))),
 			when: hasLocalWt,
 		},
 		{
@@ -243,17 +253,17 @@ function tabCommands(): Command[] {
 			id: "workspace::NewTerminal",
 			on: PROJECTS,
 			label: () => m.shell_commands_new_terminal(),
-			run: () => void ws.newTerminal(ws.selected!.id),
+			run: starting((id) => ws.newTerminal(id)),
 			when: hasWt,
 		},
 		{
 			id: "atlas::NewAgentSession",
 			on: IDE,
 			label: () => m.shell_commands_new_agent_session(),
-			// From Agents or the Dashboard (their "new session" button) the session shows where it starts.
+			// From Agents or a project's page (their "new session" button) the session shows where it starts.
 			run: () => {
 				ws.view = "worktree";
-				void agents.launch(ws.selected!.id, undefined, { ask: true });
+				starting((id) => agents.launch(id, undefined, { ask: true }))();
 			},
 			when: hasWt,
 		},
@@ -307,9 +317,9 @@ function tabCommands(): Command[] {
 			id: "pane::ActivateLastItem",
 			on: ["projects", "crew"],
 			label: () => m.shell_commands_go_to_last_tab(),
-			// In the Crew workspace the same chord picks the last crewmate of the sidebar.
-			run: () => (ws.appMode === "crew" ? openNthCrewmate("last") : ws.activateNth(ws.selected!.id, 9)),
-			when: () => (ws.appMode === "crew" ? crew.sidebarOrder.length > 0 : hasWt()),
+			// With a crewmate on screen the same chord picks the last crewmate of the sidebar.
+			run: () => (ws.view === "crew" ? openNthCrewmate("last") : ws.activateNth(ws.selected!.id, 9)),
+			when: () => (ws.view === "crew" ? crew.sidebarOrder.length > 0 : hasWt()),
 		},
 		{
 			id: "pane::SplitRight",
@@ -348,7 +358,7 @@ function closeCommands(): Command[] {
 		{
 			id: "pane::CloseActiveItem",
 			on: "anywhere",
-			// The Crew, Agents and the Dashboard have no tabs: there it is just "Close".
+			// Only the workbench and the loose files have tabs: elsewhere it is just "Close".
 			label: () =>
 				surface() === "projects" || surface() === "file"
 					? m.shell_commands_close_tab()
@@ -423,17 +433,22 @@ function viewCommands(): Command[] {
 			label: () => m.shell_commands_agents(),
 			run: () => (ws.view = ws.view === "agents" ? "worktree" : "agents"),
 		},
+		// These two ids are what older versions bound to the Dashboard and to the Crew switch: a person's keys still work.
 		{
 			id: "atlas::Dashboard",
 			on: IDE,
-			label: () => m.shell_commands_dashboard(),
-			run: () => (ws.view = "dashboard"),
+			label: () => m.place_command_project(),
+			run: goProject,
 		},
 		{
 			id: "atlas::ToggleCrewWorkspace",
 			on: "anywhere",
-			label: () => m.shell_commands_crew(),
-			run: () => (ws.appMode = ws.appMode === "crew" ? "ide" : "crew"),
+			label: () => m.place_command_crew(),
+			run: () => {
+				if (ws.view === "crew") return goProject();
+				showView("chat");
+				if (!crew.selected) openNthCrewmate(1);
+			},
 		},
 		{
 			id: "atlas::ReplayCrewOnboarding",
@@ -443,18 +458,53 @@ function viewCommands(): Command[] {
 		},
 		{
 			id: "atlas::ToggleCrewBoard",
-			on: ["crew"],
+			on: "anywhere",
 			label: () => m.shell_commands_crew_toggle_board(),
-			run: () => {
-				crewView.value = crewView.value === "chat" ? "board" : "chat";
-			},
-			when: () => ws.appMode === "crew",
+			run: () => showView(ws.view === "crew" && crewView.value === "board" ? "chat" : "board"),
+			when: () => ws.view === "crew" || crew.activeCrewmates.length > 0,
 		},
 		{
 			id: "atlas::NewWorktree",
 			on: IDE,
 			label: () => m.shell_commands_new_worktree(),
 			run: () => (worktrees.newDialog = { open: true, repoId: null }),
+		},
+	]);
+}
+
+/** A crewmate's own page is offered only with its conversation on screen, under its name. */
+const openMate = () =>
+	ws.view === "crew" && crewView.value === "chat" && !crewNav.panel ? crew.selectedCrewmate : undefined;
+
+function crewmateCommands(): Command[] {
+	const act = (action: "profile" | "rename") => () => {
+		const open = crew.selected!;
+		void import("#lib/crew/workspace/actions.svelte.ts").then(({ handleContextAction }) =>
+			handleContextAction(open.hostKey, open.crewmateId, action),
+		);
+	};
+	return named([
+		{
+			id: "atlas::CrewmateProfile",
+			on: ["crew"],
+			label: () => m.place_profile_of({ name: openMate()?.name ?? "" }),
+			run: act("profile"),
+			when: () => !!openMate(),
+		},
+		{
+			id: "atlas::RenameCrewmate",
+			on: ["crew"],
+			label: () => m.place_rename_of({ name: openMate()?.name ?? "" }),
+			run: act("rename"),
+			when: () => !!openMate(),
+		},
+		{
+			id: "atlas::NewCrewGroup",
+			on: "anywhere",
+			label: () => m.crew_workspace_sidebar_new_group(),
+			run: () => void import("#lib/crew/org/groupActions.svelte.ts").then(({ newGroup }) => newGroup()),
+			// A group is kept by a server: with none that answers there is nothing to make it on.
+			when: () => crew.servers.some((h) => h.key !== "" && crew.connOf(h) === "ok"),
 		},
 	]);
 }
@@ -475,9 +525,9 @@ function numberedCommands(): Command[] {
 			id: `pane::ActivateItem${n}`,
 			on: ["projects", "crew"],
 			label: () => m.shell_commands_go_to_tab({ n }),
-			// ⌘n: the n-th tab in the IDE, the n-th crewmate of the sidebar in the Crew workspace (where there are no tabs).
-			run: () => (ws.appMode === "crew" ? openNthCrewmate(n) : ws.activateNth(ws.selected!.id, n)),
-			when: () => (ws.appMode === "crew" ? !!crew.sidebarOrder[n - 1] : hasWt()),
+			// ⌘n: the n-th tab of the workbench, or with a crewmate on screen the n-th crewmate of the sidebar.
+			run: () => (ws.view === "crew" ? openNthCrewmate(n) : ws.activateNth(ws.selected!.id, n)),
+			when: () => (ws.view === "crew" ? !!crew.sidebarOrder[n - 1] : hasWt()),
 		});
 	for (let n = 1; n <= 6; n++)
 		list.push({
@@ -590,6 +640,7 @@ export function shellCommands(): Command[] {
 		...paletteCommands(),
 		...panelCommands(),
 		...viewCommands(),
+		...crewmateCommands(),
 		...tabCommands(),
 		...closeCommands(),
 		...gitCommands(),

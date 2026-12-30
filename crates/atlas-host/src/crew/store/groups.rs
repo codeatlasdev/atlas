@@ -99,16 +99,20 @@ impl Group {
         }
     }
 
-    /// Whether the repository at `url` (any form [`normalize_repo_url`] reads, or a `git@github.com:` one) is one of
-    /// this group's projects. A group with no projects bounds nothing. A URL that is not a repository URL is outside
-    /// a bounded group. Compared as normalized strings, GitHub's case-insensitive names included.
+    /// Whether the repository at `url` (any spelling, [`atlas_core::repo::key`]) is one of this group's projects. A
+    /// group with no projects bounds nothing. A URL that names no repository is outside a bounded group.
     pub fn allows(&self, url: &str) -> bool {
         if self.projects.is_empty() {
             return true;
         }
-        let url = crate::crew::project::ssh_to_https(url.trim());
-        normalize_repo_url(&url)
-            .is_ok_and(|n| self.projects.iter().any(|p| p.eq_ignore_ascii_case(&n)))
+        atlas_core::repo::key(url).is_some_and(|k| self.keys().any(|p| p == k))
+    }
+
+    /// The keys of the group's projects.
+    pub fn keys(&self) -> impl Iterator<Item = String> + '_ {
+        self.projects
+            .iter()
+            .filter_map(|p| atlas_core::repo::key(p))
     }
 
     /// [`Group::allows`] for a GitHub `owner/name`, which is what a GitHub automation and a GitHub event call a
@@ -233,7 +237,7 @@ pub fn normalize_projects(raw: &[String]) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::with_capacity(raw.len());
     for r in raw {
         let n = normalize_repo_url(r).map_err(|e| format!("{r}: {e}"))?;
-        if !out.contains(&n) {
+        if !out.iter().any(|o| atlas_core::repo::same(o, &n)) {
             out.push(n);
         }
     }

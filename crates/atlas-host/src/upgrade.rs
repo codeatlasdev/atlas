@@ -70,7 +70,7 @@ pub(crate) fn announce(hub: &Hub, to: Option<&str>, by: Option<&str>) {
     *hub.upgrading.lock() = Some((std::time::Instant::now(), v.clone()));
     v["ev"] = json!(crate::crew::events::CrewEvent::HostdUpgrading.name());
     hub.broadcast(v.to_string());
-    if hub.crew_host {
+    if hub.hosts_crew() {
         let tg = &hub.crew.telegram;
         tg.send_message(
             crate::crew::telegram::To::chats(&tg.chats_of(crate::crew::members::OWNER)),
@@ -158,7 +158,7 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         .stdout(log.try_clone()?)
         .stderr(log);
     // The successor must outlive us and the app.
-    crate::exec::new_session(&mut cmd);
+    atlas_core::exec::new_session(&mut cmd);
     let mut child = cmd
         .spawn()
         // i18n-ignore: context of an error chain (the program being started), read in logs and in the detail of `hostd.upgrade_failed`

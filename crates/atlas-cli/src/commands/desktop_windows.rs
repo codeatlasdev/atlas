@@ -1,4 +1,4 @@
-//! Windows side of `atlas desktop`: the app ships as a per-user installer
+//! Windows side of `atlas app`: the app ships as a per-user installer
 //! (`Atlas-<version>-<platform>-setup.exe`, NSIS), run silently into `%LOCALAPPDATA%\Atlas`: no
 //! admin rights, a Start menu entry, and an uninstaller in Settings › Apps like any Windows app.
 

@@ -47,7 +47,15 @@ export function still() {
 	document.head.append(style);
 }
 
-export const controls = () => all(CONTROLS).filter((e) => !e.parentElement?.closest("button, a[href]"));
+/** Behind an open modal dialog nothing is to be pressed: only what is in it, or in a popover over it. */
+export const controls = () => {
+	const modal = [...document.querySelectorAll("dialog:modal")].at(-1);
+	return all(CONTROLS).filter(
+		(e) =>
+			(!modal || modal.contains(e) || !!e.closest(":popover-open")) &&
+			!e.parentElement?.closest("button, a[href]"),
+	);
+};
 export const fields = () => all(FIELDS).filter((e) => !(e as HTMLInputElement).readOnly);
 export const dialogs = () => all(DIALOGS).length;
 

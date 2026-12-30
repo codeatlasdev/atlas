@@ -1,0 +1,23 @@
+{
+	"cmd_github_account": "atlas crew github: the gh account of the server.",
+	"cmd_github_app": "atlas crew github: the app of the server.",
+	"cmd_github_ci_status": "atlas crew github: capability row.",
+	"cmd_github_clone": "atlas crew github: capability row.",
+	"cmd_github_comment_prs": "atlas crew github: capability row.",
+	"cmd_github_none": "atlas crew github: no sign-in and no app.",
+	"cmd_github_old": "atlas crew github against an old crew server.",
+	"cmd_github_open_prs": "atlas crew github: capability row.",
+	"cmd_github_title": "First line of atlas crew github. {server} is the SSH target.",
+	"cmd_github_why_app_not_installed": "atlas crew github: why a row fails.",
+	"cmd_github_why_app_permission": "atlas crew github: why a row fails.",
+	"cmd_github_why_gh_missing": "atlas crew github: why a row fails.",
+	"cmd_github_why_isolated": "atlas crew github: why a row fails.",
+	"cmd_github_why_no_access": "atlas crew github: why a row fails.",
+	"cmd_github_why_not_connected": "atlas crew github: why a row fails.",
+	"cmd_github_why_org_approval": "atlas crew github: why a row fails.",
+	"cmd_github_why_read_only": "atlas crew github: why a row fails.",
+	"cmd_github_why_scope": "atlas crew github: why a row fails.",
+	"cmd_github_why_sso": "atlas crew github: why a row fails.",
+	"cmd_github_why_unreachable": "atlas crew github: why a row fails.",
+	"cmd_github_workflow_refused": "atlas crew github: after GitHub refused such a push."
+}

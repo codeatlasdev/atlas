@@ -344,7 +344,11 @@ impl AtlasCommand for ResourcesArgs {
             (Scope::Server, _) => server_lines(&reply),
             (Scope::Crewmate(_), None) => crewmate_lines(&reply),
             _ => {
-                println!("\x1b[32m✓\x1b[0m {}", t!("cmd_crew_resources_saved"));
+                println!(
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
+                    t!("cmd_crew_resources_saved")
+                );
                 return Ok(());
             }
         };

@@ -55,6 +55,9 @@ export interface InviteRecord {
 export interface Created {
 	invite: InviteRecord;
 	token: string;
+	/** `K7QF2-M9XTP`: finds the server by itself, for ten minutes. Absent from an older server. */
+	short_code?: string;
+	short_expires_in_s?: number;
 	/** The token grouped for reading aloud: `ABCD-EFGH-JKMN-PQRS`. */
 	code: string;
 	/** The join page, with the invite in its `#` fragment: what is shared and what the QR code holds. */

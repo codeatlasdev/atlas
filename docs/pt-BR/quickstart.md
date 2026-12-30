@@ -1,7 +1,7 @@
 ---
 title: "Quickstart"
 source: quickstart.md
-source_sha: "390ebbf109ff14a86638f520457e1ccf5209153d"
+source_sha: "bf8ec2b338980490c52be936c0d432a813ead67d"
 translation: machine
 ---
 
@@ -66,7 +66,7 @@ Outras formas de rodar o mesmo ambiente:
 | Comando | Uso |
 |---|---|
 | `atlas dev web` | inicia o `web` e o que ele tem em `depends_on`; o resto aparece como `fora` |
-| `atlas dev --detach` | inicia em um runner em segundo plano e volta ao prompt; rode `atlas dev` para anexar e `atlas down` para parar |
+| `atlas dev --detach` | inicia em um runner em segundo plano e volta ao prompt; rode `atlas dev` para anexar e `atlas dev stop` para parar |
 | `atlas dev --headless` | sem TUI, logs na saída padrão, ainda controlável por MCP |
 | `atlas dev --ci` | inicia tudo, espera a saúde dos serviços, imprime JSON e sai com `0` ou `1` |
 | `atlas dev --status` | imprime o estado de uma stack em execução (sai com `0` se está rodando, `3` se não) |
@@ -87,7 +87,7 @@ Reinicie o agente, abra-o no projeto e pergunte *"por que o api está falhando?"
 ## 5. Experimentar o app desktop
 
 ```bash
-atlas desktop
+atlas app
 ```
 
 Adicione o projeto, aperte **Iniciar** e abra um terminal com ⌘T. Uma git worktree por tarefa, um agente em cada uma e a sua stack rodando ao lado do checkout principal: veja o [App desktop](desktop.md).

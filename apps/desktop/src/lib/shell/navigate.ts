@@ -1,4 +1,5 @@
 /** Moving the selection around: worktree/tab jumps and the labels the palettes show for them. */
+import { computers } from "#lib/computers/computers.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -9,7 +10,10 @@ const repoName = (repoId: string) => store.projects.find((p) => p.id === repoId)
 /** `repo / worktree`, or `repo · main` for a main checkout. */
 export function wtLabel(id: string) {
 	const w = ws.worktree(id);
-	return w ? (w.isMain ? `${w.name} · main` : `${repoName(w.repoId)} / ${w.name}`) : id;
+	if (!w) return id;
+	const at = w.isMain ? `${w.name} · main` : `${repoName(w.repoId)} / ${w.name}`;
+	const there = computers.elsewhere(w.computer)?.name;
+	return there ? `${at} · ${there}` : at;
 }
 
 export function goWorktree(id: string) {

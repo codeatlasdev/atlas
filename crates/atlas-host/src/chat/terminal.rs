@@ -12,9 +12,9 @@ use super::feed::Feed;
 use super::record::Record;
 use super::session::{Chat, Inner};
 use super::{Running, handoff};
-use crate::crew::run_events::RunEvent;
-use crate::protocol::Failure;
+use crate::engine_events::RunEvent;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The session comes back from a terminal: no one else may hold it, and what was said there joins the thread.
 pub(super) fn take_back(hub: &Hub, inner: &mut Inner) -> Result<(), Failure> {

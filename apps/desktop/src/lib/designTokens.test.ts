@@ -30,7 +30,7 @@ function defined(): Set<string> {
 }
 
 /** Files another change owns until it lands (#1360): their tokens are fixed in that change, not here. */
-const WAITING = ["lib/crew/workspace/CrewSidebar.svelte", "lib/crew/profile/CrewmateProfile.svelte"];
+const WAITING = ["lib/crew/profile/CrewmateProfile.svelte"];
 
 test("every kit token a crew screen reads without a fallback exists", () => {
 	const known = defined();

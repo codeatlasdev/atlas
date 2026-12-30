@@ -428,11 +428,15 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         }
     }
 
+    if let Some(l) = &config.land {
+        errors.extend(land_problems(l));
+    }
     if let Some(d) = &config.deploy {
         deploy_rules(d, &mut errors);
     }
     if let Some(a) = &config.affected {
         affected_rules(a, config, &mut errors);
+        errors.extend(affected_check_problems(a));
     }
 
     errors
@@ -512,6 +516,93 @@ fn affected_rules(
             }
         }
     }
+}
+
+/// `affected.checks` — each needs a name of its own (a file is named after it), a command and globs that parse.
+/// Also read by `atlas work check`, which loads this block alone.
+pub fn affected_check_problems(a: &crate::AffectedConfig) -> Vec<ConfigError> {
+    let checks: Vec<&crate::AffectedCheck> = a.checks.iter().collect();
+    let mut errors = check_problems(&checks, true);
+    if let Some((code, args, message)) = bad_globs(&a.ignore, 0) {
+        errors.push(ConfigError::new("affected.ignore", code, args, message));
+    }
+    errors
+}
+
+/// The rules every check obeys, declared or printed by `affected.command` (`declared`: it needs its `match`).
+pub(crate) fn check_problems(checks: &[&crate::AffectedCheck], declared: bool) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    let mut e = |path: String, code: &'static str, args: Value, message: String| {
+        errors.push(ConfigError::new(path, code, args, message));
+    };
+    let mut ids = BTreeSet::new();
+    for (i, c) in checks.iter().enumerate() {
+        let path = format!("affected.checks[{i}]");
+        let plain = |ch: char| ch.is_ascii_alphanumeric() || "._-".contains(ch);
+        if c.id.is_empty() || !c.id.chars().all(plain) || !ids.insert(c.id.as_str()) {
+            e(
+                format!("{path}.id"),
+                code::AFFECTED_CHECK_ID,
+                json!({ "id": c.id }),
+                format!(
+                    "'{}' must be a unique name of letters, digits, '.', '_' or '-'",
+                    c.id
+                ),
+            );
+        }
+        if c.run.trim().is_empty() {
+            e(
+                format!("{path}.run"),
+                code::AFFECTED_CHECK_NO_RUN,
+                json!({}),
+                "is blank: give the command of the check".into(),
+            );
+        }
+        if declared && c.matches.is_empty() {
+            e(
+                format!("{path}.match"),
+                code::AFFECTED_CHECK_NO_MATCH,
+                json!({}),
+                "needs at least one glob (e.g. 'src/**')".into(),
+            );
+        } else if let Some((code, args, message)) = bad_globs(&c.matches, i) {
+            e(format!("{path}.match"), code, args, message);
+        }
+    }
+    errors
+}
+
+/// `land:` — commands that say something and globs that parse. Also read by `atlas work land`, which loads it alone.
+pub fn land_problems(l: &crate::LandConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    let mut e = |path: String, code: &'static str, args: Value, message: String| {
+        errors.push(ConfigError::new(path, code, args, message));
+    };
+    let blank = "is blank: give a command or remove it";
+    if l.merge.as_deref().is_some_and(|c| c.trim().is_empty()) {
+        e(
+            "land.merge".into(),
+            code::LAND_BLANK,
+            json!({}),
+            blank.into(),
+        );
+    }
+    for (glob, command) in &l.generated {
+        let path = format!("land.generated.{glob}");
+        if command.trim().is_empty() {
+            e(path.clone(), code::LAND_BLANK, json!({}), blank.into());
+        }
+        if let Err(reason) = atlas_core::affected::check_globs(std::slice::from_ref(glob)) {
+            let message = format!("bad glob of generated files: {reason}");
+            e(
+                path,
+                code::LAND_BAD_GLOB,
+                json!({ "reason": reason }),
+                message,
+            );
+        }
+    }
+    errors
 }
 
 /// Why `globs` do not parse, from the core's `check_globs` (the same call and message as before, also read by

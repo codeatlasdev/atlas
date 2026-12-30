@@ -33,5 +33,12 @@
 	"project_chat_stop_now": "Parar e mudar agora",
 	"project_chat_toggle": "Alternar entre chat e terminal",
 	"project_chat_waiting_turn": "Muda quando esta vez terminar",
+	"project_chat_where": "Onde o chat trabalha",
+	"project_chat_where_branch": "Branch",
+	"project_chat_where_branch_hint": "nomeada pela sua mensagem",
+	"project_chat_where_creating": "Criando o worktree {name}. Sua mensagem vai para lá quando ele estiver pronto.",
+	"project_chat_where_here": "Nesta pasta",
+	"project_chat_where_new": "Novo worktree",
+	"project_chat_where_on": "em {branch}",
 	"project_chat_working_choice": "O agente está trabalhando."
 }

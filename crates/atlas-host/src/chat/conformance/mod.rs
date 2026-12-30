@@ -37,6 +37,7 @@ pub(super) struct Case {
 const CLAUDE_UNKNOWN: &str =
     r#"{"type":"control_request","request_id":"zz","request":{"subtype":"zzz"}}"#;
 const OMP_UNKNOWN: &str = r#"{"type":"extension_ui_request","id":"zz","method":"zzz"}"#;
+const ACP_UNKNOWN: &str = r#"{"jsonrpc":"2.0","id":900,"method":"zzz/ask","params":{}}"#;
 const CODEX_UNKNOWN: &str = r#"{"id":900,"method":"zzz/ask","params":{}}"#;
 
 macro_rules! case {
@@ -112,6 +113,13 @@ pub(super) const CASES: &[Case] = &[
         "frames/codex-approval.jsonl",
         Some(CODEX_UNKNOWN)
     ),
+    case!(
+        "gemini",
+        "approval",
+        "frames/acp-turn.jsonl",
+        Some(ACP_UNKNOWN)
+    ),
+    case!("gemini", "stop", "frames/acp-stop.jsonl", Some(ACP_UNKNOWN)),
     case!(
         "opencode",
         "turn",
@@ -207,6 +215,9 @@ impl Player {
                 Out::Refused(client) => json!({"refused": client}),
                 Out::Session(id) => json!({"session": id}),
                 Out::AskGone(id) => json!({"gone": id}),
+                Out::NoResume => json!({"no_resume": true}),
+                // hostd's part: the file and terminal requests are tested against hostd itself (`tests_acp`).
+                Out::Client(_) | Out::Shell { .. } => continue,
                 Out::Options | Out::Peek { .. } => continue,
                 Out::Turn(outcome) => {
                     self.played.turn_at.get_or_insert(self.played.lines);
@@ -274,7 +285,7 @@ fn kind(v: &Value) -> String {
 fn is_stop(kind: &str) -> bool {
     matches!(
         kind,
-        "control_request interrupt" | "abort " | "turn/interrupt"
+        "control_request interrupt" | "abort " | "turn/interrupt" | "session/cancel"
     )
 }
 
@@ -546,8 +557,8 @@ fn check_shape(played: &Played, stops: bool, wrong: &mut Vec<String>) {
 fn every_adapter_conforms_on_its_recorded_frames() {
     let mut wrong = Vec::new();
     for case in CASES {
-        let adapter = adapter::of(case.agent).expect("an adapter");
-        let found = check(adapter, case);
+        let adapter = adapter::of(std::path::Path::new("/nobody"), case.agent).expect("an adapter");
+        let found = check(adapter.as_ref(), case);
         wrong.extend(
             found
                 .iter()
@@ -559,7 +570,7 @@ fn every_adapter_conforms_on_its_recorded_frames() {
 
 #[test]
 fn every_adapter_has_recorded_frames() {
-    for adapter in adapter::ALL {
+    for adapter in adapter::ALL.iter() {
         assert!(
             CASES.iter().any(|c| c.agent == adapter.agent()),
             "no recording of {}",

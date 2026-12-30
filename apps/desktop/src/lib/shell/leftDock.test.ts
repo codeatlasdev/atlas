@@ -40,7 +40,10 @@ const projectCommands = () =>
 const sidebars = () => target.querySelectorAll("aside.sidebar");
 const toggle = () => (toggleSidebar(), flushSync());
 
-test("hiding and pinning keeps one sidebar, with its filter, its place in the list and its commands", () => {
+test("hiding and pinning keeps one sidebar, with its filter, its place in the list and its commands", async () => {
+	// The sidebar registers its commands once its effects have run, which is after the mount returns.
+	for (let i = 0; i < 100 && !projectCommands().includes("atlas::AddProject"); i++)
+		await new Promise((r) => setTimeout(r, 10));
 	const aside = sidebars()[0];
 	const list = aside.querySelector("nav.list");
 	const field = aside.querySelector("input");
@@ -62,18 +65,6 @@ test("hiding and pinning keeps one sidebar, with its filter, its place in the li
 		expect(projectCommands()).toEqual(commands);
 		// Pinned it takes input; hidden it takes none until the peek opens.
 		expect(!!aside.closest("[inert]")).toBe(!pinned);
-	}
-});
-
-// UX audit row 7: the way to the crew is in the sidebar, so it is in the peek of a hidden one too.
-test("hidden or pinned, the sidebar has the switch to the crew", async () => {
-	const { ws } = await import("#lib/stores/workspace.svelte.ts");
-	const crew = () => target.querySelector("aside.sidebar [data-side='switch']").lastElementChild;
-	for (let i = 0; i < 2; i++) {
-		crew().click();
-		expect(ws.appMode).toBe("crew");
-		ws.appMode = "ide";
-		toggle();
 	}
 });
 

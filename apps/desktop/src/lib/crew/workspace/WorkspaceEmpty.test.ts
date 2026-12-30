@@ -60,7 +60,7 @@ test("each crewmate is on the panel with what it is doing, who needs you first, 
 	const t = render();
 	const [first, ...rest] = cards(t).map(words);
 	expect(first).toContain("Robin");
-	expect(first).toContain("Needs you");
+	expect(first).toContain("Waiting for you");
 	expect(rest.join(" | ")).toMatch(/Nami.*Working.*Zoro.*Idle/);
 	cards(t)[0].click();
 	expect(opened).toEqual([[HOST, "c"]]);

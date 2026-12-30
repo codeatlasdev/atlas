@@ -1,0 +1,5 @@
+{
+	"chat_steer_hint": "Enter entra na resposta em andamento, {key} põe na fila",
+	"chat_steer_placeholder": "Diga algo enquanto ele trabalha",
+	"chat_steer_send": "Acrescentar à resposta em andamento"
+}

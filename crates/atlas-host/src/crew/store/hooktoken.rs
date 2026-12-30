@@ -16,7 +16,7 @@ impl CrewStore {
         if let Some(t) = self.hook_token_of(id) {
             return Ok(t);
         }
-        let t = paths::random_hex(24)?;
+        let t = atlas_core::sys::random_hex(24)?;
         // Under the lock a delete holds while it moves the folder: a deleted crewmate gets no token and no folder back.
         self.with_live_dir(id, |dir| {
             std::fs::create_dir_all(dir)?;

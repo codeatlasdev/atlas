@@ -188,7 +188,7 @@ impl Tokens {
         }
         let secret = format!(
             "{PREFIX}{}",
-            paths::random_hex(32).map_err(|e| e.to_string())?
+            atlas_core::sys::random_hex(32).map_err(|e| e.to_string())?
         );
         let token = Token {
             id: paths::new_id(),

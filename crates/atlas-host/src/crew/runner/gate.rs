@@ -141,6 +141,7 @@ pub(super) async fn gate_success(
     }
     // A change to the project's own profile is the one thing a reviewer must not miss: the result says it.
     super::profile::note_changes(hub, crewmate, task, &git, dir, &mut kept).await;
+    task.said = (kept != verdict.result).then(|| verdict.result.clone());
     if verdict.refused() {
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -149,6 +150,7 @@ pub(super) async fn gate_success(
         );
         // Bypass never waits for an override: the findings go after the reply and the work stands as it is.
         if let Some(note) = bypass::findings(hub, crewmate, task, "guard", &verdict.reasons) {
+            task.said.get_or_insert_with(|| kept.clone());
             kept.push_str(&note);
             return prove_ui(hub, crewmate, task, kept).await;
         }
@@ -248,6 +250,7 @@ async fn prove_ui(hub: &Arc<Hub>, crewmate: &Crewmate, task: &mut Task, kept: St
         "prove_ui",
         std::slice::from_ref(&reason),
     ) {
+        task.said.get_or_insert_with(|| kept.clone());
         return Gate::Finish(format!("{kept}{note}"));
     }
     let action = TaskAction::ProveUi {
@@ -361,6 +364,7 @@ fn retry(hub: &Hub, crewmate: &Crewmate, task: &mut Task, card: &Card) {
     task.result = None;
     task.reply = None;
     task.reply_full = None;
+    task.said = None;
     task.summarized = false;
     task.spoken = String::new();
     task.finished_at = None;

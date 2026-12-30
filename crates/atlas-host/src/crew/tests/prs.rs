@@ -211,7 +211,7 @@ async fn only_the_owner_presses_merge() {
     )
     .await;
     assert_eq!(code(&r), crate::crew::members::FORBIDDEN, "{r:?}");
-    let Err(crate::protocol::Failure::Coded(c)) = r else {
+    let Err(atlas_core::progress::Failure::Coded(c)) = r else {
         unreachable!()
     };
     assert_eq!(c.args["role"], "operator");

@@ -1,6 +1,6 @@
 {
 	"shell_chrome_agent_state_idle": "Idle",
-	"shell_chrome_agent_state_needs_you": "Needs you",
+	"shell_chrome_agent_state_needs_you": "Waiting for you",
 	"shell_chrome_agent_state_working": "Working",
 	"shell_chrome_corner_notice_dismiss": "Dismiss",
 	"shell_chrome_corner_stack_hidden_count": "+{count} more",
@@ -63,7 +63,6 @@
 	"shell_chrome_right_toggle_hide": "Hide right sidebar",
 	"shell_chrome_right_toggle_show": "Show right sidebar",
 	"shell_chrome_show_sidebar": "Show sidebar",
-	"shell_chrome_side_crew": "Crew",
 	"shell_chrome_space_dots_hide": "Hide project icons",
 	"shell_chrome_space_dots_next": "Show more projects",
 	"shell_chrome_space_dots_previous": "Show previous projects",
@@ -91,6 +90,5 @@
 				"countExact=*, countPlural=*": "{count} crewmates need your attention"
 			}
 		}
-	],
-	"shell_chrome_workspace_rail_workspace_switcher": "Workspace switcher"
+	]
 }

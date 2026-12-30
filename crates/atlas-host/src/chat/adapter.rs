@@ -3,6 +3,7 @@
 //! [`Capabilities`], never the engine's name.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
 use serde::Serialize;
 
@@ -27,15 +28,23 @@ pub(crate) struct Capabilities {
     pub terminal: bool,
 }
 
-pub(crate) trait Adapter: Sync {
+pub(crate) trait Adapter: Send + Sync {
     /// The id of the agent in `agents.json`.
-    fn agent(&self) -> &'static str;
+    fn agent(&self) -> &str;
 
     /// The engine starts in an empty folder of hostd's and is told the project's with `--cwd`.
     fn starts_outside(&self) -> bool {
         false
     }
     fn capabilities(&self) -> Capabilities;
+    /// The program to start, for an engine that is not one of `agents.json`.
+    fn command(&self) -> Option<&str> {
+        None
+    }
+    /// A keeper may hold the engine, so that it outlives hostd: its journal rebuilds everything.
+    fn survives(&self) -> bool {
+        true
+    }
     /// The session id is hostd's to choose (else the engine names it in its first frames).
     fn mints_session(&self) -> bool {
         false
@@ -59,14 +68,42 @@ pub(crate) trait Adapter: Sync {
     }
 }
 
-/// Every engine a project chat can drive.
-pub(crate) static ALL: &[&dyn Adapter] = &[
-    &super::claude::ClaudeAdapter,
-    &super::omp::OmpAdapter,
-    &super::codex::CodexAdapter,
-    &super::opencode::OpencodeAdapter,
-];
+/// An adapter as a chat holds it: an ACP agent's is made from the person's settings.
+pub(crate) type AdapterRef = Arc<dyn Adapter>;
 
-pub(crate) fn of(agent: &str) -> Option<&'static dyn Adapter> {
-    ALL.iter().copied().find(|a| a.agent() == agent)
+/// Every engine with a chat of its own.
+pub(crate) static ALL: LazyLock<Vec<AdapterRef>> = LazyLock::new(|| {
+    vec![
+        Arc::new(super::claude::ClaudeAdapter),
+        Arc::new(super::omp::OmpAdapter),
+        Arc::new(super::codex::CodexAdapter),
+        Arc::new(super::opencode::OpencodeAdapter),
+    ]
+});
+
+/// The engine called `agent`: one with a chat of its own, else one that speaks ACP, built in or the person's.
+pub(crate) fn of(home: &Path, agent: &str) -> Option<AdapterRef> {
+    if let Some(own) = ALL.iter().find(|a| a.agent() == agent) {
+        return Some(own.clone());
+    }
+    let built_in = atlas_core::agents::acp_all()
+        .iter()
+        .find(|a| a.id == agent)
+        .cloned();
+    let def = built_in.or_else(|| {
+        atlas_core::agents::acp_of_person(home)
+            .into_iter()
+            .find(|a| a.id == agent)
+    })?;
+    Some(super::acp::of(def))
+}
+
+/// The agents of the person who is at `home` that speak ACP.
+pub(crate) fn acp(home: &Path) -> Vec<AdapterRef> {
+    atlas_core::agents::acp_all()
+        .iter()
+        .cloned()
+        .chain(atlas_core::agents::acp_of_person(home))
+        .map(|def| super::acp::of(def) as AdapterRef)
+        .collect()
 }

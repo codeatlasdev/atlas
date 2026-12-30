@@ -60,7 +60,7 @@ pub(crate) fn check_end_user_only(
     crewmate_id: &str,
     task_id: &str,
     by: Option<&Answered>,
-) -> Result<(), crate::protocol::Failure> {
+) -> Result<(), atlas_core::progress::Failure> {
     if by.is_some_and(Answered::is_end_user) {
         return Ok(());
     }

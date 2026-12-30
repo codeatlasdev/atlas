@@ -152,7 +152,7 @@ fn message() -> driver::Message {
 #[test]
 fn codex_is_told_to_ask_nothing_in_bypass_and_goes_back_to_what_it_was() {
     let turn = |usual: (Value, Value), modes: &[&str]| {
-        let adapter = adapter::of("codex").unwrap();
+        let adapter = adapter::of(std::path::Path::new("/nobody"), "codex").unwrap();
         let mut d = adapter.driver(PathBuf::from("/work"), None);
         let mut out = driver::Outs::new();
         d.hello(&mut out);
@@ -195,7 +195,7 @@ fn a_codex_chat_shows_the_mode_the_person_chose_before_the_thread_opened() {
         (Some("manual"), "manual"),
         (Some("bypassPermissions"), "bypassPermissions"),
     ] {
-        let mut d = adapter::of("codex")
+        let mut d = adapter::of(std::path::Path::new("/nobody"), "codex")
             .unwrap()
             .driver(PathBuf::from("/work"), None);
         let mut out = driver::Outs::new();
@@ -214,7 +214,7 @@ fn a_codex_chat_shows_the_mode_the_person_chose_before_the_thread_opened() {
 
 #[test]
 fn opencode_runs_with_auto_only_in_bypass() {
-    let adapter = adapter::of("opencode").unwrap();
+    let adapter = adapter::of(std::path::Path::new("/nobody"), "opencode").unwrap();
     let mut d = adapter.driver(PathBuf::from("/work"), None);
     let mut out = driver::Outs::new();
     let mut auto = |mode: Option<&str>| {

@@ -28,6 +28,7 @@ use super::Class;
 use crate::crew::approval::{self, Call};
 use crate::crew::policy::command::{Cmd, Reading, read_call};
 use crate::crew::policy::matching::GhApi;
+use crate::engine_events::summarize;
 
 /// What the call is, and for an external call which action of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,12 +37,9 @@ pub(crate) struct Kind {
     /// The built-in action of an external call; `None` otherwise.
     pub action: Option<&'static str>,
     /// The command that is external (the first of them), for the line a person reads. Never longer than
-    /// [`MAX_SUMMARY`] characters, one line.
+    /// the length `engine_events::summarize` cuts at, one line.
     pub summary: Option<String>,
 }
-
-/// The longest summary kept.
-pub(crate) const MAX_SUMMARY: usize = 200;
 
 /// The action of a `delegate` call (`crew::delegation`): it makes a task for another crewmate, which repeating makes twice.
 pub(crate) const DELEGATE: &str = "delegate";
@@ -131,20 +129,6 @@ pub(crate) fn classify_reading(call: &Call, reading: &Reading, label: Option<Cla
     }
 }
 
-/// One line, bounded.
-pub(crate) fn summarize(text: &str) -> String {
-    let one: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let one = one.trim();
-    if one.chars().count() <= MAX_SUMMARY {
-        return one.to_string();
-    }
-    let cut: String = one.chars().take(MAX_SUMMARY).collect();
-    format!("{cut}...")
-}
-
 /// Tools that only look.
 const READ_TOOLS: &[&str] = &[
     "read",
@@ -183,6 +167,7 @@ const OWN_READ_TOOLS: &[&str] = &[
     "atlas_logs_search",
     "atlas_wait_ready",
     "atlas_url",
+    "atlas_agents",
 ];
 
 /// The tool of hostd's own MCP server that `tool` names, in the form of any engine (`mcp__atlas__<tool>` for claude and codex,

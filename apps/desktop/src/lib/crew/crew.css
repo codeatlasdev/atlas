@@ -1,6 +1,6 @@
 /*
  * Atlas Crew shared styles: the few rules several components repeated.
- * Global, imported once by CrewWorkspace.svelte.
+ * Global, imported once by place/CrewMain.svelte.
  * Every class is prefixed `crew-` so it cannot collide with a scoped one.
  */
 

@@ -12,6 +12,9 @@
 	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import Thread from "#lib/chat/Thread.svelte";
+	import MailSlip from "#lib/mail/MailSlip.svelte";
+	import { mail } from "#lib/mail/mail.svelte.ts";
+	import { ofTab, pairs, placePairs, withMail, type Pair } from "#lib/mail/view.ts";
 	import WallActions from "#lib/chat/WallActions.svelte";
 	import { wallOf } from "#lib/chat/wall.ts";
 	import { provideFinish } from "#lib/chat/finishPlace.ts";
@@ -48,6 +51,10 @@
 	import { toast } from "@codeatlasdev/ui";
 	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import { proposeName, typedNames } from "#lib/branchName.ts";
+	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
+	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
 
 	let { tab }: { tab: Tab } = $props();
 
@@ -81,6 +88,15 @@
 		),
 	);
 	const working = $derived(v(() => c.running !== undefined));
+	/** The messages between this agent and others, each where it happened among the turns. */
+	const talk = $derived(pairs(ofTab(mail.list, c.id)));
+	const placed = $derived(
+		placePairs(
+			turns.map((t) => ({ id: t.input.id, startedAt: t.turn?.startedAt ?? t.input.sent?.at })),
+			talk,
+		),
+	);
+	const shownTurns = $derived(talk.length ? withMail(turns, placed) : turns);
 	const agent = $derived(v(() => c.agent || tab.agent || ""));
 	const label = $derived(builtinAgent(agent)?.label ?? agent);
 	const offline = $derived(v(() => c.offline) || ws.hostDown);
@@ -127,6 +143,7 @@
 	});
 
 	onMount(() => {
+		if (!mail.ready) void mail.load();
 		void c.open().then(async () => {
 			// hostd keeps the draft; the box reads it through the app's own copy.
 			const kept = await c.keptDraft();
@@ -238,9 +255,39 @@
 	async function send(text: string, images: Attachment[]) {
 		clearTimeout(typed);
 		c.draft = null;
-		await c.send(
-			text,
-			images.filter((i) => i.url),
+		const held = images.filter((i) => i.url);
+		if (offersWhere && where === "new") return void elsewhere({ text, images: held });
+		await c.send(text, held);
+	}
+
+	/** An empty chat of a git repository on this computer says where it will work. */
+	const repo = $derived(ws.worktree(tab.worktreeId)?.repoId ?? "");
+	const offersWhere = $derived(
+		ready &&
+			!turns.length &&
+			!ws.worktree(tab.worktreeId)?.hostId &&
+			store.projects.some((p) => p.id === repo && p.kind !== "folder"),
+	);
+	let chosen = $state<Where>();
+	const where = $derived(chosen ?? whereOf(repo));
+	/** The branch name the person wrote; until then it follows the message. */
+	let branch = $state(untrack(() => typedNames.get(c.id)));
+	let written = $state(untrack(() => loadDraft(c.id).text));
+	const proposed = $derived(branch ?? proposeName(written));
+	/** The worktree being created, and what was sent since: it goes there. */
+	let moving = $state<{ name: string; held: Held[] }>();
+
+	async function elsewhere(message: Held) {
+		if (moving) return void moving.held.push(message);
+		const name = proposed || proposeName(message.text) || "chat";
+		moving = { name, held: [message] };
+		const { held } = moving;
+		if (await moveToWorktree(tab, agent, name, held)) return;
+		moving = undefined;
+		// Why it failed was said; the words go back to the box.
+		chat?.write(
+			held.map((h) => h.text).join("\n"),
+			held.flatMap((h) => h.images),
 		);
 	}
 
@@ -356,6 +403,17 @@
 	}
 </script>
 
+{#snippet slips(list: Pair[] | undefined)}
+	{#each list ?? [] as pair (pair.first.id)}
+		<div class="slip-row"><MailSlip {pair} here={c.id} /></div>
+	{/each}
+{/snippet}
+{#snippet mailBefore(id: string)}{@render slips(placed.before.get(id))}{/snippet}
+{#snippet mailAfter(id: string)}{@render slips(placed.after.get(id))}{/snippet}
+{#snippet mailOnly()}
+	<div class="mail-only">{@render slips(talk)}</div>
+{/snippet}
+
 <div class="project-chat">
 	<header>
 		<AgentLogo {agent} size={14} />
@@ -401,8 +459,9 @@
 		<Chat
 			bind:this={chat}
 			bind:transcript
-			{turns}
+			turns={shownTurns}
 			options={{ offline, folder: c.cwd }}
+			empty={talk.length ? mailOnly : undefined}
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
@@ -439,7 +498,7 @@
 				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
 				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 			}}
-			snippets={{ errorActions: wall }}
+			snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
 			composer={{
 				draftKey: c.id,
 				working,
@@ -463,11 +522,16 @@
 					: undefined,
 				pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
 				onsend: send,
-				ondraft: keep,
+				ondraft: (d) => {
+					written = d.text;
+					keep(d);
+				},
+				above: offersWhere || moving ? whereChoice : undefined,
 				onstop: () => void c.stop(),
 				onqueue: (q) => void c.requeue(q),
 				onedit: (q) => c.takeQueued(q),
 				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
+				onsteer: v(() => c.capabilities.steer) ? (text, images) => c.steer(text, images) : undefined,
 				onresume: () => void c.unpause(),
 			}}
 		/>
@@ -499,6 +563,20 @@
 	{/if}
 </div>
 
+{#snippet whereChoice()}
+	<WhereChoice
+		{where}
+		name={moving?.name ?? proposed}
+		folder={ws.worktree(tab.worktreeId)?.branch}
+		creating={moving?.held.map((h) => h.text)}
+		onwhere={(next) => {
+			chosen = next;
+			keepWhere(repo, next);
+		}}
+		onname={(next) => typedNames.set(c.id, (branch = next))}
+	/>
+{/snippet}
+
 {#snippet modes()}
 	<ModePill
 		mode={modeNow!}
@@ -525,6 +603,19 @@
 {/snippet}
 
 <style>
+	.slip-row {
+		padding: 3px 0;
+	}
+	.mail-only {
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		width: 100%;
+		max-width: 776px;
+		margin: 0 auto;
+		padding: 10px 20px;
+		box-sizing: border-box;
+	}
 	.project-chat {
 		flex: 1;
 		display: flex;

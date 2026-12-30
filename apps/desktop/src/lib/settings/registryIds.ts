@@ -411,15 +411,24 @@ export const IDS = [
 				],
 			},
 			{
-				id: "ssh",
-				aliases: ["ssh"],
-				files: ["components/SshSettings.svelte"],
+				id: "computers",
+				aliases: ["computers", "ssh", "integrations/ssh"],
+				files: ["components/ComputersLink.svelte"],
 				groups: [
 					{
-						items: [{ id: "ssh-hosts" }],
-					},
-					{
-						items: [{ id: "ssh-project" }],
+						items: [
+							{
+								id: "computers-link",
+								aliases: [
+									"computers-list",
+									"computers-add",
+									"computers-share",
+									"computers-access",
+									"ssh-hosts",
+									"ssh-project",
+								],
+							},
+						],
 					},
 				],
 			},
@@ -451,9 +460,6 @@ export const IDS = [
 				groups: [
 					{
 						items: [{ id: "crew-servers" }],
-					},
-					{
-						items: [{ id: "crew-add" }],
 					},
 					{
 						items: [{ id: "crew-github" }],

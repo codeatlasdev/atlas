@@ -18,6 +18,7 @@
 //!
 //! Values live in `store::secrets`; the scrub of what a lease or a token put on screen is `audit` (`note_minted`).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -119,6 +120,8 @@ pub(crate) enum Via {
     Exec,
     /// The git credential helper or the `gh` shim.
     Helper,
+    /// The engine's own sign-in, for a question hostd asks it beside a crewmate's work (`runner::side`).
+    SignIn,
 }
 
 impl Via {
@@ -127,6 +130,7 @@ impl Via {
             Via::Get => "get",
             Via::Exec => "exec",
             Via::Helper => "helper",
+            Via::SignIn => "sign_in",
         }
     }
 
@@ -353,6 +357,71 @@ pub(crate) fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: 
         .record(Some(crewmate_id), "secret_denied", fields);
 }
 
+/// What an engine needs to sign in among the secrets a turn of `crewmate` would get in its environment, and nothing else:
+/// for a question asked with no tools (`runner::side`). Each is a read like any other (the policy, a lease of `task`, a
+/// line in the audit), but nobody is asked: one the policy holds or denies is not handed out.
+pub(crate) fn engine_sign_in(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    task: &str,
+    engine: &str,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    if hub.crew.may_start(crewmate_id).is_err() {
+        return env;
+    }
+    let pane_key = pane::key(crewmate_id, task);
+    for name in hub.crew.store.secret_env_names(crewmate_id) {
+        if !crate::crew::engine_login::signs_in(engine, &name) {
+            continue;
+        }
+        let Lookup::Found(found) = hub.crew.store.lookup_secret(crewmate_id, &name) else {
+            continue;
+        };
+        if found.delivery != Delivery::Env {
+            continue;
+        }
+        let payload = json!({
+            "tool_name": TOOL,
+            "tool_input": {"path": name, "name": name, "via": Via::SignIn.as_str()},
+        });
+        let rule = match approval::classify_pane(hub, &pane_key, &payload) {
+            Auto::Allow(_) => None,
+            Auto::Rule(hit) if hit.effect == Effect::Allow => Some(hit.id),
+            _ => {
+                let why = denied(&name, None, "the policy does not allow it".to_string());
+                deny_line(hub, crewmate_id, Some(task), &name, &why);
+                continue;
+            }
+        };
+        let holder = match found.owner {
+            "group" => hub.crew.store.group_id_of(crewmate_id).unwrap_or_default(),
+            _ => crewmate_id.to_string(),
+        };
+        let now = hub.crew.audit.now();
+        let read = record_read(
+            hub,
+            Lease {
+                id: String::new(),
+                crewmate: crewmate_id.to_string(),
+                task: task.to_string(),
+                name: name.clone(),
+                scope: found.owner,
+                holder,
+                issued_at: now,
+                expires_at: now + hub.crew.policy.grant_ttl().as_secs(),
+            },
+            &found.value,
+            (Via::SignIn, found.delivery, rule.as_deref()),
+            || Ok(()),
+        );
+        if let Ok(issued) = read {
+            env.insert(name, issued.value);
+        }
+    }
+    env
+}
+
 /// Hand out the secret `name` to crewmate `crewmate_id`'s task `pane_key` names. Every failure is a coded refusal and
 /// a `secret_denied` line; a success is a `secret_read` line already on disk.
 pub(crate) async fn issue(
@@ -576,6 +645,33 @@ pub(crate) fn audit_hostd(hub: &Hub, crewmate_id: &str, name: &str, purpose: &st
         "secret_read",
         json!({"name": name, "declared_via": "hostd", "purpose": purpose}),
     );
+}
+
+/// Whether the crewmate carries a `GITHUB_TOKEN` of its own (a revoked one counts: nothing else answers for it).
+pub(crate) fn has_own_github_token(hub: &Hub, crewmate_id: &str) -> bool {
+    !matches!(
+        hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
+        Lookup::Unknown
+    )
+}
+
+/// Whether the crewmate's own `GITHUB_TOKEN` was revoked: then it has no GitHub credential, and nobody else's is used.
+pub(crate) fn github_token_revoked(hub: &Hub, crewmate_id: &str) -> bool {
+    matches!(
+        hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
+        Lookup::Revoked
+    )
+}
+
+/// The crewmate's own `GITHUB_TOKEN`, for hostd to ask GitHub which account it commits as; written to the audit.
+pub(crate) fn github_token_for_identity(hub: &Hub, crewmate_id: &str) -> Option<String> {
+    match hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN") {
+        Lookup::Found(f) => {
+            audit_hostd(hub, crewmate_id, "GITHUB_TOKEN", "identity");
+            Some(f.value)
+        }
+        _ => None,
+    }
 }
 
 /// [`CrewStore::git_for_checkout`] that records the crewmate's own `GITHUB_TOKEN` going to a git process of hostd's.

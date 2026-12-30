@@ -1,4 +1,7 @@
 <script lang="ts">
+	import TabMail from "#lib/mail/TabMail.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	/**
 	 * The line above an agent: project, worktree and branch it works in. When it went to another worktree, the line says
 	 * so and takes its tab there on request (#1439).
@@ -73,6 +76,10 @@
 		{/if}
 	{:else if w}
 		<span class="place" title={w.path}>
+			{#if computers.elsewhere(w.computer)}<Lazy
+					load={() => import("#lib/computers/ComputerTag.svelte")}
+					props={{ id: w.computer }}
+				/>{/if}
 			<span class="dim">{project}</span>
 			<span class="dim" aria-hidden="true">›</span>
 			<span>{name(w)}</span>
@@ -123,6 +130,9 @@
 		</span>
 	{/if}
 </div>
+{#if tab.kind === "terminal"}
+	<TabMail {tab} />
+{/if}
 
 <style>
 	.where {

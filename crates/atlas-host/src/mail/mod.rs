@@ -1,0 +1,504 @@
+//! Messages between the agents of this computer: the directory of live sessions and their names, one record per
+//! message with a state that only says what was seen, and the rules of who may write to whom. The record is here
+//! ([`store`]), who is calling is proved in [`who`], and a message reaches an agent in [`deliver`].
+//!
+//! The same commands serve this computer and, later, another one: `agents`, `mail_put`, `mail_state`, `mail_list`. A
+//! connection from another computer names itself `computer:<name>` (`Hub::origin_of`); only it may say who sent a
+//! message, and that name is kept as the suffix of the sender.
+
+pub(crate) mod crewmates;
+mod deliver;
+mod directory;
+mod guard;
+mod send;
+mod store;
+#[cfg(test)]
+mod tests;
+mod who;
+mod wire;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use atlas_core::heavy::now_ms;
+use atlas_core::progress::{Coded, Failure};
+use parking_lot::Mutex;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::protocol::HostCmd;
+use crate::server::Hub;
+
+pub(crate) use deliver::{hook, run};
+pub(crate) use guard::guard;
+use send::{Sender, put, receiver, sender, unknown_sender};
+pub(crate) use store::Message;
+use store::{Kind, State, Store};
+pub(crate) use who::Caller;
+use wire::{AgentMail, push};
+
+/// The capability `info.caps` lists on a hostd with these commands.
+pub const CAP: &str = "agent_mail";
+
+/// The sender and receiver that is not an agent.
+pub(crate) const PERSON: &str = "person";
+
+/// Every refusal: `args` is `{reason, next}` and what the reason needs.
+pub const REFUSED: &str = "mail.refused";
+
+/// The most bytes of a message; more goes in a file whose path is sent.
+const TEXT_MAX: usize = 8 * 1024;
+/// The most messages one `mail_list` answers.
+const LISTED: usize = 100;
+/// How long a message waits when the sender does not say.
+const WAITS_MS: u64 = 24 * 3_600_000;
+/// The most messages between one pair in an hour.
+const PAIR_PER_HOUR: usize = 30;
+/// The most replies in a row with no person in between.
+const DEPTH_MAX: u8 = 5;
+/// The same text to the same agent within this long is the same message.
+const REPEAT_MS: u64 = 10 * 60_000;
+const HOUR_MS: u64 = 3_600_000;
+
+/// What `mail_put` carries.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Put {
+    /// The name of an agent; left out on a reply, which goes back to the sender.
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub ask: bool,
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    /// The caller's own id: the same one is never sent twice.
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default)]
+    pub expires_secs: Option<u64>,
+    /// Who sent it, read only from another computer's connection.
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+struct Conn {
+    peer: Option<u32>,
+    client: String,
+    caller: Option<Caller>,
+}
+
+pub(crate) struct Mail {
+    /// Loaded on first use: a successor reads what its predecessor wrote last.
+    store: Mutex<Option<Store>>,
+    /// Messages that are waiting or delivered, so a hook with nothing to carry costs a load.
+    open: AtomicUsize,
+    conns: Mutex<HashMap<u64, Conn>>,
+    /// The permission mode each pane's hooks last reported.
+    modes: Mutex<HashMap<String, String>>,
+    /// When a person last prompted the session of a key: the replies in a row are counted from there.
+    person_at: Mutex<HashMap<String, u64>>,
+}
+
+impl Default for Mail {
+    fn default() -> Self {
+        Self {
+            store: Mutex::default(),
+            open: AtomicUsize::new(usize::MAX),
+            conns: Mutex::default(),
+            modes: Mutex::default(),
+            person_at: Mutex::default(),
+        }
+    }
+}
+
+impl Mail {
+    pub(crate) fn connected(&self, id: u64, peer: Option<u32>, client: &str) {
+        self.conns.lock().insert(
+            id,
+            Conn {
+                peer,
+                client: client.into(),
+                caller: None,
+            },
+        );
+    }
+
+    /// The connection said what kind of client it is. An agent's name only lowers: it is never taken back.
+    pub(crate) fn named(&self, id: u64, client: &str) {
+        if who::claims_an_agent(client)
+            && let Some(c) = self.conns.lock().get_mut(&id)
+        {
+            c.client = client.into();
+            c.caller = None;
+        }
+    }
+
+    pub(crate) fn gone(&self, id: u64) {
+        self.conns.lock().remove(&id);
+    }
+
+    /// The store, read from disk the first time.
+    fn with<T>(&self, hub: &Hub, f: impl FnOnce(&mut Store) -> T) -> T {
+        let mut guard = self.store.lock();
+        let store = guard.get_or_insert_with(|| Store::load(&hub.dir, now_ms()));
+        let out = f(store);
+        let open = store.messages.values().filter(|m| m.open()).count();
+        self.open.store(open, Ordering::Release);
+        out
+    }
+
+    fn has_open(&self) -> bool {
+        self.open.load(Ordering::Acquire) != 0
+    }
+}
+
+/// Who connection `id` is. A connection hostd does not hold (a phone's session) is the person's.
+pub(crate) async fn caller(hub: &Arc<Hub>, id: u64) -> Caller {
+    let (peer, client) = {
+        let conns = hub.mail.conns.lock();
+        let Some(c) = conns.get(&id) else {
+            return Caller::Person;
+        };
+        if let Some(caller) = &c.caller {
+            return caller.clone();
+        }
+        (c.peer, c.client.clone())
+    };
+    let shared = hub.clone();
+    let caller = tokio::task::spawn_blocking(move || who::resolve(&shared, peer, &client))
+        .await
+        // What cannot be told is not the person.
+        .unwrap_or(Caller::Unknown);
+    if let Some(c) = hub.mail.conns.lock().get_mut(&id) {
+        c.caller = Some(caller.clone());
+    }
+    caller
+}
+
+/// What connection `conn` may do without asking. `None`: it is the person. `Some(None)`: an agent whose mode hostd cannot
+/// tell. `Some(Some(level))`: an agent, ranked as [`may_write`](send::may_write) ranks it.
+pub(crate) async fn power(hub: &Arc<Hub>, conn: u64) -> Option<Option<u8>> {
+    let agent = match caller(hub, conn).await {
+        Caller::Person => return None,
+        Caller::Unknown => return Some(None),
+        Caller::Agent(agent) => agent,
+    };
+    let hub = hub.clone();
+    let level = tokio::task::spawn_blocking(move || {
+        hub.mail.with(&hub, |store| {
+            directory::rows(&hub, store, Some(&agent))
+                .into_iter()
+                .find(|r| r.key == agent.key)
+                .map(|r| r.level)
+        })
+    })
+    .await;
+    Some(level.unwrap_or(None))
+}
+
+fn refusal(reason: &str, next: &str, message: &str) -> Failure {
+    refusal_with(reason, json!({}), next, message)
+}
+
+fn refusal_with(reason: &str, mut args: Value, next: &str, message: &str) -> Failure {
+    args["reason"] = reason.into();
+    args["next"] = next.into();
+    Coded::new(REFUSED, args, message).into()
+}
+
+/// A sample of the refusal, for the wire fixtures.
+#[cfg(test)]
+pub(crate) fn sample() -> Coded {
+    Coded::new(
+        REFUSED,
+        json!({"reason": "quiet", "next": "atlas agent quiet off"}),
+        "agents are not writing to each other now: a person turned it off",
+    )
+}
+
+/// Change the message `id`, keep it and tell the clients.
+fn update(hub: &Hub, store: &mut Store, id: &str, change: impl FnOnce(&mut Message)) {
+    let Some(mut m) = store.messages.get(id).cloned() else {
+        return;
+    };
+    let was = m.state;
+    change(&mut m);
+    let moved = was != m.state;
+    if store.put(m.clone()).is_ok() && moved {
+        push(hub, store, &m);
+    }
+}
+
+fn delivered(hub: &Hub, store: &mut Store, id: &str) {
+    update(hub, store, id, |m| {
+        if m.state == State::Waiting {
+            m.state = State::Delivered;
+            m.delivered_at = Some(now_ms());
+        }
+    });
+}
+
+fn read(hub: &Hub, store: &mut Store, id: &str) {
+    update(hub, store, id, |m| {
+        if matches!(m.state, State::Waiting | State::Delivered) {
+            m.state = State::Read;
+            m.read_at = Some(now_ms());
+        }
+    });
+}
+
+fn end(hub: &Hub, store: &mut Store, id: &str, state: State, reason: Option<&str>) {
+    update(hub, store, id, |m| {
+        m.state = state;
+        m.reason = reason.map(str::to_string);
+    });
+}
+
+/// Whether `caller` may read or take `m`: the person any, an agent its own.
+fn party_of(caller: &Caller, m: &Message) -> bool {
+    match caller {
+        Caller::Person => true,
+        Caller::Agent(a) => {
+            m.from.key.as_ref() == Some(&a.key) || m.to.key.as_ref() == Some(&a.key)
+        }
+        Caller::Unknown => false,
+    }
+}
+
+/// Mark `m` as handed to the caller who reads it now.
+fn take(hub: &Hub, store: &mut Store, caller: &Caller, m: &Message) {
+    match caller {
+        Caller::Person if m.to.is_person() => read(hub, store, &m.id),
+        Caller::Agent(a) if m.to.key.as_ref() == Some(&a.key) => delivered(hub, store, &m.id),
+        _ => {}
+    }
+}
+
+fn person_only(caller: &Caller) -> Result<(), Failure> {
+    match caller {
+        Caller::Person => Ok(()),
+        _ => Err(refusal(
+            "person_only",
+            "atlas agent inbox",
+            "only a person can do this",
+        )),
+    }
+}
+
+/// Whether `cmd` is one of [`handle`]'s.
+pub(crate) fn is(cmd: &HostCmd) -> bool {
+    matches!(
+        cmd,
+        HostCmd::Agents {}
+            | HostCmd::MailPut { .. }
+            | HostCmd::MailState { .. }
+            | HostCmd::MailList { .. }
+            | HostCmd::MailRead { .. }
+            | HostCmd::MailQuiet { .. }
+            | HostCmd::MailCrewSees { .. }
+    )
+}
+
+/// The engines tell their turns to the mail, and waiting messages are handed over.
+pub(crate) fn start(hub: &Arc<Hub>) {
+    let weak = Arc::downgrade(hub);
+    hub.agents
+        .on_hook(move |pane, agent, body| hook(&weak.upgrade()?, pane, agent, body));
+    tokio::spawn(run(Arc::downgrade(hub)));
+}
+
+/// The reply to a mail command, when this connection may ask it.
+pub(crate) async fn answer(hub: &Arc<Hub>, cmd: HostCmd, conn: u64) -> Result<Value, Failure> {
+    crate::crew::members::authorize(hub, conn, &cmd)?;
+    handle(hub, cmd, conn).await
+}
+
+/// The mail commands.
+pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn: u64) -> Result<Value, Failure> {
+    let origin = hub.origin_of(conn);
+    if origin.starts_with("crewmate:") || origin.starts_with("phone:") || hub.lab.is_some() {
+        return Err(refusal(
+            "unknown_sender",
+            "atlas agent ls",
+            "only this computer's agents and person",
+        ));
+    }
+    let caller = caller(hub, conn).await;
+    let hub = hub.clone();
+    // `ps`-like reads and file writes: off the runtime's threads.
+    tokio::task::spawn_blocking(move || command(&hub, cmd, &caller, &origin))
+        .await
+        .unwrap_or_else(|e| Err(Failure::from(e.to_string())))
+}
+
+fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Result<Value, Failure> {
+    match cmd {
+        HostCmd::Agents {} => Ok(agents(hub, caller)),
+        HostCmd::MailPut { message } => send_from(hub, message, caller, origin),
+        HostCmd::MailState { id, take } => state_of(hub, caller, &id, take == Some(true)),
+        HostCmd::MailList { who, take, before } => {
+            list(hub, caller, who.as_deref(), take == Some(true), before)
+        }
+        HostCmd::MailRead { who } => {
+            let row = hub.mail.with(hub, |store| {
+                let rows = directory::rows(hub, store, None);
+                receiver(hub, store, &rows, &who)
+            })?;
+            Ok(
+                json!({"name": row.name, "state": row.state, "text": directory::last_words(hub, &row)}),
+            )
+        }
+        HostCmd::MailQuiet { on } => quiet(hub, caller, on),
+        HostCmd::MailCrewSees { cwd, on } => {
+            // Anyone may close it; only a person opens it again.
+            if on == Some(true) {
+                person_only(caller)?;
+            }
+            if !crewmates::is_dir(&cwd) {
+                return Err("that is not a folder".into());
+            }
+            crewmates::sees(hub, &cwd, on)
+        }
+        _ => Err("not a mail command".into()),
+    }
+}
+
+/// `agents`: the directory, with the caller marked.
+fn agents(hub: &Hub, caller: &Caller) -> Value {
+    hub.mail.with(hub, |store| {
+        let me = match caller {
+            Caller::Agent(a) => Some(a),
+            _ => None,
+        };
+        let rows = directory::rows(hub, store, me);
+        let computer = if hub.mobile.usable() {
+            hub.mobile.node_id()
+        } else {
+            String::new()
+        };
+        let agents: Vec<Value> = rows
+            .iter()
+            .map(|r| r.wire(&computer, me.is_some_and(|a| a.key == r.key)))
+            .collect();
+        json!({"agents": agents, "quiet": store.quiet})
+    })
+}
+
+/// `mail_put`: only another computer's connection may say who sent it.
+fn send_from(hub: &Hub, message: Put, caller: &Caller, origin: &str) -> Result<Value, Failure> {
+    let from = match origin.strip_prefix("computer:") {
+        Some(computer) => {
+            let name = message.from.as_deref().unwrap_or(PERSON);
+            let name = name.split_once('@').map_or(name, |(n, _)| n);
+            Sender::Remote(format!("{name}@{computer}"))
+        }
+        None => sender(hub, caller)?,
+    };
+    put(hub, from, message)
+}
+
+/// `mail_state`: one message and its answer.
+fn state_of(hub: &Hub, caller: &Caller, id: &str, taking: bool) -> Result<Value, Failure> {
+    hub.mail.with(hub, |store| {
+        let m = store
+            .messages
+            .get(id)
+            .filter(|m| party_of(caller, m))
+            .cloned()
+            .ok_or_else(|| {
+                refusal(
+                    "no_message",
+                    "atlas agent inbox",
+                    "there is no such message",
+                )
+            })?;
+        // The one who asked has the answer in hand: no hook hands it over again.
+        let reply = store
+            .messages
+            .values()
+            .find(|r| r.reply_to.as_deref() == Some(id))
+            .cloned();
+        if taking && let Some(r) = &reply {
+            take(hub, store, caller, r);
+        }
+        let rows = directory::rows(hub, store, None);
+        let view = |m: &Message| AgentMail::of(m, &rows, store.quiet);
+        // As they are after the take.
+        let now = store.messages.get(id).unwrap_or(&m);
+        let reply = reply.as_ref().and_then(|r| store.messages.get(&r.id));
+        let say: Vec<String> = match caller {
+            Caller::Agent(_) if taking => reply.iter().map(|r| deliver::envelope(r)).collect(),
+            _ => Vec::new(),
+        };
+        Ok(json!({"message": view(now), "reply": reply.map(view), "say": say}))
+    })
+}
+
+/// `mail_list`: what this caller may see; `inbox`: what it has not read, marked as handed over.
+fn list(
+    hub: &Hub,
+    caller: &Caller,
+    who: Option<&str>,
+    inbox: bool,
+    before: Option<u64>,
+) -> Result<Value, Failure> {
+    if matches!(caller, Caller::Unknown) {
+        return Err(unknown_sender());
+    }
+    hub.mail.with(hub, |store| {
+        let mut found: Vec<Message> = store
+            .messages
+            .values()
+            .filter(|m| party_of(caller, m))
+            .filter(|m| who.is_none_or(|w| m.from.name == w || m.to.name == w))
+            .filter(|m| before.is_none_or(|at| m.sent_at < at))
+            // An agent's inbox is what it has not read.
+            .filter(|m| match caller {
+                Caller::Agent(a) if inbox => m.open() && m.to.key.as_ref() == Some(&a.key),
+                _ => true,
+            })
+            .filter(|m| !(inbox && store.quiet && !m.from.is_person()))
+            .cloned()
+            .collect();
+        found.sort_by_key(|m| (m.sent_at, m.id.clone()));
+        found.drain(..found.len().saturating_sub(LISTED));
+        if inbox {
+            for m in &found {
+                take(hub, store, caller, m);
+            }
+        }
+        let rows = directory::rows(hub, store, None);
+        let say: Vec<String> = match caller {
+            Caller::Agent(_) if inbox => found.iter().map(deliver::envelope).collect(),
+            _ => Vec::new(),
+        };
+        let messages: Vec<AgentMail> = found
+            .iter()
+            .filter_map(|m| store.messages.get(&m.id))
+            .map(|m| AgentMail::of(m, &rows, store.quiet))
+            .collect();
+        Ok(json!({"messages": messages, "say": say, "quiet": store.quiet}))
+    })
+}
+
+/// `mail_quiet`: anyone may stop the talk; only a person lets it start again.
+fn quiet(hub: &Hub, caller: &Caller, on: Option<bool>) -> Result<Value, Failure> {
+    if on == Some(false) {
+        person_only(caller)?;
+    }
+    hub.mail.with(hub, |store| {
+        if let Some(on) = on {
+            let by = match caller {
+                Caller::Person => PERSON,
+                _ => "agent",
+            };
+            store
+                .set_quiet(on, by)
+                .map_err(|e| Failure::from(format!("cannot keep the switch: {e}")))?;
+            hub.broadcast(json!({"ev": "mail_quiet", "on": on}).to_string());
+        }
+        Ok(json!({"quiet": store.quiet}))
+    })
+}

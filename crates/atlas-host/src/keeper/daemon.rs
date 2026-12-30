@@ -158,7 +158,7 @@ impl Want {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        crate::exec::new_session(&mut cmd);
+        atlas_core::exec::new_session(&mut cmd);
         // One thread: nobody else sees the mask meanwhile.
         let ours = set_umask(self.umask);
         let child = cmd.spawn();

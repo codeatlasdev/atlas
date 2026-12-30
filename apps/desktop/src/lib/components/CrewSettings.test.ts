@@ -14,6 +14,7 @@ const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: CrewSettings } = await import("./CrewSettings.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
 
 const srv = (key, name, over = {}) => ({ key, name, ok: true, conn: "ok", crewmates: [], ...over });
 let done;
@@ -42,24 +43,18 @@ async function render() {
 	return target;
 }
 
-test("it lists each server with Open settings, and holds no row that writes to a server", async () => {
+test("the servers are on the Computers page: one line leads there, and nothing here writes to a server", async () => {
 	const t = await render();
 	const ids = [...t.querySelectorAll("[data-setting]")].map((r) => r.dataset.setting);
 	expect(ids).toEqual([
 		"crew-servers",
-		"crew-add",
 		"crew-github",
 		"crew-dictation-key",
 		"crew-celebrations",
 		"crew-sounds",
 		"crew-onboarding",
 	]);
-	const open = [...t.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Open settings");
-	expect(open).toHaveLength(2);
-	expect(t.textContent).toContain("north");
-	expect(t.textContent).toContain("south");
-	expect(t.textContent).toContain("Online · Paused");
-	// Nothing of a server's own settings.
+	expect(t.textContent).not.toContain("north");
 	for (const word of ["Telegram", "Pause crew", "Bypass", "Devices", "Short replies"])
 		expect(t.textContent, word).not.toContain(word);
 });
@@ -69,11 +64,13 @@ test("the dialog titles the page: this page has no title of its own", async () =
 	expect(t.querySelector("h2")).toBeNull();
 });
 
-test("Open settings asks for that server's page, not the other's", async () => {
+test("Open goes to the Computers page", async () => {
 	const t = await render();
-	const open = [...t.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Open settings");
-	open[1].click();
+	updates.open = true;
+	const before = ws.view;
+	t.querySelector("[data-setting=crew-servers] button").click();
 	await tick();
-	expect(updates.crewServer).toEqual({ hostKey: "ssh:atlas-crew@south" });
+	expect(ws.view).toBe("computers");
 	expect(updates.open).toBe(false);
+	ws.view = before;
 });

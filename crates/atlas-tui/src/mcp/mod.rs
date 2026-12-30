@@ -5,6 +5,7 @@
 mod affected;
 #[cfg(test)]
 mod affected_tests;
+mod agents;
 mod chat;
 mod crew_dry_run;
 pub mod logs;
@@ -12,6 +13,7 @@ pub mod prompts;
 mod replaced;
 pub mod resources;
 pub mod tools;
+mod work_status;
 
 use std::path::{Path, PathBuf};
 

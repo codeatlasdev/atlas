@@ -36,14 +36,14 @@ describe("searching a crew server's setting", () => {
 		const hits = withServers(searchSettings("telegram"), one);
 		expect(hits.filter((h) => h.id === "crew-telegram")).toHaveLength(1);
 		expect(hits.find((h) => h.id === "crew-telegram").server).toBeUndefined();
-		expect(crumb(hits.find((h) => h.id === "crew-telegram"))).toBe("Crew server settings › Integrations");
+		expect(crumb(hits.find((h) => h.id === "crew-telegram"))).toBe("Server settings › Integrations");
 	});
 	test("with two servers the person chooses by choosing the hit: one per server", () => {
 		const hits = withServers(searchSettings("telegram"), two).filter((h) => h.id === "crew-telegram");
 		expect(hits.map((h) => h.server.key)).toEqual(two.map((s) => s.key));
 		expect(hits.map(crumb)).toEqual([
-			"Crew server settings › Integrations · north",
-			"Crew server settings › Integrations · south",
+			"Server settings › Integrations · north",
+			"Server settings › Integrations · south",
 		]);
 	});
 	test("with no server there is nowhere to open it: no hit, while this computer's settings still match", () => {

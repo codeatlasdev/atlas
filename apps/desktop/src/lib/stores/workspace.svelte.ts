@@ -52,9 +52,11 @@ class Workspace {
 	/** The terminal host did not answer the last `syncPtys`: `ptys` is what we knew, not what is true. */
 	hostDown = $state(false);
 	/** Main area: the selected worktree, a global agents view, or the light editor of a loose file (`loose` store). */
-	view = $state<"worktree" | "agents" | "dashboard" | "file">("worktree");
-	/** Top-level workspace mode: "ide" is everything today; "crew" is the full-window messenger. */
-	appMode = $state<"ide" | "crew">("ide");
+	/**
+	 * What the main column shows: the workbench, the Agents page, the open project's page, "waiting for you",
+	 * computers and servers, a crewmate or a crew view, or a loose file.
+	 */
+	view = $state<"worktree" | "agents" | "project" | "waiting" | "computers" | "crew" | "file">("worktree");
 	#persist = new WorkspacePersist(this);
 	/** Ptys killed by closing their tab that have not reported their exit yet: their last events are ignored. */
 	#closing = new Set<string>();
@@ -135,7 +137,10 @@ class Workspace {
 			const listed = new Set(all.map((p) => p.pty));
 			for (const pty of this.#closing) if (!listed.has(pty)) this.#closing.delete(pty);
 			const list = all.filter((p) => !this.#closing.has(p.pty));
-			this.ptys = Object.fromEntries(list.map((p) => [p.pty, p]));
+			// A crewmate's terminal is the crewmate's: not one of the person's (its chat asks hostd for it by itself).
+			this.ptys = Object.fromEntries(
+				list.filter((p) => !p.scope?.pane_key?.startsWith("crew:")).map((p) => [p.pty, p]),
+			);
 			for (const p of list) {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;
@@ -627,7 +632,6 @@ class Workspace {
 		this.ptys[p.pty] = p;
 		this.titles[p.pty] = tabTitle(p.title);
 		if (p.exited) this.exited[p.pty] = p.exited.code;
-		this.appMode = "ide";
 		this.view = "worktree";
 		this.select(w.id);
 		if (shown) {
@@ -684,5 +688,5 @@ export const HOLD_MS = 30_000;
 
 export const ws = new Workspace();
 
-// An error report says which workspace was up: the crew messenger, or the IDE's worktree / agents / dashboard / file view.
-registerFact("Screen", () => (ws.appMode === "crew" ? "crew" : ws.view));
+// An error report says what was on screen.
+registerFact("Screen", () => ws.view);

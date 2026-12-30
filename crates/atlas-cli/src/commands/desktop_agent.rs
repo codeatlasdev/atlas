@@ -1,4 +1,4 @@
-//! `atlas desktop --agent`: an isolated Atlas Desktop for an agent to debug, screenshot and record, which never
+//! `atlas app --agent`: an isolated Atlas Desktop for an agent to debug, screenshot and record, which never
 //! appears on the user's desktop.
 //!
 //! The instance runs with `ATLAS_AGENT=1` (debug builds only: no Dock icon or tray, never focused, its window parked
@@ -683,7 +683,7 @@ fn register_instance(registry: &Registry, s: &Session, session: &str, pid: u32, 
 /// the instance lives).
 const INSTANCE_DIR_CAP: u64 = 2 * 1024 * 1024 * 1024;
 
-/// What `atlas desktop --agent` makes of one answer of the instance's bridge.
+/// What `atlas app --agent` makes of one answer of the instance's bridge.
 #[derive(Debug, PartialEq, Eq)]
 enum Readiness {
     Waiting,
@@ -927,7 +927,7 @@ mod tests {
     use super::*;
     use atlas_core::scaling::HANG;
 
-    /// Incident (first 1x run): `ATLAS_AGENT_SCALE=1 atlas desktop --agent` still made a retina display, because the
+    /// Incident (first 1x run): `ATLAS_AGENT_SCALE=1 atlas app --agent` still made a retina display, because the
     /// environment is cleared and the variable was not in the forwarded set.
     #[test]
     fn the_display_scale_reaches_the_instance_and_the_users_secrets_and_paths_do_not() {

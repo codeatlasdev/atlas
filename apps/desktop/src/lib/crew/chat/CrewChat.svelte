@@ -35,6 +35,7 @@
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
+	import { answersAtOnce, placeInLine, threadOrder } from "#lib/crew/side.ts";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { delegatedByLine, lookupOf } from "#lib/crew/delegation.ts";
 	import { normalizeLook } from "#lib/crew/look.ts";
@@ -68,7 +69,7 @@
 	import "./chat.css";
 
 	let {
-		tasks,
+		tasks: given,
 		loading,
 		crewmate,
 		hostKey,
@@ -92,7 +93,13 @@
 		placeholder: string;
 	} = $props();
 
+	const tasks = $derived(threadOrder(given));
 	const updating = $derived(updatingServer(hostKey));
+	const hint = $derived(
+		crew.servers.find((s) => s.key === hostKey)?.sideCap && answersAtOnce(engineIdOf(crewmate))
+			? m.crew_side_hint({ name: crewmate.name })
+			: undefined,
+	);
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const shared = $derived(isShared(people));
 	/** On a server with several people a message on its way is yours: the thread names it, as it will once it is a task. */
@@ -112,7 +119,7 @@
 	const days = $derived(
 		new Set(tasks.filter((_, i) => needsDateSeparator(tasks, !!grouped[i]?.groupStart, i)).map((t) => t.id)),
 	);
-	const unreadId = $derived(tasks[unreadIdx]?.id);
+	const unreadId = $derived(given[unreadIdx]?.id);
 	const fromOf = (t: CrewmateTask) => delegatedByLine(t, lookup) ?? sourceLabel(t.source);
 	const answeredOf = (req: string) => chat.answeredReqs[req] ?? crew.settledBy[req];
 	const heldOf = (id: string) =>
@@ -142,6 +149,7 @@
 				held: heldOf(t.id),
 				answered: answeredOf,
 				stopping: chat.isStopping(t.id),
+				place: placeInLine(t, given),
 				sentAnswer: t.ask ? chat.sentAnswers[t.ask.id] : undefined,
 				full: chat.expandedResults.has(expandKey.full(t.id)),
 				updating: updating ?? undefined,
@@ -362,6 +370,7 @@
 			// Why nothing can be sent is said once, above the box; a docked card says its own wait.
 			placeholder: blocked || asks.some((a) => !a.locked && !a.options_only) ? undefined : placeholder,
 			working,
+			busy: hint,
 			blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
 			context,
 			models,

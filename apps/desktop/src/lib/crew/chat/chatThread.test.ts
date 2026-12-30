@@ -37,6 +37,7 @@ const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { placeInLine, threadOrder } = await import("#lib/crew/side.ts");
 
 // A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
 afterEach(() => crew.dispose());
@@ -292,5 +293,73 @@ describe("what a screen reader hears", () => {
 		chat.onTasks([task("t0", "done", { result: "Old news" }), task("t1", "failed")], false);
 		await settle();
 		expect(status()).toBe("Ada replied: All green.");
+	});
+});
+
+// A message sent to a busy crewmate: the screen said it "queues it, to be read next" although the crewmate answers at once,
+// drew the queued message above the running one as if it were history, and said "Queued" three times for it.
+describe("while the crewmate is busy", () => {
+	const busy = (server = {}, over = {}) => {
+		const crewmate = mate({ state: "working", running_task: { id: "run" }, ...over });
+		crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [crewmate], paused: false, ...server }];
+		return crewmate;
+	};
+	const show = async (crewmate, tasks) => {
+		crew.tasks = tasks;
+		const { target } = setup({ crewmate, tasks });
+		await settle();
+		return target;
+	};
+	const hint = (target) => text(target.querySelector(".under"));
+	const running = () => task("run", "running", { started_at: 1_700_000_000_000 });
+
+	test("the line under the box says it answers now, where the server and the engine can", async () => {
+		const target = await show(busy({ sideCap: true }), [running()]);
+		expect(hint(target)).toContain("Ada answers now; new work waits its turn");
+		expect(hint(target)).not.toContain("queues it");
+	});
+
+	test("an older server, or an engine that cannot answer beside its work, keeps the old words", async () => {
+		expect(hint(await show(busy(), [running()]))).toContain("Enter queues it, to be read next");
+		done?.();
+		const codex = busy({ sideCap: true }, { agent: "codex", engine: { kind: "codex" } });
+		expect(hint(await show(codex, [running()]))).toContain("Enter queues it, to be read next");
+	});
+
+	test("what waits is drawn under what runs", async () => {
+		const target = await show(busy(), [task("first", "queued", { ts: 1_700_000_001_000 }), running()]);
+		const said = text(target);
+		expect(said.indexOf("ask run")).toBeGreaterThan(-1);
+		expect(said.indexOf("ask run")).toBeLessThan(said.indexOf("ask first"));
+	});
+
+	test("what waits runs in the order it was sent, and each is counted from the front", () => {
+		const waiting = [
+			task("second", "queued", { ts: 1_700_000_002_000 }),
+			running(),
+			task("first", "queued", { ts: 1_700_000_001_000 }),
+		];
+		expect(threadOrder(waiting).map((t) => t.id)).toEqual(["run", "first", "second"]);
+		expect(waiting.map((t) => placeInLine(t, waiting))).toEqual([2, 0, 1]);
+	});
+
+	test("a queued message says its place once", async () => {
+		const target = await show(busy(), [running(), task("first", "queued", { ts: 1_700_000_001_000 })]);
+		const said = text(target);
+		expect(said.match(/Next in line/g)).toHaveLength(1);
+		expect(said).not.toContain("Queued");
+		expect(said).not.toContain("Waiting behind");
+	});
+
+	test("a message held for a reason says the reason, not a place", async () => {
+		const target = await show(busy(), [
+			task("held", "queued", {
+				waiting_for: "server busy",
+				stage: { code: "server_busy", since: 1_700_000_000 },
+			}),
+		]);
+		expect(text(target)).not.toContain("in line");
+		expect(text(target)).not.toContain("Queued, read next");
+		expect(text(target)).toMatch(/server/i);
 	});
 });

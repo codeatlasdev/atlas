@@ -31,6 +31,9 @@ const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+// Loaded ahead, so a press is over within a tick (the app loads them on the first one).
+await import("./closeActive.ts");
+await import("#lib/crew/closeInCrew.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
 const { taskTerminal } = await import("#lib/crew/terminal/taskTerminal.svelte.ts");
 
@@ -62,7 +65,6 @@ afterAll(() => {
 	Object.assign(host, real);
 	Object.assign(ws.doc, saved.doc);
 	ws.view = saved.view;
-	ws.appMode = "ide";
 	store.projects = saved.projects;
 	store.selected = saved.selected;
 });
@@ -78,7 +80,6 @@ beforeEach(() => {
 	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
 	ws.doc.worktrees = [{ id: "p1", repoId: "p1", name: "shop", path: "/tmp/shop" }];
 	ws.doc.selected = "p1";
-	ws.appMode = "ide";
 	ws.view = "worktree";
 	ws.openTab("p1", { kind: "editor", label: "a.txt", path: "a.txt" });
 	terminal = ws.openTab("p1", { kind: "terminal", label: "omp", pty: "pty1" });
@@ -88,11 +89,11 @@ afterEach(() => {
 	taskTerminal.open = null;
 	crew.selected = null;
 	crewView.value = "chat";
-	ws.appMode = "ide";
+	ws.view = "worktree";
 });
 
 const conversation = () => {
-	ws.appMode = "crew";
+	ws.view = "crew";
 	crewView.value = "chat";
 	crew.selected = { hostKey: "", crewmateId: "ada", hostName: "Mac" };
 };
@@ -118,10 +119,11 @@ test("⌘W on a crewmate's conversation closes the conversation, never the termi
 	await close();
 	expect(open()).toEqual(before);
 	expect(crew.selected).toBeNull();
-	// The crew's start has nothing to close: nothing happens, and nothing reaches the Projects side.
+	// Back on the project's page, which has nothing to close: nothing happens, and nothing reaches the workbench.
+	expect(ws.view).toBe("project");
 	await close();
 	expect(open()).toEqual(before);
-	expect(ws.appMode).toBe("crew");
+	expect(ws.view).toBe("project");
 });
 
 test("in the Crew, ⌘W goes from the innermost out: dialog, panel, terminal view, conversation", async () => {
@@ -171,10 +173,9 @@ test("in Projects, ⌘W closes the focused tab as before", async () => {
 	await until(() => !open().includes(terminal.id), "the focused tab to close");
 });
 
-for (const where of ["crew", "agents", "dashboard"]) {
+for (const where of ["crew", "agents", "project", "waiting"]) {
 	test(`${where}: no shortcut touches the project's tabs, panes or terminals`, async () => {
-		if (where === "crew") ws.appMode = "crew";
-		else ws.view = where;
+		ws.view = where;
 		ws.doc.closed.p1 = [{ kind: "terminal", label: "old", index: 0 }];
 		const before = JSON.stringify([ws.doc.tabs, ws.doc.groups, ws.doc.layouts, ws.doc.closed]);
 		// Every default key but the ones whose job is to change what is on screen.
@@ -199,9 +200,8 @@ test("an atlas.yaml bare key runs the project's action only with the project on 
 		return e.defaultPrevented;
 	};
 	try {
-		ws.appMode = "crew";
+		ws.view = "crew";
 		expect(press()).toBe(false);
-		ws.appMode = "ide";
 		ws.view = "agents";
 		expect(press()).toBe(false);
 	} finally {

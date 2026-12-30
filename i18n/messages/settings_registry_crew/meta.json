@@ -1,6 +1,5 @@
 {
 	"settings_registry_crew_celebrations_description": "Description of the crewmate celebrations setting in the settings search (Atlas Crew)",
-	"settings_registry_crew_crew_add_description": "Help line under the \"Add crew server\" row in Settings > Atlas Crew, also shown in search results.",
 	"settings_registry_crew_crew_github_description": "Help line under the \"GitHub\" row in Settings > Atlas Crew, also shown in search results.",
 	"settings_registry_crew_description": "One line under the Atlas Crew page title in Settings, and the tooltip of its sidebar entry.",
 	"settings_registry_crew_dictation_key_description": "Description of the dictation key setting in the settings search (Atlas Crew).",
@@ -55,6 +54,5 @@
 	"settings_registry_crew_server_tab_voice_description": "Section description in a crew server's settings page. i18n-allow dnt:engine",
 	"settings_registry_crew_server_tab_voice_label": "Section name in the left nav of a crew server's settings page.",
 	"settings_registry_crew_server_version_description": "Search description of the Server row (version and update) of a crew server.",
-	"settings_registry_crew_servers_description": "Search description of the crew server list row of Settings > Atlas Crew.",
 	"settings_registry_crew_short_replies_description": "Help line under the \"Short replies\" row in Settings > Atlas Crew, also shown in search results."
 }

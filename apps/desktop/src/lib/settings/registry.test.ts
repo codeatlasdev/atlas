@@ -155,7 +155,7 @@ describe("deep links that shipped before still land on their content", () => {
 		["browser", { section: "integrations", tab: "shell" }],
 		["notify", { section: "notifications" }],
 		["sounds", { section: "notifications" }],
-		["ssh", { section: "integrations", tab: "ssh" }],
+		["ssh", { section: "integrations", tab: "computers" }],
 		["mobile", { section: "integrations", tab: "mobile" }],
 		["agent-integration", { section: "integrations", tab: "agents" }],
 		["appearance/terminal", { section: "terminal" }],

@@ -1,7 +1,7 @@
 ---
 title: "Terminal GPU"
 source: terminal.md
-source_sha: "839ba244783cda2a5f3ed8004a7dcfd0ef510c5e"
+source_sha: "157299eced55ecede5c7442eb7f854f2d3e7ea4b"
 translation: machine
 ---
 
@@ -108,7 +108,7 @@ Como o ponteiro se comporta sobre um terminal GPU (`terminal/pointer.ts` decide;
 | ⌘-clique | abre o link conforme **Abrir links no** (Configurações → Integrações → Shell e links), ou o arquivo na linha dele; fora disso é um clique simples |
 | programa dono do mouse | pressionar, arrastar, soltar e a roda simples vão para o programa; ⇧ devolve a seleção ao Atlas (⌘ mantém os links) |
 
-A seleção fica ancorada ao texto, não à tela: a saída em fluxo a move para o scrollback junto com o texto que ela cobre, e copiar ao selecionar (`terminal.copy_on_select`) copia quando o botão sobe. `term_pointer_state` (ponte de debug) retorna o tipo e as células da seleção, o link sublinhado e o deslocamento de rolagem: `atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_pointer_state",{tab:"<tab id>"})'`. Não feito: um arrasto após um duplo clique em uma URL cresce por células, não por palavras; não há verificação de existência do arquivo para o ⌘-clique (só para o sublinhado).
+A seleção fica ancorada ao texto, não à tela: a saída em fluxo a move para o scrollback junto com o texto que ela cobre, e copiar ao selecionar (`terminal.copy_on_select`) copia quando o botão sobe. `term_pointer_state` (ponte de debug) retorna o tipo e as células da seleção, o link sublinhado e o deslocamento de rolagem: `atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_pointer_state",{tab:"<tab id>"})'`. Não feito: um arrasto após um duplo clique em uma URL cresce por células, não por palavras; não há verificação de existência do arquivo para o ⌘-clique (só para o sublinhado).
 
 **Selecionar a saída de um comando.** ⇧⌘Y seleciona a saída do último comando terminado (entre OSC 133 `C` e `D`, nunca o prompt nem a linha de comando) e a copia; pressionar de novo volta ao comando anterior. Um comando que não imprimiu nada é pulado, assim como um que ainda está rodando. Não funciona na tela alternativa.
 
@@ -286,7 +286,7 @@ Ele abre N abas de terminal em uma worktree, cada uma rodando `scripts/agents-lo
 | memória | RSS do app, do hostd e do WebContent da instância, último menos primeiro | ≤ 400 MB de crescimento cada |
 | tempestade de eventos | `agent://status` + `host://event` que a página recebeu, por agente por segundo | ≤ 8 |
 
-Ele sai com 1 acima de qualquer limite, e também quando nada foi medido (nenhum terminal aberto, nenhuma amostra, ou um relatório que não é um relatório: um app que travou não é uma aprovação). A instância é parada explicitamente no fim, também em caso de falha. `atlas desktop debug perf --seconds 3` é a mesma medição de travamento e de intervalo entre frames do que está na tela, para uma olhada manual.
+Ele sai com 1 acima de qualquer limite, e também quando nada foi medido (nenhum terminal aberto, nenhuma amostra, ou um relatório que não é um relatório: um app que travou não é uma aprovação). A instância é parada explicitamente no fim, também em caso de falha. `atlas app debug perf --seconds 3` é a mesma medição de travamento e de intervalo entre frames do que está na tela, para uma olhada manual.
 
 O que o bench existe para pegar, e o que impede cada caso de voltar:
 
@@ -337,7 +337,7 @@ Ele sai com 1 em qualquer linha, e também em uma etapa que não pôde rodar, um
 Com um build de debug rodando (`atlas link --desktop`), a ponte de debug o conduz sem precisar de entrada manual:
 
 ```bash
-atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_stats")'   # frames, timings, cell size
-atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_text",{tab:"<tab id>"})'
-atlas desktop debug shot /tmp/term.png
+atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_stats")'   # frames, timings, cell size
+atlas app debug eval 'return await window.__TAURI_INTERNALS__.invoke("term_text",{tab:"<tab id>"})'
+atlas app debug shot /tmp/term.png
 ```

@@ -29,7 +29,6 @@
 	"shell_chrome_right_toggle_hide": "Tooltip and accessible name of the header button while the right sidebar is pinned.",
 	"shell_chrome_right_toggle_show": "Tooltip and accessible name of the header button while the right sidebar is hidden.",
 	"shell_chrome_show_sidebar": "Header button shown while the projects sidebar is hidden",
-	"shell_chrome_side_crew": "Segment of the switch at the top of both sidebars that shows the Crew workspace",
 	"shell_chrome_space_dots_hide": "Accessible name of the button over the row of project icons that folds it away",
 	"shell_chrome_space_dots_next": "Accessible name of the small arrow at the right edge of the row of project icons; pressing it scrolls the row one page forward",
 	"shell_chrome_space_dots_previous": "Accessible name of the small arrow at the left edge of the row of project icons; pressing it scrolls the row one page back",
@@ -40,6 +39,5 @@
 	"shell_chrome_window_controls_minimize": "Tooltip and accessible name of the caption button that minimizes the window.",
 	"shell_chrome_window_controls_restore": "Tooltip and accessible name of the caption button that restores a maximized window.",
 	"shell_chrome_window_controls_window": "Accessible name of the group of caption buttons (minimize, maximize, close) on Windows and Linux.",
-	"shell_chrome_workspace_rail_crewmates_need_you": "Accessible name of the red badge on the Atlas Crew rail button. {count} is how many crewmates wait for the person.",
-	"shell_chrome_workspace_rail_workspace_switcher": "Accessible name of the rail at the window's left edge that switches between the IDE and Atlas Crew."
+	"shell_chrome_workspace_rail_crewmates_need_you": "Accessible name of the red badge on the Atlas Crew rail button. {count} is how many crewmates wait for the person."
 }

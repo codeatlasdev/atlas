@@ -62,7 +62,7 @@ test("Create a crewmate for this project opens the recruit conversation with the
 	item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
 	await until(() => crewNav.panel?.kind === "recruit", "the recruit conversation opens");
-	expect(ws.appMode).toBe("crew");
+	expect(ws.view).toBe("crew");
 	expect(crewNav.panel).toMatchObject({
 		kind: "recruit",
 		hostKey: "ssh:atlas-crew@box",

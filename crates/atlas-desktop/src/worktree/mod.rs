@@ -8,7 +8,7 @@
 //!
 //! `exec` runs commands, `create` builds a worktree, `setup_payload` builds the Setup terminal's
 //! command and env, and `manage` removes, imports and inspects existing ones. Names/offsets, the
-//! registry and the "nothing would be lost" rule are shared with hostd (`atlas_host::worktrees`).
+//! registry and the "nothing would be lost" rule are shared with hostd (`atlas_work::worktrees`).
 
 mod create;
 mod exec;

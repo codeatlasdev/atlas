@@ -123,7 +123,7 @@ pub struct Job {
     pub owner_start: Option<u64>,
 }
 
-/// Queue state for `atlas heavy status` and the `atlas_heavy_status` MCP tool.
+/// Queue state for `atlas machine queue status` and the `atlas_heavy_status` MCP tool.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub slots: usize,
@@ -766,7 +766,7 @@ impl Dir {
         out
     }
 
-    /// The queue as `atlas heavy status` shows it.
+    /// The queue as `atlas machine queue status` shows it.
     pub fn status(&self, slots: usize) -> Status {
         let jobs = self.jobs_live();
         let hist = self.history();
@@ -983,7 +983,7 @@ impl Ticket {
         crate::fs::write_atomic(
             &path,
             &serde_json::to_vec(&self.job)?,
-            // Every user of a shared queue reads the records (`atlas heavy status`).
+            // Every user of a shared queue reads the records (`atlas machine queue status`).
             if self.dir.shared() {
                 crate::fs::Mode::Exact(0o644)
             } else {

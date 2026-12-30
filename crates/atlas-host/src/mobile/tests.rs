@@ -38,7 +38,7 @@ async fn daemon_with(dir: &Path, socket: std::path::PathBuf) -> HostClient {
 }
 
 /// A plain computer (a Mac with the desktop), not a crew server: no crewmates, a project registry.
-async fn computer_daemon(dir: &Path) -> HostClient {
+pub(crate) async fn computer_daemon(dir: &Path) -> HostClient {
     daemon_as(dir, dir.join("no-desktop.sock"), false).await
 }
 
@@ -523,28 +523,6 @@ async fn an_unpaired_peer_sending_an_endless_line_is_cut_off() {
         sent <= 4 * crate::protocol::MAX_LINE_BYTES,
         "cut late: {sent} bytes"
     );
-    c.call("shutdown", json!({})).await.ok();
-}
-
-#[tokio::test]
-async fn five_wrong_codes_invalidate_the_code() {
-    let tmp = tempfile::tempdir().unwrap();
-    let c = daemon(tmp.path()).await;
-    let info = pair_start(&c).await;
-    for _ in 0..5 {
-        let mut p = Phone::dial(&info).await;
-        let r = p
-            .call("pair", json!({"code": "000000x", "name": "n"}))
-            .await
-            .unwrap();
-        assert_eq!(r["error"], "bad code");
-    }
-    let mut p = Phone::dial(&info).await;
-    let r = p
-        .call("pair", json!({"code": info["code"], "name": "n"}))
-        .await
-        .unwrap();
-    assert_eq!(r["error"], "no pairing in progress");
     c.call("shutdown", json!({})).await.ok();
 }
 
@@ -1413,7 +1391,7 @@ async fn a_phone_manages_worktrees_and_launches_an_agent_in_one_with_the_desktop
     git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["remote", "set-head", "origin", "main"]);
-    let id = crate::worktrees::registry::id_for(&repo);
+    let id = atlas_work::worktrees::registry::id_for(&repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     std::fs::write(
         hostd.join("desktop/projects.json"),
@@ -1614,7 +1592,7 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
     std::fs::write(repo.join("f.txt"), "x\n").unwrap();
     git(repo, &["add", "."]);
     git(repo, &["commit", "-qm", "base"]);
-    let id = crate::worktrees::registry::id_for(repo);
+    let id = atlas_work::worktrees::registry::id_for(repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     // Appended: a test may register a second project in the same hostd dir.
     let registry = hostd.join("desktop/projects.json");
@@ -1629,10 +1607,10 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
         json!({"workspaceDir": hostd.join("wts"), "branchPrefix": "none"}).to_string(),
     )
     .unwrap();
-    let made = crate::worktrees::local::create(
+    let made = atlas_work::worktrees::local::create(
         hostd,
         &id,
-        crate::worktrees::local::CreateReq {
+        atlas_work::worktrees::local::CreateReq {
             name: Some("task".into()),
             base: None,
         },
@@ -2691,5 +2669,7 @@ async fn a_phone_is_refused_a_part_that_is_off() {
     assert_eq!(r["args"]["part"], "crew", "{r}");
 }
 
+#[path = "tests/guess_tests.rs"]
+mod guess;
 #[path = "tests/kill_tests.rs"]
 mod kill;

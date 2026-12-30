@@ -64,8 +64,8 @@ export async function probeViews(dirs: string[]): Promise<void> {
 		await record("settings", i, () => (updates.open = true), has(".settings-dialog"));
 		updates.open = false;
 		await page.frame();
-		await record("crew", i, () => (ws.appMode = "crew"), has(".crewmates-workspace"));
-		ws.appMode = "ide";
+		await record("crew", i, () => (ws.view = "crew"), has(".crew-main"));
+		ws.view = "worktree";
 		await page.frame();
 	}
 	bootMark("views:done");

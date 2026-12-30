@@ -1,6 +1,6 @@
 /**
  * Crew servers this computer joined over iroh (`crates/atlas-desktop/src/crew_iroh.rs`): the routing key, what a
- * paired device may do (its scopes), what a person pastes to join and what a failed join means. Pure: no Svelte, no
+ * paired device may do (its scopes), what a person types or pastes to join and what a failed join means. Pure: no Svelte, no
  * Tauri, bun-testable. The scopes are hostd's (`atlas_host::mobile::Scope`); hostd decides, this only says so before
  * the request goes out.
  */
@@ -64,16 +64,34 @@ export function missingScopeReason(scope: DeviceScope): string {
 	return m.crew_join_scope_missing({ scope: scopeWords(scope) });
 }
 
-/** What the join field holds: a pairing link, six digits (which need the server's id too), nothing, or something else. */
-export type InputKind = "empty" | "link" | "code" | "invite_code" | "other";
+/** What a "code or link" field holds. `mistyped`: as long as a short code, with a character it never has. */
+export type InputKind = "empty" | "link" | "short" | "code" | "invite_code" | "mistyped" | "other";
+
+/**
+ * How many characters a short code has, shown in two groups. The host's `short_code::LEN`: the only place this app says
+ * it.
+ */
+export const SHORT_CODE_LENGTH = 10;
+/** No `0 O 1 I L U`, which are read wrong (`atlas_host::mobile::short_code`). */
+const SHORT = new RegExp(`^[2-9A-HJKMNP-TV-Z]{${SHORT_CODE_LENGTH}}$`);
+const bare = (text: string) => text.replace(/[\s-]/g, "").toUpperCase();
+
+/** `K7QF2-M9XTP` of what a person typed, in any case, with spaces or dashes; `null`: it is not a short code. */
+export function shortCode(text: string): string | null {
+	const code = bare(text);
+	const half = SHORT_CODE_LENGTH / 2;
+	return SHORT.test(code) ? `${code.slice(0, half)}-${code.slice(half)}` : null;
+}
 
 export function inputKind(text: string): InputKind {
 	const t = text.trim();
 	if (t === "") return "empty";
-	if (t.includes("://")) return "link";
+	if (t.includes("://") || /\/join#.*invite=/.test(t)) return "link";
 	if (/^\d{3}\s?\d{3}$/.test(t)) return "code";
+	if (shortCode(t)) return "short";
 	// An invite's code (`ABCD-EFGH-JKMN-PQRS`): 16 letters and digits, the way a person says it. It needs the server's id too.
 	if (/^[0-9a-z]{4}([\s-]?[0-9a-z]{4}){3}$/i.test(t)) return "invite_code";
+	if (bare(t).length === SHORT_CODE_LENGTH && /^[0-9a-z]+([\s-][0-9a-z]+)?$/i.test(t)) return "mistyped";
 	return "other";
 }
 
@@ -92,6 +110,12 @@ export type JoinKind =
 	| "invite_locked"
 	| "invite_github"
 	| "invite_newer"
+	/** The person on the other computer did not say yes. */
+	| "not_confirmed"
+	/** The short code found nothing. */
+	| "code_unknown"
+	/** The short code could not be looked up: no internet here. */
+	| "offline"
 	| "other";
 
 /** Rust `DialError`: `kind` for the screen, `detail` what the transport or the server said. */
@@ -134,7 +158,30 @@ export function describeJoinError(err: JoinError, typed: InputKind = "code"): Jo
 			retry: false,
 		};
 	}
+	// A short code that found something else is refused as a bad link.
+	if (typed === "short" && err.kind === "bad_link") {
+		return {
+			title: m.crew_join_error_wrong_kind_title(),
+			body: m.crew_join_error_wrong_kind_body(),
+			detail,
+			retry: false,
+		};
+	}
 	switch (err.kind) {
+		case "code_unknown":
+			return {
+				title: m.crew_join_error_code_unknown_title(),
+				body: m.crew_join_error_code_unknown_body(),
+				detail,
+				retry: false,
+			};
+		case "offline":
+			return {
+				title: m.crew_join_error_offline_title(),
+				body: m.crew_join_error_offline_body(),
+				detail,
+				retry: true,
+			};
 		case "bad_link":
 			return {
 				title: m.crew_join_error_bad_link_title(),

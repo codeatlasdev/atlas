@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "hostd_computer_ambiguous": "ae6181870ccc",
+    "hostd_computer_bad_code": "652722fef3ad",
+    "hostd_computer_bad_link": "eccc7f32cfbc",
+    "hostd_computer_code_unknown": "cac0926c7a42",
+    "hostd_computer_needs_person": "45924d182688",
+    "hostd_computer_no_answer": "2adafa7780f0",
+    "hostd_computer_not_confirmed": "362da0349e3e",
+    "hostd_computer_offline": "405c1397017e",
+    "hostd_computer_outdated": "a15d588e3fdd",
+    "hostd_computer_removed": "bd901a66d136",
+    "hostd_computer_ssh": "22c4863e33a1",
+    "hostd_computer_unknown": "4ed1cd15b96d",
+    "hostd_computer_unreachable": "9c9f81a28a9f"
+  }
+}

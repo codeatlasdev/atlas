@@ -1,9 +1,10 @@
-//! `atlas proxy`: the machine-wide reverse proxy that serves every running service at its name
+//! `atlas dev proxy`: the machine-wide reverse proxy that serves every running service at its name
 //! (`http://api.shop.localhost`). `atlas dev` starts it on demand; these commands run, inspect and stop it.
 
 use anyhow::{Context, Result};
 use atlas_core::proxy::{self, Routes, State};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 use super::AtlasCommand;
@@ -92,19 +93,15 @@ impl AtlasCommand for ProxyCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&status_json(Some(&s))?)?);
                 } else {
-                    println!(
-                        "{}",
-                        t!(
-                            "cmd_misc_proxy_running",
-                            port = i64::from(s.port),
-                            pid = s.pid
-                        )
+                    let running = t!(
+                        "cmd_misc_proxy_running",
+                        port = i64::from(s.port),
+                        pid = s.pid
                     );
+                    println!("{}", Out::stdout().said(Mark::Done, &running));
                     if let Some(address) = &s.lan {
-                        println!(
-                            "{}",
-                            t!("cmd_misc_proxy_lan_on", address = address.as_str())
-                        );
+                        let lan = t!("cmd_misc_proxy_lan_on", address = address.as_str());
+                        println!("    {lan}");
                     }
                 }
             }
@@ -117,24 +114,25 @@ impl AtlasCommand for ProxyCommands {
                     );
                     return Ok(());
                 }
+                let out = Out::stdout();
                 let Some(s) = s else {
-                    println!("{}", t!("cmd_misc_proxy_not_running"));
+                    let none = t!("cmd_misc_proxy_not_running");
+                    println!("{}", out.told(Mark::Off, None, &none));
                     return Ok(());
                 };
-                println!(
-                    "{}",
-                    t!(
-                        "cmd_misc_proxy_running",
-                        port = i64::from(s.port),
-                        pid = s.pid
-                    )
+                let running = t!(
+                    "cmd_misc_proxy_running",
+                    port = i64::from(s.port),
+                    pid = s.pid
                 );
+                println!("{}", out.said(Mark::Live, &out.strong(&running)));
                 for r in Routes::machine().live()? {
+                    let url = out.accent(&s.url(&r.hostname));
                     if r.owner == proxy::ALIAS_OWNER {
-                        // i18n-ignore: `alias` is the command that added it (`atlas proxy alias`)
-                        println!("  {}  (alias)", s.url(&r.hostname));
+                        // i18n-ignore: `alias` is the command that added it (`atlas dev proxy alias`)
+                        println!("    {url}  {}", out.dim("(alias)"));
                     } else {
-                        println!("  {}  {}", s.url(&r.hostname), r.root.display());
+                        println!("    {url}  {}", out.dim(&atlas_look::tilde(&r.root)));
                     }
                     if let Some(u) = s.lan_url(&r.hostname) {
                         println!("    {u}");
@@ -142,7 +140,10 @@ impl AtlasCommand for ProxyCommands {
                 }
             }
             Self::Stop => match proxy::stop(&dir)? {
-                Some(s) => println!("{}", t!("cmd_misc_proxy_stopped", pid = s.pid)),
+                Some(s) => {
+                    let stopped = t!("cmd_misc_proxy_stopped", pid = s.pid);
+                    println!("{}", Out::stdout().said(Mark::Done, &stopped));
+                }
                 None => println!("{}", t!("cmd_misc_proxy_not_running")),
             },
             Self::Alias {
@@ -158,7 +159,7 @@ impl AtlasCommand for ProxyCommands {
     }
 }
 
-/// `atlas proxy alias` (#881): add, move or remove `<name>.localhost` → `port`, and start the proxy so the URL works now.
+/// `atlas dev proxy alias` (#881): add, move or remove `<name>.localhost` → `port`, and start the proxy so the URL works now.
 fn alias(
     dir: &std::path::Path,
     name: &str,
@@ -255,7 +256,7 @@ async fn run_foreground(dir: &std::path::Path, lan: bool) -> Result<()> {
         Ok(Some((listeners, tls))) => (listeners, Some(tls)),
         Ok(None) => (Vec::new(), None),
         Err(e) => {
-            eprintln!("atlas proxy: no https: {e}"); // i18n-ignore: log line in proxy.log
+            eprintln!("atlas dev proxy: no https: {e}"); // i18n-ignore: log line in proxy.log
             (Vec::new(), None)
         }
     };
@@ -269,7 +270,7 @@ async fn run_foreground(dir: &std::path::Path, lan: bool) -> Result<()> {
     proxy::write_state(dir, &state)?;
     // i18n-ignore: log line in proxy.log
     eprintln!(
-        "atlas proxy: pid {} listening on port {port} (https: {:?})",
+        "atlas dev proxy: pid {} listening on port {port} (https: {:?})",
         state.pid, state.tls_port
     );
     let idle = std::env::var(IDLE_ENV)
@@ -353,7 +354,7 @@ async fn publish_lan_names(address: String, port: u16) {
                 if !reported {
                     // i18n-ignore: log line in proxy.log
                     eprintln!(
-                        "atlas proxy: no mDNS publisher on this system: devices reach http://{address}:{port} by address only"
+                        "atlas dev proxy: no mDNS publisher on this system: devices reach http://{address}:{port} by address only"
                     );
                     reported = true;
                 }
@@ -367,13 +368,13 @@ async fn publish_lan_names(address: String, port: u16) {
                 .kill_on_drop(true);
             match cmd.spawn() {
                 Ok(child) => {
-                    eprintln!("atlas proxy: announcing {name} at {address}"); // i18n-ignore: log line in proxy.log
+                    eprintln!("atlas dev proxy: announcing {name} at {address}"); // i18n-ignore: log line in proxy.log
                     running.insert(name, child);
                 }
                 Err(e) if !reported => {
                     // i18n-ignore: log line in proxy.log
                     eprintln!(
-                        "atlas proxy: cannot run {bin} ({e}): .local names are not announced"
+                        "atlas dev proxy: cannot run {bin} ({e}): .local names are not announced"
                     );
                     reported = true;
                 }
@@ -503,7 +504,7 @@ fn trust_steps(ca: &std::path::Path) -> Vec<Vec<String>> {
     steps
 }
 
-/// `atlas proxy trust` (#875): install the CA in the system's trust store, the one step that needs a person (a
+/// `atlas dev proxy trust` (#875): install the CA in the system's trust store, the one step that needs a person (a
 /// password, a confirmation), then record it so URLs become https. Without a terminal (an agent) it changes nothing and
 /// says what the person must run.
 fn trust(dir: &std::path::Path, print: bool, json: bool) -> Result<()> {
@@ -528,7 +529,7 @@ fn trust(dir: &std::path::Path, print: bool, json: bool) -> Result<()> {
     if std::env::var_os(TRUST_BIN_ENV).is_none()
         && !std::io::IsTerminal::is_terminal(&std::io::stdin())
     {
-        let out = serde_json::json!({ "needs": "trust", "command": "atlas proxy trust", "ca": ca, "steps": steps });
+        let out = serde_json::json!({ "needs": "trust", "command": "atlas dev proxy trust", "ca": ca, "steps": steps });
         println!("{}", serde_json::to_string_pretty(&out)?);
         std::process::exit(2);
     }
@@ -553,7 +554,8 @@ fn trust(dir: &std::path::Path, print: bool, json: bool) -> Result<()> {
             serde_json::to_string_pretty(&serde_json::json!({ "trusted": true, "ca": ca }))?
         );
     } else {
-        println!("{}", t!("cmd_misc_proxy_trusted"));
+        let trusted = t!("cmd_misc_proxy_trusted");
+        println!("{}", Out::stdout().said(Mark::Done, &trusted));
     }
     Ok(())
 }

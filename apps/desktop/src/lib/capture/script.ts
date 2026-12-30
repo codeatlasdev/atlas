@@ -26,7 +26,7 @@ type Base = { id?: string; note?: string };
 export type Step = Base &
 	(
 		| { do: "pause"; ms: number }
-		| { do: "view"; view: "agents" | "dashboard" | "worktree" }
+		| { do: "view"; view: "agents" | "project" | "worktree" }
 		| { do: "worktree"; project: string; name?: string }
 		| { do: "tab"; kind: "services" | "logs" | "config" }
 		| { do: "terminal"; argv: string[]; label?: string }
@@ -223,8 +223,8 @@ function parseStep(
 			break;
 		case "view":
 			field("view");
-			if (!["agents", "dashboard", "worktree"].includes(String(s.view)))
-				e("view", "agents | dashboard | worktree");
+			if (!["agents", "project", "worktree"].includes(String(s.view)))
+				e("view", "agents | project | worktree");
 			break;
 		case "worktree":
 			field("project", "name");

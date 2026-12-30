@@ -55,7 +55,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: AttentionView } = await import("./AttentionView.svelte");
+const { default: WaitingView } = await import("#lib/place/WaitingView.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
 
@@ -141,9 +141,9 @@ describe("the store folds the pushes of a task", () => {
 	});
 });
 
-describe("the attention view", () => {
+describe("the waiting view", () => {
 	test("lists what waits oldest first, each with what it is and what answering means", async () => {
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		const items = [...t.querySelectorAll("li")];
 		expect(items).toHaveLength(2);
@@ -158,7 +158,7 @@ describe("the attention view", () => {
 
 	test("opening an entry goes to its crewmate and its task", async () => {
 		crew.servers[0].crewmates = [{ ...working(), id: "crewmate-2", name: "Gerente" }, working()];
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		t.querySelectorAll("button.entry")[1].click();
 		await settle();
@@ -169,7 +169,7 @@ describe("the attention view", () => {
 
 	test("each row is a focusable button with a chevron, and Enter or a click opens its crewmate at the task", async () => {
 		crew.servers[0].crewmates = [{ ...working(), id: "crewmate-2", name: "Gerente" }, working()];
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		const buttons = [...t.querySelectorAll("li button.entry")];
 		expect(buttons).toHaveLength(2);
@@ -195,7 +195,7 @@ describe("the attention view", () => {
 		[...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
 
 	test("a held call is denied from its row, without opening the chat", async () => {
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		const row = t.querySelector('li[data-kind="approval"]');
 		btn(row, "Deny").click();
@@ -208,16 +208,16 @@ describe("the attention view", () => {
 	});
 
 	test("a card whose answers are the agent's own options is reviewed in the chat, not answered blindly", async () => {
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		const row = t.querySelector('li[data-kind="card"]');
-		expect(btn(row, "Review")).toBeDefined();
+		expect(btn(row, "Answer")).toBeDefined();
 		expect(btn(row, "staging")).toBeUndefined();
 	});
 
 	test("a failed task is dismissed from its row with crew_attention_dismiss", async () => {
 		attentionReply = fixture("crew_attention_failed.json");
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		btn(t.querySelector('li[data-kind="failed"]'), "Dismiss").click();
 		await settle();
@@ -229,7 +229,7 @@ describe("the attention view", () => {
 
 	test("an entry that was answered is gone when hostd pushes the change", async () => {
 		await crew.init();
-		const t = show(AttentionView);
+		const t = show(WaitingView);
 		await settle();
 		expect(t.querySelectorAll("li")).toHaveLength(2);
 		attentionReply = { entries: [mixed.entries[1]] };
@@ -247,13 +247,13 @@ describe("the attention view", () => {
 
 	test("says so when a crew server cannot list them, and when reading fails (with a Retry that reads again)", async () => {
 		crew.servers[0].runCap = false;
-		let t = show(AttentionView);
+		let t = show(WaitingView);
 		await settle();
 		expect(t.textContent).toContain("older and does not list");
 		done();
 		crew.servers[0].runCap = true;
 		attentionFails = true;
-		t = show(AttentionView);
+		t = show(WaitingView);
 		await settle();
 		expect(t.querySelector("[role=alert]").textContent).toContain("Could not read what needs you");
 		attentionFails = false;

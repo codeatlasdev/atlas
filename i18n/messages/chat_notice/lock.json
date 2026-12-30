@@ -1,5 +1,8 @@
 {
   "pt-BR": {
+    "chat_notice_acp_no_pictures": "92969c04d2d9",
+    "chat_notice_acp_stop": "2874d927af10",
+    "chat_notice_acp_version": "0df16f086f58",
     "chat_notice_compaction": "eae80348ac2a",
     "chat_notice_dialog_cancelled": "64589262c2b5",
     "chat_notice_engine_exited": "5e2a71be8f82",
@@ -9,6 +12,7 @@
     "chat_notice_option_failed": "9714d607c012",
     "chat_notice_retry_fallback": "b2db9fdafe03",
     "chat_notice_session_lost": "6adb00273c7e",
-    "chat_notice_session_restarted": "797afe918cd0"
+    "chat_notice_session_restarted": "797afe918cd0",
+    "chat_notice_sign_in": "5f154e615002"
   }
 }

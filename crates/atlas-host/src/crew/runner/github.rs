@@ -99,7 +99,10 @@ pub(super) async fn wait_for_github_connect(
         if was_cancelled(hub, crewmate_id, task_id) {
             return WaitResult::Cancelled;
         }
-        if is_github_logged_in().await {
+        // The device login, or an app installed on the project (from GitHub's own pages: nothing tells hostd).
+        if is_github_logged_in().await
+            || crate::crew::github::app::reaches_project(hub, crewmate_id).await
+        {
             return WaitResult::Connected;
         }
     }

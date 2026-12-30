@@ -9,6 +9,8 @@ await (await import("../../../../test/uiKit.ts")).installUiKit();
 const saved = Object.getOwnPropertyDescriptor(globalThis, "$state");
 Object.defineProperty(globalThis, "$state", { value: (v) => v, configurable: true, writable: true });
 afterAll(() => {
+	// The first mate picked here is remembered on this computer: the next file starts with none.
+	localStorage.clear();
 	if (saved) Object.defineProperty(globalThis, "$state", saved);
 	else delete globalThis.$state;
 });

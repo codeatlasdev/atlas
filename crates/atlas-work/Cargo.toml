@@ -1,0 +1,36 @@
+[package]
+name = "atlas-work"
+version = "1.5.0-alpha.33"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+readme = "../../README.md"
+description = "The work of many agents on one repository: worktrees, their state, the proof of what was checked"
+
+[dependencies]
+atlas-config = { path = "../atlas-config" }
+atlas-core = { path = "../atlas-core" }
+base64 = { workspace = true }
+dirs = { workspace = true }
+globset = "0.4"
+jiff = { workspace = true }
+regex = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = { workspace = true }
+sha2 = "0.11"
+sha1_smol = "1"
+tokio = { workspace = true }
+
+[dev-dependencies]
+atlas-core = { path = "../atlas-core", features = ["test-fixtures"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

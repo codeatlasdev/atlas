@@ -16,6 +16,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { commitMessages } from "#lib/stores/commitMessage.svelte.ts";
+	import ShipCard from "#lib/components/ShipCard.svelte";
 	import { pending } from "#lib/stores/pending.svelte.ts";
 	import { providerHint } from "#lib/commitMessage.ts";
 	import { openFile, openDiff } from "#lib/stores/files.svelte.ts";
@@ -486,6 +487,17 @@
 				</Button>
 			</div>
 		</div>
+
+		{#if st && !st.operation}
+			<!-- A card of its own per worktree: one's steps and left-out files are not another's. -->
+			{#key worktreeId}
+				<ShipCard
+					{worktreeId}
+					changed={`${st.branch} ${st.ab} ${st.entries.map((e) => e.x + e.y + e.path).join()}`}
+					onran={refresh}
+				/>
+			{/key}
+		{/if}
 
 		{#if who}
 			<form

@@ -6,7 +6,7 @@
  * worktrees, two agents) went past its 24 GB and froze it (macOS jetsam: 51 bun processes holding 23.7 GB). So:
  *
  * - on a dev machine with `atlas` the run waits its turn in the machine-wide heavy queue (`atlas run --heavy`, which says
- *   what it waits behind and for how long; `atlas heavy status --json`), and a run started inside a heavy job (the gate's
+ *   what it waits behind and for how long; `atlas machine queue status --json`), and a run started inside a heavy job (the gate's
  *   `desktop` check) uses that job's slot; a run naming at most 10 test files does not queue and runs them in one process;
  * - it runs as many workers as its share of the machine allows: its CPU share (`ATLAS_HEAVY_WORKERS`, set by the queue)
  *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;

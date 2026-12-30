@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use atlas_host::worktrees::naming::free_offset;
-use atlas_host::worktrees::tidy;
 use atlas_tui::status;
+use atlas_work::worktrees::naming::free_offset;
+use atlas_work::worktrees::tidy;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 
@@ -46,6 +46,13 @@ pub struct ProjectView {
     kind: KindView,
     /// `origin` URL last seen while the project existed (only reported when it is missing).
     last_remote: Option<String>,
+    /// The id of the computer the checkout is on; `None` for an SSH host, and until this computer's own is known.
+    computer: Option<String>,
+    /// The repository's one name (`atlas_core::repo::key`): what says this project and a crewmate's are the same.
+    /// `origin`'s, else the first other remote's; none for a folder, an SSH checkout or a repository with no remote.
+    key: Option<String>,
+    /// The keys of every remote, `key` first: a fork's clone works on its upstream too.
+    keys: Vec<String>,
 }
 
 /// Why a local project cannot be opened. A folder without `atlas.yaml` is not missing: its stack is detected.
@@ -178,6 +185,11 @@ fn read_local(e: &Entry) -> Detail {
     }
 }
 
+/// The row of one project that nothing is remembered about.
+pub(crate) fn view_of(e: &Entry) -> ProjectView {
+    view(e, None)
+}
+
 fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
     let root = Path::new(&e.root);
     let missing = missing_of(e);
@@ -194,7 +206,25 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| e.root.clone())
     });
+    let keys = if let Some(h) = e.host.as_deref() {
+        // Another computer said its own; an SSH host is never asked here.
+        h.starts_with(crate::computers::PREFIX)
+            .then(|| crate::computers::origin_of(&e.id))
+            .flatten()
+            .into_iter()
+            .collect()
+    } else if missing.is_some() {
+        known
+            .and_then(|k| k.remote.as_deref())
+            .and_then(atlas_core::repo::key)
+            .into_iter()
+            .collect()
+    } else {
+        atlas_core::repo::keys_of(root)
+    };
     ProjectView {
+        key: keys.first().cloned(),
+        keys,
         id: e.id.clone(),
         root: e.root.clone(),
         name,
@@ -214,13 +244,18 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             .then(|| atlas_host::agents::place::branch(root))
             .flatten()
             .or_else(|| e.branch.clone()),
+        computer: match &e.host {
+            None => crate::computers::own_id(),
+            Some(h) => h.strip_prefix(crate::computers::PREFIX).map(str::to_string),
+        },
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,
         kind: d.kind,
         last_remote: known
             .filter(|_| missing.is_some())
-            .and_then(|k| k.remote.clone()),
+            .and_then(|k| k.remote.as_deref())
+            .and_then(atlas_core::repo::without_credentials),
         missing,
     }
 }
@@ -752,7 +787,7 @@ fn relink(entries: &mut [Entry], id: &str, picked: &Path) -> Result<String, Stri
     Ok(root_s)
 }
 
-/// Keep the registry true to git and the disk (`atlas_host::worktrees::tidy`): `apply: false` only reports, `auto`
+/// Keep the registry true to git and the disk (`atlas_work::worktrees::tidy`): `apply: false` only reports, `auto`
 /// is Atlas on its own (what was undone stays), `projects` also removes gone projects. An SSH repository is asked
 /// through hostd; one that does not answer keeps everything.
 #[tauri::command]
@@ -916,7 +951,7 @@ fn save_detected(root: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn entry(id: &str, root: &Path) -> Entry {
@@ -968,7 +1003,7 @@ mod tests {
         let v = view(&e, Some(&known));
         assert_eq!(v.missing, Some(Missing::Root));
         assert_eq!(v.name, "Billing");
-        assert_eq!(v.last_remote.as_deref(), Some("git@h:o/r.git"));
+        assert_eq!(v.last_remote.as_deref(), Some("h:o/r.git"));
         // Nothing known: the folder name.
         assert_eq!(view(&e, None).name, "gone");
         // A present project ignores stale knowledge.
@@ -1656,7 +1691,7 @@ mod tests {
 
     /// Compare `real` with the committed `apps/desktop/src/lib/__fixtures__/<name>` (the page's tests read the same
     /// file); `UPDATE_FIXTURES=1` rewrites it.
-    fn check_fixture(name: &str, real: &serde_json::Value) {
+    pub(crate) fn check_fixture(name: &str, real: &serde_json::Value) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/desktop/src/lib/__fixtures__")
             .join(name);

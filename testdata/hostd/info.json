@@ -2,6 +2,7 @@
   "keys": {
     "caps": "array",
     "clients": "number",
+    "computer": "object",
     "hostname": "string",
     "keeper_missing": "number",
     "lab": "null",

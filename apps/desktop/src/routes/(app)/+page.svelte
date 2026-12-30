@@ -3,6 +3,7 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { pending } from "#lib/actions.svelte.ts";
 	import NoProject from "./NoProject.svelte";
@@ -10,6 +11,10 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	let spaces = $derived(ws.view === "worktree" && !!store.current);
+	// A deep link or a search hit of Settings that names a server's page (`updates.openCrewServer`): CrewMain shows it.
+	$effect(() => {
+		if (updates.crewServer) ws.view = "crew";
+	});
 
 	// A terminal or editor that leaves the screen holds no keyboard: what is typed there would not be seen.
 	let host = $state<HTMLDivElement>();
@@ -19,7 +24,7 @@
 	});
 </script>
 
-<!-- The pager stays mounted under the agents/dashboard view: coming back is a visibility flip, not a remount. -->
+<!-- The pager stays mounted under every other view: coming back is a visibility flip, not a remount. -->
 {#if store.current}<div class="host" bind:this={host} hidden={!spaces}><SpacePager /></div>{/if}
 {#if ws.view === "file"}
 	<Contain
@@ -31,14 +36,24 @@
 		<Lazy load={() => import("#lib/components/LooseView.svelte")} props={{}} />
 	</Contain>
 {:else if ws.view !== "worktree"}
+	<!-- Not on the first screen: each of these loads when it first opens. -->
 	<Contain
-		where="Agents view"
+		where="Main view"
 		identity={ws.view}
 		title={m.shell_app_page_this_view_hit_an_error()}
 		hint={m.shell_contain_default_hint()}
 	>
-		<!-- Not on the first screen: the Agents and Dashboard chunk loads when one of them opens. -->
-		<Lazy load={() => import("#lib/components/AgentsView.svelte")} props={{ mode: ws.view }} />
+		{#if ws.view === "agents"}
+			<Lazy load={() => import("#lib/components/AgentsView.svelte")} props={{}} />
+		{:else if ws.view === "project"}
+			<Lazy load={() => import("#lib/place/ProjectPage.svelte")} props={{}} />
+		{:else if ws.view === "waiting"}
+			<Lazy load={() => import("#lib/place/WaitingView.svelte")} props={{}} />
+		{:else if ws.view === "computers"}
+			<Lazy load={() => import("#lib/place/ComputersPage.svelte")} props={{}} />
+		{:else}
+			<Lazy load={() => import("#lib/place/CrewMain.svelte")} props={{}} />
+		{/if}
 	</Contain>
 {:else if !store.current}
 	<NoProject />

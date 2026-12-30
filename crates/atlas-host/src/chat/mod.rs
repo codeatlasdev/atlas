@@ -9,6 +9,9 @@
 //!   own unless the person changes it.
 //! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
 
+mod acp;
+mod acp_frames;
+mod acp_host;
 mod adapter;
 mod cards;
 mod claude;
@@ -39,6 +42,8 @@ mod conformance;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]
+mod tests_acp;
+#[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]
 mod tests_real;
@@ -51,8 +56,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 pub(crate) use driver::{Answer, Image};
 
 /// The `chat_*` commands.
@@ -258,7 +263,7 @@ impl Chats {
         self.held.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn held(&self) -> bool {
+    pub(crate) fn held(&self) -> bool {
         self.held.load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -403,4 +408,101 @@ pub(crate) async fn handle_coded(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Resu
 /// [`handle_coded`] for a caller that only takes the message.
 pub(crate) async fn handle(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Result<Value, String> {
     handle_coded(hub, cmd, origin).await.map_err(String::from)
+}
+
+/// What the messages between agents (`crate::mail`) read of a chat. It changes nothing: what they do to one goes
+/// through [`handle_coded`].
+pub(crate) struct Facts {
+    pub conversation: String,
+    pub agent: String,
+    pub cwd: PathBuf,
+    pub running: bool,
+    /// A terminal has the session.
+    pub released: bool,
+    pub mode: Option<String>,
+    /// A running turn takes more words.
+    pub steers: bool,
+    /// How the message of the asked client id stands (`record::SendState`).
+    pub sent: Option<&'static str>,
+}
+
+fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Facts {
+    Facts {
+        conversation: record.conversation.clone(),
+        agent: record.agent.clone(),
+        cwd: record.cwd.clone(),
+        running: record.running.is_some(),
+        released: record.released,
+        mode: record.mode.clone(),
+        steers: adapter::of(&commands::home(hub), &record.agent)
+            .is_some_and(|a| a.capabilities().steer),
+        sent: client_id
+            .and_then(|id| record.state_of(id))
+            .map(record::SendState::name),
+    }
+}
+
+pub(crate) fn facts(hub: &Hub, conversation: &str, client_id: Option<&str>) -> Option<Facts> {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    match open {
+        Some(chat) => Some(facts_of(hub, &chat.inner.lock().record, client_id)),
+        None => record::load(&hub.dir, conversation).map(|r| facts_of(hub, &r, client_id)),
+    }
+}
+
+/// The chats that are open here, and the ones written to since `since` (ms).
+pub(crate) fn known(hub: &Hub, since: u64) -> Vec<Facts> {
+    let open: Vec<_> = hub.chat.open.lock().keys().cloned().collect();
+    let mut out: Vec<Facts> = open.iter().filter_map(|c| facts(hub, c, None)).collect();
+    // By the file's time first: an old chat's record is not read for a list it is not in.
+    for entry in std::fs::read_dir(record::root(&hub.dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let fresh = std::fs::metadata(entry.path().join("record.json"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| t.as_millis() >= u128::from(since));
+        if fresh
+            && !open.contains(&name)
+            && let Some(f) = facts(hub, &name, None)
+        {
+            out.push(f);
+        }
+    }
+    out
+}
+
+pub(crate) fn exists(hub: &Hub, conversation: &str) -> bool {
+    hub.chat.open.lock().contains_key(conversation)
+        || record::dir(&hub.dir, conversation).is_some_and(|d| d.join("record.json").exists())
+}
+
+/// The engine processes of the open chats, to know which chat a command came from.
+pub(crate) fn engines(hub: &Hub) -> Vec<(String, u32)> {
+    let chats: Vec<_> = hub.chat.open.lock().values().cloned().collect();
+    chats
+        .iter()
+        .filter_map(|c| {
+            let inner = c.inner.lock();
+            let pid = inner.engine.as_ref()?.pid?;
+            Some((inner.record.conversation.clone(), pid))
+        })
+        .collect()
+}
+
+/// The last thing the engine of a chat said.
+pub(crate) fn last_words(hub: &Arc<Hub>, conversation: &str) -> Option<String> {
+    let chat = commands::chat(hub, conversation).ok()?;
+    let words = chat.inner.lock().feed.words();
+    words
+        .into_iter()
+        .rev()
+        .find(|(person, _)| !person)
+        .map(|(_, t)| t)
 }

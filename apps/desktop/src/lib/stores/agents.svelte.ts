@@ -319,10 +319,7 @@ class Agents {
 		const w = ws.worktree(tab.worktreeId);
 		if (!w) return;
 		const visible =
-			ws.appMode === "ide" &&
-			ws.view === "worktree" &&
-			ws.doc.selected === w.id &&
-			ws.group(tab.groupId)?.activeTab === tab.id;
+			ws.view === "worktree" && ws.doc.selected === w.id && ws.group(tab.groupId)?.activeTab === tab.id;
 		if (this.focused && visible) return;
 		w.unread = true;
 		const state = kind === "finished" ? ("done" as const) : ("needs_you" as const);

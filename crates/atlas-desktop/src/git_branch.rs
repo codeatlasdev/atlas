@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::host::HostHub;
 use crate::registry;
 
-pub use atlas_host::worktrees::clean::{Fut, Out, Run, keep_reason, merged_head};
+pub use atlas_work::worktrees::clean::{Fut, Out, Run, keep_reason, merged_head};
 
 /// A branch row of the picker. Serialized as-is to the frontend (`BranchInfo` in `api.ts`).
 #[derive(Serialize, Debug, PartialEq)]

@@ -4,6 +4,7 @@
  * the right crew server (e.g. `{ host: "ssh:atlas-crew@server" }`).
  */
 
+import type { TaskSide } from "#lib/crew/side.ts";
 import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
 import type { AnsweredBy, Author } from "#lib/crew/chat/authors.ts";
@@ -386,6 +387,8 @@ export interface Crewmate {
 	engine?: CrewmateEngineView;
 	/** Linked project (set during onboarding or later in profile). */
 	project?: CrewmateProject;
+	/** Its repository's one name, as hostd made it; absent with no Git project and on an older crew server. */
+	project_key?: string;
 	/** Triggers configured for this crewmate. */
 	triggers?: Trigger[];
 	/**
@@ -605,6 +608,8 @@ export interface CrewmateTask {
 	read_only_refused?: number;
 	/** The finished task of this crewmate this one follows up: it started from that task's work and was told its request and reply. */
 	follow_up_of?: string;
+	/** The receipt and answer of a message that could not start at once (`crew/side.ts`). */
+	side?: TaskSide;
 	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */
 	review?: TaskReview;
 }

@@ -123,6 +123,8 @@ mod time_contract;
 #[cfg(unix)]
 mod actions;
 #[cfg(unix)]
+mod agents_talk;
+#[cfg(unix)]
 mod agui_end_users;
 #[cfg(unix)]
 mod agui_inbound;
@@ -289,6 +291,8 @@ mod omp_mcp;
 #[cfg(unix)]
 mod org;
 #[cfg(unix)]
+mod own_computer;
+#[cfg(unix)]
 mod owner_only;
 #[cfg(unix)]
 mod pause;
@@ -328,6 +332,8 @@ mod run_events;
 mod run_record;
 #[cfg(unix)]
 mod secrets;
+#[cfg(unix)]
+mod side_answer;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

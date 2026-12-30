@@ -20,7 +20,7 @@ atlas -- <cmd...>       # run a command as a service of this folder's stack
 
 ### `atlas <path>`
 
-`atlas .`, `atlas ~/code/api`, `atlas src/main.rs`. The path opens in Atlas Desktop: a folder is opened as a project, a file opens **its** project (the nearest folder with an `atlas.yaml`, else the nearest with `.git` or a `package.json` / `Cargo.toml` / `pyproject.toml` / `go.mod`, else the file's own folder) and then the file in the editor. A folder with no `.git`, `atlas.yaml` or manifest opens as a [plain folder](desktop.md#plain-folders) (explorer and editor, no services). A text file with no project above it, such as `atlas ~/Downloads/notes.md`, opens in the desktop's [light editor](desktop.md#opening-a-single-file) and adds no project. No `atlas.yaml` is needed. If Atlas Desktop is running the path goes to it; otherwise the app is started with the path and opens it on launch (install it first with `atlas desktop`).
+`atlas .`, `atlas ~/code/api`, `atlas src/main.rs`. The path opens in Atlas Desktop: a folder is opened as a project, a file opens **its** project (the nearest folder with an `atlas.yaml`, else the nearest with `.git` or a `package.json` / `Cargo.toml` / `pyproject.toml` / `go.mod`, else the file's own folder) and then the file in the editor. A folder with no `.git`, `atlas.yaml` or manifest opens as a [plain folder](desktop.md#plain-folders) (explorer and editor, no services). A text file with no project above it, such as `atlas ~/Downloads/notes.md`, opens in the desktop's [light editor](desktop.md#opening-a-single-file) and adds no project. No `atlas.yaml` is needed. If Atlas Desktop is running the path goes to it; otherwise the app is started with the path and opens it on launch (install it first with `atlas app`).
 
 **A subcommand always wins.** `atlas dev` runs the subcommand even when a folder named `dev` exists; open that folder as `atlas ./dev`. Any other first word is a path only if it is `.`, `..`, contains a path separator, or exists on disk; otherwise it is a typo and fails as it always did (`atlas devv` → `error: unrecognized subcommand 'devv'` + `tip: a similar subcommand exists: 'dev'`, exit `2`). `atlas` alone prints the help.
 
@@ -31,32 +31,32 @@ atlas -- bun dev
 atlas -- node -e "require('http').createServer((q,s)=>s.end('ok')).listen(4123)"
 ```
 
-Runs the command as an **ad-hoc service** of the stack of the current folder (its [project root](#atlas-path)): supervised like any service (logs in `.logs/<name>.log`, port probe when the command names one with `--port N`, `PORT=N` or `.listen(N)`, restart/stop from the TUI, Desktop and MCP). It is **not** saved to `atlas.yaml`. The name comes from the command (`bun dev` → `bun-dev`; flags and quoted code are left out; a taken name gets `-2`, `-3`…). One argument is taken as a ready command line (`atlas -- "bun dev"`); several are quoted for the platform shell (`cmd.exe` on Windows). If a background runner already owns the root the service is added to it live; if nothing runs, the stack is started in the background (like `atlas dev --detach`) with the ad-hoc service included. If a TUI owns the root (it cannot take services live) the command fails and says so: `atlas down`, then run it again. A TUI attached to a runner shows ad-hoc services that were there when it attached.
+Runs the command as an **ad-hoc service** of the stack of the current folder (its [project root](#atlas-path)): supervised like any service (logs in `.logs/<name>.log`, port probe when the command names one with `--port N`, `PORT=N` or `.listen(N)`, restart/stop from the TUI, Desktop and MCP). It is **not** saved to `atlas.yaml`. The name comes from the command (`bun dev` → `bun-dev`; flags and quoted code are left out; a taken name gets `-2`, `-3`…). One argument is taken as a ready command line (`atlas -- "bun dev"`); several are quoted for the platform shell (`cmd.exe` on Windows). If a background runner already owns the root the service is added to it live; if nothing runs, the stack is started in the background (like `atlas dev --detach`) with the ad-hoc service included. If a TUI owns the root (it cannot take services live) the command fails and says so: `atlas dev stop`, then run it again. A TUI attached to a runner shows ad-hoc services that were there when it attached.
 
 | Command | Purpose |
 |---|---|
-| [`dev`](#atlas-dev) | start the dev environment (TUI, background runner, headless, CI, or status) |
-| [`down`](#atlas-down) | stop the running atlas (background runner or TUI) and its services |
-| [`init`](#atlas-init) | scaffold `atlas.yaml` |
-| [`init`](#atlas-init) | scaffold `atlas.yaml` (also: save what `atlas dev` detected) |
-| [`deploy`](deploy.md) | ship a release to a server: atomic swap, health-gated restarts, auto-rollback |
-| [`mcp`](#atlas-mcp) | MCP server for AI agents |
-| [`update`](#atlas-update) (alias `up`) | self-update |
-| [`install`](#atlas-install-hidden) | install the binary into `~/.atlas/bin` |
-| [`setup`](#atlas-setup) | wire atlas into your AI agent (OMP, Claude Code, Codex) |
-| [`skills`](#atlas-skills) | manage AI skills |
-| [`version`](#atlas-version) | print version, OS, arch |
-| [`uninstall`](#atlas-uninstall) | remove Atlas from this machine |
-| [`desktop`](#atlas-desktop) | open Atlas Desktop, installing it on first run |
-| [`wt`](#atlas-wt) | Atlas Desktop worktrees: list, create, remove |
-| [`term`](#atlas-term) | Atlas Desktop terminals: list, read, send, wait, kill |
-| [`browser`](#atlas-browser) / [`file`](#atlas-file) | drive the embedded browser, open files and diffs |
-| [`link` / `unlink`](#atlas-link--unlink) | point the installed `atlas` (and `Atlas.app`) at a local debug build |
+| [`work`](#atlas-work) | see who is doing what, start, check and land a change |
+| [`dev`](#atlas-dev) | run this project: services, logs, addresses (`status`, `stop`, `url`, `share`, `proxy`) |
+| [`deploy`](deploy.md) | ship a release to a server, with a way back |
+| [`chat`](#atlas-chat) | talk to the agents of your projects |
+| [`term`](#atlas-term) | see and drive their terminals |
+| [`crew`](#atlas-crew) | agents that live on a server |
+| [`setup`](#atlas-setup) | connect Claude Code, Codex, OpenCode or omp to Atlas |
+| [`app`](#atlas-app) | open Atlas, its browser, a file or a diff |
+| [`machine`](#atlas-machine) | what the computer is busy with: heavy jobs, memory, disk |
+| [`update`](#atlas-update) (alias `up`) | update Atlas |
+| [`doctor`](#atlas-doctor) | find what is wrong and how to fix it |
+| [`init`](#atlas-init) | add Atlas to this folder |
+| [`config`](#atlas-config) | check or explain `atlas.yaml`, change the language |
 
-On any command except `update`, `self-update` and `mcp`, Atlas checks for a new release in the background (with `curl`, no GitHub API calls; for the [release channel](#atlas-update) you follow; at most every 6 hours, cached in `~/.atlas/.update_check` together with the channel it was computed for, so switching channel discards it; long `atlas dev` sessions keep re-checking). Only a *newer* release is ever announced, never a downgrade. When a newer release exists:
+`atlas help --json` prints every command and flag for an agent: groups, arguments, defaults, values, exit codes, whether it changes something and whether it has `--json` and `--dry-run`. A group typed alone does its most useful thing (`atlas work` is `atlas work status`). Commands `--help` leaves out: [`mcp`](#atlas-mcp), [`hostd`](#atlas-hostd-hidden), [`install`](#atlas-install-hidden), [`skills`](#atlas-skills), [`version`](#atlas-version), [`uninstall`](#atlas-uninstall), [`link` / `unlink`](#atlas-link--unlink).
+
+The spellings of earlier releases keep working: `run` is `work run`, `wt` is `work` (`create` is `new`, `rm` is `done`), `heavy` is `machine queue`, `cache` is `machine cache`, `proxy`, `url`, `share` and `down` are under `dev` (`down` is `dev stop`), `desktop` is `app`, `browser` and `file` are under `app`. A wrong word is answered with the command that was meant.
+
+On any command except `update` and `mcp`, Atlas checks for a new release in the background (with `curl`, no GitHub API calls; for the [release channel](#atlas-update) you follow; at most every 6 hours, cached in `~/.atlas/.update_check` together with the channel it was computed for, so switching channel discards it; long `atlas dev` sessions keep re-checking). Only a *newer* release is ever announced, never a downgrade. When a newer release exists:
 
 - **Before the TUI starts** (`atlas dev` only, see [Update prompt](#update-prompt-atlas-dev)) Atlas asks whether to update now;
-- **Inside a running TUI** a modal asks `Atlas v<new> available — update when you quit?` (Enter = yes, Esc = not now; once per version per session). Accepting shows `⬆ on exit` in the sidebar brand row; after the TUI exits, the services are stopped and the terminal is restored, Atlas runs the update and prints the result (it does not restart). Attached to a runner (`atlas dev` against `--detach`) the runner keeps the old version until `atlas down && atlas dev --detach`. A plain green `⬆` marks an available update you have not accepted;
+- **Inside a running TUI** a modal asks `Atlas v<new> available — update when you quit?` (Enter = yes, Esc = not now; once per version per session). Accepting shows `⬆ on exit` in the sidebar brand row; after the TUI exits, the services are stopped and the terminal is restored, Atlas runs the update and prints the result (it does not restart). Attached to a runner (`atlas dev` against `--detach`) the runner keeps the old version until `atlas dev stop && atlas dev --detach`. A plain green `⬆` marks an available update you have not accepted;
 - after the command finishes (including when you quit the TUI without accepting), if stderr is a terminal, a banner is printed:
 
 ```text
@@ -67,6 +67,154 @@ On any command except `update`, `self-update` and `mcp`, Atlas checks for a new 
 ```
 
 Errors are printed as `error: <message>` (plus `caused by:` lines) and exit `1`.
+
+## `atlas work`
+
+The life of a change: see (`status`, `affected`), start (`new`, `path`), while you work (`run`, `save`, `check`), deliver (`land`, `done`) and tidy (`restore`, `clean`). `atlas work` alone is `atlas work status`.
+
+### `atlas work status`
+
+```text
+atlas work status [--all] [--json]
+```
+
+What is going on in the repository of the current folder, one row per git worktree and per open pull request that has none. Each row says who holds the worktree (the lock's agent session, person or Atlas) and whether they are there, what the agents inside are doing, the uncommitted files and unpushed commits, how far behind the base branch, the pull request and its CI, **who else changes the same files**, and **one next command**. Rows marked `!` need a person: they are yours, or their holder is gone.
+
+The table fits a screen, in groups: **your worktree** in full; **working** (somebody is there), one line each, with a warning when somebody there would conflict or has the same file uncommitted; **needs you**, at most eight; then how many are **idle** (nobody to act on them, or untouched for 7 days with nothing only on this disk) and how many **can be removed**. A branch whose head a pull request merged into the base branch contains (a batch, a squash under another name) has landed. A clean row you may act on shows the proof `atlas work check` left of its tree (`proof` in JSON): pushed with no pull request, the next command is `atlas work land` with a proof and `atlas work check` without. `--all` prints every row in full; `--json` always has every row, with its `group` and `last_activity`. (`atlas dev --status` is something else: the running stack.)
+
+- **Same files.** Only between worktrees that are alive or were worked in within 7 days, and not landed. Those whose changes (commits since the merge base, plus uncommitted files) share a file name each other. `git merge-tree` then tests whether the two heads would conflict, without touching any folder; uncommitted files are listed as not tested.
+- **Read live.** Only what two commits say of each other (never changes) is kept, by their ids, in `.git/atlas-status-cache.json`. The sources: git, the processes, hostd (when it is running; it is never started), GitHub through `gh`, the heavy queue, the disk and the failed services of `atlas dev`. A source that cannot be read is listed (`missing` in JSON) and the rest is still shown. Git is not fetched: "behind" is as of your last fetch.
+- **Exit code** `0`, unless the repository itself cannot be read (`1`, `{ok: false, code: "status.no_repository", ...}`).
+- **`--json`** prints one document with stable keys, `{ok, base, rows[], machine, missing[]}`; each row has `next`, `why`, `why_code` and `needs_person`. The MCP tool [`atlas_work_status`](mcp.md#atlas_work_status) returns the same document.
+
+An agent session that starts in a worktree with changes is told, in at most five lines, about up to three worktrees (alive, or worked in within a day) that change files under the same folders. It has 300 ms for this and says nothing when it cannot finish.
+
+### `atlas work affected`
+
+```
+atlas work affected [--base <ref>] [--json]
+```
+
+What the change affects: the same answer as the MCP tool [`atlas_affected`](mcp.md#atlas_affected).
+
+### `atlas work new` to `clean`
+
+```text
+atlas work new <name> [--from REF] [--open [--agent omp|claude|codex|blank] [--prompt TEXT]] [--dry-run]
+atlas work ls
+atlas work path <name>
+atlas work save [<name>] [--local] [--dry-run]
+atlas work done <name> [--dry-run]
+atlas work restore <name> [--dry-run]
+atlas work clean [--apply] [--idle HOURS]
+atlas work adopt [--dry-run] [--dead-sessions]
+atlas work set <id> [--name N] [--comment C] [--unread true|false]
+atlas work current [PATH]
+atlas work tidy [--apply] [--projects]
+atlas work untidy
+atlas work seed --from <checkout> --to <worktree>
+```
+
+All of them take `--json`; `new` to `adopt` also take `--repo <path|name|id>` (default: the repository of the current folder). Only `set`, `current` and `new --open` need Atlas Desktop.
+
+`new` makes a worktree that is ready to work in and prints its path: the branch, `worktree.shared`, `worktree.seed`, the next free port offset and `worktree.setup`. It uses all cores for the checkout and fetches `origin` only when the last fetch is older than 5 minutes (the answer says how old it is). **`wt new` runs the project's install.** Without a `worktree.setup`, it runs `bun install --frozen-lockfile` or `pnpm install --frozen-lockfile` (also `restore`) in every folder with a tracked lockfile where another checkout has `node_modules`, all at once, when the manager has a shared store (pnpm, Bun's global store); lifecycle scripts and an in-tree `.npmrc` apply as in your own checkout. A failed install is in the answer (`setup: {ok, folders, message}`) and the worktree stays. Without a shared store (npm, yarn), `node_modules` is cloned. A declared `setup` runs alone. `target/` is cloned from the checkout with the most recent build. Running it again answers with the same one (and finishes it, if a run before failed). A `<name>` with a `/`, or of an existing branch, is the branch; any other gets your branch prefix. The worktree is locked for the caller: `owner=session:<id>` for an agent session (omp, Claude Code, Codex), `human:<user>` for a person. The database is not isolated: every worktree uses the same one.
+
+`<name>` is a branch or the folder name of a worktree. `ls` and `path` read git, so worktrees Atlas did not make show up too.
+
+`save` sends the uncommitted work, untracked files included, to `refs/heads/backup/<branch>` on the remote `origin` through a scratch index: HEAD, the index and the files do not move. Files that are secrets by name and that git does not have are named and never sent: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*` (not `.pub`), `.npmrc`, `.netrc`, `.pypirc`, `credentials*.json`, `service-account*.json`. Any other untracked file goes, so on a public repository look first, or use `--local`: the ref stays on this disk. So it does without a remote, and the answer says so.
+
+`done` removes a worktree only with proof, in this order: it is clean and HEAD is in a merged pull request (its own, or a batch that contains it) or on the remote; its content is already on the base; or a `save` holds the same tree. It refuses an open pull request (seen through `gh`, when it is there), a secret that exists only there (the list above), a process inside, somebody else's lock and another worktree inside. The branch stays. Ignored files no command makes again are moved to `~/.atlas/work/<repo>/removed/` for 14 days, and `restore` brings them back with the rest. Only `node_modules`, `target`, `.svelte-kit`, `.astro`, `.turbo`, `__pycache__`, `.dart_tool` and `CACHEDIR.TAG` folders are deleted as output; `dist` or `.wrangler` are kept like any other. A `done` that was killed midway is put back by `restore` or by the next `done`. On a clone that never had the worktree, `restore` uses the save.
+
+`gc` lists, by name, what can be removed and why, what gives space back and how much (blocks shared with a clone are not counted), and counts by reason what stays; `--apply` does it, saying each as it goes: landed worktrees go through `done`; those nobody worked in for 24 hours (`--idle HOURS`) only lose `node_modules` and folders tagged `CACHEDIR.TAG`. `adopt` moves worktrees made elsewhere into the home.
+
+A refusal exits 1; with `--json` it is `{"ok": false, "code": "wt.dirty", "message": "...", "next": "atlas work save x"}`.
+
+`seed` clones the `target/` of one checkout into another, copy-on-write, without the builds of its own code ([Seeding](configuration.md#seeding-seed)). It prints JSON (`seeded`, `skipped`, `ms`).
+
+`tidy` keeps the list of projects and worktrees true to git and the disk. It is a dry run unless `--apply`, and it only edits Atlas's records: no folder, branch or git worktree is deleted. A worktree leaves when its repository answers, git no longer lists it (or lists it as prunable) and the folder is gone. Unmounted volumes, folders that cannot be read, locked worktrees and SSH checkouts are kept (the CLI does not ask SSH hosts; Atlas Desktop does). Worktrees listed under a subfolder project move to the repository's root project. `--projects` also drops projects whose folder is gone for sure. `untidy` takes back the last applied run.
+
+**Where they go.** `new` (and the phone) puts a worktree in `~/.atlas/worktrees/<repo>/<name>`, or in the folder of Settings → Workspaces. A second repository with the same folder name gets `<repo>-<id>`, a taken name gets `-2`, and a volume with under 1 GB free is refused.
+
+**Locks.** Atlas Desktop and the phone create worktrees locked as `owner=app:atlas <name>`, and `new` locks them for its caller, so a `git worktree remove --force` run by anybody else is refused by git. A person's `done` also releases Atlas's own lock; an agent's does not. Nobody removes a worktree locked by somebody else: whoever holds the lock releases it with `git worktree unlock`. Worktrees made before Atlas locked its trees have no lock and keep working; nothing is migrated. Crew task trees in a crewmate's own clone belong to hostd and are not locked.
+
+### `atlas work run --heavy`
+
+```text
+atlas work run --heavy [--label <NAME>] [--no-nice] -- <cmd...>
+atlas work run --heavy --detach [--json] [--owner-pid <PID>] [--label <NAME>] -- <cmd...>
+atlas machine queue wait <ID> [--timeout <SECONDS>] [--json]
+atlas machine queue status [--json]
+atlas machine queue check [--json] -- '<command line>'
+```
+
+Run a heavy command (a build, a test suite, a bench) through the **machine-wide queue**: every project, worktree, agent and shell on the machine shares it, so five agents starting their suites at once never push the load or the memory past the cap. At most N jobs run at the same time (default `min(cores / 2, GB of memory / 8)`, at least 1); the rest wait in arrival order (first come first served, nobody overtakes) and start the moment a slot frees. The command runs as a child with your stdin/stdout/stderr, under `nice -n 10` on Unix (`--no-nice` keeps its priority), and its exit code is `atlas run`'s (`128 + signal` when a signal ended it). Ctrl-C/SIGTERM while queued leaves the queue (exit `130`, the command never runs); while running the signal is passed to the command. A single word is a shell command line (`atlas work run --heavy -- "bun run check && bun test"`), several are an argv.
+
+- **Slots:** `ATLAS_HEAVY_SLOTS` (positive integer), else `heavy.slots` in `~/.atlas/config.json` (`{"heavy": {"slots": 3}}`), else `min(cores / 2, memory in GB / 8)`, at least 1: 12 cores and 24 GB give 3 slots, 16 GB gives 2, 8 GB gives 1 (a cold build of a large workspace peaks near 8 GB, so memory, not only cores, caps how many run together).
+- **Load gate:** a job waits for load only while another job of the queue runs, and never when none does: the gate only staggers heavy jobs. Waiting would not take away load the queue did not start. Beside running jobs, the next in line waits until the load is below `ATLAS_HEAVY_MAXLOAD` (default: `0.75 * cores`; `0` turns the gate off) plus each running job's share of the cores, at most `ATLAS_HEAVY_WAIT` seconds (default 120), then runs anyway with a warning. The load is the lower of the 1 and 5-minute averages, so a build that has ended holds nobody. A job held by a gate takes no slot and keeps its turn. Windows has no load average, so the gate is off there.
+- **Memory gate:** it also waits while less than `ATLAS_HEAVY_MINMEM` percent of memory is free (default `20`; `0` turns the gate off; also `heavy.min_mem_pct` in `~/.atlas/config.json`, the environment wins). Free memory is `kern.memorystatus_level` on macOS (the kernel's own pressure figure), `MemAvailable / MemTotal` on Linux and `GlobalMemoryStatusEx` on Windows; a machine that cannot tell has no memory gate. A job held by memory says so and waits for as long as it takes (Ctrl-C ends the wait): it never starts into a short memory, which is how two test suites froze a 24 GB Mac. Only the load gate gives up after `ATLAS_HEAVY_WAIT` seconds. Memory is checked before load: a full machine freezes, a busy one only slows down.
+- **Memory pressure and peaks:** the memory gate also holds a job while the OS reports pressure (macOS `kern.memorystatus_vm_pressure_level`, Linux `/proc/pressure/memory`, Windows the commit charge against its limit), while swap gains more than 256 MB a minute (old swap that does not grow holds nobody; Windows has no swap reading), and while its expected peak does not fit in the available memory, after what running jobs may still take. A job that would run alone is never asked for more than half of the machine (a third when it has no history), so it cannot wait for memory the machine can never free. The peak is the largest memory its process tree took in the label's recent runs, else 8 GB; on Windows it is not measured and that check is off. `ATLAS_HEAVY_MINMEM=0` turns all of the memory gate off. `atlas machine queue status` (`--json`: `hold`, `held_since`, `owner_alive`, `pressure`) says which gate keeps a job, with its numbers, since when, and whether the process that submitted it is still there; a signal that cannot be read is `null` and holds nothing.
+- **Abandoned jobs:** a job still waiting leaves the queue when the process that submitted it is gone (exit `130`, it never runs), so a killed test runner leaves nothing behind. It stays when it was set to outlive it: started with `nohup` or `setsid`, put in the background by a script (`command &`), detached, or typed at a terminal. A job that has started runs to its end. Windows cannot tell these apart, so there it stays and `atlas machine queue status` says its submitter is gone.
+- **Inside a job:** the job's environment has `ATLAS_HEAVY_JOB=1` and `ATLAS_HEAVY_WORKERS` (its share of the cores, the number `CARGO_BUILD_JOBS` gets, for tools that take a worker count as a flag, such as `bun test --parallel=N`). An `atlas work run --heavy` started inside a heavy job runs at once in its parent's slot: a script that queues itself, run by a gate that already holds a slot, would otherwise hold two slots for one piece of work, or wait for ever on its own parent when every slot is such a parent.
+- **Submit and wait apart:** `--detach` queues the job in a process of its own and returns at once with its id (`--json`: `{id, label, log, wait}`), so a caller whose tool call has a time limit never loses it. `atlas machine queue wait <id> --timeout <s>` returns the job's exit code when it ended, or exit `75` with `state` (`queued`, with `position` and `eta_s`, or `running`); call it again to keep waiting, which never starts a second run. The output is in `log`, and results are kept for 7 days under `~/.atlas/heavy-results`. The job ends with its owner, the first ancestor that is not a shell (your agent, or your terminal), or `--owner-pid`: it leaves the queue, or its process group is ended, and `wait` says `cancelled` (exit `130`).
+- **Limits of a crew server's agent (#710):** an agent of a crewmate gets `ATLAS_HEAVY_DEADLINE` (unix seconds: the end of what its task's `wall_minutes_per_task` still allows) and `ATLAS_HEAVY_MAX_RUN` (seconds one job may hold a slot, the crewmate's `heavy_hold_minutes`). A job stops at the earlier of the two, counted from the moment it has its slot: SIGTERM to the command, SIGKILL after 10 s, exit `124` and a sentence that names the limit; a job still queued at the deadline never starts (exit `124`). The server's own hostd also ends a crewmate's holder that ignores this (see `docs/crew.md`, "CPU, disk and heavy-job limits"). A run without these variables, yours on the server included, is never limited.
+- **Build parallelism:** the job's environment caps how many workers each tool starts, so the jobs that run together stay within the machine: `CARGO_BUILD_JOBS` and `UV_THREADPOOL_SIZE` (the thread pool of node/bun tooling) are set to `max(2, cores / slots)` unless you already set them, in which case yours stays. A lone job on a 2-slot machine therefore still gets half the cores for its builds; set `CARGO_BUILD_JOBS` yourself for more.
+- **No stale state:** a slot is an OS file lock under `~/.atlas/heavy/` (`ATLAS_HEAVY_DIR` moves it; on a [crew server](crew.md) the queue is the sticky directory `/var/lib/atlas-cm/heavy` instead, which every crewmate, each with its own `$HOME`, and every other account of the server use, so N crewmates share one queue and its slots; a record or lock another user made is only read and locked, each user writes only its own run history (`history-<user>.json`), and a stale one is dropped only because its lock is free, never by its pid) held by the running `atlas run` process, so a job that is killed, crashes or loses its machine frees the slot at once, and its record is ignored the same moment. Each job also writes a small JSON record (pid, user, label, cwd, project, queued_at, started_at).
+- `--label` names the job in the queue and in its ETA history (default: the program's name). Atlas keeps the last 8 successful run times per label and shows an ETA from their average.
+- `atlas machine queue status` lists who holds the slots and who waits, with ages and ETAs (`--json` is what the MCP tool [`atlas_heavy_status`](mcp.md#atlas_heavy_status) returns).
+- In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.ts <cmd>` in this repo is a wrapper over `atlas work run --heavy`.
+- **An agent that runs a heavy command directly is answered with the queued form.** A shell command that runs the `command` of an action marked `heavy: true` is refused by the hook `atlas setup` installs (Claude Code, Codex and omp), with the exact `atlas work run --heavy --label <label> -- …` to run instead. Inside a job that holds a slot (`ATLAS_HEAVY_JOB`) nothing changes. The match is word for word (quoting does not matter): a run with more arguments is a narrower one and is left alone, except for the flags that only change output: `--json`, `--quiet`, `--verbose`, `--no-color`. A command that sets `ATLAS_HEAVY_JOB` itself is refused: only a job that holds a slot has it. `atlas machine queue check -- '<line>'` asks the same question: exit `0` when the line may run as it is, `1` when it should be queued (the queued form on stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
+
+### `atlas work check`
+
+```
+atlas work check [--all] [--base <ref>] [--only <id,…>] [--resume] [--dry-run] [--json]
+```
+
+Runs the [`affected.checks`](configuration.md#checks) reached by what changed since the merge base with `--base` (default `origin/main`, else `main`, else `master`), untracked files included. Light checks run at once, heavy ones one at a time through the [heavy queue](#atlas-work-run---heavy), and every one runs also after a failure. A passing check is one line; a failing one shows its last 40 lines, the command that runs only it and the path of its whole log.
+
+- `--all` runs every check. `--dry-run` says which would run and why.
+- `--resume` repeats only what did not pass on the same tree. `--only` runs the named checks and never proves the tree.
+- `--json` prints one document at the end; progress goes to stderr. A refusal has `ok: false`, a `code` and `next`, a command to paste (or null).
+
+**The proof.** When every check the change reaches passes, the tree (staged, unstaged and untracked files) is recorded as proven for 24 hours in `atlas-proofs/` of the git directory, which every worktree of the clone shares. A second run on a proven tree repeats nothing but the `volatile` checks. A failure removes the proof; a tree that changed while the checks ran gets none. With no `affected.checks` declared, `atlas work check` runs nothing and prints an example made from the project's files.
+
+A check over its `budget` still passes; its outcome carries `check.over_budget`. The list can also come from [`affected.command`](configuration.md#checks).
+
+Exit code 0: passed. 1: a check failed (`check.failed`), cannot run here (`check.cannot_run`) or the run was refused. 2: wrong usage.
+
+### `atlas work land`
+
+```
+atlas work land [<branch|pr>…] [--dry-run] [--json]
+atlas work land --list [--json]
+```
+
+Lands the named branches or pull requests in order (none: the current branch). One landing runs at a time per repository; a second caller waits and says who holds the turn. For each change, in a worktree of its own (never the author's): fetch, merge the base, write the [generated files](configuration.md#land) again, run [`atlas work check`](#atlas-work-check) on the result, and end as [`land.how`](configuration.md#land) says. Only the proven merged tree lands; a base that moves meanwhile starts the change again, three times at most.
+
+Before pushing to the base or merging, every GitHub check of that exact head must be complete and green (a required check that has not started counts as pending). A repository with no checks needs only the proof.
+
+A change that stops does not stop the others: it names its code, its files and the next command (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …) and the exit code is 1. Nothing about progress is stored: after a kill, the same command does only the rest. A check that fails and later passes on the same bytes is reported as `flaky` with both logs. `--list` shows what is not on the base yet, and why: the branches of your worktrees and of open pull requests, asking GitHub once.
+
+At the guard's [strict level](configuration.md#agents), an agent without the person's grant does not merge (`merge`), nor push to a protected base (`push`): the change ends `ready` with `land.no_grant`. A change that edits how it is checked (the `affected:` block, or a file `affected.command` names) says so (`edits_checks`), and there a grant does not count: a person lands it (`land.edits_checks`).
+
+### `atlas work hold`, `release`, `claim`, `known`
+
+```
+atlas work hold "<why>" [--for 2h] [--json]
+atlas work release [<claimed path|check>] [--json]
+atlas work claim <path|glob>… [--why <text>] [--for 1d] [--json]
+atlas work known <check|test> "<why>" [--issue N] [--for 30d] [--json]
+```
+
+Every computer and person with push access to `origin` sees the same board, with no server: one small JSON in one ref of that remote, `refs/atlas/board`, which only Atlas writes. `status`, `check` and `land` read it; offline they use the last copy and say so.
+
+- `hold`: `land` refuses in every clone, saying who, why and until when. An agent holds for 2 h at most and releases its own; a person releases any.
+- `claim`: shows in `status` and in the note an agent reads as it starts. A warning, never a block.
+- `known`: a failed check or test says `known since …` beside it. It still fails.
+
+Ended entries leave at the next write; the board keeps 200 at most.
+
+On a repository that is not private on GitHub (or when that cannot be asked: offline, no `gh`, another host) the board names no computer, e-mail or session: only the git name and a random id.
 
 ## `atlas dev`
 
@@ -81,13 +229,13 @@ atlas dev [SERVICE...] [--profile <NAME>]... [--no-deps] [-d, --dir <DIR>]
 | `--profile <NAME>` | none | Start the services of a [`profiles:`](configuration.md#profiles) entry (plus their dependencies). Repeatable; profiles and `SERVICE`s are unioned. |
 | `--no-deps` | off | With `SERVICE`/`--profile`: start exactly those, do not pull in dependencies. |
 | `-d, --dir <DIR>` | `.` | Project directory (`~` is expanded). It does not need an `atlas.yaml`: without one Atlas [detects](configuration.md#no-atlasyaml-detected-config) the services in memory (from `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`) and prints `no atlas.yaml: using detected config (…); save it with 'atlas init'`. Nothing is written. |
-| `-D, --detach` | off | Start the services in a **background runner** and return: the runner is fully daemonized (own session, stdin `/dev/null`, stdout/stderr in `.logs/runner.log`), holds the project lock and serves the control socket and status heartbeat like `--headless`. Prints `atlas runner started (pid N) · attach: atlas dev · stop: atlas down` and exits `0` once the socket answers. A bad `atlas.yaml` or selection is reported on your terminal and nothing is started. Works with `SERVICE…` / `--profile` / `--no-deps`. If a runner is already up it prints `atlas runner already running (pid N) …` and exits `0` (the selection is not applied to it); if a TUI owns the project it exits `1`. See [Runtime › Runner and attach](runtime.md#runner-and-attach). |
+| `-D, --detach` | off | Start the services in a **background runner** and return: the runner is fully daemonized (own session, stdin `/dev/null`, stdout/stderr in `.logs/runner.log`), holds the project lock and serves the control socket and status heartbeat like `--headless`. Prints `atlas runner started (pid N) · attach: atlas dev · stop: atlas dev stop` and exits `0` once the socket answers. A bad `atlas.yaml` or selection is reported on your terminal and nothing is started. Works with `SERVICE…` / `--profile` / `--no-deps`. If a runner is already up it prints `atlas runner already running (pid N) …` and exits `0` (the selection is not applied to it); if a TUI owns the project it exits `1`. See [Runtime › Runner and attach](runtime.md#runner-and-attach). |
 | `--headless` | off | No TUI. Starts services, streams `[name ] line` to stdout and state changes to stderr, stops everything on Ctrl-C / SIGTERM / SIGHUP. Serves the [control socket](mcp.md#how-it-works) so MCP control tools work. |
 | `--ci` | off | Start everything, wait until stable, print a JSON report to stdout, stop everything, exit. |
 | `--timeout <SECONDS>` | `60` | Maximum wait in `--ci` mode. |
 | `--status` | off | Print the state of an already-running `atlas dev` and exit. Reads only; starts nothing. |
 
-Without `--detach`/`--headless`/`--ci`/`--status`, `atlas dev` runs the [TUI](tui.md). **If a runner (`--detach` or `--headless`) already owns the project it attaches to it instead** (same dashboard, services keep running when you leave; see [Attached mode](tui.md#attached-mode)); `SERVICE…` / `--profile` are ignored then, with a toast. If stdin or stdout is not a terminal it prints `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev --status' or 'atlas dev --ci'.` and exits **2**.
+Without `--detach`/`--headless`/`--ci`/`--status`, `atlas dev` runs the [TUI](tui.md). **If a runner (`--detach` or `--headless`) already owns the project it attaches to it instead** (same dashboard, services keep running when you leave; see [Attached mode](tui.md#attached-mode)); `SERVICE…` / `--profile` are ignored then, with a toast. If stdin or stdout is not a terminal it prints `atlas dev needs an interactive terminal. Agents/scripts: use 'atlas dev status' or 'atlas dev --ci'.` and exits **2**.
 
 Precedence if flags are combined: `--status`, then `--detach`, then `--ci`, then `--headless`.
 
@@ -180,10 +328,10 @@ Update now? [Y/n]
 - **`n`** continues with the current version and silences that version for **24 hours** (stored in the cache; older caches without the field still load).
 - Never asked for `--status`, `--ci`, `--headless`, `--detach` or the runner, when stdin/stdout is not a terminal, or when `ATLAS_NO_UPDATE_PROMPT=1`. On a linked or debug build (`atlas link`) Atlas only prints a one-line hint and never replaces the binary.
 
-## `atlas down`
+### `atlas dev stop`
 
 ```text
-atlas down [-d, --dir <DIR>]
+atlas dev stop [-d, --dir <DIR>]
 ```
 
 Stops the atlas that owns the project: asks it over the control socket to stop every service and exit (the same graceful path as Ctrl-C: whole task trees, no `docker compose down`, tunnel exit policy applied), then waits up to **15 s** for it to be gone. Works on a background runner, a `--headless` run and a terminal TUI.
@@ -193,6 +341,167 @@ Stops the atlas that owns the project: asks it over the control socket to stop e
 | `atlas stopped (pid N)` | `0` |
 | `atlas is not running` | `0` (nothing to do) |
 | `atlas (pid N) is still stopping after 15s; check: atlas dev --status` | `1` |
+
+### `atlas dev url`
+
+```text
+atlas dev url <service> [--json] [--running] [-d, --dir <DIR>]
+```
+
+Prints where a service answers, and nothing else, so scripts can use it: `open $(atlas dev url web)`, `curl "$(atlas dev url api)/health"`. While `atlas dev` serves the project through the [local proxy](#atlas-dev-proxy) that is the service's name (`http://api.shop.localhost:7980`), else `http://localhost:<port>`. `--json` prints `{service, hostname, url, port, state}` (what the MCP tool [`atlas_url`](mcp.md#atlas_url) returns). Exit codes: `0` printed, `1` the service has no port or (`--running`) is not running, `3` no service has that name (the error lists the real ones).
+
+### `atlas dev share`
+
+```text
+atlas dev share <service> [--cloudflare] [--json] [--detach] [--stop] [-d, --dir <DIR>]
+```
+
+A public `https://….trycloudflare.com` URL to one running service, for a webhook, a phone off the network or a reviewer ([#882](https://github.com/codeatlasdev/atlas/issues/882)). It runs a [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) quick tunnel (no account) to the [local proxy](#atlas-dev-proxy) with the service's name as `Host`, so the dev server sees the name it already accepts and nothing restarts. Prints the URL (`--json`: `{service, url, provider, pid}`) and stays open until Ctrl-C, `atlas dev share <service> --stop`, or `atlas dev` no longer serving the service. `--cloudflare` names the provider (the default and only one today). `--detach` keeps it in the background (output in `.logs/share-<service>.log`) and returns once the URL is known. A service already shared prints its open share. Open shares are in `.logs/.shares.json` and under `shares` in [`atlas_status`](mcp.md#atlas_status). Fails when `atlas dev` does not serve the service through the proxy, or `cloudflared` is not installed; the error says what to run. Agents use [`atlas_share`](mcp.md#atlas_share), denied unless [`agents: { share: allow }`](configuration.md#agents).
+
+### `atlas dev proxy`
+
+```text
+atlas dev proxy start [--lan] [--json]
+atlas dev proxy status [--json]
+atlas dev proxy stop
+atlas dev proxy alias <NAME> <PORT> [--json]
+atlas dev proxy alias <NAME> --remove
+atlas dev proxy trust [--print] [--json]
+```
+
+One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
+
+- It listens on loopback only (`127.0.0.1` and `::1`) unless started with `--lan` (below): port 80 when the system lets a normal user bind it on loopback (Linux with `net.ipv4.ip_unprivileged_port_start` lowered; macOS allows it only on every interface, which the proxy does only with `--lan`), else 7980, and the URLs carry that port (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` picks the port. It never asks for `sudo`.
+- `status` lists every name it serves (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` for a service the first request starts); `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
+- Every response the proxy writes itself is JSON with `x-atlas-proxy: 1`, a stable `error` (`not_found`, `bad_gateway`, `gateway_timeout`, `loop_detected`, `misdirected_request`, `ambiguous_name`), the host and the next step, so an agent tells "the proxy could not reach api" apart from an answer of api. A browser's page load (`text/html` in `Accept`) gets the same JSON as a readable page instead, with the served names as links on a `404`; programs keep the JSON. WebSocket upgrades (HMR) go through.
+- `proxy: false` in `atlas.yaml`, or `ATLAS_PROXY=0` for one run, keeps a project on plain ports.
+- A request is always answered, whatever the service does. Getting connected takes at most 30 s, a start included. A service that has taken the request then has 10 minutes to begin its answer, long enough for a cold compile, a debugger breakpoint or a long export, before the request gets a `504 gateway_timeout` with the same facts as the `502` (the time your own upload takes is not counted). Only the start of the answer is timed: a response that streams, server-sent events and WebSockets stay open.
+- The proxy uses what the run knows. A request made while the service is `starting` (a restart, a hot reload) waits for it, up to 30 s, instead of failing, so a page refreshed mid-restart just loads. When a service does not answer, the `502` carries its `state`, `exit_code`, the last 20 lines of its log (`last_lines`) and the step that fixes it (`next`: read the logs and restart a crashed service, start a stopped one, wait for a starting one).
+- A service with [`autostart: on_request`](configuration.md#services) is started by the first request to its name: the proxy asks the run once (a start is a restart, so the other requests of the page load wait for the same start) and the request gets the answer once the service listens. Only a service the run has not started (`stopped`) is started this way; one that someone stopped (`disabled`) or that crashed (`failed`) answers the `502` above. When the run cannot be asked, the `502` says why at once.
+- Every request it forwards is one line in the checkout's `.logs/proxy-<service>.log` (`HH:MM:SS [proxy] GET /orders 500 12ms`; the path without its query string, which often carries a token; one previous generation past 2 MB). Read it with `atlas_logs service=proxy:<service>`, or merged with the service's output.
+- `alias` gives a backend outside any project a name on this machine: `atlas dev proxy alias storybook 6006` serves `http://storybook.localhost` and prints that URL (starting the proxy if needed); `--json` prints `{name, hostname, url, port}`. Running it again with another port moves it; `--remove` takes it back. An alias stays until removed (no run owns it, so the proxy keeps running while one exists), `status` marks it `(alias)` (`alias: true` in `--json`), and a name a running project serves is refused. For a backend that belongs to a project, use [`routes:`](configuration.md#routes) instead.
+- **HTTPS.** The proxy also answers https, on 443 when the system lets a normal user bind it on loopback, else 7943 (`ATLAS_PROXY_TLS_PORT` picks it, `ATLAS_PROXY_TLS=0` turns https off). Certificates come from a local CA it makes on first use (`~/.atlas/proxy/ca.pem`, key `ca-key.pem` readable by you only), name-constrained to `localhost` so it can sign nothing else, one certificate per name issued on the first request. HTTP/2 is offered; WebSockets (HMR) go over HTTP/1.1.
+- `trust` makes this system trust that CA, the one step that needs you: macOS adds it to the System keychain (`sudo security add-trusted-cert`), Linux to the system bundle (`update-ca-certificates` or `update-ca-trust`) and to the browsers' NSS database when there is one, Windows to your user's root store (it asks to confirm). Until then URLs stay `http://`; afterwards `atlas dev url`, `atlas_status` and `${api.url}` give `https://…`, and a browser's page load over http is redirected to https (programs without `Upgrade-Insecure-Requests` keep their http answer). `--print` shows the commands and runs nothing. Run without a terminal (an agent), it changes nothing, prints `{"needs": "trust", "command": "atlas dev proxy trust", …}` and exits `2`. Services get `NODE_EXTRA_CA_CERTS` pointing at the CA, so a Node or Bun server can call an https Atlas URL (a value you set wins); other runtimes need the CA added to their own trust.
+- **Devices on the network** ([#882](https://github.com/codeatlasdev/atlas/issues/882)). `atlas dev proxy start --lan` restarts the proxy to listen for http on every interface and announces each served name over mDNS as one `.local` label, `web.shop.localhost` → `http://web-shop.local` (plus the port when it is not 80), so a phone on the same Wi-Fi opens it with no IP or port to type. The dev server still gets its `.localhost` name as `Host` (the `.local` one is in `X-Forwarded-Host`), so a host allowlist that admits `.localhost` (Vite's default) admits these requests too. Names are announced while a run serves them and withdrawn within a second when it stops; `atlas dev proxy stop` (or the proxy's idle exit) ends the LAN mode, and the next proxy `atlas dev` starts is loopback-only again. https stays on loopback (a phone does not trust the local CA), so `.local` names are never redirected to https. `status` lists each name's `lan_url` (`--json`: `lan` is the announced address, `routes[].lan_url`). The announcer is `dns-sd` on macOS and `avahi-publish` on Linux (`ATLAS_MDNS_BIN` replaces it); Windows announces nothing, so devices use the address. `ATLAS_PROXY_LAN_ADDRESS` picks the address on a machine with several networks. Two hostnames that differ only in punctuation (`web-shop.x`, `web.shop-x`) flatten to the same `.local` name: it is not announced, and a request for it gets `409 ambiguous_name` naming both. Anyone on the network can reach every served name while `--lan` is on: use it on networks you trust.
+- A dev server that proxies to another service by name sets `changeOrigin: true` (Vite, webpack-dev-server); otherwise the request comes back to itself and gets `508 loop_detected`.
+
+## `atlas deploy`
+
+Build locally, upload, and let a driver on the host do lock → swap → health gate → rollback. Subcommands: `rollback`, `status`, `logs`, `history`. Exit codes 0/1/2/3/4. Full reference: [deploy.md](deploy.md).
+
+## `atlas app`
+
+`atlas app` alone opens Atlas Desktop.
+
+```text
+atlas app                          # open Atlas.app; first run installs the release matching this CLI
+atlas app --install [--latest]     # (re)install: this CLI's version, or the newest release
+atlas app --from <PATH> [--no-open]  # install a local Atlas.app or Atlas-*.app.tar.gz
+atlas app --status                 # installed path, version, linked or not
+atlas app --dev                    # inside the atlas repo: bun run desktop:dev (hot reload)
+atlas app [-y|--yes] [--appimage]  # Linux: install the distro package without asking / the AppImage instead
+```
+
+Installs into `/Applications/Atlas.app` (or `~/Applications` when `/Applications` is not writable). Downloads `Atlas-<version>-<platform>.app.tar.gz` and its `.sha256` from the public GitHub release (with `curl`, no login) and verifies the checksum. The new bundle is copied next to the old one and swapped in only once complete, so a failed download never breaks the installed app. Refuses while the app is linked (`atlas link --desktop`). Full guide: [Desktop app](desktop.md).
+
+On Linux, a distro that has a release package (Arch, Debian, Ubuntu, Fedora, RHEL, openSUSE; read from `/etc/os-release`, x86_64 only) gets that package instead of the AppImage: `atlas app` downloads it, verifies its checksum, shows the root command and asks `[Y/n]` (`sudo` in a terminal, `pkexec` without one), then opens `/usr/bin/atlas-desktop`. `--yes` / `-y` skips the question; `--appimage` installs the AppImage anyway. When nobody can confirm (no terminal, no `--yes`), the answer is no or the package manager fails, the AppImage is installed as before. Details: [Installation › Install Atlas Desktop](installation.md#install-atlas-desktop).
+
+#### `atlas app --agent`
+
+```text
+atlas app --agent [--name NAME] [--scratch]   # start an isolated instance, print its ATLAS_DEBUG_SOCK
+atlas app --agent --stop [--name NAME]        # stop one instance, or all
+atlas app --agent --restart --name NAME       # quit its app and start it again
+```
+
+Debug builds only (inside the atlas repo or from `target/debug/atlas`). The instance has its own `HOME`, hostd dir and debug socket under `/tmp/atlas-agent-<name>/`, no Dock icon or tray, never takes focus and lives on a private virtual display, so it never appears on your desktop. `--restart` quits the app as the user's Quit does and starts it again with the same `HOME`, hostd and environment, so terminals keep running and the next run restores the workspace; it prints the same ready line. Use it instead of quitting by hand, which leaves the instance's directory to be reclaimed. `--scratch` seeds its `HOME` with your display settings only (theme, terminal, dock, sounds), never servers, hosts, projects or tokens. The instance does not ssh to any machine you did not name in `ATLAS_AGENT_SSH_ALLOW`, and `--stop` keeps the logs of the last 5 instances in `/tmp/atlas-agent.logs/`. `bun run desktop:agent` wraps it and builds the bundle when missing. Details: [Desktop app](desktop.md#agent-instances-bun-run-desktopagent).
+
+#### `atlas app debug`
+
+```text
+atlas app debug info | state | a11y [SELECTOR] | perf [--seconds N]
+atlas app debug logs [--level log|info|warn|error|debug|csp] [--since SEQ]
+atlas app debug eval <JS>
+atlas app debug shot [PATH] [--selector CSS | --rect x,y,w,h | --full | --window]
+atlas app debug record PATH (--seconds N | --until SELECTOR) [--fps 24|30|60]
+atlas app debug wait TARGET [--expr] [--timeout MS]
+atlas app debug click SELECTOR | type SELECTOR TEXT [--delay MS]
+```
+
+Drives a running **debug** build through `$ATLAS_DEBUG_SOCK` (default `~/.atlas/desktop-debug.sock`, which is YOUR app: agents use `atlas app --agent` and its socket instead) without touching the mouse or keyboard. `eval` takes an expression or a body with `return` and awaits promises. `shot` is a page snapshot (retina, no permission); `--window` is the compositor's picture of the whole window. `click`/`type` are DOM events in the webview, never OS input. Release builds do not contain the bridge.
+
+### `atlas app browser`
+
+```text
+atlas app browser goto <url> [--tab T] [--worktree W] | snapshot | click @eN | fill @eN <text> | screenshot   [--json]
+```
+
+The embedded browser. `snapshot` lists visible interactive elements with refs (`@e1`…); refs are valid until the next snapshot.
+
+### `atlas app open` and `diff`
+
+```text
+atlas app open <path> [--worktree W]
+atlas app diff [--worktree W]
+```
+
+## `atlas machine`
+
+```text
+atlas machine status [--json]
+atlas machine why [--json]
+atlas machine incidents [--json]
+atlas machine ls [--json]
+atlas machine add <user@host | code> [--json]
+atlas machine share [--json]
+atlas machine rename <computer> <name> [--json]
+atlas machine remove <computer> [--json]
+```
+
+Why is the computer slow? All work without `atlas dev`.
+
+- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short: memory (the OS reports pressure, or under 10% is free) or processor (load above the number of cores). The heavy queue starts waiting earlier than that.
+- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Atlas itself (the app, its background processes and its web views) is listed as `Atlas`. Everything else is listed as `outside Atlas`, by app (web views and other helpers count for the app they work for), so the groups add up to the whole machine; the lighter apps are summed as `other`. A coding agent started outside Atlas is one row per process tree (with its pid and what it opened), named by the project of its working directory. An owner or project read from a command line, not from a record, is marked `suspected`.
+
+- `why` also lists **tests and builds running without a slot** of the heavy queue (`outside_queue[]` in `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, vite and astro builds, go, flutter, gradle and xcodebuild, the topmost process of each with what it started. Each row has the project, how long it runs, its CPU and memory, the command through the queue and the action line for that project's `atlas.yaml`. What a job holding a slot started is not outside, nor is what a language server runs.
+
+- `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session, so `atlas hostd` keeps a flight recorder: while a session is alive it notes the heaviest owners (session, project, program names, CPU and memory; never a command line or an environment) every 30 s, every 10 s under pressure, keeping 30 minutes in `~/.atlas/machine/`. When the pressure turns critical or the system writes a new out-of-memory report, the window before that moment is kept (the last 5 incidents) and `incidents` shows who held the memory. Windows writes no report there, so only the pressure starts one.
+
+`--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
+
+### Your computers
+
+Several computers of yours work as one. A computer is its Atlas host: an id and a name, reached directly (encrypted, through NAT) or over SSH.
+
+- `add <user@host>`: puts Atlas there if it is missing (the release of this version, checked against its checksum), lets this computer in and keeps both routes. `add <code>` takes what `share` shows on the other computer: ten characters like `K7QF2-M9XTP` (case and dash ignored), or the long link.
+- `share`: shows a one-use code, valid for 10 minutes, and asks you to say yes to the computer that uses it. It gives full access to this computer, so only a person in a terminal can run it: an agent is refused.
+- `ls`: your computers, whether each is reachable, and who can use this one. `rename` names one. `remove` forgets it and takes its access away, cutting its connections at once.
+- The short code finds the computer by itself. A key pair is derived from it and the hour (argon2id), and a record under that key on the public lookup relay holds the computer's addresses, encrypted with a second key from the code. The record never holds the code or the computer's id in clear, and is taken back when the code is used or replaced. `atlas crew pair`, `atlas crew invite` and the phone's pairing show one too (`mobile_pair_start` returns it as `short_code`). With no internet, or `ATLAS_MOBILE_RELAY=0`, there is no short code and the link is what you paste.
+- `atlas term ls|read|send|wait --on <computer>` and `atlas chat list|send|export --on <computer>` run on another computer (`chat ls` and `chat read` are the same words). A computer that is unknown or does not answer is an error: nothing runs here instead.
+
+`--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
+
+### `atlas machine queue`
+
+The machine-wide queue that [`atlas work run --heavy`](#atlas-work-run---heavy) puts jobs in. `atlas machine queue status [--json]` shows who runs, who waits and for how long; `atlas machine queue wait <id> --timeout S [--json]` waits for a detached job (exit `75` while it is still queued or running); `atlas machine queue check [--json] -- <cmd…>` says whether a command belongs in the queue.
+
+### Task cache (`atlas work run --cache`, `atlas machine cache`)
+
+```text
+atlas work run --cache [--input <GLOB>]... [--output <PATH>]... [--env <NAME>]... [--tool <PROG>]... [--cache-failures] [--heavy] [--label <NAME>] -- <cmd...>
+atlas machine cache status [--json]
+atlas machine cache gc
+atlas machine cache clear
+```
+
+Run a command through the **machine-wide task cache** so identical work never runs twice, whichever worktree or agent asks. The key is a sha256 of the argv, the **bytes of every input file as they are on disk now** (uncommitted edits included, `.gitignore` respected), the values of the declared `--env` names and the `--version` of the declared `--tool`s. The folder the command runs in is not part of the key: two worktrees with the same bytes share one result, two with different edits never do.
+
+- **Hit:** the stored outputs are put back (copy-on-write clone where the file system can, a copy otherwise; a declared folder is emptied first), the log is replayed to the same stdout/stderr, a line `atlas machine cache: hit <key> (…)` goes to stderr and the exit code is `0`. Nothing runs; a small entry takes a few milliseconds.
+- **Miss:** the command runs (with `--heavy`, behind the [heavy queue](#atlas-work-run---heavy)), its output passes through live, and **only an exit code of 0 is stored** (`--cache-failures` also stores a failure, and a hit replays its exit code). A failing run is still reported to `atlas_last_result`.
+- **Inputs:** `--input` globs (repeatable) pick the files that count; with none, every file under the current folder that git would not ignore does. **Outputs:** `--output` paths (files or folders inside the current folder, no `..`) are what a hit restores; without any, only the log and the exit code are cached. A bad output path or a `--tool` that cannot print its version stops the run before the command starts.
+- **Store:** `~/.atlas/cache/` (`ATLAS_CACHE_DIR` moves it). Contents are blobs by sha256 (outputs and logs, stored once however many entries and worktrees share them) and entries by key. The size cap is `ATLAS_CACHE_MAX_BYTES`, else `cache.max_bytes` in `~/.atlas/config.json` (`{"cache": {"max_bytes": 4294967296}}`), else 2 GiB: the least recently used entries are evicted so the store never ends a write above it, and an entry larger than the cap alone is not stored. Writes are atomic and one lock serialises mutations, so two agents caching the same key at once leave one valid entry. A log is kept up to its newest 8 MiB.
+- `atlas machine cache status` shows the entries, size against the cap and the counters (hits, misses, time saved: the original duration, once per hit; total and per project; `--json` is `stats.json`'s shape, which Atlas Desktop reads; it includes `days`, the hits and time saved per UTC day for the last 30 days, which is what "saved in the last 7 days" is read from). `atlas machine cache gc` drops blobs no entry uses and trims to the cap; `atlas machine cache clear` empties everything.
+- In `atlas.yaml`, an [action](configuration.md#actions) with a `cache:` block (`inputs`, `outputs`, `env`, `tools`) runs through `atlas work run --cache`. The MCP tool [`atlas_last_result`](mcp.md#atlas_last_result) answers what a task last did: exit, duration, when, log tail, hit or miss.
 
 ## `atlas doctor`
 
@@ -207,9 +516,9 @@ Plain `atlas doctor` checks the install, each with the one command that fixes it
 
 - **new terminal**: starts your account's shell the way a terminal does (Linux: interactive, not login; macOS: login) and asks which `atlas` it runs. On Windows a new terminal takes its `PATH` from the registry, not from a shell, so doctor reads the system `Path` (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`) and your user `Path` (`HKCU\Environment`), expands `%USERPROFILE%`-style references, and looks for `atlas.exe` along them in that order (with the `PATHEXT` extensions). Fails when there is none (re-run the installer), warns when another `atlas` comes first on `PATH` or the shell does not answer in 6 s (on Windows: when the registry cannot be read).
 - **this terminal**: whether `~/.atlas/bin` is on this shell's `PATH` (prints the `export` line).
-- **desktop app**: installed, and on the CLI's version (`atlas update`); missing with a graphical session suggests `atlas desktop`.
+- **desktop app**: installed, and on the CLI's version (`atlas update`); missing with a graphical session suggests `atlas app`.
 - **terminal host**: whether hostd answers (it starts on demand, so only a warning).
-- **local https**: whether this system trusts the [local proxy](#atlas-proxy)'s CA; until it does, service URLs are http and the fix is `atlas proxy trust` (a warning; `ATLAS_PROXY_TLS=0` reports https as off).
+- **local https**: whether this system trusts the [local proxy](#atlas-dev-proxy)'s CA; until it does, service URLs are http and the fix is `atlas dev proxy trust` (a warning; `ATLAS_PROXY_TLS=0` reports https as off).
 
 `--data` checks the two files Atlas Desktop keeps your projects and workspace in (`~/.atlas/desktop/projects.json` and `workspace.json`) with the same rules the app loads them by. It says what is wrong (a repeated project, a tab outside every pane, a file that is not valid JSON), and **changes nothing** unless you add `--fix`. `--fix` repairs the file, or moves an unreadable one aside, and prints where the old content is (`<file>.repaired-<time>` or `<file>.corrupt-<time>`, beside it; every repair is also a line in `state.log`). A file written by a newer Atlas is never changed. An Atlas from before these checks still overwrites the whole file, so while one runs beside a newer one on the same home it can erase tabs the newer one saved: quit it. Exit 0 when nothing is left to do, 1 otherwise. `--json` prints `{files: [{file, path, status, fixes: [{code, id}], error, copy, copies}]}`, where `status` is `ok`, `missing`, `repairable`, `repaired`, `unreadable`, `set_aside`, `newer` or `error`.
 
@@ -258,113 +567,6 @@ atlas init [--dry-run] [--json] [-d, --dir <DIR>]      # default .
 
 Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used. The file starts with the [schema line](configuration.md#json-schema-editor-autocomplete). `--dry-run` prints the file instead of writing it (also when one exists, to compare); `--json` prints `{file, written, yaml, detection}`, where each detected service carries its `dir`, `port` (`null` = `port: auto`), wired `env` and the `reason` it was picked (`apps/web/package.json script dev (vite)`).
 
-## `atlas url`
-
-```text
-atlas url <service> [--json] [--running] [-d, --dir <DIR>]
-```
-
-Prints where a service answers, and nothing else, so scripts can use it: `open $(atlas url web)`, `curl "$(atlas url api)/health"`. While `atlas dev` serves the project through the [local proxy](#atlas-proxy) that is the service's name (`http://api.shop.localhost:7980`), else `http://localhost:<port>`. `--json` prints `{service, hostname, url, port, state}` (what the MCP tool [`atlas_url`](mcp.md#atlas_url) returns). Exit codes: `0` printed, `1` the service has no port or (`--running`) is not running, `3` no service has that name (the error lists the real ones).
-
-## `atlas share`
-
-```text
-atlas share <service> [--cloudflare] [--json] [--detach] [--stop] [-d, --dir <DIR>]
-```
-
-A public `https://….trycloudflare.com` URL to one running service, for a webhook, a phone off the network or a reviewer ([#882](https://github.com/codeatlasdev/atlas/issues/882)). It runs a [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) quick tunnel (no account) to the [local proxy](#atlas-proxy) with the service's name as `Host`, so the dev server sees the name it already accepts and nothing restarts. Prints the URL (`--json`: `{service, url, provider, pid}`) and stays open until Ctrl-C, `atlas share <service> --stop`, or `atlas dev` no longer serving the service. `--cloudflare` names the provider (the default and only one today). `--detach` keeps it in the background (output in `.logs/share-<service>.log`) and returns once the URL is known. A service already shared prints its open share. Open shares are in `.logs/.shares.json` and under `shares` in [`atlas_status`](mcp.md#atlas_status). Fails when `atlas dev` does not serve the service through the proxy, or `cloudflared` is not installed; the error says what to run. Agents use [`atlas_share`](mcp.md#atlas_share), denied unless [`agents: { share: allow }`](configuration.md#agents).
-
-## `atlas proxy`
-
-```text
-atlas proxy start [--lan] [--json]
-atlas proxy status [--json]
-atlas proxy stop
-atlas proxy alias <NAME> <PORT> [--json]
-atlas proxy alias <NAME> --remove
-atlas proxy trust [--print] [--json]
-```
-
-One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
-
-- It listens on loopback only (`127.0.0.1` and `::1`) unless started with `--lan` (below): port 80 when the system lets a normal user bind it on loopback (Linux with `net.ipv4.ip_unprivileged_port_start` lowered; macOS allows it only on every interface, which the proxy does only with `--lan`), else 7980, and the URLs carry that port (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` picks the port. It never asks for `sudo`.
-- `status` lists every name it serves (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` for a service the first request starts); `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
-- Every response the proxy writes itself is JSON with `x-atlas-proxy: 1`, a stable `error` (`not_found`, `bad_gateway`, `gateway_timeout`, `loop_detected`, `misdirected_request`, `ambiguous_name`), the host and the next step, so an agent tells "the proxy could not reach api" apart from an answer of api. A browser's page load (`text/html` in `Accept`) gets the same JSON as a readable page instead, with the served names as links on a `404`; programs keep the JSON. WebSocket upgrades (HMR) go through.
-- `proxy: false` in `atlas.yaml`, or `ATLAS_PROXY=0` for one run, keeps a project on plain ports.
-- A request is always answered, whatever the service does. Getting connected takes at most 30 s, a start included. A service that has taken the request then has 10 minutes to begin its answer, long enough for a cold compile, a debugger breakpoint or a long export, before the request gets a `504 gateway_timeout` with the same facts as the `502` (the time your own upload takes is not counted). Only the start of the answer is timed: a response that streams, server-sent events and WebSockets stay open.
-- The proxy uses what the run knows. A request made while the service is `starting` (a restart, a hot reload) waits for it, up to 30 s, instead of failing, so a page refreshed mid-restart just loads. When a service does not answer, the `502` carries its `state`, `exit_code`, the last 20 lines of its log (`last_lines`) and the step that fixes it (`next`: read the logs and restart a crashed service, start a stopped one, wait for a starting one).
-- A service with [`autostart: on_request`](configuration.md#services) is started by the first request to its name: the proxy asks the run once (a start is a restart, so the other requests of the page load wait for the same start) and the request gets the answer once the service listens. Only a service the run has not started (`stopped`) is started this way; one that someone stopped (`disabled`) or that crashed (`failed`) answers the `502` above. When the run cannot be asked, the `502` says why at once.
-- Every request it forwards is one line in the checkout's `.logs/proxy-<service>.log` (`HH:MM:SS [proxy] GET /orders 500 12ms`; the path without its query string, which often carries a token; one previous generation past 2 MB). Read it with `atlas_logs service=proxy:<service>`, or merged with the service's output.
-- `alias` gives a backend outside any project a name on this machine: `atlas proxy alias storybook 6006` serves `http://storybook.localhost` and prints that URL (starting the proxy if needed); `--json` prints `{name, hostname, url, port}`. Running it again with another port moves it; `--remove` takes it back. An alias stays until removed (no run owns it, so the proxy keeps running while one exists), `status` marks it `(alias)` (`alias: true` in `--json`), and a name a running project serves is refused. For a backend that belongs to a project, use [`routes:`](configuration.md#routes) instead.
-- **HTTPS.** The proxy also answers https, on 443 when the system lets a normal user bind it on loopback, else 7943 (`ATLAS_PROXY_TLS_PORT` picks it, `ATLAS_PROXY_TLS=0` turns https off). Certificates come from a local CA it makes on first use (`~/.atlas/proxy/ca.pem`, key `ca-key.pem` readable by you only), name-constrained to `localhost` so it can sign nothing else, one certificate per name issued on the first request. HTTP/2 is offered; WebSockets (HMR) go over HTTP/1.1.
-- `trust` makes this system trust that CA, the one step that needs you: macOS adds it to the System keychain (`sudo security add-trusted-cert`), Linux to the system bundle (`update-ca-certificates` or `update-ca-trust`) and to the browsers' NSS database when there is one, Windows to your user's root store (it asks to confirm). Until then URLs stay `http://`; afterwards `atlas url`, `atlas_status` and `${api.url}` give `https://…`, and a browser's page load over http is redirected to https (programs without `Upgrade-Insecure-Requests` keep their http answer). `--print` shows the commands and runs nothing. Run without a terminal (an agent), it changes nothing, prints `{"needs": "trust", "command": "atlas proxy trust", …}` and exits `2`. Services get `NODE_EXTRA_CA_CERTS` pointing at the CA, so a Node or Bun server can call an https Atlas URL (a value you set wins); other runtimes need the CA added to their own trust.
-- **Devices on the network** ([#882](https://github.com/codeatlasdev/atlas/issues/882)). `atlas proxy start --lan` restarts the proxy to listen for http on every interface and announces each served name over mDNS as one `.local` label, `web.shop.localhost` → `http://web-shop.local` (plus the port when it is not 80), so a phone on the same Wi-Fi opens it with no IP or port to type. The dev server still gets its `.localhost` name as `Host` (the `.local` one is in `X-Forwarded-Host`), so a host allowlist that admits `.localhost` (Vite's default) admits these requests too. Names are announced while a run serves them and withdrawn within a second when it stops; `atlas proxy stop` (or the proxy's idle exit) ends the LAN mode, and the next proxy `atlas dev` starts is loopback-only again. https stays on loopback (a phone does not trust the local CA), so `.local` names are never redirected to https. `status` lists each name's `lan_url` (`--json`: `lan` is the announced address, `routes[].lan_url`). The announcer is `dns-sd` on macOS and `avahi-publish` on Linux (`ATLAS_MDNS_BIN` replaces it); Windows announces nothing, so devices use the address. `ATLAS_PROXY_LAN_ADDRESS` picks the address on a machine with several networks. Two hostnames that differ only in punctuation (`web-shop.x`, `web.shop-x`) flatten to the same `.local` name: it is not announced, and a request for it gets `409 ambiguous_name` naming both. Anyone on the network can reach every served name while `--lan` is on: use it on networks you trust.
-- A dev server that proxies to another service by name sets `changeOrigin: true` (Vite, webpack-dev-server); otherwise the request comes back to itself and gets `508 loop_detected`.
-
-## `atlas run --heavy`
-
-```text
-atlas run --heavy [--label <NAME>] [--no-nice] -- <cmd...>
-atlas run --heavy --detach [--json] [--owner-pid <PID>] [--label <NAME>] -- <cmd...>
-atlas heavy wait <ID> [--timeout <SECONDS>] [--json]
-atlas heavy status [--json]
-atlas heavy check [--json] -- '<command line>'
-```
-
-Run a heavy command (a build, a test suite, a bench) through the **machine-wide queue**: every project, worktree, agent and shell on the machine shares it, so five agents starting their suites at once never push the load or the memory past the cap. At most N jobs run at the same time (default `min(cores / 2, GB of memory / 8)`, at least 1); the rest wait in arrival order (first come first served, nobody overtakes) and start the moment a slot frees. The command runs as a child with your stdin/stdout/stderr, under `nice -n 10` on Unix (`--no-nice` keeps its priority), and its exit code is `atlas run`'s (`128 + signal` when a signal ended it). Ctrl-C/SIGTERM while queued leaves the queue (exit `130`, the command never runs); while running the signal is passed to the command. A single word is a shell command line (`atlas run --heavy -- "bun run check && bun test"`), several are an argv.
-
-- **Slots:** `ATLAS_HEAVY_SLOTS` (positive integer), else `heavy.slots` in `~/.atlas/config.json` (`{"heavy": {"slots": 3}}`), else `min(cores / 2, memory in GB / 8)`, at least 1: 12 cores and 24 GB give 3 slots, 16 GB gives 2, 8 GB gives 1 (a cold build of a large workspace peaks near 8 GB, so memory, not only cores, caps how many run together).
-- **Load gate:** a job waits for load only while another job of the queue runs, and never when none does: the gate only staggers heavy jobs. Waiting would not take away load the queue did not start. Beside running jobs, the next in line waits until the load is below `ATLAS_HEAVY_MAXLOAD` (default: `0.75 * cores`; `0` turns the gate off) plus each running job's share of the cores, at most `ATLAS_HEAVY_WAIT` seconds (default 120), then runs anyway with a warning. The load is the lower of the 1 and 5-minute averages, so a build that has ended holds nobody. A job held by a gate takes no slot and keeps its turn. Windows has no load average, so the gate is off there.
-- **Memory gate:** it also waits while less than `ATLAS_HEAVY_MINMEM` percent of memory is free (default `20`; `0` turns the gate off; also `heavy.min_mem_pct` in `~/.atlas/config.json`, the environment wins). Free memory is `kern.memorystatus_level` on macOS (the kernel's own pressure figure), `MemAvailable / MemTotal` on Linux and `GlobalMemoryStatusEx` on Windows; a machine that cannot tell has no memory gate. A job held by memory says so and waits for as long as it takes (Ctrl-C ends the wait): it never starts into a short memory, which is how two test suites froze a 24 GB Mac. Only the load gate gives up after `ATLAS_HEAVY_WAIT` seconds. Memory is checked before load: a full machine freezes, a busy one only slows down.
-- **Memory pressure and peaks:** the memory gate also holds a job while the OS reports pressure (macOS `kern.memorystatus_vm_pressure_level`, Linux `/proc/pressure/memory`, Windows the commit charge against its limit), while swap gains more than 256 MB a minute (old swap that does not grow holds nobody; Windows has no swap reading), and while its expected peak does not fit in the available memory, after what running jobs may still take. A job that would run alone is never asked for more than half of the machine (a third when it has no history), so it cannot wait for memory the machine can never free. The peak is the largest memory its process tree took in the label's recent runs, else 8 GB; on Windows it is not measured and that check is off. `ATLAS_HEAVY_MINMEM=0` turns all of the memory gate off. `atlas heavy status` (`--json`: `hold`, `held_since`, `owner_alive`, `pressure`) says which gate keeps a job, with its numbers, since when, and whether the process that submitted it is still there; a signal that cannot be read is `null` and holds nothing.
-- **Abandoned jobs:** a job still waiting leaves the queue when the process that submitted it is gone (exit `130`, it never runs), so a killed test runner leaves nothing behind. It stays when it was set to outlive it: started with `nohup` or `setsid`, put in the background by a script (`command &`), detached, or typed at a terminal. A job that has started runs to its end. Windows cannot tell these apart, so there it stays and `atlas heavy status` says its submitter is gone.
-- **Inside a job:** the job's environment has `ATLAS_HEAVY_JOB=1` and `ATLAS_HEAVY_WORKERS` (its share of the cores, the number `CARGO_BUILD_JOBS` gets, for tools that take a worker count as a flag, such as `bun test --parallel=N`). An `atlas run --heavy` started inside a heavy job runs at once in its parent's slot: a script that queues itself, run by a gate that already holds a slot, would otherwise hold two slots for one piece of work, or wait for ever on its own parent when every slot is such a parent.
-- **Submit and wait apart:** `--detach` queues the job in a process of its own and returns at once with its id (`--json`: `{id, label, log, wait}`), so a caller whose tool call has a time limit never loses it. `atlas heavy wait <id> --timeout <s>` returns the job's exit code when it ended, or exit `75` with `state` (`queued`, with `position` and `eta_s`, or `running`); call it again to keep waiting, which never starts a second run. The output is in `log`, and results are kept for 7 days under `~/.atlas/heavy-results`. The job ends with its owner, the first ancestor that is not a shell (your agent, or your terminal), or `--owner-pid`: it leaves the queue, or its process group is ended, and `wait` says `cancelled` (exit `130`).
-- **Limits of a crew server's agent (#710):** an agent of a crewmate gets `ATLAS_HEAVY_DEADLINE` (unix seconds: the end of what its task's `wall_minutes_per_task` still allows) and `ATLAS_HEAVY_MAX_RUN` (seconds one job may hold a slot, the crewmate's `heavy_hold_minutes`). A job stops at the earlier of the two, counted from the moment it has its slot: SIGTERM to the command, SIGKILL after 10 s, exit `124` and a sentence that names the limit; a job still queued at the deadline never starts (exit `124`). The server's own hostd also ends a crewmate's holder that ignores this (see `docs/crew.md`, "CPU, disk and heavy-job limits"). A run without these variables, yours on the server included, is never limited.
-- **Build parallelism:** the job's environment caps how many workers each tool starts, so the jobs that run together stay within the machine: `CARGO_BUILD_JOBS` and `UV_THREADPOOL_SIZE` (the thread pool of node/bun tooling) are set to `max(2, cores / slots)` unless you already set them, in which case yours stays. A lone job on a 2-slot machine therefore still gets half the cores for its builds; set `CARGO_BUILD_JOBS` yourself for more.
-- **No stale state:** a slot is an OS file lock under `~/.atlas/heavy/` (`ATLAS_HEAVY_DIR` moves it; on a [crew server](crew.md) the queue is the sticky directory `/var/lib/atlas-cm/heavy` instead, which every crewmate, each with its own `$HOME`, and every other account of the server use, so N crewmates share one queue and its slots; a record or lock another user made is only read and locked, each user writes only its own run history (`history-<user>.json`), and a stale one is dropped only because its lock is free, never by its pid) held by the running `atlas run` process, so a job that is killed, crashes or loses its machine frees the slot at once, and its record is ignored the same moment. Each job also writes a small JSON record (pid, user, label, cwd, project, queued_at, started_at).
-- `--label` names the job in the queue and in its ETA history (default: the program's name). Atlas keeps the last 8 successful run times per label and shows an ETA from their average.
-- `atlas heavy status` lists who holds the slots and who waits, with ages and ETAs (`--json` is what the MCP tool [`atlas_heavy_status`](mcp.md#atlas_heavy_status) returns).
-- In `atlas.yaml`, `heavy: true` (this release and later) on an [action](configuration.md#actions) (and `deploy.build_heavy: true` for [`deploy.build`](deploy.md)) routes it through the queue. `scripts/heavy.ts <cmd>` in this repo is a wrapper over `atlas run --heavy`.
-- **An agent that runs a heavy command directly is answered with the queued form.** A shell command that runs the `command` of an action marked `heavy: true` is refused by the hook `atlas setup` installs (Claude Code, Codex and omp), with the exact `atlas run --heavy --label <label> -- …` to run instead. Inside a job that holds a slot (`ATLAS_HEAVY_JOB`) nothing changes. The match is word for word (quoting does not matter): a run with more arguments is a narrower one and is left alone, except for the flags that only change output: `--json`, `--quiet`, `--verbose`, `--no-color`. A command that sets `ATLAS_HEAVY_JOB` itself is refused: only a job that holds a slot has it. `atlas heavy check -- '<line>'` asks the same question: exit `0` when the line may run as it is, `1` when it should be queued (the queued form on stdout; `--json`: `{"queued": "…" | null, "refusal": "…" | null}`).
-
-## `atlas machine`
-
-```text
-atlas machine status [--json]
-atlas machine why [--json]
-atlas machine incidents [--json]
-```
-
-Why is the computer slow? All work without `atlas dev`.
-
-- `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short: memory (the OS reports pressure, or under 10% is free) or processor (load above the number of cores). The heavy queue starts waiting earlier than that.
-- `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Atlas itself (the app, its background processes and its web views) is listed as `Atlas`. Everything else is listed as `outside Atlas`, by app (web views and other helpers count for the app they work for), so the groups add up to the whole machine; the lighter apps are summed as `other`. A coding agent started outside Atlas is one row per process tree (with its pid and what it opened), named by the project of its working directory. An owner or project read from a command line, not from a record, is marked `suspected`.
-
-- `why` also lists **tests and builds running without a slot** of the heavy queue (`outside_queue[]` in `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, vite and astro builds, go, flutter, gradle and xcodebuild, the topmost process of each with what it started. Each row has the project, how long it runs, its CPU and memory, the command through the queue and the action line for that project's `atlas.yaml`. What a job holding a slot started is not outside, nor is what a language server runs.
-
-- `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session, so `atlas hostd` keeps a flight recorder: while a session is alive it notes the heaviest owners (session, project, program names, CPU and memory; never a command line or an environment) every 30 s, every 10 s under pressure, keeping 30 minutes in `~/.atlas/machine/`. When the pressure turns critical or the system writes a new out-of-memory report, the window before that moment is kept (the last 5 incidents) and `incidents` shows who held the memory. Windows writes no report there, so only the pressure starts one.
-
-`--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
-
-## Task cache (`atlas run --cache`, `atlas cache`)
-
-```text
-atlas run --cache [--input <GLOB>]... [--output <PATH>]... [--env <NAME>]... [--tool <PROG>]... [--cache-failures] [--heavy] [--label <NAME>] -- <cmd...>
-atlas cache status [--json]
-atlas cache gc
-atlas cache clear
-```
-
-Run a command through the **machine-wide task cache** so identical work never runs twice, whichever worktree or agent asks. The key is a sha256 of the argv, the **bytes of every input file as they are on disk now** (uncommitted edits included, `.gitignore` respected), the values of the declared `--env` names and the `--version` of the declared `--tool`s. The folder the command runs in is not part of the key: two worktrees with the same bytes share one result, two with different edits never do.
-
-- **Hit:** the stored outputs are put back (copy-on-write clone where the file system can, a copy otherwise; a declared folder is emptied first), the log is replayed to the same stdout/stderr, a line `atlas cache: hit <key> (…)` goes to stderr and the exit code is `0`. Nothing runs; a small entry takes a few milliseconds.
-- **Miss:** the command runs (with `--heavy`, behind the [heavy queue](#atlas-run---heavy)), its output passes through live, and **only an exit code of 0 is stored** (`--cache-failures` also stores a failure, and a hit replays its exit code). A failing run is still reported to `atlas_last_result`.
-- **Inputs:** `--input` globs (repeatable) pick the files that count; with none, every file under the current folder that git would not ignore does. **Outputs:** `--output` paths (files or folders inside the current folder, no `..`) are what a hit restores; without any, only the log and the exit code are cached. A bad output path or a `--tool` that cannot print its version stops the run before the command starts.
-- **Store:** `~/.atlas/cache/` (`ATLAS_CACHE_DIR` moves it). Contents are blobs by sha256 (outputs and logs, stored once however many entries and worktrees share them) and entries by key. The size cap is `ATLAS_CACHE_MAX_BYTES`, else `cache.max_bytes` in `~/.atlas/config.json` (`{"cache": {"max_bytes": 4294967296}}`), else 2 GiB: the least recently used entries are evicted so the store never ends a write above it, and an entry larger than the cap alone is not stored. Writes are atomic and one lock serialises mutations, so two agents caching the same key at once leave one valid entry. A log is kept up to its newest 8 MiB.
-- `atlas cache status` shows the entries, size against the cap and the counters (hits, misses, time saved: the original duration, once per hit; total and per project; `--json` is `stats.json`'s shape, which Atlas Desktop reads; it includes `days`, the hits and time saved per UTC day for the last 30 days, which is what "saved in the last 7 days" is read from). `atlas cache gc` drops blobs no entry uses and trims to the cap; `atlas cache clear` empties everything.
-- In `atlas.yaml`, an [action](configuration.md#actions) with a `cache:` block (`inputs`, `outputs`, `env`, `tools`) runs through `atlas run --cache`. The MCP tool [`atlas_last_result`](mcp.md#atlas_last_result) answers what a task last did: exit, duration, when, log tail, hit or miss.
-
 ## `atlas config`
 
 ```text
@@ -378,6 +580,26 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 - `schema` prints the JSON Schema (draft-07) for `atlas.yaml` to stdout.
 - `explain` shows the config a run would use, before anything starts: for each service (or only `SERVICE`) its URL, port, directory, dependencies, probes and environment, each value with the place it came from (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what Atlas injects, `default`) and, for the two files, its line (`[atlas.yaml:12]`; `--json`: `line`, null when the value is in no file or sits in a flow mapping over several lines), plus the command as written and as it will run (after `${api.url}` references and framework port flags). Env values that look secret show `[redacted]`. `--json` prints what the MCP tool [`atlas_config_explain`](mcp.md#atlas_config_explain) returns. Exit `3` when no service has that name (the error lists the real ones).
 - `migrate` rewrites each value in `env:` or `command:` that repeats a service's fixed port (`http://localhost:3001`) into a reference to it (`http://localhost:${api.port}`), in place: comments and layout stay, and an edit is kept only when the file reads back equal once the reference is filled in ([References between services](configuration.md#references-between-services)). `--dry-run` writes nothing; `--json` prints `{file, written, edits: [{line, path, from, to}], skipped: [...]}`. A second run finds nothing to do.
+
+## `atlas agent`
+
+The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
+
+```bash
+atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
+atlas agent send feat-cli/claude "main is red: do not land yet"
+atlas agent ask api/omp "which port does the API use?" --wait=300
+atlas agent reply <id> "3000"
+atlas agent inbox                             # what was written to you; a person sees every message
+atlas agent read api/omp                      # what it said last
+atlas agent wait <id>                         # or a name: until its turn ends
+atlas agent crew off                          # this project's crewmates stop seeing your agents
+atlas agent quiet on                          # stop all messages between agents; only a person turns it off
+```
+
+Who sends is told by the terminal host from the process that calls, never by a flag: a command in your own shell is yours, a command an agent runs is that agent's. An agent cannot write to one that may do more than it without asking, send the same text to the same one twice in 10 minutes, send more than 30 messages an hour to one, or answer more than 5 times in a row with no person in between. A message holds 8 KB and waits 24 hours.
+
+`--json` prints one document with `ok`; a refusal has `code` (`mail.refused`), `reason`, `message` and `next`. Exit 0 done, 1 refused or failed, 2 usage, 75 a wait ran out (`next` says how to go on waiting).
 
 ## `atlas crew`
 
@@ -398,10 +620,6 @@ atlas crew task notify <ssh-target> <crewmate> <task> [--json]
 
 Turn a Linux server (x86_64 or aarch64) with systemd and sudo into a crew server that runs crewmates around the clock, and manage it over SSH. `install` also migrates a server installed under the old `atlas-bot` name and keeps its data and system user; `atlas bot …` is a hidden alias of `atlas crew …`. `--binary` (or `ATLAS_CREW_BINARY` for `install`) uploads a Linux build instead of downloading this version's release. `update` puts this CLI's version (or `--version X`) on the server, keeps the previous binary as `atlas.prev`, waits for hostd and rolls back by itself if it does not answer; `--rollback` restores `atlas.prev`. `status` ends with the server's atlas version and whether it is behind this CLI. `uninstall` lists what it deletes first, offers an export and asks for the server name in a terminal (`--yes` skips the questions, still prints what is gone; no terminal and no `--yes` refuses). `export` writes a versioned `.tar.gz` of the crewmates, memory, task history, automations and usage (secrets only with `--with-secrets`, then the file is 0600; never the `work/` checkout or agent sign-ins); `import` restores it, refusing id collisions unless `--rename`. Full guide: [Atlas Crew](crew.md#back-up-and-move-crewmates).
 
-## `atlas deploy`
-
-Build locally, upload, and let a driver on the host do lock → swap → health gate → rollback. Subcommands: `rollback`, `status`, `logs`, `history`. Exit codes 0/1/2/3/4. Full reference: [deploy.md](deploy.md).
-
 ## `atlas mcp`
 
 ```text
@@ -415,10 +633,10 @@ Runs the MCP server over stdio. `--dir` is the project directory; when omitted, 
 ```text
 atlas update [--check] [--channel <stable|beta|alpha>] [--json] [--downgrade] [-y, --yes]
 atlas update channel [<stable|beta|alpha>] [--json]
-# alias: atlas up; also hidden alias: atlas self-update
+# alias: atlas up
 ```
 
-Looks up the newest release of your [release channel](versioning.md#channels) (with `curl`, no login and no GitHub API calls: the public `releases.atom` feed for every channel: Stable is the newest tag without a prerelease label, never the `releases/latest` redirect alone, which is the newest alpha while Alpha is the default) and, if it is newer than the running version, downloads `atlas-<version>-<platform>.tar.gz` and its `.sha256` from the release, verifies the checksum, replaces the running binary in place (keeping a backup that is restored if the app cannot follow), and then refreshes skills and every agent setup it finds (OMP, Claude Code, Codex, OpenCode), using the new binary (failures are non-fatal). An installed [Atlas Desktop](desktop.md) is brought to the same version (`atlas desktop --sync`) and the terminal host is reconciled. `--check` only reports. Homebrew installs are told to run `brew upgrade atlas`. Refuses while `atlas link` is active (it would overwrite the dev build); run `atlas unlink` first.
+Looks up the newest release of your [release channel](versioning.md#channels) (with `curl`, no login and no GitHub API calls: the public `releases.atom` feed for every channel: Stable is the newest tag without a prerelease label, never the `releases/latest` redirect alone, which is the newest alpha while Alpha is the default) and, if it is newer than the running version, downloads `atlas-<version>-<platform>.tar.gz` and its `.sha256` from the release, verifies the checksum, replaces the running binary in place (keeping a backup that is restored if the app cannot follow), and then refreshes skills and every agent setup it finds (OMP, Claude Code, Codex, OpenCode), using the new binary (failures are non-fatal). An installed [Atlas Desktop](desktop.md) is brought to the same version (`atlas app --sync`) and the terminal host is reconciled. `--check` only reports. Homebrew installs are told to run `brew upgrade atlas`. Refuses while `atlas link` is active (it would overwrite the dev build); run `atlas unlink` first.
 
 **Network failures.** Every request has a 10 s connect timeout and retries transient errors up to 3 times; a download has no total time limit (the desktop bundle is large) but is aborted when it stays under 1 KB/s for 30 s, and curl resumes it on retry. A failed lookup is an error, never a different answer: if the release feed cannot be read, or the newest beta/alpha build cannot be confirmed as published (only an explicit 404 means "not published yet"), `atlas update` reports the failure instead of offering Stable or an older build, and the cached check result is kept.
 
@@ -448,68 +666,6 @@ Looks up the newest release of your [release channel](versioning.md#channels) (w
 
 **Cache.** The daily-notice cache `~/.atlas/.update_check` is written atomically (a `.tmp` file and a rename); an unreadable file keeps its "not now" dismissal; and a failed check (offline) is stamped, so nothing retries for 30 minutes (an offline `atlas dev` start no longer waits for the network). Every live check leaves its answer there, `atlas update --check` and `--check --json` included (an offer, or "nothing newer"): that is how a phone's **Check now** refreshes what hostd shows as the computer's version line ([Atlas Mobile](mobile.md#update-atlas-from-the-phone)). The exit banner prints the package manager's command for package installs.
 
-## `atlas desktop`
-
-```text
-atlas desktop                          # open Atlas.app; first run installs the release matching this CLI
-atlas desktop --install [--latest]     # (re)install: this CLI's version, or the newest release
-atlas desktop --from <PATH> [--no-open]  # install a local Atlas.app or Atlas-*.app.tar.gz
-atlas desktop --status                 # installed path, version, linked or not
-atlas desktop --dev                    # inside the atlas repo: bun run desktop:dev (hot reload)
-atlas desktop [-y|--yes] [--appimage]  # Linux: install the distro package without asking / the AppImage instead
-```
-
-Installs into `/Applications/Atlas.app` (or `~/Applications` when `/Applications` is not writable). Downloads `Atlas-<version>-<platform>.app.tar.gz` and its `.sha256` from the public GitHub release (with `curl`, no login) and verifies the checksum. The new bundle is copied next to the old one and swapped in only once complete, so a failed download never breaks the installed app. Refuses while the app is linked (`atlas link --desktop`). Full guide: [Desktop app](desktop.md).
-
-On Linux, a distro that has a release package (Arch, Debian, Ubuntu, Fedora, RHEL, openSUSE; read from `/etc/os-release`, x86_64 only) gets that package instead of the AppImage: `atlas desktop` downloads it, verifies its checksum, shows the root command and asks `[Y/n]` (`sudo` in a terminal, `pkexec` without one), then opens `/usr/bin/atlas-desktop`. `--yes` / `-y` skips the question; `--appimage` installs the AppImage anyway. When nobody can confirm (no terminal, no `--yes`), the answer is no or the package manager fails, the AppImage is installed as before. Details: [Installation › Install Atlas Desktop](installation.md#install-atlas-desktop).
-
-### `atlas desktop --agent`
-
-```text
-atlas desktop --agent [--name NAME] [--scratch]   # start an isolated instance, print its ATLAS_DEBUG_SOCK
-atlas desktop --agent --stop [--name NAME]        # stop one instance, or all
-atlas desktop --agent --restart --name NAME       # quit its app and start it again
-```
-
-Debug builds only (inside the atlas repo or from `target/debug/atlas`). The instance has its own `HOME`, hostd dir and debug socket under `/tmp/atlas-agent-<name>/`, no Dock icon or tray, never takes focus and lives on a private virtual display, so it never appears on your desktop. `--restart` quits the app as the user's Quit does and starts it again with the same `HOME`, hostd and environment, so terminals keep running and the next run restores the workspace; it prints the same ready line. Use it instead of quitting by hand, which leaves the instance's directory to be reclaimed. `--scratch` seeds its `HOME` with your display settings only (theme, terminal, dock, sounds), never servers, hosts, projects or tokens. The instance does not ssh to any machine you did not name in `ATLAS_AGENT_SSH_ALLOW`, and `--stop` keeps the logs of the last 5 instances in `/tmp/atlas-agent.logs/`. `bun run desktop:agent` wraps it and builds the bundle when missing. Details: [Desktop app](desktop.md#agent-instances-bun-run-desktopagent).
-
-### `atlas desktop debug`
-
-```text
-atlas desktop debug info | state | a11y [SELECTOR] | perf [--seconds N]
-atlas desktop debug logs [--level log|info|warn|error|debug|csp] [--since SEQ]
-atlas desktop debug eval <JS>
-atlas desktop debug shot [PATH] [--selector CSS | --rect x,y,w,h | --full | --window]
-atlas desktop debug record PATH (--seconds N | --until SELECTOR) [--fps 24|30|60]
-atlas desktop debug wait TARGET [--expr] [--timeout MS]
-atlas desktop debug click SELECTOR | type SELECTOR TEXT [--delay MS]
-```
-
-Drives a running **debug** build through `$ATLAS_DEBUG_SOCK` (default `~/.atlas/desktop-debug.sock`, which is YOUR app: agents use `atlas desktop --agent` and its socket instead) without touching the mouse or keyboard. `eval` takes an expression or a body with `return` and awaits promises. `shot` is a page snapshot (retina, no permission); `--window` is the compositor's picture of the whole window. `click`/`type` are DOM events in the webview, never OS input. Release builds do not contain the bridge.
-
-## `atlas wt`
-
-```text
-atlas wt ls [--repo NAME] [--json]
-atlas wt create --repo <name|id|path> [--name N] [--base REF] [--agent omp|claude|codex|blank] [--prompt TEXT] [--pr N] [--no-setup] [--json]
-atlas wt rm <id|name|path> [--force]
-atlas wt set <id> [--name N] [--comment C] [--unread true|false]
-atlas wt current [PATH]
-atlas wt tidy [--apply] [--projects] [--json]
-atlas wt untidy [--json]
-atlas wt seed --from <checkout> --to <worktree>
-```
-
-`seed` clones the `target/` of one checkout into another, copy-on-write, without the builds of its own code ([Seeding](configuration.md#seeding-seed)). It prints JSON (`seeded`, `skipped`, `ms`) and works with Atlas Desktop closed.
-
-`tidy` keeps the list of projects and worktrees true to git and the disk. It is a dry run unless `--apply`, and it only edits Atlas's records: no folder, branch or git worktree is deleted. A worktree leaves when its repository answers, git no longer lists it (or lists it as prunable) and the folder is gone. Unmounted volumes, folders that cannot be read, locked worktrees and SSH checkouts are kept (the CLI does not ask SSH hosts; Atlas Desktop does). Worktrees listed under a subfolder project move to the repository's root project. `--projects` also drops projects whose folder is gone for sure. `untidy` takes back the last applied run. Both work with Atlas Desktop closed.
-
-**Where they go.** `create` (and the phone) puts a worktree in `~/.atlas/worktrees/<repo>/<name>`, or in the folder of Settings → Workspaces. A second repository with the same folder name gets `<repo>-<id>`, a taken name gets `-2`, and a volume with under 1 GB free is refused.
-
-The other commands need Atlas Desktop running (control socket `~/.atlas/desktop.sock`). `create` waits until the worktree exists and returns its terminals (`pty` ids). `rm` keeps an unmerged branch unless `--force`.
-
-**Locks.** Atlas creates its worktrees locked (`git worktree lock --reason "owner=app:atlas <name>"`), so a `git worktree remove --force` run by anybody else, an agent included, is refused by git. `rm`, the desktop's Delete and auto clean-up and the phone's delete release Atlas's own lock themselves. A worktree locked by anyone else (an agent session: `owner=session:<id>`, or a person's lock) is never removed, `--force` or not: `rm` fails with `worktree.locked: <path> is held by <owner> (<reason>) ...` and the desktop's auto clean-up skips it (`kept: locked` with the reason). Whoever holds the lock releases it with `git worktree unlock`. Worktrees made before Atlas locked its trees have no lock and keep working; nothing is migrated. Crew task trees in a crewmate's own clone belong to hostd and are not locked.
-
 ## `atlas term`
 
 ```text
@@ -520,11 +676,13 @@ Terminals of Atlas Desktop. With the app open it routes through the app (SSH hos
 
 `kill` refuses, with exit 3, a terminal whose end would lose work (a program in front, an agent at work, its helpers or background commands): `--json` answers `{"code": "term.would_lose", "args": {...}}`, or `term.unknown_loss` when the host cannot tell. `--force` ends it anyway.
 
+**From inside an agent**, `send` only types into another agent that is idle or working: it is how one agent gives another a prompt. It refuses, with exit 3 and `{"code": "term.agent_refused", "args": {"pty", "reason"}, "message", "next"}`, the caller's own terminal (`own`), a terminal with no agent in front, which is your shell (`no_agent`), an agent waiting for an approval or an answer (`needs_person`) and a terminal whose state cannot be told (`unknown`). What it types is text: printable characters, newlines, tabs and a final Enter; control keys are refused (`control_keys`). The terminal host checks at every write; there is no `--force`, and a person is not affected. An instance an agent started for its own tests (`atlas app --agent`) takes anything.
+
 ## `atlas chat`
 
 ```text
 atlas chat list [--cwd DIR]
-atlas chat open <chat> | --agent claude|codex|omp|opencode [--cwd DIR] [--session ID]
+atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
@@ -541,6 +699,26 @@ atlas chat trust [DIR] [--agent A] [--digest D]
 
 The chats of your projects' own coding agents, without the app, through `atlas hostd` (running; `atlas hostd --reconcile` when it is older than the command). Nothing asks a question: every command finishes or fails by itself.
 
+### Engines and what each can do
+
+| `--agent` | Add to a running turn | Permission cards | Questions | Pictures | Model | Effort | Permission mode | Hand over to a terminal |
+|---|---|---|---|---|---|---|---|---|
+| `claude` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `omp` | yes | yes | yes | yes | yes | yes | no | yes |
+| `codex` | yes | yes | yes | yes | yes | yes | no | yes |
+| `opencode` | no | no | no | no | yes | no | no | no |
+| any ACP agent | no: the message waits | yes, when the agent asks | no | if declared | if offered | if offered | if offered | no |
+
+**ACP agents** speak the [Agent Client Protocol](https://agentclientprotocol.com) version 1 over stdio: `gemini`, `copilot`, `cursor`, `qwen`, `opencode-acp` and `omp-acp`. Atlas asks the agent what it can do, so abilities show after its first message, and a picture is taken only then. The agent's files are read and written inside the chat's folder only, and its commands run in that folder. Atlas never answers a permission request for you. Sign in with the agent's own command; when it says you are not signed in, the chat tells you which. An agent that speaks a newer protocol version is refused.
+
+Any other ACP agent is added in `~/.atlas/desktop/settings.json`, and is then an `--agent` of its own:
+
+```json
+{ "acpAgents": [{ "id": "mine", "label": "Mine", "command": "my-agent", "args": ["--acp"] }] }
+```
+
+`id` is `a-z0-9-`, at most 32 characters, and not the name of a listed agent. The chat of an ACP agent asks you to trust a folder that has settings any coding agent is known to load.
+
 - **`send`** prints the message's client id (yours with `--client-id`, else a new one). The same id is never sent twice, so sending again after a failure or a lost connection is safe. While a turn runs the message is queued; `--now` adds it to the running turn where the engine can.
 - **`follow`** prints the events of one turn (`--turn`, the client id of its message; else the running or the last one), first from the record and then live, and exits when the turn ends. With `--json` each line is one event object.
 - **`export`** writes the record as Markdown or, with `--json`, JSON. `--debug` adds the engine's raw frames with secrets scrubbed.
@@ -554,7 +732,6 @@ The chats of your projects' own coding agents, without the app, through `atlas h
 - A program of your own user can write to hostd's socket itself (it could edit hostd's files too).
 - `sudo`, `env -i` or a `tmux` server you started drop the markers, so an agent behind them counts as you; a `tmux` server an agent started makes you count as the agent.
 - Only Claude Code, Codex, omp, opencode, crewmates and engines started by a chat carry a marker. Another agent you start by hand counts as you.
-- [`atlas term send`](#atlas-term) has no agent check: an agent can type `atlas chat answer` into your own shell, where it runs as yours ([issue](https://github.com/codeatlasdev/atlas/issues/1558)).
 
 With `--json` a failure is `{"error": {"code", "message", "args", "next"}}` on stdout; `next` is the command to run.
 
@@ -586,21 +763,6 @@ With `--json` a failure is `{"error": {"code", "message", "args", "next"}}` on s
 | `chat.record_unreadable`, `chat.too_many` | `atlas chat delete <chat>` |
 | `chat.store_failed` (also from `send` and `queue`) | `atlas doctor` |
 
-## `atlas browser`
-
-```text
-atlas browser goto <url> [--tab T] [--worktree W] | snapshot | click @eN | fill @eN <text> | screenshot   [--json]
-```
-
-The embedded browser. `snapshot` lists visible interactive elements with refs (`@e1`…); refs are valid until the next snapshot.
-
-## `atlas file`
-
-```text
-atlas file open <path> [--worktree W]
-atlas file diff [--worktree W]
-```
-
 ## `atlas hostd` (hidden)
 
 ```text
@@ -631,9 +793,11 @@ One-command agent integration for [OMP, Claude Code and Codex](agents.md). Each 
 
 ```text
 atlas hook claude-code|codex <event>   # event JSON on stdin, response JSON on stdout
+atlas hook claude-code|codex|omp guard # the agent guard alone
+atlas hook git pre-push <remote> <url> # the agent guard as a git hook (refs on stdin, exit 1 refuses)
 ```
 
-The command Claude Code and Codex run for the hooks that `atlas setup` registers. `session-start` and `pre-tool-use` answer the agent; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) and `permission-request` (Codex) only report the agent's state to Atlas Desktop when it runs in one of its terminals. Not meant to be run by hand (it is omitted from `--help`); it always exits 0 and prints nothing when it has no opinion. See [Agent setup](agents.md#what-the-hooks-do).
+The command Claude Code and Codex run for the hooks that `atlas setup` registers. `session-start` and `pre-tool-use` answer the agent; `user-prompt-submit`, `post-tool-use`, `stop`, `stop-failure`, `session-end`, `notification` (Claude) and `permission-request` (Codex) only report the agent's state to Atlas Desktop when it runs in one of its terminals. Not meant to be run by hand (it is omitted from `--help`); `pre-tool-use` and `guard` also answer with the [agent guard](contributing.md#agent-guards). `stop` is the [stop gate](agents.md#the-stop-gate) and `post-tool-use` also tells the agent about a failed service. Except `pre-push`, it always exits 0 and prints nothing when it has no opinion. See [Agent setup](agents.md#what-the-hooks-do).
 
 ## `atlas skills`
 

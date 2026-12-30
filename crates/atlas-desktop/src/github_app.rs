@@ -72,7 +72,7 @@ static FLOWS: LazyLock<Mutex<HashMap<String, Flow>>> = LazyLock::new(Mutex::defa
 #[tauri::command]
 pub async fn github_app_listen_start(manifest: Value, post_url: String) -> Result<Started, String> {
     let s = start_flow(manifest, &post_url, WINDOW).await?;
-    let id = atlas_host::paths::random_hex(8).map_err(|e| e.to_string())?;
+    let id = atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?;
     let mut flows = FLOWS.lock();
     for (_, old) in flows.drain() {
         old.cancel.notify_one();
@@ -141,8 +141,8 @@ async fn start_flow(
         .await
         .map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let state = atlas_host::paths::random_hex(16).map_err(|e| e.to_string())?;
-    let token = atlas_host::paths::random_hex(16).map_err(|e| e.to_string())?;
+    let state = atlas_core::sys::random_hex(16).map_err(|e| e.to_string())?;
+    let token = atlas_core::sys::random_hex(16).map_err(|e| e.to_string())?;
     fields.insert(
         "redirect_url".into(),
         Value::String(format!("http://127.0.0.1:{port}/callback")),

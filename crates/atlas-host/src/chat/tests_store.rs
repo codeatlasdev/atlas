@@ -338,3 +338,16 @@ async fn stop_answers_while_a_forty_megapixel_picture_is_decoded() {
     eprintln!("sent a 40 MP picture and stopped in {stopped:?}");
     assert_eq!(thumbs, 0, "stop waited for the decode ({stopped:?})");
 }
+
+// ⌘K finds a chat with no tab by what it was about.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_listed_under_the_first_line_of_its_first_message() {
+    let rig = Rig::new();
+    rig.script("claude", super::tests::APPROVAL);
+    let chat = rig.open("claude").await;
+    let first = "\n  Migrate the invoices table\nand keep the old one";
+    rig.send(&chat, "m1", first).await;
+    rig.send(&chat, "m2", "then this").await;
+    let listed = rig.ok("chat_list", json!({})).await;
+    assert_eq!(listed["chats"][0]["title"], "Migrate the invoices table");
+}

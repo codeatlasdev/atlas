@@ -12,8 +12,8 @@ use super::exec::{default_base, exec, exec_on, git, git_on, ref_exists};
 use crate::git_branch::hostd_runner;
 use crate::host::HostHub;
 use crate::registry::{self, Entry};
-use atlas_host::worktrees::naming::{free_offset, random_sea_name, slug};
-use atlas_host::worktrees::{clean, local};
+use atlas_work::worktrees::naming::{free_offset, random_sea_name, slug};
+use atlas_work::worktrees::{clean, local};
 
 fn setting(key: &str) -> Option<String> {
     local::setting(&crate::shell_env::load_settings().extra, key)
@@ -82,7 +82,7 @@ pub fn worktree_create(
     Ok(json!({"creation_id": id}))
 }
 
-/// Shared by the UI command and the control socket (`atlas wt create`).
+/// Shared by the UI command and the control socket (`worktree_create`).
 pub(super) async fn create<R: tauri::Runtime>(
     app: &AppHandle<R>,
     hub: &Arc<HostHub>,
@@ -344,7 +344,7 @@ fn share_local(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 pub(super) fn hook_env(root: &Path, wt: &Path, name: &str, offset: u16) -> Value {
-    json!(atlas_host::worktrees::local::hook_env(
+    json!(atlas_work::worktrees::local::hook_env(
         root, wt, name, offset
     ))
 }

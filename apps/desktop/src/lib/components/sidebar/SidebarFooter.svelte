@@ -1,10 +1,12 @@
 <script lang="ts">
 	/** Sidebar footer: update pill, terminal-host chip, the project strip (which adds and finds projects), Settings. */
 	import { Spinner } from "@codeatlasdev/ui";
-	import { Sparkles, TerminalSquare } from "@lucide/svelte";
+	import { Server, Sparkles, TerminalSquare } from "@lucide/svelte";
 	import Tip from "#lib/components/Tip.svelte";
 	import { chipFor } from "#lib/hostStatus.ts";
 	import SideFooter from "#lib/shell/side/SideFooter.svelte";
+	import SidePlace from "#lib/shell/side/SidePlace.svelte";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import SpaceDots from "#lib/shell/SpaceDots.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
@@ -42,6 +44,12 @@
 		</Tip>
 	{/if}
 	<SpaceDots />
+	<SidePlace
+		icon={Server}
+		label={m.place_computers_title()}
+		active={ws.view === "computers"}
+		onclick={() => (ws.view = "computers")}
+	/>
 </SideFooter>
 
 <style>

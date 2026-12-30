@@ -1,0 +1,5 @@
+{
+	"chat_steer_hint": "Line under the message box while the agent works and can be steered",
+	"chat_steer_placeholder": "Placeholder of the message box while the agent works and Enter adds to the running reply",
+	"chat_steer_send": "Label of the send button while the agent works and can be steered"
+}

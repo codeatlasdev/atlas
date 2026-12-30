@@ -1,0 +1,21 @@
+{
+	"cmd_work_board_claim_done": "Reservado {paths} até {until}",
+	"cmd_work_board_claimed": "Reservado por {who} até {until}: {paths}",
+	"cmd_work_board_failed": "Não foi possível ler ou gravar o quadro: {detail}",
+	"cmd_work_board_held": "Nada entra até {until}. {who}: {why}",
+	"cmd_work_board_hold_done": "Retido até {until}: nada entra em nenhum computador",
+	"cmd_work_board_hold_too_long": "Um agente retém por no máximo 2 h. Uma pessoa pode reter por mais tempo",
+	"cmd_work_board_known": "Falha conhecida {check}, desde {since}: {why}",
+	"cmd_work_board_known_beside": "Conhecida desde {since} ({by}): {why}. Continua falhando",
+	"cmd_work_board_known_done": "{check} registrada como falha conhecida até {until}",
+	"cmd_work_board_not_yours": "Um agente libera só o que é dele. Uma pessoa pode liberar qualquer um",
+	"cmd_work_board_nothing": "Não havia nada para liberar",
+	"cmd_work_board_refused": "O remoto não aceitou o quadro: {detail}",
+	"cmd_work_board_release_next": "quando terminar",
+	"cmd_work_board_released": "Liberado: {what}",
+	"cmd_work_board_unreachable": "Não foi possível acessar o remoto: {detail}",
+	"cmd_work_board_unread": "Não foi possível atualizar o quadro; esta é a última cópia: {detail}",
+	"cmd_work_board_who_agent": "um agente de {name} em {computer}",
+	"cmd_work_board_who_agent_of": "um agente de {name}",
+	"cmd_work_board_who_person": "{name} em {computer}"
+}

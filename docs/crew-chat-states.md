@@ -32,7 +32,7 @@ Paths: `crew/` and `chat/` are under `apps/desktop/src/lib/`; `hostd/` is `crate
 | State | Comes from | Words | Action | Scene |
 |---|---|---|---|---|
 | Queued | task `state: queued` | `chat_stage_queued`, time since it was sent | edit, remove | missing |
-| Behind another task | `hostd/runner/cleanup.rs` `say_held` (`stage.after`); else the only running task (`behindOf`) | `crew_chat_task_queued_behind` | show it, edit, remove | `chat-next-held` (row without the buttons) |
+| Behind another task | `hostd/runner/cleanup.rs` `say_held` (`stage.after`); else the only running task (`behindOf`) | `crew_side_next_in_line`, `crew_side_place` (one line under the message) | show it, edit, remove | `chat-next-held` (row without the buttons) |
 | Finishing the previous task | `StageCode::CleaningPrevious`, `cleanup.rs` `clean_up` | `chat_stage_cleaning_previous` | edit, remove | `chat-next-held` |
 | Previous task's check | `StageCode::PreviousGate`, `clean_up` | `chat_stage_previous_gate` | edit, remove | missing |
 | Previous task slow to close | `StageCode::CleanupStuck`, `stop_services` | `chat_stage_cleanup_stuck` | edit, remove | missing |

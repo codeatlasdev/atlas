@@ -140,7 +140,7 @@ test("Show me on a server screen opens that page of the crew server; with no ser
 	await show("1.5.0-alpha.30");
 	buttons()[0].click();
 	flushSync();
-	expect(ws.appMode).toBe("crew");
+	expect(ws.view).toBe("crew");
 	expect(updates.crewServer).toEqual({ section: "people" });
 	expect(crewOnboarding.open).toBe(false);
 });

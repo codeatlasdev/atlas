@@ -22,6 +22,7 @@ anyhow = { workspace = true }
 dirs = { workspace = true }
 atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
+atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }
 parking_lot = { workspace = true, features = ["arc_lock"] }
 portable-pty = "0.9"
@@ -30,6 +31,9 @@ notify = { workspace = true }
 globset = "0.4"
 atlas-lsp = { path = "../atlas-lsp" }
 iroh = "1.5"
+# Short pairing codes (`mobile::short_code`): the record under the public pkarr relay, and the slow KDF.
+iroh-dns = "1.7"
+argon2 = "0.5"
 atlas-tui = { path = "../atlas-tui" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 sha2 = "0.11"
@@ -43,7 +47,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ring = "0.17"
 croner = { version = "5", default-features = false, features = ["jiff"] }
 jiff = { workspace = true }
-sha1_smol = "1"
 url = "2"
 semver = { workspace = true }
 toml_edit = { version = "0.25.20", default-features = false, features = ["parse"] }

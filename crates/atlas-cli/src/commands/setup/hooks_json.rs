@@ -26,6 +26,8 @@ const TIMEOUT_SECS: u64 = 10;
 /// `PermissionRequest` may wait for an answer from Atlas Mobile: hostd's wait plus the
 /// margin `atlas hook` adds, so the harness never kills a hook that is still answering.
 const DECISION_TIMEOUT_SECS: u64 = 1805;
+/// `Stop` runs the light checks: their budget (`hook/stop.rs`) plus the git and process around them.
+const STOP_TIMEOUT_SECS: u64 = 30;
 
 /// What one event registers: harness event name, tool matcher (None = every occurrence).
 struct Registration {
@@ -50,6 +52,10 @@ const fn reg(
     }
 }
 
+/// The file-writing tools go to the guard alone (`Bash` reaches it through `pre-tool-use`).
+const CLAUDE_GUARD: &str = "Write|Edit|MultiEdit|NotebookEdit|PowerShell|Monitor";
+const CODEX_GUARD: &str = "apply_patch";
+
 /// `PermissionRequest` is blocking in both harnesses and lets a hook answer the prompt
 /// (Atlas Mobile approvals); Claude also reports prompts as `Notification`.
 const COMMON: [Registration; 6] = [
@@ -60,7 +66,9 @@ const COMMON: [Registration; 6] = [
     reg(Event::Stop, "Stop", None),
     reg(Event::PermissionRequest, "PermissionRequest", None),
 ];
-const CLAUDE_ONLY: [Registration; 3] = [
+const CODEX_ONLY: [Registration; 1] = [reg(Event::Guard, "PreToolUse", Some(CODEX_GUARD))];
+const CLAUDE_ONLY: [Registration; 4] = [
+    reg(Event::Guard, "PreToolUse", Some(CLAUDE_GUARD)),
     reg(Event::Notification, "Notification", None),
     reg(Event::StopFailure, "StopFailure", None),
     reg(Event::SessionEnd, "SessionEnd", None),
@@ -69,7 +77,9 @@ const CLAUDE_ONLY: [Registration; 3] = [
 fn registrations(harness: Harness) -> impl Iterator<Item = &'static Registration> {
     let extra: &'static [Registration] = match harness {
         Harness::ClaudeCode => &CLAUDE_ONLY,
-        Harness::Codex => &[],
+        Harness::Codex => &CODEX_ONLY,
+        // Not registered here: omp has its own plugin, git its own hooks folder.
+        Harness::Omp | Harness::Git => &[],
     };
     COMMON.iter().chain(extra)
 }
@@ -114,10 +124,10 @@ fn is_owned_command(command: &str, harness: Harness, event: Event) -> bool {
 }
 
 fn handler(command: &str, event: Event) -> Value {
-    let timeout = if event == Event::PermissionRequest {
-        DECISION_TIMEOUT_SECS
-    } else {
-        TIMEOUT_SECS
+    let timeout = match event {
+        Event::PermissionRequest => DECISION_TIMEOUT_SECS,
+        Event::Stop => STOP_TIMEOUT_SECS,
+        _ => TIMEOUT_SECS,
     };
     json!({ "type": "command", "command": command, "timeout": timeout })
 }
@@ -350,6 +360,24 @@ mod tests {
         );
     }
 
+    // `--check` answers from this plan: a file set up before the stop gate, or missing an event, is not up to date.
+    #[test]
+    fn a_missing_event_or_a_stop_hook_too_short_for_the_checks_is_an_update() {
+        let full = text(merge(None, Harness::ClaudeCode, "atlas").unwrap());
+        let mut v: Value = serde_json::from_str(&full).unwrap();
+        assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["timeout"], 30);
+        v["hooks"]["Stop"][0]["hooks"][0]["timeout"] = json!(10);
+        assert!(matches!(
+            merge(Some(&v.to_string()), Harness::ClaudeCode, "atlas").unwrap(),
+            MergeOutcome::Update(_)
+        ));
+        v["hooks"].as_object_mut().unwrap().remove("Stop");
+        assert!(matches!(
+            merge(Some(&v.to_string()), Harness::ClaudeCode, "atlas").unwrap(),
+            MergeOutcome::Update(_)
+        ));
+    }
+
     #[test]
     fn preserves_user_hooks_keys_and_order() {
         let existing = r#"{
@@ -368,9 +396,15 @@ mod tests {
         assert_eq!(v["model"], "opus");
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "echo stop");
         let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
-        assert_eq!(pre.len(), 2);
+        assert_eq!(pre.len(), 3);
         assert_eq!(pre[0]["hooks"][0]["command"], "echo mine");
         assert_eq!(pre[1]["matcher"], "Bash");
+        // The tools that write files reach the guard too.
+        assert_eq!(pre[2]["matcher"], CLAUDE_GUARD);
+        assert_eq!(
+            pre[2]["hooks"][0]["command"],
+            "atlas hook claude-code guard 2>/dev/null || true"
+        );
         let keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["permissions", "hooks", "model"]);
     }
@@ -390,7 +424,8 @@ mod tests {
             g["hooks"][1]["command"],
             "atlas hook claude-code pre-tool-use 2>/dev/null || true"
         );
-        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        // Only the guard's own group is added.
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 {
 	"settings_registry_crew_celebrations_description": "Deixe o crewmate pular e jogar o chapéu quando uma tarefa termina bem.",
-	"settings_registry_crew_crew_add_description": "Conecte um crew server em que você rodou `atlas crew install`.",
 	"settings_registry_crew_crew_github_description": "Conecte o GitHub para o seu crew clonar repositórios privados.",
 	"settings_registry_crew_description": "Crewmates rodando nos seus crew servers: agentes trabalhando 24 horas por dia.",
 	"settings_registry_crew_dictation_key_description": "Escolha entre segurar para falar e apertar para começar e para parar no microfone da caixa de mensagem.",
@@ -55,6 +54,5 @@
 	"settings_registry_crew_server_tab_voice_description": "Ditado neste servidor: o motor de fala dele e a chave geral da crew.",
 	"settings_registry_crew_server_tab_voice_label": "Voz",
 	"settings_registry_crew_server_version_description": "A versão do Atlas deste servidor ao lado da deste app, e a atualização dele.",
-	"settings_registry_crew_servers_description": "Os crew servers deste computador, cada um com a própria página de configurações.",
 	"settings_registry_crew_short_replies_description": "Resume as respostas longas dos crewmates com um modelo barato antes de mostrá-las."
 }

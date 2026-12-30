@@ -15,6 +15,7 @@
 	"crew_capabilities_form_tools_hint": "Hint under the tools field of the external MCP server form",
 	"crew_capabilities_form_trusted": "Label of the switch that marks an external MCP server's output as trusted",
 	"crew_capabilities_form_trusted_hint": "Hint under the trusted-output switch of the external MCP server form",
+	"crew_capabilities_group_agents": "Heading of the group of atlas_agents and atlas_agent_send tools",
 	"crew_capabilities_group_approval": "Heading of the group of tools that carries the agent's permission prompts",
 	"crew_capabilities_group_ask": "Heading of the group with the tool the agent uses to ask the owner a question",
 	"crew_capabilities_group_capabilities": "Heading of the group with the tool that tells the agent what it may use",

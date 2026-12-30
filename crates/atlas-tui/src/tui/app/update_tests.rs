@@ -177,7 +177,10 @@ fn attached_modal_mentions_the_runner_keeps_the_old_version() {
     app.offer_update("9.9.9".into());
     match &app.layer {
         Layer::Confirm { body, .. } => {
-            assert!(body.contains("atlas down && atlas dev --detach"), "{body}")
+            assert!(
+                body.contains("atlas dev stop && atlas dev --detach"),
+                "{body}"
+            )
         }
         other => panic!("{other:?}"),
     }

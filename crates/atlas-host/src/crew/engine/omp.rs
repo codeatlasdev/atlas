@@ -784,7 +784,7 @@ async fn drive_rpc(
 }
 /// Add the usage of the model call `message` (an assistant `message_end`) to the turn's `usage`. A field the message
 /// does not carry leaves the total as it was; a message with no `usage` adds nothing.
-fn add_usage(usage: &mut UsageRecord, message: &Value) {
+pub(crate) fn add_usage(usage: &mut UsageRecord, message: &Value) {
     let u = &message["usage"];
     if !u.is_object() {
         return;

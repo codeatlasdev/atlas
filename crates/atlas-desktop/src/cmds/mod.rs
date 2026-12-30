@@ -16,7 +16,7 @@ mod hygiene;
 mod locale;
 mod machine;
 mod machine_why;
-mod projects;
+pub(crate) mod projects;
 mod services;
 mod setup;
 mod stack;

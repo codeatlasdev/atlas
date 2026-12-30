@@ -7,6 +7,7 @@ mod agents;
 mod budgets;
 mod care;
 mod chat;
+mod chat_acp;
 mod chat_keeper;
 mod cli;
 mod common;
@@ -20,10 +21,12 @@ mod keeper_faults;
 #[cfg(unix)]
 mod keeper_lines;
 mod lab;
+mod mail;
 mod phone_rig;
 mod pty;
 mod restart_keeps;
 #[cfg(target_os = "macos")]
 mod service;
 mod term_return;
+mod term_send;
 mod upgrade;

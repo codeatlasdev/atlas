@@ -5,7 +5,10 @@
 use serde_json::{Value, json};
 
 use crate::crew::events;
-use crate::crew::store::{GithubOrigin, GithubOriginKind, Task, TaskState, Trigger};
+use crate::crew::store::{
+    GithubOrigin, GithubOriginKind, Side, SideAsk, SideReason, SideRoute, SideState, SideWait,
+    Task, TaskState, Trigger,
+};
 
 #[test]
 fn crewmate_task_summarized_fixture_is_real_payload() {
@@ -313,6 +316,70 @@ fn crewmate_task_read_only_fixture_is_a_real_payload() {
     assert!(live["plain"].get("read_only_refused").is_none());
 
     super::contract::check("crewmate_task_read_only.json", &live);
+}
+
+// A message answered beside a crewmate's work (`runner::side`): the receipt while the answer is written, a question the
+// answer settled, work that is queued with a word, and one no answer came for. The desktop words all four from this file.
+// Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_side_fixture_is_a_real_payload
+#[test]
+fn crewmate_task_side_fixture_is_a_real_payload() {
+    let task = |id: &str, prompt: &str, side: Side| {
+        let mut t = Task::new("desktop", prompt);
+        t.id = id.to_string();
+        t.ts = 1700000000;
+        t.side = Some(side);
+        t
+    };
+    let answering = Side {
+        ask: SideAsk::Auto,
+        state: SideState::Answering,
+        route: SideRoute::After,
+        why: SideWait::Working,
+        doing: Some("fix the coupon".to_string()),
+        doing_since: Some(1699999280),
+        step: Some(4),
+        of: Some(5),
+        answer: None,
+        reason: None,
+        answered_at: None,
+    };
+    let answered = |route, answer: &str| Side {
+        state: SideState::Answered,
+        route,
+        answer: Some(answer.to_string()),
+        answered_at: Some(1700000003),
+        ..answering.clone()
+    };
+    let mut now = task(
+        "task-side-now",
+        "are you still on the coupon?",
+        answered(SideRoute::Now, "Yes, the tests are running."),
+    );
+    now.state = TaskState::Done;
+    now.reply = Some("Yes, the tests are running.".to_string());
+    now.started_at = Some(1700000003);
+    now.finished_at = Some(1700000003);
+
+    let live = json!({
+        "answering": task("task-side-answering", "how far are you?", answering.clone()),
+        "now": now,
+        "after": task(
+            "task-side-after",
+            "write the release note",
+            answered(SideRoute::After, "I write it after the coupon."),
+        ),
+        "unanswered": task(
+            "task-side-unanswered",
+            "still there?",
+            Side {
+                state: SideState::Unanswered,
+                why: SideWait::Card,
+                reason: Some(SideReason::Failed),
+                ..answering
+            },
+        ),
+    });
+    super::contract::check("crewmate_task_side.json", &live);
 }
 
 // The words hostd sends that a client keeps a message for: every `TaskState`, every step of a queued task

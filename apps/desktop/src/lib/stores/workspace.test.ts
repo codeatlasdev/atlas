@@ -384,7 +384,7 @@ test("restarting a terminal forgets the old pty, and the old pty's late events d
 
 test("watching a crewmate's terminal opens a tab on its pty, shows it again instead of a second tab, and never kills or restarts it", async () => {
 	fresh();
-	ws.appMode = "crew";
+	ws.view = "crew";
 	killed.length = 0;
 	const before = created.length;
 	const p = {
@@ -399,7 +399,7 @@ test("watching a crewmate's terminal opens a tab on its pty, shows it again inst
 		host: "local",
 	};
 	const t = ws.watchPty(p, "Ada");
-	expect(ws.appMode).toBe("ide");
+	expect(ws.view).toBe("worktree");
 	expect(ws.tab(t.id)).toMatchObject({
 		kind: "terminal",
 		pty: "task-pty",
@@ -513,4 +513,14 @@ test("after a host reconnect an unlisted terminal is unknown until the new list"
 	await Bun.sleep(0);
 	expect(ws.ended(lost)).toBeNull();
 	ws.dispose();
+});
+
+// A crewmate on this computer runs in the same hostd: its terminals are not the person's (the menu bar counted them).
+test("a crewmate's terminal is not one of the person's", async () => {
+	ptyList = async () => [
+		{ pty: "mine", title: "zsh", exited: null, scope: {} },
+		{ pty: "nami", title: "crew:Nami", exited: null, scope: { pane_key: "crew:c1:t1" } },
+	];
+	await ws.syncPtys();
+	expect(Object.keys(ws.ptys)).toEqual(["mine"]);
 });

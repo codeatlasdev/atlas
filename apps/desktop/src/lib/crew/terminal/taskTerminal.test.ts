@@ -102,7 +102,7 @@ beforeEach(() => {
 	ws.doc.groups = [];
 	ws.doc.layouts = {};
 	ws.doc.selected = "w1";
-	ws.appMode = "crew";
+	ws.view = "crew";
 	taskTerminal.open = null;
 	ptys = [pty()];
 });
@@ -137,7 +137,7 @@ describe("the Terminal button of a crewmate's chat", () => {
 		// The chat gave way to it; the header (and the way out) stays.
 		expect(target.querySelector("textarea")).toBeNull();
 		// The IDE workspace never moved: same mode, same project, no tab.
-		expect(ws.appMode).toBe("crew");
+		expect(ws.view).toBe("crew");
 		expect(ws.doc.selected).toBe("w1");
 		expect(ws.doc.tabs).toEqual([]);
 

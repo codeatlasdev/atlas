@@ -1,7 +1,6 @@
 {
   "pt-BR": {
     "settings_registry_crew_celebrations_description": "48926d41e05d",
-    "settings_registry_crew_crew_add_description": "d78a6a6d4c15",
     "settings_registry_crew_crew_github_description": "de896c7284aa",
     "settings_registry_crew_description": "d9c3d91b8bb9",
     "settings_registry_crew_dictation_key_description": "5f08996261f0",
@@ -56,7 +55,6 @@
     "settings_registry_crew_server_tab_voice_description": "dd9bc016579c",
     "settings_registry_crew_server_tab_voice_label": "75d5a120334e",
     "settings_registry_crew_server_version_description": "9e9ad6a9b1b9",
-    "settings_registry_crew_servers_description": "93fee1b91313",
     "settings_registry_crew_short_replies_description": "9005ebe95f84"
   }
 }

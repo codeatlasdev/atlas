@@ -14,8 +14,8 @@ use super::super::store::{
 };
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// `crew.project.folder_outside`: `path` is a folder project of a crewmate that runs as its own Linux user, outside the
 /// crewmate's directory, where the spawn helper starts it only (`check_cwd`).
@@ -113,6 +113,9 @@ fn crewmate_value(c: &Crewmate) -> Result<Value, String> {
     let mut v = serde_json::to_value(c).map_err(|e| e.to_string())?;
     v["approval"] = json!(c.mode.legacy());
     v["spoken_replies"] = json!(c.spoken_replies);
+    if let Some(key) = crate::crew::approval::project_key_of(c) {
+        v["project_key"] = json!(key);
+    }
     Ok(v)
 }
 
@@ -192,7 +195,12 @@ pub(crate) fn list(hub: &Hub) -> Result<Value, String> {
         .into_iter()
         .map(|b| crewmate_json_in(hub, b, Some(&org)))
         .collect();
-    Ok(json!({ "crewmates": list, "paused": hub.crew.is_paused() }))
+    let mut v = json!({ "crewmates": list, "paused": hub.crew.is_paused() });
+    // A crew server is always on; a person's own computer says it is not, and when it last was off.
+    if !hub.crew_host {
+        v["host"] = crate::crew::place::state(&hub.dir);
+    }
+    Ok(v)
 }
 
 /// One crewmate as every client reads it (`crewmate_list`, and the reply of `crewmate_set_approval`).
@@ -326,6 +334,10 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
                 "result": t.result,
                 "attachments": agent,
             });
+        }
+        // Its repository's one name: what a client matches its own projects against.
+        if let Some(key) = crate::crew::approval::project_key_of(&b) {
+            v["project_key"] = json!(key);
         }
         // The crew group it is in; absent for the default group (a client from before groups ignores it).
         if let Some(group) = hub.crew.store.group_of(&b.id) {
@@ -958,6 +970,9 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     let Some(project @ ProjectRef::Git { .. }) = crewmate.project.clone() else {
         return;
     };
+    if crate::crew::runner::prompt::revoked_for_project(hub, crewmate) {
+        return;
+    }
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
     let git = crate::crew::secrets::git_for_checkout(

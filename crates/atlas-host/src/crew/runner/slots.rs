@@ -103,6 +103,16 @@ impl AgentSlots {
         Slot(self.clone(), pool.key.clone())
     }
 
+    /// The word a task of `pool` would wait with now; `None` when a slot is free. Takes nothing.
+    pub(crate) fn full(&self, pool: &Pool) -> Option<&'static str> {
+        let c = self.counts.lock();
+        let pool_full = c.pools.get(&pool.key).copied().unwrap_or(0) >= pool.limit;
+        if pool_full && pool.limit < c.limit {
+            return Some(GROUP_BUSY);
+        }
+        (pool_full || c.running >= c.limit).then_some(BUSY)
+    }
+
     /// A slot of the server and one of `pool`, or the word a task shows for the one that is full. A group's is
     /// named only when it is the group that holds the task back: a pool as large as the server's limit (a server
     /// with no limited group) is the server's.

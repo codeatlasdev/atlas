@@ -60,7 +60,7 @@
 	"tui_runtime_views_menu_start": "Iniciar",
 	"tui_runtime_views_menu_stop": "Parar",
 	"tui_runtime_views_quit_attached_headline": "Desanexar mantém os serviços rodando no runner.",
-	"tui_runtime_views_quit_attached_hint": "anexar de novo: atlas dev · parar: atlas down",
+	"tui_runtime_views_quit_attached_hint": "anexar de novo: atlas dev · parar: atlas dev stop",
 	"tui_runtime_views_quit_detach": "Desanexar",
 	"tui_runtime_views_quit_left": "{count} ainda parando",
 	"tui_runtime_views_quit_owner_headline": "Sair encerra todos os serviços.",

@@ -33,7 +33,9 @@
 		const s = seed;
 		return untrack(() => {
 			const kept = crewNav.recruiting;
-			if (kept?.held && (kept.resumable || !s.hostKey || s.hostKey === kept.hostKey)) return kept;
+			// Never another project's: its crewmate would be made there.
+			const same = !s.project || s.project.path === kept?.projectPath;
+			if (kept?.held && same && (kept.resumable || !s.hostKey || s.hostKey === kept.hostKey)) return kept;
 			return (crewNav.recruiting = new RecruitFlow(
 				s,
 				ws.doc.worktrees.map((w) => ({ name: w.name, path: w.path, branch: w.branch || undefined })),
@@ -224,12 +226,14 @@
 			<div class="msg-in" in:msgIn>
 				<div class="msg-in-body">
 					<div class="bubble in" role="alert">
-						{m.crew_recruit_unreachable({ server: flow.serverName })}
+						{flow.hostKey ? m.crew_recruit_unreachable({ server: flow.serverName }) : flow.unreachable}
 					</div>
-					<details>
-						<summary>{m.common_details()}</summary>
-						<span class="ca-selectable">{flow.unreachable}</span>
-					</details>
+					{#if flow.hostKey}
+						<details>
+							<summary>{m.common_details()}</summary>
+							<span class="ca-selectable">{flow.unreachable}</span>
+						</details>
+					{/if}
 					<div class="retry">
 						<Button size="sm" variant="outlined" loading={flow.retrying} onclick={() => void flow.retry()}>
 							{#snippet leading()}<RotateCw size={14} />{/snippet}

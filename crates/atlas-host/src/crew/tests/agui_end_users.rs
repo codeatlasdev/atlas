@@ -660,7 +660,7 @@ async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_memb
         )
         .await;
         assert_eq!(code(&r), "crew.card.end_user_only", "{r:?}");
-        let Err(crate::protocol::Failure::Coded(c)) = &r else {
+        let Err(atlas_core::progress::Failure::Coded(c)) = &r else {
             unreachable!()
         };
         assert_eq!(
@@ -689,7 +689,7 @@ async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_memb
     )
     .await;
     assert_eq!(code(&r), "crew.card.answered", "{r:?}");
-    let Err(crate::protocol::Failure::Coded(c)) = &r else {
+    let Err(atlas_core::progress::Failure::Coded(c)) = &r else {
         unreachable!()
     };
     assert_eq!(c.args["name"], "Eduardo", "{c:?}");

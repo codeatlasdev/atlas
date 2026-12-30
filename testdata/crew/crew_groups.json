@@ -66,6 +66,9 @@
       "crewmate-fixture-b"
     ],
     "name": "Alpha",
+    "project_keys": [
+      "github.com/acme/alpha"
+    ],
     "projects": [
       "https://github.com/acme/alpha"
     ],
@@ -96,6 +99,9 @@
           "crewmate-fixture-b"
         ],
         "name": "Alpha",
+        "project_keys": [
+          "github.com/acme/alpha"
+        ],
         "projects": [
           "https://github.com/acme/alpha"
         ],
@@ -108,6 +114,7 @@
         "id": "group-fixture-b",
         "members": [],
         "name": "Beta",
+        "project_keys": [],
         "projects": [],
         "status": "active",
         "teams": []
@@ -132,6 +139,9 @@
       "crewmate-fixture-b"
     ],
     "name": "Alpha",
+    "project_keys": [
+      "github.com/acme/alpha"
+    ],
     "projects": [
       "https://github.com/acme/alpha"
     ],

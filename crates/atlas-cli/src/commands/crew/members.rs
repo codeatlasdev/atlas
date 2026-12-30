@@ -305,7 +305,8 @@ impl AtlasCommand for MembersArgs {
             Action::Roles => role_lines(&reply),
             Action::Presence => presence_lines(&reply),
             Action::Add(_) | Action::Set(_) => vec![format!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_members_saved",
                     name = reply["member"]["name"].as_str().unwrap_or_default(),
@@ -318,7 +319,8 @@ impl AtlasCommand for MembersArgs {
                 name = id.as_str()
             )],
             Action::Remove { id } => vec![format!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_members_removed",
                     id = id.as_str(),
@@ -326,7 +328,8 @@ impl AtlasCommand for MembersArgs {
                 )
             )],
             Action::Assign { id, node_id } => vec![format!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_members_assigned",
                     node = node_id.as_str(),

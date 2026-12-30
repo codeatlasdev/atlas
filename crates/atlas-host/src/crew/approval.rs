@@ -1391,8 +1391,7 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     // call, but nothing asks about a call only the mode would hold.
     if matches!(auto, Auto::Hold(None))
         && crewmate.as_ref().is_some_and(|c| {
-            !super::bypass::has_modes(c)
-                && effective_mode(hub, c, task.as_ref()) == Mode::Bypass
+            !super::bypass::has_modes(c) && effective_mode(hub, c, task.as_ref()) == Mode::Bypass
         })
     {
         return Auto::Allow("mode");
@@ -2743,9 +2742,8 @@ mod tests {
         };
         let env = json!({"file_path": format!("{WORK}/.env")});
         let ls = json!({"command": "ls"});
-        let under = |rule: Option<Hit>, call: &Call| {
-            classify_under(|| rule, Mode::Bypass, call, |_| false)
-        };
+        let under =
+            |rule: Option<Hit>, call: &Call| classify_under(|| rule, Mode::Bypass, call, |_| false);
         let plain = call("Bash", &ls, false);
         assert_eq!(under(None, &plain), Auto::Allow("mode"));
         for (call, rail) in [
@@ -2774,7 +2772,15 @@ mod tests {
                 }
             );
         }
-        for scope in ["crew", "project", "team", "crewmate", "repo", "parent", "capability"] {
+        for scope in [
+            "crew",
+            "project",
+            "team",
+            "crewmate",
+            "repo",
+            "parent",
+            "capability",
+        ] {
             let deny = hit(scope, Effect::Deny);
             assert_eq!(under(Some(deny.clone()), &plain), Auto::Rule(deny));
         }

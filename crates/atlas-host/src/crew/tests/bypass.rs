@@ -72,12 +72,7 @@ pub(super) fn store(rig: &Rig, id: &str, edit: impl FnOnce(&mut Value)) {
 }
 
 /// What a task's call meets, as the clients see it: `None` when it ran, else the rail or rule that held it.
-async fn meets(
-    rig: &Rig,
-    task: &str,
-    tool: &str,
-    input: Value,
-) -> Option<String> {
+async fn meets(rig: &Rig, task: &str, tool: &str, input: Value) -> Option<String> {
     let h = rig.approve(task, tool, input.clone());
     let start = std::time::Instant::now();
     let ev = loop {
@@ -146,7 +141,11 @@ async fn nothing_in_bypass_waits_for_a_person_whoever_started_the_task() {
     let seen: Vec<_> = audit
         .iter()
         .map(|d| {
-            assert_eq!((&d["source"], &d["decision"]), (&json!("mode"), &json!("allow")), "{d}");
+            assert_eq!(
+                (&d["source"], &d["decision"]),
+                (&json!("mode"), &json!("allow")),
+                "{d}"
+            );
             d["rail"].as_str().or(d["rule"].as_str()).unwrap_or("")
         })
         .collect();
@@ -175,9 +174,17 @@ async fn an_owner_deny_denies_in_bypass_for_every_kind_of_task_even_beside_a_shi
         "crew",
         None,
         json!([
-            deny("no-deploy", &["bun", "run", "deploy"], "deploys are for people"),
+            deny(
+                "no-deploy",
+                &["bun", "run", "deploy"],
+                "deploys are for people"
+            ),
             // The same push the shipped rules deny, which Bypass does not listen to: the owner's own word has to win.
-            deny("no-push", &["git", "push", "origin", "main"], "main is mine"),
+            deny(
+                "no-push",
+                &["git", "push", "origin", "main"],
+                "main is mine"
+            ),
         ]),
     )
     .await
@@ -268,7 +275,10 @@ async fn a_question_of_opinion_still_reaches_the_owner_in_bypass() {
             break;
         }
         assert!(!asked.is_finished(), "answered without the owner");
-        assert!(start.elapsed() < HANG, "the question never reached the owner");
+        assert!(
+            start.elapsed() < HANG,
+            "the question never reached the owner"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     asked.abort();
@@ -369,8 +379,13 @@ async fn the_agent_is_told_up_front_never_to_ask_for_permission() {
 /// A fake claude that gives the next of `plan` at each start, and records its argv as `fake_claude` does.
 fn replies(dir: &Path, plan: &[&str]) -> PathBuf {
     for (i, reply) in plan.iter().enumerate() {
-        let line = json!({"type": "result", "result": reply, "session_id": "s1", "is_error": false});
-        std::fs::write(dir.join(format!("reply{}.json", i + 1)), format!("{line}\n")).unwrap();
+        let line =
+            json!({"type": "result", "result": reply, "session_id": "s1", "is_error": false});
+        std::fs::write(
+            dir.join(format!("reply{}.json", i + 1)),
+            format!("{line}\n"),
+        )
+        .unwrap();
     }
     let script = format!(
         "n=$(cat '{d}/count' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{d}/count'\n\

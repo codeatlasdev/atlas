@@ -77,8 +77,7 @@ async fn in_bypass_a_question_of_opinion_still_waits_for_the_person() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_waits_for_the_person_in_bypass_and_the_calls_after_it_do_not() {
     let rig = Rig::new();
-    let plan = APPROVAL
-        .replace("\"tool_name\":\"Bash\"", "\"tool_name\":\"ExitPlanMode\"");
+    let plan = APPROVAL.replace("\"tool_name\":\"Bash\"", "\"tool_name\":\"ExitPlanMode\"");
     assert_ne!(plan, APPROVAL);
     rig.script("claude", &plan);
     let chat = bypassing(&rig, "claude").await;
@@ -168,7 +167,10 @@ fn codex_is_told_to_ask_nothing_in_bypass_and_goes_back_to_what_it_was() {
             _ => None,
         });
         let turn = turn.unwrap();
-        (turn["approvalPolicy"].clone(), turn["sandboxPolicy"].clone())
+        (
+            turn["approvalPolicy"].clone(),
+            turn["sandboxPolicy"].clone(),
+        )
     };
     let own = || {
         let sandbox = json!({"type": "workspaceWrite", "networkAccess": true});

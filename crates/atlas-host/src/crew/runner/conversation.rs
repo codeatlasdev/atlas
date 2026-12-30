@@ -17,8 +17,8 @@ use super::outcome::{
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::{recovered_wait, resume_prompt};
 use super::summary::maybe_summarize;
-use crate::crew::engine::turn_record;
 use crate::crew::bypass;
+use crate::crew::engine::turn_record;
 use crate::crew::store::{Crewmate, EngineConfig, Task, TaskState};
 use crate::crew::{engine, now_s, pane, triggers};
 use crate::server::Hub;

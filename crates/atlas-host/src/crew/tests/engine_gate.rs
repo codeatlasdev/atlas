@@ -361,8 +361,10 @@ async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner() {
         json!({}),
     )
     .await;
-    rig.policy(json!([{"id": "bash-c", "match": {"argv_prefix": ["bash", "-c"]}, "effect": "allow"}]))
-        .await;
+    rig.policy(
+        json!([{"id": "bash-c", "match": {"argv_prefix": ["bash", "-c"]}, "effect": "allow"}]),
+    )
+    .await;
     let id = rig.crewmate("ask").await;
     let task = rig.task(&id).await;
     let (pane, req, event) = rig.asked().await;

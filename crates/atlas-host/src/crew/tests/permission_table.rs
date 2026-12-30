@@ -104,5 +104,9 @@ async fn the_docs_table_says_what_each_mode_really_asks() {
             row.iter().map(word).collect()
         })
         .collect();
-    assert_eq!(page("docs/pt-BR/crew.md"), in_portuguese, "docs/pt-BR/crew.md");
+    assert_eq!(
+        page("docs/pt-BR/crew.md"),
+        in_portuguese,
+        "docs/pt-BR/crew.md"
+    );
 }

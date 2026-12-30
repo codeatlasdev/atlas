@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
-    tool_started, write,
+    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
+    Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
 use crate::crew::plan_usage::read::codex_reset;
@@ -148,8 +148,16 @@ impl Codex {
                 let never = approval.is_null() || approval == "never";
                 let open = sandbox.is_null() || sandbox["type"] == "dangerFullAccess";
                 (
-                    if never { json!("on-request") } else { approval.clone() },
-                    if open { json!({"type": "workspaceWrite"}) } else { sandbox.clone() },
+                    if never {
+                        json!("on-request")
+                    } else {
+                        approval.clone()
+                    },
+                    if open {
+                        json!({"type": "workspaceWrite"})
+                    } else {
+                        sandbox.clone()
+                    },
                 )
             };
             params["approvalPolicy"] = approval;

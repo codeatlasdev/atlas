@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
+    Setting, Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
     tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
@@ -20,14 +20,7 @@ use crate::crew::engine::claude::usage_reset;
 use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 use crate::crew::run_plan;
 
-const MODES: [&str; 6] = [
-    MANUAL,
-    "acceptEdits",
-    "plan",
-    "auto",
-    "dontAsk",
-    BYPASS,
-];
+const MODES: [&str; 6] = [MANUAL, "acceptEdits", "plan", "auto", "dontAsk", BYPASS];
 
 struct Call {
     tool: String,

@@ -645,10 +645,7 @@ mod tests {
         assert_eq!(set("full"), Ability::Bypass);
         let settings =
             |args: Value| ability_of(&cmd(json!({"cmd": "crew_settings_set", "args": args})));
-        assert_eq!(
-            settings(json!({"allow_bypass": true})),
-            Ability::Bypass
-        );
+        assert_eq!(settings(json!({"allow_bypass": true})), Ability::Bypass);
         assert_eq!(settings(json!({"allow_bypass": false})), Ability::Settings);
         assert_eq!(
             settings(json!({"default_approval": "bypass"})),

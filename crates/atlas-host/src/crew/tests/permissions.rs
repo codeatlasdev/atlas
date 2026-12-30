@@ -1369,4 +1369,3 @@ fn a_terminal_claude_is_launched_in_ask_mode_said_explicitly_in_every_mode() {
         );
     }
 }
-

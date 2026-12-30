@@ -286,6 +286,7 @@ impl Rendezvous {
         match self {
             Self::Off => Err(Miss::Offline),
             Self::Dir(dir) => {
+                // tree-access: a folder of hostd's own that stands for the relay in tests; the name is a key in z-base-32
                 let bytes = std::fs::read(dir.join(key.to_z32())).map_err(|_| Miss::Unknown)?;
                 SignedPacket::from_bytes(&bytes).map_err(|_| Miss::Unknown)
             }

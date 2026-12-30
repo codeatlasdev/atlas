@@ -62,7 +62,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 Some("invite_preview") => {
                     let r = crate::crew::members::invites::preview(
                         &hub,
-                        &m.invite_secret(a["invite"].as_str().unwrap_or_default()),
+                        &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
                     );
                     if r.is_ok() {
                         let _ = tx.force(protocol::reply_failure(id, r));
@@ -74,7 +74,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                     &hub,
                     &node,
                     crate::crew::members::invites::Join {
-                        token: &m.invite_secret(a["invite"].as_str().unwrap_or_default()),
+                        token: &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
                         name: a["name"].as_str().unwrap_or_default(),
                         device: a["device"].as_str().unwrap_or_default(),
                         kind: a["kind"].as_str(),

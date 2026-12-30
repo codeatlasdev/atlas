@@ -341,6 +341,16 @@ async fn eight_characters_find_the_computer_once_and_grant_only_what_they_were_m
         .await
         .unwrap();
     assert_eq!(r["ok"], false, "{r}");
+    // Who came in is there at once, by name, for the screen's "paired" notice and its Revoke.
+    let listed = pb.call("mobile_devices", json!({})).await.unwrap();
+    let device = &listed["devices"][0];
+    assert_eq!(
+        (device["name"].as_str(), device["connected"].as_bool()),
+        (Some("p"), Some(true))
+    );
+    pb.call("mobile_revoke", json!({"node_id": device["node_id"]}))
+        .await
+        .unwrap();
 
     let share = pb.call("computer_share", json!({})).await.unwrap();
     let replaced = share["short_code"].as_str().unwrap().to_string();
@@ -395,4 +405,36 @@ async fn an_invite_has_a_short_code_that_previews_it() {
         .unwrap();
     assert_eq!(r["data"]["role"], "viewer", "{r}");
     let _ = owner.call("shutdown", json!({})).await;
+}
+
+/// The same pairing with the public relay in the middle: these two daemons listen on loopback only, with keys of their
+/// temp folders, so the record holds nothing of this computer.
+#[tokio::test]
+#[ignore = "publishes to the public pkarr relay: run by hand, once, when the record changes"]
+async fn two_computers_pair_through_the_public_relay() {
+    let (a, pa, b, pb) = two().await;
+    for dir in [a.path(), b.path()] {
+        *hub_of(dir).await.mobile.codes.rendezvous.write() = Rendezvous::Public;
+    }
+    let share = pb.call("computer_share", json!({})).await.unwrap();
+    let short = share["short_code"]
+        .as_str()
+        .expect("the relay took the record")
+        .to_string();
+    let added = add(a.path(), &pb, short.clone(), true).await.unwrap();
+    println!(
+        "relay: added {} by its code over the {} route",
+        added["name"], added["route"]
+    );
+    let code = crate::mobile::short_code::normalize(&short).unwrap();
+    tokio::time::timeout(HANG, async {
+        while Rendezvous::Public.find(&code).await.is_ok() {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    })
+    .await
+    .expect("the spent code stops resolving");
+    println!("relay: the spent code no longer resolves");
+    let _ = pa.call("shutdown", json!({})).await;
+    let _ = pb.call("shutdown", json!({})).await;
 }

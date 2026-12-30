@@ -361,7 +361,7 @@ fn device_name() -> String {
     }
 }
 
-/// The computer a short code (`K7QF-2M9X`) finds; `None`: `input` is something else.
+/// The computer a short code (`K7QF2-M9XTP`) finds; `None`: `input` is something else.
 async fn by_short_code(
     core: &Core,
     input: &str,
@@ -410,7 +410,7 @@ pub async fn crew_code_kind(
         Some(_) => Err(wrong_kind()),
         None => Err(DialError::new(
             DialKind::BadLink,
-            "a code is eight letters and digits, like K7QF-2M9X",
+            "a code is ten letters and digits, like K7QF2-M9XTP",
         )),
     }
 }

@@ -379,7 +379,7 @@ impl Dialer {
         let code = short_code::normalize(typed).ok_or_else(|| {
             DialError::new(
                 DialKind::BadLink,
-                "a code is eight letters and digits, like K7QF-2M9X",
+                "a code is ten letters and digits, like K7QF2-M9XTP",
             )
         })?;
         self.rendezvous.find(&code).await.map_err(miss)

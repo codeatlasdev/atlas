@@ -2,7 +2,7 @@
 	"hostd_computer_ambiguous": "Mais de um computador se chama {computer}. Use o id.",
 	"hostd_computer_bad_code": "Esse código já foi usado, venceu ou não é o mostrado.",
 	"hostd_computer_bad_link": "Isso não é um código de outro computador seu.",
-	"hostd_computer_code_unknown": "Nenhum computador mostra esse código. Ele pode ter sido usado ou vencido; se o outro computador não mostra código, cole o link.",
+	"hostd_computer_code_unknown": "Nenhum computador mostra esse código. Ele pode ter sido usado ou vencido, ou o relógio de um dos dois computadores está errado em mais de uma hora. Se o outro computador não mostra código, cole o link.",
 	"hostd_computer_needs_person": "Só uma pessoa neste computador pode fazer isso.",
 	"hostd_computer_no_answer": "O outro computador não respondeu: {why}",
 	"hostd_computer_not_confirmed": "Ninguém no outro computador confirmou.",

@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** One piece of work: who is on it, what it is, what it is doing now, where it runs and since when. */
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
-	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import FaceMark from "#lib/crew/FaceMark.svelte";
 	import { crewFace } from "#lib/crew/status/crewFace.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import type { Row } from "#lib/place/rows.ts";
@@ -30,12 +30,7 @@
 <button class="row" class:quiet onclick={onopen}>
 	<span class="who" aria-hidden="true">
 		{#if mate && face}
-			<CrewmateFace
-				seed={mate.crewmate.id}
-				look={mate.crewmate.look}
-				state={face.state}
-				size={quiet ? 20 : 30}
-			/>
+			<FaceMark seed={mate.crewmate.id} look={mate.crewmate.look} state={face.state} size={quiet ? 18 : 28} />
 		{:else}
 			<AgentLogo
 				agent={row.kind === "agent" ? row.agent.agent : row.kind === "session" ? row.entry.agent : ""}
@@ -105,7 +100,6 @@
 		font-weight: 500;
 	}
 	.line {
-		font-family: var(--ca-font-mono, ui-monospace, monospace);
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}

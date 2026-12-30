@@ -21,6 +21,12 @@ const crew = [
 const tasks = [
 	task({ id: "t-run", prompt: "End to end tests of the cart", state: "running", started_at: NOW - 1140 }),
 	task({ id: "t-next", prompt: "Expired coupon in the app", state: "queued" }),
+	task({
+		id: "t-ask",
+		prompt: "Page size of the order list",
+		state: "running",
+		ask: { id: "q1", question: "Should the order list show 200 rows or 150?", options: [] },
+	}),
 	task({ id: "t-done", prompt: "Meta tags of the product pages", state: "done", finished_at: NOW - 600 }),
 ];
 

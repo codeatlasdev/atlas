@@ -11,6 +11,8 @@ export const crewWaiting = $state({
 		name: string;
 		role: string;
 		look?: unknown;
+		/** When what it waits for began (ms). */
+		since?: number;
 		/** 0 needs the person, 1 works, 2 neither. */
 		rank: 0 | 1 | 2;
 	}[],

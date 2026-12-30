@@ -148,7 +148,7 @@
 		{/if}
 
 		{#if column === "needs_you"}
-			<span class="card-action">{entry ? attentionTitle(entry) : actionLabel(card)}</span>
+			<span class="card-action">{entry ? attentionTitle(entry, card.task) : actionLabel(card)}</span>
 		{/if}
 	</button>
 

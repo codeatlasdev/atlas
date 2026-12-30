@@ -183,6 +183,20 @@ export const WAIVERS: Waiver[] = [
 		reason: "a product name, the same in every language",
 	},
 	{
+		scene: "waiting",
+		rule: "moved",
+		file: "WaitingRows.svelte",
+		reason:
+			"what waits is oldest first: a crewmate's older question, read from its server after this computer's agents, takes its place above them",
+	},
+	{
+		scene: "project-team",
+		rule: "moved",
+		file: "WaitingRows.svelte",
+		reason:
+			"what waits is oldest first: a crewmate's older question, read from its server after this computer's agents, takes its place above them",
+	},
+	{
 		scene: "files",
 		rule: "crash",
 		file: "Explorer.svelte",

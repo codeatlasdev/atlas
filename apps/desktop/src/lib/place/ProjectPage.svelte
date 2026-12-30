@@ -13,6 +13,7 @@
 	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
 	import { ArrowUp, ChevronRight, Columns3, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
+	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { showView } from "#lib/crew/crewViews.ts";
 	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import AddMenu from "#lib/place/AddMenu.svelte";
@@ -29,7 +30,9 @@
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import FaceMark from "#lib/crew/FaceMark.svelte";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import { presenceLabel } from "#lib/crew/status/presence.ts";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -99,9 +102,19 @@
 	const past = $derived(
 		pastSessions(ws.doc.feed, openAgents()).filter((e) => ws.worktree(e.worktreeId)?.repoId === project?.id),
 	);
-	const rows = $derived(
-		projectRows(mine, past, mates, today, (mate) => crewPresence(mate.hostKey, mate.crewmate).step ?? ""),
-	);
+	/** The live step, or what it is in a word while there is none. */
+	function step(mate: Mate): string {
+		const { presence, step } = crewPresence(mate.hostKey, mate.crewmate);
+		return step || presenceLabel(presence);
+	}
+	const rows = $derived(projectRows(mine, past, mates, today, step));
+	// The steps of what runs now, for one that started before the page was open.
+	$effect(() => {
+		for (const { crewmate } of mates) {
+			const task = crewmate.running_task?.id;
+			if (task) untrack(() => crew.ensureRun(crewmate.id, task));
+		}
+	});
 	const waiting = $derived(waitingAgents.length + waitingCrew.length);
 	const idle = $derived(!rows.working.length && !waiting);
 
@@ -242,14 +255,27 @@
 						</li>
 					{/each}
 					{#each mates as mate (crewmateKey(mate.hostKey, mate.crewmate.id))}
+						{@const { presence } = crewPresence(mate.hostKey, mate.crewmate)}
 						<li>
-							<button onclick={() => void crewNav.openChat(mate.hostKey, mate.crewmate.id)}>
-								<CrewmateFace seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={22} />
+							<button
+								class="mate"
+								title={[
+									mate.crewmate.name,
+									mate.hostKey ? crewServerLabel(mate.hostName) : here,
+									presenceLabel(presence),
+								].join(" · ")}
+								onclick={() => void crewNav.openChat(mate.hostKey, mate.crewmate.id)}
+							>
+								<span class="face">
+									<FaceMark seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={20} />
+									<span class="presence"><PresenceChip variant="dot" {presence} /></span>
+								</span>
 								{mate.crewmate.name}
 							</button>
 						</li>
 					{/each}
-					<li><AddMenu {project} /></li>
+					<!-- At the end of the line, so the crew that arrives does not push it from under the pointer. -->
+					<li class="add"><AddMenu {project} /></li>
 				</ul>
 
 				{#if waiting}
@@ -289,7 +315,7 @@
 				<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
 				{#if crew.settled && !anyCrew && !dismissed}
 					<aside class="invite">
-						<CrewmateFace seed="nami" state="idle" size={32} />
+						<FaceMark seed="nami" state="idle" size={28} />
 						<p>{m.place_invite_body()}</p>
 						<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
 							{m.crew_workspace_sidebar_header_new_crewmate()}
@@ -415,6 +441,7 @@
 		outline: none;
 	}
 	.with {
+		line-height: 16px;
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -422,9 +449,10 @@
 		color: var(--ca-text-secondary);
 		white-space: nowrap;
 	}
+	/* Between the two halves of a pixel the composer can rest on. */
 	.with :global(.logo) {
 		position: relative;
-		top: 0.75px;
+		top: 0.375px;
 	}
 	.send {
 		display: inline-grid;
@@ -473,6 +501,8 @@
 		visibility: hidden;
 	}
 	.participants {
+		/* The room of a crewmate's chip, kept before there is one. */
+		min-height: 30px;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -497,10 +527,23 @@
 	.participants button:not(:global(.plus)):hover {
 		background: var(--ca-action-hover);
 	}
-	/* A face is drawn below the middle of its box: there is room for a hat above it. */
-	.participants button > :global(svg) {
+	/* A chip with an edge reads as something to press. */
+	.participants button.mate {
+		margin: 0 3px;
+		border: 0.5px solid var(--ca-outline-subtle);
+	}
+	.face {
 		position: relative;
-		top: -2px;
+		display: inline-flex;
+	}
+	.presence {
+		position: absolute;
+		right: -3px;
+		bottom: -3px;
+		display: inline-flex;
+	}
+	.add {
+		margin-left: auto;
 	}
 	.participants small {
 		color: var(--ca-text-secondary);

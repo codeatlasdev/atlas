@@ -10,6 +10,7 @@
     "cli_chat_answer_arg_conversation": "c0fa7d92367f",
     "cli_chat_answer_arg_deny": "a21d2840866e",
     "cli_chat_arg_json": "db257b311dcd",
+    "cli_chat_arg_on": "9a65f3432e44",
     "cli_chat_delete_about": "0fa340e1c586",
     "cli_chat_delete_arg_conversation": "c0fa7d92367f",
     "cli_chat_delete_arg_dry_run": "efc34c2b27cc",

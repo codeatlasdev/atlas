@@ -18,6 +18,7 @@ pub mod journal;
 pub mod local;
 pub mod naming;
 pub mod new;
+pub mod origin;
 pub mod registry;
 pub mod repo;
 #[cfg(all(test, unix))]

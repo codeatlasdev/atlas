@@ -21,6 +21,7 @@ pub mod chat;
 pub mod client;
 mod client_name;
 pub mod close;
+pub mod computers;
 pub mod crew;
 mod engine_events;
 mod fs;

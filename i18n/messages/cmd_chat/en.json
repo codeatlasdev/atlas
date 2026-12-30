@@ -49,6 +49,7 @@
 	"cmd_chat_no_pictures": "This agent takes no pictures: send the message without them",
 	"cmd_chat_none": "No chats yet. Start one: atlas chat open --agent claude",
 	"cmd_chat_nothing_running": "No turn is running.",
+	"cmd_chat_on_needs_path": "With --on, give the folder as a full path on that computer.",
 	"cmd_chat_options_set": "Changed, from the next message.",
 	"cmd_chat_queue_empty": "Nothing is waiting.",
 	"cmd_chat_queue_paused": "The queue is paused. Go on with --resume.",

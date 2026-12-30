@@ -40,6 +40,9 @@ async fn open_raw(
 ) -> Result<atlas_host::client::RawPty, HostFail> {
     let raw = if host == LOCAL {
         atlas_host::client::attach_raw(&atlas_host::paths::base(), pty, true).await
+    } else if let Some(computer) = host.strip_prefix(crate::computers::PREFIX) {
+        atlas_host::client::attach_raw_computer(&atlas_host::paths::base(), computer, pty, true)
+            .await
     } else {
         let (sock, token) = crate::remote::endpoint(app, host)
             .ok_or_else(|| HostFail::Text(format!("{host} is not connected")))?;

@@ -31,6 +31,9 @@ notify = { workspace = true }
 globset = "0.4"
 atlas-lsp = { path = "../atlas-lsp" }
 iroh = "1.5"
+# Short pairing codes (`mobile::short_code`): the record under the public pkarr relay, and the slow KDF.
+iroh-dns = "1.7"
+argon2 = "0.5"
 atlas-tui = { path = "../atlas-tui" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 sha2 = "0.11"

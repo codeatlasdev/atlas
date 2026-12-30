@@ -1,6 +1,7 @@
 {
 	"detected": {
 		"branch": null,
+		"computer": null,
 		"config_source": "detected",
 		"error": null,
 		"host": null,
@@ -15,6 +16,7 @@
 		"pinned": false,
 		"port_offset": 0,
 		"profiles": [],
+		"remote": null,
 		"root": "/projects/shop",
 		"running": false,
 		"services_healthy": 0,
@@ -22,6 +24,7 @@
 	},
 	"folder": {
 		"branch": null,
+		"computer": null,
 		"config_source": "none",
 		"error": null,
 		"host": null,
@@ -36,6 +39,7 @@
 		"pinned": false,
 		"port_offset": 0,
 		"profiles": [],
+		"remote": null,
 		"root": "/projects/Downloads",
 		"running": false,
 		"services_healthy": 0,

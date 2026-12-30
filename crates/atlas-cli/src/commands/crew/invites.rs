@@ -150,6 +150,9 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
         "  {} {head}",
         atlas_look::Out::stdout().mark(atlas_look::Mark::Done)
     )];
+    if let Some(code) = reply["short_code"].as_str() {
+        out.push(format!("  {}", t!("cmd_crew_short_code", code = code)));
+    }
     out.push(format!(
         "  {}: {}",
         t!("cmd_crew_invite_link"),

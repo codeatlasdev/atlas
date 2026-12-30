@@ -451,6 +451,11 @@ atlas app diff [--worktree W]
 atlas machine status [--json]
 atlas machine why [--json]
 atlas machine incidents [--json]
+atlas machine ls [--json]
+atlas machine add <user@host | code> [--json]
+atlas machine share [--json]
+atlas machine rename <computer> <name> [--json]
+atlas machine remove <computer> [--json]
 ```
 
 Why is the computer slow? All work without `atlas dev`.
@@ -461,6 +466,18 @@ Why is the computer slow? All work without `atlas dev`.
 - `why` also lists **tests and builds running without a slot** of the heavy queue (`outside_queue[]` in `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, vite and astro builds, go, flutter, gradle and xcodebuild, the topmost process of each with what it started. Each row has the project, how long it runs, its CPU and memory, the command through the queue and the action line for that project's `atlas.yaml`. What a job holding a slot started is not outside, nor is what a language server runs.
 
 - `incidents`: the last times the computer ran out of memory, newest first. On macOS it reads the system's `JetsamEvent` reports (the programs holding memory at that moment, and how many processes were ended); on Linux, the kernel's OOM kills from the journal. Neither report names a command or a session, so `atlas hostd` keeps a flight recorder: while a session is alive it notes the heaviest owners (session, project, program names, CPU and memory; never a command line or an environment) every 30 s, every 10 s under pressure, keeping 30 minutes in `~/.atlas/machine/`. When the pressure turns critical or the system writes a new out-of-memory report, the window before that moment is kept (the last 5 incidents) and `incidents` shows who held the memory. Windows writes no report there, so only the pressure starts one.
+
+`--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
+
+### Your computers
+
+Several computers of yours work as one. A computer is its Atlas host: an id and a name, reached directly (encrypted, through NAT) or over SSH.
+
+- `add <user@host>`: puts Atlas there if it is missing (the release of this version, checked against its checksum), lets this computer in and keeps both routes. `add <code>` takes what `share` shows on the other computer: eight characters like `K7QF-2M9X` (case and dash ignored), or the long link.
+- `share`: shows a one-use code, valid for 10 minutes, and asks you to say yes to the computer that uses it. It gives full access to this computer, so only a person in a terminal can run it: an agent is refused.
+- `ls`: your computers, whether each is reachable, and who can use this one. `rename` names one. `remove` forgets it and takes its access away, cutting its connections at once.
+- The short code finds the computer by itself. A key pair is derived from it (argon2id), and a record under that key on the public lookup relay holds the computer's addresses, encrypted with a second key from the code. The record never holds the code or the computer's id in clear, and is taken back when the code is used or replaced. `atlas crew pair`, `atlas crew invite` and the phone's pairing show one too (`mobile_pair_start` returns it as `short_code`). With no internet, or `ATLAS_MOBILE_RELAY=0`, there is no short code and the link is what you paste.
+- `atlas term ls|read|send|wait --on <computer>` and `atlas chat list|send|export --on <computer>` run on another computer (`chat ls` and `chat read` are the same words). A computer that is unknown or does not answer is an error: nothing runs here instead.
 
 `--json` has stable keys (`pressure` is `ok`, `warn` or `critical` as the OS says it, `swap_used_bytes` is `null` on Windows) and `why --json` is what the MCP tool [`atlas_machine_why`](mcp.md#atlas_machine_why) returns.
 

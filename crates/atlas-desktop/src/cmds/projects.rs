@@ -46,6 +46,10 @@ pub struct ProjectView {
     kind: KindView,
     /// `origin` URL last seen while the project existed (only reported when it is missing).
     last_remote: Option<String>,
+    /// The id of the computer the checkout is on; `None` for an SSH host, and until this computer's own is known.
+    computer: Option<String>,
+    /// `origin` as `host/owner/repo` (never the URL, which can carry a token).
+    remote: Option<String>,
 }
 
 /// Why a local project cannot be opened. A folder without `atlas.yaml` is not missing: its stack is detected.
@@ -178,6 +182,11 @@ fn read_local(e: &Entry) -> Detail {
     }
 }
 
+/// The row of one project that nothing is remembered about.
+pub(crate) fn view_of(e: &Entry) -> ProjectView {
+    view(e, None)
+}
+
 fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
     let root = Path::new(&e.root);
     let missing = missing_of(e);
@@ -214,6 +223,20 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
             .then(|| atlas_host::agents::place::branch(root))
             .flatten()
             .or_else(|| e.branch.clone()),
+        computer: match &e.host {
+            None => crate::computers::own_id(),
+            Some(h) => h.strip_prefix(crate::computers::PREFIX).map(str::to_string),
+        },
+        remote: match &e.host {
+            None if missing.is_none() => {
+                use atlas_work::worktrees::origin;
+                origin::git_remote(root).and_then(|u| origin::public_origin(&u))
+            }
+            Some(h) if h.starts_with(crate::computers::PREFIX) => {
+                crate::computers::origin_of(&e.id)
+            }
+            _ => None,
+        },
         host: e.host.clone(),
         identity: e.identity.clone(),
         config_source: d.config_source,
@@ -916,7 +939,7 @@ fn save_detected(root: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn entry(id: &str, root: &Path) -> Entry {
@@ -1656,7 +1679,7 @@ mod tests {
 
     /// Compare `real` with the committed `apps/desktop/src/lib/__fixtures__/<name>` (the page's tests read the same
     /// file); `UPDATE_FIXTURES=1` rewrites it.
-    fn check_fixture(name: &str, real: &serde_json::Value) {
+    pub(crate) fn check_fixture(name: &str, real: &serde_json::Value) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/desktop/src/lib/__fixtures__")
             .join(name);

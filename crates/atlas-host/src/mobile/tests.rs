@@ -38,7 +38,7 @@ async fn daemon_with(dir: &Path, socket: std::path::PathBuf) -> HostClient {
 }
 
 /// A plain computer (a Mac with the desktop), not a crew server: no crewmates, a project registry.
-async fn computer_daemon(dir: &Path) -> HostClient {
+pub(crate) async fn computer_daemon(dir: &Path) -> HostClient {
     daemon_as(dir, dir.join("no-desktop.sock"), false).await
 }
 

@@ -135,6 +135,7 @@
 	"cmd_hostd_term_agent_own": "atlas term send refused inside an agent: the target is its own terminal.",
 	"cmd_hostd_term_agent_unknown": "atlas term send refused inside an agent: the terminal's state cannot be told. atlas chat send is a command.",
 	"cmd_hostd_term_came_back": "Line hostd writes into a terminal between its old screen and the new shell",
+	"cmd_hostd_term_not_on": "atlas term back --on",
 	"cmd_hostd_term_unknown_loss": "atlas term kill refused: the host could not say what runs in the terminal.",
 	"cmd_hostd_term_would_lose": "atlas term kill refused: the terminal has helpers or commands running, or a program in front.",
 	"cmd_hostd_terminal_untitled": {

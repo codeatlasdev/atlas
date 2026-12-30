@@ -33,6 +33,7 @@ mod capture;
 mod clipboard_scope;
 mod cmds;
 mod commit_msg;
+mod computers;
 mod crash_card;
 mod ctl;
 #[cfg(debug_assertions)]
@@ -297,12 +298,25 @@ macro_rules! handlers {
             remote::ssh_forwards,
             remote::projects_add_remote,
             crew::registry::crew_places,
+            computers::computers_list,
+            computers::computer_access,
+            computers::computer_share,
+            computers::computer_share_cancel,
+            computers::computer_confirm,
+            computers::computer_add,
+            computers::computer_rename,
+            computers::computer_remove,
+            computers::computer_retry,
+            computers::computer_revoke,
+            computers::computer_folders,
+            computers::projects_add_on,
             crew::registry::crew_servers_list,
             crew::registry::crew_servers_add,
             crew::registry::crew_servers_remove,
             crew::registry::crew_servers_set_admin,
             crew::registry::crew_servers_set_node,
             crew_iroh::crew_servers_join,
+            crew_iroh::crew_code_kind,
             crew_iroh::crew_invite_preview,
             crew_iroh::crew_invite_join,
             crew_iroh::crew_servers_device,
@@ -825,6 +839,7 @@ fn main() {
             app.manage(std::sync::Arc::new(remote::Remotes::default()));
             remote::start(&handle);
             crew_iroh::start(&handle);
+            computers::start(&handle);
 
             #[cfg(target_os = "macos")]
             swipe_mac::install(&handle);

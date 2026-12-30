@@ -34,6 +34,41 @@ function feature(cap: string): string {
 	}
 }
 
+/** A `computer.*` refusal of hostd: the computers of one person. */
+function renderComputer(code: string, s: (k: string) => string | undefined): string | undefined {
+	const computer = s("computer") ?? "";
+	const name = s("name");
+	const why = s("why") ?? "";
+	switch (code) {
+		case "computer.unknown":
+			return m.hostd_computer_unknown({ computer });
+		case "computer.ambiguous":
+			return m.hostd_computer_ambiguous({ computer });
+		case "computer.unreachable":
+			return name ? m.hostd_computer_unreachable({ name, why }) : m.hostd_computer_no_answer({ why });
+		case "computer.removed":
+			return m.hostd_computer_removed({ name: name ?? "" });
+		case "computer.needs_person":
+			return m.hostd_computer_needs_person();
+		case "computer.bad_link":
+			return m.hostd_computer_bad_link();
+		case "computer.bad_code":
+			return m.hostd_computer_bad_code();
+		case "computer.code_unknown":
+			return m.hostd_computer_code_unknown();
+		case "computer.offline":
+			return m.hostd_computer_offline();
+		case "computer.not_confirmed":
+			return m.hostd_computer_not_confirmed();
+		case "computer.outdated":
+			return m.hostd_computer_outdated();
+		case "computer.ssh":
+			return m.hostd_computer_ssh({ why });
+		default:
+			return undefined;
+	}
+}
+
 /** A request hostd refused or could not do: a file, a program, an argument. */
 function renderRequest(code: string, s: (k: string) => string | undefined): string | undefined {
 	switch (code) {
@@ -453,7 +488,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		default:
-			return renderRequest(code, s) ?? renderChat(code, s);
+			return renderRequest(code, s) ?? renderChat(code, s) ?? renderComputer(code, s);
 	}
 }
 

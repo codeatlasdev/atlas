@@ -251,6 +251,7 @@
 	"cmd_hostd_term_agent_own": "Nada foi digitado: {pty} é o terminal em que este agente roda.",
 	"cmd_hostd_term_agent_unknown": "Nada foi digitado: o Atlas não consegue saber o que está rodando em {pty}. Para falar com um agente, use atlas chat send.",
 	"cmd_hostd_term_came_back": "O computador ou o host de terminais parou aqui. Este é um shell novo; nada do programa anterior foi executado.",
+	"cmd_hostd_term_not_on": "Este comando lê só este computador: não aceita --on.",
 	"cmd_hostd_term_unknown_loss": "Não fechado: o Atlas não consegue saber o que está rodando em {pty}. Rode de novo com --force para encerrar mesmo assim.",
 	"cmd_hostd_term_would_lose": "Não fechado: {name} tem trabalho em andamento (ajudantes: {helpers}, comandos: {commands}). Rode de novo com --force para encerrar mesmo assim.",
 	"cmd_hostd_terminal_untitled": "terminal",

@@ -87,6 +87,10 @@ debug = "line-tables-only"
 # Dependencies: no debug info at all (the bulk of target/ and of link input).
 debug = false
 
+[profile.dev.package.argon2]
+# A KDF that is slow on purpose: unoptimised it takes many seconds in a test.
+opt-level = 3
+
 [profile.dev.build-override]
 # Build scripts and proc-macros (host artifacts): same, or Cargo builds the shared deps twice.
 debug = false

@@ -563,7 +563,7 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
     let reach = hub.mobile.reach();
     let (app, web) = links(&reach, token);
     let table = table_of(rec.role);
-    Ok(json!({
+    let mut reply = json!({
         "invite": rec.view(now_s()),
         "token": token,
         "code": grouped(token),
@@ -573,7 +573,9 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
         "can": table["can"],
         "cannot": table["cannot"],
         "owner": owner_view(hub),
-    }))
+    });
+    hub.mobile.add_invite_code(&mut reply, &rec.id, token).await;
+    Ok(reply)
 }
 
 /// `{name, named}`: the owner's name, and whether they gave one (`named: false`: "Owner" is not a name).

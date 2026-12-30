@@ -22,9 +22,14 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use crate::care::{self, Care, daemon};
 pub(crate) use crate::lines::{LongLine, read_line};
 use crate::lines::{read_request, too_long};
+
+pub(crate) mod computer_conn;
+mod lock;
 use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
+pub(crate) use lock::lock_pid;
+use lock::lock_pid_after_predecessor;
 
 #[path = "server/agent_input.rs"]
 mod agent_input;
@@ -140,6 +145,8 @@ pub(crate) struct Hub {
     pub(crate) lsp_docs: Mutex<HashMap<String, u64>>,
     /// Coding-agent state per pane (hook-fed); changes are pushed as `agent_status`.
     pub(crate) agents: Arc<crate::agents::AgentHub>,
+    /// The computers this one reaches, and the open routes to them (`crate::computers`).
+    pub(crate) computers: crate::computers::Computers,
     /// Atlas Mobile: identity, paired phones, pairing codes (`crate::mobile`).
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
     /// Crewmate runner: manages crewmate definitions, task queues, push/telegram delivery.
@@ -211,6 +218,7 @@ impl Hub {
             returns: Default::default(),
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
+            computers: crate::computers::Computers::load(dir),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
@@ -279,6 +287,7 @@ impl Hub {
             // Set on a lab lane daemon: the main hostd dir it follows.
             "lab": self.lab.as_ref().map(|l| l.main_dir().to_string_lossy().into_owned()),
             "hostname": hostname(),
+            "computer": crate::computers::identity(self),
             "queued": self.queued(),
         });
         // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
@@ -591,150 +600,6 @@ pub(crate) fn hostname() -> String {
     atlas_core::sys::hostname().unwrap_or_default()
 }
 
-/// Hold an exclusive `flock` on the pid file for the daemon's lifetime.
-///
-/// The lock can outlive its daemon: a process that inherited the fd (before received fds were
-/// close-on-exec, every child of a daemon that had taken over) keeps it after the daemon dies.
-/// Then no hostd is behind the lock and it is orphaned: rather than refusing forever
-/// (1.5.0-alpha.8, "another atlas hostd is running" on every start), we move that pid file aside
-/// and lock a fresh one. A held lock is orphaned only when the pid file stably names a process that
-/// is no atlas hostd ([`lock_is_orphaned`]); anything unclear counts as a running hostd (#300).
-pub(crate) fn lock_pid(dir: &Path) -> Result<std::fs::File> {
-    let path = paths::pid(dir);
-    if let Some(f) = try_lock(&path)? {
-        return write_pid(f);
-    }
-    if !lock_is_orphaned(dir) {
-        return Err(another_running(dir));
-    }
-    recover_orphaned_lock(dir, &path)
-}
-
-/// How long a starting daemon waits for the one it finds ending (it ends its terminals before it frees the socket
-/// and the lock: a terminal that ignores `TERM` takes a few seconds).
-const PREDECESSOR_WAIT: Duration = Duration::from_secs(15);
-
-/// [`lock_pid`] for a daemon that was started on the heels of a stop (`atlas hostd --stop`, `--restart`, a unit's
-/// restart, a script): a held lock whose owner is an atlas hostd that no longer answers is a daemon on its way out, so
-/// the lock is retried for [`PREDECESSOR_WAIT`] instead of refused. One that answers, and any lock that is not a
-/// hostd's, is refused at once as before.
-///
-/// A refusal is only the word of the moment `lock_pid` looked: the old daemon may have exited since (finding its
-/// process takes a `ps`, as long as a loaded machine makes it), and the lock is free now. So an owner that is no
-/// hostd any more is looked at once more by `lock_pid` before the refusal stands.
-async fn lock_pid_after_predecessor(dir: &Path) -> Result<std::fs::File> {
-    let until = tokio::time::Instant::now() + PREDECESSOR_WAIT;
-    let mut owner_gone = false;
-    loop {
-        let refused = match lock_pid(dir) {
-            Ok(f) => return Ok(f),
-            Err(e) => e,
-        };
-        if crate::client::live_hostd_pid(dir).is_none() {
-            if std::mem::replace(&mut owner_gone, true) {
-                return Err(refused);
-            }
-            continue;
-        }
-        owner_gone = false;
-        let answers = tokio::time::Instant::now() >= until
-            || crate::client::HostClient::connect_dir_within(
-                dir,
-                "start",
-                Duration::from_millis(500),
-            )
-            .await
-            .is_ok();
-        if answers {
-            return Err(refused);
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-/// Pid file reads before an unclear state is taken for a live owner, and the wait between them.
-const PID_READS: u32 = 5;
-const PID_READ_EVERY: Duration = Duration::from_millis(40);
-
-/// The pid file of a held lock names no atlas hostd. The pid lives in the locked file itself
-/// ([`write_pid`] truncates it, then writes), so the file is briefly empty or still names the previous
-/// owner while a daemon that just took the lock starts up: an empty or unparsable file is never read
-/// as "orphaned", and a dead pid must be read twice in a row before it counts. Unclear for
-/// [`PID_READS`] reads: the owner is alive.
-fn lock_is_orphaned(dir: &Path) -> bool {
-    let mut dead = None;
-    for read in 0..PID_READS {
-        if read > 0 {
-            std::thread::sleep(PID_READ_EVERY);
-        }
-        let pid: Option<u32> = std::fs::read_to_string(paths::pid(dir))
-            .ok()
-            .and_then(|t| t.trim().parse().ok());
-        match pid {
-            Some(_) if crate::client::live_hostd_pid(dir).is_some() => return false,
-            Some(p) if dead == Some(p) => return true,
-            Some(p) => dead = Some(p),
-            None => dead = None,
-        }
-    }
-    false
-}
-
-/// Unix: the lock fd can be inherited by a process that outlives its daemon, so a held lock with no live
-/// hostd is orphaned: move the pid file aside and lock a fresh one.
-#[cfg(unix)]
-fn recover_orphaned_lock(dir: &Path, path: &Path) -> Result<std::fs::File> {
-    // Serialize recoveries: two starters must not both move the file aside and lock a copy each.
-    let guard = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.join("hostd.pid.recover"))?;
-    // SAFETY: valid fd owned by `guard`; blocking until the other recovery is done.
-    unsafe { libc::flock(guard.as_raw_fd(), libc::LOCK_EX) };
-    // Re-check under the guard: an earlier recovery may already hold a fresh pid file.
-    if let Some(f) = try_lock(path)? {
-        return write_pid(f);
-    }
-    if !lock_is_orphaned(dir) {
-        return Err(another_running(dir));
-    }
-    std::fs::rename(path, dir.join("hostd.pid.orphaned"))?;
-    match try_lock(path)? {
-        Some(f) => write_pid(f),
-        None => Err(another_running(dir)),
-    }
-}
-
-/// Windows: a locked file cannot be moved aside, so there is no recovery: a held lock is reported as a running hostd.
-#[cfg(windows)]
-fn recover_orphaned_lock(dir: &Path, _path: &Path) -> Result<std::fs::File> {
-    Err(another_running(dir))
-}
-
-fn another_running(dir: &Path) -> anyhow::Error {
-    // i18n-ignore: startup refusal of the daemon: it goes to hostd.log (the daemon is detached), which maintainers and bug reports read in English
-    anyhow!("another atlas hostd is running ({})", dir.display())
-}
-
-/// Open (create) `path` and take a non-blocking exclusive lock (`flock`, `LockFileEx`); `None` when it is held.
-fn try_lock(path: &Path) -> Result<Option<std::fs::File>> {
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)?;
-    Ok(atlas_core::sys::try_lock(&f)?.then_some(f))
-}
-
-fn write_pid(f: std::fs::File) -> Result<std::fs::File> {
-    use std::io::Write;
-    f.set_len(0)?;
-    (&f).write_all(std::process::id().to_string().as_bytes())?;
-    Ok(f)
-}
-
 /// How `serve` starts: fresh, or as the successor of a running daemon.
 #[derive(Debug, Clone, Default)]
 pub struct ServeOpts {
@@ -1027,6 +892,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         returns: Default::default(),
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
+        computers: crate::computers::Computers::load(dir),
         mobile,
         crew,
         chat: Default::default(),
@@ -1196,7 +1062,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             acc = listener.accept() => {
                 if let Ok(stream) = acc {
                     let hub = hub.clone();
-                    tokio::spawn(async move { conn(hub, stream).await });
+                    tokio::spawn(async move { accept(hub, stream).await });
                 }
             }
             () = &mut broken => {}
@@ -1327,7 +1193,7 @@ impl Terminate {
     }
 }
 
-async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
+async fn accept(hub: Arc<Hub>, stream: ipc::Stream) {
     let conn_id = hub.next_conn.fetch_add(1, Ordering::Relaxed);
     let peer = ipc::peer_pid(&stream);
     let (r, w) = ipc::split(stream);
@@ -1371,20 +1237,27 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
         let _ = writer.await;
         return;
     }
-    // An atlas process a crewmate's agent runs names itself `crewmate:<id>` (`HostClient`, from the env hostd
-    // gives the agent). It can only lower what the connection may do: `crewmate_set_approval` refuses it.
-    if let Some(id) = client_name.strip_prefix("crewmate:") {
-        hub.set_origin(conn_id, format!("crewmate:{id}"));
-    }
-    if client_name.starts_with("agent:") {
-        hub.chat.name_agent(conn_id);
-    }
+    computer_conn::name_client(&hub, conn_id, &client_name);
     hub.returns.connected(conn_id, peer);
     hub.mail.connected(conn_id, peer, &client_name);
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
-    let mut shutdown = false;
+    conn(hub, conn_id, None, lines, tx, writer).await;
+}
 
+/// The requests of one authenticated connection; `computer` is the id of the other computer it comes from.
+pub(crate) async fn conn<R, W>(
+    hub: Arc<Hub>,
+    conn_id: u64,
+    computer: Option<String>,
+    mut lines: R,
+    tx: Out,
+    writer: tokio::task::JoinHandle<W>,
+) where
+    R: tokio::io::AsyncBufRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let mut shutdown = false;
     let mut watchers: HashMap<String, notify::RecommendedWatcher> = HashMap::new();
     // Ids, not sessions: a held `Arc<Session>` kept a closed terminal's ring and buffers until the connection ended,
     // and the desktop's connection lives as long as the app. A session gone from the registry has nothing to detach.
@@ -1403,6 +1276,13 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 continue;
             }
         };
+        if let Some(node) = &computer {
+            match computer_conn::incoming(&hub, node, conn_id, &line, &tx) {
+                Some(true) => continue,
+                Some(false) => {}
+                None => break,
+            }
+        }
         let req = match Request::from_line(&line) {
             Ok(r) => r,
             Err(e) => {
@@ -1468,6 +1348,19 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                             return raw(s, conn_id, replay, id, tx, writer, lines).await;
                         }
                         Err(e) => Err(e),
+                    }
+                }
+            }
+            HostCmd::Computer(crate::computers::Cmd::ComputerTunnel { computer: to }) => {
+                let busy = !attached.is_empty() || !watchers.is_empty();
+                match computer_conn::dial(&hub, conn_id, &to, busy).await {
+                    Ok(stream) => {
+                        hub.remove_subscriber(conn_id);
+                        return crate::computers::link::pipe(stream, id, tx, writer, lines).await;
+                    }
+                    Err(e) => {
+                        let _ = tx.force(protocol::reply_failure(id, Err(e)));
+                        continue;
                     }
                 }
             }
@@ -1687,6 +1580,7 @@ pub(crate) async fn answer(
         } => atlas_core::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
         HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => crate::projects::remove_worktree(hub, &id).await,
+        HostCmd::Computer(cmd) => crate::computers::command(hub, cmd, conn_id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -2130,10 +2024,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             body,
             base,
         } => crate::git::pr_create(hub.data_dir(), &root, &title, &body, base.as_deref()).await,
-        HostCmd::MobilePairStart {} => {
-            hub.mobile.ensure_endpoint().await?;
-            hub.mobile.pair_start()
-        }
+        HostCmd::MobilePairStart {} => hub.mobile.pair_offer().await,
         HostCmd::MobileDevices {} => Ok(json!({"devices": hub.mobile.devices_view()})),
         HostCmd::MobileRename { node_id, name } => {
             hub.mobile.rename(&node_id, &name).map(|()| json!({}))
@@ -2313,6 +2204,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             .unwrap_or_else(|| Err("not an lsp command".into())),
         HostCmd::PtyAttach { .. }
         | HostCmd::PtyAttachRaw { .. }
+        | HostCmd::Computer(_)
         | HostCmd::FsWatch { .. }
         | HostCmd::FsUnwatch { .. }
         | HostCmd::Shutdown {}
@@ -2440,15 +2332,18 @@ fn stamp_phone(origin: &str, cmd: &str, mut args: Value) -> Value {
 /// Serve a `pty_attach_raw` connection: reply line, then raw bytes until the pty
 /// exits or the client hangs up.
 #[allow(clippy::too_many_arguments)]
-async fn raw(
+async fn raw<R, W>(
     s: Arc<Session>,
     conn_id: u64,
     replay: bool,
     id: u64,
     tx: Out,
-    writer: tokio::task::JoinHandle<ipc::WriteHalf>,
-    mut lines: BufReader<ipc::ReadHalf>,
-) {
+    writer: tokio::task::JoinHandle<W>,
+    mut lines: R,
+) where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
     let (rtx, mut rrx) = mpsc::channel::<Vec<u8>>(crate::pty::RAW_QUEUE);
     // Subscribe before replying: output produced meanwhile queues in `rrx`.
     let info = s.attach_raw(conn_id, rtx, replay);
@@ -2562,6 +2457,7 @@ async fn agent_launch(
 /// `LockFileEx` on Windows, so a held lock is simulated the same way everywhere.
 #[cfg(test)]
 mod lock_tests {
+    use super::lock::try_lock;
     use super::*;
 
     /// A daemon that holds the pid lock, with `pid_text` in the pid file: what a starter sees while

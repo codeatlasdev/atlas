@@ -1,0 +1,15 @@
+{
+	"hostd_computer_ambiguous": "Error (code computer.ambiguous): two computers share a name.",
+	"hostd_computer_bad_code": "Error (code computer.bad_code): wrong or expired code.",
+	"hostd_computer_bad_link": "Error (code computer.bad_link): the pasted text is wrong.",
+	"hostd_computer_code_unknown": "Error (code computer.code_unknown): the short code found nothing.",
+	"hostd_computer_needs_person": "Error (code computer.needs_person): an agent or another computer tried it.",
+	"hostd_computer_no_answer": "Error (code computer.unreachable): the same, when its name is not known yet.",
+	"hostd_computer_not_confirmed": "Error (code computer.not_confirmed): the person there refused or did not answer.",
+	"hostd_computer_offline": "Error (code computer.offline): no internet here.",
+	"hostd_computer_outdated": "Error (code computer.outdated): it knows no computers.",
+	"hostd_computer_removed": "Error (code computer.removed): access was taken back there.",
+	"hostd_computer_ssh": "Error (code computer.ssh): ssh or script text.",
+	"hostd_computer_unknown": "Error (code computer.unknown): no computer has that name or id.",
+	"hostd_computer_unreachable": "Error (code computer.unreachable): no route answered; why is the transport text."
+}

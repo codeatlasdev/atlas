@@ -9,6 +9,7 @@
 	"cli_chat_answer_arg_conversation": "Help line of the `conversation` argument of `atlas chat answer`.",
 	"cli_chat_answer_arg_deny": "Help line of the `deny` argument of `atlas chat answer`.",
 	"cli_chat_arg_json": "Help line of the `json` argument of `atlas chat`.",
+	"cli_chat_arg_on": "Help line of the `on` argument of `atlas chat`.",
 	"cli_chat_delete_about": "Short description of `atlas chat delete` in `--help`.",
 	"cli_chat_delete_arg_conversation": "Help line of the `conversation` argument of `atlas chat delete`.",
 	"cli_chat_delete_arg_dry_run": "Help line of the `dry_run` argument of `atlas chat delete`.",

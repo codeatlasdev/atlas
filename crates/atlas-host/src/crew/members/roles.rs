@@ -466,7 +466,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::GitPrCreate { .. }
         | C::CrewServers {}
         | C::CrewHostStart {}
-        | C::CrewCall { .. } => Ability::Computer,
+        | C::CrewCall { .. }
+        | C::Computer(_) => Ability::Computer,
     }
 }
 

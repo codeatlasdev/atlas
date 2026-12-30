@@ -19,9 +19,11 @@
 mod addrs;
 pub mod dial;
 mod gateway;
+pub(crate) mod own;
 mod sends;
 mod session;
 pub(crate) mod shell;
+pub mod short_code;
 // Unix like the daemon's other end-to-end tests: they spawn `sh` and `cat` in ptys.
 #[cfg(all(test, unix))]
 mod dial_tests;
@@ -37,6 +39,7 @@ pub(crate) mod tests;
 mod update_tests;
 
 pub(crate) use gateway::{loopback_only, start};
+pub(crate) use session::at_once;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -109,6 +112,10 @@ pub struct Device {
 /// The kinds of device a `pair` request may name (`Device::kind`); anything else is a phone.
 pub const DEVICE_KINDS: [&str; 1] = ["desktop"];
 
+/// The kind of another computer of this person: everything the local socket may do. Never named by a request: it comes
+/// from a code a person made for it ([`Mobile::pair_start_own`]) or from [`Mobile::enroll_own`].
+pub const OWN: &str = "own";
+
 /// `device.forbidden` (`args: {scope}`): the device's scopes do not include the one the request needs. `error` is
 /// `forbidden: <scope>`, as it always was.
 pub const FORBIDDEN: &str = "device.forbidden";
@@ -134,6 +141,10 @@ pub struct Invite {
 }
 
 struct PairCode {
+    /// The short code that stands for this one, with its own end, once its record is published.
+    short: Option<(String, std::time::Instant)>,
+    /// Grants [`OWN`].
+    own: bool,
     code: String,
     expires: std::time::Instant,
     bad: u32,
@@ -147,6 +158,10 @@ pub struct Mobile {
     /// Live connections per phone, closed on revoke.
     live: Mutex<HashMap<String, Vec<Connection>>>,
     endpoint: Mutex<Option<Endpoint>>,
+    /// The computers that typed a code and wait for the person here to say yes (`own::pair`), by request id.
+    asking: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
+    /// Where short codes are looked up, and the ones that stand for an invite.
+    pub(crate) codes: own::Codes,
     /// Serializes binding, so two pairing requests bind one endpoint.
     binding: tokio::sync::Mutex<()>,
     /// Use n0's public relays (off: direct addresses only, for tests and local runs).
@@ -221,6 +236,8 @@ impl Mobile {
             key,
             devices: Mutex::new(devices),
             pair: Mutex::new(None),
+            asking: Default::default(),
+            codes: own::Codes::new(short_code::Rendezvous::from_env(relay)),
             live: Mutex::new(HashMap::new()),
             endpoint: Mutex::new(None),
             binding: tokio::sync::Mutex::new(()),
@@ -243,6 +260,8 @@ impl Mobile {
             key: SecretKey::from_bytes(&bytes),
             devices: Default::default(),
             pair: Mutex::new(None),
+            asking: Default::default(),
+            codes: Default::default(),
             live: Default::default(),
             endpoint: Mutex::new(None),
             binding: Default::default(),
@@ -296,12 +315,19 @@ impl Mobile {
     /// their link would fail with "bad code").
     /// Fails rather than hand out a guessable code when the system has no randomness.
     pub fn pair_start(&self) -> Result<Value, String> {
+        self.new_code(false)
+    }
+
+    fn new_code(&self, own: bool) -> Result<Value, String> {
         let mut n = [0u8; 4];
         atlas_core::sys::random_bytes(&mut n).map_err(|e| format!("random: {e}"))?;
         let code = format!("{:06}", u32::from_le_bytes(n) % 1_000_000);
-        *self.pair.lock() = Some(PairCode {
+        let ttl = if own { short_code::TTL } else { CODE_TTL };
+        let replaced = self.pair.lock().replace(PairCode {
+            short: None,
+            own,
             code: code.clone(),
-            expires: std::time::Instant::now() + CODE_TTL,
+            expires: std::time::Instant::now() + ttl,
             bad: 0,
         });
         {
@@ -313,7 +339,8 @@ impl Mobile {
         }
         let mut reach = self.reach();
         reach["code"] = json!(code);
-        reach["expires_in_s"] = json!(CODE_TTL.as_secs());
+        reach["expires_in_s"] = json!(ttl.as_secs());
+        self.codes.retract(replaced.and_then(|p| p.short));
         Ok(reach)
     }
 
@@ -343,7 +370,7 @@ impl Mobile {
         })
     }
 
-    /// Check a code from an unpaired phone; on success it is paired with every scope.
+    /// Check a code from an unpaired phone or desktop; on success it is paired with every scope.
     pub fn pair(
         &self,
         node_id: &str,
@@ -351,25 +378,26 @@ impl Mobile {
         name: &str,
         kind: Option<&str>,
     ) -> Result<Device, String> {
-        {
-            let mut g = self.pair.lock();
-            let Some(p) = g.as_mut() else {
-                return Err("no pairing in progress".into());
-            };
-            if p.expires < std::time::Instant::now() {
-                *g = None;
-                return Err("code expired".into());
-            }
-            if p.code != code {
-                p.bad += 1;
-                if p.bad >= MAX_BAD_CODES {
-                    *g = None;
-                }
-                return Err("bad code".into());
-            }
+        self.redeem(code, false)?;
+        self.enroll(node_id, name, kind, None, ALL_SCOPES.to_vec())
+    }
+
+    /// Withdraw the code made for a computer, and say no to whoever typed it and waits.
+    pub(crate) fn cancel_share(&self) {
+        let mut g = self.pair.lock();
+        if g.as_ref().is_some_and(|p| p.own) {
             *g = None;
         }
-        self.enroll(node_id, name, kind, None, ALL_SCOPES.to_vec())
+        drop(g);
+        self.asking.lock().clear();
+    }
+
+    /// The person's answer to a computer that typed the code. False: nobody is waiting under `request`.
+    pub(crate) fn answer_pairing(&self, request: &str, allow: bool) -> bool {
+        self.asking
+            .lock()
+            .remove(request)
+            .is_some_and(|tx| tx.send(allow).is_ok())
     }
 
     /// Trust `node_id` from now on: a device with `scopes`, the member's when `member` is named. Trusted only once it is on
@@ -383,28 +411,11 @@ impl Mobile {
         member: Option<String>,
         scopes: Vec<Scope>,
     ) -> Result<Device, String> {
-        let dev = Device {
-            node_id: node_id.to_string(),
-            name: name.chars().take(64).collect(),
-            paired_at: now_s(),
-            scopes,
-            revoked: false,
-            last_seen: None,
-            member,
-            kind: kind
-                .filter(|k| DEVICE_KINDS.contains(k))
-                .map(str::to_string),
-        };
-        let mut all = self.devices.lock();
-        let mut next: Vec<Device> = all
-            .iter()
-            .filter(|d| d.node_id != node_id)
-            .cloned()
-            .collect();
-        next.push(dev.clone());
-        self.save(&next)?;
-        *all = next;
-        Ok(dev)
+        let mut dev = Self::record(node_id, name, member, scopes);
+        dev.kind = kind
+            .filter(|k| DEVICE_KINDS.contains(k))
+            .map(str::to_string);
+        self.put(dev)
     }
 
     pub fn devices(&self) -> Vec<Device> {
@@ -414,6 +425,12 @@ impl Mobile {
     /// Phones that may still connect (not revoked): what keeps an otherwise idle daemon up.
     pub fn paired_count(&self) -> usize {
         self.devices.lock().iter().filter(|d| !d.revoked).count()
+    }
+
+    fn cut(&self, node_id: &str) {
+        for c in self.live.lock().remove(node_id).unwrap_or_default() {
+            c.close(dial::REVOKED.into(), b"revoked");
+        }
     }
 
     /// Takes effect at once, even when saving fails (the error is still returned): taking
@@ -428,9 +445,7 @@ impl Mobile {
             d.revoked = true;
             self.save(&all)
         };
-        for c in self.live.lock().remove(node_id).unwrap_or_default() {
-            c.close(dial::REVOKED.into(), b"revoked");
-        }
+        self.cut(node_id);
         saved
     }
 
@@ -460,25 +475,47 @@ impl Mobile {
         member: Option<String>,
         scopes: Vec<Scope>,
     ) -> Result<(), String> {
-        let mut all = self.devices.lock();
-        let d = all
-            .iter_mut()
-            .find(|d| d.node_id == node_id && !d.revoked)
-            .ok_or("unknown device")?;
-        d.member = member;
-        d.scopes = scopes;
-        self.save(&all)
+        let (saved, was_own) = {
+            let mut all = self.devices.lock();
+            let d = all
+                .iter_mut()
+                .find(|d| d.node_id == node_id && !d.revoked)
+                .ok_or("unknown device")?;
+            // A member's device is never one of the owner's computers.
+            let was_own = member.is_some() && d.kind.as_deref() == Some(OWN);
+            if was_own {
+                d.kind = None;
+            }
+            d.member = member;
+            d.scopes = scopes;
+            (self.save(&all), was_own)
+        };
+        if was_own {
+            self.cut(node_id);
+        }
+        saved
     }
 
-    /// Like [`revoke`](Self::revoke), applies at once and reports a failed save.
+    /// Like [`revoke`](Self::revoke), applies at once and reports a failed save. Choosing scopes for a computer makes
+    /// it a device that has those scopes and no more: its open connections are cut.
     pub fn set_scopes(&self, node_id: &str, scopes: Vec<Scope>) -> Result<(), String> {
-        let mut all = self.devices.lock();
-        let d = all
-            .iter_mut()
-            .find(|d| d.node_id == node_id)
-            .ok_or("unknown device")?;
-        d.scopes = scopes;
-        self.save(&all)
+        let (saved, was_own) = {
+            let mut all = self.devices.lock();
+            let d = all
+                .iter_mut()
+                .find(|d| d.node_id == node_id)
+                .ok_or("unknown device")?;
+            let was_own = d.kind.as_deref() == Some(OWN);
+            if was_own {
+                d.kind = None;
+            }
+            d.scopes = scopes;
+            (self.save(&all), was_own)
+        };
+        if was_own {
+            self.cut(node_id);
+        }
+        saved
     }
 
     /// Append one line to `audit.log`. What a person typed or sent is logged as its size only, at any depth
@@ -578,6 +615,15 @@ fn redact(v: &mut Value) {
 /// protects the link (the iroh keys are); it proves the phone was in front of the screen that showed it. The
 /// desktop's `pairUrl` (`apps/desktop/src/lib/settings/mobile.ts`) builds the same link; a fixture pins both.
 pub fn pair_url(start: &Value) -> Result<String, String> {
+    link_of("atlas-mobile://pair", start)
+}
+
+/// The link another computer of this person pastes. A scheme of its own: the phone app does not open it.
+pub(crate) fn computer_url(start: &Value) -> Result<String, String> {
+    link_of("atlas-computer://pair", start)
+}
+
+fn link_of(base: &str, start: &Value) -> Result<String, String> {
     let field = |k: &str| {
         start[k]
             .as_str()
@@ -599,7 +645,7 @@ pub fn pair_url(start: &Value) -> Result<String, String> {
     if let Some(r) = start["relay_url"].as_str() {
         q.append_pair("relay", r);
     }
-    Ok(format!("atlas-mobile://pair?{}", q.finish()))
+    Ok(format!("{base}?{}", q.finish()))
 }
 
 /// The scope a push needs to reach a phone; `None` = never sent to one (the desktop's

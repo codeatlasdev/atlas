@@ -8,6 +8,7 @@ import { tauriMock } from "../../../../../test/tauri.ts";
 import plan from "../../../../../../../testdata/crew/crew_plan_usage.json" with { type: "json" };
 import { inLocale } from "../../../../../test/locale.ts";
 import people from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
+import byProject from "../../../../../../../testdata/crew/member_list_projects.json" with { type: "json" };
 
 // A crew server's settings page (#1318) on the real page, the real sections and the real kit, with two servers. Only
 // the IPC is a fake: it answers each `host_call` for the server it was addressed to, so a row that read or wrote
@@ -36,6 +37,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
 		if (a.cmd === "member_list") return memberList;
+		if (a.cmd === "member_prefs") return { owner: false, notify: {}, follows: [] };
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
 		// The reply of a save is the whole policy.
 		if (a.cmd === "crew_settings_set") return { ...POLICY[host], ...args };
@@ -179,6 +181,22 @@ test("the page is one server: its name is the one title, and the nav has the sec
 	expect(t.querySelector("h2").textContent.trim()).toBe("Overview");
 });
 
+// Somebody who is here for one project of the server is refused everything about the whole of it, reading included: a section
+// that could only say so is not one of theirs, wherever a link leads.
+test("somebody of one project has their own sections, and their quiet hours are theirs to change", async () => {
+	memberList = byProject.as_person;
+	const t = await render({ section: "agents" });
+	expect(nav(t)).toEqual(["Overview", "People", "Notifications and digests"]);
+	expect(t.querySelector("h2").textContent.trim()).toBe("Overview");
+	const mark = calls.length;
+	crewNav.openSettings({ hostKey: A, section: "notifications" });
+	await settle();
+	expect(rows(t)).toEqual(["crew-quiet-hours"]);
+	expect(t.querySelector("fieldset:disabled")).toBeNull();
+	expect(t.textContent).not.toContain("Only the owner");
+	expect(calls.slice(mark).map((c) => c.cmd)).toEqual(["member_prefs"]);
+});
+
 test("the switcher moves to the other server and nothing of the first is left or asked again", async () => {
 	const t = await render({ section: "permissions" });
 	// Alpha's own values: its mode, its switches.
@@ -319,8 +337,10 @@ test("an Operator sees every owner-only control, off, each saying who can change
 	memberList = people.as_member;
 	for (const section of ["permissions", "agents", "integrations", "notifications", "resources", "voice"]) {
 		const t = await render({ section });
-		const fieldset = t.querySelector("fieldset.frozen");
-		expect(fieldset.disabled, section).toBe(true);
+		const fieldset = t.querySelector("fieldset.frozen:disabled");
+		expect(fieldset, section).not.toBeNull();
+		// Their own quiet hours are the one thing of these sections that is theirs.
+		expect(t.querySelector('[data-setting="crew-quiet-hours"]:is(fieldset:disabled *)')).toBeNull();
 		// Not hidden: the rows are there, and every one says it (the reason sits under its own text).
 		const settingRows = [...fieldset.querySelectorAll(".row")];
 		expect(settingRows.length, section).toBeGreaterThan(0);

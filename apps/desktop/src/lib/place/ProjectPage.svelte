@@ -253,7 +253,7 @@
 	$effect(() => {
 		for (const h of serverKeys) untrack(() => void loadSharedPeople(h));
 	});
-	const people = $derived(peopleOf(serverKeys));
+	const people = $derived(peopleOf(serverKeys, team.groups));
 
 	const DISMISSED = "atlas.place.inviteDismissed";
 	let dismissed = $state(localStorage.getItem(DISMISSED) === "1");

@@ -13,6 +13,7 @@
 	} from "#lib/crew/settings/escalation.ts";
 	import { appLocale } from "#lib/i18n/locale.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 
 	let { hostKey }: { hostKey: string } = $props();
@@ -50,42 +51,44 @@
 </script>
 
 {#if prefs && !prefs.owner}
-	<Row
-		id="crew-quiet-hours"
-		label={m.crew_server_page_quiet_label()}
-		description={m.crew_server_page_quiet_description()}
-		stack
-	>
-		<Switch
-			aria-label={m.crew_server_page_quiet_switch()}
-			checked={prefs.quiet !== null}
-			disabled={busy}
-			onchange={(on) => void save(on ? { ...DEFAULT_QUIET, tz: zone } : null)}
-		/>
-		{#snippet below()}
-			{#if prefs?.quiet}
-				{@const q = prefs.quiet}
-				<div class="times">
-					<TimeField
-						size="sm"
-						label={m.crew_server_page_quiet_from()}
-						locale={appLocale()}
-						value={asTime(q.from)}
-						disabled={busy}
-						onchange={(v) => v && void save({ ...q, from: asText(v) })}
-					/>
-					<TimeField
-						size="sm"
-						label={m.crew_server_page_quiet_to()}
-						locale={appLocale()}
-						value={asTime(q.to)}
-						disabled={busy}
-						onchange={(v) => v && void save({ ...q, to: asText(v) })}
-					/>
-				</div>
-			{/if}
-		{/snippet}
-	</Row>
+	<Group>
+		<Row
+			id="crew-quiet-hours"
+			label={m.crew_server_page_quiet_label()}
+			description={m.crew_server_page_quiet_description()}
+			stack
+		>
+			<Switch
+				aria-label={m.crew_server_page_quiet_switch()}
+				checked={prefs.quiet !== null}
+				disabled={busy}
+				onchange={(on) => void save(on ? { ...DEFAULT_QUIET, tz: zone } : null)}
+			/>
+			{#snippet below()}
+				{#if prefs?.quiet}
+					{@const q = prefs.quiet}
+					<div class="times">
+						<TimeField
+							size="sm"
+							label={m.crew_server_page_quiet_from()}
+							locale={appLocale()}
+							value={asTime(q.from)}
+							disabled={busy}
+							onchange={(v) => v && void save({ ...q, from: asText(v) })}
+						/>
+						<TimeField
+							size="sm"
+							label={m.crew_server_page_quiet_to()}
+							locale={appLocale()}
+							value={asTime(q.to)}
+							disabled={busy}
+							onchange={(v) => v && void save({ ...q, to: asText(v) })}
+						/>
+					</div>
+				{/if}
+			{/snippet}
+		</Row>
+	</Group>
 {/if}
 
 <style>

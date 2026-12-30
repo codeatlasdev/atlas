@@ -301,6 +301,17 @@ pub fn list_lines(reply: &Value) -> Vec<String> {
     out
 }
 
+/// The warning under a reply that let an operator into a project on a server whose crewmates all run as one user.
+pub(super) fn shared_user_line(reply: &Value) -> Option<String> {
+    (reply["shared_user"] == json!(true)).then(|| {
+        format!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Needs),
+            t!("cmd_crew_members_shared_user")
+        )
+    })
+}
+
 /// What `member_project_set` did, or with `--dry-run` would do.
 pub fn project_line(a: &ProjectArgs, reply: &Value) -> String {
     let dry = reply["dry_run"] == json!(true);
@@ -391,7 +402,7 @@ impl AtlasCommand for MembersArgs {
             println!("{}", serde_json::to_string_pretty(&reply)?);
             return Ok(());
         }
-        let lines = match action {
+        let mut lines = match action {
             Action::List => list_lines(&reply),
             Action::Roles => role_lines(&reply),
             Action::Presence => presence_lines(&reply),
@@ -433,6 +444,7 @@ impl AtlasCommand for MembersArgs {
                 )
             )],
         };
+        lines.extend(shared_user_line(&reply));
         for l in lines {
             println!("{l}");
         }
@@ -516,6 +528,14 @@ mod tests {
             &json!({"dry_run": true, "from": "operator", "to": null, "removes_member": false}),
         );
         assert!(would.contains(&role_word("operator")), "{would}");
+    }
+
+    // The owner is told that this server cannot keep the files of its projects apart, and only when hostd says so.
+    #[test]
+    fn letting_an_operator_into_a_project_warns_when_the_crewmates_share_a_user() {
+        assert_eq!(shared_user_line(&json!({"member": {}})), None);
+        let said = shared_user_line(&json!({"member": {}, "shared_user": true})).unwrap();
+        assert!(said.contains("atlas crew install"), "{said}");
     }
 
     // `atlas crew members` and `atlas crew invites` run their command through `atlas hostd --crew-call`, which refuses what is

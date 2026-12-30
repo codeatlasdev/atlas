@@ -8,6 +8,7 @@
 import { dedupeBy } from "#lib/dedupe.ts";
 import { hostCall } from "#lib/host.ts";
 import type { InviteRecord } from "#lib/crew/invite/invite.ts";
+import { parseProjects } from "#lib/crew/people/people.ts";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -26,6 +27,7 @@ export function parseInvites(raw: unknown): InviteRecord[] | null {
 			{
 				id: i.id,
 				role: i.role,
+				projects: parseProjects(i.projects),
 				name: typeof i.name === "string" && i.name !== "" ? i.name : undefined,
 				note: typeof i.note === "string" && i.note !== "" ? i.note : undefined,
 				created_at: typeof i.created_at === "number" ? i.created_at : 0,

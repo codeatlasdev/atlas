@@ -32,10 +32,11 @@ export function ownerOnlyReason(hostKey: string, name: string): string | null {
 }
 
 /** Read this person's role on `hostKey` (one `member_list`). A server that cannot say leaves it unread. */
-export async function readRole(hostKey: string): Promise<void> {
+export async function readRole(hostKey: string): Promise<People | null | undefined> {
 	try {
 		const people = parsePeople(await hostCall("member_list", { host: hostKey }));
 		if (people) roles[hostKey] = myRole(people);
+		return people;
 	} catch {
 		// An older server, or one that does not answer: nothing is limited here; hostd refuses what is not allowed.
 	}
@@ -130,6 +131,11 @@ export class PeopleStore {
 
 	setRole(id: string, role: RoleId) {
 		return this.act(id, () => hostCall("member_set", { host: this.hostKey, id, role }));
+	}
+
+	/** Their role in one project, or `null` to take them out of it (the last one takes them off the server). */
+	setProject(id: string, group: string, role: RoleId | null) {
+		return this.act(id, () => hostCall("member_project_set", { host: this.hostKey, id, group, role }));
 	}
 
 	remove(id: string) {

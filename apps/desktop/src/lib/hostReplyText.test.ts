@@ -46,6 +46,12 @@ describe("the sentence of every code of a failed fs_* or exec request", () => {
 		},
 	);
 
+	test("somebody of some projects is told that, never that they need a role", async () => {
+		const wire = sample("crew.member.forbidden", { reach: "projects" });
+		expect(render(wire.code, wire.args)).toContain("for some of its projects only");
+		expect(await pt(wire)).not.toContain("papel");
+	});
+
 	test("the sentence carries the path or the program, in both languages", async () => {
 		for (const w of reply.errors) {
 			const named = w.args.path ?? w.args.program;

@@ -35,6 +35,7 @@
     "cmd_crew_members_role_operator": "28bffd10bd1c",
     "cmd_crew_members_role_owner": "e05b9a91d584",
     "cmd_crew_members_role_viewer": "e09fcbbf63c5",
-    "cmd_crew_members_saved": "400e5de5109e"
+    "cmd_crew_members_saved": "400e5de5109e",
+    "cmd_crew_members_shared_user": "ecfafb1a96cc"
   }
 }

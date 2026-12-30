@@ -46,6 +46,9 @@ String hostRefusalText(
           ? l.mobile_problem_scope_missing_any(where)
           : l.mobile_problem_scope_missing(where, scope);
     case memberForbidden:
+      if (error.args['reach'] == 'projects') {
+        return l.mobile_problem_member_projects;
+      }
       final ability = abilityPhrase(l, '${error.args['ability']}');
       final role = roleWord(l, '${error.args['role']}');
       final needs = roleWord(l, '${error.args['needs']}');

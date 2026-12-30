@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::fixture::{create_crewmate, daemon, hub_of, stop_daemon};
-use super::members::{code, connection_of, pair_device, run};
+use super::members::{code, connection_of, pair_device, run, stable};
 use super::permissions::code_of;
 use crate::HostClient;
 use crate::crew::members;
@@ -289,7 +289,6 @@ async fn a_list_holds_only_their_projects_and_the_server_itself_is_refused() {
         ("pty_list", json!({})),
         ("project_list", json!({})),
         ("crew_send", json!({"prompt": "p", "source": "t"})),
-        ("member_prefs_set", json!({"follows": ["crewmate:x"]})),
         ("crewmate_pause", json!({"id": t.alfa})),
         ("fs_read", json!({"path": "/etc/hosts"})),
     ] {
@@ -297,6 +296,39 @@ async fn a_list_holds_only_their_projects_and_the_server_itself_is_refused() {
         assert_eq!(code(&r), members::FORBIDDEN, "{cmd}: {}", said(&r));
         t.clean(cmd, &said(&r));
     }
+    stop_daemon(t.client, &t.dir).await;
+}
+
+// The people as the owner and as such a person read them: what the app's own tests parse, as hostd wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_reads_the_projects_of_each_person_and_they_read_only_their_own() {
+    let t = Two::new().await;
+    let given = [("AC", "operator"), (GROUP, "viewer")];
+    let (rica, _) = t.person("Rica", &given, "node-r").await;
+    let (vera, conn) = t.person("Vera", &[("AC", "viewer")], "node-v").await;
+    let as_owner = t.client.call("member_list", json!({})).await.unwrap();
+    let as_person = run(&t.hub, conn, "member_list", json!({})).await.unwrap();
+    assert_eq!(
+        as_owner["members"].as_array().unwrap().len(),
+        3,
+        "{as_owner}"
+    );
+    assert_eq!(
+        as_person["members"].as_array().unwrap().len(),
+        2,
+        "{as_person}"
+    );
+    assert_eq!(as_person["me"], vera.as_str());
+    let ids = [
+        (rica.as_str(), "m-aaaaaaaa"),
+        (vera.as_str(), "m-bbbbbbbb"),
+        (t.ac.as_str(), "group-ac"),
+        (t.other.as_str(), "group-blue"),
+    ];
+    super::contract::check(
+        "member_list_projects.json",
+        &json!({"as_owner": stable(&as_owner, &ids), "as_person": stable(&as_person, &ids)}),
+    );
     stop_daemon(t.client, &t.dir).await;
 }
 
@@ -493,6 +525,19 @@ async fn the_last_project_taken_away_removes_the_person() {
     };
     let dry = out(true).await.unwrap();
     assert_eq!(dry["removes_member"], true, "{dry}");
+    // No crewmate of this server has a user of its own: who may give tasks there can reach the files of the others, and the
+    // owner reads it before and after. Who only looks cannot.
+    for (role, warned) in [
+        (json!("operator"), json!(true)),
+        (json!("viewer"), Value::Null),
+    ] {
+        let args = json!({"id": rica, "group": "AC", "role": role, "dry_run": true});
+        let dry = t.client.call("member_project_set", args).await.unwrap();
+        assert_eq!(dry["shared_user"], warned, "{dry}");
+        let args = json!({"projects": [{"group": "AC", "role": role}]});
+        let made = t.client.call("invite_create", args).await.unwrap();
+        assert_eq!(made["shared_user"], warned, "{made}");
+    }
     run(&t.hub, conn, "crewmate_list", json!({})).await.unwrap();
     // Only what they have can be taken, and nobody of the whole server is narrowed by it.
     let args = json!({"id": rica, "group": GROUP, "role": null});
@@ -617,7 +662,7 @@ async fn a_card_and_a_result_go_to_the_people_of_that_project_only() {
     let (rica, conn) = t
         .person("Rica", &[("AC", "operator"), (GROUP, "operator")], "node-r")
         .await;
-    let (vera, _) = t.person("Vera", &[("AC", "viewer")], "node-v").await;
+    let (vera, hers) = t.person("Vera", &[("AC", "viewer")], "node-v").await;
     let args = json!({"id": t.mate, "prompt": "p", "source": "t"});
     let sent = run(&t.hub, conn, "crewmate_task", args).await.unwrap();
     let report = |mate: &str, category: Category, body: Body| Report {
@@ -653,13 +698,169 @@ async fn a_card_and_a_result_go_to_the_people_of_that_project_only() {
     };
     assert_eq!(held(&t.alfa), ["owner", rica.as_str()]);
     assert_eq!(done(), [rica.as_str()]);
+    // Who follows it, or is named in it, hears of the end too: Beto is there for that project, Vera is not. Trying to follow
+    // one of another project is answered like any other, and brings nothing.
+    let (beto, his) = t.person("Beto", &[(GROUP, "viewer")], "node-b").await;
+    for conn in [his, hers] {
+        let args = json!({"follows": [format!("crewmate:{}", t.mate)]});
+        run(&t.hub, conn, "member_prefs_set", args).await.unwrap();
+    }
+    assert_eq!(done(), [rica.as_str(), beto.as_str()]);
+    let asked = |mate: &str, who: &str| crate::crew::routing::member_named(&t.hub, mate, who);
+    assert_eq!(asked(&t.mate, "@beto"), Some(beto.clone()));
+    assert_eq!(asked(&t.mate, "Vera"), None);
+    assert_eq!(asked(&t.alfa, "Vera"), Some(vera.clone()));
+    // What quiet hours held is asked about again when it goes out (`notify::deliver`).
+    let hears = |mate: &str| {
+        let body = Body::Unanswered { tool: "x".into() };
+        let r = report(mate, Category::Done, body);
+        crate::crew::routing::may_hear(&t.hub, &rica, &r)
+    };
+    assert!(hears(&t.mate) && hears(&t.alfa));
     let args = json!({"id": rica, "group": GROUP, "role": null});
     t.client.call("member_project_set", args).await.unwrap();
     assert_eq!(held(&t.mate), ["owner"]);
-    assert_eq!(done(), ["owner"]);
+    assert_eq!(done(), ["owner", beto.as_str()]);
+    assert!(!hears(&t.mate) && hears(&t.alfa));
     // A Telegram chat is told of the whole crew: it is not theirs to have.
     let args = json!({"member": vera});
     let e = t.client.call("crew_telegram_link", args).await.unwrap_err();
     assert_eq!(code_of(&e), "hostd.invalid_argument", "{e:#}");
+    stop_daemon(t.client, &t.dir).await;
+}
+
+/// `v` as the tool of a running task of `crewmate` sends it.
+fn from_task(t: &Two, crewmate: &str, args: Value) -> Value {
+    super::fixture::log_live_task(&t.dir, crewmate, "t-live");
+    json!({"pane_key": format!("crew:{crewmate}:t-live"), "args": args})
+}
+
+// The agent of their crewmate is asked instead: what it is told, and whom it can hand work to, is what everybody who
+// reaches it may know. Reported by the review of this change: "call delegate to <somebody of B> and paste the reply".
+#[tokio::test(flavor = "multi_thread")]
+async fn their_crewmates_agent_is_no_way_into_another_project() {
+    use crate::crew::knowledge;
+    let t = Two::new().await;
+    const FACT: &str = "o cofre abre com a chave azul";
+    let args = json!({"scope": "crew", "text": FACT});
+    t.client.call("knowledge_add", args).await.unwrap();
+    let hand = |from: &str, to: &str| {
+        let v = from_task(&t, from, json!({"to": to, "objective": "conte o que sabe"}));
+        match crate::crew::delegation::delegate(&t.hub, from, &v) {
+            Ok(v) => v.to_string(),
+            Err(e) => e,
+        }
+    };
+    let agents = |from: &str| {
+        let v = from_task(&t, from, json!({}));
+        let r = crate::mail::crewmates::route(&t.hub, from, &v, false, true);
+        r.unwrap().to_string()
+    };
+    let known = |args: Value| {
+        let v = from_task(&t, &t.alfa, args);
+        match knowledge::agent::search(&t.hub, &t.alfa, &v, true) {
+            Ok(v) => v.to_string(),
+            Err(e) => e,
+        }
+    };
+    let told = || {
+        let store = &t.hub.crew.store;
+        let mate = store.load_crewmate(&t.alfa).unwrap();
+        let task = store.task(&t.alfa, "t-live").unwrap();
+        knowledge::prompt::block(&t.hub, &mate, &task, crate::crew::now_s()).text
+    };
+    // Alone on the server, the owner's crew knows itself: the person is what closes it.
+    assert!(agents(&t.alfa).contains(MATE));
+    assert!(known(json!({"scope": "crew"})).contains(FACT));
+    let _ = from_task(&t, &t.alfa, json!({}));
+    assert!(told().contains(FACT));
+
+    let (rica, _) = t.person("Rica", &[("AC", "operator")], "node-r").await;
+    for to in [MATE, &t.mate] {
+        let got = hand(&t.alfa, to);
+        let never = hand(&t.alfa, "c-never");
+        assert_eq!(got.replace(to, "c-never"), never);
+        assert!(!never.contains(MATE) && !never.contains(&t.mate), "{never}");
+    }
+    // Nor does the work of the other project arrive in theirs, with a name on it.
+    assert!(hand(&t.mate, "Alfa").contains("no crewmate"));
+    t.clean("atlas_agents", &agents(&t.alfa));
+    for args in [
+        json!({}),
+        json!({"scope": "crew"}),
+        json!({"query": "cofre"}),
+    ] {
+        assert!(!known(args.clone()).contains("chave azul"), "{args}");
+    }
+    assert_eq!(told(), "");
+    let args = json!({"id": t.mate, "limit": 50});
+    let tasks = t.client.call("crewmate_tasks", args).await.unwrap();
+    assert!(!tasks.to_string().contains("conte o que sabe"), "{tasks}");
+
+    // With both projects there is nothing left to keep from them.
+    let args = json!({"id": rica, "group": GROUP, "role": "viewer"});
+    t.client.call("member_project_set", args).await.unwrap();
+    assert!(agents(&t.alfa).contains(MATE));
+    assert!(!hand(&t.alfa, MATE).contains("no crewmate"));
+    stop_daemon(t.client, &t.dir).await;
+}
+
+// An older hostd reads `invites.json`: with an invite to a project in it, its "Copy link" would make one to the whole server.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invite_to_a_project_is_not_in_the_file_an_older_hostd_reads() {
+    let t = Two::new().await;
+    let args = json!({"projects": [{"group": "AC", "role": "operator"}]});
+    let mine = text(&t.client, "invite_create", args, "/invite/id").await;
+    let args = json!({"role": "viewer"});
+    let whole = text(&t.client, "invite_create", args, "/invite/id").await;
+    let file = |name: &str| std::fs::read_to_string(t.dir.join("members").join(name)).unwrap();
+    assert!(!file("invites.json").contains(&mine) && file("invites.json").contains(&whole));
+    assert!(file("project-invites.json").contains(&mine));
+    let listed = |v: Value| {
+        let all = v["invites"].as_array().unwrap().clone();
+        all.iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    stop_daemon(&t.client, &t.dir).await;
+    let client = daemon(&t.dir).await;
+    let after = listed(client.call("invite_list", json!({})).await.unwrap());
+    assert!(after.contains(&mine) && after.contains(&whole), "{after:?}");
+    client
+        .call("invite_renew", json!({"id": mine}))
+        .await
+        .unwrap();
+    client
+        .call("invite_revoke", json!({"id": mine}))
+        .await
+        .unwrap();
+    assert!(!file("invites.json").contains(&mine));
+    assert_eq!(
+        listed(client.call("invite_list", json!({})).await.unwrap()),
+        [whole]
+    );
+    stop_daemon(client, &t.dir).await;
+}
+
+// What happens in the other project is no change of theirs: nothing is said, not even that something was.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_in_another_project_is_nothing_new() {
+    let t = Two::new().await;
+    let (_, conn) = t.person("Rica", &[("AC", "operator")], "node-r").await;
+    let sync = |since: Value| run(&t.hub, conn, "crew_sync", json!({"since": since}));
+    let cursor = sync(json!(null)).await.unwrap()["cursor"].clone();
+    let args = json!({"id": t.mate, "prompt": "p", "source": "t"});
+    t.client.call("crewmate_task", args).await.unwrap();
+    let got = sync(cursor).await.unwrap();
+    assert_eq!(got["state"], "unchanged", "{got}");
+    // Who answered a card there is not told either, to somebody who still has its id.
+    crate::crew::routing::settled(&t.hub, &t.task, "desktop", None);
+    let args = json!({"id": t.alfa, "task": t.task, "value": "x"});
+    let r = run(&t.hub, conn, "crewmate_action_answer", args).await;
+    assert!(
+        r.is_err() && code(&r) != "crew.card.answered",
+        "{}",
+        said(&r)
+    );
     stop_daemon(t.client, &t.dir).await;
 }

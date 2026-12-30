@@ -1098,11 +1098,11 @@ impl TelegramBridge {
                             .is_err()
                     {
                         // Somebody was first: the message says who, instead of a decision this tap did not make.
-                        turned_away = crate::crew::routing::approval_answered(&hub, req)
+                        turned_away = crate::crew::routing::approval_answered(&hub, None, req)
                             .map(|a| self.answered_text(&a));
                     }
                 } else {
-                    turned_away = crate::crew::routing::approval_answered(&hub, req)
+                    turned_away = crate::crew::routing::approval_answered(&hub, None, req)
                         .map(|a| self.answered_text(&a));
                 }
             }

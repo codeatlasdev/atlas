@@ -1506,7 +1506,7 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
         HostCmd::AgentTree { .. } | HostCmd::AgentHistory { .. } | HostCmd::AgentsOverview { .. }
     ) {
         let reply = match crate::crew::members::authorize(hub, conn_id, &cmd) {
-            Ok(()) => {
+            Ok(_) => {
                 let left = || tx.is_closed() || !hub.subscribers.lock().contains_key(&conn_id);
                 crate::agents::serve::answer(hub, cmd, conn_id, left).await
             }
@@ -1575,11 +1575,10 @@ pub(crate) async fn answer_for(
     cmd: HostCmd,
     conn_id: u64,
 ) -> Result<Value, atlas_core::progress::Failure> {
-    crate::crew::members::authorize(hub, conn_id, &cmd)?;
-    let sieve = crate::crew::members::sieve(hub, conn_id, &cmd);
+    let cut = crate::crew::members::authorize(hub, conn_id, &cmd)?;
     let reply = answer(hub, cmd, conn_id).await?;
-    match sieve {
-        Some(s) => s.cut(hub, reply),
+    match cut {
+        Some(c) => c.cut(hub, reply),
         None => Ok(reply),
     }
 }
@@ -1665,12 +1664,12 @@ async fn answer(
                     )
                     .map(|()| (json!({}), req.clone()))
                     // Somebody was first: say who, so the client shows "Answered by Luan" instead of a missing request.
-                    .map_err(
-                        |e| match crate::crew::routing::approval_answered(hub, &req) {
+                    .map_err(|e| {
+                        match crate::crew::routing::approval_answered(hub, Some(&pane), &req) {
                             Some(a) => Failure::from(a.coded()),
                             None => Failure::from(e),
-                        },
-                    )
+                        }
+                    })
             };
             // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
             match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {

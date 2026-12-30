@@ -34,5 +34,6 @@
 	"cmd_crew_members_role_operator": "Role name in atlas crew members: starts and cancels tasks and answers cards.",
 	"cmd_crew_members_role_owner": "Role name in atlas crew members: the one person who runs the crew.",
 	"cmd_crew_members_role_viewer": "Role name in atlas crew members: only reads.",
-	"cmd_crew_members_saved": "Success line of atlas crew members add and set."
+	"cmd_crew_members_saved": "Success line of atlas crew members add and set.",
+	"cmd_crew_members_shared_user": "Warning of atlas crew invite and atlas crew members when somebody was let into a project as an operator on a server without a user per crewmate. atlas crew install is a command: keep it."
 }

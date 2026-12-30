@@ -12,14 +12,17 @@
 	import Art from "#lib/art/Art.svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import InviteDialog from "#lib/crew/invite/InviteDialog.svelte";
+	import { inviteFor } from "#lib/crew/invite/inviteFor.svelte.ts";
 	import { PeopleStore } from "#lib/crew/people/people.svelte.ts";
 	import {
 		displayName,
 		isOwner,
 		losesAnswering,
 		ordered,
+		projectLabel,
 		type Person,
 		type PersonDevice,
+		type PersonProject,
 		type RoleId,
 	} from "#lib/crew/people/people.ts";
 	import type { InviteRecord } from "#lib/crew/invite/invite.ts";
@@ -48,6 +51,16 @@
 	const owner = $derived(people ? isOwner(people) : false);
 	const list = $derived(people ? ordered(people) : []);
 	let inviting = $state(false);
+	/** The project the invite opens on, when it was asked for from that project. */
+	let invitingTo = $state("");
+	$effect(() => {
+		const at = inviteFor.at;
+		if (!owner || at?.hostKey !== hostKey) return;
+		invitingTo = at.id;
+		inviting = true;
+		inviteFor.at = null;
+	});
+	const groups = $derived(crew.servers.find((h) => h.key === hostKey)?.groups ?? []);
 	/** The Telegram code being shown for a person (`Link Telegram`). */
 	let linking = $state<{ name: string; code: string } | null>(null);
 	let linkOpen = $state(false);
@@ -98,6 +111,38 @@
 			// The picker moved before the answer: read the list again so it shows the role hostd holds.
 			void store.load();
 		}
+	}
+
+	/** Their role in one project, a new project for them, or (`null`) out of it: what they stop seeing is asked first. */
+	async function changeProject(p: Person, at: PersonProject, role: RoleId | null) {
+		const had = p.projects?.find((x) => x.group === at.group)?.role;
+		if (role === had) return;
+		const project = projectLabel(at);
+		if (role === null || (had && losesAnswering(had, role))) {
+			const last = p.projects?.length === 1;
+			const to = role ? (memberRole(role) ?? role) : "";
+			const ok = await confirmDialog(
+				role
+					? m.crew_people_project_role_confirm({ name: p.name, project, role: to })
+					: m.crew_people_project_out_confirm({ name: p.name, project }),
+				{
+					description: role
+						? m.crew_people_project_role_lowering({ project })
+						: last
+							? m.crew_people_project_out_last({ server: label })
+							: m.crew_people_project_out_hint({ project }),
+					confirmLabel: role ? m.crew_people_role_confirm_action() : m.crew_people_project_out_action(),
+					destructive: role === null,
+				},
+			);
+			// The picker moved before the answer: read the list again so it shows what hostd holds.
+			if (!ok) return void store.load();
+		}
+		const failed = await store.setProject(p.id, at.group, role);
+		if (failed) fail(failed);
+		else if (role)
+			toast.success(m.crew_people_project_done({ name: p.name, project, role: memberRole(role) ?? role }));
+		else marked("removed").success(m.crew_people_project_out_done({ name: p.name, project }));
 	}
 
 	async function removePerson(p: Person) {
@@ -226,8 +271,10 @@
 			<PersonRow
 				{store}
 				{person}
+				{groups}
 				now={clk.now}
 				onrole={(p, r) => void changeRole(p, r)}
+				onproject={(p, at, r) => void changeProject(p, at, r)}
 				onremove={(p) => void removePerson(p)}
 				onrevoke={(p, d) => void revokeDevice(p, d)}
 				onleave={() => void leave()}
@@ -243,7 +290,14 @@
 					? m.crew_people_invite_hint({ server: label })
 					: m.crew_people_owner_only({ server: label })}
 		>
-			<Button size="sm" disabled={!owner || !online || !store.canInvite} onclick={() => (inviting = true)}>
+			<Button
+				size="sm"
+				disabled={!owner || !online || !store.canInvite}
+				onclick={() => {
+					invitingTo = "";
+					inviting = true;
+				}}
+			>
 				{#snippet leading()}<UserPlus size={14} aria-hidden="true" />{/snippet}
 				{m.crew_people_invite_action()}
 			</Button>
@@ -286,7 +340,12 @@
 </Dialog>
 
 {#if owner}
-	<InviteDialog bind:open={inviting} server={hostKey} onCreated={() => void store.loadInvites()} />
+	<InviteDialog
+		bind:open={inviting}
+		server={hostKey}
+		project={invitingTo}
+		onCreated={() => void store.loadInvites()}
+	/>
 {/if}
 
 <style>

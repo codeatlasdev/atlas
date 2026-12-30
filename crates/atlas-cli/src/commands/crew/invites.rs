@@ -189,6 +189,7 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
     if !cannot.is_empty() {
         out.push(format!("  {}: {cannot}", t!("cmd_crew_members_cannot")));
     }
+    out.extend(super::members::shared_user_line(reply));
     out.push(t!("cmd_crew_invite_single_use"));
     out
 }

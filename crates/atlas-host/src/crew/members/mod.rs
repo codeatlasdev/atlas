@@ -41,7 +41,7 @@ pub(crate) use handlers::not_found;
 #[cfg(test)]
 pub(crate) use handlers::owner_fixed;
 pub(crate) use handlers::{handle, project_gone};
-pub(crate) use reach::{role_on, sieve};
+pub(crate) use reach::{has_guests, role_on, same_people, whole_server};
 pub(crate) use roles::{Ability, Role, abilities_view, ability_of, card_ability, roles_view};
 
 use super::store::GithubUser;
@@ -315,25 +315,31 @@ fn check(who: Standing, origin: &str, ability: Ability) -> Result<(), Failure> {
         Standing::Owner => Ok(()),
         Standing::Member { role } => meets(role, ability),
         Standing::Projects(m) if origin.starts_with("phone:") => meets(m.role, ability),
-        Standing::Projects(m) => Err(reach::whole_server(&m, ability).into()),
+        Standing::Projects(m) => Err(whole_server(m.role, ability).into()),
         Standing::Unknown(id) => Err(unknown(&id).into()),
     }
 }
 
 /// The one gate every request passes on a crew server: the ability `cmd` needs, against the role of the connection's
 /// member. Called before anything runs, per request, so a role lowered or a member removed applies to the next request.
-pub(crate) fn authorize(hub: &Hub, conn_id: u64, cmd: &HostCmd) -> Result<(), Failure> {
+///
+/// With the yes comes the cut the reply of a list needs, for somebody who is here for some projects only.
+pub(crate) fn authorize(
+    hub: &Hub,
+    conn_id: u64,
+    cmd: &HostCmd,
+) -> Result<Option<reach::Sieve>, Failure> {
     if !hub.hosts_crew() {
-        return Ok(());
+        return Ok(None);
     }
     // The origin is looked up only for a connection that can be a member's (a paired phone).
     let origin = hub.origin_of(conn_id);
     if !origin.starts_with("phone:") {
-        return Ok(());
+        return Ok(None);
     }
     match standing(hub, &origin) {
         Standing::Projects(who) => reach::allow(hub, &who, cmd),
-        who => check(who, &origin, ability_of(cmd)),
+        who => check(who, &origin, ability_of(cmd)).map(|()| None),
     }
 }
 

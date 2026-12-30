@@ -68,7 +68,7 @@ fn github(login: &str, id: u64) -> Value {
 
 /// `list` as a client fixture: the random member ids named `(id, placeholder)` and every clock value fixed, so the file is the
 /// same on every run and still the real shape.
-fn stable(list: &Value, ids: &[(&str, &str)]) -> Value {
+pub(super) fn stable(list: &Value, ids: &[(&str, &str)]) -> Value {
     fn walk(v: &mut Value) {
         match v {
             Value::Object(o) => {

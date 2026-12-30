@@ -7,6 +7,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // refusal (a role that cannot) stays on the form with its cause.
 let calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let create: () => unknown;
+let caps: unknown;
 const CREATED = {
 	invite: {
 		id: "i-1",
@@ -31,6 +32,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (cmd !== "host_call") return undefined;
 		calls.push({ cmd: a.cmd, args: a.args });
 		if (a.cmd === "invite_create") return create();
+		if (a.cmd === "info") return { caps };
 		if (a.cmd === "member_list") return { roles: [{ role: "viewer", can: ["see"], cannot: ["task"] }] };
 		return {};
 	},
@@ -70,6 +72,27 @@ test("the choices are what hostd is sent, with an empty name and note left out",
 	f.note = "Hello";
 	await f.create();
 	expect(calls[1].args).toMatchObject({ name: "Luan", note: "Hello", role: "viewer" });
+});
+
+// hostd takes a role or projects: with both, or a role beside the project, an older server would give the whole of it.
+test("an invite to a project is sent with the role in it and no role on the server", async () => {
+	create = () => CREATED;
+	caps = ["crew_invites", "project_members"];
+	const f = new InviteForm(
+		() => "ssh:x@y",
+		() => "Ship",
+	);
+	f.project = "g-ac";
+	await f.loadCaps();
+	await f.create();
+	expect(calls.at(-1)).toEqual({
+		cmd: "invite_create",
+		args: { host: "ssh:x@y", projects: [{ group: "g-ac", role: "operator" }], expires_in_s: 86400 },
+	});
+	// One that cannot keep a person to a project is not asked to: the form says so and goes back to the server.
+	caps = ["crew_invites"];
+	await f.loadCaps();
+	expect([f.perProject, f.project]).toEqual([false, ""]);
 });
 
 test("the default is Operator for a day, and the hint under the role is read from hostd's table", async () => {

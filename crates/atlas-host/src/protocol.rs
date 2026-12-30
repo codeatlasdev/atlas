@@ -260,7 +260,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // question and `device` on every `answered_by` (#1316): who wrote what and who is looking, on a server with members.
         v.push("crew_presence");
         // `projects` on `member_add`, `invite_create`, a member of `member_list`, an invite and its preview, and
-        // `member_project_set`: a person who is here for some projects of the server only, and learns of no other.
+        // `member_project_set`: a person who is here for some projects of the server only, and learns of no other. Their
+        // replies say `shared_user` when such an operator could still reach the files of the others.
         v.push("project_members");
     }
     v

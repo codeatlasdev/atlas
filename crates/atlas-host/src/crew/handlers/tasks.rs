@@ -425,7 +425,10 @@ pub(crate) fn action_answer_by(
         by.as_ref(),
     )
     .map_err(
-        |e| match crate::crew::routing::card_answered(hub, &task_id) {
+        // Said of a task of this crewmate only: the id of another one's is not a way to hear about it.
+        |e| match crate::crew::routing::card_answered(hub, &task_id)
+            .filter(|_| hub.crew.store.task(&id, &task_id).is_some())
+        {
             Some(a) if e == NOT_WAITING || e.starts_with("no waiting-action task") => {
                 Failure::from(a.coded())
             }

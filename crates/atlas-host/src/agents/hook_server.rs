@@ -2035,14 +2035,11 @@ async fn handle_ask(
     // A question for a person of a crew with members: they are asked first. A name that is nobody's is the agent's to fix.
     let member = match v["member"].as_str().filter(|m| !m.trim().is_empty()) {
         None => None,
-        Some(name) => match crate::crew::routing::member_named(hub, name) {
+        Some(name) => match crate::crew::routing::member_named(hub, crewmate_id, name) {
             Some(id) if hub.crew.members.active() => Some(id),
             Some(_) => None,
             None => {
-                let known: Vec<String> = hub
-                    .crew
-                    .members
-                    .list()
+                let known: Vec<String> = crate::crew::routing::hearers(hub, crewmate_id)
                     .into_iter()
                     .map(|m| m.name)
                     .collect();

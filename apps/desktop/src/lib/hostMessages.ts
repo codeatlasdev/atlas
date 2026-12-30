@@ -394,6 +394,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return engine === undefined ? undefined : m.hostd_wire_recruit_unsupported_engine({ engine });
 		}
 		case "crew.member.forbidden": {
+			if (args.reach === "projects") return m.hostd_wire_member_projects();
 			const role = memberRole(s("role"));
 			const needs = memberRole(s("needs"));
 			const ability = memberAbility(s("ability"));

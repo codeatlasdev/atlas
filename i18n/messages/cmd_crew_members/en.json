@@ -68,5 +68,6 @@
 	"cmd_crew_members_role_operator": "Operator",
 	"cmd_crew_members_role_owner": "Owner",
 	"cmd_crew_members_role_viewer": "Viewer",
-	"cmd_crew_members_saved": "Saved {name} ({id})."
+	"cmd_crew_members_saved": "Saved {name} ({id}).",
+	"cmd_crew_members_shared_user": "The crewmates of this server all run as one user, so an operator of one project can have a crewmate read the files of the others. On Linux, `atlas crew install` gives each crewmate its own user."
 }

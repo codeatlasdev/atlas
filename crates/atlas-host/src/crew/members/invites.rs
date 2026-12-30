@@ -17,7 +17,9 @@
 //! revoked or locked, with the owner's name so the sheet can say who to ask.
 //!
 //! Files: `<hostd dir>/members/invites.json` (0600), next to `members.json` and for the same reason (an older hostd never
-//! looks there). Ended invites stay 30 days so the sheet can still say what happened to a link.
+//! looks there), and `project-invites.json` for the ones to some projects only: a hostd from before those would drop what
+//! it does not know and let the person in to the whole server. Ended invites stay 30 days so the sheet can still say what
+//! happened to a link.
 
 use std::path::{Path, PathBuf};
 
@@ -127,20 +129,9 @@ struct Record {
     expired_said: bool,
     #[serde(default)]
     locked_said: bool,
-    /// The projects the person will be here for; empty is the whole server. A hostd from before this drops the key, and
-    /// would let the person in to all of it: see [`proof`].
+    /// The projects the person will be here for; empty is the whole server. Says which file the record is in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     projects: Vec<ProjectRole>,
-}
-
-/// What an invite keeps of its token. One to some projects is hashed in another way, so a hostd from before projects, which
-/// reads the record as one to the whole server, finds the token wrong.
-fn proof(salt: &str, secret: &str, whole_server: bool) -> String {
-    if whole_server {
-        hash(salt, secret)
-    } else {
-        hash(&format!("{salt}:projects"), secret)
-    }
 }
 
 impl Record {
@@ -190,11 +181,14 @@ struct Inner {
     fault: Option<String>,
 }
 
-/// The invites of one server, held in memory (this process is their only writer) and kept on disk.
+/// The invites of one server, held in memory (this process is their only writer) and kept on disk, in two files.
 pub(crate) struct Invites {
-    path: PathBuf,
+    dir: PathBuf,
     inner: Mutex<Inner>,
 }
+
+/// The file of the invites to the whole server, and of those to some projects.
+const FILES: [(&str, bool); 2] = [("invites.json", false), ("project-invites.json", true)];
 
 #[derive(Default, Serialize, Deserialize)]
 struct File {
@@ -204,27 +198,28 @@ struct File {
 
 impl Invites {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
-        let path = hostd_dir.join(super::DIR).join("invites.json");
+        let dir = hostd_dir.join(super::DIR);
         let mut inner = Inner::default();
-        // tree-access: hostd's own invites file under its state dir, never a crewmate's tree
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<File>(&text) {
-                Ok(f) => inner.records = f.invites,
+        for (name, _) in FILES {
+            let path = dir.join(name);
+            // tree-access: hostd's own invites file under its state dir, never a crewmate's tree
+            let read = match std::fs::read_to_string(&path) {
+                Ok(text) => serde_json::from_str::<File>(&text).map_err(|e| e.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => Err(e.to_string()),
+            };
+            match read {
+                Ok(f) => inner.records.extend(f.invites),
                 Err(e) => {
+                    let why = format!("{} cannot be read ({e})", path.display());
                     // i18n-ignore: log
-                    eprintln!("atlas crew: {} is unreadable: {e}", path.display());
-                    inner.fault = Some(e.to_string());
+                    eprintln!("atlas crew: {why}");
+                    inner.fault = Some(why);
                 }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read {}: {e}", path.display());
-                inner.fault = Some(e.to_string());
             }
         }
         Self {
-            path,
+            dir,
             inner: Mutex::new(inner),
         }
     }
@@ -237,11 +232,7 @@ impl Invites {
     ) -> Result<R, Failure> {
         let mut inner = self.inner.lock();
         if let Some(why) = &inner.fault {
-            return Err(format!(
-                "{} cannot be read ({why}): fix or remove it before changing the invites",
-                self.path.display()
-            )
-            .into());
+            return Err(format!("{why}: fix or remove it before changing the invites").into());
         }
         let mut next = inner.records.clone();
         let out = f(&mut next);
@@ -252,16 +243,22 @@ impl Invites {
         }
         let now = now_s();
         next.retain(|r| r.gone_at() > now);
-        let text = serde_json::to_string_pretty(&File {
-            invites: next.clone(),
-        })
-        .map_err(|e| e.to_string())?;
-        if let Some(dir) = self.path.parent() {
-            // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
-            std::fs::create_dir_all(dir).map_err(|e| format!("invites: {e}"))?;
+        // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("invites: {e}"))?;
+        for (name, projects) in FILES {
+            let of = |all: &[Record]| -> Vec<Record> {
+                let mine = all.iter().filter(|r| r.projects.is_empty() != projects);
+                mine.cloned().collect()
+            };
+            let invites = of(&next);
+            if invites == of(&inner.records) {
+                continue;
+            }
+            let text =
+                serde_json::to_string_pretty(&File { invites }).map_err(|e| e.to_string())?;
+            crate::paths::write_private(&self.dir.join(name), text.as_bytes())
+                .map_err(|e| format!("invites: {e}"))?;
         }
-        crate::paths::write_private(&self.path, text.as_bytes())
-            .map_err(|e| format!("invites: {e}"))?;
         inner.records = next;
         out
     }
@@ -552,7 +549,7 @@ struct Secret {
     hash: String,
 }
 
-fn secret(taken: &[Record], whole_server: bool) -> Result<Secret, Failure> {
+fn secret(taken: &[Record]) -> Result<Secret, Failure> {
     loop {
         let token = random_chars(TOKEN_LEN)?;
         let tag = token[..TAG_LEN].to_string();
@@ -560,7 +557,7 @@ fn secret(taken: &[Record], whole_server: bool) -> Result<Secret, Failure> {
             continue;
         }
         let salt = atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?;
-        let hash = proof(&salt, &token[TAG_LEN..], whole_server);
+        let hash = hash(&salt, &token[TAG_LEN..]);
         return Ok(Secret {
             token,
             tag,
@@ -596,7 +593,7 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
         "owner": owner_view(hub),
     });
     hub.mobile.add_invite_code(&mut reply, &rec.id, token).await;
-    Ok(reply)
+    Ok(super::reach::with_shared_user(hub, &rec.projects, reply))
 }
 
 /// `{name, named}`: the owner's name, and whether they gave one (`named: false`: "Owner" is not a name).
@@ -657,7 +654,7 @@ async fn create(
             )
             .into());
         }
-        let s = secret(all, projects.is_empty())?;
+        let s = secret(all)?;
         let rec = Record {
             id,
             tag: s.tag,
@@ -702,7 +699,7 @@ async fn renew(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
             return Err(not_pending(id, state).into());
         }
         let others: Vec<Record> = all.iter().filter(|r| r.id != id).cloned().collect();
-        let s = secret(&others, all[at].projects.is_empty())?;
+        let s = secret(&others)?;
         let r = &mut all[at];
         r.tag = s.tag;
         r.salt = s.salt;
@@ -757,7 +754,7 @@ fn verify(hub: &Hub, token: &str) -> Result<Record, Failure> {
             .ok_or_else(|| Failure::from(invalid()))?;
         // An invite that is over is not counted against: a wrong token on it is answered as any wrong token.
         let live = r.state(now) == State::Pending;
-        if same(&r.hash, &proof(&r.salt, secret, r.projects.is_empty())) {
+        if same(&r.hash, &hash(&r.salt, secret)) {
             return Ok(r.clone());
         }
         if live {
@@ -1021,21 +1018,11 @@ mod tests {
 
     #[test]
     fn what_the_file_keeps_is_not_the_token() {
-        let s = secret(&[], true).unwrap();
+        let s = secret(&[]).unwrap();
         assert_eq!(s.token.len(), TOKEN_LEN);
         assert_ne!(s.hash, s.token[TAG_LEN..]);
         assert!(same(&s.hash, &hash(&s.salt, &s.token[TAG_LEN..])));
         assert!(!same(&s.hash, &hash(&s.salt, "AAAAAAAAAAAA")));
-    }
-
-    // A hostd from before projects reads such an invite as one to the whole server: what it computes for the right token must
-    // not be what is stored.
-    #[test]
-    fn an_older_hostd_finds_the_token_of_an_invite_to_a_project_wrong() {
-        let s = secret(&[], false).unwrap();
-        let older = hash(&s.salt, &s.token[TAG_LEN..]);
-        assert!(!same(&s.hash, &older));
-        assert!(same(&s.hash, &proof(&s.salt, &s.token[TAG_LEN..], false)));
     }
 
     #[test]

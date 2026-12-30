@@ -61,7 +61,7 @@
 	$effect(() => {
 		for (const h of hosts) untrack(() => void loadSharedPeople(h));
 	});
-	const people = $derived(peopleOf(hosts));
+	const people = $derived(peopleOf(hosts, crewOf(project).groups));
 
 	$effect(() => {
 		const order = shown.map((e) => ({ hostKey: e.hostKey, crewmateId: e.crewmate.id }));

@@ -9,12 +9,20 @@
 //! - **What a list answers** ([`Sieve`]). A command that reads many things is allowed and its reply is cut to their projects.
 //! - **What is pushed** ([`hears`]). An event goes out only when it names a crewmate or a project of theirs.
 //!
+//! And one that is not theirs but is open to them: **the agent of a crewmate** they give tasks to, or whose tasks they read,
+//! says what it knows. So it is told of another crewmate, and works with it, only while everybody who reaches one reaches
+//! the other ([`same_people`]), and reads what the whole crew knows only while nobody of some projects reaches it
+//! ([`has_guests`]).
+//!
+//! What this cannot close is the disk: on a server whose crewmates all run as one user, an operator of a project can have its
+//! crewmate read the files of the others. The owner is told so when they let one in ([`with_shared_user`]).
+//!
 //! Nothing here runs for the owner or for the members of the whole server.
 
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::{Ability, FORBIDDEN, Member, OWNER, Role, ability_of, meets};
+use super::{Ability, FORBIDDEN, Member, OWNER, ProjectRole, Role, ability_of, meets};
 use crate::crew::events::CrewEvent;
 use crate::crew::pane;
 use crate::mobile::Scope;
@@ -54,6 +62,9 @@ fn reach_of(cmd: &HostCmd) -> Reach<'_> {
     use HostCmd as C;
     match cmd {
         C::MemberPrefs {}
+        // What they follow is theirs to write, whatever it names: it is heard of only while it is of their projects
+        // (`routing::hearers`), so naming another crewmate is as good as naming none.
+        | C::MemberPrefsSet { .. }
         | C::MemberLeave {}
         | C::MemberDeviceRevoke { .. }
         | C::PushRegister { .. }
@@ -118,11 +129,36 @@ pub(crate) fn role_on(hub: &Hub, who: &Member, id: &str) -> Option<Role> {
     who.role_in(&hub.crew.store.group_of(id)?)
 }
 
+/// Whether the crewmates `a` and `b` are reached by the same people of some projects. Only then may the agent of one be told
+/// of the other or hand it work: it would name one to somebody who must not know of it. Always, on a server where everybody
+/// sees everything.
+pub(crate) fn same_people(hub: &Hub, a: &str, b: &str) -> bool {
+    let on = |who: &Member, id| role_on(hub, who, id).is_some();
+    let people = hub.crew.members.of_projects();
+    a == b || people.iter().all(|m| on(m, a) == on(m, b))
+}
+
+/// Whether somebody of some projects reaches `crewmate`: what the whole crew knows is then not its agent's to read.
+pub(crate) fn has_guests(hub: &Hub, crewmate: &str) -> bool {
+    let people = hub.crew.members.of_projects();
+    people.iter().any(|m| role_on(hub, m, crewmate).is_some())
+}
+
+/// `reply` with `shared_user: true` when somebody with `projects` could get at the files of the others: they may give tasks,
+/// and no crewmate of this server has a Linux user of its own.
+pub(super) fn with_shared_user(hub: &Hub, projects: &[ProjectRole], mut reply: Value) -> Value {
+    let gives_tasks = projects.iter().any(|p| p.role != Role::Viewer);
+    if gives_tasks && hub.crew.store.isolation().is_none() {
+        reply["shared_user"] = json!(true);
+    }
+    reply
+}
+
 /// `crew.member.forbidden` for what is about the whole server: no role in a project gives it.
-pub(super) fn whole_server(who: &Member, ability: Ability) -> Coded {
+pub(crate) fn whole_server(role: Role, ability: Ability) -> Coded {
     Coded::new(
         FORBIDDEN,
-        json!({"role": who.role.name(), "ability": ability.name(), "needs": Role::Owner.name(), "reach": "projects"}),
+        json!({"role": role.name(), "ability": ability.name(), "needs": Role::Owner.name(), "reach": "projects"}),
         format!(
             "you are on this server for some of its projects, and to {} is about the whole server",
             ability.phrase()
@@ -130,11 +166,19 @@ pub(super) fn whole_server(who: &Member, ability: Ability) -> Coded {
     )
 }
 
-/// Whether `who` may ask `cmd`.
-pub(super) fn allow(hub: &Hub, who: &Member, cmd: &HostCmd) -> Result<(), Failure> {
+/// Whether `who` may ask `cmd`, and the cut its reply needs.
+pub(super) fn allow(hub: &Hub, who: &Member, cmd: &HostCmd) -> Result<Option<Sieve>, Failure> {
     let ability = ability_of(cmd);
+    let mut cut = None;
     let role = match reach_of(cmd) {
-        Reach::Own | Reach::List(_) => who.role,
+        Reach::Own => who.role,
+        Reach::List(list) => {
+            cut = Some(Sieve {
+                member: who.id.clone(),
+                list,
+            });
+            who.role
+        }
         // The words an id that was never given out gets: this is the one answer for both.
         Reach::Crewmate(id) => {
             role_on(hub, who, id).ok_or_else(|| format!("crewmate {id} not found"))?
@@ -142,9 +186,9 @@ pub(super) fn allow(hub: &Hub, who: &Member, cmd: &HostCmd) -> Result<(), Failur
         Reach::Group(id) => who
             .role_in(id)
             .ok_or_else(|| Failure::from(crate::crew::handlers::groups::not_found(id)))?,
-        Reach::Server => return Err(whole_server(who, ability).into()),
+        Reach::Server => return Err(whole_server(who.role, ability).into()),
     };
-    meets(role, ability)
+    meets(role, ability).map(|()| cut)
 }
 
 /// Whether the push `line`, which needs `scope`, is for `who`: it names a crewmate or a project of theirs, and their role
@@ -189,27 +233,11 @@ pub(super) fn hears(hub: &Hub, who: &Member, scope: Scope, line: &str) -> bool {
     }
 }
 
-/// The cut of one reply: made before the command runs, applied to what it answered.
+/// The cut of one reply: made with the yes to the command ([`allow`]), so there is no yes without it, and applied to what
+/// it answered.
 pub(crate) struct Sieve {
     member: String,
     list: List,
-}
-
-/// The cut the reply of `cmd` needs on connection `conn_id`: `None` for everybody but a person of some projects, and for a
-/// command that is about one thing ([`allow`] already decided it).
-pub(crate) fn sieve(hub: &Hub, conn_id: u64, cmd: &HostCmd) -> Option<Sieve> {
-    if hub.crew.members.of_projects().is_empty() {
-        return None;
-    }
-    let Reach::List(list) = reach_of(cmd) else {
-        return None;
-    };
-    let origin = hub.origin_of(conn_id);
-    let who = hub.crew.members.get(&super::member_of(hub, &origin)?)?;
-    (!who.projects.is_empty()).then_some(Sieve {
-        member: who.id,
-        list,
-    })
 }
 
 /// Keep of the array `v[key]` what `keep` says.
@@ -280,6 +308,18 @@ impl Sieve {
                 retain(&mut v, "tasks_changed", mate);
                 // A crewmate that is gone is in no project any more: its project's change, above, is what they hear.
                 retain(&mut v, "removed", |_| false);
+                // Something changed, and none of it is theirs: it is no news. (The numbers of a cursor and of a push still
+                // grow with everything the server does; they say how much, never what.)
+                let empty = |k: &str| v[k].as_array().is_none_or(Vec::is_empty);
+                if v["state"] == "delta"
+                    && v["crew"].is_null()
+                    && v["more"] != true
+                    && empty("crewmates")
+                    && empty("tasks")
+                    && empty("tasks_changed")
+                {
+                    return Ok(json!({"state": "unchanged", "cursor": v["cursor"]}));
+                }
             }
             // Who they are and whose server it is.
             List::Members => {

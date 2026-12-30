@@ -440,7 +440,8 @@ fn add(
         fields["projects"] = json!(member.projects);
     }
     audit(hub, "member_added", fields, origin);
-    Ok(json!({"member": view(hub, &member)}))
+    let reply = json!({"member": view(hub, &member)});
+    Ok(super::reach::with_shared_user(hub, &member.projects, reply))
 }
 
 /// The devices of `m` hold what its role may at most, from now on.
@@ -488,11 +489,17 @@ fn project_set(
         return Err(crate::crew::handlers::groups::not_found(group).into());
     }
     let last = role.is_none() && who.projects.len() == 1;
+    let given: Vec<ProjectRole> = role
+        .map(|role| ProjectRole {
+            group: group.clone(),
+            role,
+        })
+        .into_iter()
+        .collect();
     if dry_run {
-        return Ok(
-            json!({"dry_run": true, "member": view(hub, &who), "group": group,
-                         "from": had, "to": role, "removes_member": last}),
-        );
+        let reply = json!({"dry_run": true, "member": view(hub, &who), "group": group,
+                           "from": had, "to": role, "removes_member": last});
+        return Ok(super::reach::with_shared_user(hub, &given, reply));
     }
     if last {
         let mut gone = remove(hub, id, origin, false)?;
@@ -501,12 +508,7 @@ fn project_set(
     }
     let (before, after) = hub.crew.members.change(id, |m| {
         m.projects.retain(|p| p.group != *group);
-        if let Some(role) = role {
-            m.projects.push(ProjectRole {
-                group: group.clone(),
-                role,
-            });
-        }
+        m.projects.extend(given.iter().cloned());
         if m.projects.is_empty() {
             return Err("their last project was taken away meanwhile: try again".into());
         }
@@ -524,7 +526,8 @@ fn project_set(
         reread(hub, id);
         crate::crew::routing::audience_changed(hub);
     }
-    Ok(json!({"member": view(hub, &after)}))
+    let reply = json!({"member": view(hub, &after)});
+    Ok(super::reach::with_shared_user(hub, &given, reply))
 }
 
 /// What the clients of `id` hold may be of a project that is not theirs any more, or miss one that is now: their

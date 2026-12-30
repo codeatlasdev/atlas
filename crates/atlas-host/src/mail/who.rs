@@ -94,9 +94,14 @@ fn chain(pid: u32, parents: &HashMap<u32, u32>) -> Vec<u32> {
     out
 }
 
+/// A client name only an agent's process gives (`atlas_host::client_name`).
+pub(crate) fn claims_an_agent(client: &str) -> bool {
+    client.starts_with("agent:") || client.starts_with("crewmate:")
+}
+
 /// Blocking: reads the process table.
 pub(crate) fn resolve(hub: &Hub, peer: Option<u32>, client: &str) -> Caller {
-    let claimed = client.starts_with("agent:");
+    let claimed = claims_an_agent(client);
     let none = if claimed {
         Caller::Unknown
     } else {

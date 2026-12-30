@@ -43,6 +43,23 @@ pub(crate) async fn guard(
     if matches!(cmd, HostCmd::Chat(_)) {
         hub.chat.name_agent(conn);
     }
+    // Whom hostd cannot tell writes to nobody. The hostd an agent started for its own tests is all that agent's.
+    if agent.is_none() && !own_instance() {
+        match cmd {
+            HostCmd::PtyWrite { pty, .. } | HostCmd::PtyAttachRaw { pty, .. } => {
+                return Some(Err(crate::agent_input::refused(pty, "unknown").into()));
+            }
+            HostCmd::Chat(C::ChatSend { .. } | C::ChatSteer { .. }) => {
+                return Some(Err(crate::chat::error::fail(
+                    crate::chat::error::FORBIDDEN,
+                    serde_json::json!({}),
+                    "atlas agent ls",
+                    "Atlas cannot tell which agent this is: it cannot write to a chat",
+                )));
+            }
+            _ => {}
+        }
+    }
     match cmd {
         HostCmd::PtyCreate(req) => {
             // What is typed in a terminal an agent made is an agent's.
@@ -79,6 +96,12 @@ pub(crate) async fn guard(
         ) => may_say(hub, &agent?, conversation, text).map(Err),
         _ => None,
     }
+}
+
+/// The hostd of an instance an agent started to test with (`atlas desktop --agent`): nothing of a person's is there.
+fn own_instance() -> bool {
+    std::env::var_os("HOME")
+        .is_some_and(|h| atlas_core::agents::agent_instance_home(std::path::Path::new(&h)))
 }
 
 /// `agent_send` into a pane is a message like any other: the same proof, rules and record.

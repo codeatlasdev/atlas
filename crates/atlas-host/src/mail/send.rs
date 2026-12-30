@@ -4,6 +4,7 @@ use atlas_core::heavy::now_ms;
 use atlas_core::progress::Failure;
 use serde_json::{Value, json};
 
+use super::crewmates;
 use super::directory::{self, Row};
 use super::store::{Kind, Message, Party, State, Store};
 use super::wire::{AgentMail, push};
@@ -84,11 +85,26 @@ pub(super) fn receiver(
     }
     // A crewmate's name is a person's word for it: `rui` is Rui.
     let mate = |r: &&Row| r.crewmate.is_some() && r.name.to_lowercase() == who.to_lowercase();
+    // By its id a crewmate is addressed whatever it is called now.
+    let by_id = |r: &&Row| r.crewmate.as_deref() == Some(who);
+    if let Some(row) = rows.iter().find(by_id) {
+        return Ok(row.clone());
+    }
     if let Some(row) = rows
         .iter()
         .find(|r| r.name == who)
         .or_else(|| rows.iter().find(mate))
     {
+        if let Some(id) = row.crewmate.as_deref()
+            && crewmates::renamed(hub, id)
+        {
+            return Err(refusal_with(
+                "renamed",
+                json!({ "agent": who, "id": id }),
+                &format!("atlas agent send {id} <text>"),
+                "that crewmate changed its name in the last day: address it by its id",
+            ));
+        }
         return Ok(row.clone());
     }
     if let Some((key, named)) = store
@@ -110,6 +126,14 @@ pub(super) fn receiver(
         "atlas agent ls",
         "no agent has that name",
     ))
+}
+
+fn members_now() -> Failure {
+    refusal(
+        "members",
+        "atlas agent ls",
+        "this crew has other members, who would read it: agents and crewmates do not write to each other while it does",
+    )
 }
 
 fn quiet_now() -> Failure {
@@ -198,13 +222,22 @@ pub(super) fn limits(store: &Store, m: &Message, now: u64) -> Result<(), Failure
 }
 
 /// The answer to a `client_id` that was already sent: the same message, nothing new.
-fn sent_before(hub: &Hub, store: &mut Store, put: &Put, from: &Party) -> Option<Value> {
+fn sent_before(
+    hub: &Hub,
+    store: &mut Store,
+    put: &Put,
+    from: &Party,
+    sees: Option<&Vec<String>>,
+) -> Option<Value> {
     let id = put.client_id.as_deref()?;
     let m = store
         .messages
         .values()
         .find(|m| {
-            m.client_id.as_deref() == Some(id) && m.from.is(from) && m.state != State::Refused
+            m.client_id.as_deref() == Some(id)
+                && m.from.is(from)
+                && m.state != State::Refused
+                && sees.is_none_or(|sees| m.to.key.as_ref().is_some_and(|k| sees.contains(k)))
         })?
         .clone();
     let mail = AgentMail::of(&m, &directory::rows(hub, store, None), store.quiet);
@@ -294,7 +327,12 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
     let now = now_ms();
     let from = sender.party();
     let out = hub.mail.with(hub, |store| {
-        if let Some(sent) = sent_before(hub, store, &put, &from) {
+        // A crewmate is told again only of what it may still see: a repeated id is no way to look.
+        let again = match &sender {
+            Sender::Crewmate(_, sees) => Some(sees),
+            _ => None,
+        };
+        if let Some(sent) = sent_before(hub, store, &put, &from, again) {
             return Ok(sent);
         }
         let parent = checked(store, &put, &from)?;
@@ -351,21 +389,7 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
         m.read_only = matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
             r.crewmate.is_some() && me.level < r.level && (put.ask || parent.is_some())
         }));
-        let verdict = match (&sender, &row) {
-            (Sender::Person, _) => Ok(()),
-            _ if store.quiet => Err(quiet_now()),
-            (Sender::Agent(me) | Sender::Crewmate(me, _), Some(row)) if !m.read_only => {
-                may_write(store, me, row)
-            }
-            _ => Ok(()),
-        }
-        .and_then(|()| {
-            if by_agent {
-                limits(store, &m, now)
-            } else {
-                Ok(())
-            }
-        });
+        let verdict = may_send(hub, store, &sender, row.as_ref(), &m, now);
         if let Err(refused) = verdict {
             keep_refused(hub, store, &mut m, &refused, now);
             return Err(refused);
@@ -384,6 +408,36 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
         person_spoke(hub, put.to.as_deref(), now);
     }
     out
+}
+
+/// Whether this sender may write this message to this row now.
+fn may_send(
+    hub: &Hub,
+    store: &Store,
+    sender: &Sender,
+    row: Option<&Row>,
+    m: &Message,
+    now: u64,
+) -> Result<(), Failure> {
+    let me = match sender {
+        Sender::Person => return Ok(()),
+        Sender::Agent(me) | Sender::Crewmate(me, _) => Some(me),
+        Sender::Remote(_) => None,
+    };
+    let crewmate =
+        matches!(sender, Sender::Crewmate(..)) || row.is_some_and(|r| r.crewmate.is_some());
+    if crewmate && crewmates::others(hub) {
+        return Err(members_now());
+    }
+    if store.quiet {
+        return Err(quiet_now());
+    }
+    if let (Some(me), Some(row)) = (me, row)
+        && !m.read_only
+    {
+        may_write(store, me, row)?;
+    }
+    limits(store, m, now)
 }
 
 /// The person sees what was stopped, once per pair and reason in ten minutes: a loop does not fill the list.

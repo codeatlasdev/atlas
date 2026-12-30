@@ -36,7 +36,7 @@ fn spawn(dir: &Path, env: &[(&str, &str)]) -> Daemon {
 async fn start(dir: &Path, env: &[(&str, &str)]) -> (Daemon, HostClient) {
     let mut d = spawn(dir, env);
     for _ in 0..400 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await {
             return (d, c);
         }
         if let Some(status) = d.0.try_wait().unwrap() {

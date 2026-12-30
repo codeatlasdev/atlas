@@ -649,4 +649,14 @@ curl -s -X POST "http://127.0.0.1:${ATLAS_HOOK_PORT}/hook/claude" -H "X-Atlas-Ho
         (1, Some("more_power")),
         "{work}"
     );
+
+    // With other members, who read a crew's tasks, an agent's words do not go to a crewmate.
+    let member = json!({"name": "Bia", "role": "viewer"});
+    rig.c.call("member_add", member).await.unwrap();
+    let (code, shared) = rig.agent_cli(&a, "ask rui 'who now?'").await;
+    assert_eq!(
+        (code, shared["reason"].as_str()),
+        (1, Some("members")),
+        "{shared}"
+    );
 }

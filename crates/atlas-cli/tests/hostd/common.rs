@@ -19,6 +19,8 @@ impl Drop for Daemon {
     }
 }
 
+/// Every suite connects as `desktop`, the person's app: an agent running the tests would else be an agent to hostd,
+/// which refuses it to type into a terminal it cannot prove is its business.
 pub async fn start(dir: &Path) -> (Daemon, HostClient) {
     let child = Command::new(BIN)
         .args(["hostd", "--dir"])
@@ -30,7 +32,7 @@ pub async fn start(dir: &Path) -> (Daemon, HostClient) {
         .unwrap();
     let d = Daemon(child);
     for _ in 0..100 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await {
             return (d, c);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -82,7 +84,7 @@ impl Drop for Pid {
 
 pub async fn connect_retry(dir: &Path, pid_not: u64) -> HostClient {
     for _ in 0..200 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await
             && let Ok(i) = c.call("info", json!({})).await
             && i["pid"].as_u64() != Some(pid_not)
         {
@@ -140,7 +142,7 @@ pub async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
 /// and the token are ready, so "the file exists" raced into `connection refused` under load
 /// (it failed the v1.5.0-alpha.9 release run).
 pub async fn connect_when_up(dir: &Path) -> HostClient {
-    connect_when_up_as(dir, "test").await
+    connect_when_up_as(dir, "desktop").await
 }
 
 /// [`connect_when_up`] under the name `client`. `desktop` is the person's own app wherever the tests run: any other name

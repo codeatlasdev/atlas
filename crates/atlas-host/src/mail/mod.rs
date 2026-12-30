@@ -125,6 +125,16 @@ impl Mail {
         );
     }
 
+    /// The connection said what kind of client it is. An agent's name only lowers: it is never taken back.
+    pub(crate) fn named(&self, id: u64, client: &str) {
+        if who::claims_an_agent(client)
+            && let Some(c) = self.conns.lock().get_mut(&id)
+        {
+            c.client = client.into();
+            c.caller = None;
+        }
+    }
+
     pub(crate) fn gone(&self, id: u64) {
         self.conns.lock().remove(&id);
     }
@@ -165,6 +175,27 @@ pub(crate) async fn caller(hub: &Arc<Hub>, id: u64) -> Caller {
         c.caller = Some(caller.clone());
     }
     caller
+}
+
+/// What connection `conn` may do without asking. `None`: it is the person. `Some(None)`: an agent whose mode hostd cannot
+/// tell. `Some(Some(level))`: an agent, ranked as [`may_write`](send::may_write) ranks it.
+pub(crate) async fn power(hub: &Arc<Hub>, conn: u64) -> Option<Option<u8>> {
+    let agent = match caller(hub, conn).await {
+        Caller::Person => return None,
+        Caller::Unknown => return Some(None),
+        Caller::Agent(agent) => agent,
+    };
+    let hub = hub.clone();
+    let level = tokio::task::spawn_blocking(move || {
+        hub.mail.with(&hub, |store| {
+            directory::rows(&hub, store, Some(&agent))
+                .into_iter()
+                .find(|r| r.key == agent.key)
+                .map(|r| r.level)
+        })
+    })
+    .await;
+    Some(level.unwrap_or(None))
 }
 
 fn refusal(reason: &str, next: &str, message: &str) -> Failure {

@@ -101,7 +101,7 @@ async fn hostd_with_a_connected_client_or_a_live_pty_does_not_idle_exit() {
 
     // Once the pty is gone and the client with it, the clock runs and it exits and cleans up: `limit` after the
     // daemon has seen both go (a look or two later), however long that takes in real time.
-    let c = HostClient::connect_dir(dir, "test").await.unwrap();
+    let c = HostClient::connect_dir(dir, "desktop").await.unwrap();
     c.call("pty_kill", json!({"pty": pty})).await.unwrap();
     drop(c);
     tokio::time::timeout(atlas_core::scaling::HANG, async {
@@ -187,7 +187,7 @@ async fn a_daemon_started_right_after_a_stop_waits_for_the_old_one_and_serves() 
         if let Some(status) = next.0.try_wait().unwrap() {
             panic!("the new daemon ended on start: {status}");
         }
-        if let Ok(client) = HostClient::connect_dir(&dir, "test").await {
+        if let Ok(client) = HostClient::connect_dir(&dir, "desktop").await {
             up = Some(client);
             break;
         }

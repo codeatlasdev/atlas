@@ -33,7 +33,7 @@ async fn start(dir: &Path) -> (Daemon, HostClient) {
         .unwrap();
     let d = Daemon(child);
     for _ in 0..100 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+        if let Ok(c) = HostClient::connect_dir(dir, "desktop").await {
             return (d, c);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -227,7 +227,7 @@ async fn ptys_exec_fs_auth_and_cold_restore_over_the_named_pipe() {
         .output()
         .unwrap();
     assert!(!second.status.success());
-    assert!(HostClient::connect_dir(dir, "test").await.is_ok());
+    assert!(HostClient::connect_dir(dir, "desktop").await.is_ok());
 
     // Restart: the exited session comes back cold with its scrollback.
     drop(c);

@@ -343,3 +343,101 @@ async fn a_call_hostd_cannot_tie_to_its_task_is_told_of_crewmates_alone() {
     assert_eq!(names(&see(true).await.unwrap()), ["shop/claude"]);
     assert_eq!(names(&see(false).await.unwrap()), Vec::<&str>::new());
 }
+
+// A crew with other members: what a crewmate writes and is told is theirs to read, so it is told nothing of mine.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_other_members_a_crewmate_sees_none_of_my_agents() {
+    let rig = Rig::new().await;
+    let id = rig.rui("shop").await;
+    assert_eq!(names(&rig.task(&id, "desktop").await), ["shop/claude"]);
+    rig.client
+        .call("member_add", json!({"name": "Bia", "role": "viewer"}))
+        .await
+        .unwrap();
+    closed(&rig, &id, "desktop", "a crew with members").await;
+}
+
+// A rename takes nobody's name, and a new name is not yet an address.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_that_renames_itself_to_anothers_name_gets_none_of_its_mail() {
+    let rig = Rig::new().await;
+    let older = rig.rui("shop").await;
+    let rename = |name: &str| json!({"id": older, "name": name});
+    rig.client
+        .call("crewmate_update", rename("Ana"))
+        .await
+        .unwrap();
+    // Names are ordered by the second they were taken in.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let real = rig.rui("shop").await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    rig.client
+        .call("crewmate_update", rename("Rui"))
+        .await
+        .unwrap();
+
+    let put = json!({"message": {"to": "Rui", "text": "for the real one"}});
+    rig.me.call("mail_put", put).await.unwrap();
+    let start = Instant::now();
+    loop {
+        let args = json!({"id": real, "limit": 5});
+        let tasks = rig.client.call("crewmate_tasks", args).await.unwrap();
+        if tasks["tasks"].as_array().is_some_and(|t| !t.is_empty()) {
+            break;
+        }
+        assert!(start.elapsed() < HANG, "the real Rui got nothing");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let put = json!({"message": {"to": "Rui-2", "text": "new name"}});
+    let refused = rig.me.call("mail_put", put).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("changed its name"),
+        "{refused:#}"
+    );
+}
+
+// A repeated `client_id` from a task that may not see the agent says nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repeated_id_tells_a_closed_task_nothing() {
+    let rig = Rig::new().await;
+    let id = rig.rui("shop").await;
+    let dir = rig.tmp.path().join("hostd");
+    let task = log_live_task(&dir, &id, "t1");
+    let hub = hub_of(&dir).await;
+    let body = json!({"pane_key": format!("crew:{id}:{task}"),
+        "args": {"to": "shop/claude", "text": "hi", "client_id": "k1"}});
+    let send = |bound| {
+        let (hub, id, body) = (hub.clone(), id.clone(), body.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::mail::crewmates::route(&hub, &id, &body, true, bound)
+        })
+    };
+    assert_eq!(send(true).await.unwrap().unwrap()["to"], "shop/claude");
+    let closed = send(false).await.unwrap();
+    assert!(closed.is_err(), "{closed:?}");
+}
+
+// A project turned off stays off in a checkout that is also a clone of another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checkout_with_a_remote_that_was_turned_off_stays_hidden() {
+    let rig = Rig::new().await;
+    let shop = rig.tmp.path().join("shop");
+    let ok = std::process::Command::new("git")
+        .args([
+            "remote",
+            "add",
+            "upstream",
+            "https://github.com/codeatlasdev/other",
+        ])
+        .current_dir(&shop)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let only = rig.tmp.path().join("only-shop");
+    repo(&only, "https://github.com/codeatlasdev/shop");
+    let id = rig.rui("other").await;
+    assert_eq!(names(&rig.task(&id, "desktop").await), ["shop/claude"]);
+    let off = json!({"cwd": only, "on": false});
+    rig.me.call("mail_crew_sees", off).await.unwrap();
+    closed(&rig, &id, "desktop", "one of its remotes is off").await;
+}

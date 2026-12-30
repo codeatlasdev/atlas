@@ -354,7 +354,7 @@ async fn the_service_restarts_a_killed_hostd_and_not_a_stopped_one() {
     wait_for("the job to leave", || s.job_pid().is_none()).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(s.job_pid().is_none(), "a clean stop was restarted");
-    assert!(HostClient::connect_dir(&s.dir, "test").await.is_err());
+    assert!(HostClient::connect_dir(&s.dir, "desktop").await.is_err());
 
     let started = Instant::now();
     s.ok(&["term", "ls"]);

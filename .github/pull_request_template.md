@@ -2,6 +2,10 @@
 
 <!-- What does this change, and why? Link the issue it closes: "Closes #123". Open this as a draft until it is ready for review. -->
 
+## Which part of the product
+
+<!-- One sentence each, from docs/product.md: which part of a project it serves and for whom; what it joins, replaces or removes. A fix or a chore writes "fix" or "chore". -->
+
 ## How it was tested
 
 <!-- Tests added or changed, and anything you ran by hand. -->

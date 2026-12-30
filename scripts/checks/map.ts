@@ -134,6 +134,7 @@ export const IGNORE: string[] = [
 	".editorconfig",
 	".github/CODEOWNERS",
 	".github/ISSUE_TEMPLATE/**",
+	".github/pull_request_template.md",
 	"assets/**",
 ];
 

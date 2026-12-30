@@ -367,13 +367,6 @@ impl Dialer {
         d
     }
 
-    /// Look short codes up at `at` (a test's folder).
-    #[doc(hidden)]
-    pub fn with_rendezvous(mut self, at: Rendezvous) -> Self {
-        self.rendezvous = at;
-        self
-    }
-
     /// Who shows the short code `typed`.
     pub async fn find(&self, typed: &str) -> Result<Found, DialError> {
         let code = short_code::normalize(typed).ok_or_else(|| {

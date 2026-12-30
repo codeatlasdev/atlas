@@ -84,7 +84,7 @@
 	"crew_workspace_empty_connecting": "Connecting to your crew…",
 	"crew_workspace_empty_no_server": "A crewmate lives on this computer, or on a server of yours where it works around the clock.",
 	"crew_workspace_empty_nobody": "Nobody is on your crew yet.",
-	"crew_workspace_empty_recruit_a_crewmate": "Recruit a crewmate",
+	"crew_workspace_empty_recruit_a_crewmate": "New crewmate",
 	"crew_workspace_github_accounts_check_failed": "Could not check GitHub: {reason}",
 	"crew_workspace_github_accounts_connecting": "Connecting…",
 	"crew_workspace_github_accounts_disconnect": "Disconnect",

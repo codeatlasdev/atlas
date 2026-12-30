@@ -14,6 +14,7 @@
 		Plug2,
 		Pause,
 		Play,
+		Plug,
 		Plus,
 		RotateCw,
 		FolderPlus,
@@ -26,6 +27,7 @@
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { connectedIntegrationIds } from "#lib/crew/integrations.ts";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import ServerConnect from "#lib/place/ServerConnect.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { pauseSwitch, togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
 	import { readRole } from "#lib/crew/people/people.svelte.ts";
@@ -93,7 +95,13 @@
 
 	/** A server that lists a crewmate twice still shows it once. */
 	const oneEach = <T extends { id: string }>(list: T[]) => dedupeBy(list, (c) => c.id);
+
+	let connecting = $state(false);
 </script>
+
+{#if connecting}
+	<ServerConnect onclose={() => (connecting = false)} />
+{/if}
 
 <section class="computers" aria-labelledby="computers-title">
 	<ViewHeader>
@@ -174,6 +182,10 @@
 				<DropdownMenuItem onclick={() => crewOnboarding.openAt("connect")}>
 					{#snippet icon()}<Server size={13} />{/snippet}
 					{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => (connecting = true)}>
+					{#snippet icon()}<Plug size={13} />{/snippet}
+					{m.place_computers_connect_ready()}
 				</DropdownMenuItem>
 			</DropdownMenu>
 		{/snippet}

@@ -33,7 +33,9 @@
 		const s = seed;
 		return untrack(() => {
 			const kept = crewNav.recruiting;
-			if (kept?.held && (kept.resumable || !s.hostKey || s.hostKey === kept.hostKey)) return kept;
+			// Never another project's: its crewmate would be made there.
+			const same = !s.project || s.project.path === kept?.projectPath;
+			if (kept?.held && same && (kept.resumable || !s.hostKey || s.hostKey === kept.hostKey)) return kept;
 			return (crewNav.recruiting = new RecruitFlow(
 				s,
 				ws.doc.worktrees.map((w) => ({ name: w.name, path: w.path, branch: w.branch || undefined })),

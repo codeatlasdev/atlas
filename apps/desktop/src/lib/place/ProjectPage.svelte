@@ -11,7 +11,7 @@
 	 */
 	import { onMount, untrack } from "svelte";
 	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
-	import { ArrowUp, ChevronRight, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
+	import { ArrowUp, ChevronRight, Columns3, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { showView } from "#lib/crew/crewViews.ts";
 	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
@@ -20,6 +20,7 @@
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { hostingPlaces } from "#lib/place/places.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { runOn } from "#lib/computers/runOn.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -71,7 +72,15 @@
 	// The tasks of the project's crewmates, read when the page shows them and again when the team changes.
 	const teamList = $derived([...teamKeys].sort().join("\n"));
 	$effect(() => {
-		if (teamList) untrack(() => void crew.loadBoardTasks());
+		if (!teamList) return;
+		// Watched while the page shows them, as the board does: what a crewmate takes or ends moves its row.
+		untrack(() => {
+			crew.boardOpen = true;
+			void crew.loadBoardTasks();
+		});
+		return () => {
+			crew.boardOpen = false;
+		};
 	});
 	onMount(() => {
 		void crew.loadAttention();
@@ -106,13 +115,16 @@
 	};
 
 	const here = $derived(upperFirst(m.common_os_your_computer()));
+	/** The computer a worktree is on, by its name; this one says so. */
+	function computerOf(id: string): string {
+		const at = store.projects.find((p) => p.id === id);
+		return computers.elsewhere(at?.computer)?.name ?? at?.host?.replace(/^ssh:/, "") ?? here;
+	}
 	function where(row: Row): string {
 		if (row.kind === "crew") return row.mate.hostKey ? row.mate.hostName : here;
 		const id = row.kind === "agent" ? row.agent.at : row.entry.worktreeId;
 		const w = ws.worktree(id);
-		const at = store.projects.find((p) => p.id === id);
-		const host = computers.elsewhere(at?.computer)?.name ?? at?.host?.replace(/^ssh:/, "");
-		return w && !w.isMain ? `${host ?? here} · ${w.name}` : (host ?? here);
+		return w && !w.isMain ? `${computerOf(id)} · ${w.name}` : computerOf(id);
 	}
 
 	function open(row: Row) {
@@ -136,19 +148,26 @@
 			builtinAgent(agents.defaultAgent)?.label ??
 			agents.defaultAgent,
 	);
+	/** Where the box starts it: the project's selected worktree, else the project. */
+	const target = $derived(ws.selected?.repoId === project?.id ? ws.selected!.id : (project?.id ?? ""));
+	/** The computer named under the box: the one `Run on` chose for it, which is where it will start. */
+	const startsOn = $derived.by(() => {
+		if (!computers.several) return computerOf(target);
+		const chosen = runOn(target, store.projects, computers.list, computers.remembered, Date.now()).chosen;
+		return chosen && !chosen.computer.here ? chosen.computer.name : computerOf(target);
+	});
 	async function ask(e: SubmitEvent) {
 		e.preventDefault();
 		if (!project) return;
 		const repo = project.id;
-		const id = ws.selected?.repoId === repo ? ws.selected.id : repo;
 		// Where `Run on` says; what was typed stays in the box when nothing can start there.
 		const { startIn } = await import("#lib/computers/startIn.ts");
-		const there = await startIn(id);
+		const there = await startIn(target);
 		if (!there) return;
 		toWorkbench(there);
 		const prompt = drafts[repo]?.trim();
-		void agents.launch(there, undefined, prompt ? { prompt } : { ask: true });
-		drafts[repo] = "";
+		// The words go only once an agent has them: a launch that fails keeps them.
+		if (await agents.launch(there, undefined, prompt ? { prompt } : { ask: true })) drafts[repo] = "";
 	}
 	const serverKeys = $derived([...new Set(mates.map((mate) => mate.hostKey))]);
 	$effect(() => {
@@ -193,6 +212,10 @@
 								<Ellipsis size={16} aria-hidden="true" />
 							</button>
 						{/snippet}
+						<DropdownMenuItem onclick={() => showView("board")}>
+							{#snippet icon()}<Columns3 size={13} />{/snippet}
+							{m.crew_workspace_view_bar_board()}
+						</DropdownMenuItem>
 						<DropdownMenuItem onclick={() => showView("organization")}>
 							{#snippet icon()}<Network size={13} />{/snippet}
 							{m.crew_org_title()}
@@ -257,7 +280,7 @@
 					/>
 					<span class="with">
 						<AgentLogo agent={agents.defaultAgent} size={13} />
-						{agentLabel} · {here}
+						{agentLabel} · {startsOn}
 					</span>
 					<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
 						<ArrowUp size={15} />

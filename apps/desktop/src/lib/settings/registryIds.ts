@@ -462,9 +462,6 @@ export const IDS = [
 						items: [{ id: "crew-servers" }],
 					},
 					{
-						items: [{ id: "crew-add" }],
-					},
-					{
 						items: [{ id: "crew-github" }],
 					},
 					{

@@ -82,10 +82,13 @@
 			{#snippet icon()}<Bot size={13} />{/snippet}
 			{m.shell_commands_new_agent_session()}
 		</DropdownMenuItem>
-		<DropdownMenuItem onclick={() => start("atlas::NewAgentChat")}>
-			{#snippet icon()}<MessageSquarePlus size={13} />{/snippet}
-			{m.project_chat_new()}
-		</DropdownMenuItem>
+		<!-- A chat runs on this computer: a project over SSH has none to offer. -->
+		{#if !project.host}
+			<DropdownMenuItem onclick={() => start("atlas::NewAgentChat")}>
+				{#snippet icon()}<MessageSquarePlus size={13} />{/snippet}
+				{m.project_chat_new()}
+			</DropdownMenuItem>
+		{/if}
 		<DropdownMenuItem onclick={() => start("workspace::NewTerminal")}>
 			{#snippet icon()}<SquareTerminal size={13} />{/snippet}
 			{m.shell_commands_new_terminal()}

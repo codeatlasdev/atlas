@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // The project's page on the real stores: what waits, who works, and nothing about a team while there is none.
@@ -38,6 +38,7 @@ let done;
 afterEach(() => {
 	done?.();
 	done = undefined;
+	crew.dispose();
 });
 afterAll(() => {
 	[ws.doc.worktrees, ws.doc.tabs, ws.doc.feed, store.projects, store.selected, ws.view, crew.servers] = saved;
@@ -60,7 +61,11 @@ async function render(servers) {
 		},
 	];
 	ws.doc.feed = [];
-	agents.status.ask = { state: "blocked", state_started_at: Date.now(), last_message: "Allow: git push" };
+	agents.status.ask = {
+		state: "blocked",
+		state_started_at: Date.now(),
+		last_message: "Allow: git push",
+	};
 	crew.servers = servers;
 	ws.view = "project";
 	const target = document.createElement("div");
@@ -121,6 +126,66 @@ test("alone, the first crewmate is offered in one row that can be said no to for
 	done();
 	expect((await render(servers)).querySelector(".invite")).toBeNull();
 	localStorage.clear();
+});
+
+const zoro = {
+	id: "z",
+	name: "Zoro",
+	role: "",
+	agent: "omp",
+	approval: "ask",
+	state: "working",
+	status: "active",
+	queued: 0,
+	project: { kind: "git", url: "git@github.com:acme/shop.git" },
+};
+const box = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [zoro] }];
+
+test("while the page lists a crewmate's work, what it takes or ends is read again", async () => {
+	const read = spyOn(crew, "refreshCrewmateBoardTasks").mockImplementation(async () => {});
+	const push = () => crew.onHostEvent({ host: "ssh:box", ev: "crewmate_task", crewmate_id: "z", task: null });
+	await render(box);
+	await push();
+	expect(read).toHaveBeenCalledWith("z");
+	done();
+	done = undefined;
+	read.mockClear();
+	await push();
+	expect(read).not.toHaveBeenCalled();
+	read.mockRestore();
+});
+
+test("the words in the box stay until an agent has them", async () => {
+	const launch = spyOn(agents, "launch").mockResolvedValue(undefined);
+	const page = await render([]);
+	const field = page.querySelector("form textarea, form input");
+	const send = async () => {
+		field.value = "fix the build";
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		field.closest("form").dispatchEvent(new Event("submit", { cancelable: true }));
+		await new Promise((r) => setTimeout(r, 20));
+		flushSync();
+	};
+	await send();
+	expect(launch).toHaveBeenCalled();
+	ws.view = "project";
+	expect(field.value).toBe("fix the build");
+	launch.mockResolvedValue({ id: "t" });
+	await send();
+	expect(field.value).toBe("");
+	launch.mockRestore();
+});
+
+test("a project over SSH names that computer and offers no chat", async () => {
+	const page = await render([]);
+	store.projects = [
+		{ id: "shop", name: "shop", kind: "project", root: "/p/shop", parent: null, host: "ssh:far" },
+	];
+	await tick();
+	flushSync();
+	expect(page.querySelector("form").textContent).toContain("far");
+	expect(document.body.textContent).not.toContain("New chat");
 });
 
 test("a chosen computer that cannot be read: the words stay in the box and nothing starts", async () => {

@@ -1,6 +1,6 @@
 {
 	"shell_chrome_agent_state_idle": "Idle",
-	"shell_chrome_agent_state_needs_you": "Needs you",
+	"shell_chrome_agent_state_needs_you": "Waiting for you",
 	"shell_chrome_agent_state_working": "Working",
 	"shell_chrome_corner_notice_dismiss": "Dismiss",
 	"shell_chrome_corner_stack_hidden_count": "+{count} more",

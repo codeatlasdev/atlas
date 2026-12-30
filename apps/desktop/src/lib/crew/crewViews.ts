@@ -4,6 +4,7 @@
  * Kept free of components and messages.
  */
 import { crewView, type CrewView } from "#lib/crew/crewView.svelte.ts";
+import { crew } from "#lib/stores/crew.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 
@@ -11,5 +12,7 @@ import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 export function showView(view: CrewView): void {
 	crewNav.dropPanel();
 	crewView.value = view;
+	// The crewmate that was open last comes back at once, before a caller that would pick the first one.
+	if (view === "chat" && !crew.selected) void crew.restoreSelection();
 	ws.view = "crew";
 }

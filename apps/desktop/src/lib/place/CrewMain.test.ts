@@ -65,6 +65,40 @@ async function render() {
 	return target;
 }
 
+// Coming back to the last crewmate read as one chosen, so the panel just asked for was closed under the person. It
+// stays first in the file: the store restores once.
+test("an opened panel stays when the servers answer: the last crewmate is not restored over it", async () => {
+	const { saveLastOpen } = await import("#lib/crew/lastOpen.ts");
+	saveLastOpen(localStorage, { hostKey: "", crewmateId: "a", hostName: "This computer" });
+	crew.selected = null;
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true, conn: "loading" }];
+	crewNav.openRecruit({ hostKey: "" });
+	const target = await render();
+	crew.servers = [{ key: "", name: "This computer", crewmates: [mate("a", "Ana")], ok: true, conn: "ok" }];
+	await settle();
+	expect(shown(target)).toEqual(["recruit"]);
+	expect(crew.selected).toBeNull();
+	// Closed, the crewmate comes back.
+	crewNav.closePanel();
+	await settle();
+	expect(crew.selected?.crewmateId).toBe("a");
+});
+
+test("the first-run tour does not open over a panel", async () => {
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
+	crewOnboarding.open = false;
+	localStorage.removeItem("crew:onboarding:seen");
+	crew.selected = null;
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [], ok: true, conn: "loading" }];
+	crewNav.openRecruit({ hostKey: "ssh:box" });
+	const target = await render();
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [], ok: true, conn: "ok" }];
+	await settle();
+	expect(shown(target)).toEqual(["recruit"]);
+	expect(crewOnboarding.open).toBe(false);
+	localStorage.setItem("crew:onboarding:seen", "1");
+});
+
 test("the profile panel covers the chat with the props it was opened with, and closing it brings the chat back", async () => {
 	const target = await render();
 	expect(shown(target)).toEqual(["chat"]);

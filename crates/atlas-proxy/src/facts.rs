@@ -58,6 +58,6 @@ pub(crate) fn next_step(service: &str, state: Option<&str>) -> String {
             format!("it is not running: atlas_start_service {service}")
         }
         Some("starting") => format!("it is still starting: atlas_wait_ready service={service}"),
-        _ => format!("atlas_logs service={service} level=error, or atlas dev --status"),
+        _ => format!("atlas_logs service={service} level=error, or atlas dev status"),
     }
 }

@@ -13,6 +13,7 @@ use super::holder::{Holder, Transcripts};
 use super::run::Git;
 use super::trees::{AgainstBase, Listed, against_base, base_of, containing, list, processes};
 use super::{Base, OnBase, activity, all, folder, overlap};
+use crate::worktrees::repo::Caller;
 
 const NAMED: usize = 3;
 const FILES: usize = 2;
@@ -129,14 +130,32 @@ async fn note(cwd: &Path, home: &Path, soft: Instant) -> Option<String> {
     if !committed.is_empty() && note.landed(&trees[me]).await {
         committed.clear();
     }
-    let mine: BTreeSet<&str> = loose.iter().chain(&committed).map(|f| area(f)).collect();
+    let files: Vec<&str> = loose.iter().chain(&committed).map(String::as_str).collect();
+    let board = crate::board::note(cwd, &files, &Caller::from_env(|k| std::env::var(k).ok()));
+    let mine: BTreeSet<&str> = files.iter().map(|f| area(f)).collect();
+    let near = near_note(&note, &trees, me, home, &mine, soft).await;
+    match (board, near) {
+        (Some(board), Some(near)) => Some(format!("{board}\n{near}")),
+        (board, near) => board.or(near),
+    }
+}
+
+/// The other worktrees that change files in the folders of `mine`.
+async fn near_note(
+    note: &Note<'_>,
+    trees: &[Listed],
+    me: usize,
+    home: &Path,
+    mine: &BTreeSet<&str>,
+    soft: Instant,
+) -> Option<String> {
     if mine.is_empty() {
         return None;
     }
-    let near = note.candidates(&trees, me, home);
+    let near = note.candidates(trees, me, home);
     let mut found: Vec<(usize, BTreeSet<String>)> = Vec::new();
     // Commits first: they are cheap. Then what is loose, for as long as there is time.
-    let (note, mine) = (&note, &mine);
+
     for (i, chunk) in near.chunks(8).enumerate() {
         let hits = all(chunk.iter().map(|t| async move {
             let files = shared(&note.committed(t).await, mine);

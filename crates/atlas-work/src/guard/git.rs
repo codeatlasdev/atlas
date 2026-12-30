@@ -29,6 +29,17 @@ const MUTATES_TREE: &[&str] = &[
 
 pub(super) const MERGE_REFUSED: &str = "refused: agents never merge a pull request (no `gh pr merge`, no `bun run pr:merge`, no API merge, no auto-merge). Leave it open and tell the maintainer it is ready; a maintainer merges it. `bun run pr:merge <N> --dry-run` is fine: it only prints what it would do.";
 
+const BOARD_REFUSED: &str = "refused: the board of the repository is written by Atlas only: `atlas work hold`, `release`, `claim` or `known`.";
+
+/// A push that writes the board's ref by hand.
+fn board_verdict(ctx: &Ctx, dests: &[String]) -> Verdict {
+    let board = |d: &String| d.starts_with("refs/atlas/") || d == "atlas/board";
+    if dests.iter().any(board) {
+        return ctx.deny(Action::Push, BOARD_REFUSED.into());
+    }
+    None
+}
+
 /// A short-option cluster (`-fd`) containing `short`.
 fn cluster(a: &str, short: &[char]) -> bool {
     a.len() > 1
@@ -103,6 +114,9 @@ fn push_verdict(ctx: &Ctx, args: &[String], dir: &Path) -> Verdict {
         let named = if dst.is_empty() { src } else { dst };
         let dest = if named == "HEAD" { &current } else { named };
         dests.push(dest.strip_prefix("refs/heads/").unwrap_or(dest).to_string());
+    }
+    if let v @ Some(_) = board_verdict(ctx, &dests) {
+        return v;
     }
     for dest in &dests {
         if protected(dest) || dest.contains('*') {
@@ -440,6 +454,22 @@ pub(super) fn gh_verdict(ctx: &Ctx, args: &[String], cwd: &Path) -> Verdict {
         return merge();
     }
     let upper = text.to_uppercase();
+    let writes = text.contains("updateRef")
+        || args.iter().any(|a| {
+            ["-f", "-F", "--field", "--raw-field", "--input"]
+                .iter()
+                .any(|f| a.starts_with(f))
+        })
+        || ["-X", "--METHOD"].iter().any(|flag| {
+            ["", " ", "="].iter().any(|sep| {
+                ["POST", "PATCH", "PUT", "DELETE"]
+                    .iter()
+                    .any(|m| upper.contains(&format!("{flag}{sep}{m}")))
+            })
+        });
+    if writes && text.contains("refs/atlas/") {
+        return ctx.deny(Action::Push, BOARD_REFUSED.into());
+    }
     let deletes = ["-X", "--METHOD"].iter().any(|flag| {
         ["", " ", "="]
             .iter()

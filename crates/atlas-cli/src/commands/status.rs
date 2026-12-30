@@ -495,6 +495,11 @@ fn render(out: Out, doc: &Document, every: bool) -> String {
         }
         lines.push(out.line(Mark::Done, &t!("cmd_status_quiet")));
     }
+    let board = super::work_board::lines(out, &doc.board, every);
+    if !board.is_empty() {
+        lines.push(String::new());
+        lines.extend(board);
+    }
     counts(out, doc, every, &mut lines);
     troubles(out, doc, &mut lines);
     lines.push(String::new());
@@ -557,6 +562,7 @@ mod tests {
                 failed_services: None,
             },
             missing: Vec::new(),
+            board: Vec::new(),
         };
 
         let said = render(Out::plain(), &doc, false);

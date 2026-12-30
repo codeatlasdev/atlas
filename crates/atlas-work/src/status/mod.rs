@@ -78,6 +78,8 @@ pub struct Document {
     pub rows: Vec<Row>,
     pub machine: Machine,
     pub missing: Vec<Missing>,
+    /// The holds, claims and known failures of the board of the repository that have not ended.
+    pub board: Vec<crate::board::Entry>,
 }
 
 #[derive(Debug, Serialize)]
@@ -89,7 +91,7 @@ pub struct Base {
 
 #[derive(Debug, Serialize)]
 pub struct Missing {
-    /// `github`, `hostd`, `git`, `base` or `services`.
+    /// `github`, `hostd`, `git`, `base`, `board` or `services`.
     pub source: &'static str,
     pub detail: String,
 }
@@ -284,6 +286,8 @@ pub async fn status(cwd: &Path, opts: Options) -> Result<Document, Unreadable> {
         repo.as_path()
     };
     let mut missing = Vec::new();
+    // Beside everything else, so it costs no time of its own.
+    let refresh = crate::board::Refresh::start(repo);
     let paths: Vec<&str> = trees.iter().map(|t| t.path.as_str()).collect();
     // Before any git child of ours works inside a worktree.
     let inside = processes(&paths);
@@ -350,13 +354,34 @@ pub async fn status(cwd: &Path, opts: Options) -> Result<Document, Unreadable> {
     prove(&seen, &mut rows).await;
     rows.sort_by_key(|r| (r.group, std::cmp::Reverse(r.last_activity)));
     let machine = machine(seen.repo, opts.failed_services, &mut missing);
+    let board = board_of(refresh, seen.repo, &mut missing);
     Ok(Document {
         ok: true,
+        board,
         machine,
         base,
         rows,
         missing,
     })
+}
+
+/// The board as of now; a fetch still under way ends on its own and the next command reads it.
+fn board_of(
+    refresh: crate::board::Refresh,
+    repo: &Path,
+    missing: &mut Vec<Missing>,
+) -> Vec<crate::board::Entry> {
+    let unread = refresh.wait(std::time::Duration::from_millis(40));
+    let read = crate::board::read(repo);
+    if let Some(detail) = unread.or_else(|| read.as_ref().err().cloned()) {
+        missing.push(Missing {
+            source: "board",
+            detail,
+        });
+    }
+    let now = crate::board::now();
+    read.map(|b| b.active(now).cloned().collect())
+        .unwrap_or_default()
 }
 
 /// What every step of one reading shares.

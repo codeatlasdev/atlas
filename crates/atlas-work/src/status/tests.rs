@@ -758,3 +758,41 @@ async fn a_proved_tree_is_ready_to_land() {
     assert_eq!(said(&d, "proved").0, "unproven");
     assert!(!row(&d, "proved").proof.as_ref().unwrap().fresh);
 }
+
+#[tokio::test]
+async fn what_another_computer_claimed_is_in_the_status_and_an_offline_remote_is_named() {
+    let r = Repo::new();
+    git(&r.at(), &["clone", "-q", "origin.git", "other"]);
+    let by = crate::board::By {
+        name: "ana".into(),
+        ..Default::default()
+    };
+    crate::board::claim(&r.at().join("other"), &by, &["docs".into()], "", 3600).unwrap();
+    // The fetch may outlive the first command; the next one reads it.
+    let mut claims = Vec::new();
+    for _ in 0..100 {
+        claims = r.status().await.board;
+        if !claims.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(claims[0].paths, ["docs"]);
+
+    std::fs::rename(r.at().join("origin.git"), r.at().join("gone.git")).unwrap();
+    std::fs::remove_file(r.main.join(".git/atlas-board.fetched")).unwrap();
+    let mut d = r.status().await;
+    for _ in 0..100 {
+        if d.missing.iter().any(|m| m.source == "board") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        d = r.status().await;
+    }
+    assert!(
+        d.missing.iter().any(|m| m.source == "board"),
+        "{:?}",
+        d.missing
+    );
+    assert_eq!(d.board.len(), 1, "the last known copy stands");
+}

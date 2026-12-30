@@ -30,6 +30,37 @@ pub(crate) fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<Str
     }
 }
 
+/// A commit of `tree` with no parent, by exactly this author: what the environment or the config says of who is
+/// running does not get into it, nor the time zone.
+pub(crate) fn commit_tree(
+    dir: &Path,
+    tree: &str,
+    message: &str,
+    name: &str,
+    email: &str,
+) -> Result<String, String> {
+    let mut c = Command::new("git");
+    c.arg("-C")
+        .arg(dir)
+        .args(["commit-tree", tree, "-m", message])
+        .env("TZ", "UTC")
+        .env_remove("GIT_AUTHOR_DATE")
+        .env_remove("GIT_COMMITTER_DATE")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_COMMON_DIR")
+        .no_window();
+    for who in ["AUTHOR", "COMMITTER"] {
+        c.env(format!("GIT_{who}_NAME"), name)
+            .env(format!("GIT_{who}_EMAIL"), email);
+    }
+    let out = c.output().map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub(super) fn merge_base(root: &Path, base: Option<&str>) -> Result<String, String> {
     atlas_core::affected::merge_base(base, &|args| run(root, args, None))
 }

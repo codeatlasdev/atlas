@@ -1,0 +1,23 @@
+{
+	"cmd_work_board_claim_done": "after atlas work claim",
+	"cmd_work_board_claimed": "status: paths someone says they are working on",
+	"cmd_work_board_failed": "any other failure",
+	"cmd_work_board_held": "status: a hold on the repository",
+	"cmd_work_board_hold_done": "after atlas work hold",
+	"cmd_work_board_hold_too_long": "refusal of atlas work hold",
+	"cmd_work_board_known": "status: a failure already recorded",
+	"cmd_work_board_known_beside": "check and land: beside a failed check",
+	"cmd_work_board_known_done": "after atlas work known",
+	"cmd_work_board_not_yours": "refusal of atlas work release",
+	"cmd_work_board_nothing": "atlas work release with nothing held",
+	"cmd_work_board_refused": "the remote forbids the ref",
+	"cmd_work_board_release_next": "beside the release command",
+	"cmd_work_board_released": "after atlas work release",
+	"cmd_work_board_unreachable": "offline",
+	"cmd_work_board_unread": "check could not fetch the board",
+	"cmd_work_board_who_agent": "who wrote an entry of the board: an agent",
+	"cmd_work_board_who_agent_of": {
+		"description": "Who wrote on the board of a public repository, which names no computer"
+	},
+	"cmd_work_board_who_person": "who wrote an entry of the board: a person"
+}

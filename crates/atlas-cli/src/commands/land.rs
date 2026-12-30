@@ -168,6 +168,9 @@ fn failed_check(out: Out, o: &atlas_work::check::Outcome) -> Option<String> {
         text.push_str("\n    ");
         text.push_str(line);
     }
+    if let Some(found) = &o.known {
+        text.push_str(&format!("\n    {}", out.dim(&super::check::known(found))));
+    }
     if let Some(log) = &o.log {
         let said = t!("cmd_check_log", path = say::path(log));
         text.push_str(&format!("\n    {}", out.dim(&said)));

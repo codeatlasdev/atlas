@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "108e9caaefe08961260bf37982d0f4d0504a2b23"
+source_sha: "57b5ff5c352a3c3e7cf593b14222180a83aa850f"
 translation: machine
 ---
 
@@ -198,6 +198,25 @@ Antes de enviar para a base ou fazer o merge, todos os checks do GitHub daquele 
 Uma mudança que para não para as outras: ela traz o código, os arquivos e o próximo comando (`land.conflict`, `land.check_failed`, `land.checks_failed`, `land.merge_refused`, …), e o código de saída é 1. Nada sobre o andamento é guardado: depois de um kill, o mesmo comando faz só o que falta. Uma verificação que falha e depois passa nos mesmos bytes aparece como `flaky`, com os dois logs. `--list` mostra o que ainda não está na base e o motivo: os branches das suas worktrees e dos pull requests abertos, com uma única pergunta ao GitHub.
 
 No [nível estrito](configuration.md#agents) do guard, um agente sem a autorização da pessoa não faz merge (`merge`) nem push para uma base protegida (`push`): a mudança termina `ready` com `land.no_grant`. Uma mudança que altera como ela é verificada (o bloco `affected:`, ou um arquivo que o `affected.command` cita) avisa (`edits_checks`), e nesse caso a autorização não vale: uma pessoa a integra (`land.edits_checks`).
+
+### `atlas work hold`, `release`, `claim`, `known`
+
+```
+atlas work hold "<motivo>" [--for 2h] [--json]
+atlas work release [<caminho reservado|check>] [--json]
+atlas work claim <caminho|glob>… [--why <texto>] [--for 1d] [--json]
+atlas work known <check|teste> "<motivo>" [--issue N] [--for 30d] [--json]
+```
+
+Todo computador e pessoa com acesso de push ao `origin` vê o mesmo quadro, sem servidor: um JSON pequeno em uma ref desse remoto, `refs/atlas/board`, que só o Atlas grava. `status`, `check` e `land` o leem; sem conexão, usam a última cópia e avisam.
+
+- `hold`: o `land` recusa em todos os clones, dizendo quem, por quê e até quando. Um agente retém por no máximo 2 h e libera o que é dele; uma pessoa libera qualquer um.
+- `claim`: aparece no `status` e no aviso que um agente lê ao começar. É um aviso, nunca um bloqueio.
+- `known`: um check ou teste que falha diz ao lado desde quando a falha é conhecida. Ele continua falhando.
+
+Entradas encerradas saem na próxima gravação; o quadro guarda no máximo 200.
+
+Num repositório que não é privado no GitHub (ou quando isso não pode ser perguntado: sem conexão, sem `gh`, outro host) o quadro não leva nome de computador, e-mail nem sessão: só o nome do git e um id aleatório.
 
 ## `atlas dev`
 

@@ -25,6 +25,9 @@ pub enum WorkCommands {
     Land(super::land::LandArgs),
 
     #[command(flatten)]
+    Board(super::work_board::BoardCommands),
+
+    #[command(flatten)]
     Tree(super::wt::WtCommands),
 }
 
@@ -36,6 +39,7 @@ impl AtlasCommand for WorkCommands {
             Self::Run(args) => args.run().await,
             Self::Check(args) => args.run().await,
             Self::Land(args) => args.run().await,
+            Self::Board(command) => command.run().await,
             Self::Tree(command) => command.run().await,
         }
     }

@@ -441,3 +441,26 @@ fn affected_answers_from_the_declared_checks() {
     assert_eq!(v["files"], json!(["b/code.txt"]));
     assert_eq!(v["tasks"], json!(["b"]));
 }
+
+#[test]
+fn a_known_failure_says_since_when_and_still_fails() {
+    let p = Project::new("affected:\n  checks:\n    - { id: unit, run: 'false', match: ['**'] }\n");
+    let by = crate::board::By {
+        name: "ana".into(),
+        computer: "linux".into(),
+        ..Default::default()
+    };
+    // The board needs a remote: the repository itself, as its own origin.
+    p.git(&["remote", "add", "origin", &p.root.to_string_lossy()]);
+    crate::board::known(&p.root, &by, "unit", "flaky on Linux", Some(7), 3600).unwrap();
+    p.write("a/code.txt", "two");
+    let r = p.run_with(|_| {});
+    assert!(!r.ok);
+    assert_eq!(r.checks[0].status, Status::Failed);
+    let known = r.checks[0].known.as_ref().unwrap();
+    assert_eq!(
+        (known.why.as_str(), known.issue),
+        ("flaky on Linux", Some(7))
+    );
+    assert!(known.since.starts_with("20"), "{}", known.since);
+}

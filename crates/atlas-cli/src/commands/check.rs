@@ -152,6 +152,17 @@ fn lock(board: &Mutex<Board>) -> MutexGuard<'_, Board> {
     board.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `known since …`, beside a failure that is on the board of the repository.
+pub(super) fn known(k: &check::Known) -> String {
+    let issue = k.issue.map(|n| format!(" (#{n})")).unwrap_or_default();
+    t!(
+        "cmd_work_board_known_beside",
+        since = k.since.as_str(),
+        by = super::work_board::who(&k.by),
+        why = format!("{}{issue}", k.why)
+    )
+}
+
 /// What is said about a check as it ends: nothing for one that passed within its budget, unless `every`.
 fn describe(out: Out, o: &Outcome, every: bool) -> Option<String> {
     let id = out.strong(&o.id);
@@ -198,6 +209,9 @@ fn describe(out: Out, o: &Outcome, every: bool) -> Option<String> {
             for line in tail(o.tail.as_deref().unwrap_or_default()) {
                 text.push_str("\n    ");
                 text.push_str(line);
+            }
+            if let Some(found) = &o.known {
+                text.push_str(&format!("\n    {}", dim(known(found))));
             }
             if let Some(log) = &o.log {
                 let said = t!("cmd_check_log", path = say::path(log));
@@ -308,6 +322,10 @@ fn summary(out: Out, r: &Report, args: &CheckArgs) -> String {
             let mark = if r.proved { Mark::Done } else { Mark::Needs };
             lines.push(out.line(mark, &format!("{said}   {took}")));
         }
+    }
+    if let Some(detail) = &r.board_unread {
+        let said = t!("cmd_work_board_unread", detail = detail.as_str());
+        lines.push(out.line(Mark::Off, &out.dim(&said)));
     }
     lines.push(String::new());
     lines.join("\n")

@@ -84,7 +84,8 @@ impl VerifyArgs {
             }
             for (log, seq, status, seen) in &alerts {
                 println!(
-                    "\x1b[31m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                     pin_sentence(status, log, *seq, *seen)
                 );
             }
@@ -93,25 +94,29 @@ impl VerifyArgs {
             }
             for c in &contradicted {
                 println!(
-                    "\x1b[31m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                     t!("cmd_crew_audit_deleted_alive", id = c.id.as_str())
                 );
             }
             if contradicted_more {
                 println!(
-                    "\x1b[31m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                     t!("cmd_crew_audit_contradicted_more")
                 );
             }
             for (log, gap) in &behind {
                 println!(
-                    "\x1b[33m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Needs),
                     t!("cmd_crew_audit_behind", log = log.as_str(), gap = *gap)
                 );
             }
             if key_changed {
                 println!(
-                    "\x1b[31m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                     t!(
                         "cmd_crew_audit_key_changed",
                         old = known.key_id.as_str(),

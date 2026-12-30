@@ -80,7 +80,12 @@ pub async fn handle(dir: &str) -> Result<()> {
 
     std::fs::write(&config_path, &yaml)?;
 
-    println!("\x1b[1;32m\u{2713}\x1b[0m {}", t!("cmd_misc_init_created"));
+    let out = atlas_look::Out::stdout();
+    let done = atlas_look::Mark::Done;
+    println!(
+        "{}",
+        out.said(done, &out.strong(&t!("cmd_misc_init_created")))
+    );
 
     if detection.language != "unknown" {
         let detail = match detection.framework.as_deref() {
@@ -99,6 +104,7 @@ pub async fn handle(dir: &str) -> Result<()> {
             t!("cmd_misc_init_services", names = names.join(", "))
         );
     }
+    println!("{}", out.next("atlas dev", ""));
 
     Ok(())
 }

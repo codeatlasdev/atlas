@@ -467,6 +467,7 @@ dependencies = [
  "atlas-deploy",
  "atlas-host",
  "atlas-i18n",
+ "atlas-look",
  "atlas-proxy",
  "atlas-skills",
  "atlas-tui",
@@ -512,6 +513,7 @@ name = "atlas-core"
 version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
+ "atlas-look",
  "base64 0.23.1",
  "dirs",
  "globset",
@@ -542,6 +544,7 @@ dependencies = [
  "atlas-config",
  "atlas-core",
  "atlas-i18n",
+ "atlas-look",
  "clap",
  "flate2",
  "hex",
@@ -674,6 +677,7 @@ version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
  "atlas-core",
+ "atlas-look",
  "clap",
  "intl_pluralrules",
  "serde_json",
@@ -779,6 +783,7 @@ dependencies = [
  "atlas-config",
  "atlas-core",
  "atlas-i18n",
+ "atlas-look",
  "atlas-work",
  "crossterm",
  "dirs",

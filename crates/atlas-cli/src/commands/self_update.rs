@@ -7,6 +7,7 @@ use atlas_core::update_cache::{
     self as cache, CHECK_INTERVAL_SECS, UpdateCache, background_available, now_secs,
 };
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand};
 use std::env;
 use std::io::{BufRead, IsTerminal, Write};
@@ -20,26 +21,17 @@ use atlas_core::pkgowner::{self, PackageManager};
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const BOLD: &str = "\x1b[1m";
-const DIM: &str = "\x1b[2m";
-const RESET: &str = "\x1b[0m";
-
-/// Glyph and color are code; the words are the catalog's.
+/// Glyph and color are the look's; the words are the catalog's.
 fn step(message: &str) -> String {
-    format!("\x1b[1;34m◆{RESET} {message}")
+    Out::stdout().said(Mark::Live, message)
 }
 
 fn done(message: &str) -> String {
-    format!("\x1b[1;32m✓{RESET} {message}")
+    Out::stdout().said(Mark::Done, message)
 }
 
 fn warn(message: &str) -> String {
-    format!("\x1b[33m◆{RESET} {message}")
-}
-
-/// A command or version inside a sentence.
-fn bold(text: &str) -> String {
-    format!("{BOLD}{text}{RESET}")
+    Out::stdout().said(Mark::Needs, message)
 }
 
 /// `atlas update` — see `docs/cli.md#atlas-update`.
@@ -334,28 +326,29 @@ pub fn print_update_notice() {
     else {
         return;
     };
-    let width = crossterm::terminal::size()
-        .map(|(w, _)| w as usize)
-        .unwrap_or(80)
-        .clamp(40, 200);
-    let rule = "─".repeat(width);
     let run = update_command(
         &InstallMethod::of_exe(&update_core::judged_exe(), pkgowner::owner),
         &v,
     );
+    let out = Out::stderr();
     eprintln!();
-    eprintln!("\x1b[2m{rule}\x1b[0m");
-    eprintln!(" \x1b[1;32m⬆ {}{RESET}", t!("tui_runtime_app_update_title"));
     eprintln!(
-        " {}",
-        t!(
-            "cmd_update_banner_line",
-            current = format!("{DIM}v{CURRENT_VERSION}{RESET}"),
-            latest = bold(&format!("v{v}")),
-            command = format!("\x1b[1;36m{run}{RESET}")
+        "{}",
+        out.said(
+            Mark::Needs,
+            &out.strong(&t!("tui_runtime_app_update_title"))
         )
     );
-    eprintln!("\x1b[2m{rule}\x1b[0m");
+    eprintln!(
+        "    {}",
+        t!(
+            "cmd_update_banner_line",
+            current = out.dim(&format!("v{CURRENT_VERSION}")),
+            latest = out.strong(&format!("v{v}")),
+            command = out.accent(&run)
+        )
+    );
+    eprintln!();
 }
 
 /// The tag `on` offers right now (`v1.4.0`, from the `releases/latest` redirect for Stable,
@@ -412,7 +405,8 @@ fn confirm_downgrade(
 ) -> Result<bool> {
     println!();
     println!(
-        "\x1b[1;33m!{RESET} {}",
+        "  {} {}",
+        Out::stdout().mark(Mark::Needs),
         t!(
             "cmd_update_downgrading",
             current = current.to_string(),
@@ -696,7 +690,8 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
             println!();
             if req.check_only {
                 println!(
-                    "\x1b[1;33m◆\x1b[0m {}",
+                    "  {} {}",
+                    Out::stdout().mark(Mark::Needs),
                     ch::describe(&current, &tag, on, false)
                 );
                 if let InstallMethod::SystemPackage(Some(pm)) = &method {

@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use atlas_core::heavy::{self, Dir, Entry, State, Status, Ticket};
 use atlas_core::taskcache::{Chunk, Stream};
 use atlas_i18n::{t, t_in};
+use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand};
 
 use super::AtlasCommand;
@@ -164,7 +165,7 @@ impl AtlasCommand for HeavyCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&st)?);
                 } else {
-                    print!("{}", render(atlas_i18n::lang(), &st));
+                    print!("{}", render(Out::stdout(), atlas_i18n::lang(), &st));
                 }
                 Ok(())
             }
@@ -757,7 +758,7 @@ fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
 }
 
 /// The `atlas heavy status` table.
-pub fn render(tag: &str, st: &Status) -> String {
+pub fn render(out: Out, tag: &str, st: &Status) -> String {
     // The header is a list of parts (busy, waiting, and the load and memory when known), joined by commas.
     let mut parts = vec![
         t_in!(
@@ -786,62 +787,84 @@ pub fn render(tag: &str, st: &Status) -> String {
             pct = u64::from(m)
         ));
     }
-    let mut out = format!("{}\n", parts.join(", "));
-    let row = |e: &Entry| {
-        let eta = e.eta_s.map_or_else(|| "?".to_string(), human);
-        let what = match e.job.state {
-            State::Running => t_in!(
-                tag,
-                "cmd_misc_heavy_row_running",
-                age = human(e.age_s),
-                eta = eta
-            ),
-            State::Queued => t_in!(
-                tag,
-                "cmd_misc_heavy_row_waiting",
-                age = human(e.age_s),
-                eta = eta
-            ),
-        };
-        // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
-        let who = if e.job.user.is_empty() {
-            String::new()
-        } else {
-            format!("{} · ", e.job.user)
-        };
-        let mut held = String::new();
-        if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
-            let since = e
-                .job
-                .held_since
-                .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
-            let why = describe_hold(tag, &hold);
-            held = format!(
-                "    {}\n",
-                t_in!(
-                    tag,
-                    "cmd_misc_heavy_row_held",
-                    age = human(since),
-                    why = why
-                )
-            );
-        }
-        if e.owner_alive == Some(false) {
-            held.push_str(&format!(
-                "    {}\n",
-                t_in!(tag, "cmd_misc_heavy_row_owner_gone")
-            ));
-        }
-        format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n{held}",
-            e.job.label, e.job.project, e.job.pid, what, e.job.cwd
-        )
+    let busy = if st.running.is_empty() {
+        Mark::Off
+    } else {
+        Mark::Live
     };
-    st.running
+    let mut text = out.said(busy, &out.strong(&parts.join(", ")));
+    text.push('\n');
+    let (heads, under): (Vec<_>, Vec<_>) = st
+        .running
         .iter()
         .chain(&st.queued)
-        .for_each(|e| out.push_str(&row(e)));
-    out
+        .map(|e| row(out, tag, e))
+        .unzip();
+    for (head, under) in out.columns(2, &heads).iter().zip(under) {
+        text.push_str(&format!("{head}\n{under}"));
+    }
+    text
+}
+
+/// One job of the table: its line in columns, and under it who, where and what holds it back.
+fn row(out: Out, tag: &str, e: &Entry) -> ([String; 4], String) {
+    let eta = e.eta_s.map_or_else(|| "?".to_string(), human);
+    let what = match e.job.state {
+        State::Running => t_in!(
+            tag,
+            "cmd_misc_heavy_row_running",
+            age = human(e.age_s),
+            eta = eta
+        ),
+        State::Queued => t_in!(
+            tag,
+            "cmd_misc_heavy_row_waiting",
+            age = human(e.age_s),
+            eta = eta
+        ),
+    };
+    // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
+    let who = if e.job.user.is_empty() {
+        String::new()
+    } else {
+        format!("{} · ", e.job.user)
+    };
+    let mut held = String::new();
+    if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
+        let since = e
+            .job
+            .held_since
+            .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
+        let why = describe_hold(tag, &hold);
+        held = format!(
+            "    {}\n",
+            t_in!(
+                tag,
+                "cmd_misc_heavy_row_held",
+                age = human(since),
+                why = why
+            )
+        );
+    }
+    if e.owner_alive == Some(false) {
+        held.push_str(&format!(
+            "    {}\n",
+            t_in!(tag, "cmd_misc_heavy_row_owner_gone")
+        ));
+    }
+    let mark = match e.job.state {
+        State::Running => Mark::Live,
+        State::Queued => Mark::Off,
+    };
+    let head = [
+        format!("{} {}", out.mark(mark), out.strong(&e.job.label)),
+        e.job.project.clone(),
+        out.dim(&format!("pid {}", e.job.pid)),
+        what,
+    ];
+    let place = atlas_look::tilde(std::path::Path::new(&e.job.cwd));
+    let under = format!("      {}\n{held}", out.dim(&format!("{who}{place}")));
+    (head, under)
 }
 
 #[cfg(test)]
@@ -872,12 +895,12 @@ mod tests {
             pressure: heavy::Pressure::default(),
         };
         assert_eq!(
-            render("en", &st(Some(2.5), Some(42))),
-            "0 of 3 slots busy, 0 waiting, load 2.5, 42% memory free\n"
+            render(Out::plain(), "en", &st(Some(2.5), Some(42))),
+            "  ○ 0 of 3 slots busy, 0 waiting, load 2.5, 42% memory free\n"
         );
         assert_eq!(
-            render("en", &st(None, None)),
-            "0 of 3 slots busy, 0 waiting\n"
+            render(Out::plain(), "en", &st(None, None)),
+            "  ○ 0 of 3 slots busy, 0 waiting\n"
         );
     }
 

@@ -1,0 +1,9 @@
+{
+	"cmd_term_ambiguous": "`{id}` é o começo de mais de um id de terminal",
+	"cmd_term_exited": "saiu {code}",
+	"cmd_term_idle": "parado",
+	"cmd_term_none": "Nenhum terminal",
+	"cmd_term_running": "rodando",
+	"cmd_term_waiting": "esperando você",
+	"cmd_term_working": "trabalhando"
+}

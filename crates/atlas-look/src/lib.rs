@@ -119,6 +119,44 @@ impl Out {
         self.fit(&format!("  {} {text}", self.mark(mark)))
     }
 
+    /// [`line`](Self::line) that is never cut: a sentence that may hold a path, an address or a command to copy.
+    pub fn said(self, mark: Mark, text: &str) -> String {
+        format!("  {} {text}", self.mark(mark))
+    }
+
+    /// `text` broken at spaces into lines of at most the width, each after `indent` spaces. A word longer than that
+    /// (a path, an address) keeps its own line, whole.
+    pub fn wrapped(self, indent: usize, text: &str) -> Vec<String> {
+        let room = self.width.saturating_sub(indent);
+        let mut lines: Vec<String> = Vec::new();
+        let mut line = String::new();
+        for word in text.split_whitespace() {
+            if !line.is_empty() && cells(&line) + 1 + cells(word) > room {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+        lines
+            .into_iter()
+            .map(|l| format!("{}{l}", " ".repeat(indent)))
+            .collect()
+    }
+
+    /// [`said`](Self::said) for a whole sentence: the lines after the first go under its words.
+    pub fn told(self, mark: Mark, tone: Option<Tone>, text: &str) -> String {
+        let paint = |line: &str| tone.map_or_else(|| line.to_string(), |t| self.paint(t, line));
+        let lines = self.wrapped(4, text);
+        let mut told = format!("  {} {}", self.mark(mark), paint(lines[0].trim_start()));
+        for line in &lines[1..] {
+            told.push_str(&format!("\n    {}", paint(line.trim_start())));
+        }
+        told
+    }
+
     /// `    → command   why`: what to do now. The command is never cut: it is there to be copied.
     pub fn next(self, command: &str, why: &str) -> String {
         let line = format!("    {} {command}", self.accent("→"));
@@ -192,6 +230,22 @@ impl Out {
         }
         out
     }
+}
+
+/// `path` as a person reads it: what is under the home folder starts with `~`.
+pub fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    home.filter(|h| !h.is_empty())
+        .and_then(|h| path.strip_prefix(h).ok().map(|rest| rest.to_path_buf()))
+        .map_or_else(
+            || path.display().to_string(),
+            |rest| format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        )
+}
+
+/// `text` black on white whatever the theme and even without colour: a QR code a phone camera must read.
+pub fn black_on_white(text: &str) -> String {
+    format!("\x1b[30;47m{text}{}", color::RESET)
 }
 
 /// How many cells `text` takes on the screen, its colours not counted.
@@ -280,6 +334,24 @@ mod tests {
         let cut = FULL.fit(&FULL.paint(Tone::Bad, &"é".repeat(60)));
         assert_eq!(cells(&cut), 40);
         assert!(cut.ends_with("…\x1b[0m"), "{cut:?}");
+    }
+
+    #[test]
+    fn a_long_sentence_breaks_at_spaces_and_a_long_word_is_never_cut() {
+        let long = "x".repeat(60);
+        let lines = FULL.wrapped(
+            4,
+            &format!("one two three four five six seven eight {long} end"),
+        );
+        assert!(lines.iter().all(|l| l.starts_with("    ")));
+        assert!(lines.iter().any(|l| l.trim() == long), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .filter(|l| !l.contains('x'))
+                .all(|l| cells(l) <= 40),
+            "{lines:?}"
+        );
     }
 
     #[test]

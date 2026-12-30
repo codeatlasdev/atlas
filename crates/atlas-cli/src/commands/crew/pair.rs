@@ -66,17 +66,18 @@ pub fn terminal_qr(text: &str) -> Result<String> {
     let mut out = String::new();
     let mut y = -q;
     while y < side - q {
-        out.push_str("\x1b[30;47m");
+        let mut row = String::new();
         for x in -q..side - q {
             // Upper and lower module of one cell, black ink on white paper.
-            out.push(match (dark(x, y), dark(x, y + 1)) {
+            row.push(match (dark(x, y), dark(x, y + 1)) {
                 (false, false) => ' ',
                 (true, false) => '▀',
                 (false, true) => '▄',
                 (true, true) => '█',
             });
         }
-        out.push_str("\x1b[0m\n");
+        out.push_str(&atlas_look::black_on_white(&row));
+        out.push('\n');
         y += 2;
     }
     Ok(out)

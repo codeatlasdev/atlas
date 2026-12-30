@@ -1,5 +1,6 @@
 use anyhow::Result;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use atlas_skills::{SkillState, embedded, retired};
 
 use super::targets;
@@ -65,30 +66,32 @@ pub fn handle(global: bool, json: bool) -> Result<()> {
         return Ok(());
     }
 
+    let out = Out::stdout();
     let mut outdated = 0;
     let mut leftover_count = 0;
     for (target, skills, leftovers) in &report {
-        // Pad the translated header by characters, then style the whole cell: the width is measured
-        // on the words, not on the escape codes.
-        let (skill, installed) = (t!("cmd_skills_col_skill"), t!("cmd_skills_col_installed"));
-        println!(
-            "\x1b[1m{skill:<24}\x1b[0m \x1b[1m{installed:<14}\x1b[0m \x1b[1m{}\x1b[0m",
-            t!("cmd_skills_col_bundled")
-        );
-        println!("{}", "─".repeat(56));
+        let mut rows = Vec::new();
         let mut present = 0;
         for (s, state, installed) in skills {
             let have = installed.as_deref().unwrap_or("?");
-            let (mark, have) = match state {
-                SkillState::UpToDate => ("\x1b[32m✓\x1b[0m", have),
+            let (mark, version) = match state {
+                SkillState::UpToDate => (Mark::Done, have.to_string()),
                 SkillState::Outdated => {
                     outdated += 1;
-                    ("\x1b[33m↑\x1b[0m", have)
+                    let version = if have == s.version {
+                        format!("{have}  {}", t!("cmd_skills_changed"))
+                    } else {
+                        format!("{have} → {}", s.version)
+                    };
+                    (Mark::Needs, version)
                 }
-                SkillState::Missing => ("\x1b[2m·\x1b[0m", "—"),
+                SkillState::Missing => (Mark::Off, s.version.clone()),
             };
             present += usize::from(*state != SkillState::Missing);
-            println!("{mark} {:<22} {have:<14} {}", s.name, s.version);
+            rows.push([
+                format!("{} {}", out.mark(mark), out.strong(&s.name)),
+                out.dim(&version),
+            ]);
         }
         for l in leftovers {
             leftover_count += 1;
@@ -97,33 +100,32 @@ pub fn handle(global: bool, json: bool) -> Result<()> {
             } else {
                 t!("cmd_setup_leftover_kept")
             };
-            println!("\x1b[33m!\x1b[0m {:<22} {note}", l.name);
+            rows.push([
+                format!("{} {}", out.mark(Mark::Needs), out.strong(&l.name)),
+                note,
+            ]);
+        }
+        for line in out.columns(2, &rows) {
+            println!("{line}");
         }
         println!();
-        println!(
-            "  {}",
-            t!(
-                "cmd_skills_status_total",
-                present = present,
-                total = available.len(),
-                dir = target.dir.display().to_string()
-            )
+        let total = t!(
+            "cmd_skills_status_total",
+            present = present,
+            total = available.len(),
+            dir = atlas_look::tilde(&target.dir)
         );
+        println!("  {}", out.dim(&total));
         println!();
     }
     if outdated > 0 || leftover_count > 0 {
-        println!(
-            "  \x1b[33m{}\x1b[0m  →  {}",
-            t!(
-                "cmd_skills_attention_count",
-                outdated = outdated,
-                leftovers = leftover_count
-            ),
-            t!(
-                "cmd_skills_update_hint",
-                command = "\x1b[1matlas skills update\x1b[0m"
-            )
+        let count = t!(
+            "cmd_skills_attention_count",
+            outdated = outdated,
+            leftovers = leftover_count
         );
+        println!("{}", out.said(Mark::Needs, &count));
+        println!("{}", out.next("atlas skills update", ""));
     }
     Ok(())
 }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::Result;
 use atlas_core::update_cache::{UpdateCache, now_secs};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 
 use super::self_update::{
     self, UpdateOutcome, current_version, load_cache, newer_than, save_cache,
@@ -93,24 +94,15 @@ fn ask(question: &str, input: &mut impl BufRead) -> bool {
 }
 
 fn print_box(current: &str, new: &str) {
+    let out = Out::stderr();
     let url = format!("{CHANGELOG_URL}/v{new}");
-    let lines = [
-        format!(
-            "⬆ {}",
-            t!("cmd_update_box_title", current = current, latest = new)
-        ),
-        t!("cmd_update_box_changelog", url = url),
-    ];
-    let w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let title = t!("cmd_update_box_title", current = current, latest = new);
     eprintln!();
-    eprintln!("\x1b[1;32m╭─{}─╮\x1b[0m", "─".repeat(w));
-    for l in &lines {
-        eprintln!(
-            "\x1b[1;32m│\x1b[0m {l}{} \x1b[1;32m│\x1b[0m",
-            " ".repeat(w - l.chars().count())
-        );
-    }
-    eprintln!("\x1b[1;32m╰─{}─╯\x1b[0m", "─".repeat(w));
+    eprintln!("{}", out.said(Mark::Needs, &out.strong(&title)));
+    eprintln!(
+        "    {}",
+        out.dim(&t!("cmd_update_box_changelog", url = url))
+    );
 }
 
 /// The path to exec for the binary that was just replaced. Linux reads the running program's path
@@ -238,8 +230,8 @@ pub(crate) async fn preflight(interactive_path: bool) -> Flow {
         Decision::Skip => Flow::Continue,
         Decision::Hint(v) => {
             eprintln!(
-                "\x1b[2m⬆ {}\x1b[0m",
-                t!("cmd_update_hint_linked", version = v.as_str())
+                "  {}",
+                Out::stderr().dim(&t!("cmd_update_hint_linked", version = v.as_str()))
             );
             Flow::Continue
         }
@@ -279,13 +271,15 @@ pub(crate) async fn run_on_exit_update() {
         return;
     };
     eprintln!(
-        "\x1b[1;34m◆\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
         t!("cmd_update_exit_updating", version = version.as_str())
     );
     match self_update::run_update(self_update::Request::default()).await {
         Ok(UpdateOutcome::Installed) => {
             eprintln!(
-                "\x1b[1;32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Done),
                 t!("cmd_update_exit_updated", version = version.as_str())
             );
             if atlas_tui::update_notice::attached() {
@@ -293,7 +287,7 @@ pub(crate) async fn run_on_exit_update() {
                     "  {}",
                     t!(
                         "cmd_update_exit_runner_old",
-                        command = "\x1b[1matlas down && atlas dev --detach\x1b[0m"
+                        command = Out::stderr().accent("atlas dev stop && atlas dev --detach")
                     )
                 );
             }
@@ -317,7 +311,7 @@ pub(crate) async fn run_on_exit_update() {
                 "  {}",
                 t!(
                     "cmd_update_exit_retry",
-                    command = "\x1b[1matlas update\x1b[0m"
+                    command = Out::stderr().accent("atlas update")
                 )
             );
         }

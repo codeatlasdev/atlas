@@ -12,7 +12,9 @@ fn failing(no_color: bool) -> String {
     c.args(["hostd", "--status", "--dir"])
         .arg(&home)
         .env("ATLAS_LANG", "en")
-        .env_remove("ATLAS_HOSTD_DIR");
+        .env_remove("ATLAS_HOSTD_DIR")
+        .env_remove("FORCE_COLOR")
+        .env_remove("CLICOLOR_FORCE");
     if no_color {
         c.env("NO_COLOR", "1");
     } else {

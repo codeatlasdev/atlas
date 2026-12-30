@@ -1,0 +1,9 @@
+{
+	"cmd_term_ambiguous": "Error of atlas term when a short id matches two.",
+	"cmd_term_exited": "State of a terminal that ended, in atlas term ls.",
+	"cmd_term_idle": "State of an agent terminal in atlas term ls.",
+	"cmd_term_none": "atlas term ls with nothing to list.",
+	"cmd_term_running": "State of a terminal in atlas term ls.",
+	"cmd_term_waiting": "State of an agent terminal that needs an answer.",
+	"cmd_term_working": "State of an agent terminal in atlas term ls."
+}

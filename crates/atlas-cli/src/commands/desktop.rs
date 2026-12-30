@@ -153,7 +153,8 @@ impl AtlasCommand for DesktopArgs {
             };
             if let Some(app) = super::desktop_linux::install_package(pm, &version, self.yes) {
                 println!(
-                    "\x1b[32m✓\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                     atlas_i18n::t!("desktop_pkg_installed", path = app.display().to_string())
                 );
                 if !self.no_open {
@@ -201,7 +202,10 @@ impl AtlasCommand for DesktopArgs {
                 ),
                 None => t!("desktop_pkg_installed", path = path),
             };
-            println!("\x1b[32m✓\x1b[0m {line}");
+            println!(
+                "  {} {line}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done)
+            );
         }
         if !self.no_open {
             open(&target, &[])?;
@@ -326,37 +330,34 @@ pub(crate) fn no_desktop_build(lang: &str, platform: &str) -> Option<String> {
 // ── actions ───────────────────────────────────────────────────────────────────
 
 fn status(installed: Option<&Path>) -> Result<()> {
+    use atlas_look::{Mark, Out, tilde};
+    let out = Out::stdout();
     match installed {
         None => match atlas_core::paths::packaged_app() {
-            Some(pkg) => println!(
-                "{}",
-                t!(
-                    "cmd_desktop_status_packaged",
-                    path = pkg.display().to_string()
-                )
-            ),
-            None => println!("{}", t!("cmd_desktop_status_missing")),
+            Some(pkg) => {
+                let found = t!("cmd_desktop_status_packaged", path = tilde(&pkg));
+                println!("{}", out.said(Mark::Done, &found));
+            }
+            None => {
+                println!("{}", out.said(Mark::Off, &t!("cmd_desktop_status_missing")));
+                println!("{}", out.next("atlas app", ""));
+            }
         },
         Some(app) => {
             let version = app_version(app).unwrap_or_else(|| "?".into());
-            println!("{}", t!("cmd_desktop_status_version", version = version));
-            println!(
-                "  {}",
-                t!("cmd_desktop_status_path", path = app.display().to_string())
-            );
+            let has = t!("cmd_desktop_status_version", version = version);
+            println!("{}", out.said(Mark::Done, &out.strong(&has)));
+            let path = t!("cmd_desktop_status_path", path = tilde(app));
+            println!("    {}", out.dim(&path));
             if is_symlink(app) {
                 let to = std::fs::read_link(app).unwrap_or_default();
-                println!(
-                    "  {}",
-                    t!("cmd_desktop_status_linked", path = to.display().to_string())
-                );
+                let linked = t!("cmd_desktop_status_linked", path = tilde(&to));
+                println!("    {}", out.dim(&linked));
             }
         }
     }
-    println!(
-        "  {}",
-        t!("cmd_desktop_status_cli", version = current_version())
-    );
+    let cli = t!("cmd_desktop_status_cli", version = current_version());
+    println!("    {}", out.dim(&cli));
     Ok(())
 }
 
@@ -373,12 +374,11 @@ async fn sync(installed: Option<&Path>) -> Result<()> {
 
 /// The one line `atlas update` prints when the app is a dev-build link it will not replace.
 fn linked_notice(app: &Path) -> String {
+    let path = atlas_look::tilde(app);
+    let out = atlas_look::Out::stdout();
     format!(
-        "\x1b[2m◆ {}\x1b[0m",
-        t!(
-            "cmd_desktop_linked_notice",
-            path = app.display().to_string()
-        )
+        "  {}",
+        out.dim(&t!("cmd_desktop_linked_notice", path = path))
     )
 }
 
@@ -399,10 +399,8 @@ fn sync_app_for(platform: &str, installed: Option<&Path>) -> Result<()> {
     }
     if no_desktop_build(atlas_i18n::lang(), platform).is_some() {
         let path = app.display().to_string();
-        println!(
-            "\x1b[2m◆ {}\x1b[0m",
-            atlas_i18n::t!("desktop_cli_left_alone", path = path, platform = platform)
-        );
+        let note = atlas_i18n::t!("desktop_cli_left_alone", path = path, platform = platform);
+        println!("  {}", atlas_look::Out::stdout().dim(&note));
         return Ok(());
     }
     let want = current_version();
@@ -411,13 +409,15 @@ fn sync_app_for(platform: &str, installed: Option<&Path>) -> Result<()> {
     }
     update_core::phase(update_core::Phase::UpdateApp);
     println!(
-        "\x1b[1;34m◆\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
         t!("cmd_desktop_updating", version = want)
     );
     let (_dir, src) = download(want)?;
     install_app(&src, app, Some(want))?;
     println!(
-        "\x1b[32m✓\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
         t!("cmd_desktop_updated", version = want)
     );
     Ok(())
@@ -439,7 +439,8 @@ fn download(version: &str) -> Result<(tempfile::TempDir, PathBuf)> {
         .prefix(&format!("atlas-desktop-{version}-"))
         .tempdir()?;
     println!(
-        "\x1b[1;34m◆\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
         t!("desktop_pkg_downloading", asset = asset.as_str())
     );
     let tarball = download_verified(
@@ -620,7 +621,8 @@ fn recover_interrupted_swap() {
     for dir in applications_folders() {
         if recover(&dir.join(APP)) {
             eprintln!(
-                "\x1b[33m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                 t!(
                     "cmd_desktop_restored",
                     path = dir.join(APP).display().to_string()

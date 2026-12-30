@@ -2,51 +2,150 @@
 //! as an ad-hoc service of the current folder's stack). Neither needs an `atlas.yaml`.
 
 use std::ffi::OsString;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use atlas_i18n::chrome::{Next, next_error};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use serde_json::json;
 
 /// How long the desktop gets to answer `path_open` (it may have to register the project).
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a closed app gets to show its window.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// True when a word that is not a subcommand is meant as a path: `.`, `..`, anything with a
-/// path separator, or a name `exists` finds on disk. Anything else is a mistyped subcommand.
+/// path separator, or a name `exists` finds on disk, with or without a `:line[:col]` after it.
+/// Anything else is a mistyped subcommand.
 pub fn is_path_word(word: &OsString, exists: impl Fn(&OsString) -> bool) -> bool {
     let w = word.to_string_lossy();
-    w == "." || w == ".." || w.contains(['/', '\\']) || exists(word)
+    w == "." || w == ".." || w.contains(['/', '\\']) || exists(&position(word, &exists).0)
 }
 
-/// `atlas <path>`: open it in Atlas Desktop (a file opens its project, then the file; a loose text file with no
-/// project opens in the light editor and adds no project).
-pub fn open_path(word: &OsString, line: Option<u32>) -> Result<()> {
-    let path = absolute(Path::new(word))?;
-    if !path.exists() {
-        bail!(
-            "{}",
-            t!("cmd_link_open_missing", path = path.display().to_string())
-        );
+/// `file`, `file:line` or `file:line:col`. A real file whose name ends like that wins.
+fn position(
+    word: &OsString,
+    exists: &impl Fn(&OsString) -> bool,
+) -> (OsString, Option<u32>, Option<u32>) {
+    let plain = (word.clone(), None, None);
+    if exists(word) {
+        return plain;
     }
-    if atlas_core::desktop_ctl::running() {
-        let mut args = json!({ "path": path.to_string_lossy() });
-        if let Some(l) = line {
-            args["line"] = l.into();
+    let number = |text: &str| {
+        let (rest, last) = text.rsplit_once(':')?;
+        Some((rest.to_string(), last.parse::<u32>().ok()?))
+    };
+    let Some((rest, last)) = word.to_str().and_then(number) else {
+        return plain;
+    };
+    match number(&rest) {
+        Some((file, line)) if !exists(&OsString::from(&rest)) => {
+            (file.into(), Some(line), Some(last))
         }
-        let r = atlas_core::desktop_ctl::call("path_open", &args, OPEN_TIMEOUT)?;
-        println!("{}", t!("cmd_link_opened", path = describe(&path, &r)));
-        return Ok(());
+        _ => (rest.into(), Some(last), None),
     }
-    // Not running: launch the app with the path as argv; it opens it on start.
-    let app =
-        super::desktop::installed_app().with_context(|| t!("cmd_link_desktop_not_installed"))?;
-    super::desktop::open(&app, &[path.clone().into_os_string()])?;
-    println!(
-        "{}",
-        t!("cmd_link_launching", path = path.display().to_string())
-    );
+}
+
+/// `atlas <path>` while main.rs still passes one word.
+pub fn open_path(word: &OsString, _line: Option<u32>) -> Result<()> {
+    open_paths(std::slice::from_ref(word), false)
+}
+
+/// `atlas <path>…`: open each in Atlas Desktop, like `code <path>`. Silent when it works; `json` says what opened.
+pub fn open_paths(words: &[OsString], json: bool) -> Result<()> {
+    let opened = open_all(words);
+    if !json {
+        return opened.map(drop);
+    }
+    match opened {
+        Ok(opened) => println!("{}", json!({ "ok": true, "opened": opened })),
+        Err(e) => {
+            let next = e.downcast_ref::<Next>();
+            println!(
+                "{}",
+                json!({
+                    "ok": false,
+                    "code": "open.failed",
+                    "message": e.to_string(),
+                    "next": next.map(|n| &n.command),
+                })
+            );
+            std::process::exit(1);
+        }
+    }
     Ok(())
+}
+
+fn open_all(words: &[OsString]) -> Result<Vec<serde_json::Value>> {
+    // Every path is checked before anything opens.
+    let targets = words
+        .iter()
+        .map(|word| {
+            let (file, line, col) = position(word, &|w| Path::new(w).exists());
+            let path = absolute(Path::new(&file))?;
+            if !path.exists() {
+                let shown = path.display().to_string();
+                bail!("{}", t!("cmd_link_open_missing", path = shown));
+            }
+            Ok((path, line, col))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if !atlas_core::desktop_ctl::running() {
+        start_desktop()?;
+    }
+    targets
+        .into_iter()
+        .map(|(path, line, col)| {
+            let args = json!({ "path": path.to_string_lossy(), "line": line, "col": col });
+            let reply = atlas_core::desktop_ctl::call("path_open", &args, OPEN_TIMEOUT)?;
+            Ok(json!({
+                "path": path,
+                "line": line,
+                "col": col,
+                "project": describe(&path, &reply),
+            }))
+        })
+        .collect()
+}
+
+/// Start the installed app and wait until its window answers, with one line on stderr that leaves nothing behind.
+fn start_desktop() -> Result<()> {
+    let app = super::desktop::installed_app()
+        .ok_or_else(|| next_error(t!("cmd_link_desktop_not_installed"), "atlas app"))?;
+    let shown = std::io::stderr().is_terminal().then(|| {
+        let out = Out::stderr();
+        out.said(Mark::Live, &out.dim(&t!("cmd_link_launching")))
+    });
+    if let Some(line) = &shown {
+        eprint!("{line}");
+    }
+    let started = super::desktop::open(&app, &[]).and_then(|()| wait_for_window());
+    if let Some(line) = &shown {
+        eprint!("\r{}\r", " ".repeat(atlas_look::cells(line)));
+    }
+    started
+}
+
+fn wait_for_window() -> Result<()> {
+    let started = Instant::now();
+    loop {
+        // The window answers `status`; a request sent before it listens is lost, so each try is short.
+        let probe = atlas_core::desktop_ctl::call(
+            "status",
+            &json!({ "timeout_s": 0 }),
+            Duration::from_secs(1),
+        );
+        if probe.is_ok() {
+            return Ok(());
+        }
+        if started.elapsed() > START_TIMEOUT {
+            return Err(next_error(t!("cmd_link_desktop_no_answer"), "atlas app"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn describe(path: &Path, reply: &serde_json::Value) -> String {
@@ -177,16 +276,16 @@ pub async fn run_adhoc(argv: &[String]) -> Result<()> {
 
 fn report(root: &Path, service: &str, port: Option<u64>) {
     let log = root.join(".logs").join(format!("{service}.log"));
-    println!("{}", t!("cmd_link_service_started", service = service));
-    println!(
-        "  {}",
-        t!(
-            "cmd_link_service_logs",
-            path = log.display().to_string().replace('\\', "/")
-        )
+    let out = Out::stdout();
+    let started = t!("cmd_link_service_started", service = service);
+    println!("{}", out.said(Mark::Done, &out.strong(&started)));
+    let logs = t!(
+        "cmd_link_service_logs",
+        path = atlas_look::tilde(&log).replace('\\', "/")
     );
+    println!("    {}", out.dim(&logs));
     if let Some(p) = port {
-        println!("  {}", t!("cmd_link_service_port", port = p));
+        println!("    {}", out.dim(&t!("cmd_link_service_port", port = p)));
     }
 }
 
@@ -227,6 +326,18 @@ mod tests {
         let on_disk = |p: &OsString| Path::new(p).exists();
         assert!(is_path_word(&there.as_os_str().to_owned(), on_disk));
         assert!(!is_path_word(&w("definitely-not-a-thing-devv"), on_disk));
+    }
+
+    #[test]
+    fn a_line_and_column_are_split_off_unless_the_file_is_named_like_that() {
+        let real = |p: &OsString| ["a.ts", "odd:3"].contains(&p.to_str().unwrap());
+        let at = |word| position(&w(word), &real);
+        assert_eq!(at("a.ts:42"), (w("a.ts"), Some(42), None));
+        assert_eq!(at("a.ts:42:7"), (w("a.ts"), Some(42), Some(7)));
+        assert_eq!(at("odd:3"), (w("odd:3"), None, None));
+        assert_eq!(at("odd:3:9"), (w("odd:3"), Some(9), None));
+        assert!(is_path_word(&w("a.ts:42"), real));
+        assert!(!is_path_word(&w("devv:1"), real));
     }
 
     #[test]

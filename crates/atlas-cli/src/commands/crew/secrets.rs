@@ -297,15 +297,18 @@ fn print_human(action: &str, name: Option<&str>, reply: &Value) {
             }
         }
         "revoke" => println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!("cmd_crew_secrets_revoked", name = name.unwrap_or_default())
         ),
         "restore" => println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!("cmd_crew_secrets_restored", name = name.unwrap_or_default())
         ),
         _ => println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!(
                 "cmd_crew_secrets_moved",
                 count = reply["moved"].as_array().map_or(0, Vec::len)

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use atlas_i18n::t_in;
+use atlas_look::{Mark, Out};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -387,27 +388,50 @@ fn label(tag: &str, name: &str) -> String {
     }
 }
 
-/// The text `atlas doctor` prints, in `tag`.
-pub fn render(tag: &str, checks: &[Check]) -> String {
-    let labels: Vec<String> = checks.iter().map(|c| label(tag, c.name)).collect();
-    // The labels are translated, so the column is as wide as the longest one (never less than 14).
-    let width = labels
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(14);
-    let fix_label = t_in!(tag, "cmd_misc_dc_fix_label");
+/// `detail` with the home folder written `~`.
+fn short_paths(detail: &str) -> String {
+    let home = atlas_core::paths::home_dir().display().to_string();
+    detail.replace(&format!("{home}{}", std::path::MAIN_SEPARATOR), "~/")
+}
+
+/// The text `atlas doctor` prints, in `tag`: what needs a person first, each with its command, then what is fine.
+pub fn render(out: Out, tag: &str, checks: &[Check]) -> String {
     let mut s = String::new();
-    for (c, l) in checks.iter().zip(&labels) {
-        let mark = match c.status {
-            Status::Ok => "\x1b[32m✓\x1b[0m",
-            Status::Warn => "\x1b[33m◆\x1b[0m",
-            Status::Fail => "\x1b[31m✗\x1b[0m",
+    let mut add = |line: String| {
+        s.push_str(&line);
+        s.push('\n');
+    };
+    let by = |status: Status| checks.iter().filter(move |c| c.status == status);
+    let problems: Vec<&Check> = by(Status::Fail).chain(by(Status::Warn)).collect();
+    if problems.is_empty() {
+        add(out.said(Mark::Done, &out.strong(&t_in!(tag, "cmd_misc_dc_all_good"))));
+    }
+    for c in &problems {
+        let mark = if c.status == Status::Fail {
+            Mark::Failed
+        } else {
+            Mark::Needs
         };
-        s.push_str(&format!("{mark} {l:<width$} {}\n", c.detail));
+        add(out.said(mark, &out.strong(&label(tag, c.name))));
+        for line in out.wrapped(4, &short_paths(&c.detail)) {
+            add(out.dim(&line));
+        }
         if let Some(fix) = &c.fix {
-            s.push_str(&format!("  {:<width$} {fix_label} {fix}\n", ""));
+            add(out.next(fix, ""));
+        }
+    }
+    let rows: Vec<[String; 2]> = by(Status::Ok)
+        .map(|c| {
+            [
+                format!("{} {}", out.mark(Mark::Done), label(tag, c.name)),
+                out.dim(&short_paths(&c.detail)),
+            ]
+        })
+        .collect();
+    if !rows.is_empty() {
+        add(String::new());
+        for line in out.columns(2, &rows) {
+            add(line);
         }
     }
     s

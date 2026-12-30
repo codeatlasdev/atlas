@@ -35,6 +35,7 @@ atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
 atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }
+atlas-look = { path = "../atlas-look" }
 dirs = { workspace = true }
 regex = "1"
 

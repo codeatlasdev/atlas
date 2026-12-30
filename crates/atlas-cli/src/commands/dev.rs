@@ -3,6 +3,7 @@ use std::io::IsTerminal;
 use anyhow::Result;
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Args;
 
 use super::{AtlasCommand, update_prompt};
@@ -47,6 +48,10 @@ impl AtlasCommand for DevArgs {
     async fn run(self) -> Result<()> {
         let root = std::path::PathBuf::from(expand_tilde(&self.dir));
         if self.status {
+            // A terminal gets the drawn view; a pipe (agents, scripts, hooks) the table it has always read.
+            if std::io::stdout().is_terminal() {
+                return status_screen(&root);
+            }
             match atlas_tui::status::live_status(&root) {
                 Ok(table) => {
                     print!("{table}");
@@ -67,12 +72,15 @@ impl AtlasCommand for DevArgs {
         if self.detach {
             match atlas_tui::detach(&root, &select, &self.adhoc).await? {
                 atlas_tui::runner::Detached::Started { pid } => {
-                    println!("{}", t!("cmd_misc_dev_runner_started", pid = pid))
+                    let started = t!("cmd_misc_dev_runner_started", pid = pid);
+                    println!("{}", Out::stdout().said(Mark::Done, &started));
                 }
                 atlas_tui::runner::Detached::AlreadyRunning { pid } => {
-                    println!("{}", t!("cmd_misc_dev_runner_already", pid = pid))
+                    let already = t!("cmd_misc_dev_runner_already", pid = pid);
+                    println!("{}", Out::stdout().said(Mark::Live, &already));
                 }
             }
+            println!("{}", Out::stdout().next("atlas dev --status", ""));
             Ok(())
         } else if self.runner {
             atlas_tui::run_runner(&root, &select, &self.adhoc).await
@@ -95,4 +103,51 @@ impl AtlasCommand for DevArgs {
             atlas_tui::run(&root, &select).await
         }
     }
+}
+
+/// `atlas dev --status` on a terminal: each service with its state, port and address.
+fn status_screen(root: &std::path::Path) -> Result<()> {
+    let out = Out::stdout();
+    let snap = match atlas_tui::status::live_snapshot(root) {
+        Ok(snap) => snap,
+        Err(_) => {
+            println!(
+                "{}",
+                out.said(Mark::Off, &t!("cmd_misc_dev_not_running_person"))
+            );
+            println!("{}", out.next("atlas dev", ""));
+            std::process::exit(3);
+        }
+    };
+    let running = out.strong(&t!("cmd_misc_dev_running_person"));
+    println!(
+        "{}  {}",
+        out.said(Mark::Live, &running),
+        out.dim(&snap.mode)
+    );
+    let rows: Vec<[String; 4]> = snap
+        .services
+        .iter()
+        .map(|s| {
+            let state = if s.off { "off" } else { s.state.as_str() };
+            let mark = match state {
+                "running" => Mark::Live,
+                "failed" | "unhealthy" => Mark::Failed,
+                "starting" | "degraded" => Mark::Needs,
+                _ => Mark::Off,
+            };
+            let port = s.port.map(|p| format!(":{p}")).unwrap_or_default();
+            let address = s.url.as_deref().map(|u| out.accent(u)).unwrap_or(port);
+            [
+                format!("{} {}", out.mark(mark), out.strong(&s.name)),
+                state.to_owned(),
+                address,
+                s.note.as_deref().map(|n| out.dim(n)).unwrap_or_default(),
+            ]
+        })
+        .collect();
+    for line in out.columns(4, &rows) {
+        println!("{line}");
+    }
+    Ok(())
 }

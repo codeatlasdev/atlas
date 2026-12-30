@@ -10,8 +10,7 @@ const launched: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd) => {
 		if (cmd === "computers_list" && unread) throw "hostd is not answering";
-		if (cmd === "settings_get" && unread)
-			return { runOn: { computer: { shop: "n-build" }, same: {} } };
+		if (cmd === "settings_get" && unread) return { runOn: { computer: { shop: "n-build" }, same: {} } };
 		if (cmd === "agent_command") launched.push(cmd);
 		return cmd === "project_git_info" ? { url: "https://github.com/acme/shop.git" } : {};
 	},
@@ -52,15 +51,7 @@ afterEach(() => {
 	crew.dispose();
 });
 afterAll(() => {
-	[
-		ws.doc.worktrees,
-		ws.doc.tabs,
-		ws.doc.feed,
-		store.projects,
-		store.selected,
-		ws.view,
-		crew.servers,
-	] = saved;
+	[ws.doc.worktrees, ws.doc.tabs, ws.doc.feed, store.projects, store.selected, ws.view, crew.servers] = saved;
 	delete agents.status.ask;
 	[computers.list, computers.ready, computers.remembered, computers.error] = readComputers;
 });
@@ -164,8 +155,7 @@ const box = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [zo
 
 test("while the page lists a crewmate's work, what it takes or ends is read again", async () => {
 	const read = spyOn(crew, "refreshCrewmateBoardTasks").mockImplementation(async () => {});
-	const push = () =>
-		crew.onHostEvent({ host: "ssh:box", ev: "crewmate_task", crewmate_id: "z", task: null });
+	const push = () => crew.onHostEvent({ host: "ssh:box", ev: "crewmate_task", crewmate_id: "z", task: null });
 	await render(box);
 	await push();
 	expect(read).toHaveBeenCalledWith("z");

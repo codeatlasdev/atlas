@@ -12,9 +12,38 @@ export interface Waiver {
 	/** The control or anchor, when the rule must stay on for the rest of the file. */
 	selector?: string;
 	reason: string;
+	/** On screen only when its answer arrives in time: not finding it is no fault. */
+	sometimes?: boolean;
 }
 
 export const WAIVERS: Waiver[] = [
+	{
+		scene: "project-team",
+		rule: "moved",
+		file: "WorkRow.svelte",
+		reason: "what a crew server says is waiting arrives with it: the person's own rows are drawn before",
+	},
+	{
+		scene: "crewmate",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+		sometimes: true,
+	},
+	{
+		scene: "code-invite",
+		rule: "moved",
+		file: "InviteDialog.svelte",
+		reason: "the dialog grows from the form into the invite that the press asked for",
+	},
+	{
+		scene: "sidebar-team",
+		rule: "moved",
+		file: "AgentRow.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
 	{
 		scene: "jump",
 		rule: "text-lost",
@@ -176,13 +205,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
 	},
 	{
-		scene: "crewmate",
-		rule: "untranslated",
-		file: "",
-		selector: "Claude Code",
-		reason: "a product name, the same in every language",
-	},
-	{
 		scene: "files",
 		rule: "crash",
 		file: "Explorer.svelte",
@@ -219,7 +241,7 @@ export function applyWaivers(
 	});
 	if (waive)
 		for (const w of WAIVERS)
-			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
+			if (scenes.includes(w.scene) && !used.has(w) && !w.sometimes && (retina || w.rule !== "off-line"))
 				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
 	return { open, waived };
 }

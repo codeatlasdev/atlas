@@ -278,7 +278,7 @@
 						aria-label={m.place_ask_placeholder()}
 					/>
 					<span class="with">
-						<AgentLogo agent={agents.defaultAgent} size={13} />
+						<AgentLogo agent={agents.defaultAgent} size={14} />
 						{agentLabel} · {startsOn}
 					</span>
 					<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
@@ -421,10 +421,13 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 		white-space: nowrap;
+		/* A whole number of pixels: centred beside its mark the same in every row. */
+		line-height: 16px;
 	}
+	/* The mark of omp sits high in its box, and half a pixel of the row above decides the rounding. */
 	.with :global(.logo) {
 		position: relative;
-		top: 0.75px;
+		top: 0.25px;
 	}
 	.send {
 		display: inline-grid;
@@ -477,6 +480,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 2px;
+		min-height: 30px;
 		margin: -10px 0 0;
 		padding: 0 4px;
 		list-style: none;
@@ -501,6 +505,10 @@
 	.participants button > :global(svg) {
 		position: relative;
 		top: -2px;
+	}
+	/* The "+" holds the end of the line: who arrives after the first frame never moves it. */
+	.participants li:last-child {
+		margin-left: auto;
 	}
 	.participants small {
 		color: var(--ca-text-secondary);

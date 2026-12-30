@@ -135,7 +135,10 @@ class Workspace {
 			const listed = new Set(all.map((p) => p.pty));
 			for (const pty of this.#closing) if (!listed.has(pty)) this.#closing.delete(pty);
 			const list = all.filter((p) => !this.#closing.has(p.pty));
-			this.ptys = Object.fromEntries(list.map((p) => [p.pty, p]));
+			// A crewmate's terminal is the crewmate's: not one of the person's (its chat asks hostd for it by itself).
+			this.ptys = Object.fromEntries(
+				list.filter((p) => !p.scope?.pane_key?.startsWith("crew:")).map((p) => [p.pty, p]),
+			);
 			for (const p of list) {
 				this.titles[p.pty] = tabTitle(p.title);
 				if (p.exited) this.exited[p.pty] = p.exited.code;

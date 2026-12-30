@@ -2089,7 +2089,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             .map_err(String::from)
         }
         HostCmd::AgentStatusAll {} => Ok(json!({
-            "panes": hub.agents.all(),
+            "panes": hub.agents.all().into_iter().filter(|(p, _)| !hub.hides_pane(p)).collect::<HashMap<_, _>>(),
             "hook_port": *hub.agents.port.lock(),
             "pending_approvals": hub.agents.pending_approvals(),
         })),

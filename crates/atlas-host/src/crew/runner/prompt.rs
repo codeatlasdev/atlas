@@ -153,6 +153,7 @@ pub(super) async fn prepare_task(
         String::new()
     };
     let prompt = task_prompt(
+        !hub.crew_host,
         crewmate,
         &work_dir,
         &memory,
@@ -457,10 +458,11 @@ fn tz_line(tz: Option<&str>, now_s: i64) -> String {
     }
 }
 
-/// The instructions every agent gets. It says where it runs: the crewmate lives on its own server, so the user's computer
-/// (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
+/// The instructions every agent gets. It says where it runs: on a person's own computer, or on a server from which the
+/// user's computer (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
 #[allow(clippy::too_many_arguments)]
 fn task_prompt(
+    own_computer: bool,
     crewmate: &Crewmate,
     work_dir: &str,
     memory: &Path,
@@ -508,9 +510,15 @@ fn task_prompt(
     };
     // What stays the same for every task and is a rule, not the request (where the agent runs, how to keep its memory, how to
     // ask a person): `Prepared::standing`. The rest is who it is, where it works and the task.
+    let place = if own_computer {
+        "You run on the person's own computer, as them: their files and sign-ins are within your reach, so work in your \
+         working directory and do not read or change anything the task does not need."
+    } else {
+        "You run on your own server, not on the user's computer. You cannot see the user's machine, its files or what \
+         is checked out there, and you never ask for it to be mounted or shared."
+    };
     let standing = format!(
-        "You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
-         what is checked out there, and you never ask for it to be mounted or shared.\n\
+        "{place}\n\
          Keep your memory file short, in sections that each start with a markdown heading (`## `): past {cap} KiB hostd \
          moves its oldest sections out of the file.\n\
          Never use emojis in replies.\n\

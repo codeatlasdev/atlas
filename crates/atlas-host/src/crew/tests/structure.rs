@@ -25,6 +25,10 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/place.rs",
+        "the record that this computer hosts crewmates and the desktop's server list, both in hostd's own directories",
+    ),
+    (
         "crew/engine/held/rpc.rs",
         "the count of lines sent to a held engine, a file of the turn in the crewmate's own store directory",
     ),

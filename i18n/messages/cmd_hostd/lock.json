@@ -121,6 +121,7 @@
     "cmd_hostd_term_agent_own": "5ee84731a01d",
     "cmd_hostd_term_agent_unknown": "8697a527573d",
     "cmd_hostd_term_came_back": "b9b2af6a176d",
+    "cmd_hostd_term_crewmate": "f83f6867e7a1",
     "cmd_hostd_term_not_on": "99e5fc0a16ba",
     "cmd_hostd_term_unknown_loss": "c724834b6ba6",
     "cmd_hostd_term_would_lose": "0a5f384d2e0f",

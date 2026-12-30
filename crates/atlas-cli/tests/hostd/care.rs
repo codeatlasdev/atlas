@@ -343,3 +343,15 @@ async fn on_ones_own_computer_a_crew_that_panics_leaves_the_persons_terminals() 
     let e = c.call("crewmate_list", json!({})).await.unwrap_err();
     assert!(format!("{e:#}").contains("crew is off"), "{e:#}");
 }
+
+/// The record that this computer hosts crewmates is a file of the crew folder, not a damaged crewmate.
+#[tokio::test]
+async fn on_ones_own_computer_the_record_is_not_listed_as_a_broken_crewmate() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "crew/this-computer.json", br#"{"beat":0}"#);
+    let (_h, c) = start(d.path(), &[]).await;
+    let list = c.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(list["crewmates"], json!([]));
+    let log = std::fs::read_to_string(paths::log(d.path())).unwrap();
+    assert!(!log.contains("skipped, unreadable"), "{log}");
+}

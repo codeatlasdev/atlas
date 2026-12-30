@@ -101,7 +101,9 @@
 		untrack(() => {
 			if (!answered) return;
 			firstRunChecked = true;
-			if (typeof localStorage !== "undefined" && !localStorage.getItem(SEEN_KEY) && none)
+			// The tour sets a server up: with none, this computer hosts the crewmate and nothing has to be set up.
+			const hasServer = crew.servers.some((h) => h.key !== "");
+			if (typeof localStorage !== "undefined" && !localStorage.getItem(SEEN_KEY) && hasServer && none)
 				crewOnboarding.open = true;
 		});
 	});

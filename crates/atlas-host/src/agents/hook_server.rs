@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::AgentHub;
-use super::hook_auth::{Caller, Verdict, authorize, scrub, via_gateway_ok};
+use super::hook_auth::{Caller, Verdict, authorize, scrub, speaks_as_a_crewmate, via_gateway_ok};
 use crate::paths;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -1007,7 +1007,13 @@ async fn serve(
         let valid = parsed.is_some();
         let mut parsed = parsed.unwrap_or(Value::Null);
         let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
-            if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
+            let impostor = matches!(c, Caller::Global)
+                && speaks_as_a_crewmate(&path, &parsed)
+                && crew_hub
+                    .as_ref()
+                    .and_then(|w| w.upgrade())
+                    .is_some_and(|h| !h.crew_host);
+            if !impostor && via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
                 authorize(c, &path, &parsed)
             } else {
                 Verdict::Forbidden

@@ -38,6 +38,8 @@ The running `atlas hostd` starts hosting crewmates, stays up while one lives the
 | GitHub sign-out from Atlas | yes | refused: the sign-in is yours (`gh auth logout`) |
 | Windows | | not yet proven on a real PC: hostd starts again from your `Run` key |
 
+**What "runs as you" means.** A crewmate on your computer is a set of processes of your own account. It can read and change every file you can, use your SSH keys, browser profile, keychain items that do not ask, `gh`, cloud and agent sign-ins, open network connections anywhere, and read hostd's tokens, with which it can drive hostd as you do: your terminals, your other crewmates, its own permission mode. Permission modes and policy guard what its agent is about to do; they are not a wall around a program it runs. Inside hostd it speaks as itself only with the token of its running task, and hostd's global hook token cannot speak as a crewmate here, but that token is not the only thing it can read. Where that is too much, give it a server, with isolation.
+
 Clients are told so: `crewmate_list` answers `host: {"always_on": false}`, with `off: {since, until}` for the last time the computer was off.
 
 `atlas hostd` keeps your terminals apart from the crew: when the crew part fails to start it is switched off and the terminals go on. On macOS and Linux the terminals also survive a crash of hostd; on Windows they do not.

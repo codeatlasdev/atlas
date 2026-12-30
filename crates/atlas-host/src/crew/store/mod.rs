@@ -1470,8 +1470,10 @@ impl CrewStore {
             return vec![];
         };
         rd.filter_map(|e| {
-            let id = e.ok()?.file_name().to_string_lossy().to_string();
-            if is_not_a_crewmate(&id) {
+            let e = e.ok()?;
+            let id = e.file_name().to_string_lossy().to_string();
+            // A crewmate is a folder: a file beside them (`place`'s record) is nobody.
+            if is_not_a_crewmate(&id) || e.path().is_file() {
                 return None;
             }
             self.load_crewmate(&id)

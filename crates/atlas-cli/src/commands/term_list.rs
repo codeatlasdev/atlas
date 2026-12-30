@@ -80,7 +80,13 @@ pub fn from_host(ptys: &Value) -> Vec<Row> {
                 },
                 project,
                 branch,
-                who: program,
+                // A crewmate's terminal is listed as the crewmate's, whatever title its agent set.
+                who: match p["scope"]["pane_key"].as_str() {
+                    Some(k) if k.starts_with("crew:") => {
+                        format!("{program} [{}]", t!("cmd_hostd_term_crewmate"))
+                    }
+                    _ => program,
+                },
                 agent_state: None,
                 exit_code: p["exited"]["code"].as_i64(),
             }

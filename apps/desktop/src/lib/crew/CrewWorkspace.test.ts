@@ -144,3 +144,15 @@ test("the first-run tour opens once every server answered and the crew is empty"
 	expect(crewOnboarding.open).toBe(true);
 	crewOnboarding.open = false;
 });
+
+test("with no crew server no tour sets one up: this computer can host a crewmate", async () => {
+	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	crewOnboarding.open = false;
+	localStorage.removeItem("crew:onboarding:seen");
+	crew.selected = null;
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true, conn: "loading" }];
+	await render();
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true, conn: "ok" }];
+	await settle();
+	expect(crewOnboarding.open).toBe(false);
+});

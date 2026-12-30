@@ -23,6 +23,12 @@ impl Hub {
     pub(crate) fn hosts_crew(&self) -> bool {
         self.crew_host || self.local_crew.load(Ordering::SeqCst)
     }
+
+    /// A crewmate's pane on a person's own computer is the crewmate's, never one of the person's agents: it is left
+    /// out of what lists and pushes their status. A crew server has no other agents to tell it from.
+    pub(crate) fn hides_pane(&self, pane: &str) -> bool {
+        !self.crew_host && crate::crew::pane::is_crewmate_pane(pane)
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

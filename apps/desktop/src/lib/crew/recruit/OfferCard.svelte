@@ -17,6 +17,7 @@
 	} from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import { dedupeBy } from "#lib/dedupe.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
@@ -38,7 +39,12 @@
 
 	const d = $derived(flow.draft);
 	// Where it can live: this computer (`""`, listed first), then the crew servers.
-	const places = $derived(crew.servers.filter((h) => h.key === "" || isCrewServerKey(h.key)));
+	const places = $derived(
+		dedupeBy(
+			crew.servers.filter((h) => h.key === "" || isCrewServerKey(h.key)),
+			(h) => h.key,
+		),
+	);
 	const finishing = $derived(flow.kind === "finish");
 
 	function edit(field: Field) {

@@ -18,12 +18,6 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
-		scene: "project-team",
-		rule: "moved",
-		file: "WorkRow.svelte",
-		reason: "what a crew server says is waiting arrives with it: the person's own rows are drawn before",
-	},
-	{
 		scene: "crewmate",
 		rule: "untranslated",
 		file: "",

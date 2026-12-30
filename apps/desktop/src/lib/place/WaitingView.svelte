@@ -10,6 +10,7 @@
 	import { loadSharedPeople, roleOn, sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
+	import { useFirstRead } from "#lib/place/firstRead.svelte.ts";
 	import WaitingRows from "#lib/place/WaitingRows.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import Art from "#lib/art/Art.svelte";
@@ -43,8 +44,11 @@
 	const error = $derived(crew.attentionError);
 	/** Servers that do not answer at all: named, each with its own Retry. */
 	const down = $derived(crew.servers.filter((h) => crew.connOf(h) === "unreachable"));
-	/** Nothing was read yet from any server that has the list. */
-	const loading = $derived(hasCrew && supported && Object.keys(crew.attention).length === 0);
+	const first = useFirstRead();
+	/** At the start every list is drawn at once; later, while nothing was read from any server, it is still loading. */
+	const loading = $derived(
+		hasCrew && (!first.done || (supported && nothing && Object.keys(crew.attention).length === 0)),
+	);
 </script>
 
 <section class="attention" aria-labelledby="attention-title">
@@ -84,7 +88,7 @@
 				<Art scene="server-old" />
 				<p>{m.crew_run_attention_unsupported()}</p>
 			</div>
-		{:else if loading && nothing}
+		{:else if loading}
 			<ul aria-busy="true" aria-label={m.common_state_loading()}>
 				{#each [0, 1, 2] as i (i)}
 					<li><div class="item"><Skeleton variant="rounded" height={44} /></div></li>

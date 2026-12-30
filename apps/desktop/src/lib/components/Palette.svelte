@@ -14,6 +14,8 @@
 		/** `split`: Shift-Enter (open beside). */
 		/** Listed before the other matches, lowest first (what waits for the person, then what is working). */
 		rank?: number;
+		/** When what waits began (ms). */
+		since?: number;
 		run: (split: boolean) => void;
 	}
 
@@ -126,7 +128,7 @@
 					>
 						{#if it.face}<span class="ico face">
 								<Lazy
-									load={() => import("#lib/crew/CrewmateFace.svelte")}
+									load={() => import("#lib/crew/FaceMark.svelte")}
 									props={{ ...it.face, state: "idle" as const, size: 18 }}
 								/>
 							</span>{:else if it.project}<span class="ico">
@@ -233,14 +235,10 @@
 		flex-shrink: 0;
 		margin-right: -4px;
 	}
-	.ico :global(svg) {
+	/* A face sizes itself. */
+	.ico:not(.face) :global(svg) {
 		width: 16px;
 		height: 16px;
-	}
-	/* A face is drawn low in its box: a pixel up puts it on the middle of the name's capitals. */
-	.face {
-		position: relative;
-		top: -1px;
 	}
 	.label {
 		white-space: nowrap;

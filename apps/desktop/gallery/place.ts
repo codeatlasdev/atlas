@@ -73,6 +73,8 @@ const team = {
 		if (!args.args?.host && args.cmd === "crew_attention") return { entries: [] };
 		if (!args.args?.host && args.cmd === "info")
 			return { version: "1.5.0", hostname: "studio.local", caps: [] };
+		if (!args.args?.host && args.cmd === "crew_host_start") return {};
+		if (!args.args?.host && args.cmd === "pty_create") return {};
 		return server.host_call(args);
 	},
 	projects_list: crowdBackend.projects_list,

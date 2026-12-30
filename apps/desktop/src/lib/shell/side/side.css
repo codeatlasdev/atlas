@@ -20,6 +20,15 @@
 .side-row:has(> button:focus-visible) {
 	box-shadow: 0 0 0 2px var(--atlas-focus-ring, var(--ca-action-focus));
 }
+/* The title of a section with its "+": here, not in the lazy part that draws it, so its box is there before. */
+.side-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 24px;
+	margin-top: 4px;
+	padding: 0 4px 0 22px;
+}
 .side-title {
 	font-size: 11px;
 	font-weight: 650;

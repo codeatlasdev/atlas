@@ -78,7 +78,10 @@
 			Promise.all([
 				load(),
 				loadAccess(),
-				invoke<string[]>("ssh_config_hosts").then((list) => (aliases = dedupeBy(list))),
+				invoke<string[]>("ssh_config_hosts").then(
+					(list) => (aliases = dedupeBy(list)),
+					() => {},
+				),
 			]),
 		);
 		const off = listen("computers://changed", () => void loadAccess());
@@ -457,6 +460,10 @@
 		color: var(--ca-text-secondary);
 	}
 	.alias {
+		max-width: 32ch;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		height: 22px;
 		padding: 0 8px;
 		border: 0.5px solid var(--ca-outline-default);

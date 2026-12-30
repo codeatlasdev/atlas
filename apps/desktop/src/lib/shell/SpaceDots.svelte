@@ -14,7 +14,6 @@
 	import { projectMenuItems } from "./projectMenu.ts";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import Lazy from "#lib/components/Lazy.svelte";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	/**
@@ -221,14 +220,7 @@
 								onfocus={() => (roving = pointed = s.id)}
 							>
 								<ProjectIcon id={s.id} size={22} ring={on} />
-								{#if computers.elsewhere(s.computer)}
-									<span class="there" aria-hidden="true">
-										<Lazy
-											load={() => import("#lib/computers/ComputerMark.svelte")}
-											props={{ link: computers.elsewhere(s.computer)!.link, size: "sm" as const }}
-										/>
-									</span>
-								{/if}
+								{#if computers.elsewhere(s.computer)}<span class="there" aria-hidden="true"></span>{/if}
 								<span class="name">{s.name}</span>
 							</button>
 						{/each}
@@ -422,13 +414,16 @@
 			scroll-behavior: smooth;
 		}
 	}
+	/* A small screen on the corner: this project is on another computer. */
 	.there {
 		position: absolute;
-		top: 1px;
-		right: 0;
-		display: flex;
-		padding: 1px;
-		border-radius: 4px;
+		top: 2px;
+		right: 7px;
+		width: 9px;
+		height: 7px;
+		box-sizing: border-box;
+		border: 1.5px solid var(--ca-text-primary);
+		border-radius: 2px;
 		background: var(--ca-surface-base);
 	}
 </style>

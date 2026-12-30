@@ -11,20 +11,12 @@
 	}: { label: string; project: ProjectView; kind: "crewmate" | "work" | "person" } = $props();
 </script>
 
-<div class="head side-title">
+<div class="head side-title side-head">
 	<span>{label}</span>
 	<span class="add"><AddMenu {project} {kind} /></span>
 </div>
 
 <style>
-	.head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		height: 24px;
-		margin-top: 4px;
-		padding: 0 4px 0 22px;
-	}
 	.add {
 		display: inline-flex;
 		opacity: 0;

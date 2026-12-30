@@ -99,7 +99,11 @@ export const crowdBackend = {
 	...backend,
 	projects_list: crowd,
 	agent_status_all: Object.fromEntries(list.map((x) => [x.tab.id, x.st])),
-	host_call: hostd({ fs_read: { data: "", truncated: false }, chat_list: { chats: [] } }),
+	host_call: hostd({ fs_read: { data: "", truncated: false }, chat_list: { chats: [] }, pty_create: {} }),
+	computers_list: [],
+	agent_mail: [],
+	agent_names: [],
+	agent_quiet: false,
 };
 
 export async function crowded(view: "worktree" | "agents" | "project" | "waiting" = "worktree") {

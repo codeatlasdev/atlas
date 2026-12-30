@@ -288,7 +288,7 @@
 					load={() => import("#lib/place/SectionHead.svelte")}
 					props={{ label: m.place_work(), project: activeRepo, kind: "work" as const }}
 				>
-					{#snippet pending()}<span class="side-title work">{m.place_work()}</span>{/snippet}
+					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
 			{/if}
 			{@render inside(activeRepo.id, activeRepo.missing ? [] : [activeRepo, ...activeKids])}
@@ -485,13 +485,6 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
-	}
-	.work {
-		display: flex;
-		align-items: center;
-		height: 24px;
-		margin-top: 4px;
-		padding-left: 22px;
 	}
 	.place {
 		margin-left: 30px;

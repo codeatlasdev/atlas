@@ -5,6 +5,7 @@
 import "../../../test/setup.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
+import { until } from "../../../test/until.ts";
 
 const calls: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
@@ -95,10 +96,15 @@ const conversation = () => {
 	crewView.value = "chat";
 	crew.selected = { hostKey: "", crewmateId: "ada", hostName: "Mac" };
 };
-/** What the native menu's Close item and ⌘W do; the close itself may ask the host first. */
+/** Long enough for a tab to have closed: a close loads its guard, then asks the host. Zero would call every close "nothing". */
+const settle = async () => {
+	await import("./closeGuard.ts");
+	for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+};
+/** What the native menu's Close item and ⌘W do. */
 const close = async () => {
 	runCommand("pane::CloseActiveItem");
-	await new Promise((r) => setTimeout(r, 0));
+	await settle();
 };
 const open = () => ws.tabsOf("p1").map((t) => t.id);
 
@@ -151,15 +157,14 @@ test("with Settings open, ⌘W closes Settings and no other shortcut reaches the
 	const before = open();
 	expect(dispatchStroke("cmd-t")).toBe(false);
 	expect(dispatchStroke("cmd-w")).toBe(true);
-	await new Promise((r) => setTimeout(r, 0));
+	await settle();
 	expect(dialog.isConnected).toBe(false);
 	expect(open()).toEqual(before);
 });
 
 test("in Projects, ⌘W closes the focused tab as before", async () => {
-	await close();
-	await new Promise((r) => setTimeout(r, 0));
-	expect(open()).not.toContain(terminal.id);
+	runCommand("pane::CloseActiveItem");
+	await until(() => !open().includes(terminal.id), "the focused tab to close");
 });
 
 for (const where of ["crew", "agents", "dashboard"]) {
@@ -172,7 +177,7 @@ for (const where of ["crew", "agents", "dashboard"]) {
 		const moves = /^(atlas::(ToggleCrew|RecentWorktree|NewAgentSession|NextWaitingChat)|agent::|shell::)/;
 		for (const [key, id] of Object.entries(defaultKeymap(true)))
 			if (!moves.test(id)) dispatchStroke(normalize(key));
-		await new Promise((r) => setTimeout(r, 0));
+		await settle();
 		expect(JSON.stringify([ws.doc.tabs, ws.doc.groups, ws.doc.layouts, ws.doc.closed])).toBe(before);
 		const offered = allCommands().map((c) => c.id);
 		for (const id of ["workspace::NewTerminal", "pane::SplitRight", "atlas::StopStack", "git::Diff"])

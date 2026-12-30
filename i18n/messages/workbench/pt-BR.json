@@ -114,6 +114,7 @@
 	"workbench_markdown_bar_markdown_formatting": "Formatação Markdown",
 	"workbench_markdown_bar_numbered_list": "Lista numerada",
 	"workbench_markdown_bar_preview": "Pré-visualizar",
+	"workbench_new_tab_menu_agent_terminal": "{label} no terminal",
 	"workbench_new_tab_menu_close_all": "Fechar todas",
 	"workbench_new_tab_menu_close_others": "Fechar as outras",
 	"workbench_new_tab_menu_new_session": "Nova sessão de {label}",

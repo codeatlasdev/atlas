@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/interval_fields.dart';
+import 'package:atlas_mobile/features/crew/automation_editor/kind_picker.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/limits_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/schedule_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/session_field.dart';
@@ -122,33 +123,7 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
               ),
             ),
 
-            // Kind picker
-            FieldLabel(
-              context
-                  .l10n
-                  .mobile_crew_automations_automation_editor_sheet_trigger,
-            ),
-            const SizedBox(height: Space.sm),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final k in AutomationKind.values)
-                  ChoiceChip(
-                    label: Text(
-                      k.labelIn(context.l10n),
-                      style: Theme.of(context).textTheme.bodySmall!
-                          .copyWith(color: AtlasColors.of(context).text),
-                    ),
-                    selected: _draft.kind == k,
-                    onSelected: (_) {
-                      _draft.kind = k;
-                      _refresh();
-                    },
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-              ],
-            ),
+            KindPicker(draft: _draft, onChanged: _refresh),
             const SizedBox(height: Space.lg),
 
             // Kind-specific fields
@@ -177,6 +152,7 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
                 draft: _draft,
                 onChanged: _refresh,
               ),
+              AutomationKind.other => const SizedBox.shrink(),
             },
 
             const SizedBox(height: Space.lg),

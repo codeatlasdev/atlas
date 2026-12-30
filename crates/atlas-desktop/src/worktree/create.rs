@@ -12,15 +12,11 @@ use super::exec::{default_base, exec, exec_on, git, git_on, ref_exists};
 use crate::git_branch::hostd_runner;
 use crate::host::HostHub;
 use crate::registry::{self, Entry};
-use atlas_host::worktrees::clean;
 use atlas_host::worktrees::naming::{free_offset, random_sea_name, slug};
+use atlas_host::worktrees::{clean, local};
 
 fn setting(key: &str) -> Option<String> {
-    atlas_host::worktrees::local::setting(&crate::shell_env::load_settings().extra, key)
-}
-
-fn workspace_dir() -> PathBuf {
-    atlas_host::worktrees::local::workspace_dir(&crate::shell_env::load_settings().extra)
+    local::setting(&crate::shell_env::load_settings().extra, key)
 }
 
 async fn branch_prefix(hub: &HostHub, repo: &Path) -> Option<String> {
@@ -109,11 +105,6 @@ pub(super) async fn create<R: tauri::Runtime>(
     };
     let root = PathBuf::from(&repo.root);
     let host = repo.host().to_string();
-    let repo_name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-
     let mut existing_branch: Option<String> = None;
     let mut name = args.name.trim().to_string();
     if let Some(n) = args.pr {
@@ -154,16 +145,21 @@ pub(super) async fn create<R: tauri::Runtime>(
             None => s.clone(),
         },
     };
-    let ws_dir = if repo.is_remote() {
-        PathBuf::from(hub.home(&host).await?).join(".atlas/worktrees")
+    // An SSH host's folders cannot be asked who they belong to: there the repository's name decides alone.
+    let (ws_root, parent_dir) = if repo.is_remote() {
+        let ws = PathBuf::from(hub.home(&host).await?).join(".atlas/worktrees");
+        let parent = if setting("nestWorkspaces").as_deref() == Some("false") {
+            ws.clone()
+        } else {
+            ws.join(root.file_name().unwrap_or_default())
+        };
+        (ws, parent)
     } else {
-        workspace_dir()
-    };
-    let ws_root = ws_dir.clone();
-    let parent_dir = if setting("nestWorkspaces").as_deref() == Some("false") {
-        ws_dir
-    } else {
-        ws_dir.join(&repo_name)
+        let settings = crate::shell_env::load_settings().extra;
+        (
+            local::workspace_dir(&settings),
+            local::parent_for(&settings, &root),
+        )
     };
     let mut dir = parent_dir.join(&s);
     let mut k = 2;
@@ -173,6 +169,7 @@ pub(super) async fn create<R: tauri::Runtime>(
     }
     hub.mkdir(&host, &parent_dir.to_string_lossy()).await?;
     if !repo.is_remote() {
+        local::prepare_parent(&parent_dir)?;
         // Every checkout below is rebuilt constantly (`target/`, `node_modules`): keep Spotlight
         // out of the worktree root and of this repo's folder (a freeze indexed several at once).
         atlas_core::hygiene::mark_never_index(&parent_dir);

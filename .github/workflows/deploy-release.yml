@@ -1,0 +1,113 @@
+name: Deploy CLI release
+run-name: Deploy CLI release ${{ github.ref_name }}
+
+# Releases `atlas-deploy` alone (crates/atlas-deploy, its own version): pushed tag `deploy-vX.Y.Z`, or by hand on any
+# ref (the draft then gets the tag of the crate's version when it is published). Static musl binaries for Linux x64 and
+# arm64, their checksums and attestation, as a draft. It never becomes "Latest": that is Atlas's own release.
+on:
+  push:
+    tags: ["deploy-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: deploy-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-toolchain
+        with:
+          apt: musl-tools
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --profile deploy --locked --target "$TARGET" -p atlas-deploy
+
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/atlas-deploy/Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "deploy-v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match crates/atlas-deploy/Cargo.toml ($version)"
+            exit 1
+          fi
+          bin=target/$TARGET/deploy/atlas-deploy
+          # It runs on this runner, and it asks for no shared library: that is what "any CI machine" rests on.
+          "$bin" --version
+          if readelf -d "$bin" | grep -F NEEDED; then
+            echo "::error::the binary is not static"
+            exit 1
+          fi
+          mkdir dist
+          name=atlas-deploy-$version-$TARGET.tar.gz
+          tar czf "dist/$name" -C "target/$TARGET/deploy" atlas-deploy
+          (cd dist && sha256sum "$name" > "$name.sha256")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atlas-deploy-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Draft release and attestation
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: atlas-deploy-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        id: sums
+        run: |
+          cat dist/*.sha256 > dist/SHA256SUMS
+          set -- dist/atlas-deploy-*-x86_64-unknown-linux-musl.tar.gz
+          version=${1#dist/atlas-deploy-}
+          echo "version=${version%-x86_64-unknown-linux-musl.tar.gz}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - name: Draft the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.sums.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          gh release create "deploy-v$VERSION" dist/* --repo "$REPO" --draft --latest=false --target "$COMMIT" \
+            --title "atlas-deploy $VERSION" \
+            --notes "atlas-deploy for CI machines (Linux x64 and arm64, static). See https://atlas.codeatlas.com.br/docs/deploy."

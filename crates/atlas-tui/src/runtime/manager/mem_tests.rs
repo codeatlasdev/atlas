@@ -9,9 +9,9 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{OnMemoryMax, ProjectConfig, ReadyProbe, ServiceDef};
 use crate::runtime::memory::{Budget, Direction};
 use crate::runtime::service::ServiceState;
+use atlas_config::{OnMemoryMax, ProjectConfig, ReadyProbe, ServiceDef};
 
 const MB: u64 = 1 << 20;
 

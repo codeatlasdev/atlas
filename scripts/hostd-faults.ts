@@ -91,10 +91,14 @@ export function statuses(output: string): Map<string, { ok: boolean; seconds: nu
 	return out;
 }
 
-/** The `BUDGET <id> <value>` lines the tests print; the worst of the repeats. */
+/** The `BUDGET <id> <value>` lines the tests print. Over the repeats: a time (`_ms`) by the best one, which is hostd's
+ * and not the load of the machine; memory and the rest by the worst. */
 export function measured(output: string): Map<string, number> {
 	const out = new Map<string, number>();
-	for (const [, id, value] of output.matchAll(/^\s*BUDGET (\w+) ([\d.]+)\s*$/gm)) out.set(id!, Math.max(Number(value), out.get(id!) ?? 0));
+	for (const [, id, value] of output.matchAll(/^\s*BUDGET (\w+) ([\d.]+)\s*$/gm)) {
+		const before = out.get(id!);
+		out.set(id!, before === undefined ? Number(value) : (id!.endsWith("_ms") ? Math.min : Math.max)(Number(value), before));
+	}
 	return out;
 }
 
@@ -193,17 +197,26 @@ async function main(args: string[]): Promise<number> {
 	if (!args.includes("--dry-run") && os !== "windows") {
 		const runnable = faults.filter((f) => (f.os ?? ["macos", "linux"]).includes(os));
 		const tests = runnable.flatMap((f) => f.tests).filter((t) => !gone.includes(t));
-		const repeated = runnable.filter((f) => !f.long).flatMap((f) => f.tests).filter((t) => !gone.includes(t));
+		const short = runnable.filter((f) => !f.long);
+		// A budget test measures the machine as much as hostd: it runs with nothing beside it, every time REPEATS times.
+		const alone = short.filter((f) => f.budgets).flatMap((f) => f.tests).filter((t) => !gone.includes(t));
+		const repeated = short.filter((f) => !f.budgets).flatMap((f) => f.tests).filter((t) => !gone.includes(t));
 		const dir = mkdtempSync("/tmp/hfaults-");
 		try {
 			const env = testEnv(dir);
-			output = await cargo(tests, env);
+			let all = await cargo(tests.filter((t) => !alone.includes(t)), env);
 			// A failure in any repeat stays a failure: the worst status of each test is kept.
-			for (let i = 1; mode === "long" && i < REPEATS; i++) {
-				const again = await cargo(repeated, env);
-				const failed = [...statuses(again)].filter(([, s]) => !s.ok).map(([id]) => `FAIL [ 0s] ${id}`);
-				output += `\n${[...measured(again)].map(([id, v]) => `BUDGET ${id} ${v}`).join("\n")}\n${failed.join("\n")}`;
-			}
+			const again = async (which: string[]) => {
+				const out = await cargo(which, env);
+				const failed = [...statuses(out)].filter(([, s]) => !s.ok).map(([id]) => `FAIL [ 0s] ${id}`);
+				const budgets = out.split("\n").filter((l) => /^\s*BUDGET /.test(l));
+				all += `\n${budgets.join("\n")}\n${failed.join("\n")}`;
+				return out;
+			};
+			if (alone.length) all += `\n${await cargo(alone, env)}`;
+			for (let i = 1; alone.length && i < REPEATS; i++) await again(alone);
+			for (let i = 1; mode === "long" && i < REPEATS; i++) await again(repeated);
+			output = all;
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

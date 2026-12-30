@@ -85,7 +85,7 @@ interface Result {
 	base?: string;
 	commit: string;
 	branch: string;
-	checks: { id: string; ok: boolean }[];
+	checks: { id: string; ok: boolean; detail: string }[];
 }
 
 let bin = "";
@@ -270,6 +270,15 @@ describe("publish", () => {
 		expect(r.code, r.stderr).toBe(0);
 		expect(w.state().releases[0]!.draft).toBe(true);
 		expect(w.remote(`refs/tags/v${c.version}`)).toBe("");
+	});
+
+	test("CI off: the alpha is published without a test run, and says that nothing was tested", () => {
+		const { w, c } = waiting();
+		w.draft(c.version, c.commit);
+		w.set((s) => (s.ci = [{ head_sha: c.commit, head_branch: "release-candidate", status: "completed", conclusion: "success", display_title: "CI [off, nothing tested] x" }]));
+		const r = w.run("publish", "--dry-run");
+		expect(r.code, r.stderr).toBe(0);
+		expect(r.json.checks.find((x) => x.id === "ci")).toMatchObject({ ok: true, detail: "CI is off, nothing was tested on this commit" });
 	});
 
 	test("refuses a draft whose files come from another commit", () => {

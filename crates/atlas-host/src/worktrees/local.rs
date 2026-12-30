@@ -12,7 +12,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::clean::{self, Fut, Out};
-use super::naming::{free_offset, random_sea_name, slug};
+use super::naming::{free_offset, random_sea_name, repo_folder, room, slug};
 use super::registry::{self, Entry};
 use crate::protocol::Failure;
 use atlas_core::worktree_lock::{self, Lock};
@@ -41,6 +41,24 @@ pub fn workspace_dir(s: &serde_json::Map<String, Value>) -> PathBuf {
     setting(s, "workspaceDir")
         .map(|v| PathBuf::from(atlas_core::util::expand_tilde(&v)))
         .unwrap_or_else(|| atlas_core::paths::atlas_home().join("worktrees"))
+}
+
+/// The folder a new worktree of the checkout `root` on this machine goes into: the one rule of hostd (phone) and the
+/// desktop (its window and `atlas wt create`).
+pub fn parent_for(s: &serde_json::Map<String, Value>, root: &Path) -> PathBuf {
+    let workspace = workspace_dir(s);
+    if setting(s, "nestWorkspaces").as_deref() == Some("false") {
+        workspace
+    } else {
+        repo_folder(&workspace, root)
+    }
+}
+
+/// Creates `parent` and refuses when its volume has no room for a checkout.
+pub fn prepare_parent(parent: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let free = atlas_core::sys::disk_space(parent).map(|(free, _)| free);
+    room(parent, free)
 }
 
 /// One command: its exit code (`None` = timed out) and output.
@@ -291,7 +309,7 @@ struct Hooks {
 
 async fn worktree_config(root: &Path) -> Hooks {
     let r = root.to_path_buf();
-    let w = tokio::task::spawn_blocking(move || atlas_tui::config::load(&r))
+    let w = tokio::task::spawn_blocking(move || atlas_config::load(&r))
         .await
         .ok()
         .and_then(Result::ok)
@@ -323,10 +341,6 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
     let repo = repo_of(&all, project)?;
     let root = PathBuf::from(&repo.root);
     let s = settings(base);
-    let repo_name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
 
     let mut name = slug(req.name.as_deref().unwrap_or_default().trim());
     if name.is_empty() {
@@ -340,11 +354,7 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
     };
 
     let ws_dir = workspace_dir(&s);
-    let parent_dir = if setting(&s, "nestWorkspaces").as_deref() == Some("false") {
-        ws_dir.clone()
-    } else {
-        ws_dir.join(&repo_name)
-    };
+    let parent_dir = parent_for(&s, &root);
     // A taken directory means the same name was used before, so its branch is taken too (git refuses two
     // worktrees on one branch): the suffix goes on both, and the phone's second tap gets a fresh checkout.
     let stem = name;
@@ -357,7 +367,7 @@ pub async fn create(base: &Path, project: &str, req: CreateReq) -> Result<Value,
         k += 1;
     }
     let branch = branch_for(&name);
-    std::fs::create_dir_all(&parent_dir).map_err(|e| format!("{}: {e}", parent_dir.display()))?;
+    prepare_parent(&parent_dir)?;
     atlas_core::hygiene::mark_never_index(&parent_dir);
     atlas_core::hygiene::mark_never_index(&ws_dir);
     let dir_s = dir.to_string_lossy().into_owned();
@@ -1193,6 +1203,46 @@ mod tests {
                 "{name} changed shape: rerun with ATLAS_UPDATE_FIXTURES=1 and update the phone"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_repository_of_the_same_name_elsewhere_gets_a_folder_of_its_own() {
+        let a = sandbox();
+        let b = sandbox();
+        // The second repository, with the first one's worktree folder.
+        std::fs::copy(
+            a.base.join("desktop/settings.json"),
+            b.base.join("desktop/settings.json"),
+        )
+        .unwrap();
+        let req = || CreateReq {
+            name: Some("x".into()),
+            base: None,
+        };
+        let first = create(&a.base, &a.id, req()).await.unwrap();
+        let second = create(&b.base, &b.id, req()).await.unwrap();
+        let path = |v: &Value| PathBuf::from(v["worktree"]["path"].as_str().unwrap());
+        let folder = |v: &Value| {
+            path(v)
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert_eq!(folder(&first), "shop");
+        assert!(folder(&second).starts_with("shop-"), "{}", folder(&second));
+        assert_eq!(path(&second).file_name().unwrap(), "x");
+    }
+
+    /// With no setting the folder is `~/.atlas/worktrees/<repo>`.
+    #[test]
+    fn with_no_setting_worktrees_go_under_atlas_home() {
+        assert_eq!(
+            parent_for(&serde_json::Map::new(), Path::new("/nowhere/never-a-repo")),
+            atlas_core::paths::atlas_home().join("worktrees/never-a-repo")
+        );
     }
 
     /// The desktop calls these same functions (`worktree/create.rs`), so one layout rules both: the settings

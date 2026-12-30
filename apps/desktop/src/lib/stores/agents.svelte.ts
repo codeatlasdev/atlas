@@ -46,6 +46,10 @@ interface AgentStatus {
 	/** The git checkout the agent last changed something in (hostd). */
 	work_dir?: string | null;
 	work_branch?: string | null;
+	/** The session's own title. */
+	title?: string | null;
+	/** The agent left the terminal: its session ended or its program exited. */
+	ended?: boolean;
 }
 
 interface Inbox {
@@ -130,15 +134,20 @@ class Agents {
 			await listen<{ host: string }>("host://reconnected", async () => {
 				const fresh = await invoke<Record<string, AgentStatus>>("agent_status_all").catch(() => null);
 				if (fresh) this.status = { ...this.status, ...fresh };
+				for (const t of ws.doc.tabs) if (fresh?.[t.id]) this.own(t, fresh[t.id]!);
 			}),
 		);
 		this.status = await invoke<Record<string, AgentStatus>>("agent_status_all");
 		// Restart recovery: panes the hub doesn't know get their state from the title.
-		for (const t of ws.doc.tabs)
-			if (t.agent && t.pty && !this.status[t.id]) {
+		for (const t of ws.doc.tabs) {
+			const known = this.status[t.id];
+			if (known) this.own(t, known);
+			else if (t.agent && t.pty) {
 				const state = titleState(ws.titles[t.pty] ?? "");
 				if (state) this.fallback(t, state);
+				else if (t.typed) this.leave(t);
 			}
+		}
 		this.list = await invoke<AgentInfo[]>("agent_list");
 		void this.checkIntegrations();
 	}
@@ -146,6 +155,21 @@ class Agents {
 	dispose() {
 		this.off.forEach((u) => u());
 		this.off = [];
+	}
+
+	/** A terminal somebody typed an agent into is that agent's tab while it runs: every list of agents then has it. */
+	private own(tab: Tab, st: AgentStatus) {
+		if (tab.kind !== "terminal" || tab.watch || (tab.agent && !tab.typed)) return;
+		if (st.ended) return this.leave(tab);
+		tab.agent = st.agent;
+		tab.typed = true;
+	}
+
+	/** The agent somebody typed is gone: a plain terminal again. */
+	private leave(tab: Tab) {
+		if (!tab.typed) return;
+		delete tab.agent;
+		delete tab.typed;
 	}
 
 	/** State from the terminal (title, output) when the agent's hooks have been silent for `HOOK_GRACE_MS`. */
@@ -228,6 +252,7 @@ class Agents {
 		this.status[pane] = st;
 		if (st.work_dir !== dir) this.discover(pane);
 		const tab = ws.tab(pane);
+		if (tab) this.own(tab, st);
 		// Only a session with a conversation in it can be resumed.
 		const session = st.agent === "omp" ? st.session_file : st.session_id;
 		if (tab && session && (st.prompt || st.last_message)) tab.session = session;
@@ -241,6 +266,7 @@ class Agents {
 			agent: st.agent,
 			state: st.state,
 			text: st.last_message ?? undefined,
+			session: st.session_id ?? undefined,
 		});
 		const w = ws.worktree(worktreeId);
 		if (w) w.lastActivityAt = Date.now();
@@ -266,6 +292,26 @@ class Agents {
 		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
 			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+	}
+
+	/** What a project chat is doing, where every list reads the state of an agent. */
+	chatState(tab: Tab, agent: string, state: AgentState, said: string) {
+		const cur = this.status[tab.id];
+		// A chat that writes says so with every word.
+		if (cur?.state === state && (state === "working" || (cur.last_message ?? "") === said)) return;
+		this.status[tab.id] = {
+			state,
+			agent,
+			session_id: null,
+			session_file: null,
+			model: null,
+			prompt: null,
+			last_message: said || (cur?.last_message ?? null),
+			updated_at: 0,
+			state_started_at: cur?.state === state ? cur.state_started_at : Date.now(),
+			worktree_id: tab.worktreeId,
+			tab_id: tab.id,
+		};
 	}
 
 	/** A project chat's news, to a person who is not looking at it: the inbox, the dot and the banner of a terminal agent. */
@@ -321,6 +367,12 @@ class Agents {
 
 	async saveNotify() {
 		await api.settingsPatch({ notifications: this.notify });
+	}
+
+	/** The agent a new one starts with: the person's default, else the first one installed. `chat`: of those with a chat. */
+	first(chat = false): AgentInfo | undefined {
+		const able = this.list.filter((a) => a.installed && (!chat || a.chat));
+		return able.find((a) => a.id === this.defaultAgent) ?? able[0];
 	}
 
 	/**

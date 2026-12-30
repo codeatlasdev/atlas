@@ -170,6 +170,7 @@ void main() {
         AutomationKind.github: null,
         AutomationKind.file: null,
         AutomationKind.service: null,
+        AutomationKind.other: null,
       });
       draft.kind = AutomationKind.interval;
       draft.missed = MissedPolicy.catchUp;

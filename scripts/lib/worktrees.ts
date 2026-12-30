@@ -1,8 +1,9 @@
 // What `bun run status` and `bun run wt:new|wt:done` read about worktrees: live from git and the OS, never stored.
 // A read that fails is `undefined` or a thrown reason, so a caller says it could not know instead of guessing.
-import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
-import { userInfo } from "node:os";
-import { sep } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, statfsSync, statSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { rootSession, sessionHeader } from "./agent-guard/locks";
 
 export interface Ran {
@@ -161,4 +162,105 @@ export function mine(lock: string | undefined, env: Env): boolean {
 	const session = sessionId(env);
 	const owner = session ? `owner=session:${session}` : isAgent(env) ? undefined : humanOwner();
 	return owner !== undefined && (lock === owner || lock.startsWith(`${owner} `));
+}
+
+// Where worktrees go: `~/.atlas/worktrees/<repo>/<name>`, or the folder and layout of Atlas Desktop's Settings.
+// crates/atlas-host/src/worktrees/naming.rs is the same rule for Atlas itself; both read testdata/worktree-home.json.
+
+/** The least free space a new checkout may start with. */
+export const MIN_FREE = 1024 ** 3;
+
+/** `path`, or its closest parent that exists. */
+export const existing = (path: string): string => (existsSync(path) ? path : existing(dirname(path)));
+
+export const freeBytes = (path: string) => {
+	const s = statfsSync(existing(path));
+	return s.bavail * s.bsize;
+};
+
+/** A folder name every filesystem takes: no separators, none of the names Windows keeps for devices. */
+export function folderName(name: string): string {
+	const safe = name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").slice(0, 80).replace(/[.-]+$/, "") || "worktree";
+	return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(safe) ? `wt-${safe}` : safe;
+}
+
+/** Tells apart two repositories with the same folder name; `gitDir` is the real path of the repository's `.git`. */
+export const repositoryId = (gitDir: string) => createHash("sha1").update(gitDir).digest("hex").slice(0, 8);
+
+const realOr = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+
+/** The `.git` of the repository the linked worktree at `dir` belongs to. */
+function repositoryOf(dir: string): string | undefined {
+	try {
+		const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dir, ".git"), "utf8"))?.[1]?.trim();
+		return gitdir ? realOr(dirname(dirname(resolve(dir, gitdir)))) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The folder that holds the worktrees of the repository whose primary checkout is `main`. */
+export function worktreeParent(main: string, env: Env = process.env): { workspace: string; parent: string } {
+	const home = env.HOME || homedir();
+	let settings: { workspaceDir?: string; nestWorkspaces?: string } = {};
+	try {
+		settings = JSON.parse(readFileSync(join(home, ".atlas", "desktop", "settings.json"), "utf8"));
+	} catch {
+		// Atlas Desktop never wrote any: the defaults
+	}
+	const workspace = settings.workspaceDir ? settings.workspaceDir.replace(/^~(?=$|[/\\])/, home) : join(home, ".atlas", "worktrees");
+	if (settings.nestWorkspaces === "false") return { workspace, parent: workspace };
+	const parent = join(workspace, basename(main));
+	const ours = realOr(join(main, ".git"));
+	const held = existsSync(parent) ? readdirSync(parent).map((n) => repositoryOf(join(parent, n))).filter(Boolean) : [];
+	return { workspace, parent: held.length && !held.includes(ours) ? `${parent}-${repositoryId(ours)}` : parent };
+}
+
+/** Device of the volume `path` is on, or will be made on. */
+export const volumeOf = (path: string) => statSync(existing(path)).dev;
+
+/** The names of the files this user's processes hold open, or why they cannot be listed. */
+export async function openFiles(): Promise<string[] | string> {
+	if (process.platform === "linux") {
+		const found: string[] = [];
+		for (const pid of readdirSync("/proc")) {
+			if (!/^\d+$/.test(pid)) continue;
+			try {
+				for (const fd of readdirSync(`/proc/${pid}/fd`)) found.push(readlinkSync(`/proc/${pid}/fd/${fd}`));
+			} catch {
+				// another user's, or gone
+			}
+		}
+		return found;
+	}
+	const r = await sh(["lsof", "-w", "-n", "-P", "-a", "-u", String(userInfo().uid), "-F", "n"], { timeout: 30_000 });
+	if (!r.out || r.code > 1) return r.err || `lsof exit ${r.code}`;
+	return r.out.split("\n").filter((l) => l.startsWith("n")).map((l) => l.slice(1));
+}
+
+/** A transcript written this recently may belong to a session that is between two writes. */
+const QUIET_MS = 60 * 60 * 1000;
+
+/**
+ * Is the agent session `id` running? `dead` only with proof: its transcript is on this machine, quiet for an hour, no
+ * process holds it open (omp, codex) and no Claude Code process names it. Anything else unsure is `unknown`.
+ */
+export function sessionState(id: string, open: string[] | string, env: Env = process.env): "alive" | "dead" | "unknown" {
+	if (typeof open === "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return "unknown";
+	if (open.some((f) => f.includes(id))) return "alive";
+	const home = env.HOME || homedir();
+	const claude = join(home, ".claude", "sessions");
+	for (const name of existsSync(claude) ? readdirSync(claude).filter((n) => n.endsWith(".json")) : []) {
+		try {
+			const s = JSON.parse(readFileSync(join(claude, name), "utf8"));
+			if (s.sessionId !== id) continue;
+			process.kill(s.pid, 0);
+			return "alive";
+		} catch {
+			// unreadable, or that process has ended
+		}
+	}
+	const transcripts = [[".omp/agent/sessions", `*/*_${id}.jsonl`], [".claude/projects", `*/${id}.jsonl`], [".codex/sessions", `**/rollout-*-${id}.jsonl`]]
+		.flatMap(([dir, glob]) => (existsSync(join(home, dir!)) ? [...new Bun.Glob(glob!).scanSync({ cwd: join(home, dir!), absolute: true, dot: true })] : []));
+	return transcripts.length && transcripts.every((f) => Date.now() - statSync(f).mtimeMs > QUIET_MS) ? "dead" : "unknown";
 }

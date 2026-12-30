@@ -59,6 +59,8 @@ export async function restartTab(tabId: string): Promise<string | null> {
 			if (!notMoved && t.agent === "omp") delete t.moveSession;
 			// The moved copy is the session from here on, also before the agent says anything in it.
 			if (cmd.resume) t.session = cmd.resume;
+			// Typed by hand or not, from here on the terminal runs the agent itself.
+			delete t.typed;
 			t.argv = cmd.argv;
 			t.env = cmd.env;
 			if (cwd) void invoke("agent_bind", { pane: tabId, agent: t.agent, cwd }).catch(() => {});

@@ -17,7 +17,7 @@ struct CheckParams {
     pid: Option<u32>,
     child_alive: bool,
     timeout: Duration,
-    ready: Option<crate::config::ReadyProbe>,
+    ready: Option<atlas_config::ReadyProbe>,
     /// This tick runs the `ready` probe (see `Probes::ready_due`).
     ready_due: bool,
     dir: std::path::PathBuf,
@@ -416,7 +416,7 @@ impl ServiceManager {
                 lines,
             });
         }
-        let restart = first && svc.probes.on_unhealthy == crate::config::OnUnhealthy::Restart;
+        let restart = first && svc.probes.on_unhealthy == atlas_config::OnUnhealthy::Restart;
         let (misses, timeout) = (svc.probes.live.misses, svc.probes.timeout);
         self.set_state_if_changed(name, ServiceState::Unhealthy);
         if !first {
@@ -608,7 +608,7 @@ impl ServiceManager {
     /// The service stayed over `max_memory` for two samples: restart it (default, bounded by
     /// [`MEM_RESTARTS`]) or only say so (`on_memory_max: notify`, it turns `degraded`).
     pub(super) async fn on_over_max(&mut self, name: &str, used: u64) {
-        use crate::config::OnMemoryMax;
+        use atlas_config::OnMemoryMax;
         let Some(svc) = self.services.get_mut(name) else {
             return;
         };

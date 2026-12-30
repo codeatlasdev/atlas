@@ -11,9 +11,9 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::manager::ServiceManager;
+use atlas_config::{ProjectConfig, ServiceDef};
 
 fn config() -> ProjectConfig {
     let mut services = HashMap::new();

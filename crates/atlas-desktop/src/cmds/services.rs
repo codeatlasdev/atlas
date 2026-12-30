@@ -1,12 +1,11 @@
 //! What a service is, judged from its config alone, and what "open" does for it.
 
-use atlas_tui::config;
 use serde_json::{Value, json};
 
 /// What a service is, from its config alone: drives the card icon and what "open" does.
 /// `web` / `api` open in the browser; `database` / `cache` copy a connection URL;
 /// `worker` / `task` have nothing to open.
-pub(super) fn service_kind(name: &str, s: &config::ServiceDef) -> &'static str {
+pub(super) fn service_kind(name: &str, s: &atlas_config::ServiceDef) -> &'static str {
     let n = name.to_ascii_lowercase();
     let cmd = s
         .command
@@ -45,7 +44,7 @@ pub(super) fn service_kind(name: &str, s: &config::ServiceDef) -> &'static str {
 
 /// The config says this service answers a browser: an http(s) `health` or `open_url`, a `ready.http` probe, or an
 /// `open_key` (the runner's own "web address"). A port alone says nothing: a database has one too.
-pub(super) fn answers_http(s: &config::ServiceDef) -> bool {
+pub(super) fn answers_http(s: &atlas_config::ServiceDef) -> bool {
     let http =
         |u: Option<&str>| u.is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
     http(s.health.as_deref())
@@ -55,7 +54,7 @@ pub(super) fn answers_http(s: &config::ServiceDef) -> bool {
 }
 
 /// `{ how: "browser" | "copy", url }`, or null when there is nothing to open.
-pub(super) fn open_target(kind: &str, s: &config::ServiceDef) -> Value {
+pub(super) fn open_target(kind: &str, s: &atlas_config::ServiceDef) -> Value {
     if let Some(url) = s.open_url.as_deref().filter(|u| !u.is_empty()) {
         return json!({ "how": "browser", "url": url });
     }
@@ -81,7 +80,7 @@ pub(super) fn open_target(kind: &str, s: &config::ServiceDef) -> Value {
 mod tests {
     use super::*;
 
-    fn svc(yaml: &str) -> config::ServiceDef {
+    fn svc(yaml: &str) -> atlas_config::ServiceDef {
         serde_norway::from_str(yaml).unwrap()
     }
 

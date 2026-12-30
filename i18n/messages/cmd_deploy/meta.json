@@ -158,6 +158,7 @@
 	},
 	"cmd_deploy_step_driver_running": "Last progress line of `atlas deploy --no-follow`: the run id went to stdout and the driver continues on the host.",
 	"cmd_deploy_step_launch": "Progress line of `atlas deploy`: the driver script is started detached on the host.",
+	"cmd_deploy_step_no_queue": "Deploy step line when atlas.yaml asks for build_heavy and only atlas-deploy is installed (a CI machine)",
 	"cmd_deploy_step_package": "Progress line of `atlas deploy`: the release archive is built from {root}.",
 	"cmd_deploy_step_preflight": "Progress line of `atlas deploy`: the host and folder are checked before uploading.",
 	"cmd_deploy_step_upload": "Progress line of `atlas deploy`: the archive of release {id} is uploaded."

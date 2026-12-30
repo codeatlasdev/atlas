@@ -164,7 +164,7 @@ impl Fail {
         } else {
             eprintln!(
                 "{} {} [{}]",
-                crate::chrome::error(),
+                atlas_i18n::chrome::error(),
                 self.sentence(),
                 self.code
             );

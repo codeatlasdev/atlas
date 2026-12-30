@@ -14,6 +14,9 @@
 	} from "@lucide/svelte";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { pinned } from "#lib/stores/tabs.ts";
+	import { hasTermView, reloadTermView } from "#lib/stores/termViews.ts";
+	import { errText } from "#lib/api.ts";
+	import { toast } from "@codeatlasdev/ui";
 	import { docs } from "#lib/editor/docs.svelte.ts";
 	import { closeGroup, requestClose } from "#lib/shell/closeTab.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -129,6 +132,12 @@
 			{ label: m.workbench_new_tab_menu_split_right(), group: 2, run: () => ws.split(groupId, "h", t.id) },
 			{ label: m.workbench_new_tab_menu_split_down(), group: 2, run: () => ws.split(groupId, "v", t.id) },
 		);
+		if (hasTermView(t.id))
+			items.push({
+				label: m.workbench_new_tab_menu_reload_terminal(),
+				group: 3,
+				run: () => void reloadTermView(t.id).catch((e) => toast.error(errText(e))),
+			});
 		return items;
 	});
 
@@ -244,7 +253,7 @@
 				{/each}
 			{/snippet}
 			{#snippet actions()}
-				<NewTabMenu {groupId} onrename={(id) => (renaming = id)} />
+				<NewTabMenu {groupId} />
 				{#each quick.for(w?.repoId) as q (q.id)}
 					<button class="quick" title={q.command} onclick={() => w && quick.run(q, w.id, groupId)}>
 						{#if q.kind === "prompt"}<Bot size={12} />{:else}<Zap size={12} />{/if}

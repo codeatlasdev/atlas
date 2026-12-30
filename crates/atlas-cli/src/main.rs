@@ -1,10 +1,10 @@
 use anyhow::Result;
 use atlas_core::crash;
+use atlas_i18n::chrome;
 use clap::{Parser, Subcommand};
 use commands::AtlasCommand;
 use std::ffi::OsString;
 
-mod chrome;
 mod cli_i18n;
 mod commands;
 mod numfmt;
@@ -83,7 +83,7 @@ enum Commands {
 
     #[command(next_help_heading = "Deploy")]
     /// Ship a release to a server: atomic swap, health-gated restarts, auto-rollback
-    Deploy(commands::deploy::DeployArgs),
+    Deploy(atlas_deploy::DeployArgs),
 
     #[command(next_help_heading = "Maintenance")]
     /// Update atlas to the latest version
@@ -181,6 +181,7 @@ fn starts_hostd(mut args: impl Iterator<Item = OsString>) -> bool {
 }
 
 fn main() {
+    atlas_core::sys::keep_handles();
     // The terminal keeper (#1568) is this binary under a hidden first argument, before anything else of `atlas`
     // starts: it is one small thread for as long as any terminal lives.
     #[cfg(unix)]
@@ -216,10 +217,7 @@ async fn serve() {
     }
 
     if let Err(e) = run().await {
-        eprintln!("{} {}", chrome::error(), chrome::error_text(&e));
-        for cause in e.chain().skip(1) {
-            eprintln!("  {} {}", chrome::caused_by(), chrome::cause_text(cause));
-        }
+        chrome::report(&e);
         std::process::exit(1);
     }
 }
@@ -306,7 +304,6 @@ async fn run() -> Result<()> {
     // Rust ignores SIGPIPE, so `atlas version | head` panics on the closed pipe. Short-lived
     // commands get the Unix default and end quietly; the socket servers (`dev`, `hostd`) keep
     // ignoring it so a client that hangs up is an EPIPE error, never a dead daemon.
-    #[cfg(unix)]
     if !matches!(
         command,
         Commands::Dev(_) | Commands::Hostd(_) | Commands::CrewSpawn(_)
@@ -316,8 +313,7 @@ async fn run() -> Result<()> {
         // reports as the child's exit code, never a death by SIGPIPE.
         Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::McpGate(_))
     ) {
-        // SAFETY: before any thread is spawned or anything is written.
-        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+        atlas_core::sys::default_sigpipe();
     }
 
     let is_update = matches!(command, Commands::Update(_) | Commands::SelfUpdate(_));

@@ -18,7 +18,6 @@ use crossterm::{
 };
 use ratatui::prelude::*;
 
-use crate::config;
 use crate::event::EventHandler;
 use crate::runtime::lock::SingletonLock;
 use crate::runtime::{deps, manager::ServiceManager};
@@ -146,8 +145,12 @@ fn quit_on_terminate(
     });
 }
 
-async fn attach(root_dir: &Path, select: &config::SelectionRequest, runner_pid: i64) -> Result<()> {
-    let (mut cfg, _) = config::load_or_detect(root_dir)?;
+async fn attach(
+    root_dir: &Path,
+    select: &atlas_config::SelectionRequest,
+    runner_pid: i64,
+) -> Result<()> {
+    let (mut cfg, _) = atlas_config::load_or_detect(root_dir)?;
     crate::runtime::proxy::adopt(&mut cfg, root_dir);
     let mut sub = crate::control::subscribe(root_dir)
         .await
@@ -160,7 +163,7 @@ async fn attach(root_dir: &Path, select: &config::SelectionRequest, runner_pid: 
         if let (Some(name), Some(command)) = (s["name"].as_str(), s["adhoc"].as_str()) {
             cfg.services
                 .entry(name.to_string())
-                .or_insert_with(|| config::adhoc::service_def(command));
+                .or_insert_with(|| atlas_config::adhoc::service_def(command));
         }
     }
     let runner_services: std::collections::BTreeSet<&str> = snapshot["services"]
@@ -234,14 +237,15 @@ fn is_yes(answer: &str) -> bool {
     )
 }
 
-pub async fn run(root_dir: &Path, select: &config::SelectionRequest) -> Result<()> {
-    let (mut cfg, source) = config::load_or_detect(root_dir)?;
-    if source == config::ConfigSource::Detected {
+pub async fn run(root_dir: &Path, select: &atlas_config::SelectionRequest) -> Result<()> {
+    let (mut cfg, source) = atlas_config::load_or_detect(root_dir)?;
+    if source == atlas_config::ConfigSource::Detected {
         // Printed before raw mode takes the screen; the splash would wipe it otherwise.
-        eprintln!("{}", config::detected_notice(&cfg));
+        eprintln!("{}", atlas_config::detected_notice(&cfg));
     }
     // Fail fast on a bad SERVICE/--profile, before the lock prompt or raw mode.
-    let selection = config::resolve_selection(&cfg, select).map_err(|e| anyhow::anyhow!(e))?;
+    let selection =
+        atlas_config::resolve_selection(&cfg, select).map_err(|e| anyhow::anyhow!(e))?;
 
     let log_dir = root_dir.join(".logs");
     crate::runtime::ensure_log_dir(&log_dir)?;

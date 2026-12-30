@@ -10,7 +10,7 @@
 	import Tip from "#lib/components/Tip.svelte";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { liveShortcut } from "#lib/keymap.svelte.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import "./side.css";
@@ -56,14 +56,14 @@
 					{#if w.mode === "ide"}<CodeXml size={14} />{:else}<CrewFlag size={14} />{/if}
 					<span>{w.label()}</span>
 					<!-- What waits in the other workspace; the crew's own sidebar counts it on "Needs you". -->
-					{#if w.mode === "crew" && ws.appMode !== "crew" && crew.waitingCount}
+					{#if w.mode === "crew" && ws.appMode !== "crew" && crewWaiting.count}
 						<span
 							class="side-count"
 							data-waiting
 							role="img"
-							aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.waitingCount })}
+							aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crewWaiting.count })}
 						>
-							{crew.waitingCount}
+							{crewWaiting.count}
 						</span>
 					{/if}
 				</button>

@@ -1,0 +1,35 @@
+{
+	"about": "Where a worktree goes: read by scripts/wt.test.ts and crates/atlas-host/src/worktrees/naming.rs.",
+	"repositoryIds": [
+		{
+			"gitDir": "/home/a/shop",
+			"id": "e1f17740"
+		},
+		{
+			"gitDir": "/Users/me/Projetos/x/shop",
+			"id": "26bfbef2"
+		},
+		{
+			"gitDir": "C:\\Users\\me\\shop",
+			"id": "bfe00dd2"
+		}
+	],
+	"windowsReserved": {
+		"reserved": [
+			"con",
+			"CON",
+			"nul",
+			"prn",
+			"aux",
+			"com1",
+			"lpt9",
+			"con.txt"
+		],
+		"usable": [
+			"console",
+			"com10",
+			"nul-fix",
+			"shop"
+		]
+	}
+}

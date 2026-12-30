@@ -48,6 +48,7 @@ const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ConnectStep } = await import("./ConnectStep.svelte");
 const { default: InstallChecklist } = await import("./InstallChecklist.svelte");
 const { Onboarding } = await import("./onboarding.svelte.ts");
+const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
 // A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
@@ -55,6 +56,8 @@ afterEach(() => crew.dispose());
 
 let done: (() => void) | undefined;
 beforeEach(() => {
+	// What was typed stays for the next opening of the setup.
+	Object.assign(crewOnboarding, { address: "", port: "22" });
 	calls.length = 0;
 	lineHandler = undefined;
 	installLines = [];

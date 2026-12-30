@@ -3,12 +3,12 @@ use std::cell::Cell;
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
-use crate::config::{ActionConfig, grouped_actions};
 use crate::theme;
 use crate::tui::app::Message;
 use crate::tui::clicks::ClickMap;
 use crate::tui::keymap::{self, KeyCtx, Section};
 use crate::tui::widgets::modal::Modal;
+use atlas_config::{ActionConfig, grouped_actions};
 use atlas_i18n::t;
 
 /// Width at which help switches to two columns.

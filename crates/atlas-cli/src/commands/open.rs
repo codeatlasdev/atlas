@@ -145,7 +145,7 @@ pub async fn run_adhoc(argv: &[String]) -> Result<()> {
             )
         ),
         None => {
-            let select = atlas_tui::SelectionRequest::default();
+            let select = atlas_config::SelectionRequest::default();
             let adhoc = [command.clone()];
             match atlas_tui::detach(&root, &select, &adhoc).await? {
                 atlas_tui::runner::Detached::Started { pid } => {
@@ -166,8 +166,8 @@ pub async fn run_adhoc(argv: &[String]) -> Result<()> {
                 }
             }
             // The runner names it with the same function against the same config.
-            let (mut cfg, _) = atlas_tui::config::load_or_detect(&root)?;
-            let name = atlas_tui::config::adhoc::add_one(&mut cfg, &command);
+            let (mut cfg, _) = atlas_config::load_or_detect(&root)?;
+            let name = atlas_config::adhoc::add_one(&mut cfg, &command);
             let port = cfg.services[&name].port.map(u64::from);
             report(&root, &name, port);
             Ok(())

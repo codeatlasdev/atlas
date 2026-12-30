@@ -72,6 +72,9 @@ pub struct AgentStatus {
     /// The session's title as the agent named it (omp's `title` entry), for lists.
     #[serde(default)]
     pub title: Option<String>,
+    /// It left the terminal: its session ended or its program exited. A new hook of the pane brings it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ended: bool,
 }
 
 /// An unchanged agent is still heard from this often: the desktop trusts hooks over a terminal's title
@@ -94,6 +97,7 @@ impl AgentStatus {
             && self.work_dir == o.work_dir
             && self.work_branch == o.work_branch
             && self.title == o.title
+            && self.ended == o.ended
     }
 }
 
@@ -246,8 +250,6 @@ pub struct AgentHub {
     /// The session readers every client shares, and who watches what ([`serve`]).
     pub(crate) sessions: serve::Sessions,
     panes: Mutex<HashMap<String, AgentStatus>>,
-    /// The panes whose agent said its session is over: what they last reported is no longer running there.
-    ended: Mutex<std::collections::HashSet<String>>,
     /// `agent|cwd` → pane key, for hooks that arrive without one (Codex runs
     /// hooks in a shared daemon that lacks the terminal's env).
     by_cwd: Mutex<HashMap<String, String>>,
@@ -282,7 +284,6 @@ impl Default for AgentHub {
         Self {
             sessions: serve::Sessions::default(),
             panes: Mutex::default(),
-            ended: Mutex::default(),
             by_cwd: Mutex::default(),
             port: Mutex::new(0),
             token: Mutex::new(String::new()),
@@ -436,6 +437,7 @@ impl AgentHub {
             work_dir: None,
             work_branch: None,
             title: None,
+            ended: false,
         });
         let before = st.clone();
         let str_of = |k: &str| p[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
@@ -459,14 +461,10 @@ impl AgentHub {
                 st.state_started_at = now;
             }
         } else {
-            if matches!(
+            st.ended = matches!(
                 p["event"].as_str(),
                 Some("session_end" | "session_shutdown")
-            ) {
-                self.ended.lock().insert(pane.clone());
-            } else {
-                self.ended.lock().remove(&pane);
-            }
+            );
             // The session's own folder moved (`cd`, EnterWorktree, `/move`): the agent is there now. The same
             // folder again says nothing, so work it does elsewhere keeps the pane there.
             if let Some(cwd) = cwd
@@ -563,10 +561,9 @@ impl AgentHub {
         let st = panes.get_mut(pane)?;
         st.state = State::Idle;
         st.state_started_at = now_ms();
+        st.ended = true;
         let st = st.clone();
         drop(panes);
-        // Its program is gone: the overview lists it no more (a new hook brings it back).
-        self.ended.lock().insert(pane.to_string());
         self.push_status(pane, &st, now_ms());
         Some(st)
     }
@@ -970,10 +967,8 @@ impl AgentHub {
 
     /// The session an agent is running in `pane`: none once it said it ended.
     pub(crate) fn running_session(&self, pane: &str) -> Option<String> {
-        if self.ended.lock().contains(pane) {
-            return None;
-        }
-        self.panes.lock().get(pane)?.session_id.clone()
+        let panes = self.panes.lock();
+        panes.get(pane).filter(|st| !st.ended)?.session_id.clone()
     }
 
     pub fn status_of(&self, pane: &str) -> Option<AgentStatus> {

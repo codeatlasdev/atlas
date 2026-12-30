@@ -7,6 +7,7 @@
     "status": "bun scripts/status.ts",
     "wt:new": "bun scripts/wt.ts new",
     "wt:done": "bun scripts/wt.ts done",
+    "wt:adopt": "bun scripts/wt.ts adopt",
     "check:changed": "bun scripts/check-changed.ts",
     "check": "bun scripts/check.ts",
     "sweep": "bun scripts/sweep.ts",

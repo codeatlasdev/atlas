@@ -3,9 +3,10 @@
 // it. With --resume, a check that passed on the same bytes in the last 24 h (in any worktree of this clone), with the same
 // command and toolchain, is not repeated (never a volatile one, never on a GitHub Actions runner). Also: the crate graph of the workspace (cargo metadata), which only a Rust-scoped plan needs.
 import { $ } from "bun";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bash } from "../sh.ts";
+import { recordGate, TTL_MS } from "./proof.ts";
 import type { Graph, Planned } from "./plan.ts";
 
 interface Package {
@@ -82,9 +83,6 @@ interface State {
 	last?: Report;
 }
 
-/** A pass older than this is stale whatever the tree says (the clock, a cache, a binary the checks use). */
-const TTL_MS = 24 * 3600_000;
-
 const git = (cwd: string, args: string[], env?: Record<string, string | undefined>): string | null => {
 	const r = Bun.spawnSync(["git", ...args], { cwd, env: env ?? process.env, stdout: "pipe", stderr: "pipe" });
 	return r.exitCode === 0 ? r.stdout.toString().trim() : null;
@@ -141,7 +139,12 @@ function treeOf(cwd: string): string | null {
 	const index = join(resolve(cwd, gitDir), `atlas-checks.index.${process.pid}`);
 	const real = join(resolve(cwd, gitDir), "index");
 	try {
-		if (existsSync(real)) copyFileSync(real, index); // keeps git's stat cache: only changed files are hashed
+		if (existsSync(real)) {
+			copyFileSync(real, index); // keeps git's stat cache: only changed files are hashed
+			// And its age: git reads again the files as new as the index, whose times (whole seconds) cannot tell an edit.
+			const age = Math.floor(statSync(real).mtimeMs / 1000);
+			utimesSync(index, age, age);
+		}
 		const env = { ...process.env, GIT_INDEX_FILE: index };
 		return git(cwd, ["add", "-A"], env) === null ? null : git(cwd, ["write-tree"], env);
 	} finally {
@@ -169,6 +172,9 @@ export interface Opts {
 	/** Run just these check ids (always again). */
 	only?: string[];
 	env?: Record<string, string | undefined>;
+	/** A pass of this run proves the tree (proof.ts): `base` is the commit the changed files were taken against, null
+	 * when every check ran. Absent: nothing is proven (a list of files from stdin, no change at all). */
+	proves?: { base: string | null };
 }
 
 /** Runs `cmds` (printing each; with `dry` only printing) and reports every result. */
@@ -268,7 +274,20 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	report.code = failed[0]?.exit ?? 0;
 	if (path) writeJson(path, { last: report } satisfies State);
 	summary(report);
+	if (tree !== null && opts.proves) prove(cwd, report, { by: top, id: gate, base: opts.proves.base, partial: only !== undefined });
 	return report;
+}
+
+/** Records or takes back the local proof of `report.tree` (proof.ts): never from `--only` or a tree that changed under
+ * the checks; a failure takes back what the same bytes proved. */
+function prove(cwd: string, report: Report, run: { by: string; id: string; base: string | null; partial: boolean }) {
+	const tree = report.tree!;
+	const { partial, ...proof } = run;
+	if (report.code !== 0) return recordGate(cwd, tree, null);
+	if (partial) return console.log("no local proof: --only runs a part (--resume proves the whole)");
+	if (treeOf(cwd) !== tree) return console.log("no local proof: the work tree changed while the checks ran; run it again");
+	recordGate(cwd, tree, { ...proof, at: new Date().toISOString() });
+	console.log(`✓ recorded as the local proof of tree ${tree.slice(0, 8)}${git(cwd, ["rev-parse", "HEAD^{tree}"]) === tree ? " (HEAD)" : " (not HEAD: commit exactly these bytes)"}`);
 }
 
 function summary({ results, seconds, gate, resume }: Report) {

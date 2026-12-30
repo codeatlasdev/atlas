@@ -7,8 +7,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use super::{Tunnel, TunnelStatus};
-use crate::config::TunnelConfig;
 use crate::runtime::manager::ManagerEvent;
+use atlas_config::TunnelConfig;
 
 enum Cmd {
     /// Ensure the tunnel is up; answer with the failure reason on error.

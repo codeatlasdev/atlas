@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MACOS_LEFT_OUT } from "../pr-merge-decide.ts";
+import { CI_OFF, MACOS_LEFT_OUT } from "../pr-merge-decide.ts";
 import { AREAS, CHECKS, CI_RUNS_ALL, EMBEDS, IGNORE, OVERLAY } from "./map.ts";
 
 const root = join(import.meta.dir, "..", "..");
@@ -110,9 +110,18 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 	});
 
 	test("the run and the aggregate check are renamed, with the marker pr:merge and ci-passed.ts read", () => {
-		expect(raw["run-name"]).toContain(off);
+		expect(raw["run-name"]).toContain("!inputs.macos && format('CI [macOS left out]");
 		expect(raw["run-name"]).toContain(MACOS_LEFT_OUT);
 		expect((jobs.ci as Job & { name: string }).name).toBe(`\${{ ${off} && 'CI (macOS left out)' || 'CI' }}`);
+	});
+});
+
+// CI off (2026-12-29): a green run that tested nothing must say so in its name, for the scripts that read runs.
+describe("a run while CI is off cannot pass for a test", () => {
+	test("every run that is not a dispatch carries the marker, and runs no job but the required check", () => {
+		const name = yaml<{ "run-name": string }>(".github/workflows/ci.yml")["run-name"];
+		expect(name).toContain(`github.event_name != 'workflow_dispatch' && format('CI ${CI_OFF} {0}'`);
+		expect(String(jobs.plan!.if)).toBe("${{ github.event_name == 'workflow_dispatch' }}");
 	});
 });
 

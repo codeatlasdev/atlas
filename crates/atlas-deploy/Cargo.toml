@@ -1,0 +1,36 @@
+[package]
+name = "atlas-deploy"
+# Its own version and tags (`deploy-v*`): `bun run release` does not move it (scripts/release-bump.ts).
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+description = "Atlas deploy alone: ship a release to a server from CI, without the rest of Atlas"
+
+[[bin]]
+name = "atlas-deploy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+atlas-config = { path = "../atlas-config" }
+atlas-core = { path = "../atlas-core" }
+atlas-i18n = { path = "../atlas-i18n" }
+clap = { workspace = true }
+flate2 = { workspace = true }
+hex = "0.4"
+# `preserve_order`: `--json` keeps the key order `atlas deploy` prints.
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2 = "0.11"
+tokio = { workspace = true }
+
+[dev-dependencies]
+atlas-core = { path = "../atlas-core", features = ["test-fixtures"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

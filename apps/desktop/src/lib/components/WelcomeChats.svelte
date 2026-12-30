@@ -14,12 +14,7 @@
 	const folder = $derived(ws.worktree(worktreeId));
 	const local = $derived(folder && !folder.hostId ? folder.path : undefined);
 	/** The agent a new chat would be of. */
-	const agent = $derived(
-		local
-			? (agents.list.find((a) => a.id === agents.defaultAgent && a.installed && a.chat) ??
-					agents.list.find((a) => a.installed && a.chat))
-			: undefined,
-	);
+	const agent = $derived(local ? agents.first(true) : undefined);
 	let past = $state<ChatSummary[]>([]);
 	$effect(() => {
 		past = [];
@@ -35,7 +30,7 @@
 	<div class="chats">
 		<button class="action" onclick={() => void agents.launch(worktreeId, agent.id, { chat: true })}>
 			<AgentLogo agent={agent.id} size={16} />
-			<b>{m.project_chat_new_of({ agent: agent.label })}</b>
+			<b>{m.project_chat_new()}</b>
 			{#if shortcutFor("atlas::NewAgentChat")}<Kbd>{shortcutFor("atlas::NewAgentChat")}</Kbd>{/if}
 		</button>
 		{#each past as c (c.conversation)}

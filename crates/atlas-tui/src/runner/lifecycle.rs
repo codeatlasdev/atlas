@@ -11,12 +11,12 @@ use tokio::signal;
 use tokio::sync::mpsc;
 
 use super::{Hub, RunKind};
-use crate::config::{self, ProjectConfig};
 use crate::control::{ControlRequest, ControlServer, Guard};
 use crate::runtime::SingletonLock;
 use crate::runtime::deps::{DepsOutcome, ensure_deps};
 use crate::runtime::manager::{ManagerEvent, ServiceManager};
 use crate::runtime::service::ServiceState;
+use atlas_config::ProjectConfig;
 
 /// Refuse to start when another atlas owns the project (the CLI prints the error and exits 1).
 pub(crate) fn lock_or_err(root_dir: &Path) -> Result<SingletonLock> {
@@ -82,7 +82,7 @@ impl RunnerLoop {
     async fn start(
         root_dir: &Path,
         cfg: ProjectConfig,
-        selection: &config::Selection,
+        selection: &atlas_config::Selection,
         adhoc_names: Vec<String>,
         foreground: bool,
         control_rx: Option<mpsc::Receiver<ControlRequest>>,
@@ -214,7 +214,7 @@ impl RunnerLoop {
 /// logs, and the attach stream. Runs until SIGTERM/SIGHUP/Ctrl-C or `shutdown`.
 pub async fn run(
     root_dir: &Path,
-    select: &config::SelectionRequest,
+    select: &atlas_config::SelectionRequest,
     adhoc: &[String],
     kind: RunKind,
 ) -> Result<()> {
@@ -223,16 +223,17 @@ pub async fn run(
         RunKind::Foreground => atlas_i18n::lang(),
         RunKind::Background => atlas_core::lang::DEFAULT,
     };
-    let (mut cfg, source) = config::load_or_detect_in(root_dir, tag)?;
-    let adhoc_names = config::adhoc::add_all(&mut cfg, adhoc);
+    let (mut cfg, source) = atlas_config::load_or_detect_in(root_dir, tag)?;
+    let adhoc_names = atlas_config::adhoc::add_all(&mut cfg, adhoc);
     // An ad-hoc service is always wanted, even when the user narrowed the selection.
     let mut select = select.clone();
     if select.is_narrowed() {
         select.services.extend(adhoc_names.iter().cloned());
     }
-    let selection = config::resolve_selection(&cfg, &select).map_err(|e| anyhow::anyhow!(e))?;
-    if source == config::ConfigSource::Detected {
-        println!("{}", config::detected_notice(&cfg));
+    let selection =
+        atlas_config::resolve_selection(&cfg, &select).map_err(|e| anyhow::anyhow!(e))?;
+    if source == atlas_config::ConfigSource::Detected {
+        println!("{}", atlas_config::detected_notice(&cfg));
     }
     // Held for the whole run: the singleton lock and the control socket.
     let _lock = lock_or_err(root_dir)?;

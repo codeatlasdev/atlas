@@ -4,6 +4,9 @@
 // unexpected (a forced-soak note, restored changelog sections, a changed mode) is "no", so the full CI runs.
 import { joinNotes, parseNote, type Note } from "./changes.ts";
 
+/** Crates with their own version and tags (`deploy-v*`, deploy-release.yml): a release never moves them. */
+export const OWN_VERSION = new Set(["crates/atlas-deploy/Cargo.toml"]);
+
 /** A crate manifest at `version` (the release's `stamp` writes it with this). */
 export const stampManifest = (text: string, version: string) => text.replace(/^version = ".*"$/m, () => `version = "${version}"`);
 
@@ -33,7 +36,7 @@ export function bumpParent(root: string, sha: string): string | undefined {
     const version = /^version = "(.*)"$/m.exec(text(sha, "crates/atlas-cli/Cargo.toml"))?.[1] ?? "";
     if (!VERSION.test(version)) return;
 
-    const manifests = list(parent, "crates").filter((f) => MANIFEST.test(f));
+    const manifests = list(parent, "crates").filter((f) => MANIFEST.test(f) && !OWN_VERSION.has(f));
     const crates = new Set<string>();
     const expected = new Map<string, string | null>();
     for (const file of manifests) {

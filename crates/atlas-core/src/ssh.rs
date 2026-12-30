@@ -35,6 +35,17 @@ pub fn with_path(script: &str) -> String {
     format!("{PATH_EXPORT}; {script}")
 }
 
+/// Overrides the ssh executable (tests).
+pub const SSH_BIN_ENV: &str = "ATLAS_SSH_BIN";
+
+/// The ssh executable: `$ATLAS_SSH_BIN` when set, else `ssh` from PATH.
+pub fn ssh_bin() -> String {
+    std::env::var(SSH_BIN_ENV)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "ssh".to_string())
+}
+
 /// Single-quote for POSIX shells: `a'b` → `'a'\''b'`.
 pub fn shq(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))

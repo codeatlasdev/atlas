@@ -22,7 +22,7 @@ const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, 
 await mockModule(resolve(import.meta.dir, "./Charts.svelte"), () => ({ default: ChartsProbe }));
 for (const f of ["PanelHeader", "PanelKpis", "PanelStatus", "ServiceGrid"])
 	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
-await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
+await (await import("../../../test/uiKit.ts")).useRealKit("Button", "ButtonGroup", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { metrics } = await import("./metrics.svelte.ts");

@@ -4,7 +4,7 @@
 use atlas_core::sys::CommandExt as _;
 use std::process::Command;
 
-use crate::config::{HostMode, SessionPlatform};
+use atlas_config::{HostMode, SessionPlatform};
 
 pub const LOOPBACK: &str = "127.0.0.1";
 

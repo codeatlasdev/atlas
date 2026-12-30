@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FAULTS, judge, locate, missing } from "./hostd-faults.ts";
+import { measured, FAULTS, judge, locate, missing } from "./hostd-faults.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -62,4 +62,10 @@ describe("judging a run", () => {
 		expect(judge(faults, "macos", [], {}, pass.split("\n")[0]).faults[0]!.status).toBe("fail");
 		expect(judge(faults, "macos", [], budgets, pass).ok).toBe(false);
 	});
+});
+
+// A loaded machine only ever slows hostd down: a time is judged by its best repeat, memory and CPU by the worst.
+test("over repeats a time keeps the best and memory the worst", () => {
+	const m = measured("BUDGET start_ms 900\nBUDGET footprint_mb 9\nBUDGET start_ms 270\nBUDGET footprint_mb 12\n");
+	expect([m.get("start_ms"), m.get("footprint_mb")]).toEqual([270, 12]);
 });

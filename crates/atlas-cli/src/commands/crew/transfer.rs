@@ -9,7 +9,7 @@ use anyhow::{Result, bail};
 use atlas_i18n::t;
 
 use super::layout::{INSTALL_DIR, WHICH_USER};
-use crate::commands::deploy::remote::shq;
+use atlas_core::ssh::shq;
 
 /// The error text an `atlas` without `--crew-export` prints (clap), to tell a server that needs the
 /// new binary from any other failure.

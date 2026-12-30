@@ -78,6 +78,7 @@
 		"description": "Tooltip and accessible name of the Markdown toolbar button that shows the rendered Markdown instead of the source.",
 		"distinct": "a button (a verb, 'Pré-visualizar'); the other is a row label (a noun)"
 	},
+	"workbench_new_tab_menu_agent_terminal": "Item of the New tab menu: opens the person's default agent on its own terminal screen. {label} is its name, for example omp.",
 	"workbench_new_tab_menu_close_all": "Tab menu item that closes every tab of the group",
 	"workbench_new_tab_menu_close_others": "Tab menu item that closes every tab of the group but the active one",
 	"workbench_new_tab_menu_new_session": "Menu item that starts a coding agent; label is the agent's name",

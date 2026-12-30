@@ -92,8 +92,8 @@ pub use signal::{interrupted, truncate_on_stop_signal, watch_interrupts};
 #[cfg(windows)]
 pub use spawn::shell_open;
 pub use spawn::{
-    CommandExt, detach, detach_tokio, no_new_privs, shell, shell_argv, shell_script, shell_tokio,
-    spawn_detached,
+    CommandExt, detach, detach_tokio, keep_handles, no_new_privs, shell, shell_argv, shell_script,
+    shell_tokio, spawn_detached,
 };
 #[cfg(windows)]
 pub use tasks::{adopt_task, ask_to_stop, end_tasks, own_group_tokio};
@@ -153,5 +153,15 @@ pub(crate) fn assert_null_in_status(
         "/pressure/swap_growth_bytes_per_min",
     ] {
         assert_eq!(json.pointer(key), Some(&serde_json::Value::Null), "{key}");
+    }
+}
+
+/// Give SIGPIPE back its Unix default, so a short-lived command piped into `head` ends quietly instead of panicking on
+/// the closed pipe. Call before any thread is spawned or anything is written; a no-op on Windows.
+pub fn default_sigpipe() {
+    // SAFETY: no handler of ours is replaced, only the ignore Rust installs.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
 }

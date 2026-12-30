@@ -14,8 +14,9 @@ on:
         type: boolean
         default: true
 
-# scripts/pr-merge-decide.ts and scripts/ci-passed.ts ignore a run with this marker. Empty: GitHub's own title.
-run-name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
+# The scripts that read runs (pr-merge-decide.ts, ci-passed.ts and others) take neither marker as a test. While CI is
+# off (job `plan` below) every run on a push or pull request is marked. Empty: GitHub's own title.
+run-name: ${{ github.event_name != 'workflow_dispatch' && format('CI [off, nothing tested] {0}', github.ref_name) || !inputs.macos && format('CI [macOS left out] {0}', github.ref_name) || '' }}
 
 permissions:
   contents: read
@@ -37,7 +38,7 @@ jobs:
   #
   # OFF by the maintainer's decision of 2026-12-29: on a pull request or a push nothing runs, and the required check `CI`
   # only says so. The gate is `bun run check` on your computer. A dispatch still runs everything:
-  # `gh workflow run CI --ref BRANCH`. To turn it on again, remove this `if` and the first step of the job `ci`.
+  # `gh workflow run CI --ref BRANCH`. To turn it on again, remove this `if`, the first step of the job `ci` and the `off` branch of `run-name`.
   plan:
     name: Plan
     if: ${{ github.event_name == 'workflow_dispatch' }}

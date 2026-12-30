@@ -133,7 +133,7 @@ fn unmarked(command: &str) -> String {
 /// The heavy actions, as (label, command), of the project `dir` is in. A config that cannot be read declares nothing.
 fn declared(dir: &Path) -> Vec<(String, String)> {
     let Some((config, _)) =
-        atlas_tui::config::find_root(dir).and_then(|r| atlas_tui::config::load_checked(&r).ok())
+        atlas_config::find_root(dir).and_then(|r| atlas_config::load_checked(&r).ok())
     else {
         return Vec::new();
     };

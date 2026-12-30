@@ -6,12 +6,10 @@ use super::ServiceManager;
 impl ServiceManager {
     /// Detect connected/available devices for a given platform.
     /// Returns Vec<(id, display_name)>.
-    pub async fn detect_devices(
-        platform: &crate::config::SessionPlatform,
-    ) -> Vec<(String, String)> {
+    pub async fn detect_devices(platform: &atlas_config::SessionPlatform) -> Vec<(String, String)> {
         match platform {
-            crate::config::SessionPlatform::Ios => Self::detect_ios_devices().await,
-            crate::config::SessionPlatform::Android => Self::detect_android_devices().await,
+            atlas_config::SessionPlatform::Ios => Self::detect_ios_devices().await,
+            atlas_config::SessionPlatform::Android => Self::detect_android_devices().await,
         }
     }
 

@@ -8,6 +8,7 @@
 // Usage: bun scripts/ci-tested.ts <owner/repo> <sha>     (GH overrides the gh binary, for tests)
 import { fullRun } from "./ci-full";
 import { ghOut } from "./gh";
+import { CI_OFF } from "./pr-merge-decide";
 import { bumpParent } from "./release-bump";
 
 const [repo, sha] = process.argv.slice(2);
@@ -22,8 +23,9 @@ async function merged(): Promise<boolean> {
   const head = await get(`commits/${sha}/pulls`, "[.[] | select(.merged_at != null)][0].head.sha // empty");
   if (!head) return false;
   if (!tree || tree !== (await get(`git/commits/${head}`, ".tree.sha"))) return false;
-  const runs = await get(`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&status=success`, ".total_count");
-  return /^[0-9]+$/.test(runs) && Number(runs) > 0;
+  const titles = await get(`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&status=success`, ".workflow_runs[].display_title");
+  // A run while CI was off is green and tested nothing.
+  return titles.split("\n").some((t) => t !== "" && !t.includes(CI_OFF));
 }
 
 async function tested(): Promise<boolean> {

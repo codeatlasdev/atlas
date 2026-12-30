@@ -1,0 +1,29 @@
+[package]
+name = "atlas-config"
+version = "1.5.0-alpha.33"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+description = "atlas.yaml: types, loading, validation and JSON Schema, with no runtime and no UI"
+
+[dependencies]
+anyhow = { workspace = true }
+atlas-core = { path = "../atlas-core" }
+# The translated config errors (`t_in!`); the catalog crate depends on atlas-core only.
+atlas-i18n = { path = "../atlas-i18n" }
+regex = "1"
+schemars = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = { workspace = true }
+
+[dev-dependencies]
+atlas-core = { path = "../atlas-core", features = ["test-fixtures"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

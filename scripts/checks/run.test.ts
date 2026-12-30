@@ -3,10 +3,11 @@
 // Incident: `cargo test -p <bin-only crate> --doc` fails with "no library targets found", and the planner emitted it for
 // every change confined to atlas-desktop or atlas-cli.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "./map.ts";
+import { localProof } from "./proof.ts";
 import { type Planned, plan } from "./plan.ts";
 import { argvOf, readProofs, readState, run, workspaceMeta } from "./run.ts";
 
@@ -192,6 +193,24 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		expect(r.runs("good")).toBe(2);
 	});
 
+	// Incident (2026-12-29): git stores file times in whole seconds and re-reads a file as new as its index. The scratch
+	// index was a copy with a time of its own, so an edit of the same size in the second of a checkout kept the old proof.
+	test("an edit of the same size, in the second git last wrote its index, is other bytes", async () => {
+		const r = repo();
+		const cmds = [r.check("good")];
+		await r.gate(cmds);
+		// One past second for the checkout, the index and the edit. No test can set a ctime, so git is told to ignore it.
+		const file = join(r.cwd, "tracked.txt");
+		const second = Math.floor(Date.now() / 1000) - 60;
+		utimesSync(file, second, second);
+		for (const a of [["config", "core.trustctime", "false"], ["add", "-A"]]) expect(Bun.spawnSync(["git", ...a], { cwd: r.cwd }).exitCode).toBe(0);
+		utimesSync(join(r.cwd, ".git/index"), second, second);
+		writeFileSync(file, "two\n");
+		utimesSync(file, second, second);
+		await r.gate(cmds, { resume: true });
+		expect(r.runs("good")).toBe(2);
+	});
+
 	test("a GitHub Actions runner never resumes a proof, whatever it was asked", async () => {
 		const r = repo();
 		const cmds = [r.check("good")];
@@ -244,5 +263,57 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		const cmds = Object.fromEntries(plan(undefined).commands.map((c) => [c.id, c.cmd]));
 		expect(cmds.nextest).toContain("--no-fail-fast");
 		expect(cmds.doctests).toContain("--no-fail-fast");
+	});
+});
+
+// The proof pr:merge and an alpha release rely on while CI is off (proof.ts): only a whole run on the very bytes.
+describe("the local proof of a tree", () => {
+	const repo = mkdtempSync(join(tmpdir(), "checks-proof-"));
+	afterAll(() => rmSync(repo, { recursive: true, force: true }));
+	const git = (...args: string[]) => {
+		const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+		if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+		return r.stdout.toString().trim();
+	};
+	git("init", "-q");
+	const commit = (text: string) => {
+		writeFileSync(join(repo, "a.txt"), text);
+		git("add", "-A");
+		git("commit", "-q", "-m", text);
+		return git("rev-parse", "HEAD");
+	};
+	const main = commit("main");
+	const first = commit("first of the branch");
+	const head = commit("head");
+	const tree = () => git("rev-parse", "HEAD^{tree}");
+	const ok: Planned = { id: "ok", area: "rules", cmd: "true", why: [] };
+	const bad: Planned = { ...ok, id: "bad", cmd: "test ! -e broken" };
+	const gate = (base: string | null, only?: string[]) => run([ok, bad], { cwd: repo, gate: "bun run check:changed", env: { GITHUB_ACTIONS: "true" }, proves: { base }, only });
+	const proof = () => localProof(repo, tree(), main);
+
+	test("a whole run that passed proves it; --only and a failed run of other bytes do not change that", async () => {
+		await gate(main, ["ok"]);
+		expect(proof()).toBeUndefined();
+		await gate(main);
+		expect(proof()).toContain("bun run check:changed");
+		writeFileSync(join(repo, "broken"), "");
+		await gate(main);
+		rmSync(join(repo, "broken"));
+		expect(proof()).toBeDefined();
+	});
+
+	test("bytes that are not the committed ones prove nothing about the commit", async () => {
+		const committed = tree();
+		rmSync(join(repo, ".git", "atlas-proofs"), { recursive: true, force: true });
+		writeFileSync(join(repo, "a.txt"), "edited, not committed");
+		await gate(main);
+		git("checkout", "-q", "a.txt");
+		expect(localProof(repo, committed, main)).toBeUndefined();
+	});
+
+	test("a run against a base the target does not have (a narrower --base) left commits unchecked", async () => {
+		await gate(first);
+		expect(proof()).toBeUndefined();
+		expect(localProof(repo, tree(), head)).toBeDefined();
 	});
 });

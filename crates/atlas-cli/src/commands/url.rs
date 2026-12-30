@@ -30,7 +30,7 @@ pub struct UrlArgs {
 impl AtlasCommand for UrlArgs {
     async fn run(self) -> Result<()> {
         let dir = std::path::PathBuf::from(expand_tilde(&self.dir));
-        let root = atlas_tui::config::find_root(&dir).unwrap_or(dir);
+        let root = atlas_config::find_root(&dir).unwrap_or(dir);
         let info = match service_url(&root, &self.service) {
             Ok(i) => i,
             Err(UrlError::Unknown { known }) => {

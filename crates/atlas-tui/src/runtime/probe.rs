@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::config::ReadyProbe;
 use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
+use atlas_config::ReadyProbe;
 
 /// Identical (normalised) error lines in [`REPEAT_WINDOW`] that make a service `degraded`.
 pub const REPEAT_MIN: usize = 3;

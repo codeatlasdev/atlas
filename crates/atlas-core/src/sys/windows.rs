@@ -19,6 +19,78 @@ pub const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// open a visible window.
 pub const DETACHED: u32 = 0x0000_0200 | CREATE_NO_WINDOW;
 
+pub fn keep_handles() {
+    use windows_sys::Win32::Foundation::{
+        GetHandleInformation, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+    let mut left = 0;
+    // SAFETY: the pseudo handle of this process and a count to fill in.
+    if unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut left) } == 0 {
+        return;
+    }
+    // Handle values are multiples of four, handed out from the lowest: every one of a new process is in here.
+    for value in (4..0x1_0000_usize).step_by(4) {
+        if left == 0 {
+            return;
+        }
+        let (h, mut flags) = (value as HANDLE, 0);
+        // SAFETY: only asks about a handle value; one that is not open is an error.
+        if unsafe { GetHandleInformation(h, &mut flags) } == 0 {
+            continue;
+        }
+        left -= 1;
+        if flags & HANDLE_FLAG_INHERIT != 0 {
+            // SAFETY: changes the flag of a handle that is open; what it refers to is not touched.
+            unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod handle_tests {
+    use std::io::{Read, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::System::Pipes::CreatePipe;
+
+    /// #1590: what a child leaves running holds no pipe of ours, so its reader sees the end when we close our side.
+    #[test]
+    fn a_child_does_not_get_a_pipe_its_parent_was_born_with() {
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: std::ptr::null_mut(),
+            bInheritHandle: 1,
+        };
+        let (mut r, mut w): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: both ends are filled in on success and owned by the files made of them.
+        let (mut read, mut write) = unsafe {
+            assert_ne!(CreatePipe(&mut r, &mut w, &sa, 0), 0);
+            (
+                std::fs::File::from_raw_handle(r.cast()),
+                std::fs::File::from_raw_handle(w.cast()),
+            )
+        };
+        super::keep_handles();
+        let mut cmd = super::shell("ping -n 20 127.0.0.1 >nul");
+        let mut child = crate::sys::spawn_detached(&mut cmd).unwrap();
+        write.write_all(b"done").unwrap();
+        assert_eq!(write.as_raw_handle(), w.cast());
+        drop(write);
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut all = String::new();
+            let _ = read.read_to_string(&mut all);
+            let _ = tell.send(all);
+        });
+        let all = told.recv_timeout(std::time::Duration::from_secs(10));
+        super::kill_tree(child.id());
+        let _ = child.wait();
+        assert_eq!(all.as_deref(), Ok("done"), "the child holds the pipe open");
+    }
+}
+
 /// An open process handle, closed on drop.
 pub(crate) struct Proc(HANDLE);
 

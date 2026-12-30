@@ -15,10 +15,10 @@ use ratatui::backend::TestBackend;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::config::{ActionConfig, ProjectConfig, ServiceDef};
 use crate::event::EventHandler;
 use crate::runtime::manager::ServiceManager;
 use crate::tui::views::help;
+use atlas_config::{ActionConfig, ProjectConfig, ServiceDef};
 
 const SIZES: [(u16, u16); 2] = [(80, 24), (120, 40)];
 const LONG_NAME: &str = "payments-gateway-worker";

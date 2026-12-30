@@ -68,6 +68,12 @@ export class Live {
 		const c = this.conversation;
 		const last = c.turns.at(-1);
 		const answer = last?.turn?.items.findLast((i) => i.kind === "message");
+		const tab = ws.doc.tabs.find((t) => t.conversation === c.id);
+		if (tab?.kind === "chat") {
+			const asks = c.asks.size > 0 || !!last?.input.trust;
+			const state = asks ? "waiting" : c.running !== undefined ? "working" : last?.turn ? "done" : "idle";
+			agents.chatState(tab, c.agent, state, answer?.kind === "message" ? answer.text : "");
+		}
 		const news = this.#news({
 			synced: c.synced,
 			running: c.running !== undefined,
@@ -76,8 +82,6 @@ export class Live {
 			phase: last?.turn?.phase,
 			said: last?.input.error?.title ?? (answer?.kind === "message" ? answer.text : ""),
 		});
-		if (!news.length) return;
-		const tab = ws.doc.tabs.find((t) => t.conversation === c.id);
 		if (tab) for (const n of news) agents.chatNotice(tab, c.agent, n.kind, n.said);
 	}
 }
@@ -200,10 +204,8 @@ export const listChats = async (cwd: string) =>
 
 /** A new chat of the default agent, or of the first installed one that has a chat. */
 export async function openNew(worktreeId: string): Promise<void> {
-	const agent = agents.list.some((a) => a.id === agents.defaultAgent && a.chat)
-		? agents.defaultAgent
-		: agents.list.find((a) => a.installed && a.chat)?.id;
-	if (agent) await agents.launch(worktreeId, agent, { chat: true });
+	const agent = agents.first(true);
+	if (agent) await agents.launch(worktreeId, agent.id, { chat: true });
 }
 
 /** The newest conversation of the worktree's folder that can be read. */
@@ -315,6 +317,7 @@ export async function toChat(tab: Tab): Promise<void> {
 		);
 		tab.conversation = view.conversation;
 		tab.kind = "chat";
+		delete tab.typed;
 		await liveChat(view.conversation).conversation.open(true);
 		delete agents.status[tab.id];
 	} catch (e) {

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use crate::config::{ActionConfig, ProjectConfig, Selection};
 use crate::runtime::service::{ServiceState, ServiceStatus};
+use atlas_config::{ActionConfig, ProjectConfig, Selection};
 
 mod actions;
 mod compose;
@@ -47,7 +47,6 @@ pub(crate) mod tests;
 pub(crate) use disk_log::{append_mark, log_file_stem, open_stream_log, rotate_stream_log};
 
 pub(crate) use devices::{parse_devicectl_json, parse_simctl_json};
-pub(crate) use graph::addresses_of;
 pub use mem_watch::MemoryFacts;
 pub use mirror::{MirrorFacts, UnhealthyReport};
 pub use offloop::{Finished, Settled};
@@ -86,7 +85,7 @@ pub struct ServiceManager {
     pub(crate) event_tx: mpsc::UnboundedSender<ManagerEvent>,
     pub(crate) actions: Vec<ActionConfig>,
     /// `tunnel:` block from atlas.yaml (None = no tunnel configured).
-    pub(crate) tunnel_cfg: Option<crate::config::TunnelConfig>,
+    pub(crate) tunnel_cfg: Option<atlas_config::TunnelConfig>,
     /// Running tunnel supervisor; created at boot when `tunnel.enabled`, or on
     /// demand by an `open_tunnel: true` action.
     pub(crate) tunnel: Option<crate::runtime::tunnel::TunnelHandle>,
@@ -107,7 +106,7 @@ pub struct ServiceManager {
     /// Active interactive sessions (session: true actions).
     pub(crate) sessions: HashMap<String, ManagedSession>,
     /// Mobile config from atlas.local.yaml (team_id, bundle_id, etc.)
-    pub(crate) config_mobile: crate::config::MobileConfig,
+    pub(crate) config_mobile: atlas_config::MobileConfig,
     /// Variables loaded from `env_files` (later files win); applied to every spawn.
     pub(crate) file_env: HashMap<String, String>,
     /// Labels of non-session actions currently running; blocks concurrent re-runs.

@@ -3,9 +3,9 @@ use std::time::Duration;
 use super::actions::{ActionGuard, Workplace, end_action, run_action_streaming};
 use super::graph::resolve_order;
 use super::*;
-use crate::config::{ProjectConfig, ServiceDef};
 use crate::runtime::logs::LogStream;
 use crate::runtime::service::ServiceState;
+use atlas_config::{ProjectConfig, ServiceDef};
 
 mod action_runs;
 pub(crate) mod docker_down;
@@ -49,7 +49,7 @@ fn test_config() -> ProjectConfig {
             port: Some(3000),
             health: Some("http://localhost:3000/health".to_string()),
             critical: Some(true),
-            depends_on: Some(crate::config::DependsOn::List(vec!["db".to_string()])),
+            depends_on: Some(atlas_config::DependsOn::List(vec!["db".to_string()])),
             enabled: None,
             hide_logs: None,
             lock_file: None,
@@ -68,7 +68,7 @@ fn test_config() -> ProjectConfig {
             port: Some(5173),
             health: None,
             critical: None,
-            depends_on: Some(crate::config::DependsOn::List(vec!["api".to_string()])),
+            depends_on: Some(atlas_config::DependsOn::List(vec!["api".to_string()])),
             enabled: None,
             hide_logs: None,
             lock_file: None,
@@ -116,7 +116,7 @@ fn one_service_cfg(command: &str, port: Option<u16>) -> ProjectConfig {
 fn yaml_cfg(yaml: &str) -> ProjectConfig {
     let dir = tempfile::TempDir::new().unwrap();
     std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
-    crate::config::load(dir.path()).unwrap()
+    atlas_config::load(dir.path()).unwrap()
 }
 
 /// Wait (bounded) until a service's child has exited. Fixed sleeps raced slow process startup

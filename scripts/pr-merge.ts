@@ -11,7 +11,8 @@
 // CONTRIBUTING.md "Pull request flow and who merges". `GH` replaces the gh binary (tests; see gh.ts).
 import { ghCommand, ghOut, run } from "./gh";
 import { fetchJobs, infraOnly } from "./ci-lost-runner";
-import { type Check, type Facts, decide, runFor } from "./pr-merge-decide";
+import { localProof } from "./checks/proof";
+import { CI_OFF, type Check, type Facts, decide, runFor } from "./pr-merge-decide";
 
 const gh = ghCommand();
 
@@ -121,7 +122,13 @@ async function facts(n: number, subject: string | undefined): Promise<Facts> {
     last.infra = infraOnly(await fetchJobs(repo, last.id, last.attempt ?? 1));
   }
 
+  const tree = await ghOut("api", `repos/${repo}/git/commits/${sha}`, "--jq", ".tree.sha");
+  // Best effort: against a stale origin ref the proof's base is still an ancestor of the branch, or it is refused.
+  await run(["git", "fetch", "--quiet", "origin", pr.baseRefName]);
+  const proof = localProof(process.cwd(), tree, `origin/${pr.baseRefName}`) ?? null;
+
   return {
+    proof,
     repo,
     number: pr.number,
     title: pr.title,
@@ -183,6 +190,10 @@ try {
 }
 
 const d = decide(f);
+if (!json) {
+  if (runFor(f.runs, f.headSha)?.title?.includes(CI_OFF)) console.log("CI is off, nothing was tested on GitHub");
+  if (f.proof) console.log(`local proof: ${f.proof}`);
+}
 if (d.decision === "refuse" || dry) finish({ pr, ...d });
 
 // --match-head-commit: a push that lands between the decision and the merge makes gh refuse instead of merging

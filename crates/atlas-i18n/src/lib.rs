@@ -24,6 +24,7 @@
 //! keep a `*` arm. Numbers are printed as given; format a number in Rust and pass the string
 //! when grouping matters.
 
+pub mod chrome;
 mod github;
 mod message;
 mod pseudo;

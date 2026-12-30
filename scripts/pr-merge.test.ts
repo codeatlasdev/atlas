@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordGate } from "./checks/proof.ts";
 
 const SHA = "a".repeat(40);
 const script = join(import.meta.dir, "pr-merge.ts");
@@ -23,6 +24,7 @@ if (a[0] === "api") {
   const path = a[1];
   if (path === "user") out("mvilacad");
   if (path.includes("/compare/main...")) out(String(w.behind));
+  if (path.includes("/git/commits/")) out(w.tree);
   if (path.includes("/git/ref/heads/fix/click")) out(w.tip);
   if (path.includes("/actions/workflows/ci.yml/runs")) out(w.runs);
   // Paginated endpoints: --paginate returns every page, without it only the first (so a missing flag loses checks).
@@ -47,7 +49,7 @@ console.error("unexpected gh " + a.join(" ")); process.exit(1);
 
 type Job = { id: number; name: string; conclusion: string; failures: string[] };
 type Check = { id: number; name: string; status: string; conclusion: string | null; suite: number; url: string };
-type World = { checkPages?: Check[][]; statusPages?: { context: string; state: string; url: string }[][]; workflowRunPages?: { id: number; path: string; suite: number }[][]; required?: string[]; rulesFail?: boolean; behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[] };
+type World = { checkPages?: Check[][]; statusPages?: { context: string; state: string; url: string }[][]; workflowRunPages?: { id: number; path: string; suite: number }[][]; required?: string[]; rulesFail?: boolean; behind?: number; tip?: string; runs?: object[]; maintainer?: boolean; linked?: number[]; title?: string; jobs?: Job[]; unproven?: boolean };
 
 function cli(w: World, args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "pr-merge-"));
@@ -64,10 +66,20 @@ function cli(w: World, args: string[]) {
     closingIssuesReferences: (w.linked ?? [501, 504]).map((n) => ({ number: n, repository: { name: "atlas", owner: { login: "codeatlasdev" } } })),
   };
   const runs = w.runs ?? [{ headSha: SHA, status: "completed", conclusion: "success", createdAt: "2026-11-16T10:00:00Z", url: "https://x/1" }];
+  // The checkout pr:merge runs in, with the proof of the head's tree in it (checks/proof.ts).
+  const git = (...a: string[]) => {
+    const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return r.stdout.toString().trim();
+  };
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "head");
+  const tree = git("rev-parse", "HEAD^{tree}");
+  if (!w.unproven) recordGate(dir, tree, { by: dir, at: new Date().toISOString(), id: "bun run check", base: null });
   writeFileSync(join(dir, "gh.mjs"), FAKE_GH);
   writeFileSync(
     join(dir, "world.json"),
-    JSON.stringify({ pr: JSON.stringify(pr), behind: w.behind ?? 0, tip: w.tip ?? SHA, runs: JSON.stringify(runs), maintainer: w.maintainer !== false, jobs: w.jobs ?? [],
+    JSON.stringify({ tree, pr: JSON.stringify(pr), behind: w.behind ?? 0, tip: w.tip ?? SHA, runs: JSON.stringify(runs), maintainer: w.maintainer !== false, jobs: w.jobs ?? [],
       checkPages: w.checkPages ?? [[]], statusPages: w.statusPages ?? [[]], workflowRunPages: w.workflowRunPages ?? [[]], required: w.required ?? [], rulesFail: w.rulesFail === true }),
   );
   const gitconfig = join(dir, "gitconfig");
@@ -196,4 +208,11 @@ test("a gh that cannot be spawned is a JSON refusal on stdout, not silence", () 
   expect(p.exitCode).toBe(1);
   expect(out.decision).toBe("refuse");
   expect(out.reasons[0]).toContain("cannot run");
+});
+
+test("a head no run on this machine proved is refused and nothing is merged", () => {
+  const r = cli({ unproven: true }, []);
+  expect(r.code).toBe(1);
+  expect(r.out.reasons.join()).toContain("no passing local proof");
+  expect(r.merged).toBeNull();
 });

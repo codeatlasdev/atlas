@@ -168,25 +168,37 @@ The ssh user needs write access to `dir`. Atlas uses the system `ssh` with `Batc
 
 ## GitHub Actions
 
+A CI machine only needs `atlas-deploy`: the same commands, flags, `--json` output and exit codes as `atlas deploy`, in one static Linux binary (x64 and arm64) with its own releases (`deploy-v*`).
+
 ```yaml
 name: deploy
 on: { push: { branches: [main] } }
 concurrency: { group: deploy-prod, cancel-in-progress: false }   # never cancel a running deploy
+permissions: { contents: read }
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # the downgrade guard needs the deployed commit
       - name: ssh
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts   # pinned; never ssh-keyscan
           printf 'Host prod\n  HostName %s\n  User deploy\n' "${{ secrets.DEPLOY_HOST }}" > ~/.ssh/config
-      - run: curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh   # prebuilt releases are macOS; on a Linux runner build atlas from source instead
-      - run: ~/.atlas/bin/atlas deploy prod --json
+      - name: atlas-deploy
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download deploy-v0.1.0 -R codeatlasdev/atlas -p '*x86_64-unknown-linux-musl.tar.gz*'
+          sha256sum -c ./*.sha256
+          gh attestation verify ./*.tar.gz -R codeatlasdev/atlas
+          tar xzf ./*.tar.gz -C "$RUNNER_TEMP" && rm ./atlas-deploy-*
+      - run: $RUNNER_TEMP/atlas-deploy prod --json
 ```
+
+Without the `atlas` CLI on the machine, `build_heavy: true` has no queue to join and the build runs as written.
 
 Even if the job is cancelled or times out, the deploy still finishes on the host. Check it with `atlas deploy status prod`.
 
@@ -220,9 +232,9 @@ deploy:
 
 ## Testing
 
-`cargo test -p atlas-cli --test deploy` exercises the whole lifecycle against `host: local`: deploy, noop, force, crash rollback, manual rollback, lock, interrupted recovery, dirty tree, `--no-follow`, and the downgrade, diverged and unknown-base refusals. It needs Linux. On macOS, run it in docker:
+`cargo test -p atlas-deploy -p atlas-cli --test deploy` exercises the whole lifecycle against `host: local`: deploy, noop, force, crash rollback, manual rollback, lock, interrupted recovery, dirty tree, `--no-follow`, and the downgrade, diverged and unknown-base refusals. It needs Linux. On macOS, run it in docker:
 
 ```sh
 docker run --rm -v "$PWD":/w -v atlas-target:/w/target -w /w rust:1 \
-  bash -c 'git config --global --add safe.directory "*"; cargo test -p atlas-cli --test deploy'
+  bash -c 'git config --global --add safe.directory "*"; cargo test -p atlas-deploy -p atlas-cli --test deploy'
 ```

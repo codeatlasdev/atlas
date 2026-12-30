@@ -35,7 +35,7 @@ use clap::{Args, Subcommand};
 use serde_json::json;
 
 use crate::commands::AtlasCommand;
-use crate::commands::deploy::remote::Output;
+use atlas_deploy::remote::Output;
 
 use super::browsers::TargetArgs;
 use super::layout::{INSTALL_DIR, WHICH_USER};

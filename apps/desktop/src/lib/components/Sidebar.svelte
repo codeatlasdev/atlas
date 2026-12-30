@@ -1,11 +1,12 @@
 <script lang="ts">
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
-	import { Checkbox, IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
+	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
-	import { Bot, LayoutDashboard, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
+	import { Bot, ChevronRight, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -15,13 +16,14 @@
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
-	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
+	import { isShown, openAgents } from "#lib/stores/openAgents.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
+	import AgentRow from "./sidebar/AgentRow.svelte";
 	import WorktreeRow from "./sidebar/WorktreeRow.svelte";
 	import { droppedOn } from "./sidebar/addProject.ts";
 	import LooseFiles from "./sidebar/LooseFiles.svelte";
@@ -37,7 +39,7 @@
 		removeProject,
 		showDiscover,
 	} from "./sidebar/projects.ts";
-	import { placeOf, stepLabel } from "./sidebar/model.ts";
+	import { foldUnused, placeOf, stepLabel } from "./sidebar/model.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -64,9 +66,34 @@
 	let allOpen = $state(false);
 
 	let listOpen = $derived(allOpen || filtering);
-	let workingCount = $derived(
-		ws.doc.tabs.filter((t) => t.agent && agents.status[t.id]?.state === "working").length,
+	const open = $derived(openAgents());
+	const needing = $derived(open.filter((a) => a.state === "blocked" || a.state === "waiting").length);
+	const working = $derived(open.filter((a) => a.state === "working").length);
+	const agentShown = $derived(open.some((a) => isShown(a.tab)));
+	/** Agents pass the filter by their own name or by the worktree they work in. */
+	const agentsOf = (repoId: string) =>
+		open.filter(
+			(a) =>
+				a.repoId === repoId &&
+				(!filtering ||
+					a.name.toLowerCase().includes(sidebar.filter.trim().toLowerCase()) ||
+					store.projects.some((p) => p.id === a.at && sidebar.matches(p, ws.worktree(p.id)))),
+		);
+	/** Worktrees with something of the person's in them: a terminal, an open file, a page. An agent has a line of its own. */
+	const inUse = $derived(
+		new Set(
+			ws.doc.tabs
+				.filter((t) => !t.agent && (t.pty || t.kind === "editor" || t.kind === "browser"))
+				.map((t) => t.worktreeId),
+		),
 	);
+	const used = (p: ProjectView) =>
+		!p.parent ||
+		p.pinned ||
+		p.running ||
+		store.selected === p.id ||
+		!!ws.worktree(p.id)?.unread ||
+		inUse.has(p.id);
 	let hasArchived = $derived(ws.doc.worktrees.some((w) => w.archived));
 	/** Any row survives the filter (drives the "no match" hint). */
 	let visible = $derived(repos.some(sidebar.repoMatches));
@@ -206,23 +233,16 @@
 			<SidePlace
 				icon={Bot}
 				label={m.shell_commands_agents()}
-				active={ws.view === "agents"}
-				count={workingCount}
+				active={ws.view === "agents" || ws.view === "dashboard"}
+				count={needing || working}
+				waiting={needing > 0}
 				onclick={() => (ws.view = "agents")}
-			/>
-			<SidePlace
-				icon={LayoutDashboard}
-				label={m.shell_commands_dashboard()}
-				active={ws.view === "dashboard"}
-				onclick={() => (ws.view = "dashboard")}
 			/>
 		</SidePlaces>
 		<LooseFiles />
 		{#if activeRepo}
 			<ProjectHead r={activeRepo} active {onAgent} />
-			{#if activeKids.length}
-				{#each [activeRepo, ...activeKids] as p (p.id)}<WorktreeRow {p} {onAgent} />{/each}
-			{/if}
+			{@render inside(activeRepo.id, activeKids.length ? [activeRepo, ...activeKids] : [])}
 			{@render creating(activeRepo.id)}
 		{/if}
 		{#if others.length}
@@ -272,7 +292,10 @@
 	</nav>
 	{#if hasArchived}
 		<div class="archived">
-			<Checkbox bind:checked={sidebar.showArchived} label={m.sidebar_show_archived()} />
+			<!-- Only with archived worktrees: the box keeps the control's height while it loads. -->
+			<Lazy load={() => import("./sidebar/ShowArchived.svelte")} props={{}}>
+				{#snippet pending()}<div class="archived-pending"></div>{/snippet}
+			</Lazy>
 		</div>
 	{/if}
 	<SidebarFooter />
@@ -280,10 +303,29 @@
 
 {#snippet project(r: ProjectView)}
 	<ProjectHead {r} active={false} {onAgent} />
-	{#if sidebar.openRepos[r.id] || filtering}
-		{#each sidebar.visibleKids(r.id) as p (p.id)}<WorktreeRow {p} {onAgent} />{/each}
-	{/if}
+	{@render inside(r.id, sidebar.openRepos[r.id] || filtering ? sidebar.visibleKids(r.id) : [])}
 	{@render creating(r.id)}
+{/snippet}
+
+<!-- Who works in the project comes first, wherever its tab is; then the worktrees in use; the rest is one line. -->
+{#snippet inside(repoId: string, rows: ProjectView[])}
+	{@const { shown, folded } = filtering ? { shown: rows, folded: [] } : foldUnused(rows, used)}
+	{#each agentsOf(repoId) as a (a.tab.id)}<AgentRow {a} />{/each}
+	{#each shown as p (p.id)}<WorktreeRow {p} {onAgent} {agentShown} />{/each}
+	{#if folded.length}
+		{@const all = !!sidebar.openRest[repoId]}
+		<button
+			class="item nested side-row rest"
+			aria-expanded={all}
+			onclick={() => (sidebar.openRest[repoId] = !all)}
+		>
+			<span class="glyph"><ChevronRight size={11} class="chev {all ? 'open' : ''}" /></span>
+			{m.sidebar_more_worktrees({ count: folded.length })}
+		</button>
+		{#if all}
+			{#each folded as p (p.id)}<WorktreeRow {p} {onAgent} {agentShown} />{/each}
+		{/if}
+	{/if}
 {/snippet}
 
 {#snippet group(key: "unused" | "gone", label: string, count: number)}
@@ -368,6 +410,9 @@
 	.archived {
 		padding: 6px 18px;
 	}
+	.archived-pending {
+		height: var(--ca-space-7);
+	}
 
 	/* Row base shared by the "creating" placeholders and the worktree rows (their hover and selection: side.css). */
 	.list :global(.item) {
@@ -386,6 +431,25 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	.rest {
+		border: 0;
+		background: none;
+		font-family: inherit;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		text-align: left;
+	}
+	.rest :global(.chev) {
+		transition: transform var(--dur-fast) var(--ease);
+	}
+	.rest :global(.chev.open) {
+		transform: rotate(90deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.rest :global(.chev) {
+			transition: none;
+		}
 	}
 	/* The name takes its width first; chips beside it give way before it does. */
 	.list :global(.name) {

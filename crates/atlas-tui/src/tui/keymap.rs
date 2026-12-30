@@ -536,7 +536,7 @@ pub fn click_message(b: &Binding, active: Option<&str>) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::BUILTIN_KEYS;
+    use atlas_config::BUILTIN_KEYS;
 
     #[test]
     fn every_char_key_in_the_table_is_reserved() {

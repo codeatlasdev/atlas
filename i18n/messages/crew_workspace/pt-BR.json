@@ -82,7 +82,7 @@
 	"crew_workspace_demo_page_state": "Estado",
 	"crew_workspace_empty_choose_or_recruit_another": "Escolha um crewmate ou recrute mais um.",
 	"crew_workspace_empty_connecting": "Conectando à sua crew…",
-	"crew_workspace_empty_no_server": "Uma crew roda em um servidor seu. Adicione um para recrutar seu primeiro crewmate.",
+	"crew_workspace_empty_no_server": "Um crewmate mora neste computador, ou em um servidor seu, onde trabalha o tempo todo.",
 	"crew_workspace_empty_nobody": "Ainda não há ninguém no seu crew.",
 	"crew_workspace_empty_recruit_a_crewmate": "Recrutar um crewmate",
 	"crew_workspace_github_accounts_check_failed": "Não foi possível verificar o GitHub: {reason}",

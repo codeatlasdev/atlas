@@ -30,6 +30,7 @@ mod apt;
 mod audit;
 mod binary;
 mod browsers;
+mod create;
 mod dry_run;
 mod first_mate;
 mod helpers;
@@ -74,6 +75,10 @@ pub struct CrewArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum CrewCommands {
+    /// Where a crewmate can live: this computer, your other computers and your crew servers
+    Places(create::PlacesArgs),
+    /// Create a crewmate on a place of `atlas crew places` (this computer needs nothing set up)
+    Create(Box<create::CreateArgs>),
     /// Turn a Linux x86_64 or aarch64 server into a crew server (installs atlas hostd as a service)
     Install(install::InstallArgs),
     /// Update atlas on a crew server (keeps the previous binary, rolls back if hostd does not come back)
@@ -211,6 +216,8 @@ impl AtlasCommand for GitCredentialArgs {
 impl AtlasCommand for CrewArgs {
     async fn run(self) -> Result<()> {
         match self.command {
+            CrewCommands::Places(a) => a.run().await,
+            CrewCommands::Create(a) => a.run().await,
             CrewCommands::Install(a) => a.run().await,
             CrewCommands::Update(a) => a.run().await,
             CrewCommands::Uninstall(a) => a.run().await,

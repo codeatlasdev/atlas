@@ -37,8 +37,8 @@
 	let lookOpen = $state(false);
 
 	const d = $derived(flow.draft);
-	// A Server row only when there is a choice.
-	const servers = $derived(crew.servers.filter((h) => isCrewServerKey(h.key)));
+	// Where it can live: this computer (`""`, listed first), then the crew servers.
+	const places = $derived(crew.servers.filter((h) => h.key === "" || isCrewServerKey(h.key)));
 	const finishing = $derived(flow.kind === "finish");
 
 	function edit(field: Field) {
@@ -181,17 +181,17 @@
 			)}
 		</div>
 
-		{#if !finishing && servers.length > 1}
+		{#if !finishing}
 			<div class="fact">
 				<span class="fact-label">
-					<Server size={14} aria-hidden="true" />{m.crew_recruit_field_server()}
+					<Server size={14} aria-hidden="true" />{m.crew_recruit_field_where()}
 				</span>
 				<ChipGroup
 					size="sm"
-					aria-label={m.crew_recruit_field_server()}
+					aria-label={m.crew_recruit_field_where()}
 					value={flow.hostKey}
 					disabled={flow.busy || flow.switching}
-					items={servers.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
+					items={places.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
 					onchange={(key) => void flow.setServer(key)}
 				/>
 				{#if flow.switching}
@@ -201,6 +201,8 @@
 							server: crewServerLabel(crew.servers.find((h) => h.key === flow.hostKey)?.name ?? ""),
 						})}
 					</span>
+				{:else if flow.hostKey === ""}
+					<span class="hint">{m.crew_recruit_where_here_hint()}</span>
 				{/if}
 			</div>
 		{/if}

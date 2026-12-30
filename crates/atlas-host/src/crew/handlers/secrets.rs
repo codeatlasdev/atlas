@@ -151,7 +151,7 @@ fn changed(hub: &Hub, owner: &Owner) {
 }
 
 pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "change a crew's secrets")?;

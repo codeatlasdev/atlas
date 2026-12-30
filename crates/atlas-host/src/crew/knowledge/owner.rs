@@ -98,7 +98,7 @@ fn bad_text(e: TextError) -> Failure {
 
 /// The owner's commands. `origin` is who is on the connection (`Hub::origin_of`).
 pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     if origin.starts_with("crewmate:") {

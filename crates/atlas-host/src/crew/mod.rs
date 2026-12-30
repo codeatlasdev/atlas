@@ -98,6 +98,7 @@ pub(crate) mod merge_ready;
 pub(crate) mod mirror;
 pub(crate) mod notify;
 pub(crate) mod pane;
+pub mod place;
 pub(crate) mod plan_usage;
 pub(crate) mod policy;
 pub(crate) mod presence;
@@ -196,7 +197,7 @@ pub(crate) async fn handle_coded(
     origin: &str,
 ) -> Result<Value, crate::protocol::Failure> {
     use handlers::{crewmates as c, settings as s, status as st, tasks as t};
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
@@ -696,7 +697,7 @@ pub(crate) async fn handle_coded(
 
 /// `crew_toolchain_status` and `crew_toolchain_record` (`handlers::toolchain`), for the connection that sent them.
 pub(crate) fn toolchain_command(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
@@ -713,7 +714,7 @@ pub(crate) fn toolchain_command(hub: &Hub, cmd: HostCmd, origin: &str) -> Result
 /// Route a crew `HostCmd`. Called from `server.rs handle()`.
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
     use handlers::{audit as a, crewmates as c, settings as s, tasks as t};
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {

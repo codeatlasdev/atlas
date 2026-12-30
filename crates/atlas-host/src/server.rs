@@ -150,8 +150,13 @@ pub(crate) struct Hub {
         reason = "read by the chat commands, which `crate::chat` declares"
     )]
     pub(crate) chat: crate::chat::Chats,
-    /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`).
+    /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`). What is only true of a dedicated server
+    /// reads this; what any computer with crewmates does reads [`Hub::hosts_crew`].
     pub(crate) crew_host: bool,
+    /// A person's own computer that hosts crewmates (`crew::place`), turned on while running.
+    pub(crate) local_crew: AtomicBool,
+    /// The `atlas` that starts this hostd again at login once it hosts crewmates; `None` registers nothing.
+    pub(crate) login_program: Option<PathBuf>,
     /// `Some` when this is the lab lane's shadow daemon (`atlas hostd --lab`): it mirrors and
     /// forwards to the main hostd instead of owning terminals (`crate::lab`).
     pub(crate) lab: Option<Arc<crate::lab::Lab>>,
@@ -208,6 +213,8 @@ impl Hub {
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
             crew_host: true,
+            local_crew: AtomicBool::new(false),
+            login_program: None,
             registry: dir.to_path_buf(),
             desktop: Default::default(),
             update: crate::update::Update::new(None),
@@ -217,6 +224,11 @@ impl Hub {
         });
         hub.crew.attach(Arc::downgrade(&hub));
         Ok(hub)
+    }
+
+    /// Whether crewmates live here: a crew server, or a computer whose owner asked for one.
+    pub(crate) fn hosts_crew(&self) -> bool {
+        self.crew_host || self.local_crew.load(Ordering::SeqCst)
     }
 
     /// Where the desktop's project registry lives (see [`ServeOpts::registry`]).
@@ -259,7 +271,7 @@ impl Hub {
             "version": env!("CARGO_PKG_VERSION"),
             "proto": protocol::PROTO,
             "keeper_missing": self.keeper_missing.load(Ordering::Relaxed),
-            "caps": protocol::caps(self.crew_host),
+            "caps": protocol::caps(self.hosts_crew()),
             "pid": std::process::id(),
             "uptime_s": self.started.elapsed().as_secs(),
             "ptys": all.len(),
@@ -286,7 +298,7 @@ impl Hub {
             info["update"] = update;
         }
         // A crew server also says what its gates may use together (`crew_settings_get.heavy_memory` has the helper's answer).
-        if self.crew_host {
+        if self.hosts_crew() {
             info["crew"] = json!({"heavy_memory": crate::crew::memory_cap::heavy_figures(self)});
         }
         info
@@ -429,7 +441,7 @@ impl Hub {
     /// other connections are untouched.
     pub(crate) fn broadcast(&self, line: String) {
         // What the clients that asked for `crew_sync` are pushed instead: the line with the number of its change.
-        let numbered = if self.crew_host {
+        let numbered = if self.hosts_crew() {
             let keys = crate::crew::sync::keys_of(&line);
             (!keys.is_empty())
                 .then(|| crate::crew::sync::with_rev(&line, self.crew.sync.note(keys)))
@@ -442,7 +454,7 @@ impl Hub {
     /// `line` to every connection, and `numbered` instead of it to the ones that asked for `crew_sync`.
     fn send_all(&self, line: String, numbered: Option<String>) {
         // What can move the list of what needs a person is looked at again a moment later (`crew::attention`).
-        if self.crew_host
+        if self.hosts_crew()
             && crate::crew::events::moves_attention(&line)
             && let Some(hub) = self.crew.hub_arc()
         {
@@ -524,7 +536,7 @@ impl Hub {
         use crate::crew::sync::Key;
         // A client that asked for `crew_sync` is pushed the part of the task a notification needs, with its number: the
         // rest is one `crew_sync` away, and sending it whole with every step was most of what a run moved (#709).
-        let numbered = self.crew_host.then(|| {
+        let numbered = self.hosts_crew().then(|| {
             let rev = self.crew.sync.note([
                 Key::Task(crewmate_id.to_string(), task.id.clone()),
                 Key::Crewmate(crewmate_id.to_string()),
@@ -1021,6 +1033,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         crew,
         chat: Default::default(),
         crew_host: opts.crew_host,
+        local_crew: AtomicBool::new(lab.is_none() && crate::crew::place::hosted(dir)),
+        login_program: opts.keeper.clone().filter(|_| lab.is_none()),
         registry: registry.clone(),
         desktop: opts.desktop.clone().unwrap_or_default(),
         update: crate::update::Update::new(opts.atlas_exe.clone()),
@@ -1228,7 +1242,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             }
             _ = &mut look => {
                 let (live, clients, phones) = hub.activity();
-                if crate::idle::busy(live, clients, phones) {
+                // Asked last: it reads the crew folder.
+                if crate::idle::busy(live, clients, phones) || crate::crew::place::on_duty(&hub) {
                     idle_since = None;
                 } else if hub.lab.is_none() {
                     // A lab has no terminal by design, so "idle" is its resting state between
@@ -1846,7 +1861,7 @@ pub(crate) async fn answer(
             crewmate_id,
             typing,
         } => {
-            if !hub.crew_host {
+            if !hub.hosts_crew() {
                 return Err("this computer is not a crew server (atlas crew install)".into());
             }
             let origin = hub.origin_of(conn_id);
@@ -1854,10 +1869,16 @@ pub(crate) async fn answer(
                 .map_err(Failure::from)
         }
         HostCmd::CrewPresence {} => {
-            if !hub.crew_host {
+            if !hub.hosts_crew() {
                 return Err("this computer is not a crew server (atlas crew install)".into());
             }
             Ok(crate::crew::presence::read(hub))
+        }
+        HostCmd::CrewHostStart {} => {
+            if hub.origin_of(conn_id) != "desktop" {
+                return Err("only a person at this computer may do this".into());
+            }
+            crate::crew::place::start(hub).map_err(Failure::from)
         }
         // Invites: the owner makes, lists, renews and revokes them (`crew.invite.*`).
         cmd @ (HostCmd::InviteCreate { .. }
@@ -2151,7 +2172,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             transcript,
             lang: _,
         } => {
-            if !hub.crew_host {
+            if !hub.hosts_crew() {
                 return Err("this computer is not a crew server (atlas crew install)".into());
             }
             crate::crew::voice_card::answer_action(
@@ -2221,7 +2242,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             crewmate,
             account,
         } => {
-            if !hub.crew_host {
+            if !hub.hosts_crew() {
                 return Err("this computer is not a crew server (atlas crew install)".into());
             }
             crate::crew::engine_login::login(
@@ -2373,6 +2394,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MemberDeviceRevoke { .. }
         | HostCmd::CrewPresenceSet { .. }
         | HostCmd::CrewPresence {}
+        | HostCmd::CrewHostStart {}
         | HostCmd::InviteCreate { .. }
         | HostCmd::InviteList {}
         | HostCmd::InviteRenew { .. }

@@ -15,7 +15,32 @@ Atlas Crew runs AI agents around the clock on a Linux server you own, without yo
 | **task** | one prompt a crewmate works on, one at a time per crewmate |
 | **automation** | something that starts a task by itself: a schedule, an interval, a webhook, a GitHub event, a file change, another crewmate or a service (`triggers` on the wire) |
 
-Sections: [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Notification policy](#notification-policy) · [Channels per person](#channels-per-person) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Secrets](#secrets) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
+Sections: [On your own computer](#on-your-own-computer) · [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Notification policy](#notification-policy) · [Channels per person](#channels-per-person) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Secrets](#secrets) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
+
+## On your own computer
+
+A crewmate can also live on your own Mac, Windows PC or Linux desktop. There is nothing to install: recruit it in Atlas Desktop and choose **This computer** under **Where** (it is the choice made for you when you have no server), or from a terminal:
+
+```sh
+atlas crew places                                   # this computer, your other computers, your crew servers
+atlas crew create Nami --role "Reviews pull requests" --project ~/code/app
+atlas crew create Nami --role "..." --on myserver   # the same, on a server
+```
+
+The running `atlas hostd` starts hosting crewmates, stays up while one lives there, and comes back when you log in after a restart. Know how it differs from a crew server:
+
+| | Crew server | Your own computer |
+|---|---|---|
+| Works | around the clock | while the computer is on and awake |
+| Runs as | its own Linux user, per crewmate with isolation | **you**, with your files, your sign-ins and your network; nothing separates it from you |
+| After it was off | | queued tasks resume; a missed schedule follows the automation's missed-run policy (by default it runs once) |
+| Egress rules, memory limits, containers, browsers | yes | no |
+| GitHub sign-out from Atlas | yes | refused: the sign-in is yours (`gh auth logout`) |
+| Windows | | not yet proven on a real PC: hostd starts again from your `Run` key |
+
+Clients are told so: `crewmate_list` answers `host: {"always_on": false}`, with `off: {since, until}` for the last time the computer was off.
+
+`atlas hostd` keeps your terminals apart from the crew: when the crew part fails to start it is switched off and the terminals go on. On macOS and Linux the terminals also survive a crash of hostd; on Windows they do not.
 
 ## Install a crew server
 

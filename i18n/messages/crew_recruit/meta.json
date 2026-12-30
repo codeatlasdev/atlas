@@ -29,10 +29,11 @@
 	"crew_recruit_field_name": "Label of the name row of the offer card",
 	"crew_recruit_field_project": "Label of the project row of the offer card",
 	"crew_recruit_field_role": "Label of the role row of the offer card",
-	"crew_recruit_field_server": "Label of the crew server row of the recruit offer card (shown with 2 or more servers)",
+	"crew_recruit_field_where": "Label of the offer row that chooses the computer the new crewmate lives on.",
 	"crew_recruit_filter_no_match": "Shown under the project filter when no project matches",
 	"crew_recruit_filter_projects": "Label and placeholder of the search field over the project choices of the recruit conversation",
 	"crew_recruit_finish_intro": "Message above the offer card for a crewmate that never finished its setup (made by an older client or the phone)",
+	"crew_recruit_here_no_engine": "Recruit chat: this computer was chosen and no agent is signed in.",
 	"crew_recruit_look_option": "Accessible name of one of the four looks on the look step; {n} is its position",
 	"crew_recruit_look_shuffle": "Button on the look step that deals four new looks",
 	"crew_recruit_mode_fixed": "Offer card hint: the engine has no approval channel, so the mode is fixed to Bypass",
@@ -75,5 +76,6 @@
 	"crew_recruit_unnamed": "Offer card name row while the name is empty",
 	"crew_recruit_unreachable": "What the crewmate says in the recruit conversation when the crew server cannot be asked which engines are ready",
 	"crew_recruit_unreachable_offline": "Reason in 'I can't reach {server}' when the app already knows the crew server is offline",
-	"crew_recruit_waking": "Line under the sleeping face while the crew server is checked, before the crewmate greets"
+	"crew_recruit_waking": "Line under the sleeping face while the crew server is checked, before the crewmate greets",
+	"crew_recruit_where_here_hint": "Under the Where row when this computer is chosen for a new crewmate."
 }

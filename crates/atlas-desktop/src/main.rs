@@ -296,6 +296,7 @@ macro_rules! handlers {
             remote::ssh_forward,
             remote::ssh_forwards,
             remote::projects_add_remote,
+            crew::registry::crew_places,
             crew::registry::crew_servers_list,
             crew::registry::crew_servers_add,
             crew::registry::crew_servers_remove,

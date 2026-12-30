@@ -22,7 +22,8 @@ use super::term_wait::wait;
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
 /// `atlas crew invites`), the tokens of its AG-UI endpoint (`atlas crew agui`), who has a chat open and its first mate
 /// (`atlas crew first-mate`), the plan windows `atlas crew status` prints, and `atlas crew task`.
-pub const CREW_CALLS: [&str; 28] = [
+pub const CREW_CALLS: [&str; 29] = [
+    "crewmate_create",
     "crew_plan_usage",
     "crew_task_unblock",
     "crewmate_notify_again",

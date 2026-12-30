@@ -237,6 +237,23 @@ pub(super) fn server_ssh_in(hosts: &[CrewServer], host: &str) -> atlas_core::ssh
         .with_identity(entry.and_then(|h| h.identity.clone()))
 }
 
+/// Where a crewmate (and later an agent started by hand) can live: this computer, the person's other computers, the
+/// crew servers (`atlas_host::crew::place`).
+#[tauri::command]
+pub async fn crew_places(
+    hub: tauri::State<'_, std::sync::Arc<crate::host::HostHub>>,
+) -> Result<Vec<atlas_host::crew::place::Place>, String> {
+    // A hostd that keeps no list of other computers refuses the command: there are none to show.
+    let computers = hub
+        .call("computer_list", serde_json::json!({}))
+        .await
+        .unwrap_or_default();
+    Ok(atlas_host::crew::place::places(
+        &atlas_core::paths::atlas_home(),
+        &computers,
+    ))
+}
+
 /// List all registered crew servers.
 #[tauri::command]
 pub fn crew_servers_list() -> Vec<CrewServer> {

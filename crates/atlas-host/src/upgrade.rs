@@ -70,7 +70,7 @@ pub(crate) fn announce(hub: &Hub, to: Option<&str>, by: Option<&str>) {
     *hub.upgrading.lock() = Some((std::time::Instant::now(), v.clone()));
     v["ev"] = json!(crate::crew::events::CrewEvent::HostdUpgrading.name());
     hub.broadcast(v.to_string());
-    if hub.crew_host {
+    if hub.hosts_crew() {
         let tg = &hub.crew.telegram;
         tg.send_message(
             crate::crew::telegram::To::chats(&tg.chats_of(crate::crew::members::OWNER)),

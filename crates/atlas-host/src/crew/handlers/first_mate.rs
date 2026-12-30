@@ -37,7 +37,7 @@ pub(crate) fn set(
     group: Option<String>,
     origin: &str,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "choose the first mate")?;
@@ -92,7 +92,7 @@ pub(crate) fn send(
     attachments: Vec<Sent>,
     marks: Marks<'_>,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let store = &hub.crew.store;

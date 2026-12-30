@@ -559,6 +559,7 @@ pub(crate) fn start(hub_weak: Weak<Hub>) {
             loop {
                 iv.tick().await;
                 let Some(hub) = w.upgrade() else { break };
+                crate::crew::place::beat(&hub);
                 // What came due while hostd was off runs as soon as recovery has, not at the tick after.
                 if hub.crew.handoff.is_holding() {
                     iv.reset_after(std::time::Duration::from_millis(100));

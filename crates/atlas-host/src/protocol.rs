@@ -56,7 +56,9 @@
 
 use std::collections::BTreeMap;
 
-use atlas_core::progress::Coded;
+pub(crate) use atlas_core::progress::invalid_argument;
+// What a caller without hostd answers too.
+pub use atlas_core::progress::{EXEC_SPAWN_FAILED, FS_NOT_FOUND, Failure, INVALID_ARGUMENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -100,6 +102,8 @@ pub const PUSH_SYNC: &str = "crew_sync";
 /// Windows has no live `upgrade`: pty handles cannot move to a successor the way Unix passes
 /// master fds, so clients restart the daemon when it has no running terminal (see
 /// `upgrade::decide`).
+pub const TERM_AGENT_GUARD: &str = "term_agent_guard";
+
 pub fn caps(crew_host: bool) -> Vec<&'static str> {
     // `push_wants` (every hostd, #696): a client chooses the pushes it gets beyond what every client always got.
     let mut v: Vec<&'static str> = vec![
@@ -109,6 +113,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `rev`, `before`, `agents_overview`, the `agent_session` push and coded `agent.*` failures (`agents::serve`).
         "agent_sessions",
         "term_return",
+        // `from_agent` on `pty_write` (#1558): what an agent types is checked where it is written. A client that
+        // writes for an agent sends nothing to a hostd without this.
+        TERM_AGENT_GUARD,
         "push",
         "update",
         "push_wants",
@@ -119,6 +126,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "approval_input_proof",
         // The chat of a project's own agents: `chat_*` commands and pushes (`crate::chat`).
         PUSH_CHAT,
+        crate::mail::CAP,
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -173,6 +181,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // `route` on `crewmate_task` and `side` on a task: a message to a busy crewmate is answered at once.
+        v.push("crew_side_answer");
         // `action_hash` on an `agent_approval` and on `agent_approve`, `grant_ttl_minutes` on `crew_policy_set` and
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
@@ -404,6 +414,10 @@ pub enum HostCmd {
     PtyWrite {
         pty: String,
         data: String,
+        /// An agent writes this (cap `term_agent_guard`): the value is its own terminal (`ATLAS_PTY_ID`, empty
+        /// outside one). Refused with `term.agent_refused` unless another agent is at work there (`agent_input`).
+        #[serde(default)]
+        from_agent: Option<String>,
     },
     PtyResize {
         pty: String,
@@ -950,7 +964,7 @@ pub enum HostCmd {
     /// crewmate as `crewmate_list` shows it; a refusal is coded (`crew.approval.*`, see [`REPLY_CODES`]).
     CrewmateSetApproval {
         id: String,
-        /// `ask`, `edits`, `bypass` or `full` (Full bypass: nothing waits for a person; the client shows what it risks first).
+        /// `ask`, `edits` or `bypass` (nothing the crewmate does waits for a person). `full` reads as `bypass`.
         mode: String,
     },
     /// The crew groups of this crew server (cap `crew_groups`, #804): `{groups: [{id, name, projects, created_at,
@@ -1237,6 +1251,10 @@ pub enum HostCmd {
         /// one left in its work tree and is told its request and its reply.
         #[serde(default)]
         follow_up_of: Option<String>,
+        /// What to do when the crewmate cannot start it now: answer it at once beside the work (cap `crew_side_answer`,
+        /// `crew::runner::side`). Absent: it is queued, as before.
+        #[serde(default)]
+        route: Option<crate::crew::store::SideAsk>,
         /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
@@ -1670,6 +1688,10 @@ pub enum HostCmd {
     /// The shared Rust toolchains of this crew server and what its projects pin that they lack (`crew::toolchain`):
     /// `{isolated, rustup_home, proxies, toolchains: [{name, components}], projects: [{file, channel, components, targets,
     /// missing, met, fix}]}`. Read-only.
+    /// This computer hosts crewmates from now on (`crew::place`); a person's own request, idempotent. Replies
+    /// `{always_on}`.
+    #[serde(rename = "crew_host_start")]
+    CrewHostStart {},
     #[serde(rename = "crew_toolchain_status")]
     CrewToolchainStatus {},
     /// `atlas crew toolchain sync` tells hostd what it installed, for the audit line `toolchain_synced`. Owner only.
@@ -2052,17 +2074,13 @@ pub enum HostCmd {
         /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
         #[serde(default)]
         heavy_memory_max: Option<u64>,
-        /// The mode new crewmates start in (`ask`, `edits`, `bypass`, `full`); absent leaves it as it is.
+        /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,
         /// Whether any crewmate may use Bypass; absent leaves it as it is. Turning it off takes every
         /// crewmate out of Bypass (back to Ask).
         #[serde(default)]
         allow_bypass: Option<bool>,
-        /// Whether any crewmate may use Full bypass (`full`); absent leaves it as it is. Turning it off takes every
-        /// crewmate out of Full bypass (back to Ask).
-        #[serde(default)]
-        allow_full_bypass: Option<bool>,
         /// The public `https://` URL GitHub reaches this server at (your reverse proxy or tunnel to the hook server;
         /// Atlas never exposes it itself): the GitHub App's webhook posts to `<url>/github/webhook`. Absent leaves
         /// it as it is, an empty string turns webhooks off.
@@ -2266,6 +2284,36 @@ pub enum HostCmd {
         #[serde(default)]
         args: Value,
     },
+    /// The live agent sessions of this computer and their names (cap `agent_mail`, `crate::mail`).
+    Agents {},
+    /// Send a message to an agent, or answer one (`reply_to`).
+    MailPut {
+        message: crate::mail::Put,
+    },
+    /// One message and its answer. `take`: the asker has the answer, no hook hands it over again.
+    MailState {
+        id: String,
+        #[serde(default)]
+        take: Option<bool>,
+    },
+    /// The messages this caller may see, newest last, 100 at most. `take`: an inbox, marked as handed over.
+    MailList {
+        #[serde(default)]
+        who: Option<String>,
+        #[serde(default)]
+        take: Option<bool>,
+        #[serde(default)]
+        before: Option<u64>,
+    },
+    /// What the agent `who` said last.
+    MailRead {
+        who: String,
+    },
+    /// The switch that stops all talk between agents; without `on`, how it stands.
+    MailQuiet {
+        #[serde(default)]
+        on: Option<bool>,
+    },
     /// The `chat_*` commands (cap `chat_run`), declared in [`crate::chat`] and read by [`Request::from_line`]. Not an
     /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".
     #[serde(skip_deserializing)]
@@ -2297,43 +2345,6 @@ pub fn reply_failure(id: u64, res: Result<Value, Failure>) -> String {
     v.to_string()
 }
 
-/// Why a request failed: a text (what every failure was), or a text with the stable `code` and `args` a client
-/// writes its own sentence from (`atlas_core::progress::Coded`). `error` on the wire is the text in both cases, so a
-/// client that has never heard of the code shows what it always showed.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Failure {
-    Text(String),
-    Coded(Coded),
-}
-
-impl From<String> for Failure {
-    fn from(s: String) -> Self {
-        Self::Text(s)
-    }
-}
-
-impl From<&str> for Failure {
-    fn from(s: &str) -> Self {
-        Self::Text(s.into())
-    }
-}
-
-impl From<Coded> for Failure {
-    fn from(c: Coded) -> Self {
-        Self::Coded(c)
-    }
-}
-
-impl From<Failure> for String {
-    /// The text a caller that does not read codes prints: what the failure always was.
-    fn from(f: Failure) -> Self {
-        match f {
-            Failure::Text(s) => s,
-            Failure::Coded(c) => c.message,
-        }
-    }
-}
-
 /// A request line over [`MAX_LINE_BYTES`]: it was not read.
 /// `pty_create` while a live upgrade replaces this daemon.
 pub const UPDATING: &str = "hostd.updating";
@@ -2352,7 +2363,6 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `exec.spawn_failed` | `program`, `reason` (`not_found` \| `permission_denied` \| `other`), `detail` (the OS's own text, `other` only) | `<program>: <the OS's text>` |
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
-/// | `crew.approval.full_disabled` | none | `full bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
@@ -2424,6 +2434,8 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `mail.refused` | `reason` (`unknown_sender`, `unknown_name`, `unknown_computer`, `ended`, `own`, `empty`, `too_long`, `quiet`, `more_power`, `repeated`, `rate`, `loop`, `no_message`, `person_only`), `next`, `agent?`, `computer?` | a `mail_*` command, or an agent's `agent_send`, was refused: nothing was sent |
+/// | `term.agent_refused` | `pty`, `reason` (`own`, `no_agent`, `needs_person`, `unknown`, `control_keys`, `quiet`, `more_power`) | `pty_write` with `from_agent` into the writer's own terminal, one with no agent in front, one whose agent waits for a person, or one whose state cannot be told, or of bytes that are not text: nothing was typed |
 /// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
@@ -2433,12 +2445,13 @@ pub const REPLY_CODES: &[&str] = &[
     FILE_TOO_LARGE,
     PART_OFF,
     UPDATING,
+    crate::agent_input::REFUSED,
+    crate::mail::REFUSED,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,
     INVALID_ARGUMENT,
     APPROVAL_BYPASS_DISABLED,
-    APPROVAL_FULL_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
@@ -2539,13 +2552,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::agents::serve::BUSY,
     crate::pty::input::INPUT_FULL,
 ];
-pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
-pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
-pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
-/// `crew.approval.full_disabled` (`args: {}`): the crew does not allow Full bypass (`allow_full_bypass`).
-pub const APPROVAL_FULL_DISABLED: &str = "crew.approval.full_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
 pub const APPROVAL_STALE: &str = "crew.approval.stale";
@@ -2553,15 +2561,6 @@ pub const APPROVAL_STALE: &str = "crew.approval.stale";
 /// (`tool_input_omitted`) did not carry the `input_sha256` of that input: the client did not show it.
 pub const APPROVAL_INPUT_UNSEEN: &str = "crew.approval.input_unseen";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
-
-/// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
-pub(crate) fn invalid_argument(field: &str, reason: &str, message: impl Into<String>) -> Coded {
-    Coded::new(
-        INVALID_ARGUMENT,
-        serde_json::json!({"field": field, "reason": reason}),
-        message,
-    )
-}
 
 /// The `pty_title` push for the title a `pty_attach` answer carries, or `None` when it has none. A
 /// program that titles its terminal once, before a client attached (PowerShell does at start), would
@@ -2596,6 +2595,7 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 mod parse_tests;
 #[cfg(test)]
 mod tests {
+    use atlas_core::progress::Coded;
     // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
     #[test]
     fn every_reply_code_is_listed_once() {
@@ -2722,8 +2722,8 @@ mod tests {
         let os = |kind, text: &str| Error::new(kind, text.to_string());
         let cwd = std::env::temp_dir();
         let cwd = cwd.to_str().unwrap();
-        let Err(crate::protocol::Failure::Coded(empty_argv)) =
-            crate::exec::run("/", &[], &BTreeMap::new(), None, 1000).await
+        let Err(atlas_core::progress::Failure::Coded(empty_argv)) =
+            atlas_core::exec::run("/", &[], &BTreeMap::new(), None, 1000).await
         else {
             panic!("an empty argv is a coded failure");
         };
@@ -2752,19 +2752,23 @@ mod tests {
                 &os(K::Other, "Read-only file system (os error 30)"),
                 "/work/readonly",
             ),
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "git",
                 cwd,
                 &os(K::NotFound, "No such file or directory (os error 2)"),
             ),
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "/opt/tools/lint",
                 cwd,
                 &os(K::PermissionDenied, "Permission denied (os error 13)"),
             ),
-            crate::exec::spawn_failed("sh", cwd, &os(K::Other, "Exec format error (os error 8)")),
+            atlas_core::exec::spawn_failed(
+                "sh",
+                cwd,
+                &os(K::Other, "Exec format error (os error 8)"),
+            ),
             // The same OS error when the working folder is the missing one.
-            crate::exec::spawn_failed(
+            atlas_core::exec::spawn_failed(
                 "git",
                 "/work/gone",
                 &os(K::NotFound, "No such file or directory (os error 2)"),
@@ -2774,7 +2778,6 @@ mod tests {
             empty_argv,
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
-            crate::crew::approval::full_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
@@ -2934,6 +2937,8 @@ mod tests {
             "too large",
         ));
         chats.extend(crate::agents::serve::samples());
+        chats.push(crate::agent_input::refused("p1", "needs_person"));
+        chats.push(crate::mail::sample());
         chats.extend(crate::care::samples());
         chats.push(Coded::new(
             UPDATING,

@@ -155,7 +155,7 @@ impl App {
             t!(
                 "tui_runtime_app_update_offer_runner",
                 version = version.as_str(),
-                command = "atlas down && atlas dev --detach"
+                command = "atlas dev stop && atlas dev --detach"
             )
         } else {
             t!("tui_runtime_app_update_offer", version = version.as_str())

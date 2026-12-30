@@ -1,4 +1,4 @@
-//! The private display of a Linux agent instance (`atlas desktop --agent`): a headless sway and a session bus of its
+//! The private display of a Linux agent instance (`atlas app --agent`): a headless sway and a session bus of its
 //! own under `<instance dir>/run`, so the window never reaches the user's screen (#280) and the app's single-instance
 //! D-Bus name never meets the user's Atlas (#281). The environment the app gets from it is
 //! `atlas_core::agent_display::linux_env`; the app refuses to start on anything else.

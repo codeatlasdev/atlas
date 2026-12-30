@@ -10,7 +10,7 @@
 //! hostd enforces it in [`approval::classify_pane`](crate::crew::approval::classify_pane), before the capability registry,
 //! the policy, the rails, the mode and the grants: a call whose journal class is `write` or `external` (the one answer of
 //! [`journal::feed::kind_of`](crate::crew::journal::feed::kind_of), so the list grows with the journal) is a deny by the
-//! pseudo rule [`RULE`], in every mode including Full bypass, and no `allow` rule or grant lowers it. What stays allowed:
+//! pseudo rule [`RULE`], in every mode, Bypass included, and no `allow` rule or grant lowers it. What stays allowed:
 //! reads, the agent's `ask_user`, the tools of hostd's own server that only look, and a note in the crewmate's own memory
 //! file (an edit whose every target is that file). The agent reads [`Hit::feedback`](crate::crew::policy::Hit): "this run is
 //! read-only: <class> calls are not allowed". Each refusal is audited as `read_only_refused`
@@ -108,7 +108,7 @@ fn summary(hub: &Hub, crewmate: &Crewmate, call: &Call) -> String {
         },
     };
     let text = hub.crew.audit.scrubbed(&crewmate.id, &text);
-    let one = classify::summarize(&text);
+    let one = crate::engine_events::summarize(&text);
     match one.char_indices().nth(SUMMARY_CHARS) {
         Some((at, _)) => format!("{}...", &one[..at]),
         None => one,

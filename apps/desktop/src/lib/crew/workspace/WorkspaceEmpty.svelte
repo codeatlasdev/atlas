@@ -13,10 +13,10 @@
 	import { m } from "#lib/i18n/m.ts";
 	import Art from "#lib/art/Art.svelte";
 
-	// A crewmate lives on a crew server: with none, Recruit could only open the setup, so the panel says what is missing
-	// and its one button adds a server.
+	// A crewmate lives on a crew server or on this computer: with no server and nobody here, the panel offers both.
 	const hasServer = $derived(crew.servers.some((h) => isCrewServerKey(h.key)));
-	const crewed = $derived(crew.settled && hasServer && crew.activeCrewmates.length > 0);
+	const hasCrew = $derived(hasServer || crew.activeCrewmates.length > 0);
+	const crewed = $derived(crew.settled && crew.activeCrewmates.length > 0);
 	/** Servers with nobody to show that did not answer: without them "nobody on your crew" would be a guess. */
 	const silent = $derived(
 		crew.servers.filter((h) => isCrewServerKey(h.key) && !h.ok && h.crewmates.length === 0),
@@ -25,15 +25,18 @@
 
 <div class="panel-empty" class:crewed>
 	{#if !crewed && crew.settled}
-		<Art scene={!hasServer ? "no-server" : silent.length ? "server-unreachable" : "no-agents"} size="lg" />
+		<Art scene={!hasCrew ? "no-server" : silent.length ? "server-unreachable" : "no-agents"} size="lg" />
 	{/if}
 	{#if !crew.settled}
 		<!-- The first read of the crew servers has not answered: it is not known yet whether there is a crew to choose from. -->
 		<p class="empty-calm" role="status" aria-busy="true">{m.crew_workspace_empty_connecting()}</p>
-	{:else if !hasServer}
+	{:else if !hasCrew}
 		<p class="empty-calm">{m.crew_workspace_empty_no_server()}</p>
 		<div class="act">
-			<Button onclick={() => crewOnboarding.openAt("connect")}>
+			<Button onclick={() => void recruit.start()} disabled={recruit.creating}>
+				{m.crew_workspace_empty_recruit_a_crewmate()}
+			</Button>
+			<Button variant="outlined" onclick={() => crewOnboarding.openAt("connect")}>
 				{m.crew_workspace_sidebar_footer_add_a_crew_server()}
 			</Button>
 		</div>

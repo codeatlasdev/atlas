@@ -80,6 +80,26 @@ struct Entry {
     transport: Option<String>,
 }
 
+/// The crew servers this computer knows, as `(routing key, name)`: both routes, the one it reaches over ssh and the one
+/// it joined as a paired device.
+pub(crate) fn registered(registry: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(registry.join("desktop").join(REGISTRY_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<Entry>>(&t).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| {
+            let transport = e.transport.as_deref().unwrap_or("ssh");
+            let name = if e.name.is_empty() {
+                e.host.clone()
+            } else {
+                e.name
+            };
+            (format!("{transport}:{}", e.host), name)
+        })
+        .collect()
+}
+
 /// How to ssh to `host`: the port and the picked key the registry holds for it, `None`s for the defaults (and when
 /// the file or entry is gone).
 #[cfg(unix)]

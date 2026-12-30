@@ -238,6 +238,11 @@
 						transcript?.jump();
 						composer.onsendnow?.(q);
 					})}
+				onsteer={composer.onsteer &&
+					((text, images) => {
+						transcript?.jump();
+						return composer.onsteer?.(text, images);
+					})}
 				ondraft={(d) => {
 					dock?.draft(d);
 					composer.ondraft?.(d);

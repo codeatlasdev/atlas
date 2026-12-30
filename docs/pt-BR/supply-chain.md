@@ -1,7 +1,7 @@
 ---
 title: "Cadeia de suprimentos e proveniência"
 source: supply-chain.md
-source_sha: "0008ba62ec29fe8466c0be99c5a0d18c3e8bb869"
+source_sha: "6f8cca0ae57ca6fb7322d59f9cdae7cccab6a123"
 translation: machine
 ---
 
@@ -20,7 +20,7 @@ Esta página é a versão honesta de "quanto você pode confiar em um download d
 | Auditoria de workflows | actionlint (sintaxe, expressões, shellcheck dos blocos `run:`) e [zizmor](https://docs.zizmor.sh) (injeção de template, persistência de credenciais, envenenamento de cache, permissões excessivas, actions não fixadas) rodam no `bun run check` e no job de CI `Workflow lint`. Toda supressão está em `.github/zizmor.yml` com o motivo. | `scripts/lint-workflows.ts` |
 | CI com privilégio mínimo | Todo workflow define `permissions: contents: read`; o job `Plan` soma `actions: read` e `pull-requests: read`, o job agregador `CI` não tem nenhuma, e só o job `publish` do `release.yml` sobe o nível (`contents: write`). Todo checkout usa `persist-credentials: false`. Pull requests de forks rodam com um token somente leitura e sem secrets; texto não confiável (o título do pull request) chega aos scripts só por `env`. | `.github/workflows/*.yml` |
 | Proveniência das contribuições | Todo commit precisa de um `Signed-off-by` ([DCO](https://developercertificate.org/)), conferido pelo job `Signed-off-by`. | `.github/workflows/pr.yml`, `scripts/check-dco.ts` |
-| Integridade das versões | Cada arquivo de uma versão tem um `.sha256`, e o `manifest.json` lista o checksum de todos os arquivos. O `atlas update`, o `atlas desktop` e o instalador verificam o checksum antes de instalar qualquer coisa. | [Instalação](installation.md) |
+| Integridade das versões | Cada arquivo de uma versão tem um `.sha256`, e o `manifest.json` lista o checksum de todos os arquivos. O `atlas update`, o `atlas app` e o instalador verificam o checksum antes de instalar qualquer coisa. | [Instalação](installation.md) |
 | SBOM | O job da versão anexa um SBOM CycloneDX da árvore de dependências da CLI (`atlas-<version>-sbom.cdx.json`) quando o `cargo-cyclonedx` está disponível, e avisa em voz alta quando não está, então uma versão pode sair sem um. | `release.yml` |
 | Assinatura de código | macOS: a CLI, o `Atlas.app` e o dmg são assinados com **Developer ID** (hardened runtime, timestamp seguro) e notarizados quando os secrets de assinatura estão configurados, ou ad-hoc (`codesign --sign -`) caso contrário. | `release.yml` |
 | Build hospedado | As versões são geradas em runners hospedados do GitHub a partir da tag; sem secret de longa duração: o job de publicação usa o `GITHUB_TOKEN` da execução. | [Publicar uma versão](release.md) |

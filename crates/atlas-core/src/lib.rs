@@ -15,6 +15,7 @@ pub mod desktop_ctl;
 pub mod distro;
 pub mod domain;
 pub mod error;
+pub mod exec;
 pub mod filelist;
 pub mod fingerprint;
 pub mod fs;

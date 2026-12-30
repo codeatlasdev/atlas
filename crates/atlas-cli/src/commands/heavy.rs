@@ -1,5 +1,5 @@
 //! `atlas run [--heavy] [--cache] -- <cmd…>`: run a command through the machine-wide queue of heavy
-//! jobs (`atlas_core::heavy`) and/or the task cache (`run_cache`), and `atlas heavy status`: who
+//! jobs (`atlas_core::heavy`) and/or the task cache (`run_cache`), and `atlas machine queue status`: who
 //! holds the slots, who waits, ETAs.
 
 use std::path::Path;
@@ -9,9 +9,16 @@ use anyhow::{Context, Result};
 use atlas_core::heavy::{self, Dir, Entry, State, Status, Ticket};
 use atlas_core::taskcache::{Chunk, Stream};
 use atlas_i18n::{t, t_in};
+use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand};
 
 use super::AtlasCommand;
+use super::say;
+
+/// One line about the job's turn, on stderr: the command's own output keeps stdout.
+pub(super) fn tell(mark: Mark, text: &str) {
+    eprintln!("{}", Out::stderr().said(mark, text));
+}
 
 /// How often a waiting job re-checks the queue (a slot frees at the speed of a process exit).
 const POLL: Duration = Duration::from_millis(200);
@@ -92,7 +99,7 @@ pub struct RunArgs {
     /// Run the command at its own priority; by default it runs under `nice -n 10` (Unix).
     #[arg(long)]
     pub no_nice: bool,
-    /// Queue the job in a process of its own and print its id at once; `atlas heavy wait <id>` follows it. The job is
+    /// Queue the job in a process of its own and print its id at once; `atlas machine queue wait <id>` follows it. The job is
     /// cancelled when the session that submitted it ends.
     #[arg(long, requires = "heavy", conflicts_with = "cache")]
     pub detach: bool,
@@ -144,7 +151,7 @@ impl AtlasCommand for HeavyCommands {
             Self::Check { json, command } => {
                 let in_job = std::env::var_os(heavy::ENV_JOB).is_some();
                 let dir = std::env::current_dir()?;
-                let queued = super::hook::heavy::queued_form(&command, &dir, in_job);
+                let queued = atlas_work::guard::heavy::queued_form(&command, &dir, in_job);
                 if json {
                     let v = serde_json::json!({
                         "queued": queued.as_ref().map(|q| &q.command),
@@ -164,7 +171,7 @@ impl AtlasCommand for HeavyCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&st)?);
                 } else {
-                    print!("{}", render(atlas_i18n::lang(), &st));
+                    print!("{}", render(Out::stdout(), atlas_i18n::lang(), &st));
                 }
                 Ok(())
             }
@@ -233,9 +240,9 @@ pub(super) async fn run_job(
     let bounds = Bounds::from_env();
     let mut ticket = None::<Ticket>;
     if queue.is_some() && bounds.over(now_unix()) {
-        eprintln!(
-            "{}",
-            t!("cmd_misc_heavy_not_started_deadline", label = &label)
+        tell(
+            Mark::Failed,
+            &t!("cmd_misc_heavy_not_started_deadline", label = &label),
         );
         return Ok(heavy::EXIT_LIMIT);
     }
@@ -355,7 +362,7 @@ async fn wait_for_turn(
                         label = label
                     ),
                 };
-                eprintln!("{line}");
+                tell(Mark::Needs, &line);
             }
             heavy::Start::Held(_) => {}
         }
@@ -365,42 +372,37 @@ async fn wait_for_turn(
             } else {
                 t!("cmd_misc_heavy_interrupted_queued", label = label)
             };
-            eprintln!("{line}");
+            tell(Mark::Failed, &line);
             return Ok(Some(EXIT_INTERRUPTED));
         }
         // Nobody is left to read its result: it never starts.
         if leaves_with_parent && t.submitter_gone() {
-            eprintln!("{}", t!("cmd_misc_heavy_abandoned", label = label));
+            tell(Mark::Failed, &t!("cmd_misc_heavy_abandoned", label = label));
             return Ok(Some(EXIT_INTERRUPTED));
         }
         // The task that started it ended while it waited: it never starts.
         if bounds.over(now_unix()) {
-            eprintln!(
-                "{}",
-                t!("cmd_misc_heavy_not_started_deadline", label = label)
+            tell(
+                Mark::Failed,
+                &t!("cmd_misc_heavy_not_started_deadline", label = label),
             );
             return Ok(Some(heavy::EXIT_LIMIT));
         }
     }
     if let Some(hold) = gave_up {
         let why = describe_hold(atlas_i18n::lang(), &hold);
-        eprintln!(
-            "{}",
-            t!(
-                "cmd_misc_heavy_hold_anyway",
-                why = &why,
-                secs = gates.wait_s,
-                label = label
-            )
+        let line = t!(
+            "cmd_misc_heavy_hold_anyway",
+            why = &why,
+            secs = gates.wait_s,
+            label = label
         );
+        tell(Mark::Needs, &line);
     } else if said_queued {
-        eprintln!(
-            "{}",
-            t!(
-                "cmd_misc_heavy_got_slot",
-                label = label,
-                wait = human(queued_since.elapsed().as_secs())
-            )
+        let wait = say::took(queued_since.elapsed().as_secs_f64());
+        tell(
+            Mark::Live,
+            &t!("cmd_misc_heavy_got_slot", label = label, wait = wait),
         );
     }
     Ok(None)
@@ -518,13 +520,14 @@ async fn spawn_and_wait(
                 stop_at = None;
                 stopped = true;
                 if let Some((d, why, label)) = limit {
-                    match why {
-                        Why::Hold => eprintln!(
-                            "{}",
-                            t!("cmd_misc_heavy_stopped_hold", label = label, minutes = d.as_secs().div_ceil(60))
-                        ),
-                        Why::Deadline => eprintln!("{}", t!("cmd_misc_heavy_stopped_deadline", label = label)),
-                    }
+                    let line = match why {
+                        Why::Hold => {
+                            let minutes = d.as_secs().div_ceil(60);
+                            t!("cmd_misc_heavy_stopped_hold", label = label, minutes = minutes)
+                        }
+                        Why::Deadline => t!("cmd_misc_heavy_stopped_deadline", label = label),
+                    };
+                    tell(Mark::Failed, &line);
                 }
                 if let Some(pid) = pid {
                     end_job(pid, false);
@@ -725,7 +728,7 @@ fn human(secs: u64) -> String {
     }
 }
 
-/// What a job that must wait tells its user.
+/// What a job that must wait tells its user: its place, and who holds the slots.
 fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
     let me = &ticket.job().id;
     let ahead = st.queued.iter().take_while(|e| &e.job.id != me).count();
@@ -734,30 +737,39 @@ fn waiting_line(st: &Status, ticket: &Ticket, label: &str) -> String {
         .iter()
         .find(|e| &e.job.id == me)
         .and_then(|e| e.eta_s);
-    let mut s = match eta {
+    let line = match eta {
         Some(eta) => t!(
             "cmd_misc_heavy_queued_eta",
             label = label,
             ahead = ahead,
-            eta = human(eta)
+            eta = say::took(eta as f64)
         ),
         None => t!("cmd_misc_heavy_queued", label = label, ahead = ahead),
     };
-    for e in &st.running {
-        s.push('\n');
-        s.push_str(&t!(
-            "cmd_misc_heavy_running_row",
-            label = &e.job.label,
-            pid = e.job.pid,
-            project = &e.job.project,
-            age = human(e.age_s)
-        ));
+    let out = Out::stderr();
+    let mut said = out.said(Mark::Live, &line);
+    if !st.running.is_empty() {
+        let running: Vec<String> = st
+            .running
+            .iter()
+            .map(|e| {
+                t!(
+                    "cmd_misc_heavy_running_row",
+                    label = &e.job.label,
+                    project = &e.job.project,
+                    age = say::took(e.age_s as f64)
+                )
+            })
+            .collect();
+        let running = t!("cmd_misc_heavy_running_now", jobs = running.join(" · "));
+        said.push('\n');
+        said.push_str(&out.fit(&format!("    {}", out.dim(&running))));
     }
-    s
+    said
 }
 
-/// The `atlas heavy status` table.
-pub fn render(tag: &str, st: &Status) -> String {
+/// The `atlas machine queue status` table.
+pub fn render(out: Out, tag: &str, st: &Status) -> String {
     // The header is a list of parts (busy, waiting, and the load and memory when known), joined by commas.
     let mut parts = vec![
         t_in!(
@@ -786,62 +798,84 @@ pub fn render(tag: &str, st: &Status) -> String {
             pct = u64::from(m)
         ));
     }
-    let mut out = format!("{}\n", parts.join(", "));
-    let row = |e: &Entry| {
-        let eta = e.eta_s.map_or_else(|| "?".to_string(), human);
-        let what = match e.job.state {
-            State::Running => t_in!(
-                tag,
-                "cmd_misc_heavy_row_running",
-                age = human(e.age_s),
-                eta = eta
-            ),
-            State::Queued => t_in!(
-                tag,
-                "cmd_misc_heavy_row_waiting",
-                age = human(e.age_s),
-                eta = eta
-            ),
-        };
-        // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
-        let who = if e.job.user.is_empty() {
-            String::new()
-        } else {
-            format!("{} · ", e.job.user)
-        };
-        let mut held = String::new();
-        if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
-            let since = e
-                .job
-                .held_since
-                .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
-            let why = describe_hold(tag, &hold);
-            held = format!(
-                "    {}\n",
-                t_in!(
-                    tag,
-                    "cmd_misc_heavy_row_held",
-                    age = human(since),
-                    why = why
-                )
-            );
-        }
-        if e.owner_alive == Some(false) {
-            held.push_str(&format!(
-                "    {}\n",
-                t_in!(tag, "cmd_misc_heavy_row_owner_gone")
-            ));
-        }
-        format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n{held}",
-            e.job.label, e.job.project, e.job.pid, what, e.job.cwd
-        )
+    let busy = if st.running.is_empty() {
+        Mark::Off
+    } else {
+        Mark::Live
     };
-    st.running
+    let mut text = out.said(busy, &out.strong(&parts.join(", ")));
+    text.push('\n');
+    let (heads, under): (Vec<_>, Vec<_>) = st
+        .running
         .iter()
         .chain(&st.queued)
-        .for_each(|e| out.push_str(&row(e)));
-    out
+        .map(|e| row(out, tag, e))
+        .unzip();
+    for (head, under) in out.columns(2, &heads).iter().zip(under) {
+        text.push_str(&format!("{head}\n{under}"));
+    }
+    text
+}
+
+/// One job of the table: its line in columns, and under it who, where and what holds it back.
+fn row(out: Out, tag: &str, e: &Entry) -> ([String; 4], String) {
+    let eta = e.eta_s.map_or_else(|| "?".to_string(), human);
+    let what = match e.job.state {
+        State::Running => t_in!(
+            tag,
+            "cmd_misc_heavy_row_running",
+            age = human(e.age_s),
+            eta = eta
+        ),
+        State::Queued => t_in!(
+            tag,
+            "cmd_misc_heavy_row_waiting",
+            age = human(e.age_s),
+            eta = eta
+        ),
+    };
+    // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
+    let who = if e.job.user.is_empty() {
+        String::new()
+    } else {
+        format!("{} · ", e.job.user)
+    };
+    let mut held = String::new();
+    if let Some(hold) = e.job.hold.filter(|_| e.job.state == State::Queued) {
+        let since = e
+            .job
+            .held_since
+            .map_or(0, |s| heavy::now_ms().saturating_sub(s) / 1000);
+        let why = describe_hold(tag, &hold);
+        held = format!(
+            "    {}\n",
+            t_in!(
+                tag,
+                "cmd_misc_heavy_row_held",
+                age = human(since),
+                why = why
+            )
+        );
+    }
+    if e.owner_alive == Some(false) {
+        held.push_str(&format!(
+            "    {}\n",
+            t_in!(tag, "cmd_misc_heavy_row_owner_gone")
+        ));
+    }
+    let mark = match e.job.state {
+        State::Running => Mark::Live,
+        State::Queued => Mark::Off,
+    };
+    let head = [
+        format!("{} {}", out.mark(mark), out.strong(&e.job.label)),
+        e.job.project.clone(),
+        out.dim(&format!("pid {}", e.job.pid)),
+        what,
+    ];
+    let place = atlas_look::tilde(std::path::Path::new(&e.job.cwd));
+    let under = format!("      {}\n{held}", out.dim(&format!("{who}{place}")));
+    (head, under)
 }
 
 #[cfg(test)]
@@ -872,12 +906,12 @@ mod tests {
             pressure: heavy::Pressure::default(),
         };
         assert_eq!(
-            render("en", &st(Some(2.5), Some(42))),
-            "0 of 3 slots busy, 0 waiting, load 2.5, 42% memory free\n"
+            render(Out::plain(), "en", &st(Some(2.5), Some(42))),
+            "  ○ 0 of 3 slots busy, 0 waiting, load 2.5, 42% memory free\n"
         );
         assert_eq!(
-            render("en", &st(None, None)),
-            "0 of 3 slots busy, 0 waiting\n"
+            render(Out::plain(), "en", &st(None, None)),
+            "  ○ 0 of 3 slots busy, 0 waiting\n"
         );
     }
 

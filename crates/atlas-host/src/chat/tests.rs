@@ -604,7 +604,7 @@ fn written(driver: &mut dyn driver::Driver, ask: &driver::Ask, answer: Value) ->
 }
 
 fn omp() -> Box<dyn driver::Driver> {
-    adapter::of("omp")
+    adapter::of(std::path::Path::new("/nobody"), "omp")
         .unwrap()
         .driver(PathBuf::from("/work"), None)
 }
@@ -653,7 +653,7 @@ fn omps_approval_stop_and_session_are_read_from_its_frames() {
 
 /// The `retrying` events of `lines`, as `(why, resets_at)`.
 fn retries(agent: &str, lines: &[Value]) -> Vec<(Value, Value)> {
-    let mut d = adapter::of(agent)
+    let mut d = adapter::of(std::path::Path::new("/nobody"), agent)
         .unwrap()
         .driver(PathBuf::from("/work"), None);
     let mut out = driver::Outs::new();
@@ -770,7 +770,7 @@ fn omps_long_frames_arrive_in_chunks_after_it_takes_protocol_two() {
 /// Shapes of openai/codex's published `app-server-protocol` JSON schema: no real codex was run.
 #[test]
 fn codex_starts_a_thread_and_a_turn_and_asks_before_a_command() {
-    let mut d = adapter::of("codex")
+    let mut d = adapter::of(std::path::Path::new("/nobody"), "codex")
         .unwrap()
         .driver(PathBuf::from("/work"), None);
     let mut out = driver::Outs::new();
@@ -810,7 +810,7 @@ fn codex_starts_a_thread_and_a_turn_and_asks_before_a_command() {
 
 #[test]
 fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
-    let mut d = adapter::of("opencode")
+    let mut d = adapter::of(std::path::Path::new("/nobody"), "opencode")
         .unwrap()
         .driver(PathBuf::from("/work"), None);
     let message = driver::Message {
@@ -841,7 +841,7 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
 
 #[test]
 fn every_adapter_is_an_agent_of_the_registry() {
-    for a in adapter::ALL {
+    for a in adapter::ALL.iter() {
         assert!(
             atlas_core::agents::get(a.agent()).is_some(),
             "{}",
@@ -887,7 +887,8 @@ fn a_worktree_follows_its_repository_and_a_changed_hook_asks_again() {
     git(&["commit", "-qm", "x"]);
     let tree = dir.path().join("tree");
     git(&["worktree", "add", "-q", tree.to_str().unwrap()]);
-    let claude = [adapter::of("claude").unwrap()];
+    let claude_ref = [adapter::of(std::path::Path::new("/nobody"), "claude").unwrap()];
+    let claude = [claude_ref[0].as_ref()];
     let ask = |folder: &std::path::Path| trust::list(&hostd, &claude, folder, &home);
 
     let first = ask(&repo);
@@ -969,6 +970,9 @@ async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can
 #[path = "tests_store.rs"]
 mod store;
 
+#[path = "tests_bypass.rs"]
+mod bypass;
+
 #[test]
 fn the_engines_own_commands_reach_the_composer() {
     let mut d = omp();
@@ -983,7 +987,7 @@ fn the_engines_own_commands_reach_the_composer() {
         json!(d.options().commands),
         json!([{"name": "compact", "description": "Summarize"}, {"name": "clear"}])
     );
-    let mut claude = adapter::of("claude")
+    let mut claude = adapter::of(std::path::Path::new("/nobody"), "claude")
         .unwrap()
         .driver(PathBuf::from("/work"), None);
     let out = replay(claude.as_mut(), APPROVAL);

@@ -6,7 +6,7 @@
 	import { IconButton } from "@codeatlasdev/ui";
 	import { PanelLeftOpen } from "@lucide/svelte";
 	import Tip from "#lib/components/Tip.svelte";
-	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 </script>
@@ -25,11 +25,11 @@
 			</IconButton>
 		{/snippet}
 	</Tip>
-	{#if crew.waitingCount}
+	{#if crewWaiting.count}
 		<span
 			class="waits"
 			role="img"
-			aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crew.waitingCount })}
+			aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: crewWaiting.count })}
 		></span>
 	{/if}
 {/if}

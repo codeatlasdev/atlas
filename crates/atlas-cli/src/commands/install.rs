@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Args;
 use std::path::{Path, PathBuf};
 
@@ -10,30 +11,24 @@ use crate::commands::skills;
 
 const INSTALL_DIR: &str = ".atlas/bin";
 
-const GREEN: &str = "\x1b[32m";
-const YELLOW: &str = "\x1b[33m";
-const BLUE_BOLD: &str = "\x1b[1;34m";
-const GREEN_BOLD: &str = "\x1b[1;32m";
-const RESET: &str = "\x1b[0m";
-
 /// A finished step: a green check, then the message. The glyph and the color are code, the words are the catalog's.
 fn ok(message: &str) -> String {
-    format!("{GREEN}✓{RESET} {message}")
+    Out::stdout().said(Mark::Done, message)
 }
 
 /// The last line of a successful run: bold green.
 fn done(message: &str) -> String {
-    format!("{GREEN_BOLD}✓{RESET} {message}")
+    Out::stdout().said(Mark::Done, message)
 }
 
 /// Something the person should look at, that did not stop the install.
 fn warn(message: &str) -> String {
-    format!("{YELLOW}◆{RESET} {message}")
+    Out::stdout().said(Mark::Needs, message)
 }
 
 /// A section of the installer's report.
 fn head(message: &str) -> String {
-    format!("{BLUE_BOLD}◆{RESET} {message}")
+    Out::stdout().said(Mark::Live, message)
 }
 
 #[derive(Debug, Args)]
@@ -420,10 +415,14 @@ pub async fn handle(dir: Option<String>) -> Result<()> {
     }
 
     println!();
-    println!("  \x1b[2m{}{RESET}", t!("cmd_install_get_started"));
-    println!("  {:<22}{}", "atlas dev", t!("cmd_install_hint_dev"));
-    println!("  {:<22}{}", "atlas update", t!("cmd_install_hint_update"));
-    println!("  {:<22}{}", "atlas setup", t!("cmd_install_hint_setup"));
+    let out = Out::stdout();
+    println!("  {}", out.dim(&t!("cmd_install_get_started")));
+    println!("{}", out.next("atlas dev", &t!("cmd_install_hint_dev")));
+    println!(
+        "{}",
+        out.next("atlas update", &t!("cmd_install_hint_update"))
+    );
+    println!("{}", out.next("atlas setup", &t!("cmd_install_hint_setup")));
 
     Ok(())
 }

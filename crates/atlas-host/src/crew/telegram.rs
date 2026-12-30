@@ -500,7 +500,7 @@ impl TelegramBridge {
     /// Generate a new 6-digit link code valid for 10 min and return it. The chat that sends it becomes a channel of
     /// `member` (the owner's when `None`).
     pub(crate) fn start_link(&self, member: Option<&str>) -> String {
-        let code = match crate::paths::random_hex(3) {
+        let code = match atlas_core::sys::random_hex(3) {
             Ok(h) => {
                 // 3 hex bytes = 6 hex chars; use decimal for friendliness
                 let n = u32::from_str_radix(&h, 16).unwrap_or(0) % 1_000_000;
@@ -1172,14 +1172,16 @@ impl TelegramBridge {
 
     /// Why a refusal of hostd (a role that cannot, a card somebody answered first) turned this chat away, in the
     /// server's language.
-    fn said_of(&self, refusal: crate::protocol::Failure) -> String {
+    fn said_of(&self, refusal: atlas_core::progress::Failure) -> String {
         match refusal {
-            crate::protocol::Failure::Coded(c) if c.code == crate::crew::routing::ANSWERED => {
+            atlas_core::progress::Failure::Coded(c) if c.code == crate::crew::routing::ANSWERED => {
                 crate::crew::routing::Answered::of_coded(&c)
                     .map(|a| self.answered_text(&a))
                     .unwrap_or_else(|| c.message.clone())
             }
-            crate::protocol::Failure::Coded(c) if c.code == crate::crew::routing::END_USER_ONLY => {
+            atlas_core::progress::Failure::Coded(c)
+                if c.code == crate::crew::routing::END_USER_ONLY =>
+            {
                 t_in!(
                     self.lang(),
                     "crew_telegram_end_user_only",
@@ -1190,7 +1192,9 @@ impl TelegramBridge {
                     )
                 )
             }
-            crate::protocol::Failure::Coded(c) if c.code == crate::crew::members::FORBIDDEN => {
+            atlas_core::progress::Failure::Coded(c)
+                if c.code == crate::crew::members::FORBIDDEN =>
+            {
                 t_in!(
                     self.lang(),
                     "crew_telegram_role_refused",
@@ -1229,11 +1233,11 @@ impl TelegramBridge {
             &format!("telegram:{chat_id}"),
         ) {
             Ok(_) => Tapped::Done,
-            Err(crate::protocol::Failure::Coded(c))
+            Err(atlas_core::progress::Failure::Coded(c))
                 if c.code == crate::crew::routing::ANSWERED
                     || c.code == crate::crew::members::FORBIDDEN =>
             {
-                Tapped::Said(self.said_of(crate::protocol::Failure::Coded(c)))
+                Tapped::Said(self.said_of(atlas_core::progress::Failure::Coded(c)))
             }
             Err(_) => Tapped::Gone,
         }
@@ -1537,7 +1541,6 @@ impl TelegramBridge {
             Mode::Ask => t_in!(lang, "cmd_hostd_mode_ask"),
             Mode::Edits => t_in!(lang, "cmd_hostd_mode_edits"),
             Mode::Bypass => t_in!(lang, "cmd_hostd_mode_bypass"),
-            Mode::Full => t_in!(lang, "cmd_hostd_mode_full"),
         };
         let crewmates = hub.crew.store.list_crewmates();
         if args.is_empty() {
@@ -1586,7 +1589,7 @@ impl TelegramBridge {
         };
         let device = format!("telegram:{chat_id}");
         // A member's chat switches a mode only as far as their role goes: Ask and Edits are an operator's, Bypass the owner's.
-        let ability = if mode.bypasses() {
+        let ability = if mode == Mode::Bypass {
             crate::crew::members::Ability::Bypass
         } else {
             crate::crew::members::Ability::Mode

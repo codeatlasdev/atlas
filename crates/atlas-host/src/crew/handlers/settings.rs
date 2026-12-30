@@ -324,7 +324,7 @@ pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, St
 pub(crate) fn telegram_link(
     hub: &Hub,
     member: Option<String>,
-) -> Result<Value, crate::protocol::Failure> {
+) -> Result<Value, atlas_core::progress::Failure> {
     // The chat that sends the code becomes a channel of this member; none (or the owner) is the owner's, as it always was.
     let member = member.filter(|m| m != crate::crew::members::OWNER);
     if let Some(id) = &member
@@ -357,7 +357,6 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "heavy_memory_max": settings.heavy_memory_max,
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
-        "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
         "refusal_limit": settings.refusal_limit,
         "plan_hold_pct": settings.plan_hold_pct,
@@ -383,7 +382,6 @@ pub(crate) struct SettingsIn {
     pub heavy_memory_max: Option<u64>,
     pub default_approval: Option<String>,
     pub allow_bypass: Option<bool>,
-    pub allow_full_bypass: Option<bool>,
     /// Absent leaves it, `""` clears it (webhooks off).
     pub public_url: Option<String>,
     pub refusal_limit: Option<u32>,
@@ -402,7 +400,6 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         heavy_memory_max,
         default_approval,
         allow_bypass,
-        allow_full_bypass,
         public_url,
         refusal_limit,
         plan_hold_pct,
@@ -453,9 +450,6 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     if let Some(allow) = allow_bypass {
         settings.allow_bypass = allow;
     }
-    if let Some(allow) = allow_full_bypass {
-        settings.allow_full_bypass = allow;
-    }
     if let Some(n) = refusal_limit {
         settings.refusal_limit = n;
     }
@@ -467,20 +461,15 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         if m == Mode::Bypass && !settings.allow_bypass {
             return Err("bypass is not allowed on this crew (allow_bypass is off)".into());
         }
-        if m == Mode::Full && !settings.allow_full_bypass {
-            return Err(
-                "full bypass is not allowed on this crew (allow_full_bypass is off)".into(),
-            );
-        }
         settings.default_approval = m;
     }
-    // Taking Bypass (or Full bypass) off the crew also takes it off the default a new crewmate would start in.
+    // Taking Bypass off the crew also takes it off the default a new crewmate would start in.
     settings.default_approval = settings.allowed(settings.default_approval);
     hub.crew
         .store
         .save_crew_settings(&settings)
         .map_err(|e| format!("save_crew_settings: {e}"))?;
-    if !settings.allow_bypass || !settings.allow_full_bypass {
+    if !settings.allow_bypass {
         super::super::approval::revoke_bypass(hub, origin);
     }
     hub.crew.agent_slots.set_limit(settings.max_agents);
@@ -508,7 +497,6 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         "heavy_memory": super::super::memory_cap::heavy_report(hub),
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
-        "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
         "refusal_limit": settings.refusal_limit,
         "plan_hold_pct": settings.plan_hold_pct,

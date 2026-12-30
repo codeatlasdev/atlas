@@ -29,10 +29,11 @@
 	"crew_recruit_field_name": "Nome",
 	"crew_recruit_field_project": "Projeto",
 	"crew_recruit_field_role": "Trabalho",
-	"crew_recruit_field_server": "Servidor",
+	"crew_recruit_field_where": "Onde",
 	"crew_recruit_filter_no_match": "Nada corresponde. Digite uma pasta ou uma URL git abaixo.",
 	"crew_recruit_filter_projects": "Filtrar projetos",
 	"crew_recruit_finish_intro": "A configuração não foi concluída. Confira os detalhes abaixo e conclua.",
+	"crew_recruit_here_no_engine": "Nenhum agente de código está conectado neste computador. Entre em um no terminal e tente de novo.",
 	"crew_recruit_look_option": "Visual {n}",
 	"crew_recruit_look_shuffle": "Embaralhar",
 	"crew_recruit_mode_fixed": "Esta engine não pede aprovação antes, então roda sem supervisão.",
@@ -75,5 +76,6 @@
 	"crew_recruit_unnamed": "Escolha um nome",
 	"crew_recruit_unreachable": "Não consigo falar com {server}. Veja se ele está ligado e tente de novo.",
 	"crew_recruit_unreachable_offline": "ele está offline",
-	"crew_recruit_waking": "Acordando…"
+	"crew_recruit_waking": "Acordando…",
+	"crew_recruit_where_here_hint": "Ele trabalha enquanto este computador estiver ligado, como você, com seus arquivos e logins."
 }

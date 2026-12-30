@@ -59,7 +59,7 @@ atlas dev
 
 A tab per service, merged logs on **All**, service states in the sidebar. `?` shows the keys, `/` searches the logs, `q` quits and stops everything. See the [TUI guide](tui.md).
 
-To leave the stack running in the background: `atlas dev --detach`, then `atlas dev` to attach and `atlas down` to stop.
+To leave the stack running in the background: `atlas dev --detach`, then `atlas dev` to attach and `atlas dev stop` to stop.
 
 ## Then one per agent
 

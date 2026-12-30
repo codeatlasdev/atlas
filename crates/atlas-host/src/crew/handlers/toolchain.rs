@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::crew::project;
 use crate::crew::toolchain::{self, RustPin};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The reply of `crew_toolchain_status`.
 pub(crate) fn status(hub: &Hub) -> Result<Value, Failure> {

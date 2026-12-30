@@ -6,7 +6,7 @@
 //! callers' token handshake.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use imp::{
     Listener, ReadHalf, Stream, SyncStream, WriteHalf, connect, connect_sync, peer_pid, split,
@@ -17,22 +17,13 @@ pub use imp::{
 /// relative, `\\?\` or differently cased spelling of the same socket meets the same pipe) with
 /// case and separators folded, as Windows paths compare.
 pub fn pipe_name(path: &Path) -> String {
-    let resolved = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .and_then(|d| crate::paths::canonical(d).ok())
-        .zip(path.file_name())
-        .map(|(d, f)| d.join(f))
-        .or_else(|| std::path::absolute(path).ok())
-        .map(|p| crate::paths::normalize(&p))
-        .unwrap_or_else(|| path.to_path_buf());
-    let norm = resolved.to_string_lossy().replace('/', "\\").to_lowercase();
-    // FNV-1a 64: stable across builds and processes, no dependency.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in norm.bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
+    let h = hash(
+        resolved(path)
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_lowercase()
+            .as_bytes(),
+    );
     let file: String = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
@@ -44,13 +35,56 @@ pub fn pipe_name(path: &Path) -> String {
     format!(r"\\.\pipe\atlas-{file}-{h:016x}")
 }
 
+/// `path` made absolute, its folder resolved on disk when it exists: one spelling for one endpoint.
+fn resolved(path: &Path) -> PathBuf {
+    path.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .and_then(|d| crate::paths::canonical(d).ok())
+        .zip(path.file_name())
+        .map(|(d, f)| d.join(f))
+        .or_else(|| std::path::absolute(path).ok())
+        .map(|p| crate::paths::normalize(&p))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// FNV-1a 64: stable across builds and processes, no dependency.
+fn hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The longest path a Unix socket can have here (`sun_path` without its NUL).
+const MAX_SOCKET_PATH: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
+
+/// Where the socket named `path` really is: `path`, or a short name in `run` when the OS cannot take one that long
+/// (a project deep in a worktree folder, #1475). The server and its clients work it out the same way.
+fn place(path: &Path, run: &Path) -> PathBuf {
+    if cfg!(windows) || path.as_os_str().len() <= MAX_SOCKET_PATH {
+        return path.to_path_buf();
+    }
+    let h = hash(resolved(path).as_os_str().as_encoded_bytes());
+    run.join(format!("{h:016x}.sock"))
+}
+
+fn run_dir() -> PathBuf {
+    crate::paths::atlas_home().join("run")
+}
+
 /// Remove a leftover socket file at `path` before binding (a no-op for named pipes, which vanish
 /// with their last handle).
 pub fn remove_stale(path: &Path) -> io::Result<()> {
+    remove_stale_in(path, &run_dir())
+}
+
+fn remove_stale_in(path: &Path, run: &Path) -> io::Result<()> {
     if cfg!(unix) {
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
+        // For a long `path` that is the link to it, and the socket.
+        for file in [path, &place(path, run)] {
+            match std::fs::remove_file(file) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -66,11 +100,11 @@ mod imp {
     pub type SyncStream = std::os::unix::net::UnixStream;
 
     pub async fn connect(path: &Path) -> io::Result<Stream> {
-        tokio::net::UnixStream::connect(path).await
+        tokio::net::UnixStream::connect(place(path, &run_dir())).await
     }
 
     pub fn connect_sync(path: &Path) -> io::Result<SyncStream> {
-        std::os::unix::net::UnixStream::connect(path)
+        std::os::unix::net::UnixStream::connect(place(path, &run_dir()))
     }
 
     pub fn split(s: Stream) -> (ReadHalf, WriteHalf) {
@@ -86,7 +120,23 @@ mod imp {
 
     impl Listener {
         pub fn bind(path: &Path) -> io::Result<Self> {
-            tokio::net::UnixListener::bind(path).map(Self)
+            Self::bind_in(path, &run_dir())
+        }
+
+        pub(super) fn bind_in(path: &Path, run: &Path) -> io::Result<Self> {
+            use std::os::unix::fs::DirBuilderExt as _;
+            let at = place(path, run);
+            if at == path {
+                return tokio::net::UnixListener::bind(path).map(Self);
+            }
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(run)?;
+            let listener = tokio::net::UnixListener::bind(&at)?;
+            // Whoever looks for the socket at `path`, or changes its mode there, meets the real one.
+            std::os::unix::fs::symlink(&at, path)?;
+            Ok(Self(listener))
         }
 
         pub async fn accept(&self) -> io::Result<Stream> {
@@ -442,6 +492,44 @@ mod tests {
     }
 
     // #517 (askpass on Windows): once the server closes its end after the client has read the reply, the next read is
+    // #1475: a project in a deep worktree folder had a runner that ran and could not be reached.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_path_longer_than_the_os_takes_still_names_one_endpoint() {
+        use tokio::io::AsyncReadExt as _;
+        let d = tempfile::tempdir().unwrap();
+        // Short whatever the temp folder of this machine is.
+        let run = tempfile::Builder::new()
+            .prefix("ipc")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let deep = |name: &str| {
+            let dir = d.path().join("d".repeat(MAX_SOCKET_PATH)).join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir.join("atlas.sock")
+        };
+        let (a, b) = (deep("a"), deep("b"));
+        let la = Listener::bind_in(&a, run.path()).unwrap();
+        let _lb = Listener::bind_in(&b, run.path()).unwrap();
+        assert!(a.exists(), "found where it is looked for");
+        assert!(Listener::bind_in(&a, run.path()).is_err(), "one server");
+
+        // Another spelling of the folder is the same endpoint, and not the neighbour's.
+        let roundabout = a.parent().unwrap().join("../a/atlas.sock");
+        let mut c = tokio::net::UnixStream::connect(place(&roundabout, run.path()))
+            .await
+            .unwrap();
+        let mut s = la.accept().await.unwrap();
+        s.write_all(b"a").await.unwrap();
+        assert_eq!(c.read_u8().await.unwrap(), b'a');
+
+        drop(la);
+        remove_stale_in(&a, run.path()).unwrap();
+        assert!(!a.exists() && a.symlink_metadata().is_err());
+        assert!(b.exists());
+        Listener::bind_in(&a, run.path()).unwrap();
+    }
+
     // EOF, not an error (Windows says ERROR_BROKEN_PIPE where Unix says 0). The server waits for the client before it
     // closes, so no byte is discarded by the close.
     #[tokio::test]

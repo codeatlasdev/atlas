@@ -51,7 +51,7 @@ pub(crate) fn unsupported_engine(engine: &str) -> Coded {
 
 /// `crew_recruit_turn`, for the connection that sent it.
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     // The owner's subscription pays for it: not for a crewmate's own connection to spend.

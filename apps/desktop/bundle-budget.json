@@ -1,6 +1,6 @@
 {
-	"jsGzip": 338944,
-	"cssGzip": 55296,
+	"jsGzip": 307200,
+	"cssGzip": 52224,
 	"slack": 8192,
 	"forbidden": [
 		"@codemirror/*",

@@ -7,6 +7,7 @@ use atlas_core::update_cache::{
     self as cache, CHECK_INTERVAL_SECS, UpdateCache, background_available, now_secs,
 };
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand};
 use std::env;
 use std::io::{BufRead, IsTerminal, Write};
@@ -20,26 +21,17 @@ use atlas_core::pkgowner::{self, PackageManager};
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const BOLD: &str = "\x1b[1m";
-const DIM: &str = "\x1b[2m";
-const RESET: &str = "\x1b[0m";
-
-/// Glyph and color are code; the words are the catalog's.
+/// Glyph and color are the look's; the words are the catalog's.
 fn step(message: &str) -> String {
-    format!("\x1b[1;34m◆{RESET} {message}")
+    Out::stdout().said(Mark::Live, message)
 }
 
 fn done(message: &str) -> String {
-    format!("\x1b[1;32m✓{RESET} {message}")
+    Out::stdout().said(Mark::Done, message)
 }
 
 fn warn(message: &str) -> String {
-    format!("\x1b[33m◆{RESET} {message}")
-}
-
-/// A command or version inside a sentence.
-fn bold(text: &str) -> String {
-    format!("{BOLD}{text}{RESET}")
+    Out::stdout().said(Mark::Needs, message)
 }
 
 /// `atlas update` — see `docs/cli.md#atlas-update`.
@@ -231,6 +223,11 @@ fn cached_available(cache: &UpdateCache, on: Channel) -> Option<String> {
     cache.available_for(&installed_version(), on)
 }
 
+/// The newer release the last background check found.
+pub(crate) fn known_update() -> Option<String> {
+    cached_available(&load_cache(), channel::current())
+}
+
 /// Background update check, best-effort and silent on errors.
 /// Publishes a cached result immediately, refreshes it when older than
 /// `CHECK_INTERVAL_SECS` (or when the channel changed), and keeps re-checking for long-lived
@@ -334,28 +331,29 @@ pub fn print_update_notice() {
     else {
         return;
     };
-    let width = crossterm::terminal::size()
-        .map(|(w, _)| w as usize)
-        .unwrap_or(80)
-        .clamp(40, 200);
-    let rule = "─".repeat(width);
     let run = update_command(
         &InstallMethod::of_exe(&update_core::judged_exe(), pkgowner::owner),
         &v,
     );
+    let out = Out::stderr();
     eprintln!();
-    eprintln!("\x1b[2m{rule}\x1b[0m");
-    eprintln!(" \x1b[1;32m⬆ {}{RESET}", t!("tui_runtime_app_update_title"));
     eprintln!(
-        " {}",
-        t!(
-            "cmd_update_banner_line",
-            current = format!("{DIM}v{CURRENT_VERSION}{RESET}"),
-            latest = bold(&format!("v{v}")),
-            command = format!("\x1b[1;36m{run}{RESET}")
+        "{}",
+        out.said(
+            Mark::Needs,
+            &out.strong(&t!("tui_runtime_app_update_title"))
         )
     );
-    eprintln!("\x1b[2m{rule}\x1b[0m");
+    eprintln!(
+        "    {}",
+        t!(
+            "cmd_update_banner_line",
+            current = out.dim(&format!("v{CURRENT_VERSION}")),
+            latest = out.strong(&format!("v{v}")),
+            command = out.accent(&run)
+        )
+    );
+    eprintln!();
 }
 
 /// The tag `on` offers right now (`v1.4.0`, from the `releases/latest` redirect for Stable,
@@ -412,7 +410,8 @@ fn confirm_downgrade(
 ) -> Result<bool> {
     println!();
     println!(
-        "\x1b[1;33m!{RESET} {}",
+        "  {} {}",
+        Out::stdout().mark(Mark::Needs),
         t!(
             "cmd_update_downgrading",
             current = current.to_string(),
@@ -696,7 +695,8 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
             println!();
             if req.check_only {
                 println!(
-                    "\x1b[1;33m◆\x1b[0m {}",
+                    "  {} {}",
+                    Out::stdout().mark(Mark::Needs),
                     ch::describe(&current, &tag, on, false)
                 );
                 if let InstallMethod::SystemPackage(Some(pm)) = &method {
@@ -742,7 +742,7 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
     let exe = env::current_exe().with_context(|| t!("cmd_update_no_exe"))?;
 
     // Every artifact this update replaces must be writable *before* anything is: the CLI's
-    // directory (new binary and `.atlas.prev`) and the installed app (`atlas desktop --sync`).
+    // directory (new binary and `.atlas.prev`) and the installed app (`atlas app --sync`).
     // Otherwise the CLI would be replaced, the app sync would fail and the CLI be rolled back.
     let app = atlas_core::paths::installed_app();
     let mut artifacts: Vec<(&str, &std::path::Path)> = vec![("Atlas CLI", exe.as_path())];
@@ -758,7 +758,7 @@ pub(crate) async fn run_update(req: Request) -> Result<UpdateOutcome> {
     }
 
     // Held until this function returns; the kernel frees it if we die. The spawned
-    // `atlas desktop --sync` must not wait on us, hence the env marker on that child.
+    // `atlas app --sync` must not wait on us, hence the env marker on that child.
     let _lock = update_core::UpdateLock::acquire()?;
 
     println!(
@@ -1010,7 +1010,7 @@ fn reconcile_host_with_new_binary(exe: &std::path::Path) {
     }
 }
 
-/// `atlas desktop --sync` of the new binary; unlike the integrations refresh it is fatal.
+/// `atlas app --sync` of the new binary; unlike the integrations refresh it is fatal.
 fn sync_desktop_with_new_binary(exe: &std::path::Path) -> Result<()> {
     let st = std::process::Command::new(exe)
         .args(["desktop", "--sync"])
@@ -1030,7 +1030,7 @@ fn sync_desktop_with_new_binary(exe: &std::path::Path) -> Result<()> {
     }
 }
 
-/// `atlas desktop --sync` of the installed binary after a package install: the app follows
+/// `atlas app --sync` of the installed binary after a package install: the app follows
 /// the CLI when a user-level one exists. A failure is reported, never fatal (the package
 /// manager already committed the CLI; there is no CLI backup to restore).
 fn sync_desktop_best_effort(exe: &std::path::Path) {
@@ -1699,7 +1699,7 @@ mod settle_tests {
             .collect()
     }
 
-    /// The incident (G1): the CLI is rolled back when `atlas desktop --sync` fails, but skills,
+    /// The incident (G1): the CLI is rolled back when `atlas app --sync` fails, but skills,
     /// MCP entries and hooks had already been refreshed by the *new* binary, so the CLI that
     /// stays was older than what it left on disk. The refresh must come after, by whichever
     /// binary stays.

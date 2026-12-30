@@ -1,4 +1,4 @@
-//! `atlas share <service>` (#882): a public URL to one service of this checkout through a cloudflared quick tunnel (no
+//! `atlas dev share <service>` (#882): a public URL to one service of this checkout through a cloudflared quick tunnel (no
 //! account), for webhooks, a phone off the network or a reviewer. It runs until Ctrl-C, `--stop`, or the run that serves
 //! the service's name stops; `--detach` keeps it in the background. See `atlas_tui::share`.
 

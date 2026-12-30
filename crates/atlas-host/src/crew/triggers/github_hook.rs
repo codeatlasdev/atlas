@@ -54,7 +54,7 @@ fn reply(status: &'static str, body: Value) -> (&'static str, String) {
 /// Answer one delivery: the status and body of the HTTP reply. See the module docs for the order.
 pub(crate) async fn receive(hub: &Arc<Hub>, h: Headers<'_>, raw: &[u8]) -> (&'static str, String) {
     // Off (no public URL) or not a crew server: the route does not exist.
-    if !hub.crew_host || hub.crew.store.load_crew_settings().public_url.is_none() {
+    if !hub.hosts_crew() || hub.crew.store.load_crew_settings().public_url.is_none() {
         return ("404 Not Found", String::new());
     }
     let app = &hub.crew.github_app;

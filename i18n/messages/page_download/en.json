@@ -32,9 +32,9 @@
 		}
 	],
 	"page_download_channels_title": "Other channels",
-	"page_download_cli_next_linux": "Then run {#code}atlas desktop{/code}. {#link}Linux packages{/link}",
-	"page_download_cli_next_mac": "Then run {#code}atlas desktop{/code} to install the app. {#link}Install guide{/link}",
-	"page_download_cli_next_windows": "Then run {#code}atlas desktop{/code} to install the app. {#link}Windows guide{/link}",
+	"page_download_cli_next_linux": "Then run {#code}atlas app{/code}. {#link}Linux packages{/link}",
+	"page_download_cli_next_mac": "Then run {#code}atlas app{/code} to install the app. {#link}Install guide{/link}",
+	"page_download_cli_next_windows": "Then run {#code}atlas app{/code} to install the app. {#link}Windows guide{/link}",
 	"page_download_cli_title": "Or install the command line and the app from a terminal",
 	"page_download_cli_title_powershell": "Or install the command line and the app from PowerShell",
 	"page_download_description": "Download Atlas for {macos} on Apple silicon, {windows} 10 and 11 (one-click Atlas-Setup.exe) and Linux x86_64 (Arch, .deb, .rpm and AppImage). Intel Macs, {windows} on Arm and Linux on Arm are coming soon.",

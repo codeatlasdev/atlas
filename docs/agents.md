@@ -54,6 +54,16 @@ OMP runs a small extension (inside the Atlas plugin); Claude Code and Codex run 
 
 `atlas hook` is hidden from `--help` and is run by the agent, not by you. Any problem (bad input, not an Atlas project, unknown tool) produces no output and exit code 0, i.e. "no opinion". The hook command registered with Claude Code and Codex is `atlas hook <agent> <event> 2>/dev/null || true`: both agents treat exit code 2 as a *blocking* error, and the `|| true` guarantees that an older `atlas` on `PATH` without the `hook` subcommand, or none at all, can never block your tool calls.
 
+### The stop gate
+
+In a project that declares checks ([`affected`](configuration.md#affected)), a turn that edited files does not end unchecked. When it ends (`Stop` in Claude Code and Codex, `session_stop` in omp) the hook compares the worktree with the last stop, or the start of the session. A turn that edited nothing, or a tree [`atlas work check`](cli.md#atlas-work-check) already proved, gets silence. Otherwise the light checks the change reaches run, 20 s in all, and the ones already proven on these bytes are not repeated. A heavy check, or one that writes files, is never started by a hook.
+
+The agent is sent back when a light check failed (with its last lines and the command that repeats it) or, once per tree, to be told which checks nobody ran (`atlas work check`). Two rounds per turn at most. A check that cannot run here (a missing install) is said to you with its setup command and does not send the agent back. Subagents are not gated, and anything wrong with the gate itself lets the agent stop. `agents: { stop_gate: false }` in `atlas.yaml` turns it off.
+
+After a tool call, a service of `atlas dev` that has turned `failed` is added to the agent's context once, with its last error line.
+
+`atlas setup claude-code|codex|omp --apply` installs these events (run it again after updating; `--check` says when they are missing or old). Claude Code and Codex give the `Stop` hook 30 s.
+
 Dry-run it by hand:
 
 ```bash
@@ -201,6 +211,25 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Claude Code ignores the project `.mcp.json` entry | Approve it in the interactive prompt, or `claude mcp reset-project-choices`. |
 | Codex does not run the atlas hooks | Trust them once: `/hooks` in Codex. They are skipped until reviewed. |
 | Codex ignores `<project>/.codex/` | The project must be trusted in Codex (`projects.<path>.trust_level = "trusted"`). |
+
+## Agents that talk to each other
+
+[`atlas agent`](cli.md#atlas-agent) and the MCP tools `atlas_agent*` send a message to an agent by name. The receiver is told it comes from another agent, not from its person, and that it approves nothing. The road it takes, first that fits:
+
+| The receiver | Road | `delivered` means | `read` is known |
+|---|---|---|---|
+| Project chat (omp, Claude Code, Codex) | added to the running turn where the engine can, else its queue | the engine took it | when that turn ends |
+| Project chat (OpenCode) | its queue | the engine took it | when that turn ends |
+| Claude Code or Codex in a terminal, in a turn | the hook after the next tool call, or the stop hook (the turn goes on with it) | the hook was answered with it | when a later tool call starts or the turn ends |
+| omp in a terminal, in a turn | with the next tool result, or at the end of the turn | the same | the same |
+| Any of them, at the start of a session or turn | the hook of that start | the same | the same |
+| Any terminal agent with a status, idle | one line typed: `atlas agent inbox` | it ran `inbox` | Claude Code, Codex and omp: after it; others: never |
+| Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
+| Session ended | refused, with the command that resumes it | | |
+
+A terminal agent is listed once its hooks report (`atlas setup claude-code|codex|omp --apply`). What `read` says is only what was seen: a turn used a tool or ended after it got the words, not that they were understood.
+
+Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Messages between computers are not available yet.
 
 ## Other agents
 

@@ -1,7 +1,7 @@
 ---
 title: "FAQ"
 source: faq.md
-source_sha: "04ec994e88d2f0f8a01b7d5c3ddc113809533b8c"
+source_sha: "b893e7b66041f22d0eba2e53369820d7a35d228c"
 translation: machine
 ---
 
@@ -41,7 +41,7 @@ O Atlas só envia sinais para PIDs que ele mesmo iniciou (registrados em `.logs/
 
 ## Os serviços sobrevivem ao fechamento do meu terminal?
 
-Sim: `atlas dev --detach` inicia um runner em segundo plano. `atlas dev` anexa uma TUI, `D` desanexa e `atlas down` para tudo.
+Sim: `atlas dev --detach` inicia um runner em segundo plano. `atlas dev` anexa uma TUI, `D` desanexa e `atlas dev stop` para tudo.
 
 ## Duas worktrees podem rodar a mesma stack?
 

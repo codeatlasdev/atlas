@@ -10,7 +10,7 @@
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
 	import { discardGuard } from "#lib/discardGuard.ts";
-	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+	import { fromWire, toWire } from "#lib/crew/permissionMode.ts";
 	import type { CrewGroup, GroupDefaults } from "#lib/crew/groups.ts";
 	import {
 		GROUP_AUTHORS,
@@ -156,12 +156,8 @@
 	const saveDefaults = () =>
 		run(async () => {
 			const d: GroupDefaults = {};
-			if (mode === "ask" || mode === "edits" || mode === "bypass" || mode === "full") d.mode = mode;
-			// Full bypass as what every new member starts in names its risk first, once: when it is new to the group.
-			if (d.mode === "full" && group.defaults.mode !== "full" && !(await confirmFullBypass())) {
-				mode = group.defaults.mode ?? "";
-				return;
-			}
+			const picked = fromWire(mode);
+			if (picked) d.mode = toWire(picked, crew.policyOf(hostKey));
 			if (engineKind) d.engine = { kind: engineKind, ...(model.trim() ? { model: model.trim() } : {}) };
 			if (authorList.length) d.authors = authorList;
 			await setGroupDefaults(hostKey, group.id, d);
@@ -296,9 +292,6 @@
 						{ value: "ask", label: m.crew_permission_mode_ask() },
 						{ value: "edits", label: m.crew_permission_mode_edits() },
 						{ value: "bypass", label: m.crew_permission_mode_bypass() },
-						...(crew.policyOf(hostKey).allow_full_bypass || mode === "full"
-							? [{ value: "full", label: m.fullbypass_mode_name() }]
-							: []),
 					]}
 				/>
 			</div>

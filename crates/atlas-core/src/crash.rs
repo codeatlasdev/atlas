@@ -36,10 +36,12 @@ pub fn install_panic_hook() {
 
         let mut stderr = std::io::stderr().lock();
         let _ = writeln!(stderr);
-        let _ = writeln!(stderr, "\x1b[1;31matlas crashed.\x1b[0m");
+        let out = atlas_look::Out::stderr();
+        let title = out.strong("atlas crashed");
+        let _ = writeln!(stderr, "{}", out.said(atlas_look::Mark::Failed, &title));
         let _ = writeln!(stderr);
-        let _ = writeln!(stderr, "  \x1b[2m{msg}\x1b[0m");
-        let _ = writeln!(stderr, "  \x1b[2mat {location}\x1b[0m");
+        let _ = writeln!(stderr, "    {}", out.dim(msg));
+        let _ = writeln!(stderr, "    {}", out.dim(&format!("at {location}")));
         let _ = writeln!(stderr);
 
         match &report_path {

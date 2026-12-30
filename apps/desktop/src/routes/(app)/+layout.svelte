@@ -21,14 +21,7 @@
 	import LeftDock from "#lib/shell/LeftDock.svelte";
 	import TabSwitcher from "#lib/shell/TabSwitcher.svelte";
 	import WindowControls from "#lib/shell/WindowControls.svelte";
-	import {
-		commandItems,
-		createItems,
-		fileItems,
-		jumpItems,
-		palettes,
-		symbolItems,
-	} from "#lib/shell/palettes.svelte.ts";
+	import { commandItems, fileItems, palettes, symbolItems } from "#lib/shell/palettes.svelte.ts";
 	import { branchPicker, branchItems, createBranchItems } from "#lib/stores/branch.svelte.ts";
 	import { startReadyGate } from "#lib/shell/ready.svelte.ts";
 	import { startSession } from "#lib/shell/session.svelte.ts";
@@ -46,6 +39,7 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
@@ -71,6 +65,7 @@
 
 	onMount(() => {
 		bootMark("layout:mounted");
+		void import("#lib/computers/actions.ts").then((a) => a.load());
 		void import("#lib/errors/crashCards.svelte.ts").then(async ({ crashCards }) => {
 			await crashCards.load();
 			crashPending = !!crashCards.card;
@@ -129,12 +124,7 @@
 
 <Lazy load={() => import("#lib/components/HostNotice.svelte")} props={{ part: "disk" as const }} />
 
-<Palette
-	bind:open={palettes.jump}
-	placeholder={m.shell_layout_palette_jump()}
-	items={jumpItems}
-	dynamic={createItems}
-/>
+<LazyOpen when={palettes.jump} load={() => import("#lib/shell/JumpPalette.svelte")} />
 <Palette bind:open={palettes.commands} placeholder={m.shell_layout_palette_commands()} items={commandItems} />
 <LazyOpen when={worktrees.newDialog.open} load={() => import("#lib/components/NewWorktreeDialog.svelte")} />
 <LazyOpen when={!!pr.createFor} load={() => import("#lib/components/CreatePrDialog.svelte")} />
@@ -159,6 +149,10 @@
 {#if ws.appMode !== "crew"}<Onboarding />{/if}
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
+<LazyOpen
+	when={!!(computers.requests.length || computers.addThere)}
+	load={() => import("#lib/computers/ComputerDialogs.svelte")}
+/>
 <!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
 <MachineDrawer />
 <TabSwitcher />

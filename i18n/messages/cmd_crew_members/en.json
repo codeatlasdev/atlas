@@ -1,7 +1,7 @@
 {
 	"cmd_crew_members_ability_answer": "answer cards and approvals",
 	"cmd_crew_members_ability_budgets": "change or raise a budget",
-	"cmd_crew_members_ability_bypass": "allow Bypass or Full bypass",
+	"cmd_crew_members_ability_bypass": "allow Bypass",
 	"cmd_crew_members_ability_computer": "use the server's terminals, files and updates",
 	"cmd_crew_members_ability_crew": "manage crewmates, groups and automations",
 	"cmd_crew_members_ability_members": "manage members and their devices",

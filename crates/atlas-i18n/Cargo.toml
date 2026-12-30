@@ -15,6 +15,7 @@ build = "build.rs"
 anyhow = { workspace = true }
 clap = { workspace = true }
 atlas-core = { path = "../atlas-core" }
+atlas-look = { path = "../atlas-look" }
 intl_pluralrules = "7"
 serde_json = { workspace = true }
 unic-langid = "0.9"

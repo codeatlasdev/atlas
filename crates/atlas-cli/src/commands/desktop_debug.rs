@@ -1,10 +1,10 @@
-//! `atlas desktop debug …`: the one surface agents use to see and drive a debug build of Atlas Desktop
+//! `atlas app debug …`: the one surface agents use to see and drive a debug build of Atlas Desktop
 //! (`crates/atlas-desktop/src/debug.rs`, one JSON line per request over a unix socket). Everything works while the
 //! window is hidden, unfocused or on the private agent display: shots are `WKWebView` snapshots, `click`/`type` are
 //! DOM events inside the webview, never OS input. The bridge validates every request (`debug_req.rs`); this side
 //! only maps flags to it.
 //!
-//! The socket is `$ATLAS_DEBUG_SOCK` or `~/.atlas/desktop-debug.sock`; `atlas desktop --agent` prints the one of
+//! The socket is `$ATLAS_DEBUG_SOCK` or `~/.atlas/desktop-debug.sock`; `atlas app --agent` prints the one of
 //! the instance it started.
 
 use std::io::{BufRead, BufReader, Write};

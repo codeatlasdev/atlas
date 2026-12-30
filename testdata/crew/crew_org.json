@@ -61,7 +61,7 @@
   },
   "crewmate_org_set": {
     "agent": "claude",
-    "approval": "auto",
+    "approval": "ask",
     "group": "group-atlas",
     "hook_task_unbound": true,
     "id": "crewmate-aria",
@@ -71,7 +71,7 @@
       "cap": 65536,
       "over": false
     },
-    "mode": "bypass",
+    "mode": "ask",
     "name": "Aria",
     "org": {
       "charter": {

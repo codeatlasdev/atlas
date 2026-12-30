@@ -222,10 +222,10 @@ Each recommendation names: what already exists, what is missing, why it is neede
 
 ### W4. A crewmate's own dev environment and evidence
 
-- **Exists.** The project-level MCP server with status, logs, start, stop, restart, run action, wait ready (`docs/mcp.md`); `atlas run --heavy`, the machine-wide queue; UI tasks with proof (`crew/runner/gate.rs`).
+- **Exists.** The project-level MCP server with status, logs, start, stop, restart, run action, wait ready (`docs/mcp.md`); `atlas work run --heavy`, the machine-wide queue; UI tasks with proof (`crew/runner/gate.rs`).
 - **Missing.** On a crew server a crewmate cannot start the project's services for its own worktree through Atlas, and nothing collects the evidence each repo asks for (gate exit code, changelog line, captures) into the PR.
 - **Why.** zelvo and wi need running services for e2e checks; atlas needs the gate with a warm cache through the heavy queue; ac forbids agents from starting its stack, so the profile must be able to say no ([research/dogfood-targets.md](https://github.com/codeatlasdev/atlas/blob/76c4ef610278815ff0c54143a44ef05271ef291c/docs/architecture/crew-autonomous-organizations/research/dogfood-targets.md) §6 items 4, 5, 12, 14).
-- **Shape.** The atlas MCP tools are offered to the crewmate scoped to its worktree, with `start_service` allowed only for services the project profile lists (ac lists none). The gate runs through `atlas run --heavy` on the crew server. At task end, a `review` object on the task records branch, PR URL, files changed, additions, deletions, gate result and captures, built from the worktree and the journal (D2). The review card (N2) shows it.
+- **Shape.** The atlas MCP tools are offered to the crewmate scoped to its worktree, with `start_service` allowed only for services the project profile lists (ac lists none). The gate runs through `atlas work run --heavy` on the crew server. At task end, a `review` object on the task records branch, PR URL, files changed, additions, deletions, gate result and captures, built from the worktree and the journal (D2). The review card (N2) shows it.
 - **Dependencies.** A2, D2.
 - **Alternatives.** Let the agent run `bun run dev` itself: no port isolation between worktrees and no stop on task end.
 - **Risks.** Port collisions between worktrees of the same repo on one server [INFERENCE: atlas port isolation per worktree on a crew server was not verified]; resolve in the issue before enabling `start_service` for crewmates.

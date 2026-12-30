@@ -118,17 +118,11 @@
 	"settings_agents_mobile_empty_title": "Nenhum celular pareado ainda",
 	"settings_agents_mobile_title": "Parear um celular",
 	"settings_agents_paired_phones": "Celulares pareados",
-	"settings_agents_ssh_add_host": "Adicionar host",
-	"settings_agents_ssh_add_host_description": "Escolha um dos hosts já definidos na configuração do SSH.",
-	"settings_agents_ssh_add_host_label": "Adicionar um host",
 	"settings_agents_ssh_add_project": "Adicionar projeto",
 	"settings_agents_ssh_add_project_description": "O projeto aparece na barra lateral.",
 	"settings_agents_ssh_add_project_label": "Adicionar",
 	"settings_agents_ssh_host": "Host",
 	"settings_agents_ssh_host_description": "Em qual máquina o projeto está.",
-	"settings_agents_ssh_no_hosts": "Nenhum host ainda",
-	"settings_agents_ssh_no_hosts_description": "Escolha abaixo um host da sua configuração do SSH. O Atlas nunca altera esse arquivo.",
-	"settings_agents_ssh_pick_placeholder": "Escolher um host",
 	"settings_agents_ssh_project_added": "Projeto remoto adicionado",
 	"settings_agents_ssh_project_folder": "Pasta do projeto",
 	"settings_agents_ssh_project_folder_description": "Caminho completo nessa máquina.",
@@ -144,6 +138,5 @@
 	"settings_agents_ssh_status_outdated": "Conectado, desatualizado",
 	"settings_agents_ssh_status_removed": "Removido",
 	"settings_agents_ssh_test_atlas_missing": "{system} {arch} · Atlas não instalado",
-	"settings_agents_ssh_test_result": "{system} {arch} · {atlas}",
-	"settings_agents_ssh_your_hosts": "Seus hosts"
+	"settings_agents_ssh_test_result": "{system} {arch} · {atlas}"
 }

@@ -491,7 +491,7 @@ pub(crate) fn start(hub: std::sync::Weak<Hub>) {
 // ---- the owner's commands --------------------------------------------------------------------------------------
 
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     sweep(hub);
@@ -538,7 +538,7 @@ fn secret(taken: &[Record]) -> Result<Secret, Failure> {
         if taken.iter().any(|r| r.tag == tag) {
             continue;
         }
-        let salt = crate::paths::random_hex(8).map_err(|e| e.to_string())?;
+        let salt = atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?;
         let hash = hash(&salt, &token[TAG_LEN..]);
         return Ok(Secret {
             token,
@@ -619,7 +619,7 @@ async fn create(
     let now = now_s();
     let id = format!(
         "i-{}",
-        crate::paths::random_hex(4).map_err(|e| e.to_string())?
+        atlas_core::sys::random_hex(4).map_err(|e| e.to_string())?
     );
     let (rec, token) = hub.crew.members.invites.edit(|all| {
         if all
@@ -763,7 +763,7 @@ fn pending_of(hub: &Hub, token: &str) -> Result<Record, Failure> {
 
 /// What the join sheet shows before anyone joins. A wrong token is counted; a right one changes nothing.
 pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let r = pending_of(hub, token)?;
@@ -840,7 +840,7 @@ pub(crate) struct Join<'a> {
 /// Redeem the invite: a member with the invited role, and the device `node` paired as theirs with that role's ceiling as
 /// its scopes. Single use: the invite is spent before anything else is written, and given back if the rest fails.
 pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let rec = pending_of(hub, j.token)?;
@@ -870,7 +870,7 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
     })?;
     let id = format!(
         "m-{}",
-        crate::paths::random_hex(4).map_err(|e| e.to_string())?
+        atlas_core::sys::random_hex(4).map_err(|e| e.to_string())?
     );
     let member = Member {
         id: id.clone(),

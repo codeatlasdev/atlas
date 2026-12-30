@@ -97,6 +97,10 @@
         "pane"
       ]
     },
+    "agents": {
+      "optional": [],
+      "required": []
+    },
     "agents_overview": {
       "optional": [
         "rev"
@@ -520,6 +524,10 @@
       "optional": [],
       "required": []
     },
+    "crew_host_start": {
+      "optional": [],
+      "required": []
+    },
     "crew_pause": {
       "optional": [],
       "required": []
@@ -676,7 +684,6 @@
       "optional": [
         "agent_memory_max",
         "allow_bypass",
-        "allow_full_bypass",
         "default_approval",
         "heavy_memory_max",
         "max_agents",
@@ -1042,6 +1049,7 @@
         "dictated",
         "follow_up_of",
         "read_only",
+        "route",
         "tz",
         "ui"
       ],
@@ -1512,6 +1520,40 @@
         "name"
       ]
     },
+    "mail_list": {
+      "optional": [
+        "before",
+        "take",
+        "who"
+      ],
+      "required": []
+    },
+    "mail_put": {
+      "optional": [],
+      "required": [
+        "message"
+      ]
+    },
+    "mail_quiet": {
+      "optional": [
+        "on"
+      ],
+      "required": []
+    },
+    "mail_read": {
+      "optional": [],
+      "required": [
+        "who"
+      ]
+    },
+    "mail_state": {
+      "optional": [
+        "take"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "member_add": {
       "optional": [
         "github"
@@ -1792,7 +1834,9 @@
       ]
     },
     "pty_write": {
-      "optional": [],
+      "optional": [
+        "from_agent"
+      ],
       "required": [
         "data",
         "pty"

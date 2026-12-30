@@ -1,4 +1,4 @@
-//! Control socket for `atlas wt|term|browser|file` (all builds).
+//! Control socket for `atlas work|term|app` (all builds).
 //!
 //! `~/.atlas/desktop.sock` (0600) + `~/.atlas/desktop.token` (0600, new per run).
 //! One request per connection: first line `{"token"}`, second line
@@ -74,7 +74,7 @@ async fn serve(app: AppHandle) -> std::io::Result<()> {
         ));
     }
     let _ = ipc::remove_stale(&path);
-    let token = atlas_host::paths::random_hex(24)?;
+    let token = atlas_core::sys::random_hex(24)?;
     let mut f = atlas_core::sys::owner_only(
         std::fs::OpenOptions::new()
             .write(true)

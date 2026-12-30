@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "059082b5f4e8f58e007814238b40a628ab6a2d0c"
+source_sha: "9430f371b8fc2389225fd5c58f176b49dbb991f0"
 translation: machine
 ---
 
@@ -65,17 +65,17 @@ O `atlas-cli` é o único crate que produz o binário `atlas`. Compilar só o `a
 
   Atlas Desktop ──▶ atlas hostd ──▶ PTYs (terminals, agents), exec, fs, scrollback
                     ~/.atlas/hostd.sock
-  atlas wt|term|browser|file ──▶ ~/.atlas/desktop.sock ──▶ Atlas Desktop
+  atlas work|term|browser|file ──▶ ~/.atlas/desktop.sock ──▶ Atlas Desktop
   agent hooks ──▶ loopback HTTP server in Atlas Desktop (token per run)
 ```
 
 | Endpoint | Servido por | Usado por |
 |---|---|---|
-| `<project>/.logs/atlas.sock` (0600) | o runner ou a TUI que controla o projeto | TUIs anexadas, Atlas Desktop, `atlas mcp`, `atlas down` |
+| `<project>/.logs/atlas.sock` (0600; numa pasta funda demais para o caminho de um socket, um link para um em `~/.atlas/run/`) | o runner ou a TUI que controla o projeto | TUIs anexadas, Atlas Desktop, `atlas mcp`, `atlas dev stop` |
 | `~/.atlas/hostd.sock` + `hostd.token` | `atlas hostd` | Atlas Desktop, `atlas term` sem o app |
 | `~/.atlas/keeper.sock` (0600, só o mesmo usuário) | o guardião dos terminais | `atlas hostd` |
-| `~/.atlas/desktop.sock` | Atlas Desktop | `atlas wt`, `atlas term`, `atlas browser`, `atlas file` |
-| `~/.atlas/desktop-debug.sock` | só builds de debug do Atlas Desktop | `atlas desktop debug …` |
+| `~/.atlas/desktop.sock` | Atlas Desktop | `atlas work`, `atlas term`, `atlas app browser`, `atlas app open` |
+| `~/.atlas/desktop-debug.sock` | só builds de debug do Atlas Desktop | `atlas app debug …` |
 | HTTP em loopback, `~/.atlas/desktop/hook-endpoint.env` | `atlas hostd` (`atlas_host::agents`) | `atlas hook`, a extensão `atlas-status` do omp |
 
 ### O runner

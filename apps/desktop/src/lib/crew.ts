@@ -4,6 +4,7 @@
  * the right crew server (e.g. `{ host: "ssh:atlas-crew@server" }`).
  */
 
+import type { TaskSide } from "#lib/crew/side.ts";
 import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
 import type { AnsweredBy, Author } from "#lib/crew/chat/authors.ts";
@@ -44,7 +45,7 @@ export type CrewmateState = "idle" | "working" | "needs_you" | "unknown";
  */
 export type CrewmateStatus = "active" | "paused" | "archived" | "unknown";
 /** What a crewmate's agent may do without asking (hostd `mode`): nothing, file edits in its tree, or every call but the rails. */
-export type PermissionMode = "ask" | "edits" | "bypass" | "full";
+export type PermissionMode = "ask" | "edits" | "bypass";
 /** How long an "Allow" lasts: this call (default), or the same kind of call for the rest of that task. */
 export type ApprovalScope = "once" | "task";
 /** What forced a question even in Bypass: a protected path, or a task started from GitHub or a webhook. */
@@ -605,6 +606,8 @@ export interface CrewmateTask {
 	read_only_refused?: number;
 	/** The finished task of this crewmate this one follows up: it started from that task's work and was told its request and reply. */
 	follow_up_of?: string;
+	/** The receipt and answer of a message that could not start at once (`crew/side.ts`). */
+	side?: TaskSide;
 	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */
 	review?: TaskReview;
 }

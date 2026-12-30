@@ -38,7 +38,7 @@ pub struct ControlServer {
 impl Drop for ControlServer {
     fn drop(&mut self) {
         self.task.abort();
-        let _ = std::fs::remove_file(&self.path);
+        let _ = ipc::remove_stale(&self.path);
     }
 }
 

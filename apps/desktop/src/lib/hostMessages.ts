@@ -132,6 +132,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_input_full();
 		case "agent.busy":
 			return m.hostd_wire_agent_busy();
+		case "term.agent_refused":
+			return m.hostd_wire_term_agent_refused();
+		case "mail.refused":
+			return m.hostd_wire_mail_refused();
 		case "hostd.updating":
 			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {
@@ -196,8 +200,6 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_github_app_forbidden();
 		case "crew.approval.bypass_disabled":
 			return m.hostd_wire_approval_bypass_disabled();
-		case "crew.approval.full_disabled":
-			return m.hostd_wire_approval_full_disabled();
 		case "crew.approval.unsupported_engine": {
 			const engine = s("engine");
 			return engine === undefined ? undefined : m.hostd_wire_approval_unsupported_engine({ engine });
@@ -460,7 +462,7 @@ export class HostError extends Error {
 	readonly code: string;
 	readonly args: Record<string, unknown>;
 	/**
-	 * The failure as machine output (the control socket behind `atlas wt rm --json`): the stable code and hostd's
+	 * The failure as machine output (the control socket behind `atlas work done --json`): the stable code and hostd's
 	 * English, never the app's language, which is what `message` is in.
 	 */
 	readonly machine: string;

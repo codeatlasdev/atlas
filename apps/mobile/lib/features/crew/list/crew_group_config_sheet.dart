@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart';
 import 'package:atlas_mobile/features/crew/crew_secrets.dart';
 
@@ -236,13 +237,20 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
     );
     await callGroup(ref, widget.device, 'group_defaults_set', {
       'id': widget.group.id,
-      'defaults': defaults.toJson(),
+      'defaults': defaults.toJson(
+        allowFullBypass: ref
+            .read(crewSettingsProvider(widget.device))
+            .value
+            ?.allowFullBypass,
+      ),
     });
   });
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    // Read when the defaults are saved: what an old server takes for Bypass.
+    ref.watch(crewSettingsProvider(widget.device));
     final c = AtlasColors.of(context);
     final theme = Theme.of(context).textTheme;
     final hint = theme.bodySmall!.copyWith(color: c.muted);

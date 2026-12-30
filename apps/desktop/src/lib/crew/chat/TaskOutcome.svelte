@@ -88,11 +88,14 @@
 				<code>{pr.replace("https://github.com/", "")}</code>
 			</a>
 		{/if}
-		<div class="actions">
-			<Button size="sm" variant="ghost" onclick={() => chat.startFollowUp(t)}
-				>{m.crew_live_follow_up()}</Button
-			>
-		</div>
+		<!-- A message answered without running left no work to follow up. -->
+		{#if t.side?.route !== "now"}
+			<div class="actions">
+				<Button size="sm" variant="ghost" onclick={() => chat.startFollowUp(t)}
+					>{m.crew_live_follow_up()}</Button
+				>
+			</div>
+		{/if}
 	{/if}
 </div>
 

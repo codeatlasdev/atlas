@@ -29,10 +29,11 @@
 	"crew_recruit_field_name": "Name",
 	"crew_recruit_field_project": "Project",
 	"crew_recruit_field_role": "Job",
-	"crew_recruit_field_server": "Server",
+	"crew_recruit_field_where": "Where",
 	"crew_recruit_filter_no_match": "Nothing matches. Type a folder or a git URL below.",
 	"crew_recruit_filter_projects": "Filter projects",
 	"crew_recruit_finish_intro": "Setup was never finished. Check the details below, then finish.",
+	"crew_recruit_here_no_engine": "No coding agent is signed in on this computer. Sign in to one in a terminal, then try again.",
 	"crew_recruit_look_option": "Look {n}",
 	"crew_recruit_look_shuffle": "Shuffle",
 	"crew_recruit_mode_fixed": "This engine cannot ask first, so it runs unattended.",
@@ -75,5 +76,6 @@
 	"crew_recruit_unnamed": "Pick a name",
 	"crew_recruit_unreachable": "I can't reach {server}. Check that it is on, then try again.",
 	"crew_recruit_unreachable_offline": "it is offline",
-	"crew_recruit_waking": "Waking up…"
+	"crew_recruit_waking": "Waking up…",
+	"crew_recruit_where_here_hint": "It works while this computer is on, as you, with your files and sign-ins."
 }

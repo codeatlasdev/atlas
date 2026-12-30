@@ -77,17 +77,11 @@
     "settings_agents_mobile_empty_title": "e04799a40b3a",
     "settings_agents_mobile_title": "3eeab93ff98a",
     "settings_agents_paired_phones": "04a0380fc099",
-    "settings_agents_ssh_add_host": "06c7548466ef",
-    "settings_agents_ssh_add_host_description": "9896211fdf4a",
-    "settings_agents_ssh_add_host_label": "6c22591535df",
     "settings_agents_ssh_add_project": "6f2bd2461135",
     "settings_agents_ssh_add_project_description": "560a99d885a0",
     "settings_agents_ssh_add_project_label": "b3b58fd7b4fd",
     "settings_agents_ssh_host": "80f6117dde7e",
     "settings_agents_ssh_host_description": "c3aa08400711",
-    "settings_agents_ssh_no_hosts": "603207b14485",
-    "settings_agents_ssh_no_hosts_description": "57f8a1db6e04",
-    "settings_agents_ssh_pick_placeholder": "050263f9514f",
     "settings_agents_ssh_project_added": "3e37fd37b1ce",
     "settings_agents_ssh_project_folder": "950378cc2803",
     "settings_agents_ssh_project_folder_description": "6fdf8a3a2f2c",
@@ -103,7 +97,6 @@
     "settings_agents_ssh_status_outdated": "a6e9b455a0bd",
     "settings_agents_ssh_status_removed": "647e98cce469",
     "settings_agents_ssh_test_atlas_missing": "de361f26cbe6",
-    "settings_agents_ssh_test_result": "ec77d1712b80",
-    "settings_agents_ssh_your_hosts": "38e3804203b4"
+    "settings_agents_ssh_test_result": "ec77d1712b80"
   }
 }

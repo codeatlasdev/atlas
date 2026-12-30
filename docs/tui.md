@@ -39,7 +39,7 @@ description: "The atlas dev dashboard: layout, key bindings, log viewer, palette
 - **Footer**: hints generated from the same keymap table as `?` and filtered by context: only keys that do something here (a stopped service offers `r Start`, not `s Stop`), with `/ Search` and `m Menu`. `f` reads `Following` (green) or `Paused` (amber). While typing a search the hints become `Enter keep · Esc clear · Ctrl+R regex · Tab find/filter`. When an operation is running, hints are dropped from the right so nothing overlaps; only drawn hints are clickable. An `ATTACHED` bar replaces the hints while attached to a session.
 - The **brand row** and the splash show the project `name`, so two instances are easy to tell apart.
 - **Toasts** slide in from the right edge and disappear after 3 seconds ("Restarting api", "Logs copied (3min)"). In-progress toasts show a spinner; facts (`Tunnel will close on exit`) show a static `ℹ`.
-- **Update modal**: when the background check finds a newer release, a modal asks `Atlas v<new> available — update when you quit?` (**Enter** = yes, **Esc** = not now). It appears once per version per session, after the splash, and waits for any other open modal to close. Accepting puts `⬆ on exit` in the brand row; once the TUI has exited, services are stopped and the terminal is restored, Atlas runs the update and prints the result. Attached to a runner, the runner keeps the old version until `atlas down && atlas dev --detach`. Declining leaves the plain `⬆` mark and the banner printed after you quit. See [CLI › Update prompt](cli.md#update-prompt-atlas-dev).
+- **Update modal**: when the background check finds a newer release, a modal asks `Atlas v<new> available — update when you quit?` (**Enter** = yes, **Esc** = not now). It appears once per version per session, after the splash, and waits for any other open modal to close. Accepting puts `⬆ on exit` in the brand row; once the TUI has exited, services are stopped and the terminal is restored, Atlas runs the update and prints the result. Attached to a runner, the runner keeps the old version until `atlas dev stop && atlas dev --detach`. Declining leaves the plain `⬆` mark and the banner printed after you quit. See [CLI › Update prompt](cli.md#update-prompt-atlas-dev).
 
 Service state icons: `●` running, `◎`/spinner starting, `✗` failed, `○` stopped, `⊘` disabled (stopped by you; a service left out of the run by `atlas dev SERVICE…` / `--profile` also shows a dim `off` after its name), `⏸` suspended (paused by an action).
 
@@ -209,13 +209,13 @@ Attached to a runner: see [Attached mode](#attached-mode); quitting is a detach 
 | Key | In attached mode |
 |---|---|
 | `r` / `s` / `S` / `m`, palette, `open_key`, project actions | same as always; the request is sent to the runner (an action with `confirm:` still asks first, in your terminal) |
-| `D` | **Detach**: the TUI exits, the runner and every service keep going. Prints `detached — services keep running · atlas dev to reattach · atlas down to stop` |
-| `q` | Dialog **Detach** (default) / **Stop everything**: `d` detaches, `s` stops the runner (like `atlas down`), `Tab`/`←`/`→` switch, `Enter` confirms, `Esc`/`n` cancels |
+| `D` | **Detach**: the TUI exits, the runner and every service keep going. Prints `detached — services keep running · atlas dev to reattach · atlas dev stop to stop` |
+| `q` | Dialog **Detach** (default) / **Stop everything**: `d` detaches, `s` stops the runner (like `atlas dev stop`), `Tab`/`←`/`→` switch, `Enter` confirms, `Esc`/`n` cancels |
 | `Ctrl+C`, SIGTERM, SIGHUP | Detach. Closing the terminal never stops the runner's services |
 | `t` | Explains that the runner owns the tunnel (it is closed when the runner stops) |
-| `i`, session actions, mobile device picker | **Owner-only**: a toast says so. Interactive sessions need the terminal that spawned them; use `atlas down` and a plain `atlas dev` for those |
+| `i`, session actions, mobile device picker | **Owner-only**: a toast says so. Interactive sessions need the terminal that spawned them; use `atlas dev stop` and a plain `atlas dev` for those |
 
-Several clients can be attached at once (`atlas dev --status` counts them) and see each other's restarts. A client that disconnects or crashes never affects the runner. If the runner dies or is stopped from elsewhere (`atlas down`), the client exits with `atlas runner stopped`. If `atlas.yaml` changed since the runner started and the service list differs, attaching refuses with a message to run `atlas down` first.
+Several clients can be attached at once (`atlas dev --status` counts them) and see each other's restarts. A client that disconnects or crashes never affects the runner. If the runner dies or is stopped from elsewhere (`atlas dev stop`), the client exits with `atlas runner stopped`. If `atlas.yaml` changed since the runner started and the service list differs, attaching refuses with a message to run `atlas dev stop` first.
 
 A TUI that **owns** its services (`atlas dev` with no runner) cannot be attached to: its quit dialog says `keep them running: atlas dev --detach`. Handing a live TUI's services over to a runner would mean re-parenting running processes, so the supported way to keep services alive is to start the runner first.
 

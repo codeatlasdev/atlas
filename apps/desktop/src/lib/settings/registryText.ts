@@ -97,9 +97,9 @@ export const PAGE_TEXT: Readonly<Record<string, Text>> = {
 		label: () => m.settings_general_agent_hooks_agent_hooks(),
 		description: () => m.settings_registry_integrations_tab_agents_description(),
 	},
-	"integrations/ssh": {
-		label: () => m.settings_registry_integrations_tab_ssh_label(),
-		description: () => m.settings_registry_integrations_tab_ssh_description(),
+	"integrations/computers": {
+		label: () => m.computers_tab_label(),
+		description: () => m.computers_tab_description(),
 	},
 	"integrations/mobile": {
 		label: () => m.settings_registry_integrations_tab_mobile_label(),
@@ -188,8 +188,12 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"integrations#0#0": () => m.settings_registry_integrations_group_shell_environment(),
 	"integrations#0#1": () => m.settings_general_links_links(),
 	"integrations#1#0": () => m.settings_general_agent_hooks_agent_hooks(),
-	"integrations#2#0": () => m.settings_registry_integrations_group_hosts(),
-	"integrations#2#1": () => m.settings_registry_integrations_group_remote_projects(),
+	"integrations#2#0": () => m.computers_yours(),
+	"integrations#2#1": () => m.computers_add_title(),
+	"integrations#2#2": () => m.computers_share_title(),
+	"integrations#2#3": () => m.computers_access_title(),
+	"integrations#2#4": () => m.computers_ssh_title(),
+	"integrations#2#5": () => m.settings_registry_integrations_group_remote_projects(),
 	"integrations#3#0": () => m.settings_registry_integrations_group_pairing(),
 	"integrations#3#1": () => m.settings_registry_integrations_group_devices(),
 	"crew#0#0": () => m.settings_registry_crew_group_crew_servers(),
@@ -899,9 +903,29 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		keywords:
 			"hooks plugin enable omp claude codex integration extension ganchos ativar integração extensão agente",
 	},
+	"computers-list": {
+		label: m.computers_yours,
+		description: m.computers_tab_description,
+		keywords: "machine computer remote other computador máquina outro remoto",
+	},
+	"computers-add": {
+		label: m.computers_add_title,
+		description: m.computers_add_description,
+		keywords: "pair connect code ssh user host parear conectar código",
+	},
+	"computers-share": {
+		label: m.computers_share_title,
+		description: m.computers_share_warning,
+		keywords: "share code access compartilhar código acesso",
+	},
+	"computers-access": {
+		label: m.computers_access_title,
+		description: m.computers_access_none_hint,
+		keywords: "revoke who enter access revogar acesso quem entra",
+	},
 	"ssh-hosts": {
-		label: m.settings_registry_integrations_tab_ssh_label,
-		description: m.settings_registry_integrations_ssh_hosts_description,
+		label: m.computers_ssh_title,
+		description: m.computers_ssh_description,
 		keywords: "remote server hostd tunnel ssh remoto servidor túnel máquina",
 	},
 	"ssh-project": {
@@ -995,11 +1019,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		label: m.crew_permission_allow_bypass_label,
 		description: m.crew_permission_allow_bypass_hint,
 		keywords: "permission bypass approval auto permissão aprovação",
-	},
-	"crew-allow-full-bypass": {
-		label: m.fullbypass_allow_label,
-		description: m.fullbypass_allow_hint,
-		keywords: "permission full bypass approval danger permissão aprovação perigo",
 	},
 	"crew-policy": {
 		label: m.settings_registry_crew_server_policy_label,

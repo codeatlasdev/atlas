@@ -1,0 +1,81 @@
+{
+	"cmd_check_affected_builds": "builds",
+	"cmd_check_affected_failed": "Cannot tell what the change affects: {error}",
+	"cmd_check_affected_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "no changed file",
+				"countExact=*, countPlural=one": "{count} changed file",
+				"countExact=*, countPlural=*": "{count} changed files"
+			}
+		}
+	],
+	"cmd_check_affected_routes": "routes",
+	"cmd_check_affected_tasks": "tasks",
+	"cmd_check_affected_tests": "tests",
+	"cmd_check_cannot_run": "cannot run here: {reason}",
+	"cmd_check_failed": "exit {exit} after {time}",
+	"cmd_check_log": "log {path}",
+	"cmd_check_not_declared": "atlas.yaml declares no checks. Add them, for example:",
+	"cmd_check_not_proved": [
+		{
+			"declarations": [
+				"input n",
+				"local nPlural = n: plural"
+			],
+			"selectors": [
+				"nPlural"
+			],
+			"match": {
+				"nPlural=one": "{n} check passed, not the whole tree",
+				"nPlural=*": "{n} checks passed, not the whole tree"
+			}
+		}
+	],
+	"cmd_check_nothing": "nothing to check",
+	"cmd_check_over_budget": "{time}, over its budget of {budget}",
+	"cmd_check_proved": [
+		{
+			"declarations": [
+				"input n",
+				"local nPlural = n: plural",
+				"local nExact = n"
+			],
+			"selectors": [
+				"nExact",
+				"nPlural"
+			],
+			"match": {
+				"nExact=0, nPlural=*": "this tree is proven",
+				"nExact=*, nPlural=one": "{n} check, this tree is proven",
+				"nExact=*, nPlural=*": "{n} checks, this tree is proven"
+			}
+		}
+	],
+	"cmd_check_resumed": "not repeated, passed on these files before",
+	"cmd_check_summary_failed": [
+		{
+			"declarations": [
+				"input n",
+				"local nPlural = n: plural"
+			],
+			"selectors": [
+				"nPlural"
+			],
+			"match": {
+				"nPlural=one": "{n} of {total} checks did not pass",
+				"nPlural=*": "{n} of {total} checks did not pass"
+			}
+		}
+	],
+	"cmd_check_tree_changed": "The files changed while the checks ran, so nothing is proven"
+}

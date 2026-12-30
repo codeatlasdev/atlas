@@ -9,12 +9,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use atlas_host::agent_input::REFUSED;
+use atlas_host::protocol::TERM_AGENT_GUARD;
 use base64::Engine;
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::host::HostHub;
+use crate::host::{HostFail, HostHub};
 
 /// How long the TUI gets to take a paste before Enter (was `PASTE_SETTLE_MS` in `agents.svelte.ts`).
 pub const PASTE_SETTLE: Duration = Duration::from_millis(150);
@@ -49,30 +51,72 @@ impl Sends {
     }
 }
 
-async fn write(hub: &HostHub, pty: &str, bytes: &[u8]) -> Result<(), String> {
+/// `from`: the terminal of the agent that writes (`atlas_host::agent_input`); `None`: the person.
+async fn write(hub: &HostHub, pty: &str, bytes: &[u8], from: Option<&str>) -> Result<(), HostFail> {
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    hub.call("pty_write", json!({"pty": pty, "data": data}))
-        .await
-        .map(|_| ())
+    let mut args = json!({"pty": pty, "data": data});
+    if let Some(from) = from {
+        args["from_agent"] = json!(from);
+    }
+    hub.call_coded("pty_write", args).await.map(|_| ())
 }
 
 /// Paste `text` into `pty` and press Enter. Errors are hostd's (terminal gone, host not reachable).
 pub async fn send_text(app: &AppHandle, pty: &str, text: &str) -> Result<(), String> {
+    paste(app, pty, text, None).await.map_err(String::from)
+}
+
+async fn paste(app: &AppHandle, pty: &str, text: &str, from: Option<&str>) -> Result<(), HostFail> {
     let hub = app.state::<Arc<HostHub>>().inner().clone();
     let lock = app.state::<Sends>().lock_of(pty);
     let _turn = lock.lock().await;
     let (paste, enter) = paste_frames(text);
     if !paste.is_empty() {
-        write(&hub, pty, &paste).await?;
+        write(&hub, pty, &paste, from).await?;
         tokio::time::sleep(PASTE_SETTLE).await;
     }
-    write(&hub, pty, enter).await
+    // Checked again for an agent: a prompt that appeared since the paste is not answered by this Enter.
+    write(&hub, pty, enter, from).await
 }
 
 /// `agents.send(tabId, text)` and the CLI's `terminal_send`: the main window resolves the tab's pty.
 #[tauri::command]
 pub async fn agent_send(app: AppHandle, pty: String, text: String) -> Result<(), String> {
     send_text(&app, &pty, &text).await
+}
+
+/// The CLI's `terminal_send_from_agent`: `{}` once typed, `{refused: <reason>}` when hostd said no.
+#[tauri::command]
+pub async fn agent_type(
+    app: AppHandle,
+    pty: String,
+    text: String,
+    enter: bool,
+    caller: String,
+) -> Result<serde_json::Value, String> {
+    let hub = app.state::<Arc<HostHub>>().inner().clone();
+    let client = hub.client(&hub.route(&json!({"pty": pty}))).await?;
+    let info = client
+        .call("info", json!({}))
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    // An older hostd (an SSH machine) would ignore `from_agent` and type it.
+    let checks = info["caps"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|c| c == TERM_AGENT_GUARD));
+    if !checks {
+        return Ok(json!({"refused": "unknown"}));
+    }
+    let sent = if enter {
+        paste(&app, &pty, &text, Some(&caller)).await
+    } else {
+        write(&hub, &pty, text.as_bytes(), Some(&caller)).await
+    };
+    match sent {
+        Ok(()) => Ok(json!({})),
+        Err(HostFail::Coded(no)) if no.code == REFUSED => Ok(json!({"refused": no.args["reason"]})),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[cfg(test)]

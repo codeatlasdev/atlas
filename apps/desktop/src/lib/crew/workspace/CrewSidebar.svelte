@@ -166,7 +166,7 @@
 	const invite = $derived(
 		!needle &&
 			active.length < 2 &&
-			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
+			crew.servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
 	);
 </script>
 

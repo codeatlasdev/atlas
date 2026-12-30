@@ -66,7 +66,12 @@ const hostd: Record<string, unknown> = {
 		running: true,
 		released: false,
 		capabilities: { steer: true, models: true, effort: true, modes: true, images: true, terminal: true },
-		options: { model: "opus", effort: "high", mode: "default", modes: ["default", "plan"] },
+		options: {
+			model: "opus",
+			effort: "high",
+			mode: "default",
+			modes: ["default", "plan", "bypassPermissions"],
+		},
 		queue: { items: [{ client_id: "q1", text: "Then open a pull request" }], paused: false },
 		draft: null,
 		asks: [],

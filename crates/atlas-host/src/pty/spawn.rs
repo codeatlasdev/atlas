@@ -91,7 +91,7 @@ fn spawn_pipe(argv: &[String], cwd: &str, env: Vec<(String, String)>) -> Result<
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
     // Own session, like a PTY child.
-    crate::exec::new_session(&mut cmd);
+    atlas_core::exec::new_session(&mut cmd);
     // i18n-ignore: context of an error chain (the program being started), read in logs and after the coded message
     let mut child = cmd.spawn().with_context(|| format!("spawn {}", argv[0]))?;
     // i18n-ignore: context of an error chain (a pipe of the child), read in logs

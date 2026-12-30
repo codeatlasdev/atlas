@@ -15,8 +15,7 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::trust::Source;
-use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
-use crate::crew::run_plan;
+use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 
 /// The most bytes a chunked frame is reassembled to (omp's own limit).
 const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -84,7 +83,7 @@ impl Adapter for OmpAdapter {
         ]
     }
 
-    fn agent(&self) -> &'static str {
+    fn agent(&self) -> &str {
         "omp"
     }
 
@@ -100,7 +99,7 @@ impl Adapter for OmpAdapter {
             images: true,
             models: true,
             effort: true,
-            modes: false,
+            modes: true,
             terminal: true,
         }
     }
@@ -349,7 +348,7 @@ impl Omp {
         let details = &result["details"];
         if tool == "todo" && details["phases"].is_array() {
             out.push_back(Out::Event(RunEvent::Plan {
-                items: run_plan::from_omp(&details["phases"], str::to_string),
+                items: crate::engine_events::from_omp(&details["phases"], str::to_string),
             }));
         }
         let files = if ok {
@@ -639,7 +638,8 @@ impl Driver for Omp {
                 json!({"type": "set_model", "provider": provider, "modelId": model})
             }
             Setting::Effort => json!({"type": "set_thinking_level", "level": value}),
-            Setting::Mode => return Err(Unsupported),
+            // hostd answers what omp asks (`Inner::ask`): omp has nothing to be told.
+            Setting::Mode => return Ok(()),
         };
         let id = self.command(out, frame);
         self.setting.insert(id, (what, value.into()));

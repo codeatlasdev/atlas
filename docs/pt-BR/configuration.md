@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "485ac93961f9beb8e2be1123c623cfd93407383a"
+source_sha: "b22bc2a81e6ba0409971608510de24f9a30c6d4d"
 translation: machine
 ---
 
@@ -15,7 +15,7 @@ Chaves desconhecidas são erros em qualquer profundidade (com uma dica "did you 
 
 ## Sem atlas.yaml: config detectada
 
-`atlas dev` (TUI, `--detach`, `--headless`, `--ci`), `atlas down`, `atlas mcp` e o Atlas Desktop funcionam numa pasta sem `atlas.yaml`. O Atlas monta a config em memória a partir do que encontra, a mesma que o `atlas init` escreveria:
+`atlas dev` (TUI, `--detach`, `--headless`, `--ci`), `atlas dev stop`, `atlas mcp` e o Atlas Desktop funcionam numa pasta sem `atlas.yaml`. O Atlas monta a config em memória a partir do que encontra, a mesma que o `atlas init` escreveria:
 
 | Encontrado | Serviços |
 |---|---|
@@ -36,7 +36,7 @@ Toda execução com config detectada imprime uma linha, por exemplo `sem atlas.y
 |---|---|---|---|
 | `name` | string | **obrigatório** | Nome do projeto (aparece na TUI, é usado nos logs copiados, é devolvido pelo MCP). |
 | `services` | map | **obrigatório** | Nome do serviço → [definição do serviço](#services). A ordem no arquivo não importa; o Atlas ordena por `depends_on`. |
-| `proxy` | bool | `true` | `false` mantém o projeto fora do [proxy local](cli.md#atlas-proxy): as URLs continuam `http://localhost:<port>`. |
+| `proxy` | bool | `true` | `false` mantém o projeto fora do [proxy local](cli.md#atlas-dev-proxy): as URLs continuam `http://localhost:<port>`. |
 | `primary` | nome de serviço | o único serviço com `port` | O serviço que recebe o hostname puro do projeto. Veja [Hostnames](#hostnames). |
 | `routes` | mapa | `{}` | Backends HTTP que o Atlas não roda mas deve nomear: `mailpit: 8025`. Veja [routes](#routes). |
 | `pre_command` | string | detecção automática | Comando de shell executado em segundo plano antes de o dashboard precisar das dependências. Veja [pre_command](#pre_command). |
@@ -105,8 +105,8 @@ services:
 | `max_restarts` | integer | `5` | Reinícios consecutivos antes de desistir (`Failed`). `0` = ilimitado. |
 | `oneshot` | bool | `false` | O comando é uma tarefa que termina (migration, seed). Sair com `0` é sucesso (`stopped`, exibido como `done`), não uma falha. Implícito quando algum dependente usa `completed_successfully`. |
 | `start_timeout` | segundos | `60` | Quanto tempo o serviço pode ficar em `starting` (porta, `health` ou `ready_log` não satisfeitos). Quando o prazo acaba, o serviço é marcado como `failed` com uma dica que diz o que ele esperava (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`) e, com `critical: true`, dispara o alerta crítico. O processo **não** é encerrado: se a porta abrir ou a linha do `ready_log` chegar com atraso, o serviço vira `running` e a falha é limpa. Até lá, a barra lateral mostra `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` desativa o timeout. |
-| `autostart` | bool ou `on_request` | `true` | `on_request` = também não inicia no boot (precisa de uma `port`); a primeira requisição ao nome dele pelo [proxy local](cli.md#atlas-proxy) o inicia, e essa requisição (e as outras do mesmo carregamento de página) espera por ele. Um serviço que alguém parou continua parado; um que caiu não é reiniciado por uma requisição. `false` = não inicia no boot; o serviço fica `stopped` até você iniciá-lo pelo menu do serviço (`m`), pela paleta de comandos ou pelo MCP (`atlas_start_service`), ou nomeá-lo na linha de comando (`atlas dev lab`, ou por `--profile`; um serviço lazy puxado só como dependência ainda espera). O início não espera o `depends_on`. `atlas config check` avisa quando um serviço com autostart depende de um que não tem (ele espera até aquele ser iniciado, ou requisitado no caso de `on_request`). |
-| `idle_stop` | segundos | nenhum | Com `autostart: on_request` (senão é um erro de configuração): para o serviço de novo depois de tanto tempo sem requisição pelo proxy, então um serviço pouco usado devolve a memória; a próxima requisição o inicia. A última requisição é o horário da linha no [log de requisições](cli.md#atlas-proxy), e uma requisição em andamento conta enquanto durar: uma resposta demorada, um stream ou um WebSocket aberto (HMR) mantém o serviço de pé; ele nunca é parado enquanto outro serviço rodando depende dele (chamadas entre serviços não passam pelo proxy), e uma linha no log dele diz por que parou. |
+| `autostart` | bool ou `on_request` | `true` | `on_request` = também não inicia no boot (precisa de uma `port`); a primeira requisição ao nome dele pelo [proxy local](cli.md#atlas-dev-proxy) o inicia, e essa requisição (e as outras do mesmo carregamento de página) espera por ele. Um serviço que alguém parou continua parado; um que caiu não é reiniciado por uma requisição. `false` = não inicia no boot; o serviço fica `stopped` até você iniciá-lo pelo menu do serviço (`m`), pela paleta de comandos ou pelo MCP (`atlas_start_service`), ou nomeá-lo na linha de comando (`atlas dev lab`, ou por `--profile`; um serviço lazy puxado só como dependência ainda espera). O início não espera o `depends_on`. `atlas config check` avisa quando um serviço com autostart depende de um que não tem (ele espera até aquele ser iniciado, ou requisitado no caso de `on_request`). |
+| `idle_stop` | segundos | nenhum | Com `autostart: on_request` (senão é um erro de configuração): para o serviço de novo depois de tanto tempo sem requisição pelo proxy, então um serviço pouco usado devolve a memória; a próxima requisição o inicia. A última requisição é o horário da linha no [log de requisições](cli.md#atlas-dev-proxy), e uma requisição em andamento conta enquanto durar: uma resposta demorada, um stream ou um WebSocket aberto (HMR) mantém o serviço de pé; ele nunca é parado enquanto outro serviço rodando depende dele (chamadas entre serviços não passam pelo proxy), e uma linha no log dele diz por que parou. |
 | `critical` | bool | `false` | Quando o serviço está `Failed`, a barra lateral mostra uma entrada **PROBLEMAS** bloqueante com a última linha de log do serviço. |
 | `critical_help` | string | nenhum | Dica mostrada sob esse alerta (só faz sentido com `critical: true`). |
 | `enabled` | bool | `true` | `false` ignora o serviço por completo. Usado sobretudo a partir do `atlas.local.yaml`. |
@@ -283,7 +283,7 @@ services:
   docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
 ```
 
-`atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Enquanto o [proxy local](cli.md#atlas-proxy) roda (o `atlas dev` o inicia), esses nomes são as URLs: `http://api.shop.localhost` na tecla de abrir da TUI, no `atlas_status` e no desktop. `proxy: false` mantém o projeto em `http://localhost:<port>`.
+`atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Enquanto o [proxy local](cli.md#atlas-dev-proxy) roda (o `atlas dev` o inicia), esses nomes são as URLs: `http://api.shop.localhost` na tecla de abrir da TUI, no `atlas_status` e no desktop. `proxy: false` mantém o projeto em `http://localhost:<port>`.
 
 ### Portas automáticas
 
@@ -297,7 +297,7 @@ Um serviço encontra outro sem nenhum número de porta escrito. No `env:` e no `
 
 | Referência | Valor |
 |---|---|
-| `${api.url}` | o que abrir: o nome pelo [proxy local](cli.md#atlas-proxy) enquanto ele serve o projeto, senão `http://localhost:<port>` |
+| `${api.url}` | o que abrir: o nome pelo [proxy local](cli.md#atlas-dev-proxy) enquanto ele serve o projeto, senão `http://localhost:<port>` |
 | `${api.internal_url}` | `http://127.0.0.1:<port>`, para um servidor chamar outro diretamente |
 | `${api.port}` | a porta (também uma [automática](#portas-automáticas)) |
 | `${api.host}` | o hostname, `api.shop.localhost` |
@@ -347,7 +347,7 @@ routes:
   grafana: 3000
 ```
 
-Cada entrada é endereçável como um serviço com essa porta: `mailpit.shop.localhost` pelo [proxy local](cli.md#atlas-proxy), `${mailpit.url}` no `env:` ou `command:` de um serviço, `ATLAS_URL_MAILPIT` em todo serviço, `atlas url mailpit` e a lista `routes` do `atlas_status`. Uma rota não tem estado (o Atlas não a roda): quando nada escuta, o `502` do proxy diz isso. Uma rota não pode ter o nome de um serviço. Um serviço já ganha o nome pela `port`, inclusive os do compose e os `remote:`; `routes:` é para o que não tem bloco de serviço. Para um nome fora de qualquer projeto, use [`atlas proxy alias`](cli.md#atlas-proxy).
+Cada entrada é endereçável como um serviço com essa porta: `mailpit.shop.localhost` pelo [proxy local](cli.md#atlas-dev-proxy), `${mailpit.url}` no `env:` ou `command:` de um serviço, `ATLAS_URL_MAILPIT` em todo serviço, `atlas dev url mailpit` e a lista `routes` do `atlas_status`. Uma rota não tem estado (o Atlas não a roda): quando nada escuta, o `502` do proxy diz isso. Uma rota não pode ter o nome de um serviço. Um serviço já ganha o nome pela `port`, inclusive os do compose e os `remote:`; `routes:` é para o que não tem bloco de serviço. Para um nome fora de qualquer projeto, use [`atlas dev proxy alias`](cli.md#atlas-dev-proxy).
 
 ## profiles
 
@@ -461,8 +461,8 @@ actions:
 | `platform` | `ios` \| `android` | nenhum | Só em session: mostra primeiro um seletor de dispositivo e injeta as [configurações mobile](#mobile). |
 | `device_id` | string | nenhum | Fixa o nome de um simulador ou um serial do adb; pula o seletor. Por exemplo `"iPhone 16 Pro"`, `"emulator-5554"`. |
 | `host_mode` | `auto` \| `lan` \| `simulator` | `auto` | Ações session com `platform`: qual host o dev server anuncia ao dispositivo. O Atlas define `TAURI_DEV_HOST` e `ATLAS_DEV_HOST` no ambiente da sessão (uma variável que você já definiu por `env_files`, pelo `env:` de um serviço ou pelo seu shell é mantida). `simulator` → `127.0.0.1`. `lan` → o IPv4 de LAN da interface da rota padrão (recorre a `127.0.0.1` se não for possível determiná-lo). `auto` → `lan` quando o dispositivo selecionado é físico (iOS: um dispositivo do `devicectl`; Android: qualquer serial que não comece com `emulator-`), senão `simulator`. Veja [host_mode](#host_mode). |
-| `heavy` | bool | `false` | Roda o comando pela [fila de jobs pesados](cli.md#atlas-run---heavy) da máquina inteira (`atlas run --heavy --label <label> -- <command>`): no máximo N jobs pesados rodam ao mesmo tempo na máquina toda, qualquer que seja o projeto, a worktree ou o agente que os iniciou (padrão `min(cores / 2, GB of memory / 8)`), e os demais esperam em ordem, com a operação da barra lateral mostrando a espera. Use para ações que fazem build, rodam suítes de testes ou benchmarks. Também funciona em ações session. Precisa de um atlas que tenha a fila (versões mais antigas rejeitam esta chave: um repositório que precisa funcionar com qualquer atlas instalado chama um script wrapper, como o `scripts/heavy.ts` deste repositório). |
-| `cache` | map | nenhum | Guarda em cache o resultado da ação para a máquina inteira ([`atlas run --cache`](cli.md#cache-de-tarefas-atlas-run---cache-atlas-cache)): uma execução idêntica (mesmo comando, mesmos bytes em `inputs`, mesmos valores de `env` e versões de `tools`) restaura `outputs`, reproduz o log e não roda nada; só uma execução bem-sucedida é armazenada. Chaves: `inputs` (globs relativos à raiz do projeto, `.gitignore` respeitado, edições não commitadas contam; omitido = todo arquivo que o git não ignoraria), `outputs` (arquivos ou pastas dentro do projeto, restaurados num acerto), `env` (nomes de variáveis cujos valores entram na chave), `tools` (programas cujo `--version` entra na chave). Combina com `heavy`. Chaves desconhecidas são erros de config. |
+| `heavy` | bool | `false` | Roda o comando pela [fila de jobs pesados](cli.md#atlas-work-run---heavy) da máquina inteira (`atlas work run --heavy --label <label> -- <command>`): no máximo N jobs pesados rodam ao mesmo tempo na máquina toda, qualquer que seja o projeto, a worktree ou o agente que os iniciou (padrão `min(cores / 2, GB of memory / 8)`), e os demais esperam em ordem, com a operação da barra lateral mostrando a espera. Use para ações que fazem build, rodam suítes de testes ou benchmarks. Também funciona em ações session. Precisa de um atlas que tenha a fila (versões mais antigas rejeitam esta chave: um repositório que precisa funcionar com qualquer atlas instalado chama um script wrapper, como o `scripts/heavy.ts` deste repositório). |
+| `cache` | map | nenhum | Guarda em cache o resultado da ação para a máquina inteira ([`atlas work run --cache`](cli.md#cache-de-tarefas-atlas-run---cache-atlas-cache)): uma execução idêntica (mesmo comando, mesmos bytes em `inputs`, mesmos valores de `env` e versões de `tools`) restaura `outputs`, reproduz o log e não roda nada; só uma execução bem-sucedida é armazenada. Chaves: `inputs` (globs relativos à raiz do projeto, `.gitignore` respeitado, edições não commitadas contam; omitido = todo arquivo que o git não ignoraria), `outputs` (arquivos ou pastas dentro do projeto, restaurados num acerto), `env` (nomes de variáveis cujos valores entram na chave), `tools` (programas cujo `--version` entra na chave). Combina com `heavy`. Chaves desconhecidas são erros de config. |
 | `group` | string | nenhum | Rótulo que agrupa ações: a tela de ajuda (`?`) lista primeiro as ações sem grupo, depois cada grupo na ordem da primeira aparição, sob um cabeçalho; a paleta de comandos (`:`) prefixa as ações agrupadas com `Group ›` (e também casa o nome do grupo na busca). Uma string vazia conta como sem grupo. |
 | `open_tunnel` | bool | `false` | Antes de o comando rodar, garante que o [`tunnel`](#tunnel) está de pé: ele é iniciado sob demanda mesmo com `tunnel.enabled: false`, esperando até 15 s (a operação da barra lateral mostra `opening tunnel…`). Se ele não conseguir subir, a ação **falha com o motivo e o comando não roda**. Um túnel que a ação precisou abrir sob demanda é **fechado quando a ação termina**, com sucesso ou falha (se várias ações `open_tunnel` se sobrepõem, a última o fecha; um túnel que já estava de pé, por exemplo com `enabled: true`, é deixado em paz). Exige um bloco `tunnel:`, senão a config é rejeitada (`actions[N].open_tunnel`). |
 
@@ -547,7 +547,7 @@ Uma worktree nova começa sem `node_modules` e sem `target/`, então o `setup` r
 
 ### Etapas em cache no `setup`
 
-Um `{{action: <label or key>}}` no `setup` é substituído pelo comando daquela ação em `actions:`. Quando a ação tem um [bloco `cache:`](#actions), a etapa roda por `atlas run --cache`: uma worktree nova cujos arquivos de entrada têm os mesmos bytes de uma que já compilou **restaura as saídas do cache de tarefas e não roda nada**. A chave do cache ignora o diretório, então o build do checkout principal serve a todas as worktrees até as fontes diferirem.
+Um `{{action: <label or key>}}` no `setup` é substituído pelo comando daquela ação em `actions:`. Quando a ação tem um [bloco `cache:`](#actions), a etapa roda por `atlas work run --cache`: uma worktree nova cujos arquivos de entrada têm os mesmos bytes de uma que já compilou **restaura as saídas do cache de tarefas e não roda nada**. A chave do cache ignora o diretório, então o build do checkout principal serve a todas as worktrees até as fontes diferirem.
 
 ```yaml
 actions:
@@ -594,7 +594,7 @@ Cada worktree criada pelo Atlas recebe um offset de porta (100, 200, …), guard
 
 ## affected
 
-A resposta do próprio projeto para "o que esta mudança afeta?", lida pela ferramenta MCP [`atlas_affected`](mcp.md#atlas_affected) para um agente rodar os testes, rotas e builds que uma mudança pode quebrar, em vez da suíte inteira. Duas formas, as duas opcionais; sem o bloco, o `atlas_affected` recorre às ações cujos [`cache.inputs`](#actions) casam com os arquivos alterados.
+A resposta do próprio projeto para "o que esta mudança afeta?", lida pela ferramenta MCP [`atlas_affected`](mcp.md#atlas_affected) para um agente rodar os testes, rotas e builds que uma mudança pode quebrar, em vez da suíte inteira. Três formas, todas opcionais ([`checks`](#checks) também é o que o [`atlas work check`](cli.md#atlas-work-check) executa); sem o bloco, o `atlas_affected` recorre às ações cujos [`cache.inputs`](#actions) casam com os arquivos alterados.
 
 ```yaml
 affected:
@@ -612,7 +612,63 @@ affected:
 | `command` | string | Executado com `sh -c` na raiz do projeto (`cmd /c` no Windows). Recebe os arquivos alterados no stdin, um por linha, relativos à raiz do projeto, e imprime no stdout o JSON `{"tasks": [], "tests": [], "routes": [], "builds": []}` (toda chave é opcional, cada uma uma lista de strings; outras chaves são ignoradas). Um código de saída diferente de zero ou uma saída que não seja esse JSON é um erro devolvido ao agente, nunca um fallback silencioso. Vence `rules`. |
 | `rules` | lista | `match` (globs relativos à raiz do projeto, `**` atravessa pastas; pelo menos um) e qualquer um entre `tasks` (precisa ser o `label` de uma ação, sem diferenciar maiúsculas), `tests`, `routes`, `builds`. Uma regra se aplica quando qualquer arquivo alterado casa com qualquer um dos globs dela; a resposta é a união das regras que casam, sem duplicatas, na ordem dos arquivos. |
 
+#### checks
+
+As verificações do projeto, declaradas uma vez só. O [`atlas work check`](cli.md#atlas-work-check) executa as que a mudança alcança, e o `atlas_affected` responde a partir delas quando não há `command` nem `rules` (`tasks` são os ids e `tests` os comandos).
+
+```yaml
+affected:
+  checks:
+    - id: web
+      run: bun test apps/web
+      match: ['apps/web/**', 'package.json', 'bun.lock']
+      needs: [node_modules]
+      setup: bun install
+    - id: api
+      run: cargo nextest run -p api
+      match: ['crates/api/**', 'Cargo.toml', 'Cargo.lock']
+      heavy: true
+      budget: 120
+  ignore: ['**/*.md', 'LICENSE']
+```
+
+| Chave | Tipo | Descrição |
+|---|---|---|
+| `id` | string | Nome único: letras, números, `.`, `_`, `-`. |
+| `run` | string | Comando de shell, executado na raiz do projeto. Saída 0 é aprovação. |
+| `match` | lista | Globs relativos à raiz do projeto; um arquivo alterado que case com um deles alcança a verificação. Pelo menos um. |
+| `heavy` | bool | Espera a vez na fila da máquina do [`atlas work run --heavy`](cli.md#atlas-work-run---heavy). |
+| `volatile` | bool | Lê a rede ou o relógio: nunca é pulada por já ter passado. |
+| `budget` | segundos | Acima dele (sem contar a espera na fila) a verificação continua aprovada, e a execução avisa com `check.over_budget` e o tempo; na saída do nextest e do bun, os cinco testes mais lentos são nomeados. |
+| `writes` | bool | Altera arquivos da árvore enquanto roda: começa quando todas as outras terminam, e nunca junto de outra. |
+| `needs` | lista | Caminhos que precisam existir. Se faltar um, o resultado é `check.cannot_run`, não uma falha. O mesmo vale para um comando não encontrado (saída 127). |
+| `setup` | string | O comando que deixa esta máquina pronta para a verificação, mostrado junto de `check.cannot_run`. |
+
+`affected.ignore` é uma lista de globs que nenhuma verificação lê. Um caminho alterado que nenhuma verificação casa e que o `ignore` não cita executa **todas**, assim como uma mudança fora da pasta do projeto. O `atlas work check` lê este bloco só do `atlas.yaml`: o `atlas.local.yaml` não muda o que uma prova cobre.
+
+Um projeto cuja lista é calculada não declara `checks`: o `command` dele as imprime, como `"checks": [{"id", "run", "why", "heavy", "volatile", "writes", "needs", "setup", "budget"}]` (`id` e `run` obrigatórios) ao lado das outras chaves. O `atlas work check` executa essa lista, já escolhida para os arquivos do stdin, e acrescenta o argumento `--all` ao comando quando tudo precisa rodar. O que ele imprime segue as mesmas regras acima (`check.bad_config`), e declarar os dois é recusado. Uma resposta sem `checks` não muda nada.
+
 Chaves desconhecidas são erros de config; também são uma regra sem `match`, um glob que não é interpretado, um `command` em branco e uma entrada de `tasks` que não nomeia nenhuma ação. O `atlas.local.yaml` pode sobrescrever `affected` como qualquer outra chave de nível superior. Este repositório declara `affected: { command: bun scripts/check-changed.ts --json --stdin }`: o plano que `bun run check:changed` executaria para os arquivos do stdin, como JSON, sem executá-lo.
+
+## land
+
+Como o [`atlas work land`](cli.md#atlas-work-land) termina uma mudança comprovada. É lido do `atlas.yaml` do branch base, então uma mudança não decide como ela mesma é integrada.
+
+```yaml
+land:
+  how: merge
+  merge: gh pr merge {pr} --squash --match-head-commit {head}
+  generated:
+    'i18n/**/lock.json': bun run i18n:fix
+```
+
+| Chave | Tipo | Descrição |
+|---|---|---|
+| `how` | `ready` (padrão), `push`, `merge` | `ready` envia o branch comprovado e deixa para uma pessoa. `push` é para repositórios sem pull request: faz fast-forward da base, nunca com force. `merge` executa `merge`. |
+| `merge` | string | Comando do `how: merge`, com `{pr}`, `{branch}` e `{head}` (o padrão está acima). A recusa dele é a da integração, com as palavras dele. |
+| `generated` | mapa | Glob de arquivos gerados para o comando que os escreve. Um conflito de merge num arquivo desses não é tarefa de uma pessoa. Os comandos rodam depois do merge da base; para um arquivo em conflito o comando roda uma vez por arquivo, com o caminho em `ATLAS_LAND_FILE` e os marcadores de conflito no lugar, e pode reescrever o arquivo inteiro ou só as linhas em conflito. Um marcador que sobrar é um conflito como qualquer outro. `ATLAS_LAND_FILE` não é definida quando não há conflito nos arquivos do comando. |
+
+A worktree da integração é preparada como uma nova: o seed e o `setup` de [`worktree`](#worktree) rodam antes das verificações.
 
 ## agents
 
@@ -631,6 +687,15 @@ agents:
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (inicia a stack em segundo plano) e `atlas_reload` (relê o `atlas.yaml`). Ferramentas da stack inteira: sem listas. Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. |
 | `chat` | `allow` \| `deny` | `atlas_chat_send`, `atlas_chat_queue` (ao alterar) e `atlas_chat_stop`: conduzir os [chats de projeto](cli.md#atlas-chat). Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. Nenhuma entrada deixa um agente responder a um pedido de permissão. |
 | `share` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | `atlas_share`: uma URL pública para um serviço. **Negado a menos que esta entrada permita**, diga o `control:` o que disser, porque a URL coloca o serviço na internet. Fechar um compartilhamento é sempre permitido. |
+
+`stop_gate: false` desliga a [trava de parada](agents.md#a-trava-de-parada), que fica ligada em um projeto que declara verificações. Um `atlas` anterior à trava recusa a chave.
+
+`guard` não é sobre o MCP: define o que a [proteção para agentes](contributing.md#proteções-para-agentes) (`atlas hook`) recusa nos comandos e edições do próprio agente. `default` recusa o que faria alguém perder trabalho; `strict` também recusa escritas fora da worktree do próprio agente, push para branches protegidas e merges. Sem a chave o nível é `default`, exceto em um repositório que confia em uma proteção própria ([detalhes](contributing.md#proteções-para-agentes)). Um `atlas` anterior à proteção nativa recusa a chave.
+
+```yaml
+agents:
+  guard: strict
+```
 
 Precedência: a entrada própria da ferramenta, depois `control`, depois allow. Um `allow: []` vazio recusa tudo naquela ferramenta; um `deny: []` vazio não recusa nada.
 

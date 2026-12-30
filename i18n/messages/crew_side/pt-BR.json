@@ -1,0 +1,15 @@
+{
+	"crew_side_answered_busy": "Respondeu com o servidor cheio",
+	"crew_side_answered_card": "Respondeu enquanto esperava por você",
+	"crew_side_answered_queued": "Respondeu com outro trabalho na fila",
+	"crew_side_answered_working": "Respondeu enquanto trabalhava",
+	"crew_side_budget": "O orçamento de hoje acabou. A mensagem espera.",
+	"crew_side_do_after": "Fazer também em seguida",
+	"crew_side_failed": "A resposta não veio. A mensagem roda em seguida.",
+	"crew_side_has_it": "{name} recebeu.",
+	"crew_side_no_engine": "Este engine não responde enquanto trabalha. A mensagem roda em seguida.",
+	"crew_side_on_now": "Em: {task}",
+	"crew_side_paused": "{name} está em pausa. A mensagem espera.",
+	"crew_side_step": "passo {step} de {of}",
+	"crew_side_writing": "Escrevendo a resposta…"
+}

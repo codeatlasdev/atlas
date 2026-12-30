@@ -12,8 +12,8 @@ use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
 use super::{error, handoff, journal, record, upload};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 type Answered = Result<Value, Failure>;
 

@@ -3,7 +3,7 @@
 
 use atlas_core::heavy::{Dir, Status};
 
-/// The queue as `atlas heavy status --json` prints it. Cheap (a few small files), polled by the
+/// The queue as `atlas machine queue status --json` prints it. Cheap (a few small files), polled by the
 /// drawer only while it is open.
 #[tauri::command]
 pub async fn heavy_status() -> Result<Status, String> {

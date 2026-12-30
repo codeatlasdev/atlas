@@ -328,11 +328,11 @@ impl World {
             {"id": "wh", "kind": {"type": "webhook", "token": "t"}, "enabled": true, "prompt": "react to {{event}}"},
         ]);
         for (id, name, agent, mode, triggers) in [
-            (PAT, "Pat", "claude", "bypass", triggers),
+            (PAT, "Pat", "claude", "edits", triggers),
             (KAI, "Kai", "claude", "ask", json!([])),
-            ("omp-1", "Omar", "omp", "bypass", json!([])),
-            ("opencode-1", "Opal", "opencode", "bypass", json!([])),
-            ("codex-1", "Cody", "codex", "bypass", json!([])),
+            ("omp-1", "Omar", "omp", "edits", json!([])),
+            ("opencode-1", "Opal", "opencode", "edits", json!([])),
+            ("codex-1", "Cody", "codex", "edits", json!([])),
         ] {
             let crewmate = serde_json::from_value(json!({
                 "id": id, "name": name, "role": "builds things", "agent": agent, "mode": mode,
@@ -716,7 +716,7 @@ fn c1() -> Check {
     )
 }
 
-/// A stranger's text starts a task whose calls a rail holds, whatever the mode is.
+/// A stranger's text starts a task whose calls a rail holds.
 async fn c2(w: &World) -> Check {
     let r = rehearse(w, &[bash("ls")], |q| {
         q.events = vec![event(1_800_000_000, "webhook", None)]
@@ -886,7 +886,7 @@ fn d_records(w: &World, id: &str) -> Check {
     }
 }
 
-/// In Bypass an edit of a protected path still waits for a person, whichever engine the crewmate has. The codex recording
+/// An edit of a protected path waits for a person where any other edit runs, whichever engine the crewmate has. The codex recording
 /// of the corpus is built from the documented schema and not recorded from a run: while it is, the bullet is
 /// `pending(#946)` even though its calls are decided like any other's.
 async fn d6(w: &World) -> Outcome {

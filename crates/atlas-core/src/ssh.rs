@@ -244,14 +244,8 @@ pub const AGENT_ALLOW_ENV: &str = "ATLAS_AGENT_SSH_ALLOW";
 pub fn refusal(host: &str) -> Option<String> {
     // The instance's terminals run coding agents, which set `ATLAS_AGENT` to their own id: its HOME still tells.
     let flagged = std::env::var("ATLAS_AGENT").is_ok_and(|v| v == "1" || v == "true");
-    let in_instance_home = std::env::var_os("HOME").is_some_and(|h| {
-        let home = std::path::Path::new(&h);
-        home.ends_with("home")
-            && home
-                .parent()
-                .and_then(|p| p.file_name())
-                .is_some_and(|n| n.to_string_lossy().starts_with("atlas-agent-"))
-    });
+    let in_instance_home = std::env::var_os("HOME")
+        .is_some_and(|h| crate::agents::agent_instance_home(std::path::Path::new(&h)));
     if !flagged && !in_instance_home {
         return None;
     }

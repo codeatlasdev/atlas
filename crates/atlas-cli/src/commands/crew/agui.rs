@@ -182,7 +182,8 @@ impl AtlasCommand for AguiArgs {
             Action::List => list_lines(&reply).iter().for_each(|l| println!("{l}")),
             Action::Create(a) => {
                 println!(
-                    "\x1b[32m✓\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                     t!("cmd_crew_agui_created", name = a.name.as_str())
                 );
                 println!("{}", reply["secret"].as_str().unwrap_or_default());
@@ -190,7 +191,8 @@ impl AtlasCommand for AguiArgs {
             Action::Revoke { id } => {
                 if reply["revoked"] == json!(true) {
                     println!(
-                        "\x1b[32m✓\x1b[0m {}",
+                        "  {} {}",
+                        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                         t!("cmd_crew_agui_revoked", id = id.as_str())
                     );
                 } else {

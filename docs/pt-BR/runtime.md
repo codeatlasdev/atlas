@@ -1,7 +1,7 @@
 ---
 title: "Runtime"
 source: runtime.md
-source_sha: "a63017bde0bf9759d117163d2218c074ba373ebf"
+source_sha: "b1ec7312edf13a9c16732b1d6e449db10dfda10c"
 translation: machine
 ---
 
@@ -152,7 +152,7 @@ O Atlas deliberadamente nunca mata "o que estiver escutando na porta configurada
 
 ### Sessões e higiene
 
-O `.pids` e a cadeia de pais não pegam um processo que **virou daemon** (um navegador aberto por uma execução de testes, um dev server que se separou por fork: ele é reatribuído ao init/launchd e deixa de descender do serviço). Por isso tudo que o Atlas inicia pertence a uma **sessão**: um serviço (`<run>:<service>`), uma ação (`<run>:action/<label>`), uma sessão interativa (`<run>:session/<label>`), um terminal do hostd (o seu id), uma instância `atlas desktop --agent`. Cada raiz iniciada é registrada em `~/.atlas/hygiene/registry.json` com o seu dono `(pid, start time)` (um pid sozinho é reutilizado; o start time identifica um processo para sempre). Como o resto da árvore de uma sessão é encontrado depende do SO:
+O `.pids` e a cadeia de pais não pegam um processo que **virou daemon** (um navegador aberto por uma execução de testes, um dev server que se separou por fork: ele é reatribuído ao init/launchd e deixa de descender do serviço). Por isso tudo que o Atlas inicia pertence a uma **sessão**: um serviço (`<run>:<service>`), uma ação (`<run>:action/<label>`), uma sessão interativa (`<run>:session/<label>`), um terminal do hostd (o seu id), uma instância `atlas app --agent`. Cada raiz iniciada é registrada em `~/.atlas/hygiene/registry.json` com o seu dono `(pid, start time)` (um pid sozinho é reutilizado; o start time identifica um processo para sempre). Como o resto da árvore de uma sessão é encontrado depende do SO:
 
 - **Linux** lê `ATLAS_SESSION=<session>` do ambiente de cada processo (definido por último em todo spawn, então o `env:` de um serviço não consegue reetiquetar a árvore). Ele é herdado por todo descendente, inclusive com `setsid` e fork duplo, então um neto que virou daemon é encontrado mesmo que ninguém o tenha visto. `ATLAS_SESSION_OWNER=<id>` ao lado dele nomeia o registro que iniciou o processo (12 caracteres hex de um hash da pasta do registro, então dois hostds com `ATLAS_HOSTD_DIR` diferentes, ou um build de desenvolvimento ao lado do app, nunca compartilham um). Uma varredura só encerra processos cujo id de dono é o do próprio registro, ou uma tag antiga sem dono cuja sessão o registro gravou: ela nunca toma os processos de outro Atlas por órfãos só porque não conhece a sessão deles.
 - **macOS e Windows não conseguem ler o ambiente de outro processo** (o macOS com SIP devolve o argv mas não o ambiente, mesmo para o mesmo usuário; o Windows não tem API para isso). Lá o dono **registra a participação enquanto vive**: no spawn e a cada 2 s (o `atlas dev` no seu tick de health, o hostd no seu próprio tick, uma ação a cada segundo) ele tira um snapshot da tabela de processos e registra todo descendente de cada raiz viva como `(pid, start)`. Um neto que depois vira daemon e é reatribuído ao launchd continua conhecido, porque foi visto antes sob a sua raiz. **A janela:** um processo que faz fork e se separa entre dois snapshots (em menos de cerca de 2 s) nunca é visto e escapa no macOS e no Windows. É um limite do SO, não algo para ajustar; o `atlas doctor --hygiene` avisa isso.
@@ -162,7 +162,7 @@ Então:
 - **Stop, fim de ação, fechamento de terminal:** depois de encerrar a árvore, todo processo vivo da sessão (tag, membro registrado, árvore atual da raiz) é finalizado: SIGTERM, 2 a 3 s de tolerância, SIGKILL, em **pids exatos**, conferindo de novo o start time de cada pid logo antes de cada sinal. Nunca um grupo de processos, nunca um pid negativo, nunca por porta; um pid registrado cujo start time difere é um estranho e nunca recebe sinal.
 - **O dono morreu** (`atlas dev` com SIGKILL, hostd caiu): o hostd registra e confere a cada 2 s (uma leitura da tabela de processos e uma do registro) e recolhe as sessões órfãs, então nada registrado sobra **em até 10 s** (2 s + os 3 s de tolerância). Um `atlas dev` isolado, sem hostd, faz a varredura na próxima inicialização.
 - **Uma tag que ninguém registrou** (Linux) só é recolhida quando o processo tem mais de 60 s (um daemon inicia primeiro e se registra alguns milissegundos depois), pela varredura completa periódica.
-- Os **diretórios registrados** (diretórios temporários de agentes, perfis de navegador, caches e o diretório de cada instância `atlas desktop --agent`) têm um limite de tamanho (padrão 512 MiB): o diretório de uma sessão morta é apagado inteiro, e um diretório acima do limite perde primeiro as entradas mais antigas (o diretório de uma instância de agente é o seu HOME e nunca é aparado enquanto ela roda, só é removido inteiro depois que ela some). Só caminhos que estão no registro são tocados, e o registro é compartilhado por todo `atlas dev`, pelo hostd e pelo desktop, então uma varredura nunca remove um diretório com menos de 60 s (ele é registrado antes do primeiro processo da sua sessão) nem um cujo dono ainda roda; ela se recusa a registrar um caminho relativo, `/`, uma pasta de sistema de primeiro nível ou a sua home.
+- Os **diretórios registrados** (diretórios temporários de agentes, perfis de navegador, caches e o diretório de cada instância `atlas app --agent`) têm um limite de tamanho (padrão 512 MiB): o diretório de uma sessão morta é apagado inteiro, e um diretório acima do limite perde primeiro as entradas mais antigas (o diretório de uma instância de agente é o seu HOME e nunca é aparado enquanto ela roda, só é removido inteiro depois que ela some). Só caminhos que estão no registro são tocados, e o registro é compartilhado por todo `atlas dev`, pelo hostd e pelo desktop, então uma varredura nunca remove um diretório com menos de 60 s (ele é registrado antes do primeiro processo da sua sessão) nem um cujo dono ainda roda; ela se recusa a registrar um caminho relativo, `/`, uma pasta de sistema de primeiro nível ou a sua home.
 - **Spotlight (macOS):** toda raiz de worktree que o Atlas cria (`~/.atlas/worktrees`, a pasta por repositório) e todo diretório que ele registra recebem um arquivo `.metadata_never_index` vazio, para o `mdworker` não indexar as árvores `target/` e `node_modules` (um Mac travou enquanto o Spotlight indexava várias worktrees novas ao mesmo tempo). Nada é apagado nem alterado para isso.
 
 O `atlas doctor --hygiene` mostra tudo isso e o `--fix` aplica ([cli](cli.md#atlas-doctor)); o desktop tem o mesmo em Configurações > Workspaces > Hygiene; os agentes leem com a ferramenta MCP `atlas_hygiene` (somente leitura).
@@ -204,12 +204,12 @@ atlas dev --detach     start the runner and return        (prints pid, exit 0)
 atlas dev              attach a TUI to the runner          (same dashboard)
   D / q → Detach       leave; services keep running
 atlas dev              ...reattach any time, from any terminal
-atlas down             stop everything gracefully         (waits up to 15 s)
+atlas dev stop             stop everything gracefully         (waits up to 15 s)
 ```
 
 **Início.** O `--detach` carrega e valida o `atlas.yaml` e a seleção em primeiro plano (os erros são impressos no seu terminal e nada inicia), depois executa de novo `atlas dev --runner` numa sessão nova (`setsid`: sem terminal de controle, então fechar o seu shell nunca pode enviar SIGHUP a ele nem pará-lo com SIGTTIN/SIGTTOU) com o stdin em `/dev/null` e o stdout/stderr em `.logs/runner.log` (truncado a cada início; ele guarda mensagens de ciclo de vida como `● api: Em execução`, não a saída dos serviços, que fica nos logs em disco de cada serviço). O `--detach` retorna quando o runner responde no socket, depois que o lock é obtido e antes de a instalação de dependências e a infra terminarem (elas seguem no runner). Se o runner sai durante a inicialização, as últimas linhas do `runner.log` são impressas e a saída é `1`. O `--detach` nunca passa pelo caminho de kill da instância anterior: ele é recusado ou não faz nada quando já existe uma instância.
 
-**Quem é um runner.** O `--detach` e uma execução `--headless` em primeiro plano são o mesmo engine; os dois informam `mode: runner` no arquivo de status e em `info`, e em ambos é possível anexar-se e parar com `atlas down`. A única diferença é o stdout: o `--headless` ecoa a saída dos serviços, o daemon não. Uma TUI dona informa `mode: tui` e recusa `subscribe`.
+**Quem é um runner.** O `--detach` e uma execução `--headless` em primeiro plano são o mesmo engine; os dois informam `mode: runner` no arquivo de status e em `info`, e em ambos é possível anexar-se e parar com `atlas dev stop`. A única diferença é o stdout: o `--headless` ecoa a saída dos serviços, o daemon não. Uma TUI dona informa `mode: tui` e recusa `subscribe`.
 
 **Anexar.** O `atlas dev` simples primeiro pergunta a quem tem o lock quem ele é (`info`). Um runner aceita clientes anexados: o cliente mantém o próprio terminal, nunca obtém o lock, nunca roda `kill_orphans`, nunca grava o arquivo de status nem o `.pids`, nunca para os serviços quando sai e não carrega serviço nenhum por conta própria. Uma TUI dona mantém a pergunta de matar/manter. O cliente abre uma conexão `subscribe` (stream somente leitura) e envia as suas ações (`restart_service`, `stop_service`, `run_action` com `confirmed: true` depois do próprio modal de confirmação) em conexões curtas separadas, as mesmas requisições que o MCP usa, então toda proteção (`já está em execução`, retomada de `pause_services` pelo runner) vale.
 
@@ -239,7 +239,7 @@ Um cliente que desconecta (de forma limpa ou não) é descartado na próxima esc
 
 **Limites.** As sessões interativas (`session: true`) e o seletor de dispositivo móvel só funcionam no dono (o runner as recusa com um erro claro; a TUI mostra um toast). O runner sempre encerra o túnel ao sair. Uma TUI que é dona dos seus serviços não consegue passá-los a um runner enquanto roda: inicie o runner primeiro (`atlas dev --detach`).
 
-**Encerramento.** `atlas down`, a opção **Parar tudo** de uma TUI anexada, e SIGTERM/SIGHUP no runner (e Ctrl-C de um `--headless` em primeiro plano) executam a [sequência de encerramento](#encerramento) normal; os clientes recebem `bye`.
+**Encerramento.** `atlas dev stop`, a opção **Parar tudo** de uma TUI anexada, e SIGTERM/SIGHUP no runner (e Ctrl-C de um `--headless` em primeiro plano) executam a [sequência de encerramento](#encerramento) normal; os clientes recebem `bye`.
 
 ## Arquivos em `.logs/`
 
@@ -317,7 +317,7 @@ O `.tui-metrics.json` guarda a série para o [`atlas_metrics`](mcp.md#atlas_metr
 |---|---|
 | `atlas dev` encerrado normalmente / desacoplado | `0` |
 | `atlas dev --detach` | `0` iniciado ou já rodando / `1` falhou |
-| `atlas down` | `0` parado ou não estava rodando / `1` ainda vivo após 15 s |
+| `atlas dev stop` | `0` parado ou não estava rodando / `1` ainda vivo após 15 s |
 | `atlas dev` sem terminal | `2` |
 | `atlas dev --status` | `0` rodando / `3` não rodando |
 | `atlas dev --ci` | `0` ok / `1` não ok / `130` interrompido |

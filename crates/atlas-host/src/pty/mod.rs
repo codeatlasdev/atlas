@@ -258,6 +258,8 @@ pub struct Session {
     /// What brings this terminal back after a reboot (`back`), and whether something happened since the last look.
     track: Mutex<back::Track>,
     dirty: std::sync::atomic::AtomicU8,
+    /// A person typed into the line and has not sent it: nothing is typed over it (`crate::mail`).
+    draft: std::sync::atomic::AtomicBool,
     /// Set by `freeze`: the reader thread stops after its current read and the
     /// coalescer flushes and signals `frozen` instead of finishing the session.
     stop: Arc<stop::Stop>,
@@ -308,6 +310,7 @@ impl Session {
             dir: dir.to_path_buf(),
             track: Mutex::new(back::Track::read(dir, &init_id)),
             dirty: Default::default(),
+            draft: Default::default(),
             stop: Arc::default(),
             frozen: Mutex::new(None),
             #[cfg(unix)]

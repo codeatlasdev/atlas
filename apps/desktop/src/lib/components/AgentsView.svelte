@@ -3,6 +3,8 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { EmptyState, Card, SegmentedControl, Select } from "@codeatlasdev/ui";
 	import Art from "#lib/art/Art.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { mail } from "#lib/mail/mail.svelte.ts";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
@@ -73,39 +75,45 @@
 	{#if all.length}
 		<span class="sub">{m.workbench_agents_summary({ working, total: all.length })}</span>
 	{/if}
-	{#if all.length || past.length || repo !== "all" || stateFilter !== "all"}
+	{#if all.length || past.length || mail.list.length || mail.page === "messages" || repo !== "all" || stateFilter !== "all"}
 		<div class="filters">
 			<SegmentedControl
 				size="sm"
 				aria-label={m.workbench_agents_layout()}
-				value={mode}
+				value={mail.page === "messages" ? "messages" : mode}
 				items={[
 					{ value: "agents", label: m.workbench_agents_layout_list() },
 					{ value: "dashboard", label: m.workbench_agents_layout_board() },
+					{ value: "messages", label: m.mail_show_messages() },
 				]}
-				onchange={(v) => (ws.view = v)}
+				onchange={(v) => {
+					mail.page = v === "messages" ? "messages" : "activity";
+					if (v !== "messages") ws.view = v as "agents" | "dashboard";
+				}}
 			/>
-			<Select
-				size="sm"
-				value={repo}
-				options={[
-					{ value: "all", label: m.workbench_agents_all_projects() },
-					...repos.map((r) => ({ value: r.id, label: r.name })),
-				]}
-				onchange={(v) => (repo = v)}
-			/>
-			<Select
-				size="sm"
-				value={stateFilter}
-				options={[
-					{ value: "all", label: m.workbench_agents_all_states() },
-					...(["working", "waiting", "blocked", "done", "idle"] as const).map((s) => ({
-						value: s,
-						label: agentStateLabel(s),
-					})),
-				]}
-				onchange={(v) => (stateFilter = v as AgentState | "all")}
-			/>
+			{#if mail.page !== "messages"}
+				<Select
+					size="sm"
+					value={repo}
+					options={[
+						{ value: "all", label: m.workbench_agents_all_projects() },
+						...repos.map((r) => ({ value: r.id, label: r.name })),
+					]}
+					onchange={(v) => (repo = v)}
+				/>
+				<Select
+					size="sm"
+					value={stateFilter}
+					options={[
+						{ value: "all", label: m.workbench_agents_all_states() },
+						...(["working", "waiting", "blocked", "done", "idle"] as const).map((s) => ({
+							value: s,
+							label: agentStateLabel(s),
+						})),
+					]}
+					onchange={(v) => (stateFilter = v as AgentState | "all")}
+				/>
+			{/if}
 		</div>
 	{/if}
 </header>
@@ -148,7 +156,9 @@
 	</div>
 {/snippet}
 
-{#if !all.length && !past.length}
+{#if mail.page === "messages"}
+	<Lazy load={() => import("#lib/mail/AgentsTalk.svelte")} props={{}} />
+{:else if !all.length && !past.length}
 	{@const filtered = repo !== "all" || stateFilter !== "all"}
 	{@render none(filtered ? m.workbench_agents_feed_no_match() : m.workbench_agents_none_title(), filtered)}
 {:else if mode === "dashboard"}

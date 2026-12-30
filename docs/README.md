@@ -45,6 +45,7 @@ Atlas boots a project's whole dev environment from one `atlas.yaml`: infra, serv
 
 | Page | Read it when you want to… |
 |---|---|
+| [What Atlas is](product.md) | know what Atlas is for, its words and the rules every change follows |
 | [Architecture](architecture.md) | read or change the code: crates, processes, sockets |
 | [Contributing](contributing.md) | set up a dev environment, run the checks, send a pull request |
 | [Releasing](release.md) | (maintainers) cut and publish a release |

@@ -113,7 +113,8 @@ async fn refresh_units(r: &Remote, p: &Priv<'_>, host: &str, target: &str) -> Re
     }
     step_marker("units");
     eprintln!(
-        "\x1b[36m▸\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
         t!(
             "cmd_crew_units_update_step",
             host = host,
@@ -189,19 +190,22 @@ async fn refresh_capture(p: &Priv<'_>, host: &str, target: &str) -> Result<()> {
     };
     if done.failed.is_none() {
         eprintln!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
             t!("cmd_crew_update_step_runner", host = host)
         );
     }
     if done.node_installed {
         eprintln!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
             t!("cmd_crew_update_step_node", host = host)
         );
     }
     if let Some(e) = done.failed {
         eprintln!(
-            "\x1b[33m◆\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
             t!(
                 "cmd_crew_update_capture_failed",
                 host = host,
@@ -212,7 +216,8 @@ async fn refresh_capture(p: &Priv<'_>, host: &str, target: &str) -> Result<()> {
     }
     if let Some(mb) = done.kept_mb {
         eprintln!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
             t!("cmd_crew_update_capture_kept", host = host, mb = mb)
         );
     }
@@ -249,7 +254,8 @@ impl AtlasCommand for UpdateArgs {
             Plan::Rollback => {
                 step_marker("restore");
                 eprintln!(
-                    "\x1b[36m▸\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
                     t!("cmd_crew_update_step_restore", host = host)
                 );
                 binary::rollback_script(binary::HEALTH_TIMEOUT_S)
@@ -258,7 +264,8 @@ impl AtlasCommand for UpdateArgs {
                 match (version, &self.binary) {
                     (Some(v), _) => {
                         eprintln!(
-                            "\x1b[36m▸\x1b[0m {}",
+                            "  {} {}",
+                            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
                             t!(
                                 "cmd_crew_update_step_stage",
                                 version = v.as_str(),
@@ -271,7 +278,8 @@ impl AtlasCommand for UpdateArgs {
                     }
                     (None, Some(path)) => {
                         eprintln!(
-                            "\x1b[36m▸\x1b[0m {}",
+                            "  {} {}",
+                            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
                             t!(
                                 "cmd_crew_update_step_upload",
                                 path = path.display().to_string(),
@@ -288,7 +296,8 @@ impl AtlasCommand for UpdateArgs {
         };
         step_marker("swap");
         eprintln!(
-            "\x1b[36m▸\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
             t!("cmd_crew_update_step_restart", service = SERVICE)
         );
         eprintln!("  {}", t!("cmd_crew_update_announced", server = host));
@@ -321,7 +330,10 @@ impl AtlasCommand for UpdateArgs {
             Plan::Rollback => None,
         };
         if let Some(warning) = binary::report(&o.stdout, expected) {
-            eprintln!("\x1b[33m◆\x1b[0m {warning}");
+            eprintln!(
+                "  {} {warning}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs)
+            );
         }
         // The helpers run the new binary now; their units are made level with it (never before: a failed swap rolled
         // back to a binary the old units still suit).
@@ -332,7 +344,8 @@ impl AtlasCommand for UpdateArgs {
         } = &plan
         {
             eprintln!(
-                "\x1b[33m◆\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Needs),
                 t!(
                     "cmd_crew_units_update_skipped",
                     host = host,
@@ -346,7 +359,8 @@ impl AtlasCommand for UpdateArgs {
             refresh_capture(&p, host, &self.ssh_target).await?;
         }
         println!(
-            "\x1b[32m✓\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
             t!(
                 "cmd_crew_update_done",
                 host = host,

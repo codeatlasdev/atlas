@@ -85,7 +85,10 @@ impl Ctx {
 }
 
 pub(super) fn step(msg: &str) {
-    eprintln!("\x1b[36m▸\x1b[0m {msg}");
+    eprintln!(
+        "  {} {msg}",
+        atlas_look::Out::stderr().mark(atlas_look::Mark::Live)
+    );
 }
 
 pub(super) fn die(code: i32, msg: &str) -> ! {

@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::{ToolEvent, ToolSink, classify_failure, codes};
-use crate::crew::run_events::{ChildKind, ItemState};
+use crate::engine_events::{ChildKind, ItemState};
 
 /// Asked with the prompt: without it omp forwards nothing of its sub-agents.
 pub(super) const SUBSCRIBE: &str =

@@ -22,7 +22,7 @@ Start with `atlas dev --status` (what is running and in what state) and `atlas v
 | Symptom | Cause and fix |
 |---|---|
 | `atlas dev needs an interactive terminal` (exit 2) | stdin or stdout is not a TTY. From scripts and agents use `atlas dev --status`, `--ci`, `--headless` or `--detach`. |
-| `atlas dev is already running (pid N)` | One instance per project directory. Attach with `atlas dev`, check with `atlas dev --status`, stop with `atlas down`. |
+| `atlas dev is already running (pid N)` | One instance per project directory. Attach with `atlas dev`, check with `atlas dev --status`, stop with `atlas dev stop`. |
 | `atlas.yaml: services.web.helth: unknown field` | A typo. Unknown keys are errors at every depth; the message suggests the right name. Run `atlas config check`. |
 | A service stays `starting`, then turns `failed` with `start timeout: …` | It is waiting on its `port`, `health` URL or `ready_log`. The sidebar note says what (`waiting for :3001 (12s)`). After `start_timeout` (default 60 s) it is marked `failed` with what it waited for; the process keeps running and turns `running` if the probe passes late. A port counts as open on `127.0.0.1` or `::1`. Fix the probe or the port, or raise `start_timeout`. |
 | A service is `failed` with `dependency X failed` | A dependency failed, exited non-zero or gave up restarting. Fix `X` first; its dependents start by themselves once their conditions hold, or restart them. |
@@ -59,15 +59,15 @@ The full table is in [Agent setup](agents.md#troubleshooting) and [MCP](mcp.md#t
 
 | Symptom | Cause and fix |
 |---|---|
-| `atlas desktop` cannot download the app | Check your connection and that the release for your CLI version exists. `atlas desktop --status` shows what is installed; `atlas desktop --install --latest` reinstalls. |
+| `atlas app` cannot download the app | Check your connection and that the release for your CLI version exists. `atlas app --status` shows what is installed; `atlas app --install --latest` reinstalls. |
 | `bun` or `node` not found inside the app (`exit 127: sh: 1: bun: not found` in the stack setup) | An app opened from Finder, the Dock or a Linux menu entry gets a bare environment. Atlas reads your login shell's environment at launch (as an interactive login shell, so `~/.bashrc`, `~/.zshrc` and `~/.config/fish/config.fish` count); the setup error shows the `PATH` Atlas used; Settings → Integrations → Shell & links → *Shell for your projects* shows what it found and has **Reload**. Restart a running stack after changing it. |
 | Terminals use the classic renderer with GPU on, and Settings says the terminal host is from an older Atlas | The daemon predates the app and could not be replaced live. Click **Restart terminal host** in Settings → Terminal when no terminal is busy. |
 | Linux: no sounds, and the app log (or `stderr.log`) has `GStreamer element autoaudiosink not found` | GStreamer's good plugins are not installed (the `.deb`, `.rpm`, Arch package and AppImage bring them; a hand-built or `--nodeps` install does not). Atlas then stays silent instead of starting an audio device WebKit cannot open. Install `gst-plugins-good` (`gstreamer1.0-plugins-good`, `gstreamer1-plugins-good`) and restart Atlas. |
-| Linux: the page froze at the first sound, `atlas desktop debug eval` never answers, and PipeWire runs without a session manager | Nothing routes audio streams (no WirePlumber or `pipewire-media-session`), so WebKit's audio sink waits for ever. Atlas probes for this at start and stays silent; start your session manager (`systemctl --user enable --now wireplumber`) and restart Atlas for sound. |
-| A terminal is blank right after opening | Turn off *Fast terminal (GPU)* in Settings → Terminal to compare with the xterm.js renderer, and file an issue with `atlas desktop debug logs` output. |
+| Linux: the page froze at the first sound, `atlas app debug eval` never answers, and PipeWire runs without a session manager | Nothing routes audio streams (no WirePlumber or `pipewire-media-session`), so WebKit's audio sink waits for ever. Atlas probes for this at start and stays silent; start your session manager (`systemctl --user enable --now wireplumber`) and restart Atlas for sound. |
+| A terminal is blank right after opening | Turn off *Fast terminal (GPU)* in Settings → Terminal to compare with the xterm.js renderer, and file an issue with `atlas app debug logs` output. |
 | A worktree was not deleted with its branch | The branch is unmerged, so Atlas keeps it (a toast says so). Delete it with `git branch -D` when you are sure. |
-| `atlas wt` or `atlas term` says the app is not running | They use `~/.atlas/desktop.sock`; open Atlas Desktop first. `atlas term` falls back to the local hostd when the app is closed. |
-| The app and CLI versions differ | `atlas update` brings both to the latest; **Update CLI and app** in the app does the same. Running stacks keep their version until `atlas down && atlas dev --detach`. |
+| `atlas work` or `atlas term` says the app is not running | They use `~/.atlas/desktop.sock`; open Atlas Desktop first. `atlas term` falls back to the local hostd when the app is closed. |
+| The app and CLI versions differ | `atlas update` brings both to the latest; **Update CLI and app** in the app does the same. Running stacks keep their version until `atlas dev stop && atlas dev --detach`. |
 
 ### Linux: lag, freezes or stale frames
 
@@ -77,18 +77,18 @@ Atlas Desktop on Linux paints through WebKitGTK and draws terminals with xterm.j
 # 0. What Atlas saw: session, display servers, NVIDIA driver and every WEBKIT_/GDK_/GSK_ variable set.
 grep "linux graphics" ~/.atlas/desktop/app.log | tail -1
 # What GTK, WebKit and its web processes printed (blank window, EGL, GStreamer), also in "Copy details".
-# Kept when Atlas starts from the launcher or `atlas desktop` (2 MiB, then the previous one is stderr.log.1);
+# Kept when Atlas starts from the launcher or `atlas app` (2 MiB, then the previous one is stderr.log.1);
 # from a terminal it prints there instead.
 tail -50 ~/.atlas/desktop/stderr.log
 
 # 1. Wayland + NVIDIA ("Error 71 (Protocol error)", blank window): costs nothing in speed.
-__NV_DISABLE_EXPLICIT_SYNC=1 atlas desktop
+__NV_DISABLE_EXPLICIT_SYNC=1 atlas app
 
 # 2. A flickering or blank window, "AcceleratedSurfaceDMABuf was unable to construct a complete framebuffer":
-WEBKIT_DISABLE_DMABUF_RENDERER=1 atlas desktop
+WEBKIT_DISABLE_DMABUF_RENDERER=1 atlas app
 
 # 3. Last resort (the window dies on resize): turns accelerated compositing off. Slow: every change repaints the window.
-WEBKIT_DISABLE_COMPOSITING_MODE=1 atlas desktop
+WEBKIT_DISABLE_COMPOSITING_MODE=1 atlas app
 ```
 
 Variables you set are left alone. Include the `linux graphics` line and which of the three helped when you report it.
@@ -96,9 +96,9 @@ Variables you set are left alone. Include the `linux graphics` line and which of
 ### Debugging a debug build
 
 ```bash
-atlas desktop debug info
-atlas desktop debug logs --level csp   # CSP violations
-atlas desktop debug shot /tmp/x.png
+atlas app debug info
+atlas app debug logs --level csp   # CSP violations
+atlas app debug shot /tmp/x.png
 ```
 
 ## Reporting a bug

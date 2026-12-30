@@ -1,0 +1,62 @@
+/** What a person does to computers, apart from the store so that nothing of it loads before it is shown. */
+import { toast } from "@codeatlasdev/ui";
+import { invoke } from "@tauri-apps/api/core";
+import { api, errText } from "#lib/api.ts";
+import { listen } from "@tauri-apps/api/event";
+import { dedupeBy } from "#lib/dedupe.ts";
+import { computers } from "./computers.svelte.ts";
+import type { Remembered } from "./runOn.ts";
+import type { AccessRequest, Computer } from "./types.ts";
+
+let listening = false;
+
+/** Reads the computers, and from the first time on again whenever the shell says they changed. */
+export async function load() {
+	if (!listening) {
+		listening = true;
+		void listen("computers://changed", () => void load());
+		void listen<AccessRequest>("computers://request", (e) => computers.requests.push(e.payload));
+	}
+	try {
+		const [list] = await Promise.all([invoke<Computer[]>("computers_list"), readRemembered()]);
+		computers.list = dedupeBy(list, (c) => c.id);
+		computers.error = undefined;
+		computers.ready = true;
+	} catch (e) {
+		computers.error = errText(e);
+	}
+}
+
+export function retry(id: string) {
+	void invoke("computer_retry", { id }).catch((e) => toast.error(errText(e)));
+}
+
+/** The person here says yes or no to the one that typed the code. */
+export async function answer(request: string, allow: boolean) {
+	computers.requests = computers.requests.filter((r) => r.request !== request);
+	await invoke("computer_confirm", { request, allow });
+}
+
+/** What was chosen before, from the settings: there before `Run on` is shown, so nothing moves under it. */
+async function readRemembered() {
+	const kept = (await api.settings()).runOn as Partial<Remembered> | undefined;
+	computers.remembered = { computer: kept?.computer ?? {}, same: kept?.same ?? {} };
+}
+
+async function remember(next: Remembered) {
+	computers.remembered = next;
+	await api.settingsPatch({ runOn: next });
+}
+
+export const choose = (key: string, computer: string) =>
+	remember({
+		computer: { ...computers.remembered?.computer, [key]: computer },
+		same: { ...computers.remembered?.same },
+	});
+
+/** The person said the project there is the same as this one. */
+export const confirmSame = (key: string, project: string) =>
+	remember({
+		computer: { ...computers.remembered?.computer },
+		same: { ...computers.remembered?.same, [key]: project },
+	});

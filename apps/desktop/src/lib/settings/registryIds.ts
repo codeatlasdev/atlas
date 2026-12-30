@@ -411,10 +411,22 @@ export const IDS = [
 				],
 			},
 			{
-				id: "ssh",
-				aliases: ["ssh"],
-				files: ["components/SshSettings.svelte"],
+				id: "computers",
+				aliases: ["computers", "ssh", "integrations/ssh"],
+				files: ["components/ComputersSettings.svelte", "components/SshHosts.svelte"],
 				groups: [
+					{
+						items: [{ id: "computers-list" }],
+					},
+					{
+						items: [{ id: "computers-add" }],
+					},
+					{
+						items: [{ id: "computers-share" }],
+					},
+					{
+						items: [{ id: "computers-access" }],
+					},
 					{
 						items: [{ id: "ssh-hosts" }],
 					},
@@ -504,12 +516,7 @@ export const IDS = [
 				files: ["crew/settings/serverPage/Permissions.svelte"],
 				groups: [
 					{
-						items: [
-							{ id: "crew-default-mode" },
-							{ id: "crew-allow-bypass" },
-							{ id: "crew-allow-full-bypass" },
-							{ id: "crew-policy" },
-						],
+						items: [{ id: "crew-default-mode" }, { id: "crew-allow-bypass" }, { id: "crew-policy" }],
 					},
 				],
 			},

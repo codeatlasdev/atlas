@@ -19,6 +19,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	let { groupId }: { groupId: string } = $props();
 
@@ -27,6 +28,17 @@
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId));
 	/** One agent, the default: another one is chosen in Settings, or inside the chat. */
 	const agent = $derived(agents.first());
+	/** With several computers, where `Run on` (loaded with the menu) says work of this folder starts. */
+	let there = $state<{ project?: string; target?: string | undefined }>({});
+	const target = $derived(computers.several ? (there.project === w?.id ? there.target : undefined) : w?.id);
+
+	function start(agent: string) {
+		if (!target) return;
+		if (target === w?.id) return void agents.launch(target, agent, { groupId, chat: false });
+		store.selected = target;
+		ws.select(target);
+		void agents.launch(target, agent, { chat: false });
+	}
 	const newTabKey = $derived(shortcutFor("workspace::NewTerminal"));
 
 	function openKind(kind: "services" | "logs" | "config") {
@@ -57,11 +69,17 @@
 		{m.crew_chat_header_terminal()}
 		<span class="kbd">{shortcutFor("workspace::NewTerminal") ?? ""}</span>
 	</DropdownMenuItem>
+	{#if w && computers.several}
+		<Lazy load={() => import("#lib/computers/RunOnSub.svelte")} props={{ projectId: w.id, there }} />
+	{/if}
 	{#if w && !w.hostId}
-		<Lazy load={() => import("./ChatMenu.svelte")} props={{ worktreeId: w.id, groupId }} />
+		<Lazy
+			load={() => import("./ChatMenu.svelte")}
+			props={{ worktreeId: w.id, groupId, target, problem: !target }}
+		/>
 	{/if}
 	{#if agent}
-		<DropdownMenuItem brandIcon onclick={() => w && agents.launch(w.id, agent.id, { groupId, chat: false })}>
+		<DropdownMenuItem brandIcon disabled={!target} onclick={() => start(agent.id)}>
 			{#snippet icon()}<AgentLogo agent={agent.id} bare />{/snippet}
 			{m.workbench_new_tab_menu_agent_terminal({ label: agent.label })}
 		</DropdownMenuItem>

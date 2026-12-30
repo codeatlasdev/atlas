@@ -1303,49 +1303,42 @@ fn starting_and_stopping_agents_need_act() {
     }
 }
 
-/// Full bypass is what answering a prompt amounts to and more: a phone with only `act` cannot set it by any door
-/// (`crewmate_set_approval`, `crewmate_update`, `crewmate_create`, a group's defaults); Bypass keeps its scopes.
+/// Bypass is what answering a prompt amounts to and more: a phone with only `act` cannot set it by any door
+/// (`crewmate_set_approval`, `crewmate_update`, `crewmate_create`, a group's defaults, the crew's settings). `full` is what an
+/// older phone calls it.
 #[test]
-fn setting_full_bypass_needs_approve_through_every_command_that_can_set_a_mode() {
+fn setting_bypass_needs_approve_through_every_command_that_can_set_a_mode() {
     use super::Scope;
     use crate::protocol::HostCmd;
     let scope = |cmd: Value| {
         let c: HostCmd = serde_json::from_value(cmd).unwrap();
         super::required_scope(&c)
     };
+    let new = |key: &str, mode: &str| json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", key: mode}});
+    let doors = |mode: &str| {
+        [
+            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": mode}}),
+            new("mode", mode),
+            new("approval", mode),
+            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": mode}}}),
+            json!({"cmd": "crew_settings_set", "args": {"default_approval": mode}}),
+        ]
+    };
+    for mode in ["bypass", "auto", "full"] {
+        for door in doors(mode) {
+            assert_eq!(scope(door.clone()), Ok(Scope::Approve), "{door}");
+        }
+    }
+    for door in doors("edits") {
+        assert_eq!(scope(door.clone()), Ok(Scope::Act), "{door}");
+    }
+    let allow = |on: bool| json!({"cmd": "crew_settings_set", "args": {"allow_bypass": on}});
+    assert_eq!(scope(allow(true)), Ok(Scope::Approve));
+    assert_eq!(scope(allow(false)), Ok(Scope::Act));
     assert_eq!(
-        scope(json!({"cmd": "crewmate_set_approval", "args": {"id": "c", "mode": "full"}})),
+        scope(json!({"cmd": "crewmate_set_approval", "args": {"id": "c", "mode": "ask"}})),
         Ok(Scope::Approve)
     );
-    for (full, other) in [
-        (
-            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "full"}}),
-            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "full"}}),
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "approval": "full"}}),
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude"}}),
-        ),
-        (
-            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "full"}}}),
-            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "bypass"}}}),
-        ),
-        (
-            json!({"cmd": "crew_settings_set", "args": {"default_approval": "full"}}),
-            json!({"cmd": "crew_settings_set", "args": {"default_approval": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": true}}),
-            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": false}}),
-        ),
-    ] {
-        assert_eq!(scope(full.clone()), Ok(Scope::Approve), "{full}");
-        assert_eq!(scope(other.clone()), Ok(Scope::Act), "{other}");
-    }
 }
 
 /// Worktrees: any phone may LIST them (`read`), only `act` creates or removes one, and none of the three
@@ -1420,7 +1413,7 @@ async fn a_phone_manages_worktrees_and_launches_an_agent_in_one_with_the_desktop
     git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["remote", "set-head", "origin", "main"]);
-    let id = crate::worktrees::registry::id_for(&repo);
+    let id = atlas_work::worktrees::registry::id_for(&repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     std::fs::write(
         hostd.join("desktop/projects.json"),
@@ -1621,7 +1614,7 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
     std::fs::write(repo.join("f.txt"), "x\n").unwrap();
     git(repo, &["add", "."]);
     git(repo, &["commit", "-qm", "base"]);
-    let id = crate::worktrees::registry::id_for(repo);
+    let id = atlas_work::worktrees::registry::id_for(repo);
     std::fs::create_dir_all(hostd.join("desktop")).unwrap();
     // Appended: a test may register a second project in the same hostd dir.
     let registry = hostd.join("desktop/projects.json");
@@ -1636,10 +1629,10 @@ async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, st
         json!({"workspaceDir": hostd.join("wts"), "branchPrefix": "none"}).to_string(),
     )
     .unwrap();
-    let made = crate::worktrees::local::create(
+    let made = atlas_work::worktrees::local::create(
         hostd,
         &id,
-        crate::worktrees::local::CreateReq {
+        atlas_work::worktrees::local::CreateReq {
             name: Some("task".into()),
             base: None,
         },

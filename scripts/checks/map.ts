@@ -74,6 +74,7 @@ export const AREAS: Record<string, string[]> = {
 	// The repo's own scripts, release helpers and everything their tests read.
 	scripts: [
 		"scripts/**",
+		"package.json", // names the scripts; a dependency changes bun.lock too, which no area claims
 		"crates/atlas-host/data/agui/**", // scripts/agui validates hostd's AG-UI streams against the pinned schema
 		"testdata/agui/**",
 		".claude/**", // agent guard wiring, read by scripts/agent-guard*.test.ts; .claude/skills is checked by agents-md.test.ts

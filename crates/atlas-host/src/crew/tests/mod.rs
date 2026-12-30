@@ -153,6 +153,8 @@ mod automations;
 #[cfg(unix)]
 mod budget;
 #[cfg(unix)]
+mod bypass;
+#[cfg(unix)]
 mod capabilities;
 #[cfg(unix)]
 mod capabilities_engines;
@@ -237,8 +239,6 @@ pub(crate) mod fixture;
 #[cfg(unix)]
 mod follow_up;
 #[cfg(unix)]
-mod full_bypass;
-#[cfg(unix)]
 mod github_app;
 #[cfg(unix)]
 mod github_e2e;
@@ -289,6 +289,8 @@ mod omp_mcp;
 #[cfg(unix)]
 mod org;
 #[cfg(unix)]
+mod own_computer;
+#[cfg(unix)]
 mod owner_only;
 #[cfg(unix)]
 mod pause;
@@ -328,6 +330,8 @@ mod run_events;
 mod run_record;
 #[cfg(unix)]
 mod secrets;
+#[cfg(unix)]
+mod side_answer;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

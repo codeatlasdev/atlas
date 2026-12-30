@@ -1,9 +1,9 @@
 // bun scripts/heavy.ts <cmd...>: run a heavy job (cargo build, the gate, a bench) as the only one of its kind here.
-// With an atlas that has the machine-wide queue (`atlas run --heavy`, probed with `atlas heavy status`), the job goes through
+// With an atlas that has the machine-wide queue (`atlas run --heavy`, probed with `atlas heavy status`, the old words, which every released atlas knows), the job goes through
 // it: at most N heavy jobs at once across every worktree and agent (default min(cores/2, GB of memory/8); ATLAS_HEAVY_SLOTS or heavy.slots
 // in ~/.atlas/config.json), first come first served, under `nice`, after the load
 // and memory pressure drop (ATLAS_HEAVY_MAXLOAD, ATLAS_HEAVY_MINMEM, ATLAS_HEAVY_WAIT), with CARGO_BUILD_JOBS capped.
-// `atlas heavy status` shows who runs and who waits (crates/atlas-core/src/heavy.rs).
+// `atlas machine queue status` shows who runs and who waits (crates/atlas-core/src/heavy.rs).
 // An installed atlas that predates the queue, or none at all, gets the per-user fallback below: one job at a
 // time per user (a lock), started when the 5-minute load is under ATLAS_HEAVY_MAXLOAD (default: 0.75 * the number of
 // CPUs) and, on macOS and Linux, at least ATLAS_HEAVY_MINMEM percent of memory is free (default 20), under `nice`. Several

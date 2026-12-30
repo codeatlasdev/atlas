@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
-use super::adapter::{self, Adapter};
-use super::driver::{Message, Setting, uuid};
+use super::adapter::{self, Adapter, AdapterRef};
+use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
 use super::pictures;
 use super::record::{self, Record, SendState, Unreadable};
@@ -15,8 +15,8 @@ use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, upload};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The most of a conversation another engine is handed, in bytes.
 const CARRY_MAX: usize = 60_000;
@@ -24,11 +24,18 @@ const CARRY_MAX: usize = 60_000;
 pub(super) type Answered = Result<Value, Failure>;
 
 pub(super) fn bins(hub: &Hub) -> Arc<Bins> {
-    hub.chat
-        .bins
-        .lock()
-        .clone()
-        .unwrap_or_else(|| Arc::new(|agent: &str| crate::agents::launch::resolve_bin(agent)))
+    if let Some(bins) = hub.chat.bins.lock().clone() {
+        return bins;
+    }
+    let home = home(hub);
+    Arc::new(move |agent: &str| {
+        let command = adapter::of(&home, agent).and_then(|a| a.command().map(String::from));
+        match command {
+            Some(command) => atlas_core::login_env::which(&command)
+                .ok_or_else(|| format!("{command} is not installed (not on PATH)")),
+            None => crate::agents::launch::resolve_bin(agent),
+        }
+    })
 }
 
 pub(super) fn home(hub: &Hub) -> PathBuf {
@@ -40,8 +47,8 @@ pub(super) fn home(hub: &Hub) -> PathBuf {
     })
 }
 
-fn adapter_of(agent: &str) -> Result<&'static dyn Adapter, Failure> {
-    adapter::of(agent).ok_or_else(|| {
+fn adapter_of(hub: &Hub, agent: &str) -> Result<AdapterRef, Failure> {
+    adapter::of(&home(hub), agent).ok_or_else(|| {
         fail(
             error::UNKNOWN_ENGINE,
             json!({ "agent": agent }),
@@ -101,18 +108,22 @@ pub(super) fn chat(hub: &Arc<Hub>, conversation: &str) -> Result<Arc<Chat>, Fail
     }
     let record =
         record::read(&hub.dir, conversation).map_err(|why| unreadable(conversation, &why))?;
-    let adapter = adapter_of(&record.agent)?;
+    let adapter = adapter_of(hub, &record.agent)?;
     let chat = Chat::new(hub, adapter, record, bins(hub));
     open.insert(conversation.to_string(), chat.clone());
     Ok(chat)
 }
 
 pub(super) fn summary(record: &Record) -> Value {
-    json!({
+    let mut v = json!({
         "conversation": record.conversation, "agent": record.agent, "cwd": record.cwd,
         "session_id": record.session_id, "running": record.running.is_some(),
         "queued": record.queue.len(), "released": record.released, "updated_ms": record.updated_ms,
-    })
+    });
+    if let Some(title) = &record.title {
+        v["title"] = title.clone().into();
+    }
+    v
 }
 
 fn view(inner: &Inner) -> Value {
@@ -171,8 +182,9 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             peek,
         } => {
             // Bringing a session in reads a whole file and writes the thread.
-            let hub = hub.clone();
-            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek)).await
+            let (hub, origin) = (hub.clone(), origin.to_string());
+            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek, &origin))
+                .await
         }
         Cmd::ChatTrust {
             dir,
@@ -265,10 +277,11 @@ fn open(
     cwd: Option<PathBuf>,
     session_id: Option<String>,
     peek: bool,
+    origin: &str,
 ) -> Answered {
     let conversation = match conversation {
         Some(id) => id,
-        None => create(hub, agent, cwd, session_id)?,
+        None => create(hub, agent, cwd, session_id, origin)?,
     };
     let chat = chat(hub, &conversation)?;
     chat.with(hub, |inner, cx, _| {
@@ -288,9 +301,10 @@ fn create(
     agent: Option<String>,
     cwd: Option<PathBuf>,
     session_id: Option<String>,
+    origin: &str,
 ) -> Result<String, Failure> {
     let agent = agent.unwrap_or_default();
-    let adapter = adapter_of(&agent)?;
+    let adapter = adapter_of(hub, &agent)?;
     let cwd = cwd.unwrap_or_default();
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err(fail(
@@ -331,7 +345,17 @@ fn create(
         ));
     }
     let resumable = session_id.is_some();
+    // A new chat goes on with what the person last chose for this engine, whatever the project.
+    let last = record::all(&hub.dir)
+        .into_iter()
+        .filter(|r| r.agent == agent)
+        .max_by_key(|r| r.updated_ms)
+        .unwrap_or_default();
     let record = Record {
+        model: last.model,
+        effort: last.effort,
+        // The mode is a person's word: an agent does not open a chat that is let do more than it is.
+        mode: last.mode.filter(|_| !origin.starts_with("agent:")),
         conversation: crate::paths::new_id(),
         agent,
         cwd,
@@ -374,9 +398,12 @@ pub(super) fn in_terminal(conversation: &str, session: &str, holder: handoff::Ho
     )
 }
 
-/// Whether a turn of this chat may start: the folder is trusted and no terminal has the session.
+/// Whether a turn of this chat may start: the folder is trusted (or the chat is in Bypass) and no terminal has the session.
 pub(super) fn may_start(hub: &Hub, inner: &Inner) -> Result<(), Failure> {
-    trusted(hub, inner.adapter, &inner.record.cwd)?;
+    // Bypass asks leave for nothing, a folder's hooks and servers included.
+    if !inner.bypasses() {
+        trusted(hub, inner.adapter.as_ref(), &inner.record.cwd)?;
+    }
     if let Some(session) = &inner.record.session_id
         && let Some(holder) = handoff::terminal_holding(hub, session)
     {
@@ -433,10 +460,15 @@ fn trust_folder(
             "the folder to trust must exist",
         ));
     }
-    let adapters: Vec<&dyn Adapter> = match agent {
-        Some(agent) => vec![adapter_of(agent)?],
-        None => adapter::ALL.to_vec(),
+    let chosen: Vec<AdapterRef> = match agent {
+        Some(agent) => vec![adapter_of(hub, agent)?],
+        None => adapter::ALL
+            .iter()
+            .cloned()
+            .chain(adapter::acp(&home(hub)))
+            .collect(),
     };
+    let adapters: Vec<&dyn Adapter> = chosen.iter().map(AsRef::as_ref).collect();
     let mut listing = trust::list(&hub.dir, &adapters, dir, &home(hub));
     if !dry_run {
         // The yes is to what was shown, not to what is there by now.
@@ -691,7 +723,8 @@ fn options(
             (Setting::Mode, mode, can.modes, "switch the permission mode"),
         ] {
             let Some(value) = value else { continue };
-            if !able || !inner.set(what, &value, out) {
+            let known = what != Setting::Mode || inner.modes().contains(&value);
+            if !able || !known || !inner.set(what, &value, out) {
                 return Err(error::unsupported(&inner.record.agent, name));
             }
             match what {
@@ -700,6 +733,9 @@ fn options(
                 Setting::Mode => inner.record.mode = Some(value),
             }
             inner.save(cx.hub);
+        }
+        if inner.bypasses() {
+            inner.allow_waiting(cx.hub, out);
         }
         Ok(json!({"options": inner.options_value(), "capabilities": inner.adapter.capabilities()}))
     })
@@ -737,7 +773,7 @@ async fn switch(
     model: Option<String>,
     dry_run: bool,
 ) -> Answered {
-    let adapter = adapter_of(agent)?;
+    let adapter = adapter_of(hub, agent)?;
     bins(hub)(agent).map_err(|why| error::missing(agent, &why))?;
     let chat = chat(hub, conversation)?;
     let (answer, old) = chat.with(hub, |inner, cx, _| {
@@ -763,7 +799,7 @@ async fn switch(
         if dry_run {
             return Ok((answer, None));
         }
-        let before = (inner.record.clone(), inner.adapter);
+        let before = (inner.record.clone(), inner.adapter.clone());
         let from = std::mem::replace(&mut inner.record.agent, agent.into());
         if let Some(session) = inner.record.session_id.take() {
             inner.record.previous.push((from.clone(), session));
@@ -773,9 +809,14 @@ async fn switch(
         inner.record.imported = 0;
         inner.record.model = model;
         inner.record.effort = None;
-        inner.record.mode = None;
+        // The modes every engine has go along; the others are the old engine's own.
+        inner.record.mode = inner
+            .record
+            .mode
+            .take()
+            .filter(|m| [MANUAL, BYPASS].contains(&m.as_str()));
         inner.record.carry = (!words.is_empty()).then_some(carry);
-        inner.change_engine(adapter);
+        inner.change_engine(adapter.clone());
         if !inner.save(cx.hub) {
             inner.record = before.0;
             inner.change_engine(before.1);

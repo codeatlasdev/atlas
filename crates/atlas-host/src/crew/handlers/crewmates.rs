@@ -14,8 +14,8 @@ use super::super::store::{
 };
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// `crew.project.folder_outside`: `path` is a folder project of a crewmate that runs as its own Linux user, outside the
 /// crewmate's directory, where the spawn helper starts it only (`check_cwd`).
@@ -105,9 +105,6 @@ pub(super) fn parse_mode(
     if mode == Mode::Bypass && !settings.allow_bypass {
         return Err("bypass is not allowed on this crew".into());
     }
-    if mode == Mode::Full && !settings.allow_full_bypass {
-        return Err("full bypass is not allowed on this crew".into());
-    }
     Ok(mode)
 }
 
@@ -195,7 +192,12 @@ pub(crate) fn list(hub: &Hub) -> Result<Value, String> {
         .into_iter()
         .map(|b| crewmate_json_in(hub, b, Some(&org)))
         .collect();
-    Ok(json!({ "crewmates": list, "paused": hub.crew.is_paused() }))
+    let mut v = json!({ "crewmates": list, "paused": hub.crew.is_paused() });
+    // A crew server is always on; a person's own computer says it is not, and when it last was off.
+    if !hub.crew_host {
+        v["host"] = crate::crew::place::state(&hub.dir);
+    }
+    Ok(v)
 }
 
 /// One crewmate as every client reads it (`crewmate_list`, and the reply of `crewmate_set_approval`).

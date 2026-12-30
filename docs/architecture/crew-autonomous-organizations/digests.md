@@ -259,7 +259,7 @@ Each is a test in a real hostd with fake engines and a real store (`crew/tests/d
 2. `scan_tasks`, `read_lines_since`; `crew/digest/{value,scope,config,job,text,handlers}`; `Report::digest`; the four commands, the push, the cap, the phone scopes, `client.rs`, `server.rs`, `lab/mod.rs`, `commands.json`.
 3. `atlas hostd --crew-value` and `atlas crew value`.
 4. Desktop settings and list, phone page, i18n en and pt-BR.
-5. Docs, pt-BR, CHANGELOG; the checks above, `atlas run --heavy` for cargo, the Windows type-check, one visual pass in an invisible desktop instance.
+5. Docs, pt-BR, CHANGELOG; the checks above, `atlas work run --heavy` for cargo, the Windows type-check, one visual pass in an invisible desktop instance.
 
 ## Revisions after the go (2026-12-09)
 

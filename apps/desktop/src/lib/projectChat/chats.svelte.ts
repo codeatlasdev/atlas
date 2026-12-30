@@ -9,6 +9,7 @@ import type { Anchor } from "#lib/chat/scroll.ts";
 import type { Engine } from "#lib/chat/picker.ts";
 import { wallTitle } from "#lib/chat/wall.ts";
 import { dedupeBy } from "#lib/dedupe.ts";
+import { saveDraft, type Draft } from "#lib/chat/draft.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
 import { api, errText } from "#lib/api.ts";
 import { host, hostCall } from "#lib/host.ts";
@@ -195,6 +196,10 @@ export interface ChatSummary {
 	unreadable?: string;
 	agent: string;
 	session_id: string | null;
+	/** The folder it works in. */
+	cwd?: string;
+	/** The first line of its first message. */
+	title?: string;
 	running: boolean;
 	updated_ms: number;
 }
@@ -236,7 +241,7 @@ export function showChat(worktreeId: string, agent: string, conversation: string
 export async function openChat(
 	worktreeId: string,
 	agent: string,
-	opts: { session?: string; prompt?: string; groupId?: string } = {},
+	opts: { session?: string; prompt?: string; groupId?: string; draft?: () => Draft } = {},
 ): Promise<Tab | undefined> {
 	const w = ws.worktree(worktreeId);
 	if (!w) return;
@@ -246,6 +251,8 @@ export async function openChat(
 			cwd: w.path,
 			...(opts.session ? { session_id: opts.session, peek: false } : {}),
 		});
+		// Before the tab shows: its box reads the draft when it appears.
+		if (opts.draft) saveDraft(conversation, opts.draft());
 		const tab = showChat(worktreeId, agent, conversation, opts.groupId);
 		if (opts.prompt) {
 			const c = liveChat(conversation).conversation;

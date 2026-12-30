@@ -14,6 +14,11 @@ use image::{ImageFormat, ImageReader};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::record;
+use super::session::{Inner, map};
+use crate::engine_events::RunEvent;
+use crate::server::Hub;
+
 /// Past either a picture is only named: it is not kept.
 const MAX_BYTES: usize = 20 * 1024 * 1024;
 const MAX_PIXELS: u64 = 40_000_000;
@@ -256,6 +261,38 @@ pub(crate) fn read(chat: &Path, hash: &str, thumb: bool) -> Value {
     let media =
         image::guess_format(&bytes).map_or("application/octet-stream", |f| f.to_mime_type());
     json!({"state": "ready", "media": media, "data": STANDARD.encode(bytes)})
+}
+
+impl Inner {
+    /// The event of a call with its output; the pictures of the result become files and references.
+    pub(super) fn emit_call(
+        &mut self,
+        hub: &Hub,
+        event: RunEvent,
+        detail: Value,
+        pictures: &[Value],
+    ) {
+        let origin = match &event {
+            RunEvent::ToolEnded { tool, .. } => tool.as_str(),
+            _ => "",
+        };
+        let kept = self.keep(hub, pictures, origin);
+        let mut extra = map("detail", detail);
+        if !kept.is_empty() {
+            extra.insert("pictures".into(), kept.into());
+        }
+        self.emit(hub, event, extra);
+    }
+
+    pub(super) fn keep(&self, hub: &Hub, sources: &[Value], origin: &str) -> Vec<Value> {
+        let Some(chat) = record::dir(&hub.dir, &self.record.conversation) else {
+            return Vec::new();
+        };
+        sources
+            .iter()
+            .filter_map(|source| keep(&chat, source, origin))
+            .collect()
+    }
 }
 
 #[cfg(test)]

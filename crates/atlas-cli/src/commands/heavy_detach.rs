@@ -1,5 +1,5 @@
-//! Submit and wait as two calls (#1460): `atlas run --heavy --detach` starts the queued job in a process of its own
-//! and returns its id at once; `atlas heavy wait <id>` reads what became of it, so a tool deadline never ends the wait
+//! Submit and wait as two calls (#1460): `atlas work run --heavy --detach` starts the queued job in a process of its own
+//! and returns its id at once; `atlas machine queue wait <id>` reads what became of it, so a tool deadline never ends the wait
 //! of a job, and asking again never starts it twice. The job ends with its owner: the session that submitted it.
 
 use std::fs;
@@ -16,7 +16,7 @@ use super::heavy::{RunArgs, label_of};
 
 /// Set in the detached process: the id of the record it writes its result to.
 pub(super) const ENV_DETACHED: &str = "ATLAS_HEAVY_DETACHED";
-/// Exit code of `atlas heavy wait` when the time is up and the job still waits or runs (`EX_TEMPFAIL`).
+/// Exit code of `atlas machine queue wait` when the time is up and the job still waits or runs (`EX_TEMPFAIL`).
 const EXIT_WAITING: i32 = 75;
 /// Records and logs older than this are removed at the next submit.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -47,7 +47,7 @@ struct Record {
     cancelled: bool,
 }
 
-/// What `atlas heavy wait` answers.
+/// What `atlas machine queue wait` answers.
 #[derive(Debug, Serialize)]
 struct Answer<'a> {
     id: &'a str,
@@ -137,7 +137,7 @@ fn prune() {
     }
 }
 
-/// Start `args` in a detached `atlas run --heavy` and print its id.
+/// Start `args` in a detached `atlas work run --heavy` and print its id.
 pub(super) fn submit(args: &RunArgs) -> Result<i32> {
     let owner = match args.owner_pid {
         Some(pid) => Some((
@@ -157,7 +157,7 @@ pub(super) fn submit(args: &RunArgs) -> Result<i32> {
     open.create(true).append(true);
     let out = atlas_core::sys::owner_only(&mut open).open(&log)?;
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
-    cmd.args(["run", "--heavy", "--label", &label]);
+    cmd.args(["work", "run", "--heavy", "--label", &label]);
     if args.no_nice {
         cmd.arg("--no-nice");
     }
@@ -185,16 +185,17 @@ pub(super) fn submit(args: &RunArgs) -> Result<i32> {
         atlas_core::fs::Mode::Exact(0o600),
     )?;
     if args.json {
-        let wait = format!("atlas heavy wait {id} --timeout 300 --json");
+        let wait = format!("atlas machine queue wait {id} --timeout 300 --json");
         println!(
             "{}",
             serde_json::json!({"id": id, "label": label, "log": log, "wait": wait})
         );
     } else {
-        println!(
-            "{}",
-            t!("cmd_misc_heavy_detached", label = &label, id = &id)
-        );
+        let out = atlas_look::Out::stdout();
+        let said = t!("cmd_misc_heavy_detached", label = &label, id = &id);
+        println!("{}", out.said(atlas_look::Mark::Live, &said));
+        let wait = format!("atlas machine queue wait {id} --timeout 300");
+        println!("{}", out.next(&wait, ""));
     }
     Ok(0)
 }
@@ -248,7 +249,7 @@ fn answer(r: &Record) -> Option<Answer<'_>> {
     None
 }
 
-/// `atlas heavy wait <id>`: the result, or after `timeout` seconds where the job stands.
+/// `atlas machine queue wait <id>`: the result, or after `timeout` seconds where the job stands.
 pub(super) async fn wait(id: &str, timeout: u64, json: bool) -> Result<i32> {
     if read(id).is_none() {
         eprintln!("{}", t!("cmd_misc_heavy_wait_unknown", id = id));

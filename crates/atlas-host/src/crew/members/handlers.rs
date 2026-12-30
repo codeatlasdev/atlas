@@ -22,7 +22,7 @@ use atlas_core::progress::Coded;
 const MAX_NAME: usize = 64;
 
 pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
@@ -354,7 +354,7 @@ fn add(
     let invited_by = Actor::of(hub, origin).id;
     let id = format!(
         "m-{}",
-        crate::paths::random_hex(4).map_err(|e| e.to_string())?
+        atlas_core::sys::random_hex(4).map_err(|e| e.to_string())?
     );
     let member = Member {
         id,

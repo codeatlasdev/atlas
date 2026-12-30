@@ -142,6 +142,7 @@ pub(crate) fn recover(hub: &Hub) {
             match t.state {
                 // A task queued while a successor held recovery back is in the runner already.
                 TaskState::Queued if super::is_known(hub, &crewmate.id, &t.id) => {}
+                TaskState::Queued if super::side::resume(hub, &crewmate.id, &t) => {}
                 TaskState::Queued => enqueue_recovered(hub, crewmate, t),
                 TaskState::Running => {
                     if taken.contains(&t.id) {

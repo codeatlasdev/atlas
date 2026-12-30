@@ -26,7 +26,7 @@
 //!   ([`Hub::broadcast_task`](crate::server::Hub::broadcast_task)).
 //! * **The plan is a snapshot.** A `plan` event is the whole checklist (at most 50 items of 160 characters, the crewmate's
 //!   secrets scrubbed), so the latest one wins; the same list is not pushed twice, and an empty `items` clears it. It
-//!   comes from the engine's own plan tool, normalized by [`run_plan`](crate::crew::run_plan).
+//!   comes from the engine's own plan tool, normalized by [`engine_events`](crate::engine_events).
 //! * **Never the call itself.** `summary` is one line of at most 80 characters (the command, the path), the crewmate's
 //!   secrets scrubbed first; the call's input never travels, and a held call is named by its request id and its tool
 //!   only. What a held call is for is `agent_approval`, which needs the `approve` scope.
@@ -45,238 +45,30 @@
 mod chat;
 mod picture;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::events;
-use super::run_plan::PlanItem;
 use super::store::{Task, TaskState, now_s};
+use crate::engine_events::{MAX_TEXT, PlanItem, RunEvent};
 use crate::protocol::PUSH_RUN_EVENTS;
 use crate::server::Hub;
 
-pub(crate) use chat::{delegated, doing};
+pub(crate) use chat::delegated;
 pub(crate) use picture::{engine_file, pictured};
 
 /// The longest a `summary` is, in characters.
 pub(crate) const MAX_SUMMARY: usize = 80;
-/// The longest final reply an event carries, in characters.
-pub(crate) const MAX_TEXT: usize = 2000;
 /// How many events `crew_run_since` returns when the client names no limit.
 const DEFAULT_PAGE: usize = 200;
 /// The most events one `crew_run_since` returns.
 const MAX_PAGE: usize = 500;
 /// How many tasks the in-memory counters hold before the settled ones are dropped (they are read back from the file).
 const KEEP: usize = 4096;
-
-/// One event of a task's run. Serialized as `{"type": ..., ...}`: the `event` of a `crew_run` push.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum RunEvent {
-    ToolStarted {
-        call_id: String,
-        tool: String,
-        summary: Option<String>,
-        /// What the call does, whatever the engine names its tool: `read`, `edit`, `write`, `run`, `search`, `fetch`,
-        /// `browse`, `delegate`, `plan`. Absent for any other.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        verb: Option<&'static str>,
-        /// What it does it to, when that is not the `summary` (a search: its words, not the folder).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        object: Option<String>,
-        /// The call (of a sub-agent's delegating tool) this one runs inside; absent for the agent's own calls.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent: Option<String>,
-    },
-    ToolEnded {
-        call_id: String,
-        tool: String,
-        /// `null`: the engine did not say how the call ended.
-        ok: Option<bool>,
-        /// `null`: the start was not seen.
-        duration_ms: Option<u64>,
-        summary: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent: Option<String>,
-        /// The files the call changed, with the line counts its input shows. Paths and counts only, never lines.
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        files: Vec<FileDelta>,
-    },
-    ApprovalHeld {
-        req: String,
-        tool: String,
-        /// Unix seconds: when a call nobody answered is denied.
-        expires_at: u64,
-    },
-    ApprovalResolved {
-        req: String,
-        /// `allow`, `deny` or `timeout`.
-        decision: String,
-        /// Who decided: `person`, `policy`, `mode`, `grant` (the audit's `source`); `none` for a timeout.
-        source: String,
-    },
-    Phase {
-        phase: &'static str,
-        /// With `waiting`: what the task waits on. `card`: parked on a card, the agent's turn is over. `call`, `question`
-        /// and `child`: the turn is still open, held on a tool call, a question of the agent or a delegated task. Absent
-        /// for every other phase and for a client that knows nothing of it.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        on: Option<&'static str>,
-    },
-    Text {
-        text: String,
-    },
-    /// The agent's checklist as it stands (a whole snapshot, see [`run_plan`](super::run_plan)).
-    Plan {
-        items: Vec<PlanItem>,
-    },
-    /// The engine is waiting out a provider error before trying again (Claude's `system/api_retry`): a client says "rate
-    /// limited, retrying in 40 s" or "plan limit, resets 14:00" instead of a spinner.
-    Retrying {
-        why: String,
-        attempt: u64,
-        max: u64,
-        delay_ms: u64,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        resets_at: Option<u64>,
-    },
-    /// The engine of a running task has sent no event for `secs` seconds: a client says so instead of a spinner.
-    Stalled {
-        secs: u64,
-    },
-    /// A message of the agent that is complete. `id` is the `message_id` of its `crew_text` chunks.
-    Message {
-        id: String,
-        /// Secrets scrubbed, at most [`MAX_TEXT`] characters.
-        text: String,
-        truncated: bool,
-        /// The turn's answer: said only by an engine adapter that knows the turn ended with it.
-        last: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent: Option<String>,
-    },
-    /// The model started or stopped thinking. Never the thought.
-    Reasoning {
-        id: String,
-        done: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        ms: Option<u64>,
-    },
-    /// A sub-agent, a delegated task or background work of the run, one event per change of state; the same `id`
-    /// replaces.
-    Child {
-        id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent: Option<String>,
-        kind: ChildKind,
-        /// Who does it: the crewmate's or the sub-agent's name.
-        name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-        /// The child's own run, when it has one to open (`crew_run_since`).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        task: Option<ChildTask>,
-        state: ItemState,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        result: Option<String>,
-    },
-    /// Something that happened to the run that is not a step: `compaction`, `retry_fallback`, `session_restarted`,
-    /// `dialog_cancelled`. The client writes the words from `code` and `params`.
-    Notice {
-        code: String,
-        params: BTreeMap<String, String>,
-    },
-    /// A picture of the task, by reference (`picture`): never its bytes.
-    Picture {
-        /// SHA-256 of the file: the same picture is one picture. Absent with a `state`.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        hash: Option<String>,
-        /// What `crewmate_attachment` asks for it by; absent with a `state`.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        /// `too_big` or `failed`: the call had a picture that is not kept.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        state: Option<&'static str>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        mime: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        width: Option<u32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        height: Option<u32>,
-        bytes: u64,
-        /// `person` (sent with the task), `browser` (a capture or a browser tool), `read` (a file the agent read),
-        /// `tool` (any other tool's result).
-        origin: &'static str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        alt: Option<String>,
-        /// The page, file or device it is of: two pictures of one target can be compared.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        target: Option<String>,
-        /// The call it came from, or that was running when it arrived.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        call_id: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent: Option<String>,
-    },
-    /// How full the model's context is, in tokens.
-    Context {
-        used: u64,
-        max: u64,
-    },
-}
-
-/// One file a call changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct FileDelta {
-    pub path: String,
-    pub op: FileOp,
-    /// Absent: the call's input does not show it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub added: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub removed: Option<u32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum FileOp {
-    Added,
-    Edited,
-    Deleted,
-    Renamed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ChildKind {
-    Subagent,
-    Delegation,
-    Background,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ItemState {
-    Running,
-    Waiting,
-    Done,
-    Failed,
-    Cancelled,
-    Unknown,
-}
-
-/// Where a delegated child runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct ChildTask {
-    pub crewmate_id: String,
-    pub task_id: String,
-}
 
 /// The phases of a task that are over.
 fn settled(phase: &str) -> bool {

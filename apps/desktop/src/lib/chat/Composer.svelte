@@ -1,7 +1,8 @@
 <!--
 	The message box (contract §5). The draft and its pictures survive a restart; `/` lists commands, `@` files, the up
-	arrow walks what was sent. While the agent works, Enter queues and the box says so; Stop and Escape stop. A signed-out
-	engine or a read-only conversation is said above the box, with the way out, before anything is sent.
+	arrow walks what was sent. While the agent works, Enter steers the running turn where the engine can (the primary modifier with Enter
+	queues for after), else Enter queues; the line under the box says which before the key is pressed. Stop and Escape
+	stop. A signed-out engine or a read-only conversation is said above the box, with the way out, before anything is sent.
 -->
 <script lang="ts" module>
 	import type { Attachment as Held } from "./draft.ts";
@@ -30,6 +31,7 @@
 	import { toast } from "@codeatlasdev/ui";
 	import { atHits, completeAt, pushHistory, slashHits } from "./composer.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { kbd, primaryKey } from "#lib/keys.ts";
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { hydrateDraft, loadDraft, saveDraft, type Attachment, type Draft } from "./draft.ts";
@@ -66,6 +68,7 @@
 		onedit,
 		pictures: takesPictures = true,
 		onsendnow,
+		onsteer,
 		onresume,
 		placeholder: own,
 		above,
@@ -104,6 +107,8 @@
 		pictures?: boolean | undefined;
 		/** Only where the engine can be steered. */
 		onsendnow?: ((q: Queued) => void) | undefined;
+		/** Adds what is written to the running turn. Only where the engine can be steered. */
+		onsteer?: ((text: string, images: Attachment[]) => unknown) | undefined;
 		onresume?: (() => void) | undefined;
 		/** The place's own words for the empty box. */
 		placeholder?: string | undefined;
@@ -153,12 +158,16 @@
 		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
 	);
 	const said = $derived(says?.(text, images.length));
+	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
+	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
 		own ??
 			(answering
 				? m.chat_placeholder_answer()
 				: working
-					? m.chat_placeholder_next()
+					? steers
+						? m.chat_steer_placeholder()
+						: m.chat_placeholder_next()
 					: name
 						? m.chat_placeholder_to({ name })
 						: m.chat_placeholder()),
@@ -207,14 +216,15 @@
 		box?.setSelectionRange(value.length, value.length);
 	}
 
-	async function send() {
+	async function send(queued = false) {
 		if (!ready) return;
+		const deliver = steers && !queued ? onsteer! : onsend;
 		const [of, sent, pictures] = [key, text.trim(), images];
 		history = pushHistory(history, sent);
 		recalled = -1;
 		((text = ""), (images = []));
 		try {
-			await onsend(sent, pictures);
+			await deliver(sent, pictures);
 		} catch {
 			// The place says why; the words are not lost.
 			giveBack(of, sent, pictures);
@@ -294,7 +304,7 @@
 		}
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
-			void send();
+			void send(primaryKey(e));
 		} else if (e.key === "Escape" && working && onstop) {
 			e.preventDefault();
 			onstop();
@@ -419,8 +429,8 @@
 					<button
 						type="button"
 						class="round send"
-						aria-label={said ?? m.chat_send()}
-						title={said ?? m.chat_send()}
+						aria-label={said ?? (steers ? m.chat_steer_send() : m.chat_send())}
+						title={said ?? (steers ? m.chat_steer_send() : m.chat_send())}
 						aria-disabled={!ready}
 						onclick={() => (ready ? void send() : box?.focus())}><ArrowUp size={15} /></button
 					>
@@ -431,7 +441,7 @@
 	<div class="under">
 		{said ??
 			(working
-				? `${m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+				? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : m.chat_send_queues()} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
 				: m.chat_send_hint())}
 	</div>
 </div>

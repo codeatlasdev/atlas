@@ -1,4 +1,6 @@
 {
+	"crew_news_a_busy_crewmate_answers_at_once_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_a_busy_crewmate_answers_at_once_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_a_call_another_person_answered_stays_on_your_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_a_crew_server_s_overview_answers_in_one_look_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",

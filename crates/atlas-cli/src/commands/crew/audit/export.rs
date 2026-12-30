@@ -96,7 +96,8 @@ impl AuditExportArgs {
             );
         } else {
             println!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_audit_exported",
                     target = self.ssh_target.as_str(),
@@ -179,7 +180,8 @@ impl KeyArgs {
             println!("{id}\n{public}");
             if changed && !self.rotate {
                 println!(
-                    "\x1b[31m!\x1b[0m {}",
+                    "  {} {}",
+                    atlas_look::Out::stdout().mark(atlas_look::Mark::Failed),
                     t!("cmd_crew_audit_key_changed", old = "", new = id)
                 );
             }

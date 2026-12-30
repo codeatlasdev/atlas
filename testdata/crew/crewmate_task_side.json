@@ -1,0 +1,90 @@
+{
+  "after": {
+    "id": "task-side-after",
+    "prompt": "write the release note",
+    "side": {
+      "answer": "I write it after the coupon.",
+      "answered_at": 1700000003,
+      "ask": "auto",
+      "doing": "fix the coupon",
+      "doing_since": 1699999280,
+      "of": 5,
+      "route": "after",
+      "state": "answered",
+      "step": 4,
+      "why": "working"
+    },
+    "source": "desktop",
+    "spoken": "",
+    "state": "queued",
+    "summarized": false,
+    "ts": 1700000000,
+    "waited_s": 0
+  },
+  "answering": {
+    "id": "task-side-answering",
+    "prompt": "how far are you?",
+    "side": {
+      "ask": "auto",
+      "doing": "fix the coupon",
+      "doing_since": 1699999280,
+      "of": 5,
+      "route": "after",
+      "state": "answering",
+      "step": 4,
+      "why": "working"
+    },
+    "source": "desktop",
+    "spoken": "",
+    "state": "queued",
+    "summarized": false,
+    "ts": 1700000000,
+    "waited_s": 0
+  },
+  "now": {
+    "finished_at": 1700000003,
+    "id": "task-side-now",
+    "prompt": "are you still on the coupon?",
+    "reply": "Yes, the tests are running.",
+    "side": {
+      "answer": "Yes, the tests are running.",
+      "answered_at": 1700000003,
+      "ask": "auto",
+      "doing": "fix the coupon",
+      "doing_since": 1699999280,
+      "of": 5,
+      "route": "now",
+      "state": "answered",
+      "step": 4,
+      "why": "working"
+    },
+    "source": "desktop",
+    "spoken": "",
+    "started_at": 1700000003,
+    "state": "done",
+    "summarized": false,
+    "ts": 1700000000,
+    "waited_s": 0
+  },
+  "unanswered": {
+    "id": "task-side-unanswered",
+    "prompt": "still there?",
+    "side": {
+      "ask": "auto",
+      "doing": "fix the coupon",
+      "doing_since": 1699999280,
+      "of": 5,
+      "reason": "failed",
+      "route": "after",
+      "state": "unanswered",
+      "step": 4,
+      "why": "card"
+    },
+    "source": "desktop",
+    "spoken": "",
+    "state": "queued",
+    "summarized": false,
+    "ts": 1700000000,
+    "waited_s": 0
+  }
+}

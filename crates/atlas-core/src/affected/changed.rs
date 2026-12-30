@@ -55,6 +55,31 @@ pub fn changed_files_with(
             root.display()
         ));
     }
+    let mb = merge_base(base, git)?;
+    let mb = mb.as_str();
+    let tracked = git(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        "-z",
+        mb,
+    ])?;
+    let untracked = git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let mut files: Vec<String> = tracked
+        .split('\0')
+        .chain(untracked.split('\0'))
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// The commit a change is measured from: the merge base of `HEAD` and `base` (default `origin/main`, else `main`, else
+/// `master`).
+pub fn merge_base(base: Option<&str>, git: RunGit) -> Result<String, String> {
     let base = match base {
         Some(b) => {
             if !ref_exists(git, b) {
@@ -69,16 +94,5 @@ pub fn changed_files_with(
     };
     let mb = git(&["merge-base", base, "HEAD"])
         .map_err(|e| format!("no merge base between '{base}' and HEAD: {e}"))?;
-    let mb = mb.trim();
-    let tracked = git(&["diff", "--name-only", "--relative", "-z", mb])?;
-    let untracked = git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
-    let mut files: Vec<String> = tracked
-        .split('\0')
-        .chain(untracked.split('\0'))
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect();
-    files.sort();
-    files.dedup();
-    Ok(files)
+    Ok(mb.trim().to_string())
 }

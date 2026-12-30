@@ -1,0 +1,22 @@
+{
+	"cmd_land_already": "já está na base",
+	"cmd_land_awaiting": "{branch}: esperando o GitHub: {names}",
+	"cmd_land_checking": "{branch}: verificando o resultado do merge",
+	"cmd_land_checks_held": "ficou pronta: uma pessoa faz o land de uma mudança nas verificações",
+	"cmd_land_edits_checks": "muda como é verificada: {files}",
+	"cmd_land_flaky": "{id} é instável: falhou e depois passou com os mesmos arquivos ({failed})",
+	"cmd_land_holder": "em land agora: {holder}",
+	"cmd_land_landed": "entrou na base",
+	"cmd_land_merging": "{branch}: fazendo merge de {base}",
+	"cmd_land_no_grant": "ficou pronta: precisa da autorização de uma pessoa",
+	"cmd_land_nothing": "nada espera o land",
+	"cmd_land_ready": "provada e enviada, pronta para o merge",
+	"cmd_land_restarting": "{branch}: {why}, começando de novo",
+	"cmd_land_waiting": "Esperando a vez: {holder}",
+	"cmd_land_why_behind": "atrás da base em {count}",
+	"cmd_land_why_conflict": "conflita com a base: {files}",
+	"cmd_land_why_dirty": "tem alterações sem commit",
+	"cmd_land_why_draft": "é um pull request em rascunho",
+	"cmd_land_why_proven": "comprovado, pronto para integrar",
+	"cmd_land_why_unproven": "ainda não verificado"
+}

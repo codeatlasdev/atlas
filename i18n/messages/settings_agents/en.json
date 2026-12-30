@@ -76,17 +76,11 @@
 	"settings_agents_mobile_empty_title": "No phones paired yet",
 	"settings_agents_mobile_title": "Pair a phone",
 	"settings_agents_paired_phones": "Paired phones",
-	"settings_agents_ssh_add_host": "Add host",
-	"settings_agents_ssh_add_host_description": "Choose one of the hosts already set up in your SSH config.",
-	"settings_agents_ssh_add_host_label": "Add a host",
 	"settings_agents_ssh_add_project": "Add project",
 	"settings_agents_ssh_add_project_description": "The project then appears in your sidebar.",
 	"settings_agents_ssh_add_project_label": "Add it",
 	"settings_agents_ssh_host": "Host",
 	"settings_agents_ssh_host_description": "Which machine the project is on.",
-	"settings_agents_ssh_no_hosts": "No hosts yet",
-	"settings_agents_ssh_no_hosts_description": "Pick a host from your SSH config below. Atlas never changes that file.",
-	"settings_agents_ssh_pick_placeholder": "Choose a host",
 	"settings_agents_ssh_project_added": "Remote project added",
 	"settings_agents_ssh_project_folder": "Project folder",
 	"settings_agents_ssh_project_folder_description": "Full path on that machine.",
@@ -102,6 +96,5 @@
 	"settings_agents_ssh_status_outdated": "Connected, outdated",
 	"settings_agents_ssh_status_removed": "Removed",
 	"settings_agents_ssh_test_atlas_missing": "{system} {arch} · Atlas not installed",
-	"settings_agents_ssh_test_result": "{system} {arch} · {atlas}",
-	"settings_agents_ssh_your_hosts": "Your hosts"
+	"settings_agents_ssh_test_result": "{system} {arch} · {atlas}"
 }

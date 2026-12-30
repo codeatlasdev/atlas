@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "a4748dcb3c916183de47ae92388eec5b2f76f623"
+source_sha: "b1cfcfc7b530e236497c310b9df1253e76e547bf"
 translation: machine
 ---
 
@@ -73,7 +73,7 @@ Um caminho para a conexão e outro para os estados, para que uma tela nova não 
 | `worktree` | `true` para uma worktree vinculada (o `.git` dela é um arquivo apontando para `<principal>/.git/worktrees/<nome>`), para o celular agrupá-la sob `repo` |
 | `pinned` | o fixado da entrada do registro (`false` quando ausente) |
 
-Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
+Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-dev-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
 
 Entradas cuja pasta não existe mais no disco são omitidas. As stacks das entradas são consultadas em paralelo.
 
@@ -89,9 +89,9 @@ O Claude Code e o Codex rodam `atlas hook … permission-request` antes de mostr
 
 ### Modos de permissão de um crewmate
 
-Um crewmate tem um modo de permissão, **Ask**, **Accept edits** ou **Bypass**, que o hostd aplica a cada chamada de ferramenta ([Atlas Crew](crew.md)). O celular mostra o modo em todo lugar onde o crewmate aparece e o troca (`crewmate_set_approval`, escopo `approve`: um celular pareado sem ele avisa). O modo é uma pílula embaixo do cabeçalho do chat (cadeado, lápis ou escudo; âmbar só no Bypass), uma linha em cada item da aba Crew e uma linha no perfil; um toque abre uma folha com os três modos, e uma troca enquanto o crewmate trabalha diz que vale a partir da próxima chamada de ferramenta. Ele acompanha o `crewmate_updated`, então uma mudança feita no desktop ou no Telegram aparece na hora. Um crewmate num engine sem canal de aprovação (Codex, OpenCode) mostra o modo fixo, com o motivo. O Bypass some de toda escolha quando o crew não o permite (Crew settings → Permissões: o modo padrão dos novos crewmates e **Permitir Bypass neste crew**), e as recusas com código do hostd (`crew.approval.bypass_disabled`, `unsupported_engine`, `forbidden`) aparecem no idioma do app.
+Um crewmate tem um modo de permissão, **Ask**, **Accept edits** ou **Bypass**, que o hostd aplica a cada chamada de ferramenta ([Atlas Crew](crew.md)). O Bypass nunca pede autorização. Só pergunta quando quer a sua opinião, como numa escolha de arquitetura. O celular mostra o modo em todo lugar onde o crewmate aparece e o troca (`crewmate_set_approval`, escopo `approve`: um celular pareado sem ele avisa). O modo é uma pílula embaixo do cabeçalho do chat (cadeado, lápis ou escudo; âmbar só no Bypass), uma linha em cada item da aba Crew e uma linha no perfil; um toque abre uma folha com os três modos, e uma troca enquanto o crewmate trabalha diz que vale a partir da próxima chamada de ferramenta. Ele acompanha o `crewmate_updated`, então uma mudança feita no desktop ou no Telegram aparece na hora. Um crewmate num engine sem canal de aprovação (Codex, OpenCode) mostra o modo fixo, com o motivo. O Bypass some de toda escolha quando o crew não o permite (Crew settings → Permissões: o modo padrão dos novos crewmates e **Permitir Bypass neste crew**), e as recusas com código do hostd (`crew.approval.bypass_disabled`, `unsupported_engine`, `forbidden`) aparecem no idioma do app.
 
-Um prompt de ferramenta se responde com um toque: **Permitir uma vez** (o principal), **Permitir nesta tarefa** (o mesmo tipo de chamada até a tarefa terminar) ou **Negar**; *Comentar ou mais opções* abre uma folha com um comentário que o agente recebe junto com a resposta. Uma chamada que uma trava segurou (caminhos protegidos, tarefas que nunca rodam sozinhas) aparece com o motivo e só pode ser permitida uma vez. Não existe "sempre".
+Um prompt de ferramenta se responde com um toque: **Permitir uma vez** (o principal), **Permitir nesta tarefa** (o mesmo tipo de chamada até a tarefa terminar) ou **Negar**; *Comentar ou mais opções* abre uma folha com um comentário que o agente recebe junto com a resposta. Uma chamada que uma trava segurou em Ask ou Accept edits (caminhos protegidos, tarefas que nunca rodam sozinhas) aparece com o motivo e só pode ser permitida uma vez. Não existe "sempre".
 
 ## Agentes no celular
 
@@ -109,7 +109,7 @@ O hostd lê um arquivo de sessão uma vez e depois só o que foi acrescentado, c
 
 ### Worktrees e agentes numa worktree
 
-O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-host/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-work/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Comando | Escopo | O que faz |
 |---|---|---|

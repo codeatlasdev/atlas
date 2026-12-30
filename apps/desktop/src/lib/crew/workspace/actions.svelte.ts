@@ -5,15 +5,13 @@
 import { toast } from "@codeatlasdev/ui";
 import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 import { errText } from "#lib/api.ts";
-import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { pickCrewServer, type RecruitSeed } from "#lib/crew/recruit/recruit.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import type { GroupAction } from "#lib/crew/groups.ts";
 import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
-import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
-import { modeOf, needsRiskConfirmation } from "#lib/crew/permissionMode.ts";
+import { modeOf, toWire } from "#lib/crew/permissionMode.ts";
 import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 import { ownerOnlyReason } from "#lib/crew/people/people.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -27,17 +25,11 @@ class Recruit {
 	}
 
 	/**
-	 * Open the recruit conversation on the crew server of the click (else the first reachable one). The crew lives on
-	 * a crew server (hosts[0] is this Mac, whose hostd has no crewmate runner): with none, the onboarding sets one up,
-	 * and the panel sends there too when the server has no engine ready.
+	 * Open the recruit conversation on the crew server of the click (else the first reachable one), or on this computer
+	 * when there is no server.
 	 */
 	start(seed: RecruitSeed = {}) {
-		const hostKey = seed.hostKey ?? pickCrewServer()?.key;
-		if (hostKey === undefined) {
-			replayCrewOnboarding();
-			return;
-		}
-		crewNav.openRecruit({ ...seed, hostKey });
+		crewNav.openRecruit({ ...seed, hostKey: seed.hostKey ?? pickCrewServer()?.key ?? "" });
 	}
 }
 
@@ -132,8 +124,7 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 
 /** The Mode submenu: switch a crewmate's permission mode; a refusal is a toast, and a working one says when it applies. */
 export async function handleMode(hostKey: string, crewmate: Crewmate, mode: PermissionMode) {
-	if (modeOf(crewmate) === mode) return;
-	if (needsRiskConfirmation(mode) && !(await confirmFullBypass(crewmate.name))) return;
+	if (toWire(mode, crew.policyOf(hostKey)) === (crewmate.mode ?? modeOf(crewmate))) return;
 	const wasRunning = crewmate.state !== "idle";
 	try {
 		await crew.setMode(hostKey, crewmate.id, mode);

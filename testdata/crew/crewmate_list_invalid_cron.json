@@ -2,7 +2,7 @@
   "crewmates": [
     {
       "agent": "claude",
-      "approval": "auto",
+      "approval": "ask",
       "hook_task_unbound": true,
       "id": "crewmate-oldcrons",
       "memory": {
@@ -11,7 +11,7 @@
         "cap": 65536,
         "over": false
       },
-      "mode": "bypass",
+      "mode": "ask",
       "name": "OldCrons",
       "queued": 0,
       "role": "r",

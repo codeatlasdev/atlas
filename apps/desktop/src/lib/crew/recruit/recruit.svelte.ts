@@ -40,10 +40,10 @@ import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import type { EquipPart } from "#lib/crew/rig.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
-import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
-import { modeOf, needsRiskConfirmation, selectableModes } from "#lib/crew/permissionMode.ts";
+import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
+import { hostCall } from "#lib/host.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
 import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -66,7 +66,7 @@ type Check = { ok: true; project: CrewmateProjectRef } | { ok: false; error: str
 
 const calm = (ms: number) => (reducedMotion ? 0 : ms);
 
-/** The crew server a click without one recruits on: the first reachable one (hosts[0] is this Mac, which has no crew). */
+/** The crew server a click without one recruits on: the first reachable one; `undefined` with none (then it is this computer). */
 export function pickCrewServer() {
 	return (
 		crew.servers.find((h) => isCrewServerKey(h.key) && h.ok) ??
@@ -267,15 +267,10 @@ export class RecruitFlow {
 		if (this.existing) return;
 		this.unreachable = "";
 		this.noEngine = false;
-		if (!this.hostKey) {
-			// No crew server at all: the onboarding adds one.
-			this.noEngine = true;
-			return;
-		}
 		const known = crew.servers.find((h) => h.key === this.hostKey);
 		// Only a server whose read failed is offline. One still connecting (its tunnel coming up) is read: the engine check
-		// goes over SSH, not the tunnel.
-		if (!force && known && crew.connOf(known) === "unreachable") {
+		// goes over SSH, not the tunnel. This computer's read fails until it hosts crewmates, so it is not asked.
+		if (!force && this.hostKey && known && crew.connOf(known) === "unreachable") {
 			this.unreachable = m.crew_recruit_unreachable_offline();
 			return;
 		}
@@ -283,9 +278,10 @@ export class RecruitFlow {
 		// panel; it wakes up when an engine is ready.
 		this.typing = true;
 		this.waking = true;
-		await crew.loadPolicy(this.hostKey).catch(() => {});
 		let ready: string[];
 		try {
+			await this.wakeHere(this.hostKey);
+			await crew.loadPolicy(this.hostKey).catch(() => {});
 			ready = await readyEngines(this.hostKey);
 		} catch (e) {
 			if (this.disposed) return;
@@ -298,7 +294,9 @@ export class RecruitFlow {
 		if (!ready.length) {
 			this.typing = false;
 			this.waking = false;
-			this.noEngine = true;
+			// The onboarding sets a server up; on this computer there is only a sign-in to do.
+			if (this.hostKey) this.noEngine = true;
+			else this.unreachable = m.crew_recruit_here_no_engine();
 			return;
 		}
 		this.useEngines(ready);
@@ -313,6 +311,13 @@ export class RecruitFlow {
 		this.waking = false;
 		this.react = { n: this.react.n + 1, part: "eyes" };
 		await this.ask("role");
+	}
+
+	/** This computer hosts crewmates from the first time it is chosen (`crew_host_start`): nothing to install. */
+	private async wakeHere(key: string): Promise<void> {
+		if (key !== "") return;
+		await hostCall("crew_host_start", {});
+		void crew.refreshHost("");
 	}
 
 	/** A Retry is reading the server: the button shows it. */
@@ -768,6 +773,7 @@ export class RecruitFlow {
 		this.notice = "";
 		const name = crewServerLabel(crew.servers.find((h) => h.key === key)?.name ?? key);
 		try {
+			await this.wakeHere(key);
 			await crew.loadPolicy(key).catch(() => {});
 			const ready = await readyEngines(key);
 			if (!ready.length) {
@@ -823,15 +829,6 @@ export class RecruitFlow {
 	 */
 	async accept(): Promise<void> {
 		if (this.busy) return;
-		// Full bypass names its risk first, wherever a crewmate gets it (a new one, or finishing one's setup).
-		const d0 = this.draft;
-		if (
-			this.canAsk &&
-			needsRiskConfirmation(d0.mode) &&
-			(!this.existing || modeOf(this.existing) !== d0.mode) &&
-			!(await confirmFullBypass(d0.name))
-		)
-			return;
 		this.busy = true;
 		this.error = "";
 		const d = this.draft;

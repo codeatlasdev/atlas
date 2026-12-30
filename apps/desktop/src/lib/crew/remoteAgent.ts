@@ -205,7 +205,8 @@ export async function checkGitAccess(
 	url: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
 	const r = (await invokeHost("exec", {
-		host: hostKey,
+		// `""` is this computer, which takes no `host` argument.
+		...(hostKey ? { host: hostKey } : {}),
 		cwd: "/",
 		argv: ["git", "ls-remote", "--exit-code", "--quiet", url, "HEAD"],
 		env: { GIT_TERMINAL_PROMPT: "0" },
@@ -222,7 +223,7 @@ export async function checkGitAccess(
 /** The GitHub repositories the server's `gh` can see (`owner/name`, newest first); empty when `gh` is not signed in there. */
 export async function listServerRepos(hostKey: string): Promise<string[]> {
 	const r = (await invokeHost("exec", {
-		host: hostKey,
+		...(hostKey ? { host: hostKey } : {}),
 		cwd: "/",
 		argv: ["gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner", "--jq", ".[].nameWithOwner"],
 		timeout_ms: 20000,

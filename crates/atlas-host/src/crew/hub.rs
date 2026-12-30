@@ -109,6 +109,8 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// Messages being answered beside a crewmate's work (`runner::side`).
+    pub(crate) side: super::runner::side::Desk,
     /// Where hostd listens for each crewmate that runs in its own network namespace (`gateway`).
     pub(crate) gateways: super::gateway::Gateways,
     /// The container daemons hostd keeps up (`containers`).
@@ -209,6 +211,7 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            side: Default::default(),
             gateways: super::gateway::Gateways::default(),
             containers: super::containers::Containers::default(),
             unsealed: Default::default(),

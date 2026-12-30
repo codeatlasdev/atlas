@@ -8,11 +8,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-use serde_json::Value;
-
-use super::{ChildKind, ChildTask, ItemState, MAX_TEXT, RunEvent, State};
+use super::State;
 use crate::crew::engine::{TextEvent, ToolEvent};
 use crate::crew::store::{Task, TaskState};
+use crate::engine_events::{ChildKind, ChildTask, ItemState, MAX_TEXT, RunEvent};
 use crate::server::Hub;
 
 /// The longest a child's name, title and a notice's parameter are, in characters.
@@ -76,33 +75,6 @@ fn clean(hub: &Hub, crewmate_id: &str, text: &str, max: usize) -> Option<String>
         .collect();
     let one: String = one.trim().chars().take(max).collect();
     (!one.is_empty()).then_some(one)
-}
-
-/// The verb and, when it is not the call's summary, the object of a call of `tool` with `input`: what the chat's live row
-/// says without knowing an engine's tool names.
-pub(crate) fn doing(tool: &str, input: &Value) -> (Option<&'static str>, Option<Value>) {
-    let verb = match tool.strip_prefix("mcp__atlas__").unwrap_or(tool) {
-        "Read" | "read" | "NotebookRead" | "view_image" => "read",
-        "Edit" | "MultiEdit" | "NotebookEdit" | "edit" | "apply_patch" | "patch" => "edit",
-        "Write" | "write" => "write",
-        "Bash" | "bash" | "shell" | "exec" => "run",
-        "Grep" | "grep" | "Glob" | "glob" | "WebSearch" | "web_search" => "search",
-        "WebFetch" | "webfetch" => "fetch",
-        "browser" | "capture" | "prove_ui" => "browse",
-        "Task" | "Agent" | "task" | "delegate" => "delegate",
-        "TodoWrite" | "todowrite" | "todo" | "update_plan" => "plan",
-        _ => return (None, None),
-    };
-    let of = |keys: &[&str]| keys.iter().find_map(|k| input[*k].as_str());
-    let object = match verb {
-        "search" => of(&["pattern", "query"]),
-        "browse" => of(&["url", "route"]),
-        _ => None,
-    };
-    (
-        Some(verb),
-        object.map(|o| serde_json::json!({ "query": o })),
-    )
 }
 
 /// A child as its source knows it.

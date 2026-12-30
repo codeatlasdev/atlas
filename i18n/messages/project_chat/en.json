@@ -33,5 +33,12 @@
 	"project_chat_stop_now": "Stop and move now",
 	"project_chat_toggle": "Switch between chat and terminal",
 	"project_chat_waiting_turn": "Moving when this turn ends",
+	"project_chat_where": "Where the chat works",
+	"project_chat_where_branch": "Branch",
+	"project_chat_where_branch_hint": "named from your message",
+	"project_chat_where_creating": "Creating the worktree {name}. Your message goes there when it is ready.",
+	"project_chat_where_here": "This folder",
+	"project_chat_where_new": "New worktree",
+	"project_chat_where_on": "on {branch}",
 	"project_chat_working_choice": "The agent is working."
 }

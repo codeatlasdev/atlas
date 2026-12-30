@@ -22,6 +22,7 @@ anyhow = { workspace = true }
 dirs = { workspace = true }
 atlas-config = { path = "../atlas-config" }
 atlas-core = { path = "../atlas-core" }
+atlas-work = { path = "../atlas-work" }
 atlas-i18n = { path = "../atlas-i18n" }
 parking_lot = { workspace = true, features = ["arc_lock"] }
 portable-pty = "0.9"
@@ -43,7 +44,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ring = "0.17"
 croner = { version = "5", default-features = false, features = ["jiff"] }
 jiff = { workspace = true }
-sha1_smol = "1"
 url = "2"
 semver = { workspace = true }
 toml_edit = { version = "0.25.20", default-features = false, features = ["parse"] }

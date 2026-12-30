@@ -1,9 +1,10 @@
-//! `atlas cache status|clear|gc`: look at and tidy the machine-wide task cache
+//! `atlas machine cache status|clear|gc`: look at and tidy the machine-wide task cache
 //! (`atlas_core::taskcache`).
 
 use anyhow::Result;
 use atlas_core::taskcache::{Cache, Freed, Status};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Subcommand;
 
 use super::AtlasCommand;
@@ -16,9 +17,15 @@ pub enum CacheCommands {
         json: bool,
     },
     /// Drop blobs no entry uses and trim the least recently used entries to the cap
-    Gc,
+    Gc {
+        #[arg(long)]
+        json: bool,
+    },
     /// Delete every entry, blob and counter
-    Clear,
+    Clear {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 impl AtlasCommand for CacheCommands {
@@ -33,10 +40,24 @@ impl AtlasCommand for CacheCommands {
                     print!("{}", render(&st));
                 }
             }
-            // i18n-ignore: the prefix is the name of the subcommand that ran (`atlas cache gc`), an API word like the flags
-            Self::Gc => println!("gc: {}", freed(&cache.gc())),
-            // i18n-ignore: the prefix is the name of the subcommand that ran (`atlas cache clear`)
-            Self::Clear => println!("clear: {}", freed(&cache.clear())),
+            Self::Gc { json } => {
+                let gone = cache.gc();
+                if json {
+                    println!("{}", serde_json::to_string(&gone)?);
+                } else {
+                    // i18n-ignore: the prefix is the name of the subcommand that ran (`atlas machine cache gc`), an API word like the flags
+                    println!("gc: {}", freed(&gone));
+                }
+            }
+            Self::Clear { json } => {
+                let gone = cache.clear();
+                if json {
+                    println!("{}", serde_json::to_string(&gone)?);
+                } else {
+                    // i18n-ignore: the prefix is the name of the subcommand that ran (`atlas machine cache clear`)
+                    println!("clear: {}", freed(&gone));
+                }
+            }
         }
         Ok(())
     }
@@ -75,9 +96,13 @@ fn totals(t: &atlas_core::taskcache::stats::Totals) -> String {
 }
 
 fn render(st: &Status) -> String {
+    let out = Out::stdout();
     let mut s = format!(
-        "{}\n{}\n{}\n",
-        st.dir,
+        "{}\n    {}\n    {}\n",
+        out.said(
+            Mark::Live,
+            &out.strong(&atlas_look::tilde(std::path::Path::new(&st.dir)))
+        ),
         t!(
             "cmd_misc_cache_entries",
             count = st.entries,
@@ -87,7 +112,7 @@ fn render(st: &Status) -> String {
         totals(&st.stats.total),
     );
     for (name, p) in &st.stats.projects {
-        s.push_str(&format!("  {name}: {}\n", totals(p)));
+        s.push_str(&format!("    {}: {}\n", out.strong(name), totals(p)));
     }
     s
 }

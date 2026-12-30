@@ -47,7 +47,7 @@ test("an id of an older version still lands on its content", () => {
 	u.show("appearance/terminal");
 	expect(u.section).toBe("terminal");
 	u.show("ssh");
-	expect([u.section, u.tab]).toEqual(["integrations", "ssh"]);
+	expect([u.section, u.tab]).toEqual(["integrations", "computers"]);
 });
 
 test("a sidebar click opens the section on its first tab, not on the last tab used elsewhere", () => {

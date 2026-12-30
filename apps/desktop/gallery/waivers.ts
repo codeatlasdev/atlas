@@ -16,6 +16,25 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "jump",
+		rule: "text-lost",
+		file: "Palette.svelte",
+		reason: "a search palette opens empty every time",
+	},
+	{
+		scene: "chat-where",
+		rule: "moved",
+		file: "Start.svelte",
+		reason:
+			"the centred start of an empty chat moves once when the folder's facts arrive after the box, as before this choice",
+	},
+	{
+		scene: "ship-card",
+		rule: "way-out",
+		file: "",
+		reason: "the card stands alone: in the app the changes around it say what git refused and hold the retry",
+	},
+	{
 		scene: "new-tab-menu",
 		rule: "untranslated",
 		file: "",

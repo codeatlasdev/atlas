@@ -98,7 +98,7 @@ async fn an_answer_for_another_call_is_refused_and_the_same_answer_with_the_righ
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_wait_leaves_asked_and_decided_with_the_person_the_hash_and_the_rule_that_held_it() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     rig.client
         .call(
             "crew_policy_set",

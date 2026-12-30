@@ -10,9 +10,9 @@ use super::super::events;
 use super::super::store::first_mate::FirstMate;
 use super::tasks::{self, Marks};
 use super::{groups, status};
-use crate::protocol::Failure;
 use crate::server::Hub;
 use atlas_core::progress::Coded;
+use atlas_core::progress::Failure;
 
 /// `crew.first_mate.ask`: nobody is the first mate and there is more than one crewmate to choose from.
 pub(crate) const ASK: &str = "crew.first_mate.ask";
@@ -37,7 +37,7 @@ pub(crate) fn set(
     group: Option<String>,
     origin: &str,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "choose the first mate")?;
@@ -92,7 +92,7 @@ pub(crate) fn send(
     attachments: Vec<Sent>,
     marks: Marks<'_>,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     let store = &hub.crew.store;

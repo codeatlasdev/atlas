@@ -184,7 +184,7 @@ async function main() {
 		for (const root of fx.roots) await evalJs(`await window.__TAURI_INTERNALS__.invoke("projects_add", { root: ${JSON.stringify(root)} }); return 1`);
 		await evalJs(`await window.__atlas.store.refresh(); return window.__atlas.store.projects.length`);
 		// a real worktree (the sidebar's worktree rows and their menu exist only then), made through the app's own path like
-		// `atlas wt create`; the blank terminal it opens is closed again so no native view is left over the pane
+		// `atlas work new`; the blank terminal it opens is closed again so no native view is left over the pane
 		const wt = await evalJs<string | null>(
 			`const a = window.__atlas; const repo = a.store.projects.find(p => !p.parent && p.name === ${JSON.stringify(fx.main)}); return (await a.worktrees.create({ repoId: repo.id, name: "checkout-flow", runSetup: false, agent: "blank" })) ?? null`,
 		);

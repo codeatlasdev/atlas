@@ -1,39 +1,31 @@
 use anyhow::{Context, Result, bail};
 use atlas_core::util::expand_tilde;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use clap::Args;
 use std::path::{Path, PathBuf};
 
 use super::AtlasCommand;
 const INSTALL_DIR: &str = ".atlas/bin";
 
-const BOLD: &str = "\x1b[1m";
-const DIM: &str = "\x1b[2m";
-const RESET: &str = "\x1b[0m";
-
 /// A finished step: a green check, then the message. Glyph and color are code; the words are the catalog's.
 fn ok(message: &str) -> String {
-    format!("\x1b[32m✓{RESET} {message}")
+    Out::stdout().said(Mark::Done, message)
 }
 
 /// Something the person should look at, that is not an error.
 fn warn(message: &str) -> String {
-    format!("\x1b[33m◆{RESET} {message}")
+    Out::stdout().said(Mark::Needs, message)
 }
 
 /// A whole line in dim.
 fn dim(message: &str) -> String {
-    format!("{DIM}{message}{RESET}")
+    Out::stdout().dim(message)
 }
 
 /// A command or path in bold, in a line that is not dim.
 fn bold(text: &str) -> String {
-    format!("{BOLD}{text}{RESET}")
-}
-
-/// A command in bold inside a line that is dim as a whole (the dim comes back after it).
-fn bold_in_dim(text: &str) -> String {
-    format!("{RESET}{BOLD}{text}{RESET}{DIM}")
+    Out::stdout().accent(text)
 }
 
 #[derive(Debug, Args)]
@@ -119,7 +111,7 @@ pub async fn link(dir: Option<String>, build: bool, desktop: bool) -> Result<()>
         None => find_workspace_root()?,
     };
 
-    println!("\x1b[1;34m◆{RESET} {}", t!("cmd_link_title"));
+    println!("{}", Out::stdout().said(Mark::Live, &t!("cmd_link_title")));
     println!(
         "  {}",
         t!("cmd_link_workspace", dir = workspace.display().to_string())
@@ -317,8 +309,8 @@ fn link_desktop(workspace: &Path, build: bool) -> Result<()> {
         "  {}",
         dim(&t!(
             "cmd_link_rebuild_desktop",
-            link = bold_in_dim("atlas link --desktop"),
-            dev = bold_in_dim("atlas desktop --dev")
+            link = bold("atlas link --desktop"),
+            dev = bold("atlas app --dev")
         ))
     );
     Ok(())
@@ -375,7 +367,7 @@ fn unlink_desktop() -> Result<()> {
             "{}",
             warn(&t!(
                 "cmd_link_app_link_removed",
-                command = bold("atlas desktop")
+                command = bold("atlas app")
             ))
         );
     }

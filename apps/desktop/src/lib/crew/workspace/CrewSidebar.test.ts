@@ -510,9 +510,8 @@ test("with no crew server the footer button starts the setup at the connect step
 	}
 });
 
-// Seen on a fresh install: the empty panel said "recruit your first one" and its Recruit button opened the tour, because
-// a crewmate needs a crew server and there was none. With no server it says so and its one button adds one.
-test("with no crew server the empty panel asks for a server and its button opens the connect step", async () => {
+// A person with no server has a crewmate today, on their own computer; adding a server stays one click away.
+test("with no crew server the empty panel recruits here or adds a server", async () => {
 	const { default: WorkspaceEmpty } = await import("./WorkspaceEmpty.svelte");
 	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 	const steps = [];
@@ -524,11 +523,9 @@ test("with no crew server the empty panel asks for a server and its button opens
 	try {
 		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 		app = flushSync(() => mount(WorkspaceEmpty, { target }));
-		expect(target.textContent).toContain("A crew runs on a server of yours");
-		expect(target.textContent).not.toContain("recruit your first one");
 		const buttons = [...target.querySelectorAll("button")];
-		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Add a crew server"]);
-		buttons[0].click();
+		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Recruit a crewmate", "Add a crew server"]);
+		buttons[1].click();
 		expect(steps).toEqual(["connect"]);
 	} finally {
 		crewOnboarding.openAt = real;

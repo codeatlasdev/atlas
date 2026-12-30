@@ -129,7 +129,7 @@ export async function openProject(path: string): Promise<{ id: string; root: str
  * editor of the project that contains it, and a loose text file (no project above it, not in a folder you added) opens
  * in the light editor with nothing registered (`routeOpen`).
  */
-export async function openPath(path: string, line?: number) {
+export async function openPath(path: string, line?: number, col?: number) {
 	const plan = await live().api.locate(path);
 	if (routeOpen(plan, path) === "light-editor") {
 		loose.open(path, line);
@@ -143,7 +143,7 @@ export async function openPath(path: string, line?: number) {
 				.catch(() => null)
 		: null;
 	if (!rel || stat?.kind !== "file") return { id: proj.id, root: proj.root, path: null };
-	openFile(proj.id, rel, line);
+	openFile(proj.id, rel, line, col);
 	return { id: proj.id, root: proj.root, path: rel };
 }
 
@@ -282,6 +282,17 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		return {};
 	},
 
+	/** `terminal_send` of a command that runs inside an agent: hostd checks what it may type, at every write. */
+	async terminal_send_from_agent(a) {
+		const t = terminalTab(str(a, "pty"));
+		return await invoke("agent_type", {
+			pty: t.pty,
+			text: str(a, "text") ?? "",
+			enter: a.enter === true,
+			caller: str(a, "caller") ?? "",
+		});
+	},
+
 	async terminal_running(a) {
 		const t = terminalTab(str(a, "pty"));
 		const unknown = { loses: true, known: false, name: t.label, busy: false, helpers: 0, commands: [] };
@@ -349,7 +360,11 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	async path_open(a) {
 		const path = str(a, "path");
 		if (!path) throw new Error("path required");
-		return openPath(path, typeof a.line === "number" ? a.line : undefined);
+		return openPath(
+			path,
+			typeof a.line === "number" ? a.line : undefined,
+			typeof a.col === "number" ? a.col : undefined,
+		);
 	},
 
 	async file_open(a) {
@@ -479,7 +494,7 @@ async function resumeInvite() {
 	joinSheet.resume();
 }
 
-/** Serve `atlas wt|term|browser|file|project|path` requests forwarded by ctl.rs, and path opens from launches. */
+/** Serve `atlas work|term|app|project|path` requests forwarded by ctl.rs, and path opens from launches. */
 export async function startCtl() {
 	const stopOpen = await listen("open://request", () => void drainOpenRequests());
 	const stopInvite = await listen("open://invite", () => void drainInviteLinks().catch(() => {}));

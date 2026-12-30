@@ -1,7 +1,7 @@
 ---
 title: "TUI"
 source: tui.md
-source_sha: "d377023f50cdb1ed4a1330a643f3f8d6023071ac"
+source_sha: "fac8930a4298c1378b13e95146c866d43f8c6530"
 translation: machine
 ---
 
@@ -41,7 +41,7 @@ translation: machine
 - **Rodapé**: dicas geradas da mesma tabela de teclas do `?` e filtradas pelo contexto: só aparecem as teclas que fazem algo ali (um serviço parado oferece `r Iniciar`, não `s Parar`), com `/ Pesquisar` e `m Menu`. `f` mostra `Acompanhando` (verde) ou `Pausado` (âmbar). Enquanto você digita uma pesquisa, as dicas viram `Enter manter · Esc limpar · Ctrl+R regex · Tab localizar/filtrar`. Quando há uma operação em andamento, as dicas são removidas da direita para que nada se sobreponha; só as dicas desenhadas são clicáveis. Uma barra `ANEXADA` substitui as dicas enquanto você está anexado a uma sessão.
 - A **linha da marca** e a tela de abertura mostram o `name` do projeto, para distinguir duas instâncias.
 - Os **toasts** entram deslizando pela borda direita e somem após 3 segundos ("Reiniciando api", "Logs copiados (3 min)"). Toasts de progresso mostram um spinner; fatos (`O túnel fecha ao sair`) mostram um `ℹ` fixo.
-- **Modal de atualização**: quando a verificação em segundo plano encontra uma versão mais nova, um modal pergunta `O Atlas v<new> está disponível. Atualizar ao sair?` (**Enter** = sim, **Esc** = agora não). Ele aparece uma vez por versão por sessão, depois da tela de abertura, e espera qualquer outro modal aberto fechar. Aceitar coloca `⬆ ao sair` na linha da marca; depois que a TUI sai, os serviços são parados e o terminal é restaurado, o Atlas roda a atualização e mostra o resultado. Anexado a um runner, o runner continua na versão antiga até `atlas down && atlas dev --detach`. Recusar deixa a marca `⬆` simples e o banner exibido depois que você sai. Veja [CLI, aviso de atualização](cli.md#prompt-de-atualização-atlas-dev).
+- **Modal de atualização**: quando a verificação em segundo plano encontra uma versão mais nova, um modal pergunta `O Atlas v<new> está disponível. Atualizar ao sair?` (**Enter** = sim, **Esc** = agora não). Ele aparece uma vez por versão por sessão, depois da tela de abertura, e espera qualquer outro modal aberto fechar. Aceitar coloca `⬆ ao sair` na linha da marca; depois que a TUI sai, os serviços são parados e o terminal é restaurado, o Atlas roda a atualização e mostra o resultado. Anexado a um runner, o runner continua na versão antiga até `atlas dev stop && atlas dev --detach`. Recusar deixa a marca `⬆` simples e o banner exibido depois que você sai. Veja [CLI, aviso de atualização](cli.md#prompt-de-atualização-atlas-dev).
 
 Ícones de estado dos serviços: `●` rodando, `◎`/spinner iniciando, `✗` com falha, `○` parado, `⊘` desativado (parado por você; um serviço deixado fora da execução por `atlas dev SERVICE…` / `--profile` também mostra um `fora` esmaecido depois do nome), `⏸` suspenso (pausado por uma ação).
 
@@ -212,13 +212,13 @@ Anexado a um runner: veja o [modo anexado](#modo-anexado); sair é desanexar, a 
 | Tecla | No modo anexado |
 |---|---|
 | `r` / `s` / `S` / `m`, paleta, `open_key`, ações do projeto | igual ao normal; o pedido é enviado ao runner (uma ação com `confirm:` ainda pergunta antes, no seu terminal) |
-| `D` | **Desanexar**: a TUI sai, e o runner e todos os serviços continuam. Imprime `desanexado; os serviços continuam rodando · anexar de novo: atlas dev · parar: atlas down` |
-| `q` | Diálogo **Desanexar** (padrão) / **Parar tudo**: `d` desanexa, `s` para o runner (como `atlas down`), `Tab`/`←`/`→` alternam, `Enter` confirma, `Esc`/`n` cancela |
+| `D` | **Desanexar**: a TUI sai, e o runner e todos os serviços continuam. Imprime `desanexado; os serviços continuam rodando · anexar de novo: atlas dev · parar: atlas dev stop` |
+| `q` | Diálogo **Desanexar** (padrão) / **Parar tudo**: `d` desanexa, `s` para o runner (como `atlas dev stop`), `Tab`/`←`/`→` alternam, `Enter` confirma, `Esc`/`n` cancela |
 | `Ctrl+C`, SIGTERM, SIGHUP | Desanexa. Fechar o terminal nunca para os serviços do runner |
 | `t` | Explica que o runner é dono do túnel (ele é fechado quando o runner para) |
-| `i`, ações de sessão, seletor de dispositivo mobile | **Só o dono**: um toast avisa. Sessões interativas precisam do terminal que as iniciou; para elas, use `atlas down` e um `atlas dev` simples |
+| `i`, ações de sessão, seletor de dispositivo mobile | **Só o dono**: um toast avisa. Sessões interativas precisam do terminal que as iniciou; para elas, use `atlas dev stop` e um `atlas dev` simples |
 
-Vários clientes podem ficar anexados ao mesmo tempo (`atlas dev --status` os conta) e veem os reinícios uns dos outros. Um cliente que se desconecta ou cai nunca afeta o runner. Se o runner morre ou é parado de outro lugar (`atlas down`), o cliente sai com `runner do atlas parado`. Se o `atlas.yaml` mudou desde que o runner iniciou e a lista de serviços é diferente, anexar é recusado com uma mensagem para rodar `atlas down` antes.
+Vários clientes podem ficar anexados ao mesmo tempo (`atlas dev --status` os conta) e veem os reinícios uns dos outros. Um cliente que se desconecta ou cai nunca afeta o runner. Se o runner morre ou é parado de outro lugar (`atlas dev stop`), o cliente sai com `runner do atlas parado`. Se o `atlas.yaml` mudou desde que o runner iniciou e a lista de serviços é diferente, anexar é recusado com uma mensagem para rodar `atlas dev stop` antes.
 
 Uma TUI que é **dona** dos próprios serviços (`atlas dev` sem runner) não aceita anexar: o diálogo de saída dela diz `para mantê-los rodando: atlas dev --detach`. Passar os serviços de uma TUI ativa para um runner exigiria trocar o processo pai de processos em execução, então a forma de manter os serviços vivos é iniciar o runner primeiro.
 

@@ -75,7 +75,7 @@ pub(crate) struct Keep<'a> {
 }
 
 /// The environment an engine is given: the person's, without what names a pane of ours.
-fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
+pub(super) fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
     let mut env: std::collections::BTreeMap<OsString, OsString> = std::env::vars_os().collect();
     env.extend(
         atlas_core::login_env::vars()

@@ -22,9 +22,11 @@ pub(crate) mod receipts;
 pub(crate) mod review;
 pub(crate) mod run;
 mod session_subject;
+mod side;
 mod trigger_gate;
 pub use review::Review;
 pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
+pub use side::{Side, SideAsk, SideReason, SideRoute, SideState, SideWait};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
@@ -893,6 +895,9 @@ pub struct Task {
     /// never from the prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up_of: Option<String>,
+    /// The receipt and answer of a message that could not start at once (`runner::side`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     /// What this task is about when that is more than one conversation of its own: `telegram:<chat id>`, or what a channel
     /// that keeps a thread per person names (an AG-UI end user). Set by hostd where the task is made, never from anything the
     /// task says. A GitHub task has none stored: its subject is its `origin` ([`Task::subject`]).
@@ -1107,6 +1112,7 @@ impl Task {
             resumed: false,
             attachments: vec![],
             follow_up_of: None,
+            side: None,
             subject: None,
             ui: false,
             dictated: false,
@@ -1159,11 +1165,6 @@ pub struct CrewSettings {
     /// goes back to Ask.
     #[serde(default = "default_true")]
     pub allow_bypass: bool,
-    /// Whether the owner lets any crewmate use Full bypass (#920). On by default, like `allow_bypass`: only an owner
-    /// client can put a crewmate in it, after a confirmation that names the risk. Off: Full is refused everywhere and a
-    /// crewmate in it goes back to Ask.
-    #[serde(default = "default_true")]
-    pub allow_full_bypass: bool,
     /// Dictation (`crew::voice`): off until the owner turns it on.
     #[serde(default)]
     pub voice: super::voice::VoiceSettings,
@@ -1192,11 +1193,10 @@ pub struct CrewSettings {
 pub const GITHUB_WEBHOOK_PATH: &str = "/github/webhook";
 
 impl CrewSettings {
-    /// `mode` as this crew lets it stand: Bypass and Full are Ask where the crew does not allow them.
+    /// `mode` as this crew lets it stand: Bypass is Ask where the crew does not allow it.
     pub fn allowed(&self, mode: Mode) -> Mode {
         match mode {
             Mode::Bypass if !self.allow_bypass => Mode::Ask,
-            Mode::Full if !self.allow_full_bypass => Mode::Ask,
             m => m,
         }
     }
@@ -1271,7 +1271,6 @@ impl Default for CrewSettings {
             heavy_memory_max: None,
             default_approval: Mode::Ask,
             allow_bypass: true,
-            allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
             refusal_limit: 3,

@@ -3,7 +3,8 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
-	import ConfirmAction from "./ConfirmAction.svelte";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import { pending } from "#lib/actions.svelte.ts";
 	import NoProject from "./NoProject.svelte";
 	import SpacePager from "./SpacePager.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -42,7 +43,9 @@
 {:else if !store.current}
 	<NoProject />
 {/if}
-{#if !spaces}<ConfirmAction />{/if}
+{#if !spaces}
+	<LazyOpen when={!!pending.value} load={() => import("./ConfirmAction.svelte")} />
+{/if}
 
 <style>
 	.host {

@@ -536,6 +536,23 @@ export class Conversation extends ConversationThread {
 		return out;
 	}
 
+	/** New words into the running turn. The turn that ended meanwhile takes them as the next message. */
+	async steer(text: string, images: Attachment[] = []): Promise<void> {
+		const message = { client_id: crypto.randomUUID(), text, images: images.map(toImage) };
+		try {
+			await this.#outbox.withPictures("chat_steer", { client_id: message.client_id, text }, message.images);
+			this.error = undefined;
+			this.#outbox.uploaded(message.images);
+		} catch (e) {
+			if (e && typeof e === "object" && "code" in e && e.code === "chat.unsupported")
+				return void (await this.#send(message));
+			this.#failed(e);
+			throw e;
+		} finally {
+			this.#publish();
+		}
+	}
+
 	async sendNow(q: Queued): Promise<void> {
 		await this.#do("chat_steer", { client_id: q.id });
 	}

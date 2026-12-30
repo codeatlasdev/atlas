@@ -71,7 +71,7 @@ One path for the connection and one for the states, so a new screen does not inv
 | `worktree` | `true` for a linked worktree (its `.git` is a file pointing at `<main>/.git/worktrees/<name>`), so the phone can fold worktrees under `repo` |
 | `pinned` | the registry entry's pin (`false` when unset) |
 
-Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
+Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-dev-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
 
 Entries whose folder no longer exists on disk are left out. The stacks of the entries are asked concurrently.
 
@@ -87,9 +87,9 @@ Claude Code and Codex run `atlas hook … permission-request` before showing the
 
 ### Permission modes of a crewmate
 
-A crewmate has a permission mode, **Ask**, **Accept edits** or **Bypass**, that hostd applies to every tool call ([Atlas Crew](crew.md)). The phone shows it wherever the crewmate appears and switches it (`crewmate_set_approval`, the `approve` scope: a phone paired without it says so). The mode is a pill under the header of the chat (lock, pencil or shield; amber only for Bypass), a line on every row of the Crew tab and a row in the profile; one tap opens a sheet with the three modes, and a switch while the crewmate works says it applies from the next tool call. It follows `crewmate_updated`, so a change made on the desktop or in Telegram shows at once. A crewmate on an engine with no approval channel (Codex, OpenCode) shows its mode fixed, with the reason. Bypass is left out of every choice when the crew does not allow it (Crew settings → Permissions: the default mode for new crewmates and **Allow Bypass on this crew**), and hostd's coded refusals (`crew.approval.bypass_disabled`, `unsupported_engine`, `forbidden`) are said in the app's language.
+A crewmate has a permission mode, **Ask**, **Accept edits** or **Bypass**, that hostd applies to every tool call ([Atlas Crew](crew.md)). Bypass never asks for permission. It only asks when it wants your opinion, such as a design choice. The phone shows it wherever the crewmate appears and switches it (`crewmate_set_approval`, the `approve` scope: a phone paired without it says so). The mode is a pill under the header of the chat (lock, pencil or shield; amber only for Bypass), a line on every row of the Crew tab and a row in the profile; one tap opens a sheet with the three modes, and a switch while the crewmate works says it applies from the next tool call. It follows `crewmate_updated`, so a change made on the desktop or in Telegram shows at once. A crewmate on an engine with no approval channel (Codex, OpenCode) shows its mode fixed, with the reason. Bypass is left out of every choice when the crew does not allow it (Crew settings → Permissions: the default mode for new crewmates and **Allow Bypass on this crew**), and hostd's coded refusals (`crew.approval.bypass_disabled`, `unsupported_engine`, `forbidden`) are said in the app's language.
 
-A tool prompt is answered in one tap: **Allow once** (the primary), **Allow for this task** (the same kind of call until the task ends) or **Deny**; *Comment or more options* opens a sheet with a comment the agent receives with the answer. A call a rail held (protected paths, tasks that never auto-run) is shown with why and can only be allowed once. There is no "always".
+A tool prompt is answered in one tap: **Allow once** (the primary), **Allow for this task** (the same kind of call until the task ends) or **Deny**; *Comment or more options* opens a sheet with a comment the agent receives with the answer. A call a rail held in Ask or Accept edits (protected paths, tasks that never auto-run) is shown with why and can only be allowed once. There is no "always".
 
 ## Agents on the phone
 
@@ -107,7 +107,7 @@ hostd reads a session file once and then only what was appended to it, with one 
 
 ### Worktrees and agents in a worktree
 
-The phone lists, creates and removes git worktrees of a project and starts an agent in a chosen one, **with the desktop app closed**: hostd does it itself (an agent launch goes to the desktop's tab when the app is running) (`crates/atlas-host/src/worktrees/`). The desktop uses the same code and the same registry file (`~/.atlas/desktop/projects.json`, edited under a cross-process lock), so both see the same worktrees, in the same folders (`<workspaceDir>/<repo>/<name>`), with the same branch rules, port offsets and `worktree:` hooks of `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+The phone lists, creates and removes git worktrees of a project and starts an agent in a chosen one, **with the desktop app closed**: hostd does it itself (an agent launch goes to the desktop's tab when the app is running) (`crates/atlas-work/src/worktrees/`). The desktop uses the same code and the same registry file (`~/.atlas/desktop/projects.json`, edited under a cross-process lock), so both see the same worktrees, in the same folders (`<workspaceDir>/<repo>/<name>`), with the same branch rules, port offsets and `worktree:` hooks of `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Command | Scope | Does |
 |---|---|---|

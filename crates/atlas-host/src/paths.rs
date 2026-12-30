@@ -76,7 +76,7 @@ pub fn ensure_token(dir: &Path) -> std::io::Result<String> {
     if let Ok(t) = read_token(dir) {
         return Ok(t);
     }
-    let t = random_hex(32)?;
+    let t = atlas_core::sys::random_hex(32)?;
     // Atomic: a client reading while hostd starts never sees half a token (`unauthorized`).
     write_private(&token(dir), t.as_bytes())?;
     Ok(t)
@@ -95,15 +95,9 @@ pub fn read_token(dir: &Path) -> std::io::Result<String> {
     Ok(t)
 }
 
-pub fn random_hex(bytes: usize) -> std::io::Result<String> {
-    let mut buf = vec![0u8; bytes];
-    atlas_core::sys::random_bytes(&mut buf)?;
-    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 /// Random UUIDv4-shaped id (no `uuid` dependency).
 pub fn new_id() -> String {
-    let h = random_hex(16).unwrap_or_else(|_| {
+    let h = atlas_core::sys::random_hex(16).unwrap_or_else(|_| {
         format!(
             "{:032x}",
             std::time::SystemTime::now()

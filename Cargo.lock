@@ -467,9 +467,11 @@ dependencies = [
  "atlas-deploy",
  "atlas-host",
  "atlas-i18n",
+ "atlas-look",
  "atlas-proxy",
  "atlas-skills",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "clap",
  "crossterm",
@@ -511,6 +513,7 @@ name = "atlas-core"
 version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
+ "atlas-look",
  "base64 0.23.1",
  "dirs",
  "globset",
@@ -541,6 +544,7 @@ dependencies = [
  "atlas-config",
  "atlas-core",
  "atlas-i18n",
+ "atlas-look",
  "clap",
  "flate2",
  "hex",
@@ -561,6 +565,7 @@ dependencies = [
  "atlas-i18n",
  "atlas-term",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "biome_diagnostics",
  "biome_formatter",
@@ -636,6 +641,7 @@ dependencies = [
  "atlas-i18n",
  "atlas-lsp",
  "atlas-tui",
+ "atlas-work",
  "base64 0.23.1",
  "croner",
  "ctor",
@@ -657,7 +663,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
- "sha1_smol",
  "sha2 0.11.3",
  "tar",
  "tempfile",
@@ -672,10 +677,20 @@ version = "1.5.0-alpha.33"
 dependencies = [
  "anyhow",
  "atlas-core",
+ "atlas-look",
  "clap",
  "intl_pluralrules",
  "serde_json",
  "unic-langid",
+]
+
+[[package]]
+name = "atlas-look"
+version = "1.5.0-alpha.33"
+dependencies = [
+ "anstyle-query",
+ "terminal_size",
+ "unicode-width",
 ]
 
 [[package]]
@@ -768,6 +783,8 @@ dependencies = [
  "atlas-config",
  "atlas-core",
  "atlas-i18n",
+ "atlas-look",
+ "atlas-work",
  "crossterm",
  "dirs",
  "futures-util",
@@ -784,6 +801,26 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-width",
+]
+
+[[package]]
+name = "atlas-work"
+version = "1.5.0-alpha.33"
+dependencies = [
+ "atlas-config",
+ "atlas-core",
+ "base64 0.23.1",
+ "dirs",
+ "globset",
+ "jiff 1.1.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha1_smol",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

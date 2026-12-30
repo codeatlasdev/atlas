@@ -316,7 +316,12 @@ pub async fn install(r: &Priv<'_>, target: &str, model_name: &str) -> Result<()>
     let Some(m) = model(model_name) else {
         bail!("{}", t!("cmd_crew_voice_unknown_model", model = model_name));
     };
-    let step = |msg: &str| eprintln!("\x1b[36m▸\x1b[0m {msg}");
+    let step = |msg: &str| {
+        eprintln!(
+            "  {} {msg}",
+            atlas_look::Out::stderr().mark(atlas_look::Mark::Live)
+        )
+    };
 
     step(&t!("cmd_crew_voice_step_tools"));
     let o = r.exec(&tools_check_script()).await?;
@@ -371,7 +376,8 @@ pub async fn install(r: &Priv<'_>, target: &str, model_name: &str) -> Result<()>
     }
 
     println!(
-        "\x1b[32m✓\x1b[0m {}",
+        "  {} {}",
+        atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
         t!("cmd_crew_voice_ready", target = target)
     );
     Ok(())
@@ -393,7 +399,8 @@ async fn status(r: &Priv<'_>, target: &str) -> Result<()> {
     if lines.is_empty() {
         if o.code == 0 {
             println!(
-                "\x1b[32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "cmd_crew_voice_status_ready",
                     target = target,
@@ -412,7 +419,10 @@ async fn status(r: &Priv<'_>, target: &str) -> Result<()> {
         );
     }
     for l in lines.lines() {
-        println!("\x1b[31m✗\x1b[0m {l}");
+        println!(
+            "  {} {l}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Failed)
+        );
     }
     std::process::exit(1);
 }

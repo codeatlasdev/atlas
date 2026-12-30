@@ -6,6 +6,7 @@ use std::path::Path;
 use atlas_core::heavy::now_ms;
 use serde_json::{Value, json};
 
+use super::crewmates;
 use super::store::{Named, Store};
 use super::who::{self, Agent};
 use crate::agents::State;
@@ -33,6 +34,11 @@ pub(crate) struct Row {
     pub conversation: Option<String>,
     /// Its terminal's line holds something a person typed and did not send.
     pub draft: bool,
+    /// The crewmate it is; none for an agent of this computer's person.
+    pub crewmate: Option<String>,
+    /// The session's title, and since when it is in its state (ms): what a crewmate is told in place of `now`.
+    pub title: String,
+    pub since: u64,
 }
 
 impl Row {
@@ -42,8 +48,14 @@ impl Row {
     }
 
     pub(crate) fn wire(&self, computer: &str, you: bool) -> Value {
-        json!({"name": self.name, "engine": self.engine, "worktree": self.worktree, "cwd": self.cwd,
-            "state": self.state, "now": self.now, "tab": self.tab(), "computer": computer, "you": you})
+        let kind = if self.crewmate.is_some() {
+            "crewmate"
+        } else {
+            "agent"
+        };
+        json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
+            "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(),
+            "computer": computer, "you": you})
     }
 }
 
@@ -107,7 +119,7 @@ fn worktree_of(cwd: &str) -> String {
         .unwrap_or_else(|| "root".into())
 }
 
-fn clip(s: &str) -> String {
+pub(super) fn clip(s: &str) -> String {
     let line = s.lines().next().unwrap_or("").trim();
     match line.char_indices().nth(80) {
         Some((at, _)) => format!("{}…", &line[..at]),
@@ -154,6 +166,8 @@ struct Seen {
     pty: Option<String>,
     conversation: Option<String>,
     draft: bool,
+    title: String,
+    since: u64,
     session: Option<String>,
 }
 
@@ -232,6 +246,12 @@ fn terminals(hub: &Hub, store: &Store, caller: Option<&Agent>) -> Vec<Seen> {
                 .and_then(|st| st.title.as_deref().or(st.prompt.as_deref()))
                 .map(clip)
                 .unwrap_or_default(),
+            title: status
+                .as_ref()
+                .and_then(|st| st.title.as_deref())
+                .map(clip)
+                .unwrap_or_default(),
+            since: status.as_ref().map_or(0, |st| st.state_started_at),
             session: status.and_then(|st| st.session_id),
             pane: Some(pane),
             pty: Some(s.id.clone()),
@@ -265,6 +285,8 @@ fn chats(hub: &Hub, caller: Option<&Agent>) -> Vec<Seen> {
                 pty: None,
                 draft: false,
                 conversation: Some(c.conversation),
+                title: String::new(),
+                since: 0,
                 session: None,
             }
         })
@@ -348,12 +370,16 @@ pub(crate) fn rows(hub: &Hub, store: &mut Store, caller: Option<&Agent>) -> Vec<
                 pty: s.pty,
                 conversation: s.conversation,
                 draft: s.draft,
+                crewmate: None,
+                title: s.title,
+                since: s.since,
             }
         })
         .collect();
     if changed {
         store.save_names();
     }
+    out.extend(crewmates::rows(hub));
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }

@@ -79,6 +79,11 @@ pub enum AgentCommand {
         #[arg(long, default_value = WAIT_SECS, value_name = "SECONDS")]
         timeout: u64,
     },
+    /// Whether this project's crewmates see your agents and what they change
+    Crew {
+        /// Left out: say how it stands
+        state: Option<Switch>,
+    },
     /// Stop all messages between agents, or let them run again
     Quiet {
         /// Left out: say how it stands
@@ -279,6 +284,7 @@ fn state_word(state: &str) -> String {
         "working" => t!("cmd_agent_state_working"),
         "waiting" => t!("cmd_agent_state_needs_you"),
         "ended" => t!("cmd_agent_state_ended"),
+        "paused" => t!("cmd_agent_state_paused"),
         _ => t!("cmd_agent_state_unknown"),
     }
 }
@@ -468,8 +474,8 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
             });
         }
         AgentCommand::Wait { target, timeout } => {
-            // A name has a `/`; an id never does.
-            if target.contains('/') {
+            // A message id is 8 hex digits; anything else is a name.
+            if target.len() != 8 || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
                 let state = host.turn_end(&target, timeout).await?;
                 let v = json!({"name": target, "state": state});
                 done(out, json_out, v, |out, v| {
@@ -484,6 +490,26 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                 let v = host.answer(&target, timeout).await?;
                 done(out, json_out, v, print_answer);
             }
+        }
+        AgentCommand::Crew { state } => {
+            let on = state.map(|s| matches!(s, Switch::On));
+            let cwd = std::env::current_dir()
+                .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
+            let v = host
+                .call("mail_crew_sees", json!({ "cwd": cwd, "on": on }))
+                .await?;
+            done(out, json_out, v, |out, v| {
+                let Some(project) = v["project"].as_str() else {
+                    println!("{}", out.line(Mark::Off, &t!("cmd_agent_crew_no_project")));
+                    return;
+                };
+                let line = if v["on"] == true {
+                    out.line(Mark::Done, &t!("cmd_agent_crew_on", project = project))
+                } else {
+                    out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
+                };
+                println!("{line}");
+            });
         }
         AgentCommand::Quiet { state } => {
             let on = state.map(|s| matches!(s, Switch::On));

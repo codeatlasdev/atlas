@@ -134,7 +134,13 @@ pub(crate) fn resolve(hub: &Hub, peer: Option<u32>, client: &str) -> Caller {
             .map(|s| (chain.len() - 1, s.clone()));
     }
     let Some((at, session)) = found else {
-        return none;
+        // Something this hostd started that is no terminal and no chat (a crewmate's engine, say) is not the person,
+        // whatever it says of itself.
+        return if chain.iter().skip(1).any(|&pid| pid == std::process::id()) {
+            Caller::Unknown
+        } else {
+            none
+        };
     };
     let Some(pane) = session.meta.scope.pane_key.clone() else {
         return none;

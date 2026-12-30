@@ -15,6 +15,7 @@
 	"crew_capabilities_form_tools_hint": "Add :read to a tool that only reads. Every other tool counts as acting outside the work tree: tasks that are not yours wait for you before it runs.",
 	"crew_capabilities_form_trusted": "Its answers are safe to read",
 	"crew_capabilities_form_trusted_hint": "Off by default: a task that reads an answer of this server is treated like one started by a stranger's text. Turn it on only for a server whose data nobody else writes.",
+	"crew_capabilities_group_agents": "Other agents",
 	"crew_capabilities_group_approval": "Permissions",
 	"crew_capabilities_group_ask": "Asking you",
 	"crew_capabilities_group_capabilities": "What it can use",

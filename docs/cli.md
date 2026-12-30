@@ -576,6 +576,7 @@ atlas agent reply <id> "3000"
 atlas agent inbox                             # what was written to you; a person sees every message
 atlas agent read api/omp                      # what it said last
 atlas agent wait <id>                         # or a name: until its turn ends
+atlas agent crew off                          # this project's crewmates stop seeing your agents
 atlas agent quiet on                          # stop all messages between agents; only a person turns it off
 ```
 

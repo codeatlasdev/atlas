@@ -167,6 +167,7 @@ const OWN_READ_TOOLS: &[&str] = &[
     "atlas_logs_search",
     "atlas_wait_ready",
     "atlas_url",
+    "atlas_agents",
 ];
 
 /// The tool of hostd's own MCP server that `tool` names, in the form of any engine (`mcp__atlas__<tool>` for claude and codex,

@@ -2314,6 +2314,12 @@ pub enum HostCmd {
         #[serde(default)]
         on: Option<bool>,
     },
+    /// Whether the crewmates of the project at `cwd` see the person's agents; without `on`, how it stands.
+    MailCrewSees {
+        cwd: String,
+        #[serde(default)]
+        on: Option<bool>,
+    },
     /// The `chat_*` commands (cap `chat_run`), declared in [`crate::chat`] and read by [`Request::from_line`]. Not an
     /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".
     #[serde(skip_deserializing)]

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "79cdd87ca7bbf3705c4e984b2b18cc0f2465290f"
+source_sha: "57f9410e239c31df55c1ff8f005c8665eb39714c"
 translation: machine
 ---
 
@@ -1763,12 +1763,28 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 | `ui_gate` | o UI gate rápido: captura só o que uma mudança exige, reexecuta só as falhas, reproduz bugs do passado ([UI gate](#ui-gate)). Implementada por `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | entrega trabalho a outro crewmate, lê como ele anda, lista o que foi delegado ([Delegação](#delegação)). Atendidas por `POST /crew/<id>/delegate`, `task_status` e `my_tasks` |
 | `knowledge_add`, `knowledge_search`, `knowledge_retract` | escreve, busca e retira um registro da [memória da organização](#memória-da-organização) do crew. Atendidas por `POST /crew/<id>/knowledge_add`, `knowledge_search` e `knowledge_retract` |
+| `atlas_agents`, `atlas_agent_send` | ver os outros agentes que trabalham neste projeto e escrever para um ([Crewmates e os seus agentes](#crewmates-e-os-seus-agentes)) |
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool mcp__atlas__approve`) |
 | `my_capabilities` | o que você pode usar: as ferramentas que tem, as que não tem (com o motivo e quais permissões decidiram) e os servidores MCP externos que o dono deu a você ([Capacidades](#capacidades)). Atendida por `POST /crew/<id>/capabilities` |
 
 As rotas de hook ficam no mesmo servidor HTTP local dos hooks do agente e exigem o token dele.
 
 **O que o engine carrega.** O `atlas setup` registra o `atlas mcp` (as ferramentas do projeto, sem perfil decidindo o que elas iniciam) na configuração de usuário de cada agente; então, num servidor crew em que o usuário crew o rodou, um engine headless poderia carregá-lo ao lado do servidor acima, ou no lugar dele. Por isso o hostd pede a cada engine exatamente um servidor. O `claude` recebe `--strict-mcp-config` (só o `--mcp-config`: nem o `~/.claude.json`, nem o `.mcp.json` do projeto, nem servidores de plugin; isso também significa que o claude de um crewmate não tem servidor MCP próprio além deste), o `omp` recebe `--only-mcp atlas` (o servidor do pacote de extensão dele; quando um servidor de usuário também se chama `atlas`, a precedência do próprio omp decide) quando o binário tem a flag (omp 19.4.3 e mais novo: o hostd pergunta `omp --help` uma vez por binário, lembrado por caminho e data de modificação, como o usuário do crewmate quando ele tem um), e o `codex` e o `opencode` recebem o servidor com o nome `atlas`, que substitui uma entrada com esse nome na configuração deles (`-c mcp_servers.atlas.*`, o `mcp.atlas` inline); um servidor de outro nome na configuração deles continua carregando. Um crewmate que roda como o próprio usuário Linux lê a própria home, nunca a do usuário crew. **Um omp anterior à 19.4.3** nunca faz um turno falhar por causa da flag. Uma tarefa sua roda sem ela, a auditoria avisa uma vez por binário (`engine_mcp_not_exclusive`: `engine`, `version`, `minimum`, `reason`) e o crewmate é listado com `engine_mcp_not_exclusive: true`, que o Desktop e o Mobile mostram como aviso abaixo do modo de permissão dele. Uma tarefa que não é sua (`Task::origin()`: um agendamento, outro crewmate, um evento externo, o texto de um estranho) é recusada antes do turno, como acontece com [um engine que não consegue pedir aprovação](#modos-de-permissão): ela fica parada no card das proteções (`refused`, então todo cliente e o Telegram o mostram e o respondem) que nomeia a versão do omp encontrada e manda atualizar o omp para a 19.4.3 ou mais nova. **Tentar novamente** pergunta ao binário de novo (um mais novo é reconhecido pela data de modificação); **Aceitar mesmo assim** roda a tarefa, palavra sua, auditada como `engine_mcp_overridden`; cada recusa é auditada como `engine_mcp_refused` (`task_id`, `engine`, `origin`, `version`). O que sobra: um agente em terminal (sem engine) lê a configuração do usuário como sempre leu, e o shell do próprio crewmate é assunto da política ([Política](#política)).
+
+## Crewmates e os seus agentes
+
+Um crewmate que vive no seu computador e os agentes que você roda nele formam um só [diretório](agents.md#agentes-que-conversam-entre-si). `atlas agent ls` lista os crewmates ao lado dos seus agentes, e `atlas agent ask rui "quem está no carrinho?"` pergunta a um pelo nome: um crewmate ocupado [responde ao lado do trabalho](#tarefas-e-aprovações), um parado roda a pergunta como tarefa. Um `send` é uma tarefa do tripulante. O que a tarefa responde volta para quem perguntou, como mensagem.
+
+O crewmate vê os seus agentes e os arquivos que cada um alterou (só os nomes, nunca um arquivo que parece um segredo) e pode escrever para um deles somente quando **tudo** isto vale:
+
+- foi você quem começou a tarefa, neste computador (não outro membro, uma automação, o GitHub, um webhook, o Telegram, um cliente ou outro crewmate);
+- o projeto dele é o mesmo repositório da pasta do agente (um crewmate ou uma pasta sem remoto git não vê nem mostra nada);
+- você não desligou esse projeto com `atlas agent crew off`;
+- o crewmate começa cada tarefa com uma conversa própria (uma que [continua](#tarefas-e-aprovações) levaria o que ele leu para a tarefa seguinte).
+
+Um crewmate não escreve para outro por este caminho: entre crewmates existe a [delegação](#delegação).
+
+Em qualquer outra tarefa ele vê apenas os outros crewmates. Ele nunca é informado do que foi pedido aos seus agentes, do que eles imprimiram ou de onde ficam as pastas. Um agente que pode menos que um crewmate ainda pode perguntar a ele, mas a tarefa que responde só olha.
 
 ## Capacidades
 

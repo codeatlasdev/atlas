@@ -1441,6 +1441,16 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
+        "atlas_agents" | "atlas_agent_send" => {
+            let send = subpath == "atlas_agent_send";
+            tool_reply(crate::mail::crewmates::route(
+                hub,
+                crewmate_id,
+                v,
+                send,
+                bound,
+            ))
+        }
         "my_limits" => tool_reply(crate::crew::resources::my_limits(hub, crewmate_id, v)),
         "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
             Ok(c) => (

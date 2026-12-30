@@ -65,6 +65,11 @@ async fn until<T>(what: &str, mut got: impl AsyncFnMut() -> Option<T>) -> T {
 
 impl Rig {
     async fn new() -> Self {
+        Self::with(&[]).await
+    }
+
+    /// A rig whose hostd is started with `more` too.
+    async fn with(more: &[(&'static str, &str)]) -> Self {
         let tmp = tempfile::Builder::new()
             .prefix("mail")
             .tempdir_in("/tmp")
@@ -74,7 +79,8 @@ impl Rig {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         script(&root.join("bin/claude"), AGENT);
-        let env = fake_home(&root);
+        let mut env = fake_home(&root);
+        env.extend(more.iter().map(|(k, v)| (*k, v.to_string())));
         let d = hostd(&root.join("hostd"), &env);
         // `desktop` is the person's app, whoever runs the tests.
         let c = connect_when_up_as(&root.join("hostd"), "desktop").await;
@@ -595,4 +601,52 @@ async fn a_chat_is_written_to_through_its_engine_and_writes_as_itself() {
         .find(|a| a["you"] == true)
         .unwrap_or_else(|| panic!("the chat was not known: {who}"));
     assert_eq!(me["tab"], chat.as_str(), "{who}");
+}
+
+/// The whole road from an agent's shell: it sees the crewmate of this computer beside the agents, asks it by name and
+/// gets the answer. It may do less than the crewmate, so its question only makes the crewmate look, and it can give it
+/// no work.
+#[tokio::test]
+async fn an_agent_asks_a_crewmate_of_this_computer_by_name() {
+    let rig = Rig::with(&[("ATLAS_CREW_HOST", "1")]).await;
+    std::fs::create_dir_all(rig.path("home/.local/bin")).unwrap();
+    script(
+        &rig.path("home/.local/bin/claude"),
+        r#"[ -f "$ATLAS_HOOK_ENDPOINT" ] || exit 0
+. "$ATLAS_HOOK_ENDPOINT"
+curl -s -X POST "http://127.0.0.1:${ATLAS_HOOK_PORT}/hook/claude" -H "X-Atlas-Hook-Token: ${ATLAS_HOOK_TOKEN}" \
+  -d "{\"pane_key\":\"${ATLAS_PANE_KEY}\",\"payload\":{\"event\":\"agent_end\",\"will_continue\":false,\"text\":\"nobody is on the cart\"}}""#,
+    );
+    let made = json!({"name": "Rui", "role": "r", "agent": "claude", "approval": "auto"});
+    let rui = rig.c.call("crewmate_create", made).await.unwrap()["id"].clone();
+    let a = rig.agent("a").await;
+    rig.in_a_turn(&["a"]);
+
+    let (_, ls) = rig.agent_cli(&a, "ls").await;
+    let rows = ls["agents"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["name"] == "Rui" && r["kind"] == "crewmate"),
+        "{ls}"
+    );
+    let (code, got) = rig
+        .agent_cli(&a, "ask rui 'who is on the cart?' --wait=60")
+        .await;
+    assert_eq!(code, 0, "{got}");
+    assert_eq!(got["reply"]["from"], "Rui", "{got}");
+    assert_eq!(got["reply"]["text"], "nobody is on the cart", "{got}");
+    let tasks = rig
+        .c
+        .call("crewmate_tasks", json!({"id": rui, "limit": 5}))
+        .await
+        .unwrap();
+    assert_eq!(tasks["tasks"].as_array().unwrap().len(), 1, "{tasks}");
+    assert_eq!(tasks["tasks"][0]["read_only"], true, "{tasks}");
+
+    let (code, work) = rig.agent_cli(&a, "send rui 'delete the branch'").await;
+    assert_eq!(
+        (code, work["reason"].as_str()),
+        (1, Some("more_power")),
+        "{work}"
+    );
 }

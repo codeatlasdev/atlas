@@ -18,6 +18,8 @@ pub(super) enum Sender {
     Person,
     Agent(Box<Row>),
     Remote(String),
+    /// A crewmate, and the keys of the rows it may see.
+    Crewmate(Box<Row>, Vec<String>),
 }
 
 impl Sender {
@@ -25,6 +27,10 @@ impl Sender {
         match self {
             Self::Person => Party::person(),
             Self::Agent(row) => Party {
+                name: row.name.clone(),
+                key: Some(row.key.clone()),
+            },
+            Self::Crewmate(row, _) => Party {
                 name: row.name.clone(),
                 key: Some(row.key.clone()),
             },
@@ -76,7 +82,13 @@ pub(super) fn receiver(
             "Atlas knows no computer of that name",
         ));
     }
-    if let Some(row) = rows.iter().find(|r| r.name == who) {
+    // A crewmate's name is a person's word for it: `rui` is Rui.
+    let mate = |r: &&Row| r.crewmate.is_some() && r.name.to_lowercase() == who.to_lowercase();
+    if let Some(row) = rows
+        .iter()
+        .find(|r| r.name == who)
+        .or_else(|| rows.iter().find(mate))
+    {
         return Ok(row.clone());
     }
     if let Some((key, named)) = store
@@ -287,7 +299,19 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
         }
         let parent = checked(store, &put, &from)?;
         let rows = directory::rows(hub, store, None);
-        let (to, row) = addressee(hub, store, &rows, &put, parent.as_ref())?;
+        let (to, row) = match &sender {
+            // What it may not see it may not write to, and no refusal says it exists.
+            Sender::Crewmate(_, sees) => {
+                let seen: Vec<Row> = rows
+                    .iter()
+                    .filter(|r| sees.contains(&r.key))
+                    .cloned()
+                    .collect();
+                addressee(hub, store, &seen, &put, parent.as_ref())
+                    .map_err(|_| no_such_name(put.to.as_deref().unwrap_or_default()))?
+            }
+            _ => addressee(hub, store, &rows, &put, parent.as_ref())?,
+        };
         if to.is(&from) {
             return Err(refusal(
                 "own",
@@ -320,11 +344,19 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             delivered_at: None,
             read_at: None,
             tries: 0,
+            task: None,
+            read_only: false,
         };
+        // A question, or an answer, to a crewmate that may do more: its task only looks.
+        m.read_only = matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
+            r.crewmate.is_some() && me.level < r.level && (put.ask || parent.is_some())
+        }));
         let verdict = match (&sender, &row) {
-            (Sender::Agent(me), Some(row)) => may_write(store, me, row),
             (Sender::Person, _) => Ok(()),
             _ if store.quiet => Err(quiet_now()),
+            (Sender::Agent(me) | Sender::Crewmate(me, _), Some(row)) if !m.read_only => {
+                may_write(store, me, row)
+            }
             _ => Ok(()),
         }
         .and_then(|()| {

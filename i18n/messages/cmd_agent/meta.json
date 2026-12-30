@@ -2,6 +2,15 @@
 	"cmd_agent_answer": {
 		"description": "`atlas agent` output: answer"
 	},
+	"cmd_agent_crew_no_project": {
+		"description": "`atlas agent` output: crew no project"
+	},
+	"cmd_agent_crew_off": {
+		"description": "`atlas agent` output: crew off"
+	},
+	"cmd_agent_crew_on": {
+		"description": "`atlas agent` output: crew on"
+	},
 	"cmd_agent_err_empty": {
 		"description": "`atlas agent` output: err empty"
 	},
@@ -100,6 +109,9 @@
 	},
 	"cmd_agent_state_needs_you": {
 		"description": "`atlas agent` output: state needs you"
+	},
+	"cmd_agent_state_paused": {
+		"description": "`atlas agent` output: state paused"
 	},
 	"cmd_agent_state_unknown": {
 		"description": "`atlas agent` output: state unknown"

@@ -1,6 +1,9 @@
 {
   "pt-BR": {
     "cmd_agent_answer": "36594eb2d9b0",
+    "cmd_agent_crew_no_project": "7abe3efbec99",
+    "cmd_agent_crew_off": "0415966444bc",
+    "cmd_agent_crew_on": "2c17803f738c",
     "cmd_agent_err_empty": "0ddb190b32b9",
     "cmd_agent_err_ended": "7c9a6d35384f",
     "cmd_agent_err_hostd_down": "386ba9badb24",
@@ -34,6 +37,7 @@
     "cmd_agent_state_ended": "0f27529487e9",
     "cmd_agent_state_idle": "7d124c1a7f40",
     "cmd_agent_state_needs_you": "db03f4a6a30d",
+    "cmd_agent_state_paused": "d2f88d9c865e",
     "cmd_agent_state_unknown": "9ab882a56fc3",
     "cmd_agent_state_working": "24e61fda7097",
     "cmd_agent_why_busy": "ac5fc40b824d",

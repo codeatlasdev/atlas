@@ -1,5 +1,8 @@
 {
 	"cmd_agent_answer": "Answer from {agent}",
+	"cmd_agent_crew_no_project": "This folder has no remote, so no crewmate sees it",
+	"cmd_agent_crew_off": "Your crewmates do not see your agents in {project}",
+	"cmd_agent_crew_on": "Your crewmates see your agents in {project}",
 	"cmd_agent_err_empty": "A message needs a text",
 	"cmd_agent_err_ended": "The session of {agent} ended",
 	"cmd_agent_err_hostd_down": "The terminal host is not running",
@@ -33,6 +36,7 @@
 	"cmd_agent_state_ended": "ended",
 	"cmd_agent_state_idle": "idle",
 	"cmd_agent_state_needs_you": "needs you",
+	"cmd_agent_state_paused": "paused",
 	"cmd_agent_state_unknown": "no news yet",
 	"cmd_agent_state_working": "working",
 	"cmd_agent_why_busy": "it is busy",

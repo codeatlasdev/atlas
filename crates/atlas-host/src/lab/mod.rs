@@ -71,6 +71,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MailList { .. }
         | C::MailRead { .. }
         | C::MailQuiet { .. }
+        | C::MailCrewSees { .. }
         | C::AgentInterrupt { .. }
         | C::AgentApprove { .. }
         | C::AgentApprovalInput { .. }

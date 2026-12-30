@@ -182,7 +182,12 @@ export const WAIVERS: Waiver[] = [
 		selector: "Claude Code",
 		reason: "a product name, the same in every language",
 	},
-	{ scene: "files", rule: "crash", file: "Explorer.svelte", reason: "a folder cannot list one name twice" },
+	{
+		scene: "files",
+		rule: "crash",
+		file: "Explorer.svelte",
+		reason: "a folder cannot list one name twice",
+	},
 ];
 
 /**
@@ -217,4 +222,14 @@ export function applyWaivers(
 			if (scenes.includes(w.scene) && !used.has(w) && (retina || w.rule !== "off-line"))
 				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
 	return { open, waived };
+}
+
+/** One scene's line of the run: what is open, and what a waiver covers apart from it. */
+export function verdict(
+	r: { findings: Finding[]; failed: string[] },
+	how: { waive: boolean; retina: boolean },
+) {
+	const { open, waived } = applyWaivers(r.findings, [], how, []);
+	const left = open.length + r.failed.length;
+	return `${left ? `${left} to look at` : "clean"}${waived.length ? `, ${waived.length} waived` : ""}`;
 }

@@ -238,7 +238,7 @@ impl Accounts {
         }
         let id = format!(
             "acc-{}",
-            crate::paths::random_hex(6).map_err(|e| AddError::Io(e.to_string()))?
+            atlas_core::sys::random_hex(6).map_err(|e| AddError::Io(e.to_string()))?
         );
         let account = Account {
             id: id.clone(),

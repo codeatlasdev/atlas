@@ -87,7 +87,7 @@ impl TelegramBridge {
 
     /// Keep `msg` and ask which of `choices` takes it.
     async fn ask(&self, chat_id: i64, msg: &Value, choices: &[Crewmate], archived: Option<&str>) {
-        let Ok(id) = crate::paths::random_hex(6) else {
+        let Ok(id) = atlas_core::sys::random_hex(6) else {
             return;
         };
         let lang = self.lang();

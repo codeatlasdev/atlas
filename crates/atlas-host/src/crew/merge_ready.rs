@@ -592,11 +592,11 @@ pub(crate) async fn watch(
     repo: &str,
     number: u64,
     enabled: bool,
-) -> Result<Value, crate::protocol::Failure> {
+) -> Result<Value, atlas_core::progress::Failure> {
     if enabled {
         // Without a sign-in nothing would ever wake the crewmate.
         hub.crew.github().login().await.map_err(|e| {
-            crate::protocol::Failure::from(atlas_core::progress::Coded::new(
+            atlas_core::progress::Failure::from(atlas_core::progress::Coded::new(
                 "crew.pr_watch.no_github",
                 json!({"reason": e}),
                 format!("sign the crew server in to GitHub first (crew_github_login_start): {e}"),

@@ -62,6 +62,7 @@ class Worktrees {
 				linkedPr: prev?.linkedPr,
 				agent: prev?.agent,
 				hostId: p.host ?? undefined,
+				computer: p.computer,
 				plain: p.kind === "folder",
 			});
 			// "Use as project" (or a folder gaining a `.git`) turns a plain folder into a project: it gets its Panel now.

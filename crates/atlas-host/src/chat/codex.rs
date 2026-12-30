@@ -15,9 +15,9 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
-use crate::crew::plan_usage::read::codex_reset;
-use crate::crew::run_events::{FileDelta, FileOp, RunEvent};
-use crate::crew::run_plan::PlanItem;
+use crate::engine_events::PlanItem;
+use crate::engine_events::codex_reset;
+use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Codex {
@@ -65,7 +65,7 @@ impl Adapter for CodexAdapter {
         trust::codex_trusts(home, folders)
     }
 
-    fn agent(&self) -> &'static str {
+    fn agent(&self) -> &str {
         "codex"
     }
 

@@ -1,5 +1,5 @@
 // The commands a project declares heavy (`heavy: true` on an action of its atlas.yaml), run directly by an agent: the
-// answer is the same command through the machine queue. The same rules as `atlas hook` and `atlas heavy check`
+// answer is the same command through the machine queue. The same rules as `atlas hook` and `atlas machine queue check`
 // (crates/atlas-cli/src/commands/hook/heavy.rs), held together by testdata/heavy-command-cases.json.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

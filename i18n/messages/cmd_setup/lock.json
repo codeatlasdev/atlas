@@ -1,7 +1,7 @@
 {
   "pt-BR": {
     "cmd_setup_action_absent": "e000cb8cbaa1",
-    "cmd_setup_action_conflict": "be61296fa523",
+    "cmd_setup_action_conflict": "64c81eb52bff",
     "cmd_setup_action_create": "5498a731a187",
     "cmd_setup_action_kept": "4cb7a5ce5c08",
     "cmd_setup_action_remove": "66f3d68b7627",
@@ -21,12 +21,10 @@
     "cmd_setup_ctx_running": "dd8f648f7b22",
     "cmd_setup_ctx_writing": "7612a28a73ab",
     "cmd_setup_cwd_unreadable": "e9a54e40ecaa",
-    "cmd_setup_detect_found": "458873a9de8d",
-    "cmd_setup_detect_install": "6d634f234a1f",
+    "cmd_setup_detect_install": "39975c7e7154",
     "cmd_setup_detect_none": "92b9d1c8e8a1",
     "cmd_setup_detect_not_found": "32dbe57db6d2",
-    "cmd_setup_detect_preview": "bf05ed6faf56",
-    "cmd_setup_detect_status": "684815622116",
+    "cmd_setup_detect_preview": "99e505dc299c",
     "cmd_setup_detect_title": "cd79c5bb3532",
     "cmd_setup_done_created": "63956066cf53",
     "cmd_setup_done_removed": "ccd78884d3e8",

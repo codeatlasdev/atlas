@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::adapter::{self, Adapter};
+use super::adapter::{self, AdapterRef};
 use super::driver::{Out, Outs};
 use super::engine::{Engine, News};
 use super::session::Bins;
@@ -34,7 +34,7 @@ fn cached(hostd: &Path) -> BTreeMap<String, Value> {
 }
 
 /// The probes that run, by (hostd dir, agent); held while the cache is changed.
-static PROBING: Mutex<BTreeSet<(PathBuf, &'static str)>> = Mutex::new(BTreeSet::new());
+static PROBING: Mutex<BTreeSet<(PathBuf, String)>> = Mutex::new(BTreeSet::new());
 
 fn store(hostd: &Path, agent: &str, value: &Value) {
     let mut all = cached(hostd);
@@ -51,7 +51,7 @@ fn store(hostd: &Path, agent: &str, value: &Value) {
 /// The lists as they are cached, at once. An engine that is asked (again) answers in its own time, as `chat_models`.
 pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
     let mut cache = cached(&hub.dir);
-    for adapter in adapter::ALL {
+    for adapter in adapter::ALL.iter() {
         let agent = adapter.agent();
         match bins(agent) {
             Err(why) => {
@@ -67,7 +67,7 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
                     cache.insert(agent.into(), json!({"status": "loading"}));
                 }
                 if refresh || missing {
-                    self::refresh(hub, *adapter, program);
+                    self::refresh(hub, adapter.clone(), program);
                     // A `chat_models` push of this engine is to come.
                     if let Some(entry) = cache.get_mut(agent) {
                         entry["refreshing"] = true.into();
@@ -76,30 +76,46 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
             }
         }
     }
-    for adapter in adapter::ALL {
+    for adapter in adapter::ALL.iter() {
         if let Some(entry) = cache.get_mut(adapter.agent()) {
             entry["capabilities"] = json!(adapter.capabilities());
         }
+    }
+    // An ACP agent says its models in a session, and a probe makes none: listed as it is, nothing is started.
+    for adapter in adapter::acp(&super::commands::home(hub)) {
+        let agent = adapter.agent();
+        let entry = match bins(agent) {
+            Ok(_) => json!({"status": "ok", "models": [], "capabilities": adapter.capabilities()}),
+            Err(why) => {
+                let next = atlas_core::agents::acp_all()
+                    .iter()
+                    .find(|a| a.id == agent)
+                    .map(|a| a.install.clone());
+                json!({"status": "missing", "why": why, "next": next,
+                       "capabilities": adapter.capabilities()})
+            }
+        };
+        cache.insert(agent.into(), entry);
     }
     json!({ "engines": cache })
 }
 
 /// Ask `adapter`'s engine again, unless it is being asked. Its answer is cached and pushed when it comes, whatever the
 /// other engines do.
-fn refresh(hub: &Arc<Hub>, adapter: &'static dyn Adapter, program: PathBuf) {
-    let key = (hub.dir.clone(), adapter.agent());
+fn refresh(hub: &Arc<Hub>, adapter: AdapterRef, program: PathBuf) {
+    let key = (hub.dir.clone(), adapter.agent().to_string());
     if !PROBING.lock().insert(key.clone()) {
         return;
     }
     let hub = hub.clone();
     tokio::spawn(async move {
-        let agent = key.1;
+        let agent = key.1.as_str();
         // A folder of hostd's own, empty: an engine loads nothing of a project (or of the home, as a folder) to say
         // its models.
         let folder = record::root(&hub.dir).join("probe").join(agent);
         let _ = std::fs::remove_dir_all(&folder);
         let mut value = match std::fs::create_dir_all(&folder) {
-            Ok(()) => probe(adapter, &program, &folder).await,
+            Ok(()) => probe(adapter.as_ref(), &program, &folder).await,
             Err(e) => json!({"status": "failed", "why": e.to_string()}),
         };
         // Whatever went wrong, a caller waiting for this engine is told it is over.
@@ -118,7 +134,7 @@ fn refresh(hub: &Arc<Hub>, adapter: &'static dyn Adapter, program: PathBuf) {
 }
 
 /// What `program` says of itself. `status`: `ok`, `signed_out` or `failed`.
-async fn probe(adapter: &'static dyn Adapter, program: &Path, folder: &Path) -> Value {
+async fn probe(adapter: &dyn adapter::Adapter, program: &Path, folder: &Path) -> Value {
     let (tx, mut news) = mpsc::unbounded_channel();
     let spawned = Engine::spawn(program, &adapter.probe_args(), folder, true, 0, move |n| {
         let _ = tx.send(n);

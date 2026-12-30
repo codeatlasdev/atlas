@@ -1,11 +1,11 @@
 <script lang="ts">
+	import Lazy from "#lib/components/Lazy.svelte";
 	/**
 	 * A project: its icon, name, live status. The open one's name is the door to its page.
 	 */
 	import { ChevronRight, Ellipsis, Pin, Plus } from "@lucide/svelte";
 	import RowMore from "#lib/components/RowMore.svelte";
 	import { fromMenu } from "#lib/components/rowEvent.ts";
-	import Lazy from "#lib/components/Lazy.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { health, store } from "#lib/stores/projects.svelte.ts";
@@ -17,6 +17,7 @@
 	import { twinHint } from "./model.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	let { r, active, onAgent }: { r: ProjectView; active: boolean; onAgent?: (worktreeId: string) => void } =
 		$props();
@@ -94,7 +95,11 @@
 	{#if r.missing}<span class="gone">
 			{r.missing === "unreadable" ? m.sidebar_unreadable() : m.sidebar_not_found()}
 		</span>{/if}
-	{#if r.host}<span class="chip">{r.host.replace(/^ssh:/, "")}</span>{/if}
+	{#if computers.elsewhere(r.computer)}<Lazy
+			load={() => import("#lib/computers/ComputerTag.svelte")}
+			props={{ id: r.computer }}
+		/>
+	{:else if r.host}<span class="chip">{r.host.replace(/^ssh:/, "")}</span>{/if}
 	{#if r.pinned}<Pin size={10} class="pin" />{/if}
 	<span class="meta">
 		{#if r.running}<span class="count">{up}/{live?.services.length || r.services_total}</span>{/if}

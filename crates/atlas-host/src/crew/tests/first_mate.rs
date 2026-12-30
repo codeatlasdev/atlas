@@ -375,7 +375,7 @@ async fn each_group_has_its_own_first_mate_or_asks() {
     .await;
     assert_eq!(code(&refused), "crew.first_mate.ask", "{refused:?}");
     let args = match refused.unwrap_err() {
-        crate::protocol::Failure::Coded(c) => c.args,
+        atlas_core::progress::Failure::Coded(c) => c.args,
         other => panic!("{other:?}"),
     };
     let names: Vec<&str> = args["choices"]
@@ -611,7 +611,7 @@ async fn the_replies_the_apps_read_for_the_first_mate() {
     .await
     .unwrap_err();
     let ask = match ask {
-        crate::protocol::Failure::Coded(c) => json!({"code": c.code, "args": c.args}),
+        atlas_core::progress::Failure::Coded(c) => json!({"code": c.code, "args": c.args}),
         other => panic!("{other:?}"),
     };
     let set = r

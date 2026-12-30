@@ -102,3 +102,45 @@ fn every_root_keeps_its_own_total_however_many_workers() {
         assert_eq!(walk(&roots, workers, &list), want, "{workers} workers");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn what_deleting_gives_back_leaves_out_what_another_name_or_a_clone_keeps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("tree");
+    write(&root.join("own/file"), 1 << 20);
+    write(&tmp.path().join("outside"), 1 << 20);
+    fs::hard_link(tmp.path().join("outside"), root.join("linked")).unwrap();
+    #[cfg(target_os = "macos")]
+    assert!(
+        std::process::Command::new("cp")
+            .arg("-c")
+            .arg(tmp.path().join("outside"))
+            .arg(root.join("cloned"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let kept = root.join("own/file");
+
+    let found = reclaimable(&[root.clone(), kept.clone()], None);
+
+    // Only the one file nothing else holds, give or take the file system's rounding.
+    for freed in &found {
+        assert!(freed.whole);
+        assert!(
+            (1 << 20..(1 << 20) + (64 << 10)).contains(&freed.bytes),
+            "{found:?}"
+        );
+    }
+
+    let late = reclaimable(&[root], Some(std::time::Instant::now()));
+    assert_eq!(
+        late,
+        [Freed {
+            bytes: 0,
+            whole: false
+        }],
+        "nothing listed is nothing claimed"
+    );
+}

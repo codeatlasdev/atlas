@@ -36,7 +36,7 @@ impl Sandbox {
         for d in [&home, &dir, &agents] {
             std::fs::create_dir_all(d).unwrap();
         }
-        let random = paths::random_hex(6).unwrap();
+        let random = atlas_core::sys::random_hex(6).unwrap();
         let label = format!("{}{random}", atlas_host::service::hostd::TEST_PREFIX);
         let account = account_home().unwrap();
         for p in [&home, &dir, &agents] {

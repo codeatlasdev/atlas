@@ -65,6 +65,14 @@ const MACHINE: &[Row] = &[
         live: &[],
         json_rpc: true,
     },
+    // Outside a repository: the refusal document.
+    Row {
+        name: "status --json",
+        args: &["status", "--json"],
+        stdin: "",
+        live: &[],
+        json_rpc: false,
+    },
     // `atlas install` runs the installed binary and reads the first line (`atlas <version>`).
     Row {
         name: "version",
@@ -335,19 +343,20 @@ fn the_error_prefixes_of_a_human_command_follow_the_language() {
             .unwrap_or_default()
             .to_owned()
     };
-    // clap: unknown subcommand, with a tip underneath.
-    assert!(first_line(&["confg"], "en").starts_with("error: "));
-    assert!(first_line(&["confg"], "pt-BR").starts_with("erro: "));
+    // clap: unknown flag, with a tip underneath.
+    assert!(first_line(&["config", "check", "--dirr"], "en").starts_with("error: "));
+    assert!(first_line(&["config", "check", "--dirr"], "pt-BR").starts_with("erro: "));
     let tip = |lang: &str| {
-        String::from_utf8_lossy(&run(dir.path(), &["confg"], "", lang).stderr).into_owned()
+        String::from_utf8_lossy(&run(dir.path(), &["config", "check", "--dirr"], "", lang).stderr)
+            .into_owned()
     };
     assert!(
-        tip("en").contains("tip: a similar subcommand"),
+        tip("en").contains("tip: a similar argument"),
         "{}",
         tip("en")
     );
     assert!(
-        tip("pt-BR").contains("dica: a similar subcommand"),
+        tip("pt-BR").contains("dica: a similar argument"),
         "{}",
         tip("pt-BR")
     );

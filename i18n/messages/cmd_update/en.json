@@ -1,6 +1,6 @@
 {
   "cmd_update_app_failed_cli_stays": "Atlas Desktop could not be updated, so Atlas CLI stays on v{version}",
-  "cmd_update_app_failed_no_rollback": "Atlas Desktop could not be updated and the CLI could not be rolled back ({reason}). The CLI is v{version}; run `atlas desktop --install` to bring the app to it.",
+  "cmd_update_app_failed_no_rollback": "Atlas Desktop could not be updated and the CLI could not be rolled back ({reason}). The CLI is v{version}; run `atlas app --install` to bring the app to it.",
   "cmd_update_ask_continue": "Continue with v{current}? [Y/n]",
   "cmd_update_ask_now": "Update now? [Y/n]",
   "cmd_update_bad_tag": "The release tag \"{tag}\" is not a version Atlas understands",
@@ -46,8 +46,8 @@
   "cmd_update_describe_run": "Run {command} to install.",
   "cmd_update_describe_unrecognized": "Nothing installable on the {channel} channel (unrecognized tag '{tag}').",
   "cmd_update_describe_upgrade": "Update available: v{installed} → v{offered}",
-  "cmd_update_desktop_could_not_follow": "Atlas Desktop could not follow: {reason} (not fatal). Run `atlas desktop --install`.",
-  "cmd_update_desktop_sync_failed": "`atlas desktop --sync` failed with {status}",
+  "cmd_update_desktop_could_not_follow": "Atlas Desktop could not follow: {reason} (not fatal). Run `atlas app --install`.",
+  "cmd_update_desktop_sync_failed": "`atlas app --sync` failed with {status}",
   "cmd_update_dev_build": "This atlas is a dev build or linked to one ({path}). `atlas update` only replaces release installs; run `atlas unlink` to go back to the release build.",
   "cmd_update_downgrade_needs_confirmation": "A downgrade needs your confirmation and there is no terminal to ask in. Run it in a terminal, or pass `--yes`.",
   "cmd_update_downgrade_not_newer": "`--downgrade` only applies when the {channel} channel offers an older build than v{current}, and v{offered} is newer. Run `atlas update`.",

@@ -18,7 +18,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 				],
 			};
 		}
-		return {};
+		// The lists of the computers section of the page.
+		return cmd === "computers_list" || cmd === "computer_access" || cmd === "ssh_config_hosts" ? [] : {};
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));

@@ -12,6 +12,7 @@ use std::time::Duration;
 use anyhow::Result;
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use clap::{Args, Subcommand, ValueEnum};
@@ -398,27 +399,38 @@ async fn pictures(host: &Host, conversation: &str, paths: &[PathBuf]) -> Result<
     Ok(images)
 }
 
-fn chat_line(c: &Value) -> String {
+/// Who, how it is, where, and the id `atlas chat` takes.
+fn chat_row(out: Out, c: &Value) -> [String; 4] {
+    let id = out.dim(str_of(c, "conversation"));
     if let Some(code) = c["unreadable"].as_str() {
-        return format!(
-            "{}  {} [{code}]",
-            str_of(c, "conversation"),
-            Fail::new(code, code).sentence()
-        );
+        return [
+            format!("{} {code}", out.mark(Mark::Failed)),
+            Fail::new(code, code).sentence(),
+            id,
+            String::new(),
+        ];
     }
-    let state = if c["released"] == true {
-        t!("cmd_chat_in_terminal")
+    let (mark, state) = if c["released"] == true {
+        (Mark::Off, t!("cmd_chat_in_terminal"))
     } else if c["running"] == true {
-        t!("cmd_chat_running")
+        (Mark::Live, t!("cmd_chat_running"))
     } else {
-        t!("cmd_chat_idle")
+        (Mark::Off, t!("cmd_chat_idle"))
     };
-    format!(
-        "{}  {:<8}  {state}  {}",
-        str_of(c, "conversation"),
-        str_of(c, "agent"),
-        str_of(c, "cwd")
-    )
+    [
+        format!("{} {}", out.mark(mark), out.strong(str_of(c, "agent"))),
+        state,
+        id,
+        atlas_look::tilde(Path::new(str_of(c, "cwd"))),
+    ]
+}
+
+fn chat_lines(chats: &[Value]) {
+    let look = Out::stdout();
+    let rows: Vec<_> = chats.iter().map(|c| chat_row(look, c)).collect();
+    for line in look.columns(2, &rows) {
+        out(&line);
+    }
 }
 
 fn queue_lines(queue: &Value) {
@@ -439,13 +451,14 @@ fn queue_lines(queue: &Value) {
 }
 
 fn view_lines(view: &Value) {
-    out(&chat_line(view));
+    chat_lines(std::slice::from_ref(view));
     for ask in view["asks"].as_array().into_iter().flatten() {
-        out(&t!(
+        let waits = t!(
             "cmd_chat_waits",
             tool = str_of(ask, "tool"),
             ask = str_of(ask, "id")
-        ));
+        );
+        out(&Out::stdout().said(Mark::Needs, &waits));
     }
     queue_lines(&view["queue"]);
 }
@@ -472,9 +485,7 @@ async fn run(command: ChatCommand, json: bool) -> Result<(), Fail> {
                 if chats.is_empty() {
                     out(&t!("cmd_chat_none"));
                 }
-                for c in chats {
-                    out(&chat_line(c));
-                }
+                chat_lines(chats);
             });
         }
         ChatCommand::Open(a) => open(&host, a, json).await?,

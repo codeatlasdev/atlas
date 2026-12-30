@@ -26,11 +26,12 @@ use base64::engine::general_purpose::STANDARD as B64;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 
-use super::Session;
 #[cfg(unix)]
 use super::stop::Stop;
-use crate::protocol::Failure;
+use super::{Out, Session};
+use crate::protocol::reply_failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// No terminal keeps more unread input than this.
 const LIMIT: usize = 8 << 20;
@@ -393,10 +394,66 @@ impl Session {
     }
 }
 
+/// What a person's keys do to the unsent line: `Some(true)` it holds text, `Some(false)` it was sent or cleared,
+/// `None` nothing (arrows, reports of the terminal, a key that edits).
+fn leaves_a_draft(data: &[u8]) -> Option<bool> {
+    match data {
+        // Ctrl-C and Ctrl-U empty the line.
+        [3] | [21] => Some(false),
+        [0x1b, rest @ ..] => {
+            if rest.starts_with(b"[200~") {
+                return Some(true);
+            }
+            // A key as the kitty protocol says it: `CSI code [; modifiers] u`.
+            let key = std::str::from_utf8(rest.strip_prefix(b"[")?.strip_suffix(b"u")?).ok()?;
+            let (code, mods) = key.split_once(';').unwrap_or((key, "1"));
+            let code: u32 = code.split(':').next()?.parse().ok()?;
+            let plain = matches!(mods.split(':').next()?, "1" | "2");
+            match code {
+                13 if mods == "1" => Some(false),
+                32.. if plain && code != 127 => Some(true),
+                _ => None,
+            }
+        }
+        [.., b'\r'] => Some(false),
+        [first, ..] if *first >= 32 && *first != 127 => Some(true),
+        _ => None,
+    }
+}
+
+impl Session {
+    /// Note what a person typed.
+    pub(crate) fn typed(&self, data: &[u8]) {
+        if let Some(draft) = leaves_a_draft(data) {
+            self.draft
+                .store(draft, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn has_draft(&self) -> bool {
+        self.draft.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The agent reported a prompt: whatever was typed went with it.
+    pub(crate) fn draft_sent(&self) {
+        self.draft
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// `pty_write`.
-pub(crate) fn write_command(hub: &Hub, pty: &str, data: &str) -> Result<Value, Failure> {
+pub(crate) fn write_command(
+    hub: &Hub,
+    pty: &str,
+    data: &str,
+    from_agent: Option<&str>,
+) -> Result<Value, Failure> {
     let bytes = B64.decode(data).map_err(|x| Failure::from(x.to_string()))?;
     let session = hub.get(pty).map_err(Failure::from)?;
+    match from_agent {
+        Some(caller) => crate::agent_input::check(hub, &session, caller, &bytes)?,
+        None => session.typed(&bytes),
+    }
     session
         .write(&bytes)
         .map_err(|e| match e.downcast::<Coded>() {
@@ -407,9 +464,57 @@ pub(crate) fn write_command(hub: &Hub, pty: &str, data: &str) -> Result<Value, F
     Ok(json!({}))
 }
 
+/// `pty_write` from the request loop. A person's is queued inline; an agent's is checked first (a `ps`), so off the
+/// loop, whose writer awaits each reply.
+pub(crate) fn answer_write(
+    hub: &Arc<Hub>,
+    pty: String,
+    data: String,
+    from_agent: Option<String>,
+    id: u64,
+    tx: &Out,
+) {
+    let Some(from) = from_agent else {
+        let res = write_command(hub, &pty, &data, None);
+        let _ = tx.force(reply_failure(id, res));
+        return;
+    };
+    // A hostd that handed over writes nothing for an agent: the client reconnects to the new one.
+    if hub.crew.handoff.is_over() {
+        let res = Err("hostd is handing over to a new version: reconnect".into());
+        let _ = tx.force(reply_failure(id, res));
+        return;
+    }
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::task::spawn_blocking(move || {
+        let res = write_command(&hub, &pty, &data, Some(&from));
+        let _ = tx.force(reply_failure(id, res));
+    });
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_a_person_typed_stays_a_draft_until_it_is_sent_or_cleared() {
+        for (keys, draft) in [
+            (&b"fix the"[..], Some(true)),
+            ("\u{e9}".as_bytes(), Some(true)),
+            (b"\x1b[200~pasted\x1b[201~", Some(true)),
+            (b"\x1b[97u", Some(true)),
+            (b"\r", Some(false)),
+            (b"\x1b[13u", Some(false)),
+            (b"\x03", Some(false)),
+            // Arrows, focus reports, a shifted Enter and backspace change nothing.
+            (b"\x1b[A", None),
+            (b"\x1b[I", None),
+            (b"\x1b[13;2u", None),
+            (b"\x7f", None),
+        ] {
+            assert_eq!(leaves_a_draft(keys), draft, "{keys:?}");
+        }
+    }
     use crate::protocol::PtyCreate;
 
     /// A terminal whose program never reads.

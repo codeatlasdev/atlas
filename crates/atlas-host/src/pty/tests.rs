@@ -315,7 +315,7 @@ async fn pty_and_exec_find_binaries_the_login_shell_put_on_path() {
     let out = String::from_utf8_lossy(&s.buf.lock().ring_bytes()).into_owned();
     assert!(out.contains("bun-ran from-pty"), "{out:?}");
 
-    let r = crate::exec::run(
+    let r = atlas_core::exec::run(
         "/",
         &[
             "/bin/sh".into(),

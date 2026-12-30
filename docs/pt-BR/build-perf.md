@@ -1,7 +1,7 @@
 ---
 title: "Desempenho do build"
 source: build-perf.md
-source_sha: "0aa7fe25cae120e6ecfd7eb74252fafa1e52c813"
+source_sha: "f1921c0dd5518fabf95e03eb7de217ba4d56047d"
 translation: machine
 ---
 
@@ -82,10 +82,10 @@ Meça com nada mais compilando (um `cargo install` simultâneo transformou 49 s 
 Um worktree novo compila do zero. O `bun run wt:new <branch>` clona um `target/` já compilado para você (o APFS compartilha os blocos, então leva segundos e quase nenhum disco). À mão, para um worktree criado de outro jeito:
 
 ```bash
-atlas wt seed --from ../atlas-wt-other --to ../atlas-wt-new   # qualquer worktree com um build terminado
+atlas work seed --from ../atlas-wt-other --to ../atlas-wt-new   # qualquer worktree com um build terminado
 ```
 
-Não copie o `target/` com `cp`: o Cargo pode considerar atualizado o build do outro checkout e rodar o código dele ([cargo#12516](https://github.com/rust-lang/cargo/issues/12516)). O `atlas wt seed` deixa de fora as unidades dos pacotes do próprio workspace ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime o que fez em JSON; onde não dá para clonar, o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.
+Não copie o `target/` com `cp`: o Cargo pode considerar atualizado o build do outro checkout e rodar o código dele ([cargo#12516](https://github.com/rust-lang/cargo/issues/12516)). O `atlas work seed` deixa de fora as unidades dos pacotes do próprio workspace ([Seed de diretórios](configuration.md#seed-de-diretórios)). Ele imprime o que fez em JSON; onde não dá para clonar, o primeiro build é do zero. Não clone uma árvore que está compilando agora. Medido em 2026-12-23, `cargo nextest run -p atlas-host --no-run`, uma execução de cada em uma máquina ocupada (load 15-47, então leia a contagem de crates antes dos segundos): do zero, 481 s e 345 crates compilados; semeado em outro caminho, 75 s e 5 (os do próprio workspace); a segunda execução na árvore semeada, 1 s e 0. O clone de um `target/` de 8,4 GB levou 3 s.
 
 Rejeitado: slots fixos de worktree reaproveitados. Semear mantém um worktree por tarefa e já pula tudo menos os crates do workspace.
 

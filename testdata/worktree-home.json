@@ -1,5 +1,5 @@
 {
-	"about": "Where a worktree goes: read by scripts/wt.test.ts and crates/atlas-host/src/worktrees/naming.rs.",
+	"about": "Where a worktree goes: read by scripts/wt.test.ts and crates/atlas-work/src/worktrees/naming.rs.",
 	"repositoryIds": [
 		{
 			"gitDir": "/home/a/shop",

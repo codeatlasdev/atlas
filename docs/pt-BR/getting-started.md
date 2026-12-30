@@ -1,7 +1,7 @@
 ---
 title: "Primeiros passos"
 source: getting-started.md
-source_sha: "f14bc0388ab7c6fa74b1e33596410ede17966dfe"
+source_sha: "07ae4d34d0b54207d2562bbb1389e437e4d47e52"
 translation: machine
 ---
 
@@ -61,7 +61,7 @@ atlas dev
 
 Uma aba por serviço, logs combinados em **Tudo** e o estado dos serviços na barra lateral. `?` mostra as teclas, `/` pesquisa nos logs e `q` sai e para tudo. Veja o [guia da TUI](tui.md).
 
-Para deixar a stack rodando em segundo plano, use `atlas dev --detach`; depois, `atlas dev` anexa a TUI e `atlas down` para tudo.
+Para deixar a stack rodando em segundo plano, use `atlas dev --detach`; depois, `atlas dev` anexa a TUI e `atlas dev stop` para tudo.
 
 ## Depois, uma por agente
 

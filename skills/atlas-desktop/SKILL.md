@@ -7,33 +7,35 @@ metadata:
 
 # Atlas Desktop automation
 
-Atlas Desktop exposes worktree management, terminals, browser and file navigation through the `atlas wt`, `atlas term`, `atlas browser` and `atlas file` CLI commands when the app is running (`atlas desktop`).
+Atlas Desktop exposes worktree management, terminals, browser and file navigation through the `atlas work`, `atlas term`, `atlas app browser` and `atlas app open` CLI commands when the app is running (`atlas app`).
 
 ## Rules
 
 - **Never kill a pty of another agent's session**: check `atlas term ls` first; tabs with an `agent` column belong to a running agent.
-- `atlas wt create` is long (up to 15 min for setup scripts); always pass `--json` and poll, or use `atlas term wait <pty> --for idle` once the terminal starts.
+- `atlas work new` runs the setup script before it answers (it can take minutes). Worktrees work with the app closed.
 - `browser snapshot` → `browser click @eN` → `browser snapshot` is the safe loop; refs expire after each snapshot.
-- Verify changes by reading the file (`atlas file open`) or the terminal output, not by re-running the command.
+- Verify changes by reading the file (`atlas app open`) or the terminal output, not by re-running the command.
 
 ## Worktrees
 
 ```bash
-# List all worktrees
-atlas wt ls --json
+# List all worktrees of this repository (git's, so also the ones Atlas did not make)
+atlas work ls --json
 
-# Create a worktree with omp, start with a prompt, wait until idle
-atlas wt create --repo /path/to/repo --name fix-login --agent omp --prompt "fix the login bug" --json
-# → {"id":"…","path":"…","terminals":[{"pty":"<pty>",…}]}
-atlas term wait <pty> --for idle
+# A ready worktree, locked for you, with an agent in the app
+atlas work new fix-login --open --agent omp --prompt "fix the login bug" --json
+# → {"ok":true,"path":"…","branch":"…",…}
 
-# Resolve the worktree from inside a checkout
-atlas wt current --json     # or atlas wt current /path/to/file
+# Resolve the worktree from inside a checkout (needs the app)
+atlas work current --json     # or atlas work current /path/to/file
 
-# Remove (preserves unmerged branch)
-atlas wt rm <id>
-atlas wt rm <id> --force    # deletes branch too
+# Back up uncommitted work, then remove (only with proof; the branch stays)
+atlas work save fix-login
+atlas work done fix-login
+atlas work restore fix-login   # bring it back
 ```
+
+A refusal is `{"ok":false,"code":"…","next":"…"}`: run `next`, never remove the folder by hand.
 
 ## Terminals
 
@@ -43,6 +45,8 @@ atlas term ls --json
 
 # Send a prompt (agent) or raw text (plain terminal)
 atlas term send <pty> "explain this code" --enter
+# From an agent, only into ANOTHER agent that is idle or working. Refused (exit 3, term.agent_refused):
+# your own terminal, a plain shell, an agent waiting for approval or an answer, an unknown state, control keys (only text is typed).
 
 # Read last 200 lines (ANSI stripped)
 atlas term read <pty> --lines 50
@@ -63,29 +67,29 @@ The loop: snapshot → get @refs → click/fill → snapshot.
 
 ```bash
 # Navigate to a URL (opens an embedded browser tab)
-atlas browser goto http://localhost:3000 --json
+atlas app browser goto http://localhost:3000 --json
 
 # Take an accessibility snapshot (returns nodes with @eN refs)
-atlas browser snapshot --json
+atlas app browser snapshot --json
 
 # Click an element
-atlas browser click @e3
+atlas app browser click @e3
 
 # Fill a form field
-atlas browser fill @e5 "user@example.com"
+atlas app browser fill @e5 "user@example.com"
 
 # Screenshot the current page (returns the PNG path)
-atlas browser screenshot
+atlas app browser screenshot
 ```
 
 ## Files
 
 ```bash
 # Open a file in the editor tab (by relative path)
-atlas file open src/main.ts --worktree /path/to/checkout
+atlas app open src/main.ts --worktree /path/to/checkout
 
 # Open the Diff/Changes tab
-atlas file diff --worktree /path/to/checkout
+atlas app diff --worktree /path/to/checkout
 ```
 
 ## Settings read by the CLI

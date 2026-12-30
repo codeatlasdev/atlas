@@ -85,7 +85,7 @@ Connect the agent once with `atlas setup claude-code --apply` (or `codex`, `omp`
 | `atlas_restart_service` | restarts one service |
 | `atlas_wait_ready` | waits until the services are running and healthy |
 
-No tool stops the whole stack: you do, with `atlas down` in the worktree. [`agents:`](configuration.md#agents) in `atlas.yaml` limits what an agent may control.
+No tool stops the whole stack: you do, with `atlas dev stop` in the worktree. [`agents:`](configuration.md#agents) in `atlas.yaml` limits what an agent may control.
 
 ## What it does not do
 

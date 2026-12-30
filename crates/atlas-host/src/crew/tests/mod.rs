@@ -289,6 +289,8 @@ mod omp_mcp;
 #[cfg(unix)]
 mod org;
 #[cfg(unix)]
+mod own_computer;
+#[cfg(unix)]
 mod owner_only;
 #[cfg(unix)]
 mod pause;
@@ -328,6 +330,8 @@ mod run_events;
 mod run_record;
 #[cfg(unix)]
 mod secrets;
+#[cfg(unix)]
+mod side_answer;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

@@ -22,9 +22,11 @@ pub(crate) mod receipts;
 pub(crate) mod review;
 pub(crate) mod run;
 mod session_subject;
+mod side;
 mod trigger_gate;
 pub use review::Review;
 pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
+pub use side::{Side, SideAsk, SideReason, SideRoute, SideState, SideWait};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
@@ -893,6 +895,9 @@ pub struct Task {
     /// never from the prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up_of: Option<String>,
+    /// The receipt and answer of a message that could not start at once (`runner::side`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     /// What this task is about when that is more than one conversation of its own: `telegram:<chat id>`, or what a channel
     /// that keeps a thread per person names (an AG-UI end user). Set by hostd where the task is made, never from anything the
     /// task says. A GitHub task has none stored: its subject is its `origin` ([`Task::subject`]).
@@ -1107,6 +1112,7 @@ impl Task {
             resumed: false,
             attachments: vec![],
             follow_up_of: None,
+            side: None,
             subject: None,
             ui: false,
             dictated: false,

@@ -1,0 +1,11 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "{transcript}",
+  "cwd": "{cwd}",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "I've completed the refactoring.",
+  "background_tasks": [],
+  "session_crons": []
+}

@@ -3,6 +3,7 @@
 use anyhow::{Result, bail};
 use atlas_config::DeployKind;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out, Tone};
 use serde_json::{Value, json};
 
 use super::ctx::{Ctx, die, valid_run_id};
@@ -175,8 +176,8 @@ fn print_status(ctx: &Ctx, st: &HostStatus) {
     };
     if !st.terminal() && st.lock.is_none() {
         p.push_str(&format!(
-            "  \x1b[1;31m{}\x1b[0m",
-            t!("cmd_deploy_status_interrupted")
+            "  {}",
+            Out::stdout().paint(Tone::Bad, &t!("cmd_deploy_status_interrupted"))
         ));
     }
     println!("{p}");
@@ -201,9 +202,9 @@ fn print_status(ctx: &Ctx, st: &HostStatus) {
     println!("{}", t!("cmd_deploy_status_services"));
     for s in &st.services {
         let icon = if s["healthy"] == true {
-            "\x1b[32m✓\x1b[0m"
+            Out::stdout().mark(Mark::Done)
         } else {
-            "\x1b[31m✗\x1b[0m"
+            Out::stdout().mark(Mark::Failed)
         };
         let name = s["name"].as_str().unwrap_or("");
         println!(

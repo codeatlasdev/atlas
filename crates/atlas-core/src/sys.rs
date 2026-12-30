@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 mod boot;
 pub mod dirsize;
 mod files;
+#[cfg(unix)]
+mod private_size;
+#[cfg(unix)]
+pub use private_size::private_size;
 mod machine;
 #[cfg(unix)]
 mod mapped;
@@ -66,7 +70,7 @@ pub use machine::{
     PressureLevel, disk_free_pct, disk_space, lower_disk_priority, mem_level, swap_used_bytes,
 };
 pub use machine::{
-    current_user, hostname, load_avg, mem_available_pct, mem_total_bytes, random_bytes,
+    current_user, hostname, load_avg, mem_available_pct, mem_total_bytes, random_bytes, random_hex,
 };
 #[cfg(not(any(target_os = "macos", windows)))]
 use machine::{parse_swap_used, psi_level};
@@ -125,7 +129,7 @@ pub use imp::{
     start_time_secs, usage,
 };
 
-/// What `atlas heavy status --json` prints for signals that could not be read: the keys, each `null`.
+/// What `atlas machine queue status --json` prints for signals that could not be read: the keys, each `null`.
 #[cfg(test)]
 pub(crate) fn assert_null_in_status(
     mem_available_pct: Option<u8>,

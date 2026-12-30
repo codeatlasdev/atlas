@@ -1,6 +1,7 @@
 //! Claude engine — headless `-p` mode with `stream-json` output: one JSON event per line, the tool calls
 //! as they happen and the result last.
 
+use crate::engine_events::usage_reset;
 use std::collections::BTreeMap;
 
 use serde_json::Value;
@@ -215,11 +216,6 @@ enum Retry {
         delay_ms: u64,
         resets_at: Option<u64>,
     },
-}
-
-/// When the usage limit an `api_retry` line waits out resets, in unix seconds, where claude says it.
-pub(crate) fn usage_reset(retry: &Value) -> Option<u64> {
-    retry["usage_limit"]["resets_at"].as_u64()
 }
 
 /// `Some` for an `api_retry` line.

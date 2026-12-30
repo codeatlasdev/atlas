@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out, Tone};
 use atlas_skills::{embedded, retired, retired::Leftover};
 
 /// What a plan item will do (or did) to its target.
@@ -38,13 +39,12 @@ impl Action {
         }
     }
 
-    fn color(self) -> &'static str {
+    fn tone(self) -> Tone {
         match self {
-            Action::Create => "\x1b[32m",
-            Action::Update | Action::Kept => "\x1b[33m",
-            Action::UpToDate | Action::Absent | Action::Skipped => "\x1b[2m",
-            Action::Conflict => "\x1b[31m",
-            Action::Remove => "\x1b[35m",
+            Action::Create => Tone::Good,
+            Action::Update | Action::Kept | Action::Remove => Tone::Warn,
+            Action::UpToDate | Action::Absent | Action::Skipped => Tone::Dim,
+            Action::Conflict => Tone::Bad,
         }
     }
 
@@ -151,34 +151,44 @@ impl Plan {
 
     /// Render the plan. `applied` switches tenses (`would create` → `created`).
     pub fn render(&self, applied: bool) -> String {
+        let look = Out::stdout();
         let mut out = String::new();
         for w in &self.warnings {
-            out.push_str(&format!("  \x1b[33m!\x1b[0m {w}\n"));
+            out.push_str(&look.said(Mark::Needs, w));
+            out.push('\n');
         }
         if !self.warnings.is_empty() {
             out.push('\n');
         }
-        for i in &self.items {
-            let verb = if applied {
-                match i.action {
-                    Action::Create => t!("cmd_setup_done_created"),
-                    Action::Update => t!("cmd_setup_done_updated"),
-                    Action::Remove => t!("cmd_setup_done_removed"),
-                    a => a.label(),
-                }
-            } else {
-                i.action.label()
-            };
+        // The path is what a person checks before `--apply`: a line of its own, never cut.
+        let rows: Vec<[String; 2]> = self
+            .items
+            .iter()
+            .map(|i| {
+                let verb = if applied {
+                    match i.action {
+                        Action::Create => t!("cmd_setup_done_created"),
+                        Action::Update => t!("cmd_setup_done_updated"),
+                        Action::Remove => t!("cmd_setup_done_removed"),
+                        a => a.label(),
+                    }
+                } else {
+                    i.action.label()
+                };
+                [look.paint(i.action.tone(), &verb), look.strong(&i.label)]
+            })
+            .collect();
+        for (line, i) in look.columns(2, &rows).into_iter().zip(&self.items) {
+            out.push_str(&line);
+            out.push('\n');
             out.push_str(&format!(
-                "  {}{:<13}\x1b[0m \x1b[1m{}\x1b[0m  {}\n",
-                i.action.color(),
-                verb,
-                i.label,
-                i.path.display()
+                "      {}\n",
+                look.dim(&atlas_look::tilde(&i.path))
             ));
-            if !i.detail.is_empty() {
-                for line in i.detail.lines() {
-                    out.push_str(&format!("                {line}\n"));
+            for detail in i.detail.lines() {
+                for line in look.wrapped(6, detail) {
+                    out.push_str(&look.dim(&line));
+                    out.push('\n');
                 }
             }
         }

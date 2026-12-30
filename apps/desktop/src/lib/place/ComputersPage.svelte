@@ -45,6 +45,10 @@
 	import { showView } from "#lib/crew/crewViews.ts";
 	import { place } from "#lib/place/place.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import ComputersSettings from "#lib/components/ComputersSettings.svelte";
+	import { rename } from "#lib/computers/actions.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	const open = (hostKey: string) => crewNav.openSettings({ hostKey });
 
@@ -97,13 +101,24 @@
 			.then((r) => (computer = r.hostname.replace(/\.local$/, "")))
 			.catch(() => {});
 	});
-	const agents = $derived(openAgents());
+	/** The agents of this computer: the ones of another are under it, never shown as if they ran here. */
+	const agents = $derived(openAgents().filter((a) => !computers.elsewhere(ws.worktree(a.at)?.computer)));
+	const mine = $derived(computers.list.find((c) => c.here));
+	let section = $state<HTMLElement>();
+	/** The menu gives the focus back to its button as it closes: the field takes it after that. */
+	function addComputer() {
+		setTimeout(() => {
+			const field = section?.querySelector<HTMLInputElement>("[data-add] input");
+			field?.scrollIntoView({ block: "center" });
+			field?.focus();
+		}, 0);
+	}
 	const running = $derived(agents.filter((a) => a.state === "working"));
 	const version = $derived(updates.info?.app.version ?? "");
 	const local = $derived(oneEach(crew.servers.find((h) => h.key === "")?.crewmates ?? []));
 </script>
 
-<section class="computers" aria-labelledby="computers-title">
+<section class="computers" aria-labelledby="computers-title" bind:this={section}>
 	<ViewHeader>
 		{#snippet start()}
 			<ShowSidebar />
@@ -168,14 +183,22 @@
 					{m.crew_workspace_sidebar_footer_help()}
 				</DropdownMenuItem>
 			</DropdownMenu>
-			<Button
-				size="sm"
-				aria-label={m.crew_workspace_sidebar_footer_add_a_crew_server()}
-				onclick={() => crewOnboarding.openAt("connect")}
-			>
-				{#snippet leading()}<Plus size={14} />{/snippet}
-				{m.common_action_add()}
-			</Button>
+			<DropdownMenu align="end">
+				{#snippet triggerChild(props)}
+					<Button {...props} size="sm">
+						{#snippet leading()}<Plus size={14} />{/snippet}
+						{m.common_action_add()}
+					</Button>
+				{/snippet}
+				<DropdownMenuItem onclick={addComputer}>
+					{#snippet icon()}<Laptop size={13} />{/snippet}
+					{m.computers_add_mine()}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => crewOnboarding.openAt("connect")}>
+					{#snippet icon()}<Server size={13} />{/snippet}
+					{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+				</DropdownMenuItem>
+			</DropdownMenu>
 		{/snippet}
 	</ViewHeader>
 	<div class="body">
@@ -184,7 +207,7 @@
 			<div class="card">
 				<span class="icon" aria-hidden="true"><Laptop size={20} /></span>
 				<div class="facts">
-					<p class="name">{computer || m.place_this_computer()}</p>
+					<p class="name">{mine?.name || computer || m.place_this_computer()}</p>
 					<p class="detail">
 						{m.place_computer_running({ count: running.length })}{#if version}{" · " +
 								m.place_atlas_version({ version })}{/if}
@@ -204,10 +227,17 @@
 						</div>
 					{/if}
 				</div>
+				{#if mine}
+					<Button size="sm" variant="ghost" onclick={() => void rename(mine)}
+						>{m.common_action_rename()}</Button
+					>
+				{/if}
 				<Button size="sm" variant="ghost" onclick={() => updates.show()}>
 					{m.shell_commands_settings()}
 				</Button>
 			</div>
+
+			<ComputersSettings />
 
 			{#if remoteServers.length}
 				<h3>{m.crew_workspace_sidebar_footer_servers()}</h3>

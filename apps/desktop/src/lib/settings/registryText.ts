@@ -97,9 +97,9 @@ export const PAGE_TEXT: Readonly<Record<string, Text>> = {
 		label: () => m.settings_general_agent_hooks_agent_hooks(),
 		description: () => m.settings_registry_integrations_tab_agents_description(),
 	},
-	"integrations/ssh": {
-		label: () => m.settings_registry_integrations_tab_ssh_label(),
-		description: () => m.settings_registry_integrations_tab_ssh_description(),
+	"integrations/computers": {
+		label: () => m.computers_tab_label(),
+		description: () => m.computers_tab_description(),
 	},
 	"integrations/mobile": {
 		label: () => m.settings_registry_integrations_tab_mobile_label(),
@@ -188,8 +188,7 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"integrations#0#0": () => m.settings_registry_integrations_group_shell_environment(),
 	"integrations#0#1": () => m.settings_general_links_links(),
 	"integrations#1#0": () => m.settings_general_agent_hooks_agent_hooks(),
-	"integrations#2#0": () => m.settings_registry_integrations_group_hosts(),
-	"integrations#2#1": () => m.settings_registry_integrations_group_remote_projects(),
+	"integrations#2#0": () => m.computers_yours(),
 	"integrations#3#0": () => m.settings_registry_integrations_group_pairing(),
 	"integrations#3#1": () => m.settings_registry_integrations_group_devices(),
 	"crew#0#0": () => m.settings_registry_crew_group_crew_servers(),
@@ -899,15 +898,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		keywords:
 			"hooks plugin enable omp claude codex integration extension ganchos ativar integração extensão agente",
 	},
-	"ssh-hosts": {
-		label: m.settings_registry_integrations_tab_ssh_label,
-		description: m.settings_registry_integrations_ssh_hosts_description,
-		keywords: "remote server hostd tunnel ssh remoto servidor túnel máquina",
-	},
-	"ssh-project": {
-		label: m.settings_agents_ssh_remote_project,
-		description: m.settings_registry_integrations_ssh_project_description,
-		keywords: "atlas.yaml path remote projeto remoto ssh caminho",
+	"computers-link": {
+		label: m.place_computers_title,
+		description: m.computers_tab_description,
+		keywords:
+			"machine computer remote pair connect code ssh server share revoke computador máquina parear código servidor revogar",
 	},
 	"mobile-pair": {
 		label: m.settings_agents_mobile_title,

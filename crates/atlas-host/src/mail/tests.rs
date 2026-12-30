@@ -1,0 +1,187 @@
+use super::directory::Row;
+use super::send::{limits, may_write};
+use super::store::Party;
+use super::wire::AgentMail;
+use super::*;
+
+fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
+    Row {
+        name: name.into(),
+        key: key.into(),
+        engine: name.rsplit('/').next().unwrap().into(),
+        worktree: "shop-cli".into(),
+        cwd: "/work/shop-cli".into(),
+        state,
+        now: "Fixing the login test".into(),
+        level: 0,
+        pane: Some("pane-1".into()),
+        pty: Some(format!("pty-{key}")),
+        conversation: None,
+        draft,
+    }
+}
+
+fn message(from: Party, to: &Row, state: State) -> Message {
+    Message {
+        id: "9f2c11aa".into(),
+        client_id: None,
+        from,
+        to: Party {
+            name: to.name.clone(),
+            key: Some(to.key.clone()),
+        },
+        kind: Kind::Say,
+        text: "main is red: do not land yet".into(),
+        reply_to: None,
+        sent_at: 1_798_588_800_000,
+        expires_at: 1_798_675_200_000,
+        state,
+        reason: None,
+        depth: 0,
+        nudged: false,
+        delivered_at: None,
+        read_at: None,
+        tries: 0,
+    }
+}
+
+// The app's tests read this file: it is what hostd really sends (`UPDATE_FIXTURES=1` rewrites it).
+#[test]
+fn the_app_reads_what_hostd_sends() {
+    let claude = row("shop-cli/claude", "pane:a:claude", "idle", false);
+    let omp = row("shop-cli/omp", "pane:b:omp", "waiting", false);
+    let rows = vec![claude.clone(), omp.clone()];
+    let from = Party {
+        name: claude.name.clone(),
+        key: Some(claude.key.clone()),
+    };
+    let mail: Vec<Value> = [
+        State::Waiting,
+        State::Delivered,
+        State::Read,
+        State::Answered,
+        State::Refused,
+        State::Expired,
+    ]
+    .into_iter()
+    .map(|state| {
+        let mut m = message(from.clone(), &omp, state);
+        if state == State::Refused {
+            m.reason = Some("loop".into());
+        }
+        if state == State::Answered {
+            (m.kind, m.reply_to) = (Kind::Ask, Some("01aa22bb".into()));
+        }
+        json!(AgentMail::of(&m, &rows, false))
+    })
+    .collect();
+    assert_eq!(mail[0]["why"], "permission");
+    assert_eq!(mail[4]["why"], "limit");
+    assert!(mail[2].get("why").is_none());
+    let live =
+        serde_json::to_string_pretty(&json!({"mail": mail, "names": [claude.wire("k51q", false)]}))
+            .unwrap()
+            + "\n";
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/src/lib/__fixtures__/agent-mail.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&file, &live).unwrap();
+    }
+    let kept: Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).expect("UPDATE_FIXTURES=1")).unwrap();
+    assert_eq!(kept, serde_json::from_str::<Value>(&live).unwrap());
+}
+
+#[test]
+fn a_waiting_message_says_what_holds_it() {
+    let from = Party::person();
+    for (state, draft, quiet, why) in [
+        ("idle", true, false, Some("draft")),
+        ("working", false, false, Some("busy")),
+        ("waiting", true, false, Some("permission")),
+        ("idle", false, true, None),
+    ] {
+        let to = row("wt/omp", "pane:b:omp", state, draft);
+        let m = message(from.clone(), &to, State::Waiting);
+        assert_eq!(AgentMail::of(&m, &[to], quiet).why, why, "{state} {draft}");
+    }
+}
+
+fn sent(store: &mut Store, from: &str, to: &str, text: &str, at: u64) -> Message {
+    let party = |name: &str| Party {
+        name: name.into(),
+        key: Some(format!("pane:{name}")),
+    };
+    let omp = row("wt/omp", "pane:b:omp", "idle", false);
+    let mut m = message(party(from), &omp, State::Delivered);
+    (m.id, m.to, m.text, m.sent_at) = (format!("{at}"), party(to), text.into(), at);
+    store.messages.insert(m.id.clone(), m.clone());
+    m
+}
+
+fn reason(r: Result<(), Failure>) -> Option<String> {
+    match r {
+        Err(Failure::Coded(c)) => c.args["reason"].as_str().map(str::to_string),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
+    let mut store = Store::default();
+    let now = 10 * HOUR_MS;
+    let mut next = sent(&mut store, "a", "b", "hello", now - REPEAT_MS);
+    next.id = "new".into();
+    // Ten minutes later it is a new message.
+    assert_eq!(reason(limits(&store, &next, now)), None);
+    assert_eq!(
+        reason(limits(&store, &next, now - 1)),
+        Some("repeated".into())
+    );
+    // Both directions count for the pair, and another pair has its own count.
+    for i in 0..PAIR_PER_HOUR as u64 - 1 {
+        let (from, to) = if i % 2 == 0 { ("b", "a") } else { ("a", "b") };
+        sent(&mut store, from, to, &format!("n{i}"), now - 1000 - i);
+    }
+    next.text = "one more".into();
+    assert_eq!(reason(limits(&store, &next, now)), Some("rate".into()));
+    let mut other = next.clone();
+    other.to.key = Some("pane:c".into());
+    other.to.name = "c".into();
+    assert_eq!(reason(limits(&store, &other, now)), None);
+    next.depth = DEPTH_MAX + 1;
+    assert_eq!(reason(limits(&store, &next, now)), Some("loop".into()));
+}
+
+#[test]
+fn a_more_powerful_agent_takes_nothing_from_a_weaker_one() {
+    let store = Store::default();
+    let mut asks = row("wt/claude", "a", "idle", false);
+    let mut bypass = row("wt/omp", "b", "idle", false);
+    bypass.level = 2;
+    assert_eq!(
+        reason(may_write(&store, &asks, &bypass)),
+        Some("more_power".into())
+    );
+    assert_eq!(reason(may_write(&store, &bypass, &asks)), None);
+    asks.level = 2;
+    assert_eq!(reason(may_write(&store, &asks, &bypass)), None);
+}
+
+#[test]
+fn what_was_kept_is_read_back_by_the_next_hostd() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::load(dir.path(), 0);
+    let to = row("wt/omp", "pane:b:omp", "idle", false);
+    store
+        .put(message(Party::person(), &to, State::Waiting))
+        .unwrap();
+    store.set_quiet(true, PERSON).unwrap();
+    let again = Store::load(dir.path(), 1_798_588_800_000);
+    assert!(again.quiet);
+    assert_eq!(again.messages["9f2c11aa"].state, State::Waiting);
+    assert_eq!(
+        again.messages["9f2c11aa"].text,
+        "main is red: do not land yet"
+    );
+}

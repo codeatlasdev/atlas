@@ -1,4 +1,4 @@
-//! `atlas desktop capture start|stop|shot|status` and `atlas desktop record --script <file>`: record or
+//! `atlas app capture start|stop|shot|status` and `atlas app record --script <file>`: record or
 //! screenshot Atlas Desktop's own window through the control socket, without focusing or driving the
 //! desktop. The app does the capture natively (ScreenCaptureKit / WKWebView snapshot); scripted
 //! recordings run inside the app through its own stores. Works in every build, local only.

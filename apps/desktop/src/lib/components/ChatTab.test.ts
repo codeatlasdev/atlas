@@ -28,6 +28,7 @@ const line = (seq, turn, event, extra = {}) => ({
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name, raw = {}) => {
 		if (name === "git_status") return status;
+		if (name === "agent_mail" || name === "agent_names") return [];
 		if (name !== "host_call") return {};
 		const { cmd, args } = raw;
 		calls.push([cmd, args]);

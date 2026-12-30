@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 use serde_json::{Value, json};
 
 use super::ctx::{Ctx, die, step};
@@ -185,33 +186,25 @@ async fn report(ctx: &Ctx, code: i32, started: Instant, opts: &RunOpts<'_>) -> R
         println!("{}", serde_json::to_string_pretty(&o)?);
     } else {
         let msg = match code {
-            0 => format!(
-                "✓ {}",
-                t!(
-                    "cmd_deploy_report_ok",
-                    phase = phase_label(phase),
-                    release = s("release").unwrap_or("")
-                )
+            0 => t!(
+                "cmd_deploy_report_ok",
+                phase = phase_label(phase),
+                release = s("release").unwrap_or("")
             ),
-            1 => format!(
-                "✗ {}",
-                t!(
-                    "cmd_deploy_report_failed",
-                    phase = phase_label(phase),
-                    reason = s("reason").unwrap_or("")
-                )
+            1 => t!(
+                "cmd_deploy_report_failed",
+                phase = phase_label(phase),
+                reason = s("reason").unwrap_or("")
             ),
-            3 => format!("✗ {}", t!("cmd_deploy_report_locked")),
-            _ => format!(
-                "✗ {}",
-                t!(
-                    "cmd_deploy_report_critical",
-                    phase = phase_label(phase),
-                    reason = s("reason").unwrap_or("")
-                )
+            3 => t!("cmd_deploy_report_locked"),
+            _ => t!(
+                "cmd_deploy_report_critical",
+                phase = phase_label(phase),
+                reason = s("reason").unwrap_or("")
             ),
         };
-        eprintln!("{msg}");
+        let mark = if code == 0 { Mark::Done } else { Mark::Failed };
+        eprintln!("{}", Out::stderr().said(mark, &msg));
     }
     Ok(())
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import {
 		X,
 		SquareTerminal,
@@ -241,6 +242,10 @@
 							<span class="label">{label(t)}</span>
 							{@const mark = docs.get(t.id)?.mark}
 							{#if mark}<span class="mark" role="img" aria-label={mark} title={mark}></span>{/if}
+							{#if (t.agent || t.pty) && computers.elsewhere(w?.computer)}<Lazy
+									load={() => import("#lib/computers/ComputerTag.svelte")}
+									props={{ id: w?.computer }}
+								/>{/if}
 						{/if}
 						{#if !pinned(t)}
 							<button
@@ -266,6 +271,10 @@
 			{/snippet}
 		</TabStrip>
 		<PointerMenu bind:this={pointerMenu} items={menuItems} />
+		{#if computers.elsewhere(w?.computer)}<Lazy
+				load={() => import("#lib/computers/AwayNotice.svelte")}
+				props={{ id: w?.computer }}
+			/>{/if}
 		<div class="body">
 			{#each tabs as t (t.id)}
 				{#if mounted.has(t.id)}

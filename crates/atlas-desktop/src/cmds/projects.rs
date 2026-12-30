@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use atlas_host::worktrees::naming::free_offset;
-use atlas_host::worktrees::tidy;
 use atlas_tui::status;
+use atlas_work::worktrees::naming::free_offset;
+use atlas_work::worktrees::tidy;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 
@@ -752,7 +752,7 @@ fn relink(entries: &mut [Entry], id: &str, picked: &Path) -> Result<String, Stri
     Ok(root_s)
 }
 
-/// Keep the registry true to git and the disk (`atlas_host::worktrees::tidy`): `apply: false` only reports, `auto`
+/// Keep the registry true to git and the disk (`atlas_work::worktrees::tidy`): `apply: false` only reports, `auto`
 /// is Atlas on its own (what was undone stays), `projects` also removes gone projects. An SSH repository is asked
 /// through hostd; one that does not answer keeps everything.
 #[tauri::command]

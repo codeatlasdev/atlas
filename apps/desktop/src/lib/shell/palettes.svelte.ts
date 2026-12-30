@@ -20,6 +20,7 @@ import { groupCommands } from "#lib/shell/commandOrder.ts";
 import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
 import { surface } from "#lib/shell/surface.ts";
 import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
+import { computers } from "#lib/computers/computers.svelte.ts";
 
 /** Open flags for each palette; `quickRev` counts the times "Go to file" got a (new) file list. */
 export const palettes = $state({
@@ -117,7 +118,8 @@ export function jumpItems(): PaletteItem[] {
 				group: r.name,
 				project: r.id,
 				label: p.parent ? (ws.worktree(p.id)?.name ?? p.root) : "main",
-				description: p.branch ?? p.root,
+				// A copy of the project on another computer says which.
+				description: [p.branch ?? p.root, computers.elsewhere(p.computer)?.name].filter(Boolean).join(" · "),
 				run: () => goWorktree(p.id),
 			});
 	for (const c of crewWaiting.mates)

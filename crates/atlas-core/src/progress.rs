@@ -106,6 +106,56 @@ pub fn error_line(err: &anyhow::Error) -> String {
     }
 }
 
+/// Codes any caller may answer, hostd or not (`atlas_host::protocol::REPLY_CODES` documents their args).
+pub const FS_NOT_FOUND: &str = "fs.not_found";
+pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
+pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
+
+/// A request argument that cannot be used: `field` is the argument, `reason` why.
+pub fn invalid_argument(field: &str, reason: &str, message: impl Into<String>) -> Coded {
+    Coded::new(
+        INVALID_ARGUMENT,
+        serde_json::json!({"field": field, "reason": reason}),
+        message,
+    )
+}
+
+/// Why a request failed: a text (what every failure was), or a text with the stable `code` and `args` a client
+/// writes its own sentence from ([`Coded`]). `error` on the wire is the text in both cases, so a
+/// client that has never heard of the code shows what it always showed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    Text(String),
+    Coded(Coded),
+}
+
+impl From<String> for Failure {
+    fn from(s: String) -> Self {
+        Self::Text(s)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(s: &str) -> Self {
+        Self::Text(s.into())
+    }
+}
+
+impl From<Coded> for Failure {
+    fn from(c: Coded) -> Self {
+        Self::Coded(c)
+    }
+}
+
+impl From<Failure> for String {
+    /// The text a caller that does not read codes prints: what the failure always was.
+    fn from(f: Failure) -> Self {
+        match f {
+            Failure::Text(s) => s,
+            Failure::Coded(c) => c.message,
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

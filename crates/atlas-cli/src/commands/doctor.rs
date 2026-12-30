@@ -14,6 +14,7 @@ use atlas_core::hygiene::{self, Fixed, Registry, Report};
 use atlas_core::launch_services;
 use atlas_core::state::{FileReport, Status};
 use atlas_i18n::t_in;
+use atlas_look::Mark;
 use clap::Args;
 
 use super::AtlasCommand;
@@ -77,7 +78,8 @@ impl AtlasCommand for DoctorArgs {
             if self.json {
                 println!("{}", serde_json::to_string_pretty(&checks)?);
             } else {
-                print!("{}", dc::render(atlas_i18n::lang(), &checks));
+                let out = atlas_look::Out::stdout();
+                print!("{}", dc::render(out, atlas_i18n::lang(), &checks));
             }
             if checks.iter().any(|c| c.status == dc::Status::Fail) {
                 std::process::exit(1);
@@ -186,13 +188,19 @@ fn render_data(tag: &str, reports: &[FileReport], fix: bool) -> String {
             Status::Newer => t_in!(tag, "cmd_doctor_data_newer", path = path),
             Status::Error => t_in!(tag, "cmd_doctor_data_error", path = path),
         };
-        o.push_str(&line);
+        let mark = match r.status {
+            Status::Ok | Status::Repaired => Mark::Done,
+            Status::Missing => Mark::Off,
+            Status::Unreadable | Status::Error => Mark::Failed,
+            Status::Repairable | Status::SetAside | Status::Newer => Mark::Needs,
+        };
+        o.push_str(&atlas_look::Out::stdout().said(mark, &line));
         o.push('\n');
         if let Some(e) = &r.error {
-            o.push_str(&format!("  {e}\n"));
+            o.push_str(&format!("    {e}\n"));
         }
         for f in &r.fixes {
-            o.push_str(&format!("  - {}: {}\n", fix_text(tag, f.code), f.id));
+            o.push_str(&format!("    - {}: {}\n", fix_text(tag, f.code), f.id));
         }
         if let Some(copy) = &r.copy {
             let copy = copy.display().to_string();
@@ -224,7 +232,7 @@ fn render_apps(tag: &str, stale: &[PathBuf], removed: &[PathBuf]) -> String {
         (t_in!(tag, "cmd_doctor_stale_apps_heading"), stale),
     ] {
         if !apps.is_empty() {
-            o.push_str(&format!("{heading}\n"));
+            o.push_str(&format!("{}\n", atlas_look::Out::stdout().strong(&heading)));
             for app in apps {
                 o.push_str(&format!("  {}\n", app.display()));
             }
@@ -263,7 +271,7 @@ fn render_cleaners(tag: &str, cleaners: Option<&[Cleaner]>) -> String {
     let mut o = String::new();
     if let Some(cleaners) = cleaners.filter(|c| !c.is_empty()) {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_doctor_cleaners_heading"));
+        o.push_str(&atlas_look::Out::stdout().strong(&t_in!(tag, "cmd_doctor_cleaners_heading")));
         o.push('\n');
         for c in cleaners {
             o.push_str(&format!(
@@ -281,7 +289,7 @@ fn render_caches(tag: &str, found: &[CacheReport]) -> String {
     let mut o = String::new();
     if !found.is_empty() {
         o.push('\n');
-        o.push_str(&t_in!(tag, "cmd_doctor_caches_heading"));
+        o.push_str(&atlas_look::Out::stdout().strong(&t_in!(tag, "cmd_doctor_caches_heading")));
         o.push('\n');
     }
     for c in found {

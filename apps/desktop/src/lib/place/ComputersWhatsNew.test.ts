@@ -32,7 +32,7 @@ let calls: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd) => {
 		calls.push(cmd);
-		return {};
+		return cmd === "computers_list" || cmd === "computer_access" || cmd === "ssh_config_hosts" ? [] : {};
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));

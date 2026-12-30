@@ -52,6 +52,7 @@ mod recover;
 mod reporting;
 mod review;
 mod session;
+pub(crate) mod side;
 pub(crate) use session::check as session_check;
 mod slots;
 pub(crate) mod spoken;
@@ -557,6 +558,10 @@ fn ends_without_runner(hub: &Hub, store: &CrewStore, crewmate_id: &str, task_id:
     }
     // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
     if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
+        return true;
+    }
+    // A message still being answered is held outside the queue.
+    if side::cancel(hub, crewmate_id, task_id) {
         return true;
     }
     // A task whose turn ended and is only being cleaned up after keeps the end it had.

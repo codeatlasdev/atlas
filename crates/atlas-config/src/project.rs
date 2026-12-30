@@ -352,6 +352,9 @@ pub struct ProjectConfig {
     /// `rules`. Absent: the actions whose `cache.inputs` match the changed files.
     #[serde(default)]
     pub affected: Option<super::affected::AffectedConfig>,
+    /// How `atlas work land` ends a proven change: leave it ready (default), push it or merge it.
+    #[serde(default)]
+    pub land: Option<super::land::LandConfig>,
     /// Added to every port by `ATLAS_PORT_OFFSET` (parallel worktrees); 0 = none.
     #[serde(skip)]
     #[schemars(skip)]

@@ -111,7 +111,7 @@ describe("wt:new", () => {
 		mkdirSync(join(r.main, "target", "debug"), { recursive: true });
 		writeFileSync(join(r.main, "target", "debug", "artifact"), "built");
 		writeFileSync(join(r.main, "target", "debug", ".cargo-lock"), "");
-		// The clone itself is `atlas wt seed` (tested in atlas-core); this stands in for it.
+		// The clone itself is `atlas work seed` (tested in atlas-core); this stands in for it.
 		const atlas = join(r.main, "..", "atlas-stub");
 		writeFileSync(atlas, '#!/bin/sh\ncp -R "$4/target" "$6/target" && echo \'{"seeded":["target"],"skipped":[]}\'\n', { mode: 0o755 });
 		const env = { ...me(r), ATLAS_BIN: atlas };

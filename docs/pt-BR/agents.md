@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: "4c6e9de0199746eea48bef4192502852a3dfdd72"
+source_sha: "1da4751eef7dcc3df94fe80bd8aea9abbd747dd5"
 translation: machine
 ---
 
@@ -55,6 +55,16 @@ O OMP roda uma pequena extensão (dentro do plugin do Atlas); o Claude Code e o 
 3. **Estado do agente para o Atlas Desktop**: quando o agente roda em um terminal do Atlas Desktop (`ATLAS_HOOK_ENDPOINT` definido), os eventos de prompt, ferramenta, parada e aprovação são enviados ao servidor de loopback do `atlas hostd` (ele continua rodando com o app fechado; só em 127.0.0.1) para mostrar trabalhando / precisa de você / concluído. O omp usa a extensão `atlas-status`; o Claude Code e o Codex recebem hooks extras para `UserPromptSubmit`, `PostToolUse`, `Stop`, `PermissionRequest` (nos dois; ele pode esperar até 55 s por uma resposta do Atlas Mobile e não responde nada quando nenhum celular está conectado), além de `Notification`, `StopFailure`, `SessionEnd` (Claude). Fora do Atlas Desktop, eles não fazem nada. O Codex roda hooks no daemon compartilhado dele, em segundo plano e sem o ambiente do terminal; para esses eventos, o `atlas hook` usa `~/.atlas/desktop/hook-endpoint.env` e envia o `cwd`, e o hostd o associa à aba do Codex que ele abriu naquela worktree (eventos de outros diretórios são ignorados).
 
 O `atlas hook` fica escondido no `--help` e quem o roda é o agente, não você. Qualquer problema (entrada ruim, não é um projeto Atlas, ferramenta desconhecida) não produz saída e termina com código 0, ou seja, "sem opinião". O comando de hook registrado no Claude Code e no Codex é `atlas hook <agent> <event> 2>/dev/null || true`: os dois agentes tratam o código de saída 2 como um erro *bloqueante*, e o `|| true` garante que um `atlas` mais antigo no `PATH`, sem o subcomando `hook`, ou nenhum `atlas`, nunca bloqueie as suas chamadas de ferramenta.
+
+### A trava de parada
+
+Em um projeto que declara verificações ([`affected`](configuration.md#affected)), um turno que editou arquivos não termina sem verificação. Quando ele acaba (`Stop` no Claude Code e no Codex, `session_stop` no omp), o hook compara a worktree com a da última parada, ou a do início da sessão. Um turno que não editou nada, ou uma árvore que o [`atlas work check`](cli.md#atlas-work-check) já provou, recebe silêncio. Senão, rodam as verificações leves que a mudança alcança, 20 s no total, e as já provadas nesses mesmos bytes não se repetem. Uma verificação pesada, ou uma que escreve arquivos, nunca é iniciada por um hook.
+
+O agente é mandado de volta quando uma verificação leve falha (com as últimas linhas dela e o comando que a repete) ou, uma vez por árvore, para saber quais verificações ninguém rodou (`atlas work check`). No máximo duas rodadas por turno. Uma verificação que não consegue rodar aqui (dependência não instalada) é dita a você com o comando de preparação e não manda o agente de volta. Subagentes não passam pela trava, e qualquer problema na própria trava deixa o agente parar. `agents: { stop_gate: false }` no `atlas.yaml` a desliga.
+
+Depois de uma chamada de ferramenta, um serviço do `atlas dev` que passou a `failed` entra uma vez no contexto do agente, com a última linha de erro.
+
+`atlas setup claude-code|codex|omp --apply` instala esses eventos (rode de novo depois de atualizar; o `--check` avisa quando faltam ou estão velhos). O Claude Code e o Codex dão 30 s ao hook `Stop`.
 
 Teste na mão, em simulação:
 
@@ -203,6 +213,25 @@ Documentação usada: [MCP](https://developers.openai.com/codex/mcp), [skills](h
 | O Claude Code ignora a entrada do `.mcp.json` do projeto | Aprove no prompt interativo, ou rode `claude mcp reset-project-choices`. |
 | O Codex não roda os hooks do atlas | Confie neles uma vez: `/hooks` no Codex. Eles são ignorados até serem revisados. |
 | O Codex ignora `<project>/.codex/` | O projeto precisa ser confiável no Codex (`projects.<path>.trust_level = "trusted"`). |
+
+## Agentes que conversam entre si
+
+[`atlas agent`](cli.md#atlas-agent) e as ferramentas MCP `atlas_agent*` enviam uma mensagem a um agente pelo nome. Quem recebe é avisado de que ela vem de outro agente, não da pessoa dele, e de que ela não aprova nada. O caminho, o primeiro que servir:
+
+| Quem recebe | Caminho | `delivered` quer dizer | `read` é conhecido |
+|---|---|---|---|
+| Chat de projeto (omp, Claude Code, Codex) | entra no turno em andamento onde a engine permite, senão na fila | a engine pegou | quando o turno termina |
+| Chat de projeto (OpenCode) | na fila | a engine pegou | quando o turno termina |
+| Claude Code ou Codex em um terminal, no meio de um turno | o hook depois da próxima ferramenta, ou o hook de parada (o turno continua com ela) | o hook recebeu a mensagem na resposta | quando outra ferramenta começa ou o turno termina |
+| omp em um terminal, no meio de um turno | com o próximo resultado de ferramenta, ou no fim do turno | o mesmo | o mesmo |
+| Qualquer um deles, no começo de uma sessão ou turno | o hook desse começo | o mesmo | o mesmo |
+| Qualquer agente de terminal com status, parado | uma linha digitada: `atlas agent inbox` | ele rodou `inbox` | Claude Code, Codex e omp: depois disso; outros: nunca |
+| Esperando uma permissão, ou com uma linha que você digitou e não enviou | espera; nada é digitado | | |
+| Sessão terminada | recusada, com o comando que a retoma | | |
+
+Um agente de terminal entra na lista quando os hooks dele informam o estado (`atlas setup claude-code|codex|omp --apply`). `read` só diz o que foi visto: um turno usou uma ferramenta ou terminou depois de receber o texto, não que ele foi entendido.
+
+Limites: quem envia é provado pelo processo que chama (o terminal ou o chat dele). O Atlas protege contra agentes que usam os comandos dele; um programa do seu próprio usuário ainda pode editar arquivos em `~/.atlas`, e no macOS e no Windows um processo que se separa do terminal deixa de ser reconhecido como daquele agente. Mensagens entre computadores ainda não estão disponíveis.
 
 ## Outros agentes
 

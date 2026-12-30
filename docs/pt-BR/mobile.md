@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "aced9262e0c2d11a4d32e759cc82e638900806cb"
+source_sha: "b1cfcfc7b530e236497c310b9df1253e76e547bf"
 translation: machine
 ---
 
@@ -73,7 +73,7 @@ Um caminho para a conexão e outro para os estados, para que uma tela nova não 
 | `worktree` | `true` para uma worktree vinculada (o `.git` dela é um arquivo apontando para `<principal>/.git/worktrees/<nome>`), para o celular agrupá-la sob `repo` |
 | `pinned` | o fixado da entrada do registro (`false` quando ausente) |
 
-Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
+Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-dev-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
 
 Entradas cuja pasta não existe mais no disco são omitidas. As stacks das entradas são consultadas em paralelo.
 
@@ -109,7 +109,7 @@ O hostd lê um arquivo de sessão uma vez e depois só o que foi acrescentado, c
 
 ### Worktrees e agentes numa worktree
 
-O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-host/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+O celular lista, cria e remove as worktrees git de um projeto e inicia um agente na que você escolher, **com o app desktop fechado**: o hostd faz isso sozinho (um agent launch vai para a aba do desktop quando o app está rodando) (`crates/atlas-work/src/worktrees/`). O desktop usa o mesmo código e o mesmo arquivo de registro (`~/.atlas/desktop/projects.json`, editado sob um lock entre processos), então os dois veem as mesmas worktrees, nas mesmas pastas (`<workspaceDir>/<repo>/<name>`), com as mesmas regras de branch, os mesmos offsets de porta e os hooks `worktree:` do `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Comando | Escopo | O que faz |
 |---|---|---|

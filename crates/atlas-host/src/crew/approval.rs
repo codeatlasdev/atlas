@@ -46,11 +46,11 @@ mod tally;
 use super::actor::Actor;
 use super::approval_records;
 use super::policy::{self, Effect, Hit, Who};
-use super::run_events::RunEvent;
 use super::store::{Crewmate, Mode, ProjectRef, Task, now_s};
 use super::{events, pane, project};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::agents::{Answer, ApproveScope};
+use crate::engine_events::RunEvent;
 use crate::protocol::{
     APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_INPUT_UNSEEN, APPROVAL_STALE,
     APPROVAL_UNSUPPORTED_ENGINE, Failure,
@@ -2265,7 +2265,7 @@ pub(crate) fn set_approval(
     mode: &str,
     origin: &str,
 ) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "change a permission mode")?;

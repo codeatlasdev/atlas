@@ -203,6 +203,18 @@ pub fn affected_of(yaml: &str) -> anyhow::Result<Option<super::AffectedConfig>> 
         .map_err(|e| anyhow::anyhow!("{CONFIG_FILE}: {e}"))
 }
 
+/// The `land:` block of an `atlas.yaml` text and nothing else, as [`affected_of`] reads `affected:`.
+pub fn land_of(yaml: &str) -> anyhow::Result<super::LandConfig> {
+    #[derive(Deserialize)]
+    struct Only {
+        #[serde(default)]
+        land: Option<super::LandConfig>,
+    }
+    serde_norway::from_str::<Option<Only>>(yaml)
+        .map(|o| o.and_then(|o| o.land).unwrap_or_default())
+        .map_err(|e| anyhow::anyhow!("{CONFIG_FILE}: {e}"))
+}
+
 /// Env var set by Atlas Desktop for a worktree's stack (`100`, `200`, …).
 pub const PORT_OFFSET_ENV: &str = "ATLAS_PORT_OFFSET";
 

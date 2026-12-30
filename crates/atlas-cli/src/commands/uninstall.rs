@@ -1,6 +1,6 @@
 //! `atlas uninstall`: take Atlas off this machine, listing everything first.
 //!
-//! Default: remove what `atlas install`, `atlas desktop` and `atlas update` put there (the CLI, the
+//! Default: remove what `atlas install`, `atlas app` and `atlas update` put there (the CLI, the
 //! desktop app, the shell `PATH` lines, update state and the terminal host's sockets) and keep what
 //! is the user's: settings, the project list, worktrees (which can hold uncommitted work),
 //! themes and the agent integrations. `--purge` removes all of `~/.atlas` as well.
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use atlas_core::pkgowner::{self, Package};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out};
 
 use super::AtlasCommand;
 use super::shellrc::{self, ShellEnv};
@@ -46,7 +47,7 @@ pub(crate) struct Env {
     /// `~/.atlas`.
     pub atlas_home: PathBuf,
     pub shell: ShellEnv,
-    /// The desktop app `atlas desktop` manages (`atlas_core::paths::installed_app`), if any.
+    /// The desktop app `atlas app` manages (`atlas_core::paths::installed_app`), if any.
     pub app: Option<PathBuf>,
     /// Windows: the install dir is on the user's `Path` (registry). Always false elsewhere, where
     /// the shell files carry the `PATH` lines. Only a dir that is there is planned for removal.
@@ -235,7 +236,7 @@ const OWNED: &[(&str, Note)] = &[
     ("desktop/app-version", Note::AppVersion),
 ];
 
-/// The program a desktop entry's `Exec=` starts: the quoted path `atlas desktop` writes (`"`,
+/// The program a desktop entry's `Exec=` starts: the quoted path `atlas app` writes (`"`,
 /// `` ` ``, `$` and `\` escaped with a backslash), or else the first word.
 fn entry_exec(text: &str) -> Option<PathBuf> {
     let rest = text
@@ -256,7 +257,7 @@ fn entry_exec(text: &str) -> Option<PathBuf> {
     }
 }
 
-/// Linux files `atlas desktop` and the app leave outside `~/.atlas`, planned whether or not the
+/// Linux files `atlas app` and the app leave outside `~/.atlas`, planned whether or not the
 /// AppImage is still there (a hand-deleted one used to hide all of them).
 fn plan_linux(env: &Env, purge: bool, p: &mut Plan) {
     use atlas_core::paths::{
@@ -485,7 +486,7 @@ impl Plan {
             match done {
                 Ok(()) => {
                     let msg = t!("cmd_install_removed", item = item.describe());
-                    let _ = writeln!(out, "\x1b[32m✓\x1b[0m {msg}");
+                    let _ = writeln!(out, "{}", Out::stdout().said(Mark::Done, &msg));
                 }
                 Err(e) => {
                     let msg = t!(
@@ -493,7 +494,7 @@ impl Plan {
                         item = item.describe(),
                         reason = format!("{e:#}")
                     );
-                    let _ = writeln!(out, "\x1b[31m✗\x1b[0m {msg}");
+                    let _ = writeln!(out, "{}", Out::stdout().said(Mark::Failed, &msg));
                     failures.push(format!("{}: {e:#}", item.describe()));
                 }
             }
@@ -657,7 +658,8 @@ pub async fn handle(yes: bool, purge: bool, list: bool) -> Result<()> {
     let env = Env::current()?;
     let plan = plan(&env, purge);
 
-    println!("\x1b[1;31m◆\x1b[0m {}", t!("cmd_install_uninstall_title"));
+    let title = t!("cmd_install_uninstall_title");
+    println!("{}", Out::stdout().said(Mark::Needs, &title));
     println!();
     if plan.is_empty() {
         println!("  {}", t!("cmd_install_uninstall_nothing"));
@@ -1153,7 +1155,7 @@ mod tests {
         atlas_core::paths::linux_app(&m.env.shell.home)
     }
 
-    /// What `atlas desktop` wrote: the entry (from the real writer) and the icon, for `id`.
+    /// What `atlas app` wrote: the entry (from the real writer) and the icon, for `id`.
     #[cfg(target_os = "linux")]
     fn write_launcher(m: &Machine, id: &str, exec: &Path) -> (PathBuf, PathBuf) {
         let (entry, icon) = atlas_core::paths::linux_menu_files(&m.env.shell.home, id);

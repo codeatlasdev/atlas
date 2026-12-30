@@ -1,11 +1,6 @@
 {
 	"cmd_skills_attention_count": "{outdated} desatualizadas, {leftovers} sobrando",
-	"cmd_skills_col_bundled": "INCLUÍDA",
-	"cmd_skills_col_description": "DESCRIÇÃO",
-	"cmd_skills_col_installed": "INSTALADA",
-	"cmd_skills_col_name": "NOME",
-	"cmd_skills_col_skill": "SKILL",
-	"cmd_skills_col_version": "VERSÃO",
+	"cmd_skills_changed": "mudou",
 	"cmd_skills_copy_updated": "{path} atualizado",
 	"cmd_skills_install_hint": "Rode {command} para instalar todas",
 	"cmd_skills_installed": "v{version} instalada",
@@ -68,7 +63,6 @@
 		}
 	],
 	"cmd_skills_up_to_date": "v{version} (em dia)",
-	"cmd_skills_update_hint": "rode {command}",
 	"cmd_skills_updated": "atualizada → v{version}",
 	"cmd_skills_updated_total": [
 		{

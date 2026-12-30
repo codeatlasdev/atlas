@@ -65,6 +65,12 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::PtyWrite { .. }
         | C::PtySignal { .. }
         | C::AgentSend { .. }
+        | C::Agents {}
+        | C::MailPut { .. }
+        | C::MailState { .. }
+        | C::MailList { .. }
+        | C::MailRead { .. }
+        | C::MailQuiet { .. }
         | C::AgentInterrupt { .. }
         | C::AgentApprove { .. }
         | C::AgentApprovalInput { .. }
@@ -93,6 +99,7 @@ pub fn route(cmd: &HostCmd) -> Route {
             Route::Refuse("lab hostd has no live upgrade: restart it with `bun run mobile:lab`")
         }
         C::UpgradeAnnounce { .. } => Route::Refuse("lab hostd is not updated by `atlas crew update`"),
+        C::CrewHostStart {} => Route::Refuse("lab hostd hosts no crewmates"),
         C::AtlasUpdate {} => Route::Refuse(
             "lab hostd does not update Atlas: it follows a main hostd that does",
         ),

@@ -1,4 +1,4 @@
-//! `atlas run --cache`: the task cache in front of a command. The key comes from the argv, the
+//! `atlas work run --cache`: the task cache in front of a command. The key comes from the argv, the
 //! input files as they are on disk, the declared env values and tool versions
 //! (`atlas_core::taskcache::Spec`); a hit restores the outputs, replays the log and exits without
 //! running anything, a miss runs the command (behind the heavy queue with `--heavy`) and stores a

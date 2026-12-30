@@ -13,7 +13,7 @@
 use serde_json::{Value, json};
 
 use crate::crew::Task;
-use crate::crew::run_events::RunEvent;
+use crate::engine_events::RunEvent;
 use crate::mobile::Scope;
 
 /// Every event name a crew server broadcasts.
@@ -477,7 +477,7 @@ mod tests {
             0,
             1,
             0,
-            &crate::crew::run_events::RunEvent::Phase {
+            &crate::engine_events::RunEvent::Phase {
                 phase: "running",
                 on: None,
             },

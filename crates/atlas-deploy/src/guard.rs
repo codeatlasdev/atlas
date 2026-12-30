@@ -172,7 +172,7 @@ pub fn ancestry(root: &Path, head: &str, deployed: &str) -> Ancestry {
         merge_base: None,
     };
     if !has_commit(root, deployed) {
-        eprintln!("▸ {}", t!("cmd_deploy_guard_fetching", deployed = deployed));
+        super::ctx::step(&t!("cmd_deploy_guard_fetching", deployed = deployed));
         // Best effort: no remote, no network or a server refusing by-sha fetches
         // all land in the same "still unknown" answer below.
         let _ = Command::new("git")

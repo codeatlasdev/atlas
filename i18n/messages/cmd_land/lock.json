@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "cmd_land_already": "b269304372b3",
+    "cmd_land_awaiting": "78df91d12725",
+    "cmd_land_checking": "40196aec2df5",
+    "cmd_land_checks_held": "5fb5bd0f4314",
+    "cmd_land_edits_checks": "6f9afce5fd2b",
+    "cmd_land_flaky": "2f939b09622f",
+    "cmd_land_holder": "1b81d8d21ead",
+    "cmd_land_landed": "df325779f2f2",
+    "cmd_land_merging": "1f5600824e1f",
+    "cmd_land_no_grant": "f7517f0fe66d",
+    "cmd_land_nothing": "f427c32844f7",
+    "cmd_land_ready": "05e05f4234e0",
+    "cmd_land_restarting": "40c0043ec507",
+    "cmd_land_waiting": "748d0e46f2fc",
+    "cmd_land_why_behind": "a3799b374150",
+    "cmd_land_why_conflict": "b0a444f20c5b",
+    "cmd_land_why_dirty": "5537e3425c2a",
+    "cmd_land_why_draft": "c8891ef00157",
+    "cmd_land_why_proven": "2e294f3bf563",
+    "cmd_land_why_unproven": "8f867b5ce462"
+  }
+}

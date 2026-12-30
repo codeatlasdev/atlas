@@ -3,7 +3,7 @@
  * what its events say (`crew.runs`). Each fact has one owner: the task owns where it stands and what was answered, the
  * events own what was done. A server without run events still gets a thread, from the task's own steps. Pure.
  */
-import type { ApprovalItem, Item, ToolItem, Turn } from "#lib/chat/model.ts";
+import type { ApprovalItem, Item, MessageItem, ToolItem, Turn } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Sent, TurnInput } from "#lib/chat/view.ts";
 import type { Phase, PictureRef } from "#lib/chat/wire.ts";
@@ -94,6 +94,21 @@ function captures(task: CrewmateTask, items: readonly Item[]): Item[] {
 		}));
 }
 
+/** The answer given before the message ran (`task.side`), as the crewmate's first words of the turn. */
+function sideSaid(task: CrewmateTask): MessageItem | undefined {
+	const side = task.side;
+	if (!side?.answer || side.route === "now") return undefined;
+	return {
+		kind: "message",
+		id: "side",
+		ord: 0,
+		text: side.answer,
+		last: false,
+		truncated: false,
+		settled: true,
+	};
+}
+
 /** The turn as it is drawn: the events' turn with the task's word on state, held calls and captures. */
 export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewContext): Turn {
 	const base: Turn = events ?? { id: task.id, seq: 0, gen: 0, held: [], items: [] };
@@ -146,9 +161,14 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 	}
 	const extra = captures(task, items);
 	if (extra.length) items = [...items, ...extra];
+	// What the crewmate answered beside its work comes first; an answer that settled the message is the reply itself.
+	const said = sideSaid(task);
+	if (said) items = [said, ...items];
 
 	// The events own what a running task waits on; the task owns every other state.
-	let phase: Phase | undefined = PHASE[task.state];
+	// A message still being answered is in no queue yet: its turn has no phase to draw.
+	const unqueued = task.state === "queued" && task.side?.state === "answering";
+	let phase: Phase | undefined = unqueued ? undefined : PHASE[task.state];
 	let waitingOn = base.waitingOn;
 	if (task.state === "running" && base.phase === "waiting") phase = "waiting";
 	if (
@@ -205,6 +225,12 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 		after: true,
 	};
 	if (stage) input.stage = stage;
+	// Not in the queue yet: the receipt under it says where it stands.
+	if (task.state === "queued" && task.side?.state === "answering") {
+		delete sent.state;
+		delete input.stage;
+		delete input.phase;
+	}
 
 	const reply = ctx.full && task.reply_full ? task.reply_full : (task.result ?? task.reply);
 	if (task.state === "done") input.reply = reply ?? m.crew_chat_task_reply_done();

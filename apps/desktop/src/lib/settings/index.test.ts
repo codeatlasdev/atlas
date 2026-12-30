@@ -44,7 +44,7 @@ describe("resolveSection", () => {
 		expect(resolveSection("editor/languages")).toEqual({ section: "editor", tab: "languages" });
 		expect(resolveSection("editor/nope")).toEqual({ section: "editor", tab: "editor" });
 		expect(resolveSection("terminal/languages")).toEqual({ section: "terminal" });
-		expect(resolveSection("integrations/ssh")).toEqual({ section: "integrations", tab: "ssh" });
+		expect(resolveSection("integrations/ssh")).toEqual({ section: "integrations", tab: "computers" });
 	});
 
 	test("unknown or prototype-ish ids fall back to General", () => {
@@ -160,7 +160,7 @@ describe("settings index", () => {
 			"git-commit-agent": "git",
 			quick: "agents",
 			keymap: "keyboard",
-			"ssh-hosts": "integrations",
+			"computers-link": "integrations",
 			"agent-integration": "integrations",
 			tour: "help",
 		};
@@ -196,12 +196,12 @@ describe("settings index", () => {
 	});
 
 	test("Integrations holds what Atlas connects to, one tab each", () => {
-		expect(SECTION_TABS.integrations.map((t) => t.id)).toEqual(["shell", "agents", "ssh", "mobile"]);
+		expect(SECTION_TABS.integrations.map((t) => t.id)).toEqual(["shell", "agents", "computers", "mobile"]);
 		for (const [id, tab] of [
 			["shell", "shell"],
 			["browser", "shell"],
 			["agent-integration", "agents"],
-			["ssh-hosts", "ssh"],
+			["computers-link", "computers"],
 			["mobile-pair", "mobile"],
 		])
 			expect(SETTINGS_INDEX.find((e) => e.id === id)).toMatchObject({ section: "integrations", tab });
@@ -303,7 +303,7 @@ describe("crumb", () => {
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "ws-dir")!)).toBe("Workspaces");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "lsp-custom")!)).toBe("Editor › Languages");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "buffer-font")!)).toBe("Editor");
-		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "ssh-hosts")!)).toBe("Integrations › SSH hosts");
+		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "computers-link")!)).toBe("Integrations › Computers");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "sounds")!)).toBe("Notifications & sounds");
 	});
 });

@@ -64,7 +64,7 @@ Other ways to run the same environment:
 | Command | Use |
 |---|---|
 | `atlas dev web` | start `web` and what it `depends_on`; everything else shows `off` |
-| `atlas dev --detach` | start in a background runner and return; run `atlas dev` to attach, `atlas down` to stop |
+| `atlas dev --detach` | start in a background runner and return; run `atlas dev` to attach, `atlas dev stop` to stop |
 | `atlas dev --headless` | no TUI, logs to stdout, still controllable over MCP |
 | `atlas dev --ci` | start everything, wait for health, print JSON, exit `0` or `1` |
 | `atlas dev --status` | print the state of a running stack (exit `0` running, `3` not) |
@@ -85,7 +85,7 @@ Restart the agent, open it in the project and ask *"why is api failing?"* or *"r
 ## 5. Try the desktop app
 
 ```bash
-atlas desktop
+atlas app
 ```
 
 Add your project, press **Start**, and open a terminal with ⌘T. A git worktree per task, an agent in each, and your stack running next to the main checkout: see the [Desktop app](desktop.md).

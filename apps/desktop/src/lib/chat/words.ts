@@ -160,6 +160,11 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "option_failed") return m.chat_notice_option_failed({ why: params.why ?? "" });
 	if (code === "engine_exited") return m.chat_notice_engine_exited({ why: params.why ?? "" });
 	if (code === "engine_notice") return m.chat_notice_engine_notice({ message: params.message ?? "" });
+	if (code === "sign_in")
+		return m.chat_notice_sign_in({ how: params.how ?? "", methods: params.methods ?? "" });
+	if (code === "acp_version") return m.chat_notice_acp_version({ version: params.version ?? "?" });
+	if (code === "acp_no_pictures") return m.chat_notice_acp_no_pictures();
+	if (code === "acp_stop") return m.chat_notice_acp_stop({ reason: params.reason ?? "" });
 	if (code === "engine_switched") {
 		const { engine = "", lost } = params;
 		return lost

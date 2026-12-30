@@ -19,7 +19,8 @@ const files = [
 			.map((f) => join(d, f)),
 	),
 	join(lib, "components/ShellSettings.svelte"),
-	join(lib, "components/SshSettings.svelte"),
+	join(lib, "components/ComputersSettings.svelte"),
+	join(lib, "components/SshHosts.svelte"),
 ];
 
 /** A CSS length the Spinner can use: a number in braces, or a quoted value that starts with a digit. */

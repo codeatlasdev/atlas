@@ -5,7 +5,6 @@
 import { toast } from "@codeatlasdev/ui";
 import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 import { errText } from "#lib/api.ts";
-import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { pickCrewServer, type RecruitSeed } from "#lib/crew/recruit/recruit.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import type { GroupAction } from "#lib/crew/groups.ts";
@@ -26,17 +25,11 @@ class Recruit {
 	}
 
 	/**
-	 * Open the recruit conversation on the crew server of the click (else the first reachable one). The crew lives on
-	 * a crew server (hosts[0] is this Mac, whose hostd has no crewmate runner): with none, the onboarding sets one up,
-	 * and the panel sends there too when the server has no engine ready.
+	 * Open the recruit conversation on the crew server of the click (else the first reachable one), or on this computer
+	 * when there is no server.
 	 */
 	start(seed: RecruitSeed = {}) {
-		const hostKey = seed.hostKey ?? pickCrewServer()?.key;
-		if (hostKey === undefined) {
-			replayCrewOnboarding();
-			return;
-		}
-		crewNav.openRecruit({ ...seed, hostKey });
+		crewNav.openRecruit({ ...seed, hostKey: seed.hostKey ?? pickCrewServer()?.key ?? "" });
 	}
 }
 

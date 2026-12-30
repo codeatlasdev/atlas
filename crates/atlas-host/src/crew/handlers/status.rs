@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 use super::super::approval::owner_only;
 use super::super::store::Status;
 use super::super::{events, runner};
-use crate::protocol::Failure;
 use crate::server::Hub;
 use atlas_core::progress::Coded;
+use atlas_core::progress::Failure;
 
 /// `crew.crewmate.archived`: a task was sent to an archived crewmate.
 pub(crate) const ARCHIVED: &str = "crew.crewmate.archived";
@@ -38,7 +38,7 @@ pub(crate) enum Change {
 /// `telegram:<chat>`). A crewmate's own process (`crewmate:<id>`) is refused: it would stop itself, or lift
 /// what the owner put on it. Replies `{id, status}` with the status the crewmate has afterwards.
 pub(crate) fn change(hub: &Hub, id: &str, change: Change, origin: &str) -> Result<Value, Failure> {
-    if !hub.crew_host {
+    if !hub.hosts_crew() {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     owner_only(origin, "pause, resume or archive a crewmate")?;

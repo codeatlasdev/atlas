@@ -37,6 +37,13 @@ pub fn random_bytes(buf: &mut [u8]) -> io::Result<()> {
     imp::random_bytes(buf)
 }
 
+/// `bytes` random bytes as lowercase hex: tokens and ids.
+pub fn random_hex(bytes: usize) -> io::Result<String> {
+    let mut buf = vec![0u8; bytes];
+    random_bytes(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// This machine's host name, `None` when unreadable.
 pub fn hostname() -> Option<String> {
     imp::hostname()

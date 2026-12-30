@@ -1,0 +1,325 @@
+{
+	"help_about": {
+		"description": "atlas help screens: about",
+		"distinct": "a line of the help screens"
+	},
+	"help_about_one": {
+		"description": "atlas help screens: about_one",
+		"distinct": "a line of the help screens"
+	},
+	"help_all": {
+		"description": "atlas help screens: all",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_agent": {
+		"description": "atlas --help line for atlas agent"
+	},
+	"help_cmd_app": {
+		"description": "atlas help screens: cmd_app",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser": {
+		"description": "atlas help screens: cmd_app_browser",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser_click": {
+		"description": "atlas help screens: cmd_app_browser_click",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser_fill": {
+		"description": "atlas help screens: cmd_app_browser_fill",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser_goto": {
+		"description": "atlas help screens: cmd_app_browser_goto",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser_screenshot": {
+		"description": "atlas help screens: cmd_app_browser_screenshot",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_browser_snapshot": {
+		"description": "atlas help screens: cmd_app_browser_snapshot",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_capture": {
+		"description": "atlas help screens: cmd_app_capture",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_debug": {
+		"description": "atlas help screens: cmd_app_debug",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_diff": {
+		"description": "atlas help screens: cmd_app_diff",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_open": {
+		"description": "atlas help screens: cmd_app_open",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_app_record": {
+		"description": "atlas help screens: cmd_app_record",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_chat": {
+		"description": "atlas help screens: cmd_chat",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_config": {
+		"description": "atlas help screens: cmd_config",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_crew": {
+		"description": "atlas help screens: cmd_crew; i18n-allow dnt:crew server",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_deploy": {
+		"description": "atlas help screens: cmd_deploy",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev": {
+		"description": "atlas help screens: cmd_dev",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy": {
+		"description": "atlas help screens: cmd_dev_proxy",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy_alias": {
+		"description": "atlas help screens: cmd_dev_proxy_alias",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy_start": {
+		"description": "atlas help screens: cmd_dev_proxy_start",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy_status": {
+		"description": "atlas help screens: cmd_dev_proxy_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy_stop": {
+		"description": "atlas help screens: cmd_dev_proxy_stop",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_proxy_trust": {
+		"description": "atlas help screens: cmd_dev_proxy_trust",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_share": {
+		"description": "atlas help screens: cmd_dev_share",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_status": {
+		"description": "atlas help screens: cmd_dev_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_stop": {
+		"description": "atlas help screens: cmd_dev_stop",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_dev_url": {
+		"description": "atlas help screens: cmd_dev_url",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_doctor": {
+		"description": "atlas help screens: cmd_doctor",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_init": {
+		"description": "atlas help screens: cmd_init",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine": {
+		"description": "atlas help screens: cmd_machine",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_cache": {
+		"description": "atlas help screens: cmd_machine_cache",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_cache_clear": {
+		"description": "atlas help screens: cmd_machine_cache_clear",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_cache_gc": {
+		"description": "atlas help screens: cmd_machine_cache_gc",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_cache_status": {
+		"description": "atlas help screens: cmd_machine_cache_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_incidents": {
+		"description": "atlas help screens: cmd_machine_incidents",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_queue": {
+		"description": "atlas help screens: cmd_machine_queue",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_queue_check": {
+		"description": "atlas help screens: cmd_machine_queue_check",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_queue_status": {
+		"description": "atlas help screens: cmd_machine_queue_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_queue_wait": {
+		"description": "atlas help screens: cmd_machine_queue_wait",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_status": {
+		"description": "atlas help screens: cmd_machine_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_machine_why": {
+		"description": "atlas help screens: cmd_machine_why",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_setup": {
+		"description": "atlas help screens: cmd_setup",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_term": {
+		"description": "atlas help screens: cmd_term",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_update": {
+		"description": "atlas help screens: cmd_update",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work": {
+		"description": "atlas help screens: cmd_work",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_affected": {
+		"description": "atlas help screens: cmd_work_affected",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_check": {
+		"description": "atlas help screens: cmd_work_check",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_claim": {
+		"description": "atlas work --help line for claim"
+	},
+	"help_cmd_work_clean": {
+		"description": "atlas help screens: cmd_work_clean",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_done": {
+		"description": "atlas help screens: cmd_work_done",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_hold": {
+		"description": "atlas work --help line for hold"
+	},
+	"help_cmd_work_known": {
+		"description": "atlas work --help line for known"
+	},
+	"help_cmd_work_land": {
+		"description": "atlas help screens: cmd_work_land",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_new": {
+		"description": "atlas help screens: cmd_work_new",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_path": {
+		"description": "atlas help screens: cmd_work_path",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_release": {
+		"description": "atlas work --help line for release"
+	},
+	"help_cmd_work_restore": {
+		"description": "atlas help screens: cmd_work_restore",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_run": {
+		"description": "atlas help screens: cmd_work_run",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_save": {
+		"description": "atlas help screens: cmd_work_save",
+		"distinct": "a line of the help screens"
+	},
+	"help_cmd_work_status": {
+		"description": "atlas help screens: cmd_work_status",
+		"distinct": "a line of the help screens"
+	},
+	"help_folder": {
+		"description": "atlas help screens: folder",
+		"distinct": "a line of the help screens"
+	},
+	"help_for_agents": {
+		"description": "atlas help screens: for_agents",
+		"distinct": "a line of the help screens"
+	},
+	"help_group_agents": {
+		"description": "atlas help screens: group_agents",
+		"distinct": "a line of the help screens"
+	},
+	"help_group_computer": {
+		"description": "atlas help screens: group_computer",
+		"distinct": "a line of the help screens"
+	},
+	"help_group_project": {
+		"description": "atlas help screens: group_project",
+		"distinct": "a line of the help screens"
+	},
+	"help_group_work": {
+		"description": "atlas help screens: group_work",
+		"distinct": "a line of the help screens"
+	},
+	"help_moved": {
+		"description": "atlas help screens: moved",
+		"distinct": "a line of the help screens"
+	},
+	"help_on": {
+		"description": "atlas help screens: on",
+		"distinct": "a line of the help screens"
+	},
+	"help_open_folder": {
+		"description": "atlas help screens: open_folder",
+		"distinct": "a line of the help screens"
+	},
+	"help_open_path": {
+		"description": "atlas help screens: open_path",
+		"distinct": "a line of the help screens"
+	},
+	"help_options": {
+		"description": "atlas help screens: options",
+		"distinct": "a line of the help screens"
+	},
+	"help_out": {
+		"description": "atlas help screens: out",
+		"distinct": "a line of the help screens"
+	},
+	"help_running": {
+		"description": "atlas help screens: running",
+		"distinct": "a line of the help screens"
+	},
+	"help_section_deliver": {
+		"description": "atlas help screens: section_deliver",
+		"distinct": "a line of the help screens"
+	},
+	"help_section_see": {
+		"description": "atlas help screens: section_see",
+		"distinct": "a line of the help screens"
+	},
+	"help_section_start": {
+		"description": "atlas help screens: section_start",
+		"distinct": "a line of the help screens"
+	},
+	"help_section_tidy": {
+		"description": "atlas help screens: section_tidy",
+		"distinct": "a line of the help screens"
+	},
+	"help_section_while": {
+		"description": "atlas help screens: section_while",
+		"distinct": "a line of the help screens"
+	}
+}

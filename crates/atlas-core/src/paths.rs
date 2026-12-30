@@ -20,7 +20,7 @@ pub fn atlas_home() -> PathBuf {
         .join(".atlas")
 }
 
-/// Control socket of a running Atlas Desktop (`atlas wt|term|browser|file` talk to it).
+/// Control socket of a running Atlas Desktop (`atlas work|term|app` talk to it).
 pub fn desktop_socket() -> PathBuf {
     atlas_home().join("desktop.sock")
 }

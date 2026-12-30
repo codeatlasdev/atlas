@@ -19,6 +19,7 @@
 	import { peopleOf } from "#lib/place/people.ts";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { hostingPlaces } from "#lib/place/places.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -109,7 +110,8 @@
 		if (row.kind === "crew") return row.mate.hostKey ? row.mate.hostName : here;
 		const id = row.kind === "agent" ? row.agent.at : row.entry.worktreeId;
 		const w = ws.worktree(id);
-		const host = store.projects.find((p) => p.id === id)?.host?.replace(/^ssh:/, "");
+		const at = store.projects.find((p) => p.id === id);
+		const host = computers.elsewhere(at?.computer)?.name ?? at?.host?.replace(/^ssh:/, "");
 		return w && !w.isMain ? `${host ?? here} · ${w.name}` : (host ?? here);
 	}
 

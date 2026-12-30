@@ -76,17 +76,11 @@
 	"settings_agents_mobile_empty_title": "Title of the empty state of the paired phones group in Settings > Mobile once the list loaded and no phone is paired.",
 	"settings_agents_mobile_title": "Title of the first group of Settings > Mobile, the one with the pairing code card.",
 	"settings_agents_paired_phones": "Title of the paired phones group in Settings > Mobile and label of the paired phones row of a crew server in Settings > Atlas Crew. Same words as the pair card of the mobile area.",
-	"settings_agents_ssh_add_host": "Button of Settings > SSH hosts that adds the host picked from the SSH config.",
-	"settings_agents_ssh_add_host_description": "Help line of the add a host row in Settings > SSH hosts.",
-	"settings_agents_ssh_add_host_label": "Label of the row of Settings > SSH hosts that adds a host from ~/.ssh/config.",
 	"settings_agents_ssh_add_project": "Button of the remote project group in Settings > SSH hosts that registers the project folder.",
 	"settings_agents_ssh_add_project_description": "Help line of the row with the add project button, in the remote project group of Settings > SSH hosts.",
 	"settings_agents_ssh_add_project_label": "Label of the last row of the remote project group in Settings > SSH hosts (the row that holds the add project button).",
 	"settings_agents_ssh_host": "Label of the row that picks the SSH host of a remote project in Settings > SSH hosts.",
 	"settings_agents_ssh_host_description": "Help line of the host row of the remote project group in Settings > SSH hosts.",
-	"settings_agents_ssh_no_hosts": "Label of the empty row of the hosts group in Settings > SSH hosts when no host is added.",
-	"settings_agents_ssh_no_hosts_description": "Help line of the empty row of the hosts group in Settings > SSH hosts. The file in question is ~/.ssh/config.",
-	"settings_agents_ssh_pick_placeholder": "Placeholder of the list of hosts from the SSH config in Settings > SSH hosts.",
 	"settings_agents_ssh_project_added": "Toast after a project on an SSH host was added in Settings > SSH hosts.",
 	"settings_agents_ssh_project_folder": "Label and accessible name of the field that holds the folder of a remote project in Settings > SSH hosts. i18n-distinct: onboarding_flow_project_folder names a local folder picked in onboarding.",
 	"settings_agents_ssh_project_folder_description": "Help line of the project folder field in Settings > SSH hosts.",
@@ -102,6 +96,5 @@
 	"settings_agents_ssh_status_outdated": "Chip text of an SSH host connected through an Atlas older than the desktop needs, in Settings > SSH hosts. Mapped from a status that starts with `warning`; the raw detail shows below the row.",
 	"settings_agents_ssh_status_removed": "Chip text of an SSH host that was just removed, in Settings > SSH hosts. Mapped from the status id `removed`. i18n-distinct: cmd_setup_done_removed is a CLI result word.",
 	"settings_agents_ssh_test_atlas_missing": "Result line of Test connection in Settings > SSH hosts when atlas is not installed on the host. {system} and {arch} are the host's uname values (Linux, x86_64).",
-	"settings_agents_ssh_test_result": "Result line of Test connection in Settings > SSH hosts. {system} and {arch} are the host's uname values and {atlas} is the first line printed by `atlas version` there.",
-	"settings_agents_ssh_your_hosts": "Title of the first group of Settings > SSH hosts: the hosts already added."
+	"settings_agents_ssh_test_result": "Result line of Test connection in Settings > SSH hosts. {system} and {arch} are the host's uname values and {atlas} is the first line printed by `atlas version` there."
 }

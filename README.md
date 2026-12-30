@@ -92,7 +92,7 @@ Downloads the newest release of the default update channel (the newest alpha whi
 
 ```bash
 atlas update    # checks every 6h; `atlas dev` offers to update before starting (Y/n)
-atlas desktop   # installs and opens Atlas Desktop (macOS on Apple silicon, Linux x86_64, Windows x64)
+atlas app       # installs and opens Atlas Desktop (macOS on Apple silicon, Linux x86_64, Windows x64)
 ```
 
 On Windows, in PowerShell: `irm https://atlas.codeatlas.com.br/install.ps1 | iex` ([what differs on Windows](docs/installation.md#windows)).
@@ -106,11 +106,11 @@ Atlas is for everyone; it ships platform by platform. Available now: macOS on Ap
 | command | what it does |
 |---|---|
 | `atlas dev web` / `atlas dev --profile backend` | start only those services + what they `depends_on` (`--no-deps` skips that); the rest show `off` and start by hand |
-| `atlas dev --detach` | start the services in a background runner and return; `atlas dev` attaches the TUI (`D` detaches, services keep running), `atlas down` stops it |
+| `atlas dev --detach` | start the services in a background runner and return; `atlas dev` attaches the TUI (`D` detaches, services keep running), `atlas dev stop` stops it |
 | `atlas dev --headless` | no TUI, logs to stdout, still serves MCP control (attachable too) |
 | `atlas dev --ci` | boots, waits for stable, prints JSON, exits 0/1 |
 | `atlas dev --status` | is it running (and `mode: runner\|tui`, attached clients)? exit 0 yes / 3 no |
-| `atlas down` | stop the running atlas gracefully (runner or TUI) |
+| `atlas dev stop` | stop the running atlas gracefully (runner or TUI) |
 | `atlas config check` | validate config, show every error at once |
 
 <p align="center">
@@ -149,7 +149,7 @@ Atlas is for everyone; it ships platform by platform. Available now: macOS on Ap
 ### agents & MCP
 
 - **agent-native.** `atlas mcp` is a stdio MCP server: status, logs, log search, restart/stop/start, run actions (with a confirm gate), wait-until-ready. `atlas dev --status` / `--ci` for scripts.
-- **live agent status.** omp, Claude Code and Codex show "working / needs you / done" in Desktop, with notifications. `atlas wt` / `atlas term` let agents drive the app back.
+- **live agent status.** omp, Claude Code and Codex show "working / needs you / done" in Desktop, with notifications. `atlas work` / `atlas term` let agents drive the app back.
 
 ## plug your agent in
 

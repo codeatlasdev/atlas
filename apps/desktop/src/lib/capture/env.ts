@@ -1,6 +1,6 @@
 /**
  * The real environment of a scripted recording: the app's own live stores (`window.__atlasCtlStores`, the same ones
- * `atlas wt|term` use, present in every build) and the native recorder behind `capture_*` on the ctl socket.
+ * `atlas work|term` use, present in every build) and the native recorder behind `capture_*` on the ctl socket.
  * Nothing here sends OS input.
  */
 

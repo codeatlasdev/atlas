@@ -5,6 +5,7 @@ use anyhow::Result;
 use atlas_core::machine::incidents::{self, Incidents};
 use atlas_core::machine::{self, Facts, Short, Status, Why, why};
 use atlas_i18n::t;
+use atlas_look::{Mark, Out, Tone};
 use clap::Subcommand;
 
 use super::AtlasCommand;
@@ -12,9 +13,20 @@ use super::AtlasCommand;
 /// Owners and, of each, programs a person is shown; `--json` has them all.
 const GROUPS_SHOWN: usize = 12;
 const RUNS_SHOWN: usize = 3;
+const INCIDENTS_TOLD: usize = 3;
 
 #[derive(Debug, Subcommand)]
 pub enum MachineCommands {
+    /// The machine-wide queue of heavy jobs (builds, test suites): who runs, who waits
+    Queue {
+        #[command(subcommand)]
+        command: super::heavy::HeavyCommands,
+    },
+    /// The task cache shared by every worktree: status, gc, clear
+    Cache {
+        #[command(subcommand)]
+        command: super::cache::CacheCommands,
+    },
     /// Cores, load, memory, disk and the heavy-job queue
     Status {
         #[arg(long)]
@@ -35,12 +47,14 @@ pub enum MachineCommands {
 impl AtlasCommand for MachineCommands {
     async fn run(self) -> Result<()> {
         match self {
+            Self::Queue { command } => command.run().await?,
+            Self::Cache { command } => command.run().await?,
             Self::Status { json } => {
                 let st = machine::status();
                 if json {
                     println!("{}", serde_json::to_string_pretty(&st)?);
                 } else {
-                    print!("{}", render_status(&st));
+                    print!("{}", render_status(Out::stdout(), &st));
                 }
             }
             Self::Why { json } => {
@@ -48,7 +62,7 @@ impl AtlasCommand for MachineCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&w)?);
                 } else {
-                    print!("{}", render_why(&w));
+                    print!("{}", render_why(Out::stdout(), &w));
                 }
             }
             Self::Incidents { json } => {
@@ -56,7 +70,7 @@ impl AtlasCommand for MachineCommands {
                 if json {
                     println!("{}", serde_json::to_string_pretty(&found)?);
                 } else {
-                    print!("{}", render_incidents(&found));
+                    print!("{}", render_incidents(Out::stdout(), &found));
                 }
             }
         }
@@ -87,23 +101,29 @@ fn headline(f: &Facts) -> String {
     }
 }
 
-fn render_status(st: &Status) -> String {
+fn render_status(out: Out, st: &Status) -> String {
+    let mark = if st.facts.short_of().is_some() {
+        Mark::Needs
+    } else {
+        Mark::Done
+    };
+    let queue = t!(
+        "cmd_machine_queue",
+        running = st.heavy.running.len(),
+        queued = st.heavy.queued.len()
+    );
     let mut s = format!(
-        "{}\n{}\n",
-        headline(&st.facts),
-        t!(
-            "cmd_machine_queue",
-            running = st.heavy.running.len(),
-            queued = st.heavy.queued.len()
-        )
+        "{}\n    {}\n",
+        out.told(mark, Some(Tone::Strong), &headline(&st.facts)),
+        out.dim(&queue)
     );
     if let Some(d) = &st.facts.disk {
-        s.push_str(&t!(
+        let disk = t!(
             "cmd_machine_disk",
             free = gib(d.free_bytes),
             total = gib(d.total_bytes)
-        ));
-        s.push('\n');
+        );
+        s.push_str(&format!("    {}\n", out.dim(&disk)));
     }
     s
 }
@@ -152,10 +172,16 @@ fn kind(w: why::What) -> String {
     }
 }
 
-fn render_why(w: &Why) -> String {
-    let mut s = headline(&w.facts);
+fn render_why(out: Out, w: &Why) -> String {
+    let mark = if w.facts.short_of().is_some() {
+        Mark::Needs
+    } else {
+        Mark::Done
+    };
+    let mut s = out.told(mark, Some(Tone::Strong), &headline(&w.facts));
     s.push('\n');
     if let Some(g) = w.groups.first() {
+        s.push_str("    ");
         s.push_str(&t!(
             "cmd_machine_most",
             name = owner(g),
@@ -165,16 +191,18 @@ fn render_why(w: &Why) -> String {
         s.push('\n');
     }
     if w.facts.short_of().is_some() {
+        s.push_str("    ");
         s.push_str(&t!("cmd_machine_next"));
         s.push('\n');
     }
     if !w.outside_queue.is_empty() {
         s.push('\n');
+        s.push_str("  ");
         s.push_str(&t!("cmd_machine_outside_queue"));
         s.push('\n');
         for o in &w.outside_queue {
             s.push_str(&format!(
-                "  {}  {} (pid {})  {}s  {}% CPU  {}\n",
+                "    {}  {} (pid {})  {}s  {}% CPU  {}\n",
                 o.tool,
                 o.project.as_deref().unwrap_or("?"),
                 o.pid,
@@ -183,11 +211,11 @@ fn render_why(w: &Why) -> String {
                 gib(o.mem)
             ));
             s.push_str(&format!(
-                "    {}\n",
+                "      {}\n",
                 t!("cmd_machine_queue_it", command = &o.queued)
             ));
             s.push_str(&format!(
-                "    {}\n",
+                "      {}\n",
                 t!("cmd_machine_declare_it", line = &o.atlas_yaml)
             ));
         }
@@ -200,49 +228,58 @@ fn render_why(w: &Why) -> String {
         if other && outside > GROUPS_SHOWN {
             continue;
         }
-        s.push_str(&format!(
-            "\n{}  {}% CPU  {}\n",
-            owner(g),
+        s.push('\n');
+        s.push_str(&out.fit(&format!(
+            "  {}  {}% CPU  {}",
+            out.strong(&owner(g)),
             num(g.cpu, 0),
             gib(g.mem)
-        ));
+        )));
+        s.push('\n');
         for r in g.runs.iter().take(RUNS_SHOWN) {
-            s.push_str(&format!(
-                "  {}: {} ×{}  {}% CPU  {}\n",
+            s.push_str(&out.fit(&format!(
+                "    {}: {} ×{}  {}% CPU  {}",
                 kind(r.what),
                 r.name,
                 r.processes,
                 num(r.cpu, 0),
                 gib(r.mem)
-            ));
+            )));
+            s.push('\n');
         }
     }
     s
 }
 
-fn render_incidents(found: &Incidents) -> String {
+fn render_incidents(out: Out, found: &Incidents) -> String {
     let mut s = String::new();
     if found.incidents.is_empty() && found.unreadable == 0 {
-        s = t!("cmd_machine_no_incidents") + "\n";
+        s = out.told(Mark::Done, None, &t!("cmd_machine_no_incidents")) + "\n";
     }
-    for i in &found.incidents {
+    // The newest come first: they are told in full, the older ones by their line alone.
+    for (nth, i) in found.incidents.iter().enumerate() {
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(i.at);
         let at = atlas_core::time::local_date_hm(at);
-        s.push_str(&if i.source == "atlas" {
+        let title = if i.source == "atlas" {
             t!("cmd_machine_critical", at = at)
         } else if i.short_of_memory {
             t!("cmd_machine_incident", at = at, count = i.killed)
         } else {
             t!("cmd_machine_over_limit", at = at, count = i.killed)
-        });
+        };
+        s.push_str(&out.told(Mark::Needs, None, &title));
         s.push('\n');
+        if nth >= INCIDENTS_TOLD {
+            continue;
+        }
         // Who (the recorder's session and project) before what (the OS's program names).
         if let Some(frame) = i.before.last() {
+            s.push_str("    ");
             s.push_str(&t!("cmd_machine_before"));
             s.push('\n');
             for c in &frame.consumers {
-                s.push_str(&format!(
-                    "  {}  {}% CPU  {}\n",
+                s.push_str(&out.fit(&format!(
+                    "      {}  {}% CPU  {}",
                     label(
                         &c.name,
                         c.project.as_deref(),
@@ -252,10 +289,12 @@ fn render_incidents(found: &Incidents) -> String {
                     ),
                     num(c.cpu, 0),
                     gib(c.mem)
-                ));
+                )));
+                s.push('\n');
             }
         }
         if !i.top.is_empty() {
+            s.push_str("    ");
             s.push_str(&if i.source == "jetsam" {
                 t!("cmd_machine_held")
             } else {
@@ -264,10 +303,17 @@ fn render_incidents(found: &Incidents) -> String {
             s.push('\n');
         }
         for p in &i.top {
-            s.push_str(&format!("  {} ×{}  {}\n", p.name, p.processes, gib(p.mem)));
+            s.push_str(&out.fit(&format!(
+                "      {} ×{}  {}",
+                p.name,
+                p.processes,
+                gib(p.mem)
+            )));
+            s.push('\n');
         }
     }
     if found.unreadable > 0 {
+        s.push_str("  ");
         s.push_str(&t!("cmd_machine_unreadable", count = found.unreadable));
         s.push('\n');
     }
@@ -333,27 +379,30 @@ mod tests {
 
     #[test]
     fn a_person_reads_when_memory_ran_out_and_what_held_it() {
-        let out = render_incidents(&Incidents {
-            incidents: vec![incidents::Incident {
-                at: 0,
-                source: "jetsam",
-                short_of_memory: true,
-                killed: 1245,
-                reasons: Default::default(),
-                free_bytes: None,
-                compressed_bytes: None,
-                top: vec![incidents::Program {
-                    name: "bun".into(),
-                    processes: 63,
-                    mem: 3 << 30,
+        let out = render_incidents(
+            Out::plain(),
+            &Incidents {
+                incidents: vec![incidents::Incident {
+                    at: 0,
+                    source: "jetsam",
+                    short_of_memory: true,
+                    killed: 1245,
+                    reasons: Default::default(),
+                    free_bytes: None,
+                    compressed_bytes: None,
+                    top: vec![incidents::Program {
+                        name: "bun".into(),
+                        processes: 63,
+                        mem: 3 << 30,
+                    }],
+                    before: Vec::new(),
                 }],
-                before: Vec::new(),
-            }],
-            unreadable: 2,
-        });
+                unreadable: 2,
+            },
+        );
         assert!(out.contains("processes ended: 1245."), "{out}");
         assert!(
-            out.contains("Memory held then:\n  bun ×63  3.0 GiB"),
+            out.contains("Memory held then:\n      bun ×63  3.0 GiB"),
             "{out}"
         );
         assert!(out.contains("could not be read: 2."), "{out}");
@@ -361,33 +410,36 @@ mod tests {
 
     #[test]
     fn an_incident_the_recorder_saw_names_the_session_and_project_that_held_the_memory() {
-        let out = render_incidents(&Incidents {
-            incidents: vec![incidents::Incident {
-                at: 0,
-                source: "atlas",
-                short_of_memory: true,
-                killed: 0,
-                reasons: Default::default(),
-                free_bytes: None,
-                compressed_bytes: None,
-                top: Vec::new(),
-                before: vec![recorder::Frame {
+        let out = render_incidents(
+            Out::plain(),
+            &Incidents {
+                incidents: vec![incidents::Incident {
                     at: 0,
-                    consumers: vec![recorder::Consumer {
-                        atlas: false,
-                        session: None,
-                        name: "omp".into(),
-                        pid: Some(77),
-                        project: Some("r2k".into()),
-                        suspected: true,
-                        cpu: 80.0,
-                        mem: 5 << 30,
-                        programs: Vec::new(),
+                    source: "atlas",
+                    short_of_memory: true,
+                    killed: 0,
+                    reasons: Default::default(),
+                    free_bytes: None,
+                    compressed_bytes: None,
+                    top: Vec::new(),
+                    before: vec![recorder::Frame {
+                        at: 0,
+                        consumers: vec![recorder::Consumer {
+                            atlas: false,
+                            session: None,
+                            name: "omp".into(),
+                            pid: Some(77),
+                            project: Some("r2k".into()),
+                            suspected: true,
+                            cpu: 80.0,
+                            mem: 5 << 30,
+                            programs: Vec::new(),
+                        }],
                     }],
                 }],
-            }],
-            unreadable: 0,
-        });
+                unreadable: 0,
+            },
+        );
         assert!(out.contains("memory pressure turned critical."), "{out}");
         assert!(
             out.contains("omp · r2k (pid 77) [outside Atlas] [suspected]  80% CPU  5.0 GiB"),
@@ -413,7 +465,7 @@ mod tests {
             groups: vec![group(Some("s1"), "omp", false), group(None, "claude", true)],
             outside_queue: Vec::new(),
         };
-        let out = render_why(&w);
+        let out = render_why(Out::plain(), &w);
         assert!(
             out.contains("Most of it: omp · atlas, 250% CPU and 2.0 GiB of memory."),
             "{out}"

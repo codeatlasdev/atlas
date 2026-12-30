@@ -13,7 +13,7 @@ use super::driver::{
     Unsupported, delta, kept, message, num, text, tool_ended, tool_started,
 };
 use super::trust::Source;
-use crate::crew::run_events::FileOp;
+use crate::engine_events::FileOp;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Opencode {
@@ -43,7 +43,7 @@ impl Adapter for OpencodeAdapter {
         ]
     }
 
-    fn agent(&self) -> &'static str {
+    fn agent(&self) -> &str {
         "opencode"
     }
 

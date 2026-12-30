@@ -48,6 +48,7 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
@@ -69,6 +70,7 @@
 
 	onMount(() => {
 		bootMark("layout:mounted");
+		void import("#lib/computers/actions.ts").then((a) => a.load());
 		void import("#lib/errors/crashCards.svelte.ts").then(async ({ crashCards }) => {
 			await crashCards.load();
 			crashPending = !!crashCards.card;
@@ -154,6 +156,10 @@
 />
 <LazyOpen when={!!ask.current} load={() => import("#lib/components/AskDialog.svelte")} />
 <LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
+<LazyOpen
+	when={!!(computers.requests.length || computers.addThere)}
+	load={() => import("#lib/computers/ComputerDialogs.svelte")}
+/>
 <!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
 <MachineDrawer />
 <TabSwitcher />

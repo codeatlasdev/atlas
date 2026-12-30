@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::sig::Signal;
 use anyhow::Result;
 use atlas_i18n::t;
+use atlas_look::{Mark, Out, Tone};
 use tokio::signal;
 use tokio::sync::mpsc;
 
@@ -51,11 +52,16 @@ async fn run_deps(root_dir: &Path, cfg: &ProjectConfig) {
     {
         DepsOutcome::UpToDate => {}
         DepsOutcome::Installed => {
-            eprintln!("\x1b[32m✓\x1b[0m {}", t!("tui_runtime_deps_installed"))
+            eprintln!(
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Done),
+                t!("tui_runtime_deps_installed")
+            )
         }
         DepsOutcome::Failed(reason) => {
             eprintln!(
-                "\x1b[31m✗\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Failed),
                 t!("tui_runtime_deps_failed", reason = reason.render())
             )
         }
@@ -89,7 +95,8 @@ impl RunnerLoop {
         guard: Option<Guard>,
     ) -> Result<Self> {
         println!(
-            "\x1b[1;34m●\x1b[0m {}",
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Live),
             t!(
                 "tui_runtime_run_banner",
                 mode = if foreground { "headless" } else { "runner" }
@@ -141,7 +148,8 @@ impl RunnerLoop {
 
         if foreground {
             println!(
-                "\x1b[1;32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!(
                     "tui_runtime_run_started_foreground",
                     key = atlas_i18n::shortcut_for("ctrl-c", "linux", atlas_i18n::lang())
@@ -149,7 +157,8 @@ impl RunnerLoop {
             );
         } else {
             println!(
-                "\x1b[1;32m✓\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
                 t!("tui_runtime_run_started_detached", command = "atlas down")
             );
         }
@@ -197,7 +206,11 @@ impl RunnerLoop {
         };
 
         println!();
-        println!("\x1b[33m●\x1b[0m {}", t!("tui_runtime_run_stopping"));
+        println!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Needs),
+            t!("tui_runtime_run_stopping")
+        );
 
         self.watchdog.abort();
         self.hub.bye();
@@ -205,7 +218,11 @@ impl RunnerLoop {
         // After the last status write of the stop: the final states stay, with the cause beside them.
         crate::runtime::last_exit::record(self.manager.log_dir(), &cause);
 
-        println!("\x1b[32m✓\x1b[0m {}", t!("tui_runtime_run_done"));
+        println!(
+            "  {} {}",
+            atlas_look::Out::stdout().mark(atlas_look::Mark::Done),
+            t!("tui_runtime_run_done")
+        );
         Ok(())
     }
 }
@@ -244,7 +261,18 @@ pub async fn run(
     let guard = Guard::new(&cfg, root_dir);
     let (_control, control_rx) = match ControlServer::bind(root_dir, guard.clone()) {
         Ok((s, rx)) => (Some(s), Some(rx)),
-        Err(_) => (None, None),
+        Err(e) => {
+            // The services still run, and nothing can reach them: say it where the person looks (`runner.log`).
+            eprintln!(
+                "{}",
+                t!(
+                    "tui_runtime_control_failed",
+                    path = crate::control::socket_path(root_dir).display().to_string(),
+                    reason = e.to_string()
+                )
+            );
+            (None, None)
+        }
     };
     RunnerLoop::start(
         root_dir,
@@ -277,15 +305,16 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
             }
         }
         ManagerEvent::StateChanged { name, state } => {
+            let out = Out::stderr();
             let icon = match state {
-                ServiceState::Running => "\x1b[32m●\x1b[0m",
-                ServiceState::Starting => "\x1b[33m◌\x1b[0m",
-                ServiceState::Failed => "\x1b[31m✗\x1b[0m",
-                ServiceState::Stopped => "\x1b[90m○\x1b[0m",
-                ServiceState::Disabled => "\x1b[90m⊘\x1b[0m",
-                ServiceState::Suspended => "\x1b[90m⏸\x1b[0m",
-                ServiceState::Unhealthy => "\x1b[31m‼\x1b[0m",
-                ServiceState::Degraded => "\x1b[33m◐\x1b[0m",
+                ServiceState::Running => out.mark(Mark::Live),
+                ServiceState::Starting => out.paint(Tone::Warn, "◌"),
+                ServiceState::Failed => out.mark(Mark::Failed),
+                ServiceState::Stopped => out.mark(Mark::Off),
+                ServiceState::Disabled => out.paint(Tone::Dim, "⊘"),
+                ServiceState::Suspended => out.paint(Tone::Dim, "⏸"),
+                ServiceState::Unhealthy => out.paint(Tone::Bad, "‼"),
+                ServiceState::Degraded => out.paint(Tone::Warn, "◐"),
             };
             eprintln!("{icon} {name}: {}", state.label());
             manager.update_state(&name, state);
@@ -294,7 +323,11 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
             eprintln!("  [!] {}", note.render());
         }
         ManagerEvent::ServiceNote { name, note } => {
-            eprintln!("\x1b[36m↻\x1b[0m {name}: {}", note.render());
+            eprintln!(
+                "  {} {name}: {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
+                note.render()
+            );
         }
         ManagerEvent::Offloop(finished) => {
             manager.settle(finished).await;
@@ -303,7 +336,8 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
         ManagerEvent::LogReady { name } => manager.mark_log_ready(&name),
         ManagerEvent::TunnelState { state } => {
             eprintln!(
-                "\x1b[36m⇄\x1b[0m {}",
+                "  {} {}",
+                atlas_look::Out::stderr().mark(atlas_look::Mark::Live),
                 t!("tui_runtime_run_tunnel", state = state.label())
             );
             manager.write_status_file();
@@ -321,12 +355,12 @@ async fn handle_event(manager: &mut ServiceManager, event: ManagerEvent, foregro
         ManagerEvent::ActionCompleted { label, ok, resume } => {
             let (icon, line) = if ok {
                 (
-                    "\x1b[32m✓\x1b[0m",
+                    Out::stderr().mark(Mark::Done),
                     t!("tui_runtime_run_action_done", label = label.as_str()),
                 )
             } else {
                 (
-                    "\x1b[31m✗\x1b[0m",
+                    Out::stderr().mark(Mark::Failed),
                     t!("tui_runtime_run_action_failed", label = label.as_str()),
                 )
             };

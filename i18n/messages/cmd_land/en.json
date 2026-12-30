@@ -1,0 +1,22 @@
+{
+	"cmd_land_already": "already on the base",
+	"cmd_land_awaiting": "{branch}: waiting for GitHub: {names}",
+	"cmd_land_checking": "{branch}: checking the merged result",
+	"cmd_land_checks_held": "left ready: a person lands a change to the checks",
+	"cmd_land_edits_checks": "changes how it is checked: {files}",
+	"cmd_land_flaky": "{id} is flaky: failed, then passed on the same files ({failed})",
+	"cmd_land_holder": "landing now: {holder}",
+	"cmd_land_landed": "landed",
+	"cmd_land_merging": "{branch}: merging {base}",
+	"cmd_land_no_grant": "left ready: this needs a person's grant",
+	"cmd_land_nothing": "nothing waits to land",
+	"cmd_land_ready": "proven and pushed, ready to merge",
+	"cmd_land_restarting": "{branch}: {why}, starting again",
+	"cmd_land_waiting": "Waiting for the turn: {holder}",
+	"cmd_land_why_behind": "behind the base by {count}",
+	"cmd_land_why_conflict": "conflicts with the base: {files}",
+	"cmd_land_why_dirty": "has uncommitted changes",
+	"cmd_land_why_draft": "is a draft pull request",
+	"cmd_land_why_proven": "proved, ready to land",
+	"cmd_land_why_unproven": "not checked yet"
+}

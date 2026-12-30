@@ -1,0 +1,134 @@
+{
+	"cmd_agent_answer": {
+		"description": "`atlas agent` output: answer"
+	},
+	"cmd_agent_err_empty": {
+		"description": "`atlas agent` output: err empty"
+	},
+	"cmd_agent_err_ended": {
+		"description": "`atlas agent` output: err ended"
+	},
+	"cmd_agent_err_hostd_down": {
+		"description": "`atlas agent` output: err hostd down"
+	},
+	"cmd_agent_err_hostd_old": {
+		"description": "`atlas agent` output: err hostd old"
+	},
+	"cmd_agent_err_loop": {
+		"description": "`atlas agent` output: err loop"
+	},
+	"cmd_agent_err_more_power": {
+		"description": "`atlas agent` output: err more power"
+	},
+	"cmd_agent_err_no_message": {
+		"description": "`atlas agent` output: err no message"
+	},
+	"cmd_agent_err_own": {
+		"description": "`atlas agent` output: err own"
+	},
+	"cmd_agent_err_person_only": {
+		"description": "`atlas agent` output: err person only"
+	},
+	"cmd_agent_err_quiet": {
+		"description": "`atlas agent` output: err quiet"
+	},
+	"cmd_agent_err_rate": {
+		"description": "`atlas agent` output: err rate"
+	},
+	"cmd_agent_err_repeated": {
+		"description": "`atlas agent` output: err repeated"
+	},
+	"cmd_agent_err_too_long": {
+		"description": "`atlas agent` output: err too long"
+	},
+	"cmd_agent_err_unknown_computer": {
+		"description": "`atlas agent` output: err unknown computer"
+	},
+	"cmd_agent_err_unknown_name": {
+		"description": "`atlas agent` output: err unknown name"
+	},
+	"cmd_agent_err_unknown_sender": {
+		"description": "`atlas agent` output: err unknown sender"
+	},
+	"cmd_agent_err_wait_ran_out": {
+		"description": "`atlas agent` output: err wait ran out"
+	},
+	"cmd_agent_from_to": {
+		"description": "`atlas agent` output: from to"
+	},
+	"cmd_agent_inbox_empty": {
+		"description": "`atlas agent` output: inbox empty"
+	},
+	"cmd_agent_msg_answered": {
+		"description": "`atlas agent` output: msg answered"
+	},
+	"cmd_agent_msg_delivered": {
+		"description": "`atlas agent` output: msg delivered"
+	},
+	"cmd_agent_msg_expired": {
+		"description": "`atlas agent` output: msg expired"
+	},
+	"cmd_agent_msg_read": {
+		"description": "`atlas agent` output: msg read"
+	},
+	"cmd_agent_msg_refused": {
+		"description": "`atlas agent` output: msg refused"
+	},
+	"cmd_agent_msg_waiting": {
+		"description": "`atlas agent` output: msg waiting"
+	},
+	"cmd_agent_none": {
+		"description": "`atlas agent` output: none"
+	},
+	"cmd_agent_quiet_off": {
+		"description": "`atlas agent` output: quiet off"
+	},
+	"cmd_agent_quiet_on": {
+		"description": "`atlas agent` output: quiet on"
+	},
+	"cmd_agent_said_nothing": {
+		"description": "`atlas agent` output: said nothing"
+	},
+	"cmd_agent_sent": {
+		"description": "`atlas agent` output: sent"
+	},
+	"cmd_agent_state_ended": {
+		"description": "`atlas agent` output: state ended"
+	},
+	"cmd_agent_state_idle": {
+		"description": "`atlas agent` output: state idle"
+	},
+	"cmd_agent_state_needs_you": {
+		"description": "`atlas agent` output: state needs you"
+	},
+	"cmd_agent_state_unknown": {
+		"description": "`atlas agent` output: state unknown"
+	},
+	"cmd_agent_state_working": {
+		"description": "`atlas agent` output: state working"
+	},
+	"cmd_agent_why_busy": {
+		"description": "`atlas agent` output: why busy"
+	},
+	"cmd_agent_why_draft": {
+		"description": "`atlas agent` output: why draft"
+	},
+	"cmd_agent_why_ended": {
+		"description": "`atlas agent` output: why ended"
+	},
+	"cmd_agent_why_limit": {
+		"description": "`atlas agent` output: why limit"
+	},
+	"cmd_agent_why_permission": {
+		"description": "`atlas agent` output: why permission"
+	},
+	"cmd_agent_why_quiet": {
+		"description": "`atlas agent` output: why quiet"
+	},
+	"cmd_agent_why_repeat": {
+		"description": "`atlas agent` output: why repeat"
+	},
+	"cmd_agent_you": {
+		"description": "`atlas agent` output: you"
+	}
+}

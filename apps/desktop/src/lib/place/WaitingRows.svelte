@@ -21,6 +21,8 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	let {
 		agents,
@@ -38,6 +40,7 @@
 	onMount(() => clock.every(30_000, () => (now = Date.now())));
 
 	const project = (id: string) => store.projects.find((p) => p.id === id)?.name ?? "";
+	const there = (worktreeId: string) => computers.elsewhere(ws.worktree(worktreeId)?.computer)?.name;
 
 	function open(hostKey: string, crewmateId: string, taskId: string) {
 		void crewNav.openChat(hostKey, crewmateId, taskId);
@@ -51,7 +54,7 @@
 				<button class="entry" onclick={() => showAgent(a.tab)}>
 					<span class="face agent" aria-hidden="true"><AgentLogo agent={a.agent} size={18} /></span>
 					<span class="what">{a.name}</span>
-					<span class="means">{[project(a.repoId), a.said].filter(Boolean).join(" · ")}</span>
+					<span class="means">{[project(a.repoId), there(a.at), a.said].filter(Boolean).join(" · ")}</span>
 					<span class="age"
 						>{m.crew_run_attention_waiting({ age: fmtElapsed(Math.max(0, now - a.since)) })}</span
 					>

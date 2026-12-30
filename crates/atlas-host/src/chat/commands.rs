@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
-use super::adapter::{self, Adapter};
+use super::adapter::{self, Adapter, AdapterRef};
 use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
 use super::pictures;
@@ -15,8 +15,8 @@ use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, upload};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The most of a conversation another engine is handed, in bytes.
 const CARRY_MAX: usize = 60_000;
@@ -24,11 +24,18 @@ const CARRY_MAX: usize = 60_000;
 pub(super) type Answered = Result<Value, Failure>;
 
 pub(super) fn bins(hub: &Hub) -> Arc<Bins> {
-    hub.chat
-        .bins
-        .lock()
-        .clone()
-        .unwrap_or_else(|| Arc::new(|agent: &str| crate::agents::launch::resolve_bin(agent)))
+    if let Some(bins) = hub.chat.bins.lock().clone() {
+        return bins;
+    }
+    let home = home(hub);
+    Arc::new(move |agent: &str| {
+        let command = adapter::of(&home, agent).and_then(|a| a.command().map(String::from));
+        match command {
+            Some(command) => atlas_core::login_env::which(&command)
+                .ok_or_else(|| format!("{command} is not installed (not on PATH)")),
+            None => crate::agents::launch::resolve_bin(agent),
+        }
+    })
 }
 
 pub(super) fn home(hub: &Hub) -> PathBuf {
@@ -40,8 +47,8 @@ pub(super) fn home(hub: &Hub) -> PathBuf {
     })
 }
 
-fn adapter_of(agent: &str) -> Result<&'static dyn Adapter, Failure> {
-    adapter::of(agent).ok_or_else(|| {
+fn adapter_of(hub: &Hub, agent: &str) -> Result<AdapterRef, Failure> {
+    adapter::of(&home(hub), agent).ok_or_else(|| {
         fail(
             error::UNKNOWN_ENGINE,
             json!({ "agent": agent }),
@@ -101,7 +108,7 @@ pub(super) fn chat(hub: &Arc<Hub>, conversation: &str) -> Result<Arc<Chat>, Fail
     }
     let record =
         record::read(&hub.dir, conversation).map_err(|why| unreadable(conversation, &why))?;
-    let adapter = adapter_of(&record.agent)?;
+    let adapter = adapter_of(hub, &record.agent)?;
     let chat = Chat::new(hub, adapter, record, bins(hub));
     open.insert(conversation.to_string(), chat.clone());
     Ok(chat)
@@ -293,7 +300,7 @@ fn create(
     origin: &str,
 ) -> Result<String, Failure> {
     let agent = agent.unwrap_or_default();
-    let adapter = adapter_of(&agent)?;
+    let adapter = adapter_of(hub, &agent)?;
     let cwd = cwd.unwrap_or_default();
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err(fail(
@@ -391,7 +398,7 @@ pub(super) fn in_terminal(conversation: &str, session: &str, holder: handoff::Ho
 pub(super) fn may_start(hub: &Hub, inner: &Inner) -> Result<(), Failure> {
     // Bypass asks leave for nothing, a folder's hooks and servers included.
     if !inner.bypasses() {
-        trusted(hub, inner.adapter, &inner.record.cwd)?;
+        trusted(hub, inner.adapter.as_ref(), &inner.record.cwd)?;
     }
     if let Some(session) = &inner.record.session_id
         && let Some(holder) = handoff::terminal_holding(hub, session)
@@ -449,10 +456,15 @@ fn trust_folder(
             "the folder to trust must exist",
         ));
     }
-    let adapters: Vec<&dyn Adapter> = match agent {
-        Some(agent) => vec![adapter_of(agent)?],
-        None => adapter::ALL.to_vec(),
+    let chosen: Vec<AdapterRef> = match agent {
+        Some(agent) => vec![adapter_of(hub, agent)?],
+        None => adapter::ALL
+            .iter()
+            .cloned()
+            .chain(adapter::acp(&home(hub)))
+            .collect(),
     };
+    let adapters: Vec<&dyn Adapter> = chosen.iter().map(AsRef::as_ref).collect();
     let mut listing = trust::list(&hub.dir, &adapters, dir, &home(hub));
     if !dry_run {
         // The yes is to what was shown, not to what is there by now.
@@ -757,7 +769,7 @@ async fn switch(
     model: Option<String>,
     dry_run: bool,
 ) -> Answered {
-    let adapter = adapter_of(agent)?;
+    let adapter = adapter_of(hub, agent)?;
     bins(hub)(agent).map_err(|why| error::missing(agent, &why))?;
     let chat = chat(hub, conversation)?;
     let (answer, old) = chat.with(hub, |inner, cx, _| {
@@ -783,7 +795,7 @@ async fn switch(
         if dry_run {
             return Ok((answer, None));
         }
-        let before = (inner.record.clone(), inner.adapter);
+        let before = (inner.record.clone(), inner.adapter.clone());
         let from = std::mem::replace(&mut inner.record.agent, agent.into());
         if let Some(session) = inner.record.session_id.take() {
             inner.record.previous.push((from.clone(), session));
@@ -800,7 +812,7 @@ async fn switch(
             .take()
             .filter(|m| [MANUAL, BYPASS].contains(&m.as_str()));
         inner.record.carry = (!words.is_empty()).then_some(carry);
-        inner.change_engine(adapter);
+        inner.change_engine(adapter.clone());
         if !inner.save(cx.hub) {
             inner.record = before.0;
             inner.change_engine(before.1);

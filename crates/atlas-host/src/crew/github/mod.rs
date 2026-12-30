@@ -177,6 +177,10 @@ pub(super) async fn login_cancel(hub: &Hub) -> Result<Value, String> {
 
 /// `CrewGithubLogout`
 pub(super) async fn logout(hub: &Hub) -> Result<Value, String> {
+    // On a person's own computer the sign-in is theirs, not the crew's: signing it out would sign the person out.
+    if !hub.crew_host {
+        return Err("on your own computer the crew uses your GitHub sign-in: sign out with `gh auth logout`".into());
+    }
     {
         let mut g = hub.crew.github_login.lock().await;
         *g = None;

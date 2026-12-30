@@ -12,8 +12,8 @@ use super::driver::Message;
 use super::error::{self, fail};
 use super::session::Inner;
 use super::{pictures, record};
-use crate::protocol::Failure;
 use crate::server::Hub;
+use atlas_core::progress::Failure;
 
 /// The largest picture that can be sent.
 const UPLOAD_MAX: u64 = 20 * 1024 * 1024;

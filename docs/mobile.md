@@ -71,7 +71,7 @@ One path for the connection and one for the states, so a new screen does not inv
 | `worktree` | `true` for a linked worktree (its `.git` is a file pointing at `<main>/.git/worktrees/<name>`), so the phone can fold worktrees under `repo` |
 | `pinned` | the registry entry's pin (`false` when unset) |
 
-Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
+Each entry of `services` is an `atlas_status` row, so it carries the service's `hostname` and `url` ([named URL](cli.md#atlas-dev-proxy), `null` without a port). The phone shows the URL under the service and copies it; it does not open it, since a `.localhost` name resolves on the computer, not on the phone.
 
 Entries whose folder no longer exists on disk are left out. The stacks of the entries are asked concurrently.
 
@@ -107,7 +107,7 @@ hostd reads a session file once and then only what was appended to it, with one 
 
 ### Worktrees and agents in a worktree
 
-The phone lists, creates and removes git worktrees of a project and starts an agent in a chosen one, **with the desktop app closed**: hostd does it itself (an agent launch goes to the desktop's tab when the app is running) (`crates/atlas-host/src/worktrees/`). The desktop uses the same code and the same registry file (`~/.atlas/desktop/projects.json`, edited under a cross-process lock), so both see the same worktrees, in the same folders (`<workspaceDir>/<repo>/<name>`), with the same branch rules, port offsets and `worktree:` hooks of `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
+The phone lists, creates and removes git worktrees of a project and starts an agent in a chosen one, **with the desktop app closed**: hostd does it itself (an agent launch goes to the desktop's tab when the app is running) (`crates/atlas-work/src/worktrees/`). The desktop uses the same code and the same registry file (`~/.atlas/desktop/projects.json`, edited under a cross-process lock), so both see the same worktrees, in the same folders (`<workspaceDir>/<repo>/<name>`), with the same branch rules, port offsets and `worktree:` hooks of `atlas.yaml` (`shared`, `seed`, `setup`, `archive`).
 
 | Command | Scope | Does |
 |---|---|---|

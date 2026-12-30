@@ -26,6 +26,7 @@
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import AgentRow from "./sidebar/AgentRow.svelte";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 	import WorktreeRow from "./sidebar/WorktreeRow.svelte";
 	import { droppedOn } from "./sidebar/addProject.ts";
 	import LooseFiles from "./sidebar/LooseFiles.svelte";
@@ -85,7 +86,8 @@
 	const byPlace = (list: ReturnType<typeof openAgents>) => {
 		const places = new Map<string, typeof list>([["", []]]);
 		for (const a of list) {
-			const host = store.projects.find((p) => p.id === a.at)?.host?.replace(/^ssh:/, "") ?? "";
+			const at = store.projects.find((p) => p.id === a.at);
+			const host = computers.elsewhere(at?.computer)?.name ?? at?.host?.replace(/^ssh:/, "") ?? "";
 			places.set(host, [...(places.get(host) ?? []), a]);
 		}
 		return [...places];

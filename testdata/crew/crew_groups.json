@@ -1,7 +1,7 @@
 {
   "crewmate_in_default_group": {
     "agent": "claude",
-    "approval": "auto",
+    "approval": "ask",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-c",
     "memory": {
@@ -10,7 +10,7 @@
       "cap": 65536,
       "over": false
     },
-    "mode": "bypass",
+    "mode": "ask",
     "name": "Cy",
     "queued": 0,
     "role": "r",
@@ -23,7 +23,7 @@
   },
   "crewmate_in_group": {
     "agent": "claude",
-    "approval": "auto",
+    "approval": "ask",
     "group": "group-fixture-a",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-a",
@@ -33,7 +33,7 @@
       "cap": 65536,
       "over": false
     },
-    "mode": "bypass",
+    "mode": "ask",
     "name": "Aria",
     "queued": 0,
     "role": "r",
@@ -164,7 +164,7 @@
   },
   "set_group": {
     "agent": "claude",
-    "approval": "auto",
+    "approval": "ask",
     "group": "group-fixture-a",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-b",
@@ -174,7 +174,7 @@
       "cap": 65536,
       "over": false
     },
-    "mode": "bypass",
+    "mode": "ask",
     "name": "Bo",
     "queued": 0,
     "role": "r",

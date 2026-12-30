@@ -99,9 +99,7 @@ class GroupDefaults {
     final engine = json['engine'];
     final mode = json['mode'];
     return GroupDefaults(
-      mode: mode is String && const {'ask', 'edits', 'bypass'}.contains(mode)
-          ? mode
-          : null,
+      mode: PermissionMode.tryParse(mode)?.wire,
       engineKind: engine is Map && engine['kind'] is String
           ? engine['kind'] as String
           : null,
@@ -113,8 +111,11 @@ class GroupDefaults {
   }
 
   /// The `defaults` argument of `group_defaults_set`.
-  Map<String, Object?> toJson() => {
-    'mode': ?mode,
+  Map<String, Object?> toJson({bool? allowFullBypass}) => {
+    'mode': ?switch (PermissionMode.tryParse(mode)) {
+      final m? => wireMode(m, allowFullBypass),
+      null => null,
+    },
     if (engineKind != null)
       'engine': {
         'kind': engineKind,

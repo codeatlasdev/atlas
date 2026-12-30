@@ -11,7 +11,7 @@
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
-	import { named, register } from "#lib/keymap.svelte.ts";
+	import { IDE, named, register } from "#lib/keymap.svelte.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
@@ -156,27 +156,32 @@
 			named([
 				{
 					id: "atlas::AddProject",
+					on: IDE,
 					label: () => m.shell_home_no_project_add_project(),
 					run: () => void addProject(),
 				},
 				{
 					id: "atlas::RemoveProject",
+					on: IDE,
 					label: () => m.sidebar_command_remove_project(),
 					run: () => activeRepo && void removeProject(activeRepo.id),
 					when: () => !!activeRepo,
 				},
 				{
 					id: "atlas::DiscoverProjects",
+					on: IDE,
 					label: () => m.shell_home_no_project_discover(),
 					run: () => void showDiscover(),
 				},
 				{
 					id: "atlas::RefreshProjects",
+					on: IDE,
 					label: () => m.sidebar_refresh_projects(),
 					run: () => void refresh(),
 				},
 				{
 					id: "atlas::RemoveMissingProjects",
+					on: IDE,
 					label: () => m.sidebar_command_remove_missing(),
 					run: () => void removeAllMissing(),
 					when: () => store.missing.length > 0,

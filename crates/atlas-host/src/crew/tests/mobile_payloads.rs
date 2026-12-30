@@ -61,7 +61,7 @@ async fn audit_fixtures_are_real_payloads() {
         .await
         .unwrap();
     client
-        .call("crewmate_update", json!({"id": id, "approval": "ask"}))
+        .call("crewmate_update", json!({"id": id, "approval": "edits"}))
         .await
         .unwrap();
     let v = client

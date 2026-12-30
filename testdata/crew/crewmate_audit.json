@@ -22,11 +22,11 @@
       },
       "crewmate_id": "crewmate-fixture",
       "device": "desktop",
-      "from": "bypass",
+      "from": "ask",
       "kind": "approval_mode_changed",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 9,
-      "to": "ask",
+      "to": "edits",
       "ts": 1700000009
     },
     {
@@ -68,11 +68,11 @@
     {
       "crewmate_id": "crewmate-fixture",
       "field": "mode",
-      "from": "bypass",
+      "from": "ask",
       "kind": "config_changed",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 5,
-      "to": "ask",
+      "to": "edits",
       "ts": 1700000005
     },
     {

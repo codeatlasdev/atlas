@@ -99,7 +99,7 @@ impl Adapter for OmpAdapter {
             images: true,
             models: true,
             effort: true,
-            modes: false,
+            modes: true,
             terminal: true,
         }
     }
@@ -638,7 +638,8 @@ impl Driver for Omp {
                 json!({"type": "set_model", "provider": provider, "modelId": model})
             }
             Setting::Effort => json!({"type": "set_thinking_level", "level": value}),
-            Setting::Mode => return Err(Unsupported),
+            // hostd answers what omp asks (`Inner::ask`): omp has nothing to be told.
+            Setting::Mode => return Ok(()),
         };
         let id = self.command(out, frame);
         self.setting.insert(id, (what, value.into()));

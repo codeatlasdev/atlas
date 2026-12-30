@@ -1541,7 +1541,6 @@ impl TelegramBridge {
             Mode::Ask => t_in!(lang, "cmd_hostd_mode_ask"),
             Mode::Edits => t_in!(lang, "cmd_hostd_mode_edits"),
             Mode::Bypass => t_in!(lang, "cmd_hostd_mode_bypass"),
-            Mode::Full => t_in!(lang, "cmd_hostd_mode_full"),
         };
         let crewmates = hub.crew.store.list_crewmates();
         if args.is_empty() {
@@ -1590,7 +1589,7 @@ impl TelegramBridge {
         };
         let device = format!("telegram:{chat_id}");
         // A member's chat switches a mode only as far as their role goes: Ask and Edits are an operator's, Bypass the owner's.
-        let ability = if mode.bypasses() {
+        let ability = if mode == Mode::Bypass {
             crate::crew::members::Ability::Bypass
         } else {
             crate::crew::members::Ability::Mode

@@ -99,7 +99,7 @@ pub(super) async fn create_crewmate(client: &HostClient, name: &str) -> String {
     let v = client
         .call(
             "crewmate_create",
-            json!({"name": name, "role": "r", "agent": "claude", "approval": "auto"}),
+            json!({"name": name, "role": "r", "agent": "claude", "approval": "ask"}),
         )
         .await
         .expect("crewmate_create failed");

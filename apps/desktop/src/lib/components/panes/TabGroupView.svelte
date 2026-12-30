@@ -49,7 +49,10 @@
 	let tabs = $derived((g?.order ?? []).map((id) => ws.tab(id)).filter((t): t is Tab => !!t));
 	let active = $derived(ws.tab(g?.activeTab));
 	// Focus and native views belong to the live space: a mounted neighbour (or a space mid-swipe) never steals them.
-	let focused = $derived(!!g && space.live && ws.doc.focusedGroup[g.worktreeId] === groupId);
+	// Under Agents, the Dashboard or a loose file the panes stay mounted but hidden: none of them is focused then.
+	let focused = $derived(
+		!!g && space.live && ws.view === "worktree" && ws.doc.focusedGroup[g.worktreeId] === groupId,
+	);
 	/** Tabs mounted at least once stay mounted (`tabMount.ts`): leaving a space unmounts nothing, returning mounts nothing. */
 	let seen = $state<Record<string, true>>({});
 	$effect(() => {

@@ -5,11 +5,12 @@
 //! permission-prompt tool (`mcp__atlas__approve`), omp through the approval extension, a terminal agent through its
 //! hook. All of them end in [`decide`], in this order:
 //!
-//! 1. the **rails** no mode removes: protected paths (`.git` internals, agent config, shell rc files, `.env*`,
+//! 0. in **`bypass`** ([`bypass`](super::bypass)) nothing waits for a person: a `deny` rule ends the call, else it runs;
+//! 1. the **rails**: protected paths (`.git` internals, agent config, shell rc files, `.env*`,
 //!    key files) and tasks started by a stranger's text (`Task::no_auto`: GitHub, webhooks without `allow_auto`);
 //! 2. the **policy** ([`policy`], #681): `deny`, then `hold`, then `allow` rules from hostd's shipped defaults and
-//!    its policy files; the most restrictive matching rule wins, in every mode ([`classify_under`]);
-//! 3. the crewmate's **current** mode: `edits` lets file edits inside its work tree run, `bypass` lets everything run;
+//!    its policy files; the most restrictive matching rule wins ([`classify_under`]);
+//! 3. the crewmate's **current** mode: `edits` lets file edits inside its work tree run;
 //! 4. the task's **grants** (`agent_approve` with `scope: task`): the same kind of call, for that task only, for
 //!    the grant's time to live ([`approval_records::TTL_DEFAULT_MIN`] minutes, `grant_ttl_minutes` in the crew's
 //!    policy file);
@@ -51,8 +52,8 @@ use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::agents::{Answer, ApproveScope};
 use crate::engine_events::RunEvent;
 use crate::protocol::{
-    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_FULL_DISABLED, APPROVAL_INPUT_UNSEEN,
-    APPROVAL_STALE, APPROVAL_UNSUPPORTED_ENGINE, Failure,
+    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_INPUT_UNSEEN, APPROVAL_STALE,
+    APPROVAL_UNSUPPORTED_ENGINE, Failure,
 };
 use crate::server::Hub;
 use atlas_core::progress::Coded;
@@ -81,15 +82,15 @@ pub(crate) enum Auto {
     Hold(Option<&'static str>),
     /// A policy rule decided: its effect says how (`allow` runs, `hold` asks a person, `deny` ends the call).
     Rule(Hit),
-    /// Full bypass let the call run where another mode would have asked a person: the rail and the rule (a `hold`, or
-    /// an `allow`) that stood in front of it, for the audit (`crew::full_bypass`).
-    Full {
+    /// Bypass let the call run where another mode would have asked a person: the rail and the rule that stood in front of
+    /// it, for the audit (`crew::bypass`).
+    Waived {
         rail: Option<&'static str>,
         rule: Option<Hit>,
     },
-    /// The agent asked a question of its own (`ask`, `AskUserQuestion`) and nobody answers in Full bypass: the call ends at
-    /// once and the agent is told so (`full_bypass::ASK_ANSWER`).
-    FullAnswered,
+    /// The agent of a crew task called its engine's own question tool (`AskUserQuestion`), which has nobody in front of it: the
+    /// call ends at once and the agent is told what reaches the owner (`bypass::USE_ASK_USER`).
+    AskUser,
 }
 
 /// [`classify`] with the policy in front of the mode: the rails, then the rule `policy` finds (deny, hold, allow:
@@ -100,9 +101,8 @@ pub(crate) fn classify_under(
     call: &Call,
     granted: impl Fn(&str) -> bool,
 ) -> Auto {
-    if mode == Mode::Full {
-        let mut policy = Some(policy);
-        return super::full_bypass::classify(&mut || policy.take().and_then(|p| p()), call);
+    if mode == Mode::Bypass {
+        return super::bypass::classify(policy, call);
     }
     // A secret read (`crew::secrets`) has no mode and no grant: a rule decides, else it runs, except for a task that read
     // untrusted content, which waits for the owner. A rule is read before the taint so an `allow` can lift it.
@@ -130,16 +130,14 @@ pub(crate) fn classify_under(
 /// The rails, then the mode, then the grants (`granted` says whether the task holds a grant for a key). The policy
 /// goes between the rails and the mode: [`classify_under`].
 pub(crate) fn classify(mode: Mode, call: &Call, granted: impl Fn(&str) -> bool) -> Auto {
-    if mode == Mode::Full {
-        return super::full_bypass::classify(&mut || None, call);
+    if mode == Mode::Bypass {
+        return super::bypass::classify(|| None, call);
     }
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
     }
-    match mode {
-        Mode::Bypass => return Auto::Allow("mode"),
-        Mode::Edits if is_tree_edit(call) => return Auto::Allow("mode"),
-        _ => {}
+    if mode == Mode::Edits && is_tree_edit(call) {
+        return Auto::Allow("mode");
     }
     if granted(&grant_key(call)) {
         return Auto::Allow("grant");
@@ -149,7 +147,7 @@ pub(crate) fn classify(mode: Mode, call: &Call, granted: impl Fn(&str) -> bool) 
 
 /// The rail a call is under, if any: `no_auto` (a task a stranger's text started), and `protected_path`, a call that
 /// writes or may write a protected path (`rails::writes_protected`: a read, or text that only mentions one, is not).
-/// No mode but Full bypass removes one.
+/// Bypass is the only mode that does not stop at one.
 pub(crate) fn rail(call: &Call) -> Option<&'static str> {
     if call.no_auto {
         return Some("no_auto");
@@ -586,24 +584,19 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Ask => "Ask",
         Mode::Edits => "Accept edits",
         Mode::Bypass => "Bypass",
-        Mode::Full => "Full bypass",
     }
 }
 
 /// The AX fragment: the mode, what runs without asking, the rails, and what to do when denied. For the agent
 /// (a prompt, never shown in a client), so it is not translated.
 pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
-    if mode == Mode::Full {
-        return super::full_bypass::fragment();
-    }
     let what = match mode {
+        Mode::Bypass => return super::bypass::FRAGMENT.to_string(),
         Mode::Ask => "Ask: every tool call waits for the owner to allow it.",
         Mode::Edits => {
             "Accept edits: file edits inside your working tree run without asking. Everything else (commands, \
              edits elsewhere, web, MCP tools) waits for the owner."
         }
-        Mode::Bypass => "Bypass: every tool call runs without asking, except the rails below.",
-        Mode::Full => unreachable!("Full bypass has its own fragment"),
     };
     let strangers = if no_auto {
         " This task started from GitHub or a webhook, so every tool call waits for the owner, whatever the mode."
@@ -612,7 +605,7 @@ pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
     };
     format!(
         "[Atlas permissions] Your permission mode is {name}. {what}\n\
-         Rails, in every mode, always wait for the owner: protected paths (.git internals, .claude/.omp/.codex \
+         Rails, in this mode, always wait for the owner: protected paths (.git internals, .claude/.omp/.codex \
          config and .mcp.json, shell rc files, .env files, key files) and tasks started from GitHub or a \
          webhook.{strangers}\n\
          The owner can change your mode at any time and it applies from your next tool call; you are told when it \
@@ -816,8 +809,6 @@ pub(crate) struct State {
     kept: Mutex<std::collections::HashSet<String>>,
     /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
     tickets: Mutex<HashMap<String, Vec<Ticket>>>,
-    /// How many questions of its own each task asked in Full bypass and was answered automatically (`full_bypass::answers_card`).
-    pub(crate) full_asks: Mutex<HashMap<String, u32>>,
 }
 
 /// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
@@ -883,7 +874,6 @@ impl Default for State {
             turn_sessions: Mutex::default(),
             kept: Mutex::default(),
             tickets: Mutex::default(),
-            full_asks: Mutex::default(),
         }
     }
 }
@@ -1160,7 +1150,7 @@ pub(crate) fn prelude(hub: &Hub, crewmate_id: &str, pane: &str) -> String {
     }
     let mut out = String::new();
     let task = task_of(hub, pane);
-    let mode = told_mode(hub, &c, task.as_ref());
+    let mode = c.mode;
     if hub
         .crew
         .approvals
@@ -1314,28 +1304,11 @@ pub(crate) fn deny_rule_for(hub: &Hub, pane: &str, tool: &str, input: &Value) ->
     }
 }
 
-/// The mode a task of `c` runs under now: the crewmate's, as the crew lets it stand (`allow_bypass`, `allow_full_bypass`),
-/// narrowed by the crewmates that delegated the task (`crew::delegation::lineage`). Full bypass is kept only where the
-/// owner's trust reaches: a task a stranger's text started and whose trigger did not opt in (`allow_auto`) runs as
-/// Bypass, every call held for a person as it always was (`full_bypass`).
+/// The mode a task of `c` runs under now: the crewmate's, as the crew lets it stand (`allow_bypass`), and unless that is
+/// Bypass narrowed by the crewmates that delegated the task (`crew::delegation::lineage`).
 pub(crate) fn effective_mode(hub: &Hub, c: &Crewmate, task: Option<&Task>) -> Mode {
     let mode = hub.crew.store.load_crew_settings().allowed(c.mode);
-    let mode = super::delegation::lineage::narrow_mode(mode, task);
-    if mode == Mode::Full && task.is_some_and(Task::unopted_stranger) {
-        Mode::Bypass
-    } else {
-        mode
-    }
-}
-
-/// The mode the agent of `c` is told it is in: Full is told as what it effectively is for this task, the others as the
-/// crewmate's own.
-fn told_mode(hub: &Hub, c: &Crewmate, task: Option<&Task>) -> Mode {
-    if c.mode == Mode::Full {
-        effective_mode(hub, c, task)
-    } else {
-        c.mode
-    }
+    super::delegation::lineage::narrow_mode(mode, task)
 }
 
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
@@ -1356,19 +1329,15 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     };
     let mode = crewmate
         .as_ref()
+        .filter(|c| super::bypass::has_modes(c))
         .map_or(Mode::Ask, |c| effective_mode(hub, c, task.as_ref()));
     let call = Call {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
         work_dir: work.as_deref(),
-        // Full bypass keeps this rail for a stranger's text its trigger did not opt in (that task is in Bypass here, see
-        // [`effective_mode`]) and for nothing else: a task that read an untrusted tool result is not held.
-        no_auto: match mode {
-            Mode::Full => false,
-            _ => task.as_ref().is_some_and(|t| t.untrusted()),
-        },
+        no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
-    // A read-only task (`crew::read_only`, #1243) may not write or reach outside: that is a deny in every mode, Full bypass
+    // A read-only task (`crew::read_only`, #1243) may not write or reach outside: that is a deny in every mode, Bypass
     // included, before anything below can allow, grant or hold the call.
     if let Some(refusal) = crewmate
         .as_ref()
@@ -1376,10 +1345,16 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     {
         return Auto::Rule(refusal.hit());
     }
-    // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
-    // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
-    // from a card). One that acts outside the work tree waits for a person when the task is not the owner's: that hold
-    // composes with the policy below.
+    if mode == Mode::Bypass
+        && super::bypass::is_question_tool(call.tool)
+        && crewmate.as_ref().is_some_and(|c| c.engine.is_some())
+    {
+        return Auto::AskUser;
+    }
+    // The registry of MCP servers: a call of a tool nobody registered or granted is denied, before the rails (a rail would
+    // make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift from a card). One that
+    // acts outside the work tree waits for a person when the task is not the owner's: that hold composes with the policy
+    // below.
     let capability = crewmate
         .as_ref()
         .and_then(|c| super::capability::verdict(hub, c, task.as_ref(), &call));
@@ -1389,26 +1364,16 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let policy = || {
         let c = crewmate.as_ref()?;
         let project = project_key_of(c);
-        let own = hub
-            .crew
-            .policy
-            .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
+        let who = who_of(c, task.as_ref(), project.as_deref());
+        if mode == Mode::Bypass {
+            return super::bypass::rule(&hub.crew.policy, &who, task.as_ref(), &call)
+                .or(capability.clone());
+        }
+        let own = hub.crew.policy.verdict(&who, &call);
         let own = most_restrictive(capability.clone(), own);
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
-    // Full bypass lifts the rails for what the owner trusts; a task that read untrusted text (an external tool's result) is
-    // still kept from reading what carries a credential, as every mode but Full holds every call of it.
-    if mode == Mode::Full
-        && call.tool != super::secrets::TOOL
-        && task.as_ref().is_some_and(Task::untrusted)
-        && super::rails::touches_secret(&call)
-    {
-        return match policy() {
-            Some(hit) if hit.effect == Effect::Deny => Auto::Rule(hit),
-            _ => Auto::Hold(Some("protected_path")),
-        };
-    }
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
     let auto = classify_under(policy, mode, &call, |key| {
         hub.crew.approvals.granted(pane, key, ttl_s)
@@ -1421,6 +1386,15 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .is_some_and(|c| reads_own_memory(hub, c, &call))
     {
         return Auto::Allow("memory");
+    }
+    // An engine that keeps no mode is stored in Bypass: its owner never chose that, so a rail or a rule may still hold a
+    // call, but nothing asks about a call only the mode would hold.
+    if matches!(auto, Auto::Hold(None))
+        && crewmate.as_ref().is_some_and(|c| {
+            !super::bypass::has_modes(c) && effective_mode(hub, c, task.as_ref()) == Mode::Bypass
+        })
+    {
+        return Auto::Allow("mode");
     }
     auto
 }
@@ -1700,11 +1674,11 @@ async fn decide_call(
                 suspended: false,
             };
         }
-        // Full bypass: it ran where another mode would have asked. The audit names what it stood in front of.
-        Auto::Full { rail, rule } => {
+        // It ran where another mode would have asked. The audit names what stood in front of it.
+        Auto::Waived { rail, rule } => {
             record(
                 true,
-                super::full_bypass::SOURCE,
+                "mode",
                 None,
                 rail,
                 None,
@@ -1720,19 +1694,9 @@ async fn decide_call(
                 suspended: false,
             };
         }
-        Auto::FullAnswered => {
-            record(
-                false,
-                super::full_bypass::SOURCE,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            );
-            reply = Reply::deny(super::full_bypass::ASK_ANSWER.to_string());
+        Auto::AskUser => {
+            record(false, "mode", None, None, None, None, None, None, None);
+            reply = Reply::deny(super::bypass::USE_ASK_USER.to_string());
         }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
             use super::refusals::NeedKind;
@@ -1791,7 +1755,7 @@ async fn decide_call(
             let (rail, rule) = match held {
                 Auto::Hold(rail) => (rail, None),
                 Auto::Rule(hit) => (None, Some(hit)),
-                Auto::Allow(_) | Auto::Full { .. } | Auto::FullAnswered => (None, None),
+                Auto::Allow(_) | Auto::Waived { .. } | Auto::AskUser => (None, None),
             };
             let rule_id = rule.as_ref().map(|h| h.id.clone());
             // The call as it is shown: an answer is bound to it (`agent_approve {action_hash}`).
@@ -1959,9 +1923,9 @@ async fn decide_call(
                                 woken = Some(hit);
                                 (Some(false), "policy")
                             }
-                            // The owner put the crewmate in Full bypass while the call waited: nobody is asked any more.
-                            Auto::Full { .. } => (Some(true), super::full_bypass::SOURCE),
-                            Auto::FullAnswered => (Some(false), super::full_bypass::SOURCE),
+                            // The owner put the crewmate in Bypass while the call waited: nobody is asked any more.
+                            Auto::Waived { .. } => (Some(true), "mode"),
+                            Auto::AskUser => (Some(false), "mode"),
                             _ => (None, ""),
                         };
                         if let Some(allow) = allow {
@@ -2052,8 +2016,8 @@ async fn decide_call(
                         }
                     } else if let Some(hit) = decided_by {
                         Reply::deny(hit.feedback())
-                    } else if a.source == super::full_bypass::SOURCE {
-                        Reply::deny(super::full_bypass::ASK_ANSWER.to_string())
+                    } else if a.source == "mode" {
+                        Reply::deny(super::bypass::USE_ASK_USER.to_string())
                     } else {
                         let mut m = String::from("the owner denied this tool call");
                         if let Some(c) = comment {
@@ -2196,7 +2160,7 @@ fn crewmate_work(hub: &Hub, id: &str) -> Option<PathBuf> {
 fn finish(hub: &Hub, agent: &str, pane: &str, mut reply: Reply) -> Reply {
     let current = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
-        .map(|c| (told_mode(hub, &c, task_of(hub, pane).as_ref()), can_ask(&c)));
+        .map(|c| (c.mode, can_ask(&c)));
     let Some((mode, true)) = current else {
         return reply;
     };
@@ -2292,15 +2256,6 @@ pub(crate) fn bypass_disabled() -> Coded {
     )
 }
 
-/// `crew.approval.full_disabled`: the crew does not allow Full bypass (`allow_full_bypass`).
-pub(crate) fn full_disabled() -> Coded {
-    Coded::new(
-        APPROVAL_FULL_DISABLED,
-        json!({}),
-        "full bypass is not allowed on this crew",
-    )
-}
-
 /// `crewmate_set_approval`: the owner switches a crewmate's mode. `origin` is who is asking
 /// (`Hub::origin_of`): `desktop`, `phone:<node>`, `telegram:<chat>`; anything a crewmate or a task could be is
 /// refused. Replies with the crewmate as `crewmate_list` shows it.
@@ -2330,18 +2285,6 @@ pub(crate) fn set_approval(
     if mode == Mode::Bypass && !settings.allow_bypass {
         return Err(bypass_disabled().into());
     }
-    if mode == Mode::Full {
-        if !settings.allow_full_bypass {
-            return Err(full_disabled().into());
-        }
-        // The confirmation that names the risk is the app's; a chat message has none.
-        if origin.starts_with("telegram:") {
-            return Err(
-                "Full bypass cannot be set from a chat: use the desktop or the phone app, which show what it risks first"
-                    .into(),
-            );
-        }
-    }
     if c.mode != mode {
         let from = c.mode;
         c.mode = mode;
@@ -2365,13 +2308,12 @@ pub(crate) fn mode_changed(hub: &Hub, c: &Crewmate, from: Mode, device: &str) {
     hub.crew.approvals.bump(device);
 }
 
-/// The crew no longer allows Bypass or Full bypass: every crewmate in the mode it took away goes back to Ask (audited like
-/// any change).
+/// The crew no longer allows Bypass: every crewmate in it goes back to Ask (audited like any change).
 pub(crate) fn revoke_bypass(hub: &Hub, device: &str) {
     let settings = hub.crew.store.load_crew_settings();
     for mut c in hub.crew.store.list_crewmates() {
         let from = c.mode;
-        if from.bypasses() && settings.allowed(from) != from && can_ask(&c) {
+        if settings.allowed(from) != from && can_ask(&c) {
             c.mode = Mode::Ask;
             if hub.crew.store.save_crewmate(&c).is_ok() {
                 mode_changed(hub, &c, from, device);
@@ -2461,7 +2403,7 @@ mod tests {
         let two =
             json!({"input": "[src/a.rs#1A2B]\nPUT 1.=1:\n+x\n[.env#FFFF]\nPUT 1.=1:\n+KEY=1\n"});
         assert_eq!(
-            run(Mode::Bypass, "edit", two),
+            run(Mode::Edits, "edit", two),
             Auto::Hold(Some("protected_path")),
             "one protected file among the sections"
         );
@@ -2474,16 +2416,16 @@ mod tests {
         let patch =
             json!({"input": "*** Begin Patch\n*** Update File: .git/config\n@@\n*** End Patch"});
         assert_eq!(
-            run(Mode::Bypass, "apply_patch", patch),
+            run(Mode::Edits, "apply_patch", patch),
             Auto::Hold(Some("protected_path"))
         );
         // The content of an edit that mentions a protected name is not a path.
         let prose = json!({"input": "[README.md#1A2B]\nPUT 1.=1:\n+copy .env.example to .env\n"});
-        assert_eq!(run(Mode::Bypass, "edit", prose), Auto::Allow("mode"));
+        assert_eq!(run(Mode::Edits, "edit", prose), Auto::Allow("mode"));
     }
 
     #[test]
-    fn the_rails_hold_in_every_mode() {
+    fn the_rails_hold_in_every_mode_but_bypass() {
         let protected = [
             json!({"file_path": format!("{WORK}/.git/config")}),
             json!({"file_path": ".git/hooks/pre-commit"}),
@@ -2505,7 +2447,7 @@ mod tests {
             json!({"file_path": "/home/u/.ssh/id_ed25519"}),
         ];
         for input in protected {
-            for mode in [Mode::Ask, Mode::Edits, Mode::Bypass] {
+            for mode in [Mode::Ask, Mode::Edits] {
                 for tool in ["Edit", "Write"] {
                     let want = Auto::Hold(Some("protected_path"));
                     let got = run(mode, tool, input.clone());
@@ -2535,7 +2477,7 @@ mod tests {
             "mv x .env",
         ] {
             assert_eq!(
-                run(Mode::Bypass, "Bash", json!({ "command": cmd })),
+                run(Mode::Edits, "Bash", json!({ "command": cmd })),
                 Auto::Hold(Some("protected_path")),
                 "{cmd}"
             );
@@ -2571,7 +2513,7 @@ mod tests {
             "a.keyboard",
         ] {
             assert_eq!(
-                run(Mode::Bypass, "Write", json!({"file_path": p})),
+                run(Mode::Edits, "Write", json!({"file_path": p})),
                 Auto::Allow("mode"),
                 "{p}"
             );
@@ -2588,19 +2530,19 @@ mod tests {
             work_dir: Some(work),
             no_auto: false,
         };
-        assert_eq!(classify(Mode::Bypass, &c, |_| false), Auto::Allow("mode"));
+        assert_eq!(classify(Mode::Edits, &c, |_| false), Auto::Allow("mode"));
         let git = json!({"file_path": "/home/u/.omp/crew/c1/work/.git/config"});
         let c = Call { input: &git, ..c };
         assert_eq!(
-            classify(Mode::Bypass, &c, |_| false),
+            classify(Mode::Edits, &c, |_| false),
             Auto::Hold(Some("protected_path"))
         );
     }
 
     #[test]
-    fn a_task_from_a_stranger_holds_in_every_mode() {
+    fn a_task_from_a_stranger_holds_in_every_mode_but_bypass() {
         let bash = json!({"command": "ls"});
-        for mode in [Mode::Ask, Mode::Edits, Mode::Bypass] {
+        for mode in [Mode::Ask, Mode::Edits] {
             assert_eq!(
                 classify(mode, &call("Bash", &bash, true), |_| true),
                 Auto::Hold(Some("no_auto")),
@@ -2646,7 +2588,6 @@ mod tests {
                 Mode::Edits,
                 "file edits inside your working tree run without asking",
             ),
-            (Mode::Bypass, "every tool call runs without asking"),
         ] {
             let f = fragment(mode, false);
             assert!(
@@ -2662,19 +2603,16 @@ mod tests {
             assert!(!f.contains("GitHub or a webhook, so"), "{f}");
         }
         assert!(
-            fragment(Mode::Bypass, true).contains("GitHub or a webhook, so every tool call waits")
+            fragment(Mode::Edits, true).contains("GitHub or a webhook, so every tool call waits")
         );
-        // Full bypass says it is autonomous, and that a deny and the budget still stop it.
-        let f = fragment(Mode::Full, false);
-        assert!(f.contains("Your permission mode is Full bypass"), "{f}");
-        assert!(
-            f.contains("fully autonomous") && f.contains("deny rules") && f.contains("budget"),
-            "{f}"
-        );
-        assert!(
-            !f.contains("find a safer path, or ask the user"),
-            "it must not tell the agent to ask: {f}"
-        );
+        // Bypass: nothing waits, whoever started the task, and the agent is told not to ask for permission in words either.
+        for stranger in [false, true] {
+            let f = fragment(Mode::Bypass, stranger);
+            assert!(f.contains("Your permission mode is Bypass"), "{f}");
+            assert!(f.contains("Never ask for permission"), "{f}");
+            assert!(f.contains("deny rules") && f.contains("budget"), "{f}");
+            assert!(!f.contains("waits for the owner"), "{f}");
+        }
     }
 
     #[test]
@@ -2790,87 +2728,68 @@ mod tests {
         assert!(!destructive(&Call { input: &input, ..c }));
     }
 
-    // Full bypass lifts every hold and the rails, and nothing else: a deny still ends the call, and the question tools of the
-    // agents are answered, not run.
+    // Bypass asks nobody: rails, every hold, and what hostd ships (a shipped deny included) let the call run and are named for the
+    // audit. A deny somebody wrote still ends the call.
     #[test]
-    fn full_bypass_waives_the_rails_and_the_holds_but_not_a_deny() {
-        let hit = |id: &str, effect| Hit {
-            id: id.into(),
+    fn bypass_waives_the_rails_the_holds_and_the_shipped_rules_but_not_a_written_deny() {
+        let hit = |scope, effect| Hit {
+            id: "r".into(),
             label: String::new(),
             reason: "because".into(),
             effect,
-            scope: "crew",
+            scope,
             conditions: vec![],
         };
         let env = json!({"file_path": format!("{WORK}/.env")});
         let ls = json!({"command": "ls"});
-        let c = |tool, input| call(tool, input, false);
-        // A rail, no rule: runs, and says which rail.
-        assert_eq!(
-            classify_under(|| None, Mode::Full, &c("Write", &env), |_| false),
-            Auto::Full {
-                rail: Some("protected_path"),
-                rule: None
-            }
-        );
-        assert_eq!(
-            classify_under(|| None, Mode::Full, &c("Bash", &ls), |_| false),
-            Auto::Allow("full_bypass")
-        );
-        // A hold runs, and names the rule; so does an allow.
-        for effect in [Effect::Hold, Effect::Allow] {
-            let h = hit("r", effect);
+        let under =
+            |rule: Option<Hit>, call: &Call| classify_under(|| rule, Mode::Bypass, call, |_| false);
+        let plain = call("Bash", &ls, false);
+        assert_eq!(under(None, &plain), Auto::Allow("mode"));
+        for (call, rail) in [
+            (call("Write", &env, false), "protected_path"),
+            (call("Bash", &ls, true), "no_auto"),
+        ] {
             assert_eq!(
-                classify_under(|| Some(h.clone()), Mode::Full, &c("Bash", &ls), |_| false),
-                Auto::Full {
+                under(None, &call),
+                Auto::Waived {
+                    rail: Some(rail),
+                    rule: None
+                }
+            );
+        }
+        for h in [
+            hit("crew", Effect::Hold),
+            hit("parent", Effect::Hold),
+            hit("default", Effect::Hold),
+            hit("default", Effect::Deny),
+        ] {
+            assert_eq!(
+                under(Some(h.clone()), &plain),
+                Auto::Waived {
                     rail: None,
                     rule: Some(h)
                 }
             );
         }
-        // A deny is a deny, and so is a policy file nobody can read (a deny nobody can see may be in it), without a question.
-        let d = hit("no", Effect::Deny);
-        assert_eq!(
-            classify_under(|| Some(d.clone()), Mode::Full, &c("Bash", &ls), |_| false),
-            Auto::Rule(d)
-        );
-        let unreadable = Hit::unreadable(&["bad".into()]);
-        match classify_under(
-            || Some(unreadable.clone()),
-            Mode::Full,
-            &c("Bash", &ls),
-            |_| false,
-        ) {
-            Auto::Rule(h) => {
-                assert_eq!(h.effect, Effect::Deny);
-                assert!(
-                    h.reason.contains("bad") && h.reason.contains("never waits"),
-                    "{}",
-                    h.reason
-                );
-            }
-            other => panic!("{other:?}"),
+        for scope in [
+            "crew",
+            "project",
+            "team",
+            "crewmate",
+            "repo",
+            "parent",
+            "capability",
+        ] {
+            let deny = hit(scope, Effect::Deny);
+            assert_eq!(under(Some(deny.clone()), &plain), Auto::Rule(deny));
         }
-        // The agent's own questions.
-        for tool in ["ask", "AskUserQuestion", "request_user_input", "question"] {
-            assert_eq!(
-                classify_under(|| None, Mode::Full, &c(tool, &ls), |_| false),
-                Auto::FullAnswered,
-                "{tool}"
-            );
-        }
-        // A task named a stranger's by its caller is held as in Bypass: the opt-in is the trigger's.
-        assert_eq!(
-            classify_under(|| None, Mode::Full, &call("Bash", &ls, true), |_| false),
-            Auto::Hold(Some("no_auto"))
-        );
-        // Every mode but Full still holds the rail.
-        for mode in [Mode::Edits, Mode::Bypass] {
-            assert_eq!(
-                classify_under(|| None, mode, &c("Write", &env), |_| false),
-                Auto::Hold(Some("protected_path"))
-            );
-        }
+        // A policy file nobody can read may hold a deny: the call is refused, and no question is asked.
+        let Auto::Rule(h) = under(Some(Hit::unreadable(&["bad".into()])), &plain) else {
+            panic!("an unreadable file decides the call");
+        };
+        assert_eq!(h.effect, Effect::Deny);
+        assert!(h.reason.contains("bad"), "{}", h.reason);
     }
 
     // #648: a spoken allow never approves these; one miss is a destructive command approved by voice, one false

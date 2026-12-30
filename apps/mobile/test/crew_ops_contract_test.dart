@@ -63,10 +63,10 @@ void main() {
       final modeChange = parseAudit(_fixture('crewmate_audit.json')).firstWhere(
         (e) => e.kind == 'config_changed' && e.raw['field'] == 'mode',
       );
-      expect(modeChange.summaryIn(_l), 'Changed mode: "bypass" → "ask"');
+      expect(modeChange.summaryIn(_l), 'Changed mode: "ask" → "edits"');
       expect(
         by['approval_mode_changed']!.summaryIn(_l),
-        'Mode changed from Bypass to Ask (answered by desktop)',
+        'Mode changed from Ask to Accept edits (answered by desktop)',
       );
       expect(by['secret_set']!.summaryIn(_l), 'Set secret GITHUB_TOKEN');
       expect(

@@ -301,11 +301,10 @@ pub(crate) fn author_allowed(authors: &[String], association: Option<&str>) -> b
 }
 
 /// Whether a task is launched with its agent's bypass flags. Only an engine that cannot ask (codex, opencode:
-/// `can_ask` false) ever is: the crewmate is in `bypass` and the task is not one started by a stranger's text from
-/// a trigger that did not opt in (`allow_auto`). An engine that can ask is always launched in ask mode and hostd
+/// `can_ask` false) ever is, when the crewmate is in `bypass`. An engine that can ask is always launched in ask mode and hostd
 /// decides each call (`crew::approval`), so no dotfile or flag can escalate it behind hostd's back.
-pub(crate) fn yolo_for(mode: crate::crew::store::Mode, task: &Task, can_ask: bool) -> bool {
-    mode.bypasses() && !task.untrusted() && !can_ask
+pub(crate) fn yolo_for(mode: crate::crew::store::Mode, can_ask: bool) -> bool {
+    mode == crate::crew::store::Mode::Bypass && !can_ask
 }
 
 /// How late an occurrence may be and still be on time: more than this after the time it was due, a run is a

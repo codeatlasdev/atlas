@@ -424,7 +424,6 @@ fn verdict_text(lang: &str, v: &Value, transcript: &str) -> String {
             text = transcript.trim()
         ),
         "needs_tap" => match v["reason"].as_str() {
-            Some("bypass") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_bypass"),
             Some("rail") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_rail"),
             Some("destructive") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_destructive"),
             // `untrusted` never gets here (only a linked chat does); if it did, nothing was decided either.
@@ -501,11 +500,11 @@ mod tests {
     #[test]
     fn verdicts_and_failures_speak_the_server_language() {
         use atlas_core::progress::Failure;
-        for (lang, allowed, bypass, comment, engine_failed, plain) in [
+        for (lang, allowed, rail, comment, engine_failed, plain) in [
             (
                 "en",
                 "Allowed once, by voice.",
-                "This one needs a tap: the crewmate is in Bypass. Nothing was decided.",
+                "This one needs a tap: it touches a protected path, or the task came from GitHub or a webhook. Nothing was decided.",
                 "Nothing was decided: \"allow {x}\" is not exactly allow or deny. Tap Allow or Deny on the request.",
                 "Not transcribed: whisper.cpp (small) failed (sem {memória}). No other engine was tried.",
                 "Not transcribed: the voice engine is stopped",
@@ -513,7 +512,7 @@ mod tests {
             (
                 "pt-BR",
                 "Permitido uma vez, por voz.",
-                "Esta precisa de um toque: o crewmate está em Bypass. Nada foi decidido.",
+                "Esta precisa de um toque: mexe em um caminho protegido, ou a tarefa veio do GitHub ou de um webhook. Nada foi decidido.",
                 "Nada foi decidido: \"allow {x}\" não é exatamente permitir ou negar. Toque em Permitir ou Negar no pedido.",
                 "Não transcrito: whisper.cpp (small) falhou (sem {memória}). Nenhum outro motor foi tentado.",
                 "Não transcrito: the voice engine is stopped",
@@ -527,10 +526,10 @@ mod tests {
             assert_eq!(
                 verdict_text(
                     lang,
-                    &json!({"verdict": "needs_tap", "reason": "bypass"}),
+                    &json!({"verdict": "needs_tap", "reason": "rail"}),
                     said
                 ),
-                bypass
+                rail
             );
             assert_eq!(
                 verdict_text(lang, &json!({"verdict": "comment"}), said),

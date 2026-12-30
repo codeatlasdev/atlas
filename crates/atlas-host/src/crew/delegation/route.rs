@@ -184,9 +184,9 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         }
     }
 
-    // Full bypass of the delegating task never waits for a person: a delegation the policy holds is queued.
-    if decision.effect == Effect::Hold && crate::crew::full_bypass::is_full(hub, from, parent) {
-        crate::crew::full_bypass::audit(
+    // A delegating task in Bypass never waits for a person: a delegation the policy holds is queued.
+    if decision.effect == Effect::Hold && crate::crew::bypass::is_on(hub, from, parent) {
+        crate::crew::bypass::audit(
             hub,
             &from.id,
             &parent.id,

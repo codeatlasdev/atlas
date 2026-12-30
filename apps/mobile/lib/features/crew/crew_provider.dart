@@ -211,12 +211,13 @@ Future<CrewmateEntry> setCrewmateMode(
   WidgetRef ref,
   MacDevice device,
   String crewmateId,
-  PermissionMode mode,
-) async {
+  PermissionMode mode, {
+  bool? allowFullBypass,
+}) async {
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call('crewmate_set_approval', {
     'id': crewmateId,
-    'mode': mode.wire,
+    'mode': wireMode(mode, allowFullBypass),
   });
   if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
   ref.invalidate(crewProvider(device));

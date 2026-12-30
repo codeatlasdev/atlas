@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use serde_json::{Map, Value, json};
 
 use super::adapter::{self, Adapter, AdapterRef};
-use super::driver::{Message, Setting, uuid};
+use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
 use super::pictures;
 use super::record::{self, Record, SendState, Unreadable};
@@ -178,8 +178,9 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             peek,
         } => {
             // Bringing a session in reads a whole file and writes the thread.
-            let hub = hub.clone();
-            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek)).await
+            let (hub, origin) = (hub.clone(), origin.to_string());
+            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek, &origin))
+                .await
         }
         Cmd::ChatTrust {
             dir,
@@ -272,10 +273,11 @@ fn open(
     cwd: Option<PathBuf>,
     session_id: Option<String>,
     peek: bool,
+    origin: &str,
 ) -> Answered {
     let conversation = match conversation {
         Some(id) => id,
-        None => create(hub, agent, cwd, session_id)?,
+        None => create(hub, agent, cwd, session_id, origin)?,
     };
     let chat = chat(hub, &conversation)?;
     chat.with(hub, |inner, cx, _| {
@@ -295,6 +297,7 @@ fn create(
     agent: Option<String>,
     cwd: Option<PathBuf>,
     session_id: Option<String>,
+    origin: &str,
 ) -> Result<String, Failure> {
     let agent = agent.unwrap_or_default();
     let adapter = adapter_of(hub, &agent)?;
@@ -338,7 +341,17 @@ fn create(
         ));
     }
     let resumable = session_id.is_some();
+    // A new chat goes on with what the person last chose for this engine, whatever the project.
+    let last = record::all(&hub.dir)
+        .into_iter()
+        .filter(|r| r.agent == agent)
+        .max_by_key(|r| r.updated_ms)
+        .unwrap_or_default();
     let record = Record {
+        model: last.model,
+        effort: last.effort,
+        // The mode is a person's word: an agent does not open a chat that is let do more than it is.
+        mode: last.mode.filter(|_| !origin.starts_with("agent:")),
         conversation: crate::paths::new_id(),
         agent,
         cwd,
@@ -381,9 +394,12 @@ pub(super) fn in_terminal(conversation: &str, session: &str, holder: handoff::Ho
     )
 }
 
-/// Whether a turn of this chat may start: the folder is trusted and no terminal has the session.
+/// Whether a turn of this chat may start: the folder is trusted (or the chat is in Bypass) and no terminal has the session.
 pub(super) fn may_start(hub: &Hub, inner: &Inner) -> Result<(), Failure> {
-    trusted(hub, inner.adapter.as_ref(), &inner.record.cwd)?;
+    // Bypass asks leave for nothing, a folder's hooks and servers included.
+    if !inner.bypasses() {
+        trusted(hub, inner.adapter.as_ref(), &inner.record.cwd)?;
+    }
     if let Some(session) = &inner.record.session_id
         && let Some(holder) = handoff::terminal_holding(hub, session)
     {
@@ -703,7 +719,8 @@ fn options(
             (Setting::Mode, mode, can.modes, "switch the permission mode"),
         ] {
             let Some(value) = value else { continue };
-            if !able || !inner.set(what, &value, out) {
+            let known = what != Setting::Mode || inner.modes().contains(&value);
+            if !able || !known || !inner.set(what, &value, out) {
                 return Err(error::unsupported(&inner.record.agent, name));
             }
             match what {
@@ -712,6 +729,9 @@ fn options(
                 Setting::Mode => inner.record.mode = Some(value),
             }
             inner.save(cx.hub);
+        }
+        if inner.bypasses() {
+            inner.allow_waiting(cx.hub, out);
         }
         Ok(json!({"options": inner.options_value(), "capabilities": inner.adapter.capabilities()}))
     })
@@ -785,7 +805,12 @@ async fn switch(
         inner.record.imported = 0;
         inner.record.model = model;
         inner.record.effort = None;
-        inner.record.mode = None;
+        // The modes every engine has go along; the others are the old engine's own.
+        inner.record.mode = inner
+            .record
+            .mode
+            .take()
+            .filter(|m| [MANUAL, BYPASS].contains(&m.as_str()));
         inner.record.carry = (!words.is_empty()).then_some(carry);
         inner.change_engine(adapter.clone());
         if !inner.save(cx.hub) {

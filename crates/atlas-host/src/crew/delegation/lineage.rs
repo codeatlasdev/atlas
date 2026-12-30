@@ -7,15 +7,16 @@
 //! What binds it is a **copy** made when the child is made (`run.inherited`, [`snapshot`]): its ancestors' restrictions as
 //! they were then, kept with the task. The parent's task ending, its crewmate being deleted, the repository's rules of the
 //! parent's task being forgotten or the owner editing a file later do not loosen it. A delegated task with no such copy,
-//! or whose ancestors' files could not be read, asks for every call.
+//! or whose ancestors' files could not be read, asks for every call. In `bypass` nothing asks: an ancestor's `deny` still
+//! denies, its `hold` does not hold, and files that could not be read deny.
 //!
 //! * **Policy rules.** A call of the child is judged by the child's own rules and by the `deny` and `hold` rules of each
 //!   ancestor's files (crew, project, crewmate, and the repository's own), judged for the origin and engine of that
 //!   ancestor's task. "A command the parent's policy denies is denied in the child too". An `allow` of an ancestor grants
 //!   the child nothing: the child is allowed only by what its own files say. The most restrictive of all of them wins, the
 //!   child's own on a tie. A hit that came from an ancestor says so (`scope: "parent"`).
-//! * **Mode.** The child runs in the narrowest permission mode of the lineage: a crewmate in `bypass` that works for one in
-//!   `ask` asks.
+//! * **Mode.** The child runs in the narrower permission mode of its own and the lineage's. A crewmate in `bypass` is the
+//!   exception: its owner said it never asks, so it does not ask for whom it works either (`crew::bypass`).
 //! * **Taint** and the `no_auto` rail are inherited when the task is made (`route`).
 //!
 //! Egress is not here: it is per crewmate user (A4), and a child runs as its own user.
@@ -32,7 +33,6 @@ fn rank(mode: Mode) -> u8 {
         Mode::Ask => 0,
         Mode::Edits => 1,
         Mode::Bypass => 2,
-        Mode::Full => 3,
     }
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn snapshot(hub: &Hub, from: &Crewmate, parent: &Task) -> Inherited {
         (None, true) => unreadable("the task that delegated this has no record of what bound it"),
         (None, false) => Inherited {
             // No ancestor restricts it: the widest mode there is.
-            mode: Mode::Full,
+            mode: Mode::Bypass,
             levels: vec![],
             unreadable: None,
         },
@@ -130,9 +130,9 @@ pub(crate) fn restrict(own: Option<Hit>, task: Option<&Task>, call: &Call) -> Op
 }
 
 /// `mode` (the child's own, with the crew's `allow_bypass` already applied) narrowed by the lineage's, as it was when the
-/// child was made. `ask` for a delegated task with no record of it.
+/// child was made. `ask` for a delegated task with no record of it. Bypass is not narrowed.
 pub(crate) fn narrow_mode(mode: Mode, task: Option<&Task>) -> Mode {
-    let Some(task) = task.filter(|t| t.source == SOURCE) else {
+    let Some(task) = task.filter(|t| t.source == SOURCE && mode != Mode::Bypass) else {
         return mode;
     };
     narrower(
@@ -147,7 +147,7 @@ pub(crate) fn binds(hub: &Hub, to: &Crewmate, inherited: &Inherited) -> bool {
     if approval::unattended_ok(hub, to) {
         return true;
     }
-    if !inherited.mode.bypasses() || inherited.unreadable.is_some() {
+    if inherited.mode != Mode::Bypass || inherited.unreadable.is_some() {
         return false;
     }
     let project = approval::project_key_of(to);
@@ -212,7 +212,7 @@ pub(crate) fn standing(
         let who = approval::who_of(from, Some(&t), project.as_deref());
         let mut level = match hub.crew.policy.restrictions(&who) {
             Ok(rules) => Some(Inherited {
-                mode: Mode::Full,
+                mode: Mode::Bypass,
                 levels: if rules.is_empty() {
                     vec![]
                 } else {
@@ -261,7 +261,7 @@ pub(crate) fn standing(
         let level = match hub.crew.policy.restrictions(&who) {
             Ok(rules) if rules.is_empty() => None,
             Ok(rules) => Some(Inherited {
-                mode: Mode::Full,
+                mode: Mode::Bypass,
                 levels: vec![Level {
                     origin: own_origin,
                     engine: who.engine.to_string(),

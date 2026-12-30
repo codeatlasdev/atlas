@@ -1184,54 +1184,8 @@ async fn a_resumed_task_cancelled_before_its_turn_audits_its_ticket_as_unused() 
 const HOLD_ECHO: &str = "hold:\n  - id: repo.no-echo\n    match: { argv_prefix: [echo] }\n";
 
 // Re-review, High: a rule of the repository that held the call is in force while the call is suspended. It was forgotten when
-// the run parked, so a change of policy (any save, an allow for another task, a mode switch) decided the call again without it:
-// in Bypass it came out allowed with nobody asked. Now the change decides nothing, and the owner's answer is what resolves it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_policy_change_while_suspended_does_not_drop_the_repositorys_hold_in_bypass() {
-    let rig = rig_setup(
-        json!({"suspend_after_s": 0}),
-        Setup {
-            mode: "bypass",
-            profile: Some(HOLD_ECHO),
-            ..Setup::default()
-        },
-    )
-    .await;
-    let a = rig.send("TASK-A").await;
-    let card = rig.suspended(&a, None).await;
-    assert_eq!(card["action"]["rule"]["id"], "repo.no-echo", "{card}");
-    rig.client
-        .call("crew_policy_set", json!({"scope": "crew", "rules": []}))
-        .await
-        .unwrap();
-    // A change is looked at as it comes (`reclassify`): give it time to decide, which it must not.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let t = rig.task(&a).await;
-    assert_eq!(t["state"], "waiting_action", "{t}");
-    assert!(t["action"]["decision"].is_null(), "nothing decided it: {t}");
-    assert!(
-        rig.audit("approval_decision")
-            .await
-            .iter()
-            .all(|d| d["suspended"] != true)
-    );
-    // The owner's answer is the only way through.
-    rig.answer(true).await;
-    wait_task_state(
-        &rig.client,
-        &rig.crewmate,
-        &a,
-        "done",
-        atlas_core::scaling::HANG,
-    )
-    .await;
-    let runs = rig.runs();
-    let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
-    assert!(readme.contains("r15"), "{readme}");
-    rig.finish().await;
-}
-
-// Re-review, High, Ask mode: the same change leaves one open question, and one answer resolves it.
+// the run parked, so a change of policy decided the call again without it. The change leaves one open question, and one answer
+// resolves it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_change_while_suspended_leaves_one_question_in_ask_mode() {
     let rig = rig_setup(

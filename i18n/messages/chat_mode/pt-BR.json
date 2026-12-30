@@ -7,8 +7,6 @@
 	"chat_mode_deny_about": "O que não foi permitido antes é recusado, sem perguntar.",
 	"chat_mode_edits": "Edita sem perguntar",
 	"chat_mode_edits_about": "Ele edita arquivos sozinho e pergunta antes da maioria dos comandos.",
-	"chat_mode_never": "Nunca pergunta",
-	"chat_mode_never_about": "Ele edita e roda qualquer coisa sem perguntar.",
 	"chat_mode_plan": "Só planeja",
 	"chat_mode_plan_about": "Ele lê e planeja. Não muda nada."
 }

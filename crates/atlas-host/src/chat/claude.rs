@@ -11,22 +11,15 @@ use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
+    Setting, Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
     tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
 use crate::engine_events::usage_reset;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 
-const MODES: [&str; 6] = [
-    "manual",
-    "acceptEdits",
-    "plan",
-    "auto",
-    "dontAsk",
-    "bypassPermissions",
-];
+const MODES: [&str; 6] = [MANUAL, "acceptEdits", "plan", "auto", "dontAsk", BYPASS];
 
 struct Call {
     tool: String,
@@ -678,6 +671,9 @@ impl Driver for Claude {
     }
 
     fn set(&mut self, what: Setting, value: &str, out: &mut Outs) -> Result<(), Unsupported> {
+        // claude refuses its own bypass unless it was started for it, and still asks in it: it stays in the mode that asks,
+        // and hostd says yes (`Inner::ask`).
+        let value = if value == BYPASS { MANUAL } else { value };
         let request = match what {
             Setting::Model => json!({"subtype": "set_model", "model": value}),
             Setting::Mode => json!({"subtype": "set_permission_mode", "mode": value}),

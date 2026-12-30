@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** Settings ▸ Agents ▸ Agent dock: the floating pill, and the hotkeys that talk to it. */
+	import { holdKeys } from "#lib/modalOpen.ts";
 	import { Button, Switch, toast } from "@codeatlasdev/ui";
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount } from "svelte";
@@ -35,6 +36,8 @@
 			toast.error(errText(e));
 		}
 	}
+
+	$effect(() => (recording ? holdKeys() : undefined));
 
 	function record(e: KeyboardEvent) {
 		if (!recording || !prefs) return;

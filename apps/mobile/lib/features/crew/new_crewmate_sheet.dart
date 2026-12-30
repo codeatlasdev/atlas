@@ -98,7 +98,10 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
         // Headless, as on the desktop: hostd runs the engine's turns, so the reply and its steps stream into the chat,
         // approvals outlast a closed app and usage is counted (docs/crew.md, "Durable approvals").
         'engine': {'kind': _agent},
-        'mode': mode.wire,
+        'mode': wireMode(
+          mode,
+          ref.read(crewSettingsProvider(_device)).value?.allowFullBypass,
+        ),
       });
       if (resp['ok'] != true) {
         throw HostRefusal.fromReply(resp);

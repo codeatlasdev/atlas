@@ -10,8 +10,6 @@ export function modeShort(mode: PermissionMode): string {
 		case "edits":
 			return m.crew_permission_short_edits();
 		case "bypass":
-			return m.crew_permission_short_bypass();
-		case "full":
-			return m.fullbypass_mode_short();
+			return m.crew_permission_hint_bypass();
 	}
 }

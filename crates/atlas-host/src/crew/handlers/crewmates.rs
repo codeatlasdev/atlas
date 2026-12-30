@@ -105,9 +105,6 @@ pub(super) fn parse_mode(
     if mode == Mode::Bypass && !settings.allow_bypass {
         return Err("bypass is not allowed on this crew".into());
     }
-    if mode == Mode::Full && !settings.allow_full_bypass {
-        return Err("full bypass is not allowed on this crew".into());
-    }
     Ok(mode)
 }
 

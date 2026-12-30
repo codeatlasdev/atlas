@@ -30,15 +30,17 @@ describe("every approve verdict of the fixture", () => {
 	});
 
 	test("needs_tap says the reason hostd gave, each in its own words", () => {
+		// `bypass` comes only from a server up to 1.5.0-alpha.33, where a prompt could still wait in that mode.
+		const old = { bypass: { verdict: "needs_tap", reason: "bypass" } };
 		const said = {
-			needs_tap_bypass: "Bypass",
+			bypass: "Bypass",
 			needs_tap_rail: "protected path",
 			needs_tap_destructive: "destroy data",
 			needs_tap_untrusted: "did not come from you",
 		};
 		const texts = new Set();
 		for (const [k, word] of Object.entries(said)) {
-			const v = view(fx.approve[k], "approval");
+			const v = view(old[k] ?? fx.approve[k], "approval");
 			expect(v.message).toContain(word);
 			expect(v.note).toBeNull();
 			texts.add(v.message);

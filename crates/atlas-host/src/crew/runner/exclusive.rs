@@ -116,7 +116,7 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
             }
             return true;
         }
-        if crate::crew::full_bypass::overrides(hub, crewmate, task, "omp_mcp", &[reason(&found)]) {
+        if crate::crew::bypass::overrides(hub, crewmate, task, "omp_mcp", &[reason(&found)]) {
             if on_our_card(task) {
                 task.action = None;
                 running_again(hub, crewmate, task);

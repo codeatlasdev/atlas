@@ -970,6 +970,9 @@ async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can
 #[path = "tests_store.rs"]
 mod store;
 
+#[path = "tests_bypass.rs"]
+mod bypass;
+
 #[test]
 fn the_engines_own_commands_reach_the_composer() {
     let mut d = omp();

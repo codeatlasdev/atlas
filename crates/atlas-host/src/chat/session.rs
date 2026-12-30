@@ -13,7 +13,9 @@ use tokio::sync::watch;
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
 use super::commands;
-use super::driver::{Answer, Ask, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid};
+use super::driver::{
+    Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
+};
 use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
@@ -285,6 +287,11 @@ impl Inner {
             {
                 options[key] = value.clone().into();
             }
+        }
+        options["modes"] = self.modes().into();
+        // hostd's own yes, not a mode of the engine: that one is in the mode that asks, or in a plan it began.
+        if self.bypasses() && options["mode"] != "plan" {
+            options["mode"] = BYPASS.into();
         }
         options
     }
@@ -600,7 +607,7 @@ impl Inner {
                     self.steering.retain(|id| *id != client);
                     self.queue_changed(cx.hub);
                 }
-                Out::Ask(ask) => self.ask(cx.hub, *ask),
+                Out::Ask(ask) => self.ask(cx.hub, *ask, &mut out),
                 Out::AskGone(id) => {
                     let card = self.card(&id);
                     self.resolve(cx.hub, &card, "timeout", "none", Map::new());

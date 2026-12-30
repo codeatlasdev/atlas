@@ -47,8 +47,8 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
         return true;
     }
     let engine = engine_of(crewmate).to_string();
-    // Full bypass holds nothing, so there is nothing the missing approval channel could not hold: the task starts.
-    if crate::crew::full_bypass::overrides(
+    // Bypass holds nothing, so there is nothing the missing approval channel could not hold: the task starts.
+    if crate::crew::bypass::overrides(
         hub,
         crewmate,
         task,

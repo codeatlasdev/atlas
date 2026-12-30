@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
-    tool_started, write,
+    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
+    Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
+    tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
@@ -31,6 +31,12 @@ pub(crate) struct Codex {
     options: Options,
     /// The windows of the plan as codex last said them (`rateLimits`).
     limits: Value,
+    /// The approval policy and the sandbox the thread began with (the person's `config.toml`).
+    #[serde(default)]
+    usual: (Value, Value),
+    /// The mode the person chose here; `None`: the thread keeps what it began with.
+    #[serde(default)]
+    bypass: Option<bool>,
     requests: u64,
     /// What each open request of ours was: its method and the client id of its message.
     sent: HashMap<u64, (String, Option<String>)>,
@@ -71,7 +77,7 @@ impl Adapter for CodexAdapter {
             images: true,
             models: true,
             effort: true,
-            modes: false,
+            modes: true,
             terminal: true,
         }
     }
@@ -133,6 +139,30 @@ impl Codex {
         if let Some(effort) = &self.options.effort {
             params["effort"] = effort.clone().into();
         }
+        // Both hold for this turn and the later ones, so going back is said too.
+        if let Some(bypass) = self.bypass {
+            let (approval, sandbox) = &self.usual;
+            let (approval, sandbox) = if bypass {
+                (json!("never"), json!({"type": "dangerFullAccess"}))
+            } else {
+                let never = approval.is_null() || approval == "never";
+                let open = sandbox.is_null() || sandbox["type"] == "dangerFullAccess";
+                (
+                    if never {
+                        json!("on-request")
+                    } else {
+                        approval.clone()
+                    },
+                    if open {
+                        json!({"type": "workspaceWrite"})
+                    } else {
+                        sandbox.clone()
+                    },
+                )
+            };
+            params["approvalPolicy"] = approval;
+            params["sandboxPolicy"] = sandbox;
+        }
         self.request(out, "turn/start", Some(m.client_id.clone()), params);
     }
 
@@ -171,6 +201,9 @@ impl Codex {
                 let id = text(&r["thread"]["id"]).to_string();
                 out.push_back(Out::Session(id.clone()));
                 self.thread = Some(id);
+                self.usual = (r["approvalPolicy"].clone(), r["sandbox"].clone());
+                let open = self.usual.0 == "never" && self.usual.1["type"] == "dangerFullAccess";
+                self.options.mode = Some(if open { BYPASS } else { MANUAL }.into());
                 self.options.model = self
                     .options
                     .model
@@ -539,7 +572,10 @@ impl Driver for Codex {
         match what {
             Setting::Model => self.options.model = Some(value.into()),
             Setting::Effort => self.options.effort = Some(value.into()),
-            Setting::Mode => return Err(Unsupported),
+            Setting::Mode => {
+                self.bypass = Some(value == BYPASS);
+                self.options.mode = Some(value.into());
+            }
         }
         out.push_back(Out::Options);
         Ok(())

@@ -3,35 +3,46 @@
  * Bypass), who may switch it, and how an approval is answered (Allow once / Allow for this task / Deny, with a note).
  * Pure (no Svelte): the tests feed it the fixtures hostd's own serializer wrote (`crew_permission_modes.json`).
  *
- * Bypass is amber (`modeIsAmber`) and Full bypass red (`modeIsRed`); an engine that cannot ask (`approval_supported: false`) shows its
+ * Bypass never asks for permission and is amber (`modeIsAmber`); an engine that cannot ask (`approval_supported: false`) shows its
  * mode fixed. The answers' limits (`scope`, the 2000-character note) are hostd's contract for `agent_approve`.
  */
 import type { ApprovalRail, ApprovalScope, Crewmate, PendingApproval, PermissionMode } from "#lib/crew.ts";
 import { m } from "#lib/i18n/m.ts";
 
-export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "edits", "bypass", "full"];
+export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "edits", "bypass"];
 
 /** The longest note hostd takes with an answer. */
 export const COMMENT_MAX = 2000;
 
-/**
- * The crew-level policy of one crew server (`crew_settings_get`): the mode new crewmates start in, and whether Bypass and
- * Full bypass exist.
- */
+/** The crew-level policy of one crew server (`crew_settings_get`): the mode new crewmates start in, and whether Bypass exists. */
 export interface CrewPolicy {
 	default_approval: PermissionMode;
 	allow_bypass: boolean;
-	allow_full_bypass: boolean;
+	/** Only a crew server up to 1.5.0-alpha.33 answers this: see `toWire`. */
+	allow_full_bypass?: boolean;
 }
 
-/** What a crew server that predates permission modes implies (one that predates Full bypass does not offer it: it would refuse it). */
+/** What a crew server that predates permission modes implies. */
 export const DEFAULT_POLICY: CrewPolicy = {
 	default_approval: "ask",
 	allow_bypass: true,
-	allow_full_bypass: true,
 };
 
 const isMode = (v: unknown): v is PermissionMode => (PERMISSION_MODES as readonly unknown[]).includes(v);
+
+/** A mode as a crew server says it: `full` (a server up to 1.5.0-alpha.33) is Bypass. */
+export function fromWire(v: unknown): PermissionMode | undefined {
+	if (v === "full") return "bypass";
+	return isMode(v) ? v : undefined;
+}
+
+/**
+ * The mode to send. A crew server up to 1.5.0-alpha.33, known by the `allow_full_bypass` in its policy, has a second
+ * mode `full`: its own `bypass` still asks, so Bypass is `full` there while it allows it.
+ */
+export function toWire(mode: PermissionMode, policy: Pick<CrewPolicy, "allow_full_bypass">): string {
+	return mode === "bypass" && policy.allow_full_bypass === true ? "full" : mode;
+}
 
 /** The policy in a `crew_settings_get` / `crew_settings_set` reply; a field an older hostd does not send reads as its default. */
 export function parsePolicy(r: {
@@ -40,16 +51,15 @@ export function parsePolicy(r: {
 	allow_full_bypass?: unknown;
 }): CrewPolicy {
 	return {
-		default_approval: isMode(r.default_approval) ? r.default_approval : DEFAULT_POLICY.default_approval,
+		default_approval: fromWire(r.default_approval) ?? DEFAULT_POLICY.default_approval,
 		allow_bypass: typeof r.allow_bypass === "boolean" ? r.allow_bypass : DEFAULT_POLICY.allow_bypass,
-		// An older hostd sends no such field and does not know the mode: the picker must not offer what it would refuse.
-		allow_full_bypass: typeof r.allow_full_bypass === "boolean" ? r.allow_full_bypass : false,
+		...(typeof r.allow_full_bypass === "boolean" ? { allow_full_bypass: r.allow_full_bypass } : {}),
 	};
 }
 
 /** The crewmate's mode: hostd's `mode`, or for a crew server that only sends the old `approval` (`auto` is Bypass). */
 export function modeOf(c: Pick<Crewmate, "mode" | "approval">): PermissionMode {
-	return isMode(c.mode) ? c.mode : c.approval === "auto" ? "bypass" : "ask";
+	return fromWire(c.mode) ?? (c.approval === "auto" ? "bypass" : "ask");
 }
 
 /** Whether the person can change this crewmate's mode: an engine without an approval channel is fixed. */
@@ -60,16 +70,9 @@ export function modeLocked(c: Pick<Crewmate, "approval_supported">): boolean {
 /** Bypass is amber; Ask and Accept edits are neutral. */
 export const modeIsAmber = (mode: PermissionMode): boolean => mode === "bypass";
 
-/** Full bypass is red: nothing waits for a person. */
-export const modeIsRed = (mode: PermissionMode): boolean => mode === "full";
-
-/** The modes the person can pick: Bypass and Full bypass are hidden while the crew does not allow them. */
-export function selectableModes(
-	policy: Pick<CrewPolicy, "allow_bypass" | "allow_full_bypass">,
-): PermissionMode[] {
-	return PERMISSION_MODES.filter(
-		(mode) => (mode !== "bypass" || policy.allow_bypass) && (mode !== "full" || policy.allow_full_bypass),
-	);
+/** The modes the person can pick: Bypass is hidden while the crew does not allow it. */
+export function selectableModes(policy: Pick<CrewPolicy, "allow_bypass">): PermissionMode[] {
+	return PERMISSION_MODES.filter((mode) => mode !== "bypass" || policy.allow_bypass);
 }
 
 export function modeLabel(mode: PermissionMode): string {
@@ -80,8 +83,6 @@ export function modeLabel(mode: PermissionMode): string {
 			return m.crew_permission_mode_edits();
 		case "bypass":
 			return m.crew_permission_mode_bypass();
-		case "full":
-			return m.fullbypass_mode_name();
 	}
 }
 
@@ -93,15 +94,10 @@ export function modeHint(mode: PermissionMode): string {
 			return m.crew_permission_hint_edits();
 		case "bypass":
 			return m.crew_permission_hint_bypass();
-		case "full":
-			return m.fullbypass_mode_hint();
 	}
 }
 
-/** Whether choosing `mode` needs the confirmation that names its risk (`confirmFullBypass`). */
-export const needsRiskConfirmation = (mode: PermissionMode): boolean => mode === "full";
-
-/** Why a rail held a call that no mode would have allowed. */
+/** Why a rail held a call: rails apply in Ask and Accept edits. */
 export function railText(rail: ApprovalRail): string {
 	return rail === "protected_path"
 		? m.crew_permission_rail_protected_path()

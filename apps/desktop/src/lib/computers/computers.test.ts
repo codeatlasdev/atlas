@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import fixture from "#lib/__fixtures__/computers.json";
+import fixture from "#lib/__fixtures__/computers-scene.json";
 import { m } from "#lib/i18n/m.ts";
 import { cannotStart, runOn, type Remembered } from "./runOn.ts";
 import type { Computer } from "./types.ts";

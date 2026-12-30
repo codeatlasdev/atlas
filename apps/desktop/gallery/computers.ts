@@ -1,6 +1,6 @@
 /** Several computers and agents that talk, as the desktop shell answers them: shared by the scenes that show them. */
-import computersFixture from "#lib/__fixtures__/computers.json";
-import mailFixture from "#lib/__fixtures__/agent-mail.json";
+import computersFixture from "#lib/__fixtures__/computers-scene.json";
+import mailFixture from "#lib/__fixtures__/agent-mail-scene.json";
 import type { Computer } from "#lib/computers/types.ts";
 import type { AgentMail } from "#lib/mail/types.ts";
 import { backend, loadProjects, projects } from "./scenes/common.ts";

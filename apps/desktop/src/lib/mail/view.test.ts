@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import fixture from "#lib/__fixtures__/agent-mail.json";
+import fixture from "#lib/__fixtures__/agent-mail-scene.json";
 import { m } from "#lib/i18n/m.ts";
 import type { AgentMail } from "./types.ts";
 import { engineOf, ofTab, pairs, placePairs, splitName, stateOf, talks } from "./view.ts";

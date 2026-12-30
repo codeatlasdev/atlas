@@ -16,12 +16,12 @@
 		"hostd.part_off",
 		"hostd.updating",
 		"term.agent_refused",
+		"mail.refused",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
 		"hostd.invalid_argument",
 		"crew.approval.bypass_disabled",
-		"crew.approval.full_disabled",
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
 		"crew.approval.stale",
@@ -239,11 +239,6 @@
 			"args": {},
 			"code": "crew.approval.bypass_disabled",
 			"message": "bypass is not allowed on this crew"
-		},
-		{
-			"args": {},
-			"code": "crew.approval.full_disabled",
-			"message": "full bypass is not allowed on this crew"
 		},
 		{
 			"args": {
@@ -1042,6 +1037,14 @@
 			},
 			"code": "term.agent_refused",
 			"message": "not typed: an agent may only type into another agent that is idle or working"
+		},
+		{
+			"args": {
+				"next": "atlas agent quiet off",
+				"reason": "quiet"
+			},
+			"code": "mail.refused",
+			"message": "agents are not writing to each other now: a person turned it off"
 		},
 		{
 			"args": {

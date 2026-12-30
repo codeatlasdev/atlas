@@ -1,140 +1,87 @@
 {
-	"names": [
-		{
-			"name": "feat-cli/claude",
-			"engine": "claude",
-			"worktree": "feat-cli",
-			"state": "working",
-			"now": "Reading the seam",
-			"tab": "c1",
-			"computer": "n-mac",
-			"kind": "agent"
-		},
-		{
-			"name": "feat-web/codex",
-			"engine": "codex",
-			"worktree": "feat-web",
-			"state": "waiting",
-			"now": "Waiting for your yes",
-			"tab": "p2",
-			"computer": "n-mac",
-			"kind": "agent"
-		},
-		{
-			"name": "feat-hostd/omp@build-box",
-			"engine": "omp",
-			"worktree": "feat-hostd",
-			"state": "working",
-			"now": "cargo test -p atlas-host",
-			"computer": "n-build",
-			"kind": "agent"
-		},
-		{
-			"name": "feat-a-branch-with-a-very-long-descriptive-name/claude-2@PC do trabalho",
-			"engine": "claude",
-			"worktree": "feat-a-branch-with-a-very-long-descriptive-name",
-			"state": "idle",
-			"computer": "n-win",
-			"kind": "agent"
-		}
-	],
-	"mail": [
-		{
-			"id": "m1",
-			"from": "feat-cli/claude",
-			"to": "feat-web/codex",
-			"kind": "say",
-			"text": "I am changing the shape of `Computer` in the seam. Hold your types until I say.",
-			"at": 1798585860000,
-			"state": "read",
-			"from_tab": "c1",
-			"to_tab": "p2"
-		},
-		{
-			"id": "m2",
-			"from": "feat-web/codex",
-			"to": "feat-cli/claude",
-			"kind": "ask",
-			"text": "Is `engines` the agents installed or the ones signed in?",
-			"at": 1798585920000,
-			"state": "answered",
-			"from_tab": "p2",
-			"to_tab": "c1"
-		},
-		{
-			"id": "m3",
-			"from": "feat-cli/claude",
-			"to": "feat-web/codex",
-			"kind": "say",
-			"text": "Installed only. We do not know if they are signed in.",
-			"at": 1798585980000,
-			"state": "read",
-			"reply_to": "m2",
-			"from_tab": "c1",
-			"to_tab": "p2"
-		},
-		{
-			"id": "m4",
-			"from": "feat-hostd/omp@build-box",
-			"to": "feat-cli/claude",
-			"kind": "say",
-			"text": "main is red on Windows: a `cfg` moved in the merge. Nobody land until it is green.",
-			"at": 1798586040000,
-			"state": "delivered",
-			"to_tab": "c1"
-		},
-		{
-			"id": "m5",
-			"from": "feat-cli/claude",
-			"to": "feat-a-branch-with-a-very-long-descriptive-name/claude-2@PC do trabalho",
-			"kind": "ask",
-			"text": "Can you run the Windows check before I push?",
-			"at": 1798586100000,
-			"state": "refused",
-			"why": "away",
-			"from_tab": "c1"
-		},
-		{
-			"id": "m6",
-			"from": "feat-cli/claude",
-			"to": "feat-hostd/omp@build-box",
-			"kind": "say",
-			"text": "The gate passed here. Rebase on 3f4e3a5 before you push.",
-			"at": 1798586160000,
-			"state": "waiting",
-			"why": "permission",
-			"from_tab": "c1"
-		},
-		{
-			"id": "m7",
-			"from": "person",
-			"to": "feat-cli/claude",
-			"kind": "say",
-			"text": "Tell the others the release train is at 15:00.",
-			"at": 1798586220000,
-			"state": "delivered",
-			"to_tab": "c1"
-		},
-		{
-			"id": "m8",
-			"from": "feat-web/codex",
-			"to": "feat-hostd/omp@build-box",
-			"kind": "say",
-			"text": "Same question again.",
-			"at": 1798586280000,
-			"state": "refused",
-			"why": "repeat",
-			"from_tab": "p2"
-		},
-		{
-			"id": "m9",
-			"from": "feat-hostd/omp@build-box",
-			"to": "feat-web/codex",
-			"kind": "say",
-			"text": "An old note.",
-			"at": 1798586340000,
-			"state": "expired",
-			"to_tab": "p2"
-		}
-	]
+  "mail": [
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "waiting",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp",
+      "why": "permission"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "delivered",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "read",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "ask",
+      "reply_to": "01aa22bb",
+      "state": "answered",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "refused",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp",
+      "why": "limit"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "expired",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    }
+  ],
+  "names": [
+    {
+      "computer": "k51q",
+      "cwd": "/work/shop-cli",
+      "engine": "claude",
+      "kind": "agent",
+      "name": "shop-cli/claude",
+      "now": "Fixing the login test",
+      "state": "idle",
+      "tab": "pty-pane:a:claude",
+      "worktree": "shop-cli",
+      "you": false
+    }
+  ]
 }

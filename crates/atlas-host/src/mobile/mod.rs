@@ -142,7 +142,7 @@ pub struct Invite {
 
 struct PairCode {
     /// The short code that stands for this one, with its own end, once its record is published.
-    short: Option<(String, std::time::Instant)>,
+    short: Option<own::Short>,
     /// Grants [`OWN`].
     own: bool,
     code: String,

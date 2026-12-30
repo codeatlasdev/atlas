@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "95e5eded3c723ffbf910a6838a75dc63bb5c036b"
+source_sha: "256dcd1aeb60ce490b02a90e8944dfb69cd24a16"
 translation: machine
 ---
 
@@ -475,10 +475,10 @@ Por que o computador está lento? Todos funcionam sem `atlas dev`.
 
 Vários computadores seus funcionam como um só. Um computador é o host do Atlas dele: um id e um nome, alcançado direto (criptografado, através de NAT) ou por SSH.
 
-- `add <user@host>`: instala o Atlas lá se faltar (o release desta versão, conferido pelo checksum), libera este computador e guarda as duas rotas. `add <código>` recebe o que `share` mostra no outro computador: oito caracteres como `K7QF-2M9X` (maiúsculas e traço não importam), ou o link longo.
+- `add <user@host>`: instala o Atlas lá se faltar (o release desta versão, conferido pelo checksum), libera este computador e guarda as duas rotas. `add <código>` recebe o que `share` mostra no outro computador: dez caracteres como `K7QF2-M9XTP` (maiúsculas e traço não importam), ou o link longo.
 - `share`: mostra um código de uso único, válido por 10 minutos, e pede o seu sim para o computador que o usar. Ele dá acesso total a este computador, por isso só uma pessoa em um terminal pode executar: um agente é recusado.
 - `ls`: seus computadores, se cada um está alcançável e quem pode usar este. `rename` dá um nome. `remove` esquece o computador e tira o acesso dele, cortando as conexões na hora.
-- O código curto encontra o computador sozinho. Dele sai um par de chaves (argon2id), e um registro sob essa chave no relay público de busca guarda os endereços do computador, cifrados com uma segunda chave tirada do código. O registro nunca guarda o código nem o id do computador em claro, e é retirado quando o código é usado ou trocado. `atlas crew pair`, `atlas crew invite` e o pareamento do celular também mostram um (`mobile_pair_start` o devolve como `short_code`). Sem internet, ou com `ATLAS_MOBILE_RELAY=0`, não há código curto e você cola o link.
+- O código curto encontra o computador sozinho. Dele e da hora sai um par de chaves (argon2id), e um registro sob essa chave no relay público de busca guarda os endereços do computador, cifrados com uma segunda chave tirada do código. O registro nunca guarda o código nem o id do computador em claro, e é retirado quando o código é usado ou trocado. `atlas crew pair`, `atlas crew invite` e o pareamento do celular também mostram um (`mobile_pair_start` o devolve como `short_code`). Sem internet, ou com `ATLAS_MOBILE_RELAY=0`, não há código curto e você cola o link.
 - `atlas term ls|read|send|wait --on <computador>` e `atlas chat list|send|export --on <computador>` executam em outro computador (`chat ls` e `chat read` são as mesmas palavras). Um computador desconhecido ou que não responde é um erro: nada é executado aqui no lugar.
 
 `--json` tem chaves estáveis (`pressure` é `ok`, `warn` ou `critical` como o sistema informa; `swap_used_bytes` é `null` no Windows) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.

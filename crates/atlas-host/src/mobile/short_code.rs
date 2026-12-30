@@ -6,7 +6,14 @@
 //! resolves the record, opens it, dials and proves the code in `pair`. The code never travels in clear to the lookup
 //! service, and the record names nobody to who does not have it.
 //!
-//! What a guesser gets: each guess costs one argon2id run and one lookup, over 30^8 codes that live ten minutes.
+//! The salt holds the UTC hour the code was made in, so nothing can be worked out ahead: a table of every code is
+//! good for one hour and is needed whole again for the next. The reader tries its own hour and the one before.
+//!
+//! What an attacker needs (an estimate, not a measurement of an attack): there are 30^10 ≈ 5.9e14 codes (49 bits),
+//! and each guess costs one argon2id run over 64 MiB (ARGON2_COST). To find one live code in its ten minutes takes
+//! half of them on average, about ARGON2_CORES; a whole table for one hour takes twice the work, about
+//! ARGON2_YEARS. Online, against the computer that shows the code, five wrong pairing tries cancel it, and wrong
+//! invite codes are limited for each connecting node and in all, without cancelling anything.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,15 +31,17 @@ pub const TTL: Duration = Duration::from_secs(600);
 
 /// No `0 O 1 I L U`: what a person reads wrong, and what makes words.
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTVWXYZ";
-const LEN: usize = 8;
+const LEN: usize = 10;
 const SALT: &[u8] = b"atlas short code v1";
 /// The TXT name of the record.
 const NAME: &str = "_atlas-code";
 /// The relay iroh's `n0` address lookup publishes to and resolves from.
 const PUBLIC_RELAY: &str = iroh::address_lookup::pkarr::N0_DNS_PKARR_RELAY_PROD;
+/// How far two clocks may differ at the turn of an hour.
+const SKEW_S: u64 = 300;
 const HTTP_DEADLINE: Duration = Duration::from_secs(8);
 
-/// What a person typed, as the 8 characters it is: case, dashes and spaces do not matter.
+/// What a person typed, as the 10 characters it is: case, dashes and spaces do not matter.
 pub fn normalize(typed: &str) -> Option<String> {
     let code: String = typed
         .chars()
@@ -42,7 +51,7 @@ pub fn normalize(typed: &str) -> Option<String> {
     (code.len() == LEN && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(code)
 }
 
-/// `K7QF-2M9X`.
+/// `K7QF2-M9XTP`.
 pub fn shown(code: &str) -> String {
     let (a, b) = code.split_at(code.len() / 2);
     format!("{a}-{b}")
@@ -71,12 +80,29 @@ pub(crate) struct Keys {
     seal: LessSafeKey,
 }
 
+/// The UTC hour of a moment in unix seconds.
+pub(crate) fn hour_of(unix_s: u64) -> u64 {
+    unix_s / 3600
+}
+
+/// The hours a reader tries: its own, the one before (a code made just before the hour and typed after it) and, in
+/// the last minutes of an hour, the next (the other clock a little ahead).
+fn hours_around(unix_s: u64) -> Vec<u64> {
+    let mut hours = vec![hour_of(unix_s), hour_of(unix_s).saturating_sub(1)];
+    if hour_of(unix_s + SKEW_S) != hours[0] {
+        hours.push(hour_of(unix_s + SKEW_S));
+    }
+    hours
+}
+
 /// Takes a noticeable fraction of a second and 64 MiB on purpose: call it off the async threads.
-pub(crate) fn derive(code: &str) -> Result<Keys, String> {
+pub(crate) fn derive(code: &str, hour: u64) -> Result<Keys, String> {
+    let mut salt = SALT.to_vec();
+    salt.extend_from_slice(hour.to_string().as_bytes());
     let params = Params::new(64 * 1024, 3, 1, Some(64)).map_err(|e| e.to_string())?;
     let mut out = [0u8; 64];
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(code.as_bytes(), SALT, &mut out)
+        .hash_password_into(code.as_bytes(), &salt, &mut out)
         .map_err(|e| e.to_string())?;
     let (sign, seal) = out.split_at(32);
     let sign = SecretKey::from_bytes(sign.try_into().map_err(|_| "short key")?);
@@ -88,8 +114,8 @@ pub(crate) fn derive(code: &str) -> Result<Keys, String> {
 }
 
 /// [`derive`] off the async threads.
-pub(crate) async fn derived(code: String) -> Result<Keys, String> {
-    tokio::task::spawn_blocking(move || derive(&code))
+pub(crate) async fn derived(code: String, hour: u64) -> Result<Keys, String> {
+    tokio::task::spawn_blocking(move || derive(&code, hour))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -133,7 +159,7 @@ impl Found {
     }
 }
 
-fn now_s() -> u64 {
+pub(crate) fn now_s() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -192,7 +218,8 @@ fn open(keys: &Keys, packet: &SignedPacket) -> Option<Found> {
         )
         .ok()?;
     let found: Found = serde_json::from_slice(plain).ok()?;
-    (found.exp > now_s()).then_some(found)
+    // The computer that shows the code is what refuses an old one; a reader whose clock is ahead still finds it.
+    (found.exp + 3600 > now_s()).then_some(found)
 }
 
 /// Why a code found nothing.
@@ -289,8 +316,21 @@ impl Rendezvous {
 
     /// Who shows `code` (already [`normalize`]d).
     pub async fn find(&self, code: &str) -> Result<Found, Miss> {
-        let keys = derived(code.to_string()).await.map_err(|_| Miss::Unknown)?;
-        self.resolve(&keys).await
+        self.find_at(code, now_s()).await
+    }
+
+    /// [`find`](Self::find) by a reader whose clock says `unix_s`.
+    async fn find_at(&self, code: &str, unix_s: u64) -> Result<Found, Miss> {
+        for hour in hours_around(unix_s) {
+            let keys = derived(code.to_string(), hour)
+                .await
+                .map_err(|_| Miss::Unknown)?;
+            match self.resolve(&keys).await {
+                Err(Miss::Unknown) => {}
+                other => return other,
+            }
+        }
+        Err(Miss::Unknown)
     }
 }
 
@@ -318,7 +358,7 @@ mod tests {
     fn a_code_has_no_look_alikes_and_is_read_whatever_the_case_and_dash() {
         for _ in 0..50 {
             let code = generate().unwrap();
-            assert_eq!(code.len(), 8, "{code}");
+            assert_eq!(code.len(), 10, "{code}");
             assert!(!code.contains(['0', 'O', '1', 'I', 'L', 'U']), "{code}");
             assert_eq!(normalize(&shown(&code).to_lowercase()), Some(code));
         }
@@ -338,15 +378,19 @@ mod tests {
     async fn only_the_code_finds_the_computer_and_the_record_says_nothing_without_it() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Rendezvous::Dir(tmp.path().to_path_buf());
-        let (a, b) = (derive("K7QF2M9X").unwrap(), derive("ABCDEFGH").unwrap());
+        let hour = hour_of(now_s());
+        let (a, b) = (
+            derive("K7QF2M9XTP", hour).unwrap(),
+            derive("ABCDEFGHJK", hour).unwrap(),
+        );
         let node_a = SecretKey::generate().public().to_string();
         let node_b = SecretKey::generate().public().to_string();
         store.publish(&a, Some(&found(&node_a))).await.unwrap();
         store.publish(&b, Some(&found(&node_b))).await.unwrap();
         // Two computers offering at once do not mix.
-        assert_eq!(store.find("K7QF2M9X").await.unwrap().node, node_a);
-        assert_eq!(store.find("ABCDEFGH").await.unwrap().node, node_b);
-        assert_eq!(store.find("K7QF2M9Y").await.unwrap_err(), Miss::Unknown);
+        assert_eq!(store.find("K7QF2M9XTP").await.unwrap().node, node_a);
+        assert_eq!(store.find("ABCDEFGHJK").await.unwrap().node, node_b);
+        assert_eq!(store.find("K7QF2M9XTQ").await.unwrap_err(), Miss::Unknown);
         for file in std::fs::read_dir(tmp.path()).unwrap() {
             let bytes = std::fs::read(file.unwrap().path()).unwrap();
             let text = String::from_utf8_lossy(&bytes);
@@ -363,12 +407,86 @@ mod tests {
         }
         // Taken back (used, replaced, cancelled), or past its time.
         store.publish(&a, None).await.unwrap();
-        assert_eq!(store.find("K7QF2M9X").await.unwrap_err(), Miss::Unknown);
+        assert_eq!(store.find("K7QF2M9XTP").await.unwrap_err(), Miss::Unknown);
         let dead = Found {
-            exp: now_s() - 1,
+            exp: now_s() - 3601,
             ..found(&node_b)
         };
         store.publish(&b, Some(&dead)).await.unwrap();
-        assert_eq!(store.find("ABCDEFGH").await.unwrap_err(), Miss::Unknown);
+        assert_eq!(store.find("ABCDEFGHJK").await.unwrap_err(), Miss::Unknown);
+    }
+
+    /// Keys worked out for one hour open nothing published in another: there is nothing to prepare.
+    #[tokio::test]
+    async fn a_table_made_for_one_hour_finds_nothing_in_the_next() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Rendezvous::Dir(tmp.path().to_path_buf());
+        let hour = hour_of(now_s());
+        let table = derive("K7QF2M9XTP", hour).unwrap();
+        let next = derive("K7QF2M9XTP", hour + 1).unwrap();
+        let node = SecretKey::generate().public().to_string();
+        store.publish(&next, Some(&found(&node))).await.unwrap();
+        assert_eq!(store.resolve(&table).await.unwrap_err(), Miss::Unknown);
+    }
+
+    #[tokio::test]
+    async fn a_code_made_just_before_the_hour_is_found_after_it_and_not_two_hours_later() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Rendezvous::Dir(tmp.path().to_path_buf());
+        let turn = (hour_of(now_s()) + 1) * 3600;
+        let keys = derive("K7QF2M9XTP", hour_of(turn - 10)).unwrap();
+        let node = SecretKey::generate().public().to_string();
+        store.publish(&keys, Some(&found(&node))).await.unwrap();
+        for reader in [turn - 10, turn + 10] {
+            let got = store.find_at("K7QF2M9XTP", reader).await.unwrap();
+            assert_eq!(got.node, node);
+        }
+        let late = store.find_at("K7QF2M9XTP", turn + 3600 + 10).await;
+        assert_eq!(late.unwrap_err(), Miss::Unknown);
+        // The reader's clock a few seconds behind, the code made just after the hour.
+        let keys = derive("ABCDEFGHJK", hour_of(turn + 5)).unwrap();
+        store.publish(&keys, Some(&found(&node))).await.unwrap();
+        assert!(store.find_at("ABCDEFGHJK", turn - 5).await.is_ok());
+    }
+
+    #[test]
+    #[ignore = "a number for the module doc: run by hand with --nocapture"]
+    fn what_one_derivation_costs() {
+        let started = std::time::Instant::now();
+        for i in 0..5 {
+            derive("K7QF2M9XTP", i).unwrap();
+        }
+        println!("argon2id: {:?} a derivation", started.elapsed() / 5);
+    }
+
+    /// The real relay, with a throwaway key and code: publish, find, expire, take back.
+    #[tokio::test]
+    #[ignore = "publishes to the public pkarr relay: run by hand, once, when the record changes"]
+    async fn the_public_relay_carries_the_record() {
+        let code = generate().unwrap();
+        let keys = derived(code.clone(), hour_of(now_s())).await.unwrap();
+        let node = SecretKey::generate().public().to_string();
+        let at = Rendezvous::Public;
+        at.publish(&keys, Some(&found(&node)))
+            .await
+            .expect("publish");
+        let got = at.find(&code).await.expect("find");
+        println!(
+            "relay: published and found, node matches: {}",
+            got.node == node
+        );
+        assert_eq!(got.node, node);
+        let dead = Found {
+            exp: now_s() - 3601,
+            ..found(&node)
+        };
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        at.publish(&keys, Some(&dead)).await.expect("publish dead");
+        assert_eq!(at.find(&code).await.unwrap_err(), Miss::Unknown);
+        println!("relay: a record past its time is not found");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        at.publish(&keys, None).await.expect("take back");
+        assert_eq!(at.resolve(&keys).await.unwrap_err(), Miss::Unknown);
+        println!("relay: taken back");
     }
 }

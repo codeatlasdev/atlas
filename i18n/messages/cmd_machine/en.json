@@ -7,7 +7,7 @@
 	"cmd_machine_bad_code": "That code was used, ran out or is not the one shown.",
 	"cmd_machine_bad_link": "That is not a code from another computer of yours.",
 	"cmd_machine_before": "Who had the memory just before:",
-	"cmd_machine_code_unknown": "No computer shows that code. It may be used or expired; an older Atlas shows none: paste its link.",
+	"cmd_machine_code_unknown": "No computer shows that code. It may be used or expired, or the clock of one of the two computers is more than an hour wrong. An older Atlas shows none: paste its link.",
 	"cmd_machine_critical": "{at}: memory pressure turned critical.",
 	"cmd_machine_declare_it": "or in atlas.yaml under actions: {line}",
 	"cmd_machine_disk": "Disk: {free} free of {total}.",

@@ -582,8 +582,8 @@ async fn add(hub: &Arc<Hub>, conn_id: u64, target: &str) -> Result<Value, Coded>
     serde_json::to_value(hub.computers.links.view(c)).map_err(|e| failed(e.to_string()))
 }
 
-/// The link a short code stands for. `None`: `target` is no code but an ssh host. `K7QF-2M9X` or capitals are always a
-/// code; eight lower case letters that find nothing may be the name of a host.
+/// The link a short code stands for. `None`: `target` is no code but an ssh host. `K7QF2-M9XTP` or capitals are always a
+/// code; ten lower case letters that find nothing may be the name of a host.
 async fn by_short_code(hub: &Hub, target: &str) -> Result<Option<PairLink>, Coded> {
     let Some(code) = short_code::normalize(target) else {
         return Ok(None);

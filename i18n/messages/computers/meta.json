@@ -1,10 +1,4 @@
 {
-	"computers_access_none": {
-		"description": "Computers: settings, Run on and away notices"
-	},
-	"computers_access_none_hint": {
-		"description": "Computers: settings, Run on and away notices"
-	},
 	"computers_access_since": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -20,14 +14,11 @@
 	"computers_add_failed_title": {
 		"description": "Computers: settings, Run on and away notices"
 	},
-	"computers_add_field": {
-		"description": "Computers: settings, Run on and away notices"
-	},
 	"computers_add_from_ssh_config": {
 		"description": "Computers: settings, Run on and away notices"
 	},
-	"computers_add_placeholder": {
-		"description": "Computers: settings, Run on and away notices"
+	"computers_add_mine": {
+		"description": "Menu item of the Add button on the Computers and servers page"
 	},
 	"computers_add_steps": {
 		"description": "Computers: settings, Run on and away notices"
@@ -51,7 +42,7 @@
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_add_way_code": {
-		"description": "Computers: settings, Run on and away notices"
+		"description": "Add a computer form: the way with a code"
 	},
 	"computers_add_way_code_name": {
 		"description": "Computers: settings, Run on and away notices"
@@ -62,20 +53,30 @@
 	"computers_added": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_agents_idle": {
+		"description": "i18n-allow pt-zero: only called with a count above 0 (place/MyComputers.svelte)"
+	},
 	"computers_agents_none": {
 		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_agents_waiting": {
+		"description": "i18n-allow pt-zero: only called with a count above 0 (place/MyComputers.svelte)"
 	},
 	"computers_agents_working": {
 		"description": "i18n-allow pt-zero: only called with a count above 0 (view.ts factsLine)"
 	},
-	"computers_alone": {
-		"description": "Computers: settings, Run on and away notices"
-	},
+	"computers_check_tail": "Shown on both computers while one adds the other; {tail} is six characters to compare",
 	"computers_engines_installed": {
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_engines_none": {
 		"description": "Computers: settings, Run on and away notices"
+	},
+	"computers_hint_outdated": {
+		"description": "Row of a computer that runs an older Atlas: what to do"
+	},
+	"computers_hint_unreachable": {
+		"description": "Row of a computer that is away: what to do"
 	},
 	"computers_load_error": {
 		"description": "Computers: settings, Run on and away notices"
@@ -170,6 +171,7 @@
 	"computers_run_same_project": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_run_unread": "Toast when the chosen computer cannot be read",
 	"computers_share_copied": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -179,17 +181,14 @@
 	"computers_share_expired": {
 		"description": "Computers: settings, Run on and away notices"
 	},
-	"computers_share_label": {
-		"description": "Computers: settings, Run on and away notices"
-	},
 	"computers_share_left": {
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_share_new": {
 		"description": "Computers: settings, Run on and away notices"
 	},
-	"computers_share_show": {
-		"description": "Computers: settings, Run on and away notices"
+	"computers_share_show_here": {
+		"description": "Button on the row of this computer"
 	},
 	"computers_share_stop": {
 		"description": "Computers: settings, Run on and away notices"
@@ -266,9 +265,12 @@
 	"computers_why_bad_link": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_code_unknown": "Add a computer failed.",
 	"computers_why_needs_person": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_not_confirmed": "Add a computer failed.",
+	"computers_why_offline": "Add a computer failed.",
 	"computers_why_other": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -281,6 +283,7 @@
 	"computers_why_ssh": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_that_computer": "Stands for a computer's name at the start of a sentence when only its code is known.",
 	"computers_why_unknown": {
 		"description": "Computers: settings, Run on and away notices"
 	},

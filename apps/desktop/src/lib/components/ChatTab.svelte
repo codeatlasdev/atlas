@@ -51,6 +51,10 @@
 	import { toast } from "@codeatlasdev/ui";
 	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import { proposeName, typedNames } from "#lib/branchName.ts";
+	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
+	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
 
 	let { tab }: { tab: Tab } = $props();
 
@@ -251,9 +255,39 @@
 	async function send(text: string, images: Attachment[]) {
 		clearTimeout(typed);
 		c.draft = null;
-		await c.send(
-			text,
-			images.filter((i) => i.url),
+		const held = images.filter((i) => i.url);
+		if (offersWhere && where === "new") return void elsewhere({ text, images: held });
+		await c.send(text, held);
+	}
+
+	/** An empty chat of a git repository on this computer says where it will work. */
+	const repo = $derived(ws.worktree(tab.worktreeId)?.repoId ?? "");
+	const offersWhere = $derived(
+		ready &&
+			!turns.length &&
+			!ws.worktree(tab.worktreeId)?.hostId &&
+			store.projects.some((p) => p.id === repo && p.kind !== "folder"),
+	);
+	let chosen = $state<Where>();
+	const where = $derived(chosen ?? whereOf(repo));
+	/** The branch name the person wrote; until then it follows the message. */
+	let branch = $state(untrack(() => typedNames.get(c.id)));
+	let written = $state(untrack(() => loadDraft(c.id).text));
+	const proposed = $derived(branch ?? proposeName(written));
+	/** The worktree being created, and what was sent since: it goes there. */
+	let moving = $state<{ name: string; held: Held[] }>();
+
+	async function elsewhere(message: Held) {
+		if (moving) return void moving.held.push(message);
+		const name = proposed || proposeName(message.text) || "chat";
+		moving = { name, held: [message] };
+		const { held } = moving;
+		if (await moveToWorktree(tab, agent, name, held)) return;
+		moving = undefined;
+		// Why it failed was said; the words go back to the box.
+		chat?.write(
+			held.map((h) => h.text).join("\n"),
+			held.flatMap((h) => h.images),
 		);
 	}
 
@@ -488,11 +522,16 @@
 					: undefined,
 				pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
 				onsend: send,
-				ondraft: keep,
+				ondraft: (d) => {
+					written = d.text;
+					keep(d);
+				},
+				above: offersWhere || moving ? whereChoice : undefined,
 				onstop: () => void c.stop(),
 				onqueue: (q) => void c.requeue(q),
 				onedit: (q) => c.takeQueued(q),
 				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
+				onsteer: v(() => c.capabilities.steer) ? (text, images) => c.steer(text, images) : undefined,
 				onresume: () => void c.unpause(),
 			}}
 		/>
@@ -523,6 +562,20 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet whereChoice()}
+	<WhereChoice
+		{where}
+		name={moving?.name ?? proposed}
+		folder={ws.worktree(tab.worktreeId)?.branch}
+		creating={moving?.held.map((h) => h.text)}
+		onwhere={(next) => {
+			chosen = next;
+			keepWhere(repo, next);
+		}}
+		onname={(next) => typedNames.set(c.id, (branch = next))}
+	/>
+{/snippet}
 
 {#snippet modes()}
 	<ModePill

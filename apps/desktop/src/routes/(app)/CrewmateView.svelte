@@ -19,6 +19,7 @@
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { unreadDividerIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
+	import CrewmateNow from "#lib/place/CrewmateNow.svelte";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import ThreadSkeleton from "#lib/crew/chat/ThreadSkeleton.svelte";
@@ -185,6 +186,7 @@
 			onterminal={openTerminal}
 			onstop={() => void chat.stop()}
 		/>
+		<CrewmateNow />
 
 		<!-- --crew: this crewmate's own colour, so your bubbles and the composer match the crewmate you're talking to. -->
 		{#if terminal}

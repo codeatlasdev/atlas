@@ -423,7 +423,7 @@ const tabs = (
 // Two crewmates (the first is the favourite, the other a row) with the second's conversation open, so each of the three
 // menus is there once. Making them needs a crew
 // server, which this machine must not install: the store holds them as a server that answered; a failed read keeps them.
-const CREWMATES = `const a = window.__atlas; a.updates.open = false; a.ws.appMode = "crew";
+const CREWMATES = `const a = window.__atlas; a.updates.open = false; a.ws.view = "crew";
 	for (let i = 0; i < 100 && !a.crew.settled; i++) await new Promise((r) => setTimeout(r, 100));
 	const mate = (id, name, role) => ({ id, name, role, agent: "omp", approval: "ask", mode: "ask", state: "idle", queued: 0 });
 	a.crew.servers[0] = { ...a.crew.servers[0], ok: true, conn: "ok", error: undefined, crewmates: [mate("sweep-ada", "Ada", "backend"), mate("sweep-bo", "Bo", "frontend")] };
@@ -437,7 +437,7 @@ const SCREENS: [string, string, number?][] = [
 	["agents", view("agents")],
 	[
 		"crew",
-		`const a = window.__atlas; a.updates.open = false; a.ws.appMode = "crew";`,
+		`const a = window.__atlas; a.updates.open = false; a.ws.view = "crew";`,
 	],
 	["crew with crewmates", CREWMATES],
 	["terminal open", tabs("terminal")],
@@ -450,7 +450,7 @@ const SCREENS: [string, string, number?][] = [
 		`const a = window.__atlas; a.ws.view = "worktree"; a.updates.show("general");`,
 		900,
 	],
-	["dashboard", view("dashboard")],
+	["project", view("project")],
 	...[
 		"general",
 		"appearance",
@@ -624,7 +624,7 @@ async function open(setup: string) {
 		await $`git -C ${root} reset -q --hard && git -C ${root} clean -qfdx`;
 	writeFileSync(join(project, "src", "a.ts"), "export const a = 2;\n");
 	await page(`const a = window.__atlas; if (!a) return false;
-		a.updates.open = false; a.ws.appMode = "ide"; a.ws.view = "dashboard";
+		a.updates.open = false; a.ws.view = "project";
 		await new Promise((r) => setTimeout(r, 0));
 		for (const { id } of [...a.ws.doc.tabs]) a.ws.closeTab(id, true, true);
 		Object.assign(a.ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });

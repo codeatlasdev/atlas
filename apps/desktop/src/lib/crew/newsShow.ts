@@ -25,7 +25,7 @@ export function showMe(id: string): boolean {
 		crewOnboarding.openAt("connect");
 		return true;
 	}
-	ws.appMode = "crew";
+	ws.view = "crew";
 	updates.openCrewServer({ section });
 	return true;
 }

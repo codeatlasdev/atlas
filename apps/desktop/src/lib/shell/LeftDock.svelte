@@ -30,7 +30,10 @@
 			onAgent={(id) => {
 				store.selected = id;
 				ws.select(id);
-				void agents.launch(id, undefined, { ask: true });
+				void import("#lib/computers/startIn.ts").then(async ({ startIn }) => {
+					const there = await startIn(id);
+					if (there) await agents.launch(there, undefined, { ask: true });
+				});
 			}}
 		/>
 	</Contain>

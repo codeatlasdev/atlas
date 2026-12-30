@@ -21,7 +21,6 @@ import {
 import { writeThemeCache } from "#lib/theme/cache.ts";
 import { complete } from "#lib/theme/derive.ts";
 import { exportAtlasJson, exportGhostty } from "#lib/theme/import/export.ts";
-import { parseGhosttyConfig } from "#lib/theme/import/ghostty.ts";
 import type { ImportResult } from "#lib/theme/import/color.ts";
 import { allVars } from "#lib/theme/tokens.ts";
 import { prefs, setPref } from "#lib/stores/prefs.svelte.ts";
@@ -270,6 +269,8 @@ class Themes {
 		};
 		const text = await read(this.ghosttyConfig);
 		if (text === null) throw new Error(m.settings_theme_diag_store_no_ghostty_config());
+		// The parser loads with an import, not with the window.
+		const { parseGhosttyConfig } = await import("#lib/theme/import/ghostty.ts");
 		return parseGhosttyConfig(text, {
 			home: this.home,
 			readFile: read,

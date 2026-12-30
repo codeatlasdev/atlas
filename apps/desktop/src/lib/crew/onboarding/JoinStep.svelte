@@ -1,11 +1,12 @@
 <!--
-  The join form of the connect step: a pairing link or code, the server id when only a code was typed, an optional
+  The join form of the connect step: a code or link, the server id only for the codes that need it, an optional
   name, and what to do when it fails. The server sees this computer as a paired device (like a phone): no SSH, no
   password, and what it may do is the owner's call.
 -->
 <script lang="ts">
 	import { CircleAlert } from "@lucide/svelte";
 	import { Button, TextField } from "@codeatlasdev/ui";
+	import CodeField from "#lib/components/pairing/CodeField.svelte";
 	import type { JoinForm } from "#lib/crew/join/joinForm.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -14,16 +15,14 @@
 
 <p class="join-intro">{m.crew_join_intro()}</p>
 
-<TextField
-	name="join-input"
-	label={m.crew_join_field_input()}
-	placeholder={m.crew_join_field_input_placeholder()}
+<CodeField
+	where="join"
+	label={m.pairing_field_label()}
+	placeholder={m.pairing_field_placeholder()}
 	bind:value={join.input}
 	oninput={join.edited}
 	disabled={join.busy}
-	autocomplete="off"
-	spellcheck={false}
-	onkeydown={(e) => e.key === "Enter" && void join.submit()}
+	onsubmit={() => void join.submit()}
 />
 
 {#if join.needsNode}

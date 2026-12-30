@@ -36,7 +36,10 @@ export interface Access {
 }
 
 export interface Share {
+	/** The long link. */
 	code: string;
+	/** Absent from an older host, or when it has nowhere to publish it. */
+	short_code?: string;
 	expires_at: number;
 }
 
@@ -52,10 +55,14 @@ export interface AddProgress {
 	target: string;
 	step: AddStep;
 	done: boolean;
+	/** The end of this computer's id: the other screen shows it beside its question. */
+	tail?: string;
 }
 
 export interface AccessRequest {
 	request: string;
 	name: string;
 	os: Os;
+	/** The end of the asking computer's id, to compare with what its screen shows. */
+	tail?: string;
 }

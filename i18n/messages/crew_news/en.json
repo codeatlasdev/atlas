@@ -45,6 +45,8 @@
 	"crew_news_invite_a_person_with_a_link_try": "Open the settings of a crew server, choose People and press Invite someone.",
 	"crew_news_join_a_crew_server_with_a_code_or_link_with_no_title": "Join a crew server with a code or link, with no SSH",
 	"crew_news_join_a_crew_server_with_a_code_or_link_with_no_try": "Press Add a crew server, choose Join with a code or link, and paste what `atlas crew pair` prints on the server.",
+	"crew_news_join_two_computers_with_a_short_code_title": "Join two computers with a short code",
+	"crew_news_join_two_computers_with_a_short_code_try": "Settings, Computers, Show a code, then type it in Add a computer on the other one.",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "Needs you lists the pull requests that are ready, and you merge them there",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Let a crewmate finish a task that opens a pull request with green checks, then open **Needs you**.",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_title": "Nothing you typed is lost when you look elsewhere, and a repeated row no longer takes a screen down",

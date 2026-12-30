@@ -45,12 +45,11 @@ afterAll(() => {
 	done?.();
 	window.matchMedia = realMatchMedia;
 	machine.open = false;
-	ws.appMode = "ide";
 	document.body.innerHTML = "";
 });
 
 test("the Machine drawer opens from the Crew", async () => {
-	ws.appMode = "crew";
+	ws.view = "crew";
 	const { default: Layout } = await import("./+layout.svelte");
 	const target = document.body.appendChild(document.createElement("div"));
 	const app = flushSync(() =>
@@ -66,12 +65,11 @@ test("the Machine drawer opens from the Crew", async () => {
 	expect(open().join()).toContain("Machine");
 });
 
-// The same class: the drawer of "View output" belongs to the project's page, which the Agents and Dashboard views hide.
-test.each(["agents", "dashboard", "file"])(
+// The same class: the drawer of "View output" belongs to the project's page, which the Agents and project pages hide.
+test.each(["agents", "project", "file"])(
 	"View output from the %s view brings the project's page back",
 	async (view) => {
 		const { actionOutput } = await import("#lib/panel/actionOutput.svelte.ts");
-		ws.appMode = "ide";
 		ws.view = view;
 		actionOutput.show("shop", 1);
 		expect(ws.view).toBe("worktree");

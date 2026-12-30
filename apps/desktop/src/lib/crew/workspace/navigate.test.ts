@@ -23,14 +23,14 @@ afterEach(() => {
 test("openChat shows the chat from every view, drops a panel and selects the crewmate", async () => {
 	const selected = [];
 	spyOn(crew, "select").mockImplementation(async (h, id) => void selected.push([h, id]));
-	for (const view of ["board", "attention", "organization", "chat"]) {
+	for (const view of ["board", "organization", "chat"]) {
 		crewView.value = view;
 		crewNav.openProfile("h1", "c9");
 		await crewNav.openChat("h1", "c1");
 		expect(crewView.value).toBe("chat");
 		expect(crewNav.panel).toBeNull();
 	}
-	expect(selected).toEqual(Array(4).fill(["h1", "c1"]));
+	expect(selected).toEqual(Array(3).fill(["h1", "c1"]));
 });
 
 test("a board card opens the chat at its task", async () => {
@@ -75,4 +75,13 @@ test("⌘n opens the n-th crewmate of the sidebar as its chat, from any view and
 		["h2", "b"],
 		["h1", "c"],
 	]);
+});
+
+// ⇧⌘B picks the first crewmate when none is selected: the one open last has to be back before it looks.
+test("showing the crewmates brings back the one that was open last", async () => {
+	const { showView } = await import("#lib/crew/crewViews.ts");
+	const restore = spyOn(crew, "restoreSelection").mockImplementation(async () => {});
+	crew.selected = null;
+	showView("chat");
+	expect(restore).toHaveBeenCalled();
 });

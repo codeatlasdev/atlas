@@ -1,0 +1,32 @@
+{
+  "pt-BR": {
+    "place_add": "ec2d6ae2bad0",
+    "place_add_person": "2a23fec2273e",
+    "place_answer": "204450777f95",
+    "place_ask_placeholder": "18deddf79fa4",
+    "place_asked": "9b4b7b5c617b",
+    "place_atlas_version": "29d57935df6e",
+    "place_command_crew": "2bd3cae4d418",
+    "place_command_project": "62c36f50b3ed",
+    "place_computers_connect_ready": "7e20b16a421c",
+    "place_computers_more": "422ba4e623b5",
+    "place_computers_title": "5949cb7d27cb",
+    "place_done_title": "6ebf6e35952e",
+    "place_first_crewmate": "e2328f59c810",
+    "place_group_crewmates": "50c55bb8c727",
+    "place_in_order": "b228034661da",
+    "place_invite_body": "f8bda5deab89",
+    "place_next_title": "9a8bb238dc85",
+    "place_nothing_running": "e9d6bd4873fe",
+    "place_now": "05d1527c0f61",
+    "place_open_workbench": "b519cd36de79",
+    "place_other_crewmates": "46e863915ad5",
+    "place_people": "d4bc0ae2931e",
+    "place_profile_of": "caa4e5b52d21",
+    "place_rename_of": "89ada7e69426",
+    "place_server_lives": "b45a32be5d86",
+    "place_this_computer": "737bbd28ad69",
+    "place_work": "e9485b8875a3",
+    "place_working_title": "1528fc233c86"
+  }
+}

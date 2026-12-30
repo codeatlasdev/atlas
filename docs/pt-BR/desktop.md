@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "0163e215668590fa3de5ce5fbf7ed91e454e99db"
+source_sha: "b835fccd47d41673a2da3fda66eef12078324117"
 translation: machine
 ---
 
@@ -161,28 +161,28 @@ Quando o host de terminais não pode ser alcançado, um toast (com contagem se r
 - o toast de queda só fica enquanto o host está realmente inacessível: uma falha de menos de 3 segundos (o momento de uma troca ao vivo) não mostra nada, e `host://reconnected` ou uma listagem de terminais bem-sucedida dispensa o toast e o aviso do painel _Host de terminais inacessível_.
 - os códigos de saída dos programas adotados por uma troca vêm do kqueue (`NOTE_EXITSTATUS`) no macOS, registrado na adoção; onde isso não existe, a saída ainda é detectada, mas o código dela é informado como desconhecido.
 
-### A moldura: uma lógica para os dois workspaces
+### A moldura: o projeto é o lugar
 
-Projetos e Crew são a mesma tela com conteúdo diferente. Quem aprendeu uma encontra tudo na outra sem procurar. As duas barras são montadas com `apps/desktop/src/lib/shell/side/`; o `shell.test.ts` de lá e a cena `shell-pair` da galeria as prendem a esta tabela.
+Há uma janela só: a barra lateral tem os seus projetos, e nela estão os crewmates, os servidores e os seus terminais. Não existe um workspace separado para o Crew. A barra lateral é montada de `apps/desktop/src/lib/shell/side/` e `apps/desktop/src/lib/place/`.
 
-| O quê | Onde e em que forma, nas duas | Por quê |
+| O quê | Onde | Por quê |
 |---|---|---|
-| Ir para o outro workspace | Uma troca de duas partes com nomes, **Projetos** e **Crew**, no topo. Sem trilho na borda da janela, sem "Voltar aos projetos" | Um só caminho, sempre na tela, que diz onde você está |
-| Encontrar | Um campo abaixo da troca filtra a lista; a tecla de atalho ao lado abre a paleta | Um campo com texto ensina; uma lupa sozinha não |
-| Lugares | Linhas com ícone e nome (Agentes; Chat, Board, Precisa de você, Organização) | Ícone sem nome não ensina nada |
-| Adicionar | Um **+** tracejado no fim da faixa acima de Configurações (Adicionar projeto / Encontrar projetos, no fim dos ícones de projeto; Novo crewmate, ao lado do servidor do crew) | Fica ao lado do que ele aumenta |
-| Configurações | Uma linha com nome, embaixo à esquerda. Abre as Configurações do app (no Crew, na página do Crew) | A mesma palavra abre o mesmo tipo de coisa. A página de um servidor do crew fica no menu do servidor |
-| Status | Na linha a que se refere, em palavras quando pede algo. Acima de Configurações só o que há para decidir (atualização, host de terminal, servidor do crew) | Cor ou ícone sozinho não se lê |
-| Notificações | O sino, primeira das ações de todo cabeçalho da coluna principal | Um lugar só para olhar |
-| Cabeçalho | O que é, seu estado, depois as ações | Lido da esquerda para a direita |
+| Um projeto | A linha dele. Clicar no nome do projeto aberto abre a **página** dele | Um lugar responde quem faz o quê |
+| Participantes | Debaixo do projeto aberto: **Pessoas** (num servidor compartilhado) e **Crewmates**, depois os seus terminais, chats e agentes, pelo computador em que rodam | Quem está aqui, antes do que está rodando |
+| Outros crewmates | No fim da lista, recolhidos: os que não participam de nenhum projeto deste computador | Ninguém se perde |
+| Adicionar | Um **+** na linha do projeto aberto; o **+** de uma seção aparece com o ponteiro ou o teclado sobre ela | Um jeito só de adicionar |
+| Esperando por você | Um lugar só, mostrado quando algo espera: os seus agentes e todos os crewmates | Uma lista |
+| Board | Um lugar, quando há um crew | Todas as tarefas dos crewmates |
+| Computadores e servidores | Uma linha com nome acima de Configurações | Onde as coisas rodam tem uma página |
+| Configurações | Uma linha com nome, embaixo à esquerda | A mesma palavra abre a mesma coisa |
 
-**Peças.** Uma linha tem 30 px (13 px, peso 500); a de um crewmate ganha um rosto e uma segunda linha, a de uma worktree, a branch. Um título de seção tem 11 px, peso 650, caixa normal, com seta e contagem à direita. Há um só estado selecionado: um tom com uma barra de 2 px à esquerda. A cor segue uma regra, não a tela: a linha que é de um projeto (o projeto e suas worktrees) usa a cor do projeto; um lugar e um crewmate usam a cor de destaque. Os lugares terminam com um espaço e um fio antes do que vem listado abaixo. A contagem fica à direita da linha; a do que espera por você é âmbar. O texto nunca fica abaixo de 10 px, não se usam versaletes, e linhas não viram cartões.
+**A página do projeto**, de cima para baixo: o objetivo (a missão de um grupo do crew, quando há), **Esperando por você** com os botões de resposta, **Trabalhando agora** (uma linha por trabalho, os seus primeiro, com a linha ao vivo e onde roda), uma caixa que inicia um agente com o que você escrever, e **A seguir** e **Feito hoje**, recolhidos. Sozinho, sem crew, não há seção de equipe; a página diz uma vez como ter o primeiro crewmate.
 
-**O primeiro imediato** é a primeira linha do crew, marcada com uma estrela e duas linhas do que diz. Não tem cartão próprio: um cartão colorido parece selecionado, e a moldura tem um só estado selecionado.
+**A página de um crewmate** é a conversa dele, com o que ele faz **agora** e o que vem **depois, em ordem** debaixo do cabeçalho.
 
-**Ordem.** O crew mantém a ordem da pessoa, e ⌘1…⌘9 a seguem: um crewmate que passa a esperar não pula para o topo. A contagem em **Precisa de você** diz quantos esperam, e esse lugar lista todos.
+**Partes.** Uma linha tem 30 px (13 px, peso 500); a de um worktree soma a branch, e um crewmate debaixo de um projeto ocupa uma linha só: rosto, nome e o que está fazendo. Há um estado selecionado só: um fundo com uma barra de 2 px à esquerda. A contagem fica à direita da linha; a do que espera por você é âmbar.
 
-**Uma vez por tela.** "Precisa de você" é contado no lugar que o lista e dito na linha ou no cartão onde se responde. Nenhuma outra pílula, faixa ou linha repete a contagem. A troca em Projetos mostra a contagem do crew, e um ponto no botão que mostra a barra oculta também, porque nesses casos o lugar não está na tela.
+**Ordem.** ⌘1…⌘9 com um crewmate na tela seguem a barra lateral: os crewmates do projeto aberto e depois os outros.
 
 ### Inicialização
 

@@ -17,7 +17,7 @@
 		if (from) void choose(choiceKey(from), computer);
 	}
 
-	function confirm(choice: RunChoice) {
+	function useThatOne(choice: RunChoice) {
 		if (!from || !choice.suggestion) return;
 		void confirmSame(sameKey(from, choice.computer.id), choice.suggestion.id).then(() =>
 			pick(choice.computer.id),
@@ -43,7 +43,7 @@
 </DropdownMenuRadioGroup>
 {#each r.choices.filter((c) => live(c) && !c.project) as choice (choice.computer.id)}
 	{#if choice.suggestion}
-		<DropdownMenuItem onclick={() => confirm(choice)}>
+		<DropdownMenuItem onclick={() => useThatOne(choice)}>
 			{#snippet icon()}<Check />{/snippet}
 			{m.computers_run_same_project({ name: choice.computer.name })}
 		</DropdownMenuItem>

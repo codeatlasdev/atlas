@@ -1,8 +1,7 @@
 <script lang="ts">
 	import Lazy from "#lib/components/Lazy.svelte";
 	/**
-	 * A project: its icon, name, live status. The active one also acts as its own `main` row
-	 * when it has no other worktrees (a lone "main" child would be redundant).
+	 * A project: its icon, name, live status. The open one's name is the door to its page.
 	 */
 	import { ChevronRight, Ellipsis, Pin, Plus } from "@lucide/svelte";
 	import RowMore from "#lib/components/RowMore.svelte";
@@ -26,32 +25,34 @@
 	const live = $derived(store.live[r.id]);
 	const twin = $derived(twinHint(r, store.projects));
 	const kids = $derived(sidebar.kids(r.id));
-	const solo = $derived(kids.length === 0);
 	const w = $derived(ws.worktree(r.id));
 	const up = $derived(live?.services.filter((s) => s.state === "running").length ?? 0);
 	const open = $derived(!!sidebar.openRepos[r.id]);
+	/** The "+" inside the row is its own control: it never opens the project. */
+	const fromAdd = (e: Event) => e.target instanceof Element && !!e.target.closest(".add");
 	/** The `…` button: right-click on the row opens the same menu through it. */
 	let menuTrigger: HTMLButtonElement | undefined = $state();
 
-	/** The active project with worktrees only selects; everything else switches to it. */
+	/** The open project's name is its page; another project is switched to, as always. */
+	const page = $derived(active && ws.view === "project");
 	function activate() {
-		if (active && !solo) shell.select(r.id);
+		if (active && !r.missing) ws.view = "project";
 		else shell.switchTo(r.id);
 	}
 </script>
 
 <div
 	class="project side-row"
-	data-on={(active && solo && ws.view === "worktree" && store.selected === r.id) || undefined}
+	data-on={page || undefined}
 	class:current={active}
 	class:missing={!!r.missing}
 	title={r.missing ? m.sidebar_not_found_at({ root: r.root }) : undefined}
-	class:selected={active && solo && ws.view === "worktree" && store.selected === r.id}
+	class:selected={page}
 	class:unread={w?.unread}
 	style:--side-accent={shell.accent(r.id)}
 	role="button"
 	tabindex="0"
-	aria-current={active && ws.view === "worktree" && store.selected === r.id ? "true" : undefined}
+	aria-current={page ? "page" : undefined}
 	aria-label={active ? r.name : m.sidebar_project_head_open({ name: r.name })}
 	oncontextmenu={(e) => {
 		e.preventDefault();
@@ -59,8 +60,9 @@
 	}}
 	onmouseenter={() => (sidebar.hovered = r.id)}
 	onmouseleave={() => sidebar.hovered === r.id && (sidebar.hovered = null)}
-	onclick={(e) => fromMenu(e) || activate()}
-	onkeydown={(e) => e.key === "Enter" && !fromMenu(e) && e.target === e.currentTarget && activate()}
+	onclick={(e) => fromMenu(e) || fromAdd(e) || activate()}
+	onkeydown={(e) =>
+		e.key === "Enter" && !fromMenu(e) && !fromAdd(e) && e.target === e.currentTarget && activate()}
 >
 	{#if !active && kids.length}
 		<button
@@ -105,7 +107,7 @@
 				{m.sidebar_project_head_worktrees({ count: kids.length + 1 })}
 			</span>{/if}
 	</span>
-	{#if !r.missing && r.kind !== "folder"}
+	{#if !active && !r.missing && r.kind !== "folder"}
 		<button
 			class="hover-btn"
 			aria-label={m.sidebar_project_head_new_worktree()}
@@ -122,6 +124,16 @@
 		{#snippet icon()}<Ellipsis size={13} />{/snippet}
 		<RowMenu p={r} {w} {onAgent} />
 	</RowMore>
+	{#if active && !r.missing}
+		<!-- Last: the "…" that appears with the pointer must not push it from under it. -->
+		<!-- The open project's one "+", always there. -->
+		<span class="add">
+			<!-- The menu loads after the first screen; the same button stands there meanwhile, so nothing moves. -->
+			<Lazy load={() => import("#lib/place/AddMenu.svelte")} props={{ project: r }}>
+				{#snippet pending()}<span class="plus main" aria-hidden="true"><Plus size={13} /></span>{/snippet}
+			</Lazy>
+		</span>
+	{/if}
 </div>
 
 <style>
@@ -139,6 +151,22 @@
 	}
 	.project:hover {
 		color: var(--ca-text-primary);
+	}
+	.add {
+		display: inline-flex;
+		flex: none;
+	}
+	/* The size is said here too: the menu's own styles arrive with its code. */
+	.add :global(.plus.main) {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: var(--ca-vibrancy-fill);
 	}
 	.project.current {
 		color: var(--ca-text-primary);

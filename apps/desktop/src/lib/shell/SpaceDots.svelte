@@ -14,6 +14,7 @@
 	import { projectMenuItems } from "./projectMenu.ts";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	/**
 	 * Arc's space strip: one icon per project in use (`shell.spaces`) at the bottom of the sidebar, on one line that
@@ -63,8 +64,15 @@
 		const i = named ? shell.spaceIds.indexOf(named.id) : -1;
 		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
 	});
+	/** A project on another computer is never named as if it were here. */
+	const called = (s: { name: string; computer?: string }) =>
+		[s.name, computers.elsewhere(s.computer)?.name].filter(Boolean).join(" · ");
 	const title = $derived(
-		adding ? m.shell_home_no_project_add_project() : (named?.name ?? m.shell_chrome_space_dots_projects()),
+		adding
+			? m.shell_home_no_project_add_project()
+			: named
+				? called(named)
+				: m.shell_chrome_space_dots_projects(),
 	);
 	const titleKeys = $derived(adding ? liveShortcut("atlas::AddProject") : namedKeys);
 	const inTabOrder = $derived(
@@ -201,7 +209,7 @@
 								role="tab"
 								tabindex={s.id === inTabOrder ? 0 : -1}
 								aria-selected={on}
-								aria-label={s.name}
+								aria-label={called(s)}
 								onclick={() => shell.switchTo(s.id)}
 								oncontextmenu={(e) => {
 									e.preventDefault();
@@ -212,6 +220,7 @@
 								onfocus={() => (roving = pointed = s.id)}
 							>
 								<ProjectIcon id={s.id} size={22} ring={on} />
+								{#if computers.elsewhere(s.computer)}<span class="there" aria-hidden="true"></span>{/if}
 								<span class="name">{s.name}</span>
 							</button>
 						{/each}
@@ -361,6 +370,7 @@
 		--fade-right: 28px;
 	}
 	.space {
+		position: relative;
 		display: grid;
 		flex: none;
 		justify-items: center;
@@ -403,5 +413,17 @@
 		.spaces {
 			scroll-behavior: smooth;
 		}
+	}
+	/* A small screen on the corner: this project is on another computer. */
+	.there {
+		position: absolute;
+		top: 2px;
+		right: 7px;
+		width: 9px;
+		height: 7px;
+		box-sizing: border-box;
+		border: 1.5px solid var(--ca-text-primary);
+		border-radius: 2px;
+		background: var(--ca-surface-base);
 	}
 </style>

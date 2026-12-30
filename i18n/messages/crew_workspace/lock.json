@@ -68,7 +68,7 @@
     "crew_workspace_empty_connecting": "20fe84dd0df7",
     "crew_workspace_empty_no_server": "7a1f00f6d574",
     "crew_workspace_empty_nobody": "1f6e39f33c70",
-    "crew_workspace_empty_recruit_a_crewmate": "7d87c1c474e5",
+    "crew_workspace_empty_recruit_a_crewmate": "11c7bced249f",
     "crew_workspace_github_accounts_check_failed": "c5ae75bc5549",
     "crew_workspace_github_accounts_connecting": "c461411bac27",
     "crew_workspace_github_accounts_disconnect": "1e4aa002d81c",
@@ -90,12 +90,6 @@
     "crew_workspace_model_picker_no_match": "a49d9e14fc2f",
     "crew_workspace_model_picker_search": "a96b1c4399c6",
     "crew_workspace_model_picker_type_id": "d031fc43e5cf",
-    "crew_workspace_palette_crew_and_commands": "41915b22f0f6",
-    "crew_workspace_palette_crew_search": "e16d1914d73b",
-    "crew_workspace_palette_keyboard_shortcuts": "fc18926f9bd9",
-    "crew_workspace_palette_no_results_for_query": "372f69faf237",
-    "crew_workspace_palette_search_crewmates_and_commands": "f3230f67f24c",
-    "crew_workspace_palette_tour": "c23ecb4f220e",
     "crew_workspace_pause_banner_paused": "eeed1409cb49",
     "crew_workspace_pause_banner_paused_server": "4e684480d3b6",
     "crew_workspace_pause_banner_resume": "77f38f38bc77",
@@ -115,7 +109,6 @@
     "crew_workspace_usage_sparkline_tokens": "b122e37483d3",
     "crew_workspace_view_bar_board": "3a642ea0d77e",
     "crew_workspace_view_bar_board_view": "0cd81561aeed",
-    "crew_workspace_view_bar_chat": "0adf70d5dd00",
-    "crew_workspace_view_bar_chat_view": "0d8a10fc9e19"
+    "crew_workspace_view_bar_chat": "0adf70d5dd00"
   }
 }

@@ -9,6 +9,7 @@
 	import { hostCall } from "#lib/host.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
+	import { onPairingEnded } from "#lib/components/pairing/pairingEnded.ts";
 	import PairCard from "#lib/components/mobile/PairCard.svelte";
 	import PairHelp from "#lib/components/mobile/PairHelp.svelte";
 	import PhoneRow from "#lib/components/mobile/PhoneRow.svelte";
@@ -29,6 +30,7 @@
 	let starting = $state(false);
 	let startError = $state<string | null>(null);
 	let justPaired = $state<string | null>(null);
+	let ended = $state(false);
 	const clk = useNow(1000);
 
 	async function load() {
@@ -52,6 +54,13 @@
 
 	const hold = useHold();
 	onMount(() => hold(load()));
+	onMount(() =>
+		onPairingEnded(undefined, () => {
+			if (!pairing) return;
+			pairing = null;
+			ended = true;
+		}),
+	);
 
 	// A live code: look every second, so the phone appears the moment it connects. Always: every few seconds, so
 	// "connected now" and "last seen" stay true while the pane is open.
@@ -70,6 +79,7 @@
 		starting = true;
 		startError = null;
 		justPaired = null;
+		ended = false;
 		try {
 			pairing = { p: await hostCall<PairStart>("mobile_pair_start"), at: Date.now() };
 		} catch (e) {
@@ -87,7 +97,15 @@
 <HostNotice part="phone" />
 
 <Group title={m.settings_agents_mobile_title()} description={m.settings_agents_mobile_description()}>
-	<PairCard {pairing} now={clk.now} busy={starting} error={startError} paired={justPaired} onstart={pair} />
+	<PairCard
+		{pairing}
+		now={clk.now}
+		busy={starting}
+		error={startError}
+		paired={justPaired}
+		{ended}
+		onstart={pair}
+	/>
 	<PairHelp pairing={pairing && left > 0 ? pairing.p : null} />
 </Group>
 

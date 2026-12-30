@@ -9,7 +9,6 @@ export const EXCEPTIONS: Record<string, string> = {
 	"apps/desktop/src/lib/components/GpuTerminal.svelte .sink": "invisible keyboard sink of the GPU terminal",
 	"apps/desktop/src/lib/crew/profile/InlineField.svelte .inline": "edit in place: reads as text until hovered or focused",
 	"apps/desktop/src/lib/components/Palette.svelte input": "command line of the palette: the palette itself is the box",
-	"apps/desktop/src/lib/crew/CrewPalette.svelte .pal-search__input": "command line of the palette: the palette itself is the box",
 	"apps/desktop/src/routes/shots/editor/+page.svelte .text-edit": "text typed straight onto the screenshot, drawn as the annotation",
 };
 

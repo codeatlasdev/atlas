@@ -42,7 +42,7 @@ beforeEach(() => {
 	ws.doc.groups = [];
 	ws.doc.layouts = {};
 	ws.doc.selected = "w1";
-	ws.appMode = "crew";
+	ws.view = "crew";
 	ptys = [];
 	taskTerminal.open = null;
 });
@@ -56,14 +56,14 @@ describe("openTaskTerminal", () => {
 		expect(taskTerminal.of("ssh:crew@box", "c2")).toBeNull();
 		expect(ws.doc.tabs).toEqual([]);
 		expect(ws.doc.selected).toBe("w1");
-		expect(ws.appMode).toBe("crew");
+		expect(ws.view).toBe("crew");
 	});
 
 	test("a pty of the same pane on another server, or one that already exited, is not the task's terminal", async () => {
 		ptys = [pty({ host: "local" }), pty({ exited: { code: 0 } })];
 		await openTaskTerminal("ssh:crew@box", ada, task);
 		expect(taskTerminal.open).toBeNull();
-		expect(ws.appMode).toBe("crew");
+		expect(ws.view).toBe("crew");
 	});
 
 	test("a headless engine's task has no terminal to open", async () => {

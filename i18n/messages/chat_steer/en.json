@@ -1,0 +1,5 @@
+{
+	"chat_steer_hint": "Enter adds it to the running reply, {key} queues it",
+	"chat_steer_placeholder": "Tell it something while it works",
+	"chat_steer_send": "Add to the running reply"
+}

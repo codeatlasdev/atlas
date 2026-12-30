@@ -824,6 +824,20 @@ fn about_this_computer(host: &str, ev: &Value) -> bool {
     host == LOCAL || ev["ev"] != "machine_pressure"
 }
 
+/// Crew pushes name no server. What hostd says of itself, or of the pairing code it shows, means nothing without one:
+/// two screens may each be showing a code.
+fn named_by_host(host: &str, ev: &Value) -> Option<Value> {
+    matches!(
+        ev["ev"].as_str(),
+        Some("hostd_upgrading" | "hostd_health" | "pairing_ended")
+    )
+    .then(|| {
+        let mut named = ev.clone();
+        named["host"] = json!(host);
+        named
+    })
+}
+
 /// Register a connected client and pump its events until it disconnects.
 pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
     let hub = app.state::<Arc<HostHub>>().inner().clone();
@@ -898,13 +912,9 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         if host == LOCAL && ev["ev"] == "pty_exit" {
             hub.drop_pty(app, ev["pty"].as_str().unwrap_or_default());
         }
-        // Crew pushes name no server, and what hostd says of itself means nothing without one.
-        if ev["ev"] == "hostd_upgrading" || ev["ev"] == "hostd_health" {
-            let mut named = Value::clone(&ev);
-            named["host"] = json!(host);
-            forward(app, &named);
-        } else {
-            forward(app, &ev);
+        match named_by_host(host, &ev) {
+            Some(named) => forward(app, &named),
+            None => forward(app, &ev),
         }
     }
     hub.set(host, None).await;
@@ -1597,6 +1607,17 @@ pub async fn host_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_that_ended_names_the_server_whose_code_it_was() {
+        let ev = json!({"ev": "pairing_ended", "kind": "pair", "reason": "tries"});
+        for host in [LOCAL, "ssh:me@ship"] {
+            let named = named_by_host(host, &ev).expect("pairing_ended is named");
+            assert_eq!(named["host"], host);
+            assert_eq!(named["reason"], "tries");
+        }
+        assert!(named_by_host(LOCAL, &json!({"ev": "pty_exit"})).is_none());
+    }
 
     #[test]
     fn a_crew_servers_memory_pressure_is_not_passed_on() {

@@ -22,7 +22,9 @@ class Mail {
 	listen() {
 		if (this.#listening) return;
 		this.#listening = true;
-		void listen<{ event?: string; mail?: AgentMail }>("host://event", (e) => {
+		void listen<{ ev?: string; on?: boolean; event?: string; mail?: AgentMail }>("host://event", (e) => {
+			// The switch was pressed somewhere else (another window, the CLI).
+			if (e.payload.ev === "mail_quiet") return void (this.quiet = !!e.payload.on);
 			if (e.payload.event !== "agent_mail" || !e.payload.mail) return;
 			this.put(e.payload.mail);
 		});

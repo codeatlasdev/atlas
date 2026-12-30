@@ -159,28 +159,28 @@ When the terminal host cannot be reached, one toast (with a count if it repeats)
 - the outage toast only stays while the host is really unreachable: a failure shorter than 3 seconds (the moment of a live handoff) shows nothing, and `host://reconnected` or a successful terminal list dismisses a toast and the pane notice _Terminal host not reachable_.
 - exit codes of programs adopted by a takeover come from kqueue (`NOTE_EXITSTATUS`) on macOS, registered at adoption; where that is unavailable the exit is still detected but its code is reported as unknown.
 
-### The shell: one logic for both workspaces
+### The shell: the project is the one place
 
-Projects and Crew are the same screen with different content. Someone who learned one finds everything in the other without looking. Both sidebars are built from `apps/desktop/src/lib/shell/side/`; `shell.test.ts` there and the gallery scene `shell-pair` hold them to this table.
+There is one window: the sidebar holds your projects, and crewmates, servers and your own terminals are in it. There is no separate workspace for the Crew. The sidebar is built from `apps/desktop/src/lib/shell/side/` and `apps/desktop/src/lib/place/`.
 
-| What | Where and in what form, in both | Why |
+| What | Where | Why |
 |---|---|---|
-| Go to the other workspace | A two-part switch with names, **Projects** and **Crew**, at the top. No rail at the window's edge, no "Back to projects" | One way, always on screen, that says where you are |
-| Find | A field under the switch filters the list below; the jump key beside it opens the palette | A labelled field teaches; a lone magnifier does not |
-| Places | Rows with icon and name (Agents; Chat, Board, Needs you, Organization) | An icon without a name teaches nothing |
-| Add | A dashed **+** tile at the end of the strip above Settings (Add project / Find projects, at the end of the project icons; New crewmate, beside the crew server) | It sits beside what it adds to |
-| Settings | A named row, bottom left. It opens the app's Settings (in the Crew, on its Crew page) | The same word opens the same kind of thing. A crew server's own page stays in the server menu |
-| Status | On the row it is about, in words when it asks for something. Above Settings only what there is to decide (update, terminal host, crew server) | A colour or an icon alone is not read |
-| Notifications | The bell, first of the actions of every header of the main column | One place to look |
-| Header | What this is, its state, then actions | Read left to right |
+| A project | Its row. Clicking the open project's name opens its **page** | One place answers who does what |
+| Participants | Under the open project: **People** (on a shared server) and **Crewmates**, then your terminals, chats and agents, by the computer they run on | Who is here, before what is running |
+| Other crewmates | At the end of the list, folded: the ones that take part in no project of this computer | Nobody is lost |
+| Add | One **+** on the open project's row; a section's own **+** shows with the pointer or the keyboard on it | One way to add something |
+| Waiting for you | One place, shown when something waits: your agents and every crewmate | One list |
+| Board | A place, when there is a crew | All tasks across crewmates |
+| Computers and servers | A named row above Settings | Where things run has one page |
+| Settings | A named row, bottom left | The same word opens the same thing |
 
-**Parts.** A row is 30 px (13 px, weight 500); a crewmate's row adds a face and a second line, a worktree's a branch. A section title is 11 px, weight 650, normal case, with a chevron and a count at the right. There is one selected state: a tint with a 2 px bar on the left. Its colour is the rule, not the screen: a row that belongs to a project (the project, its worktrees) takes that project's colour; a place and a crewmate take the accent. The places end with one gap and a hairline before what is listed under them. A count is at the right of its row; a count of what waits for you is amber. Text never goes below 10 px, small capitals are not used, and rows are not boxed in cards.
+**The project's page**, top to bottom: the goal (a crew group's mission, when it has one), **Waiting for you** with its answer buttons, **Working now** (one row per piece of work, yours first, with its live line and where it runs), a box that starts an agent with what you type, then **Next** and **Done today**, folded. Alone, with no crew, it has no team section; it says once how to get a first crewmate.
 
-**The first mate** is the first row of the crew, marked with a star and two lines of what it says. It has no card of its own: a tinted card reads as selected, and the shell has one selected state.
+**A crewmate's page** is its conversation, with what it is doing **now** and what comes **then, in order** under its header.
 
-**Order.** The crew keeps the person's order, and ⌘1…⌘9 follow it: a crewmate that starts to wait does not jump to the top. The count on **Needs you** says how many wait, and that place lists them all.
+**Parts.** A row is 30 px (13 px, weight 500); a worktree's adds a branch, and a crewmate under a project is one line: face, name and what it is doing. There is one selected state: a tint with a 2 px bar on the left. A count is at the right of its row; a count of what waits for you is amber.
 
-**Once per view.** "Needs you" is counted on the place that lists it, and said on the row or card where it is answered. No second pill, strip or line repeats the count. The projects switch shows the crew's count, and a dot on the button that shows a hidden sidebar does, because neither has the place on screen.
+**Order.** ⌘1…⌘9 with a crewmate on screen follow the sidebar: the open project's crewmates, then the others.
 
 ### Startup
 

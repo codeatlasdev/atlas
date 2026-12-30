@@ -216,7 +216,7 @@ class CrewStore {
 	]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
-	/** The sidebar's order (first mate, then the list as shown), published by CrewWorkspace for ⌘1…⌘9. */
+	/** The sidebar's order (first mate, then the list as shown), published by the sidebar (place/order.svelte.ts) for ⌘1…⌘9. */
 	sidebarOrder = $state<{ hostKey: string; crewmateId: string }[]>([]);
 	/** A task the chat should scroll to and flash once it shows (set by a Board card); cleared by the chat. */
 	focusTask = $state<string | null>(null);
@@ -1933,9 +1933,19 @@ class CrewStore {
 }
 
 export const crew = new CrewStore();
-// The sidebar's badge reads this number, not the store (`crewWaiting.svelte.ts`).
+// The sidebar's badge and ⌘K read these, not the store (`crewWaiting.svelte.ts`).
 $effect.root(() => {
 	$effect(() => {
 		crewWaiting.count = crew.waitingCount;
+	});
+	$effect(() => {
+		crewWaiting.mates = crew.activeCrewmates.map(({ hostKey, crewmate }) => ({
+			hostKey,
+			id: crewmate.id,
+			name: crewmate.name,
+			role: crewmate.role,
+			look: crewmate.look,
+			rank: crewmate.state === "needs_you" ? 0 : crewmate.state === "working" ? 1 : 2,
+		}));
 	});
 });

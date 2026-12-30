@@ -7,9 +7,13 @@
 		shortcut?: string;
 		/** Inline SVG markup shown before the label. */
 		icon?: string;
+		/** A crewmate's face instead of `icon`. */
+		face?: { seed: string; look?: unknown };
 		/** Repo id: shows that project's identity tile instead of `icon`. */
 		project?: string;
 		/** `split`: Shift-Enter (open beside). */
+		/** Listed before the other matches, lowest first (what waits for the person, then what is working). */
+		rank?: number;
 		run: (split: boolean) => void;
 	}
 
@@ -26,6 +30,7 @@
 	import { CornerDownLeft, ArrowUpDown } from "@lucide/svelte";
 	import { Kbd } from "@codeatlasdev/ui";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -63,7 +68,7 @@
 			? base
 					.map((it) => ({ it, s: fuzzy(q, it.label, it.description) }))
 					.filter((x) => x.s > 0)
-					.sort((a, b) => b.s - a.s)
+					.sort((a, b) => (a.it.rank ?? 2) - (b.it.rank ?? 2) || b.s - a.s)
 					.map((x) => x.it)
 			: base;
 		return [...scored.slice(0, PALETTE_LIMIT), ...(dynamic?.(q) ?? [])];
@@ -119,7 +124,12 @@
 						onmouseenter={() => (sel = i)}
 						onclick={(e) => run(i, e.shiftKey)}
 					>
-						{#if it.project}<span class="ico">
+						{#if it.face}<span class="ico face">
+								<Lazy
+									load={() => import("#lib/crew/CrewmateFace.svelte")}
+									props={{ ...it.face, state: "idle" as const, size: 18 }}
+								/>
+							</span>{:else if it.project}<span class="ico">
 								<ProjectIcon id={it.project} size={18} />
 							</span>{:else if it.icon}<span class="ico">{@html it.icon}</span>{/if}
 						<span class="label">
@@ -227,8 +237,15 @@
 		width: 16px;
 		height: 16px;
 	}
+	/* A face is drawn low in its box: a pixel up puts it on the middle of the name's capitals. */
+	.face {
+		position: relative;
+		top: -1px;
+	}
 	.label {
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.desc {
 		flex: 1;

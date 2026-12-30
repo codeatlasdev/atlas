@@ -1,0 +1,44 @@
+{
+	"place_add": "New in this project…",
+	"place_add_person": "Invite a person",
+	"place_answer": "Answer",
+	"place_ask_placeholder": "What should be done now?",
+	"place_asked": "asked",
+	"place_atlas_version": "Atlas {version}",
+	"place_command_crew": "Go to a crewmate",
+	"place_command_project": "Project page",
+	"place_computers_connect_ready": "Connect a server that already runs Atlas",
+	"place_computers_more": "More for every server",
+	"place_computers_title": "Computers and servers",
+	"place_done_title": "Done today",
+	"place_first_crewmate": "Create the first one",
+	"place_group_crewmates": "Crewmates",
+	"place_in_order": "Then, in order",
+	"place_invite_body": "A crewmate takes care of pull requests, CI or whatever you ask, also when you are not there.",
+	"place_next_title": "Next",
+	"place_nothing_running": "Nothing is running in this project.",
+	"place_now": "Now",
+	"place_open_workbench": "Terminals and files",
+	"place_other_crewmates": "Other crewmates",
+	"place_people": "People",
+	"place_profile_of": "View profile: {name}",
+	"place_rename_of": "Rename {name}",
+	"place_server_lives": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} crewmate lives here",
+				"countPlural=*": "{count} crewmates live here"
+			}
+		}
+	],
+	"place_this_computer": "This computer",
+	"place_work": "Terminals and chats",
+	"place_working_title": "Working now"
+}

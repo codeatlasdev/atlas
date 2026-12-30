@@ -11,13 +11,13 @@ import { ws } from "#lib/stores/workspace.svelte.ts";
 
 /**
  * ⌘W: closes what is on screen, from the innermost out, and never anything that is not. With nothing to close (Agents,
- * the Dashboard, the Crew's start) it does nothing; it never closes the window.
+ * a project's page, "waiting for you", the crew's start) it does nothing; it never closes the window.
  */
 export async function closeOnScreen() {
 	// A menu, popover, dialog, sheet or drawer of the kit; one that refuses Escape still covers what is behind it.
 	if (dismissTopLayer() || modalOpen()) return;
 	// The Crew tour has no Escape of its own.
-	if (crewOnboarding.open && ws.appMode === "crew") return void (crewOnboarding.open = false);
+	if (crewOnboarding.open) return void (crewOnboarding.open = false);
 	// Sheets drawn by the app (the tour, the picture viewers) close on their own Escape.
 	const sheet = [...document.querySelectorAll('[aria-modal="true"]')]
 		.filter((el) => !el.closest("[hidden], [inert]"))

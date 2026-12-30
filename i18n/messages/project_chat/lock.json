@@ -34,6 +34,13 @@
     "project_chat_stop_now": "b33717a7c29b",
     "project_chat_toggle": "83595977742c",
     "project_chat_waiting_turn": "8cc514a86106",
+    "project_chat_where": "8ca4947e43cb",
+    "project_chat_where_branch": "20f84e7d1345",
+    "project_chat_where_branch_hint": "dbe721328552",
+    "project_chat_where_creating": "f279f1cf2ff5",
+    "project_chat_where_here": "b36bed214b58",
+    "project_chat_where_new": "cfcab906cc38",
+    "project_chat_where_on": "3ec1bcba6d4a",
     "project_chat_working_choice": "5dbe68517a21"
   }
 }

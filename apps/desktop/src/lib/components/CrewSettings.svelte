@@ -1,13 +1,10 @@
 <script lang="ts">
 	/**
-	 * Settings > Atlas Crew: what belongs to THIS computer (the list of crew servers, adding one, the dictation key, the
-	 * sounds, the celebrations, the tour). Nothing here writes to a server: each server's own settings are a page of the
-	 * Crew workspace, one server at a time (`crew/settings/serverPage/`), which "Open settings" goes to. The dialog already
-	 * titles the page "Atlas Crew": there is no second title here.
+	 * Settings > Atlas Crew: what belongs to THIS computer (the dictation key, the
+	 * sounds, the celebrations, the tour). Nothing here writes to a server: the crew servers are on the Computers page, and each server's own settings are a page of the
+	 * Crew workspace. The dialog already titles the page "Atlas Crew": there is no second title here.
 	 */
-	import { Button, Select, Switch, TextField, toast } from "@codeatlasdev/ui";
-	import { marked } from "#lib/shell/notice.svelte.ts";
-	import { errText } from "#lib/api.ts";
+	import { Button, Select, Switch } from "@codeatlasdev/ui";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import SoundRow from "#lib/crew/settings/SoundRow.svelte";
@@ -16,99 +13,21 @@
 	import { crewLife } from "#lib/crew/life.svelte.ts";
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let addServer = $state("");
-	let addName = $state("");
-	let adding = $state(false);
-
-	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
-
-	const statusText = (h: (typeof remoteServers)[number]) => {
-		const c = crew.connOf(h);
-		const state =
-			c === "ok"
-				? m.settings_agents_crew_status_online()
-				: c === "updating"
-					? m.crew_workspace_sidebar_footer_server_updating()
-					: c === "unreachable"
-						? m.crew_workspace_sidebar_footer_server_unreachable()
-						: m.crew_workspace_sidebar_footer_server_connecting();
-		return h.paused ? `${state} · ${m.crew_workspace_sidebar_footer_paused()}` : state;
-	};
-
-	async function doAddServer() {
-		const target = addServer.trim();
-		if (!target) return;
-		adding = true;
-		try {
-			const name = addName.trim() || target.split("@").pop() || target;
-			await crew.addServer(target, name);
-			addServer = "";
-			addName = "";
-			marked("added").success(m.settings_agents_crew_added({ name }));
-		} catch (e) {
-			toast.error(errText(e));
-		} finally {
-			adding = false;
-		}
+	/** The crew servers are listed, added and set up on the Computers page: one list, not two. */
+	function openComputers() {
+		updates.open = false;
+		ws.view = "computers";
 	}
 </script>
 
-<div data-setting="crew-servers">
-	<Group title={m.settings_registry_crew_group_crew_servers()} description={m.crew_settings_servers_hint()}>
-		{#each remoteServers as h (h.key)}
-			<Row label={crewServerLabel(h.name)} description={statusText(h)}>
-				<Button
-					size="sm"
-					variant="outlined"
-					onclick={() => updates.openCrewServer({ hostKey: h.key })}
-					aria-label={m.crew_settings_servers_open_named({ name: crewServerLabel(h.name) })}
-				>
-					{m.crew_settings_servers_open()}
-				</Button>
-			</Row>
-		{:else}
-			<Row label={m.crew_settings_servers_none()} description={m.settings_agents_crew_description()} />
-		{/each}
-	</Group>
-</div>
-
-<Group title={m.settings_agents_crew_add_server()}>
-	<Row
-		id="crew-add"
-		label={m.settings_agents_crew_target()}
-		description={m.settings_agents_crew_target_description()}
-		stack
-	>
-		<div class="add-form">
-			<!-- i18n-ignore: an example user@host, not prose -->
-			<div class="field">
-				<TextField
-					label={m.settings_agents_crew_target()}
-					hideLabel
-					placeholder="atlas-crew@server"
-					bind:value={addServer}
-					onkeydown={(e) => e.key === "Enter" && void doAddServer()}
-				/>
-			</div>
-			<div class="field">
-				<TextField
-					label={m.settings_agents_crew_display_name()}
-					hideLabel
-					placeholder={m.settings_agents_crew_display_name_optional()}
-					bind:value={addName}
-					onkeydown={(e) => e.key === "Enter" && void doAddServer()}
-				/>
-			</div>
-			<Button size="sm" onclick={doAddServer} disabled={adding || !addServer.trim()}>
-				{adding ? m.settings_agents_crew_adding() : m.common_action_add()}
-			</Button>
-		</div>
+<Group title={m.settings_registry_crew_group_crew_servers()}>
+	<Row id="crew-servers" label={m.place_computers_title()} description={m.computers_tab_description()}>
+		<Button size="sm" onclick={openComputers}>{m.common_action_open()}</Button>
 	</Row>
 </Group>
 
@@ -190,16 +109,6 @@
 </Group>
 
 <style>
-	.add-form {
-		display: flex;
-		gap: 8px;
-		flex-wrap: wrap;
-		align-items: center;
-	}
-	.field {
-		flex: 1 1 180px;
-		min-width: 160px;
-	}
 	.key-select {
 		width: 200px;
 	}

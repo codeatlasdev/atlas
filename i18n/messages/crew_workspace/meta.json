@@ -95,12 +95,6 @@
 	"crew_workspace_model_picker_no_match": "Empty state of the model picker: the typed text can still be used as a model id.",
 	"crew_workspace_model_picker_search": "Placeholder of the search field inside the model picker's list.",
 	"crew_workspace_model_picker_type_id": "Placeholder of the model picker when the gateway listed no models.",
-	"crew_workspace_palette_crew_and_commands": "Accessible name of the result list of the crew search.",
-	"crew_workspace_palette_crew_search": "Title of the crew search dialog (read by screen readers; the dialog has no visible title).",
-	"crew_workspace_palette_keyboard_shortcuts": "Command of the crew search: opens the list of keyboard shortcuts.",
-	"crew_workspace_palette_no_results_for_query": "Empty state of the crew search; {query} is what the user typed.",
-	"crew_workspace_palette_search_crewmates_and_commands": "Accessible name of the crew search field.",
-	"crew_workspace_palette_tour": "Palette command that replays the first-run tour of the Crew",
 	"crew_workspace_pause_banner_paused": "Banner over the workspace while the only crew server is paused.",
 	"crew_workspace_pause_banner_paused_server": "Banner over the workspace when one of several crew servers is paused; {server} is its name.",
 	"crew_workspace_pause_banner_resume": "Button of the pause banner: resumes the crew server.",
@@ -120,6 +114,5 @@
 	"crew_workspace_usage_sparkline_tokens": "Tooltip of one bar of the 14-day usage chart: the token count of that day, formatted for the locale.",
 	"crew_workspace_view_bar_board": "Segment and hint of the crew view switcher: the board of tasks. 'Board' stays English, as in the docs.",
 	"crew_workspace_view_bar_board_view": "Accessible name of the Board segment of the view switcher.",
-	"crew_workspace_view_bar_chat": "Segment of the crew view switcher: the chat with a crewmate.",
-	"crew_workspace_view_bar_chat_view": "Accessible name of the Chat segment of the view switcher."
+	"crew_workspace_view_bar_chat": "Segment of the crew view switcher: the chat with a crewmate."
 }

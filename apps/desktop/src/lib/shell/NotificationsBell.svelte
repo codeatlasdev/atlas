@@ -10,7 +10,6 @@
 		const n = agents.inbox.find((x) => x.id === id);
 		if (!n) return;
 		n.read = true;
-		ws.appMode = "ide";
 		ws.view = "worktree";
 		store.selected = n.worktreeId;
 		ws.select(n.worktreeId);

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
@@ -93,6 +93,8 @@ beforeAll(async () => {
 	await crew.init();
 	await until(() => crew.servers.every((h) => h.firstMateCap !== undefined), "the capabilities are read");
 });
+// The pins written here are remembered on this computer: the next file starts with none.
+afterAll(() => localStorage.clear());
 beforeEach(async () => {
 	localStorage.clear();
 	firstMate.reload();

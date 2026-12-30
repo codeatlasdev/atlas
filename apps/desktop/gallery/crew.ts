@@ -61,6 +61,7 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		crewmate_tasks: { tasks },
 		crew_settings_get: { default_approval: "ask", allow_bypass: true },
 		crew_attention: [],
+		crew_run_since: { events: [] },
 		group_list: { groups: [] },
 		crew_voice_status: {},
 		crew_github_status: {},

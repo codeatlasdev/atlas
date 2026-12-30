@@ -2,6 +2,8 @@
 import { toast } from "@codeatlasdev/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { api, errText } from "#lib/api.ts";
+import { m } from "#lib/i18n/m.ts";
+import { promptDialog } from "#lib/stores/ask.svelte.ts";
 import { listen } from "@tauri-apps/api/event";
 import { dedupeBy } from "#lib/dedupe.ts";
 import { computers } from "./computers.svelte.ts";
@@ -25,6 +27,16 @@ export async function load() {
 	} catch (e) {
 		computers.error = errText(e);
 	}
+}
+
+export async function rename(c: Computer) {
+	const name = await promptDialog(m.computers_rename_title(), {
+		value: c.name,
+		confirmLabel: m.common_action_rename(),
+	});
+	if (!name || name === c.name) return;
+	await invoke("computer_rename", { id: c.id, name }).catch((e) => toast.error(errText(e)));
+	await load();
 }
 
 export function retry(id: string) {

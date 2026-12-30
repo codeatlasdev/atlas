@@ -21,7 +21,7 @@ import { startNativeFocus } from "#lib/native/focus.ts";
 import { allNativeSurfaces } from "#lib/native/surface.ts";
 import { host } from "#lib/host.ts";
 import { startErrorHandler } from "#lib/errors/errors.svelte.ts";
-import { loadKeymap, register } from "#lib/keymap.svelte.ts";
+import { loadKeymap, register, type Command } from "#lib/keymap.svelte.ts";
 import { startCtl } from "#lib/ctl.ts";
 import { startAutoCleanup } from "#lib/stores/autoCleanup.svelte.ts";
 import { startMenu } from "#lib/menu.svelte.ts";
@@ -124,6 +124,27 @@ function syncEffects() {
 	});
 }
 
+/**
+ * The shell commands (and their ~100 labels) load right after the first paint: the registry is only read by a key
+ * chord, the palette and the shortcut list, and none of them needs it before the shell shows. The crew's commands,
+ * which have no default key, arrive after them. Returns what takes them all back.
+ */
+function registerLate(): () => void {
+	let stopped = false;
+	const registered: (() => void)[] = [];
+	const add = (commands: () => Command[]) => {
+		if (!stopped) registered.push(register(commands()));
+	};
+	void import("#lib/shell/commands.svelte.ts").then(({ shellCommands }) => {
+		add(shellCommands);
+		void import("#lib/place/commands.ts").then(({ crewCommands }) => add(crewCommands));
+	});
+	return () => {
+		stopped = true;
+		registered.forEach((off) => off());
+	};
+}
+
 export function startSession(): () => void {
 	const fail = (e: unknown) => toast.error(errText(e));
 	let stopped = false;
@@ -164,12 +185,7 @@ export function startSession(): () => void {
 	const stopModalWatch = startModalWatch();
 	loadPrefs().catch(() => {});
 	themes.init().then(offerGhostty, fail);
-	// The shell commands (and their ~100 labels) load right after the first paint: the registry is only read by a key
-	// chord, the palette and the shortcut list, and none of them needs it before the shell shows.
-	let unregister = () => {};
-	void import("#lib/shell/commands.svelte.ts").then(({ shellCommands }) => {
-		if (!stopped) unregister = register(shellCommands());
-	});
+	const unregister = registerLate();
 	const stopThemeCommands = startThemeCommands();
 	hooks.launchAgent = (id, agent, prompt) => agents.launch(id, agent, { prompt });
 	exposeStores(loadingCrew);

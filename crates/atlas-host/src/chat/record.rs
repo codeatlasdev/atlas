@@ -95,6 +95,9 @@ pub(crate) struct Record {
     /// What the next message carries to a new engine: the conversation so far.
     #[serde(default)]
     pub carry: Option<String>,
+    /// The first line of the first message: what a list of chats calls this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// What the person has typed and not sent.
     #[serde(default)]
     pub draft: Option<Message>,
@@ -103,6 +106,12 @@ pub(crate) struct Record {
     /// What a later build of the same version wrote and this one does not know.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// The first line that says something, cut to what a list shows.
+pub(super) fn title_of(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.chars().take(80).collect())
 }
 
 impl Record {

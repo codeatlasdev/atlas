@@ -189,19 +189,13 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"integrations#0#1": () => m.settings_general_links_links(),
 	"integrations#1#0": () => m.settings_general_agent_hooks_agent_hooks(),
 	"integrations#2#0": () => m.computers_yours(),
-	"integrations#2#1": () => m.computers_add_title(),
-	"integrations#2#2": () => m.computers_share_title(),
-	"integrations#2#3": () => m.computers_access_title(),
-	"integrations#2#4": () => m.computers_ssh_title(),
-	"integrations#2#5": () => m.settings_registry_integrations_group_remote_projects(),
 	"integrations#3#0": () => m.settings_registry_integrations_group_pairing(),
 	"integrations#3#1": () => m.settings_registry_integrations_group_devices(),
 	"crew#0#0": () => m.settings_registry_crew_group_crew_servers(),
-	"crew#0#1": () => m.settings_agents_crew_add_server(),
-	"crew#0#2": () => m.settings_registry_crew_group_github(),
-	"crew#0#3": () => m.crew_voice_settings_title(),
-	"crew#0#4": () => m.crew_settings_celebrations_title(),
-	"crew#0#5": () => m.settings_agents_crew_onboarding(),
+	"crew#0#1": () => m.settings_registry_crew_group_github(),
+	"crew#0#2": () => m.crew_voice_settings_title(),
+	"crew#0#3": () => m.crew_settings_celebrations_title(),
+	"crew#0#4": () => m.settings_agents_crew_onboarding(),
 	"crew-server#0#0": () => m.settings_registry_crew_server_group_status(),
 	"crew-server#0#1": () => m.settings_registry_crew_server_group_danger(),
 	"crew-server#1#0": () => m.crew_people_members(),
@@ -903,35 +897,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		keywords:
 			"hooks plugin enable omp claude codex integration extension ganchos ativar integração extensão agente",
 	},
-	"computers-list": {
-		label: m.computers_yours,
+	"computers-link": {
+		label: m.place_computers_title,
 		description: m.computers_tab_description,
-		keywords: "machine computer remote other computador máquina outro remoto",
-	},
-	"computers-add": {
-		label: m.computers_add_title,
-		description: m.computers_add_description,
-		keywords: "pair connect code ssh user host parear conectar código",
-	},
-	"computers-share": {
-		label: m.computers_share_title,
-		description: m.computers_share_warning,
-		keywords: "share code access compartilhar código acesso",
-	},
-	"computers-access": {
-		label: m.computers_access_title,
-		description: m.computers_access_none_hint,
-		keywords: "revoke who enter access revogar acesso quem entra",
-	},
-	"ssh-hosts": {
-		label: m.computers_ssh_title,
-		description: m.computers_ssh_description,
-		keywords: "remote server hostd tunnel ssh remoto servidor túnel máquina",
-	},
-	"ssh-project": {
-		label: m.settings_agents_ssh_remote_project,
-		description: m.settings_registry_integrations_ssh_project_description,
-		keywords: "atlas.yaml path remote projeto remoto ssh caminho",
+		keywords:
+			"machine computer remote pair connect code ssh server share revoke computador máquina parear código servidor revogar",
 	},
 	"mobile-pair": {
 		label: m.settings_agents_mobile_title,
@@ -946,14 +916,9 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 			"revoke unpair rename activity last seen permissions scopes terminal approve celulares pareados revogar desparear renomear atividade permissões",
 	},
 	"crew-servers": {
-		label: m.settings_registry_crew_group_crew_servers,
-		description: m.settings_registry_crew_servers_description,
-		keywords: "server list open settings servidor lista configurações abrir",
-	},
-	"crew-add": {
-		label: m.crew_onboarding_primary_add_crew_server,
-		description: m.settings_registry_crew_crew_add_description,
-		keywords: "ssh server crew agent servidor agentes adicionar conectar",
+		label: m.place_computers_title,
+		description: m.computers_tab_description,
+		keywords: "crew server ssh add connect list servidor servidores adicionar conectar lista",
 	},
 	"crew-github": {
 		label: m.settings_registry_crew_group_github,

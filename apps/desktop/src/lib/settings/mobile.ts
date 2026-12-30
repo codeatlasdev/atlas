@@ -12,6 +12,9 @@ export interface PairStart {
 	addrs: string[];
 	relay_url: string | null;
 	hostname: string;
+	/** `K7QF2-M9XTP`: finds the host by itself. Absent from an older host, or when it has nowhere to publish it. */
+	short_code?: string;
+	short_expires_in_s?: number;
 }
 
 export type Scope = "read" | "act" | "approve" | "term_read" | "term_write";

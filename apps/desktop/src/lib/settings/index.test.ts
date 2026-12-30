@@ -160,7 +160,7 @@ describe("settings index", () => {
 			"git-commit-agent": "git",
 			quick: "agents",
 			keymap: "keyboard",
-			"ssh-hosts": "integrations",
+			"computers-link": "integrations",
 			"agent-integration": "integrations",
 			tour: "help",
 		};
@@ -201,7 +201,7 @@ describe("settings index", () => {
 			["shell", "shell"],
 			["browser", "shell"],
 			["agent-integration", "agents"],
-			["ssh-hosts", "computers"],
+			["computers-link", "computers"],
 			["mobile-pair", "mobile"],
 		])
 			expect(SETTINGS_INDEX.find((e) => e.id === id)).toMatchObject({ section: "integrations", tab });
@@ -303,7 +303,7 @@ describe("crumb", () => {
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "ws-dir")!)).toBe("Workspaces");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "lsp-custom")!)).toBe("Editor › Languages");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "buffer-font")!)).toBe("Editor");
-		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "ssh-hosts")!)).toBe("Integrations › Computers");
+		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "computers-link")!)).toBe("Integrations › Computers");
 		expect(crumb(SETTINGS_INDEX.find((e) => e.id === "sounds")!)).toBe("Notifications & sounds");
 	});
 });

@@ -15,6 +15,7 @@
 		secondsLeft,
 		type PairStart,
 	} from "#lib/settings/mobile.ts";
+	import CodeEnded from "#lib/components/pairing/CodeEnded.svelte";
 	import ExtLink from "./ExtLink.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
@@ -27,6 +28,7 @@
 		paired,
 		onstart,
 		server = false,
+		ended = false,
 	}: {
 		pairing: { p: PairStart; at: number } | null;
 		now: number;
@@ -38,6 +40,8 @@
 		onstart: () => void;
 		/** The card pairs with a crew server, not with this computer: the third step says so. */
 		server?: boolean;
+		/** Too many wrong tries ended the code. */
+		ended?: boolean;
 	} = $props();
 
 	const left = $derived(pairing ? secondsLeft(pairing.p, pairing.at, now) : 0);
@@ -142,6 +146,8 @@
 					/>
 				</div>
 			</div>
+		{:else if ended}
+			<CodeEnded onrenew={onstart} {busy} />
 		{:else}
 			{#if error}
 				<Alert severity="error" title={m.mobile_pair_card_error_title()}>

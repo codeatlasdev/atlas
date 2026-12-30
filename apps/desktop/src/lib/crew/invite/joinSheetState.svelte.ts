@@ -5,6 +5,7 @@
  * (`JoinSheet.svelte`); `show(link)` is what a launch with `atlas://crew/join?...`, a pasted link and the connect step
  * of Add a crew server all call.
  */
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { dedupeBy } from "#lib/dedupe.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -133,9 +134,10 @@ export class JoinSheet {
 		const key = this.joined?.key ?? this.here?.key;
 		this.close();
 		if (!key) return;
-		const entry = crew.servers.find((h) => h.key === key);
-		const first = entry?.crewmates[0];
-		if (first) void crew.select(key, first.id);
+		const first = crew.servers.find((h) => h.key === key)?.crewmates[0];
+		// Its first crewmate's page, or with nobody on it the server's own page: never the screen that was there.
+		if (first) void crewNav.openChat(key, first.id);
+		else crewNav.openSettings({ hostKey: key });
 	};
 
 	close = () => {
@@ -147,6 +149,7 @@ export class JoinSheet {
 		this.failure = err;
 		switch (err.kind) {
 			case "unreachable":
+			case "offline":
 				this.step = "unreachable";
 				break;
 			case "invite_newer":
@@ -158,6 +161,7 @@ export class JoinSheet {
 				this.step = "newer";
 				break;
 			case "bad_link":
+			case "code_unknown":
 			case "invite_invalid":
 				this.step = "invalid";
 				break;

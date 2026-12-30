@@ -19,11 +19,19 @@ import {
 } from "#lib/keys.ts";
 import { termTakesKey } from "#lib/stores/termFocus.svelte.ts";
 
-/** What fills the window: the Crew workspace, or one of the IDE's main views (`lib/shell/surface.ts`). */
-export type Surface = "projects" | "agents" | "dashboard" | "file" | "crew";
+/** What fills the main column (`lib/shell/surface.ts`). The sidebar is there with every one of them. */
+export type Surface = "projects" | "agents" | "project" | "waiting" | "computers" | "crew" | "file";
 
-/** Every view of the IDE (the sidebar is there), the Projects view alone, and the two that hold a file editor. */
-export const IDE: readonly Surface[] = ["projects", "agents", "dashboard", "file"];
+/** Every surface, the workbench alone, and the two that hold a file editor. */
+export const IDE: readonly Surface[] = [
+	"projects",
+	"agents",
+	"project",
+	"waiting",
+	"computers",
+	"crew",
+	"file",
+];
 export const PROJECTS: readonly Surface[] = ["projects"];
 export const EDITORS: readonly Surface[] = ["projects", "file"];
 

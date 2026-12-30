@@ -105,7 +105,7 @@
 	"tray_page_jump_to_agent": "Ir para {agent} em {place}",
 	"tray_page_logs": "Logs",
 	"tray_page_logs_of": "Logs de {name}",
-	"tray_page_needs_you": "Precisa de você",
+	"tray_page_needs_you": "Esperando por você",
 	"tray_page_new_agent": "Novo agente",
 	"tray_page_no_match": "Nenhum projeto corresponde a \"{query}\".",
 	"tray_page_open_target": "Abrir {target}",

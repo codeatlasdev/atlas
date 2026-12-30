@@ -39,6 +39,8 @@ beforeEach(() => {
 	ob.launchedNow = "ssh:atlas-crew@box";
 });
 afterEach(() => {
+	// The port typed is kept for a server not added yet (crewOnboarding): the next file starts from the default.
+	ob.portText = "22";
 	ob.dispose();
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });

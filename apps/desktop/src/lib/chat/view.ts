@@ -37,6 +37,8 @@ export interface Stage {
 	code: string;
 	since?: number;
 	after?: string;
+	/** Its place among what runs next, from 1, where the place knows it: said instead of a bare "Queued". */
+	place?: number;
 }
 
 /** A folder the person has not trusted: what starting an engine in it would run. */
@@ -57,6 +59,8 @@ export interface Sent {
 	images?: PictureRef[];
 	/** Delivery, for a message the engine has not taken yet. `read` is not shown. */
 	state?: "sending" | "queued" | "read" | "failed" | "unknown" | "waiting_trust";
+	/** The turn's live line already says it waits: the bubble does not say it again. */
+	quiet?: boolean;
 	error?: string;
 }
 
@@ -168,7 +172,7 @@ export type Live = { files?: FileTotal } & (
 	| { kind: "needs"; what: "approval" | "question" | "card"; since?: number }
 	| { kind: "stopping" }
 	| { kind: "offline" }
-	| { kind: "waiting"; code: string; since?: number; after?: string; who?: string[] }
+	| { kind: "waiting"; code: string; since?: number; after?: string; who?: string[]; place?: number }
 	| { kind: "retrying"; why: string; attempt: number; max: number; retryAt: number; resetsAt?: number }
 	| { kind: "compacting"; since?: number }
 	/** `calls`: every call running at once, the newest first. */

@@ -96,10 +96,7 @@
 <div class="after">
 	{#if t.side}<SideNote task={t} name={crewmate.name} {chat} />{/if}
 	{#if t.state === "queued" && t.side?.state !== "answering"}
-		{#if behind}
-			<div class="meta behind">{m.crew_chat_task_queued_behind({ task: behind.prompt })}</div>
-		{/if}
-		<div class="row end">
+		<div class="row end words">
 			<button
 				type="button"
 				class="tb-btn"
@@ -267,6 +264,12 @@
 	.end {
 		justify-content: flex-end;
 	}
+	/* Actions that are only words line their words up with the column, not the box their press fills. */
+	.words {
+		--ca-btn-sm-padding-x: 8px;
+		--ca-btn-sm-height: 26px;
+		margin-inline: -8px;
+	}
 	.pick {
 		display: flex;
 		flex-direction: column;
@@ -276,14 +279,6 @@
 	.foot {
 		font-size: 11px;
 		color: var(--ca-text-secondary);
-	}
-	/* The task ahead is named on one line, however long its request. */
-	.behind {
-		align-self: flex-end;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	/* The menu is there for the pointer and the keyboard, quiet otherwise. */
 	.tools {

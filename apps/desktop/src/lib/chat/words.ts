@@ -88,6 +88,8 @@ export function liveText(live: Live, now: number): string {
 			return m.chat_offline();
 		case "waiting":
 			if (live.who?.length) return m.chat_waiting_for({ who: list(live.who) });
+			if (live.place)
+				return live.place === 1 ? m.crew_side_next_in_line() : m.crew_side_place({ n: live.place });
 			return stageWords(live.code);
 		case "retrying": {
 			if (live.resetsAt !== undefined)

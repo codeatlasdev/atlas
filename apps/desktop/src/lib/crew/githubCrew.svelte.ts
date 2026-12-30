@@ -17,6 +17,8 @@ export interface ServerGithubStatus {
 	app?: string | null;
 	/** What the connection lets crewmates do, and why not (hostd checks the crewmates' repositories). */
 	can?: Record<GithubCapability, GithubAbility>;
+	/** A push that changes a workflow file was refused and the connection still may not make it. */
+	workflow_refused?: { by: "login" | "app"; repo: string | null };
 }
 
 export const GITHUB_CAPABILITIES = ["clone", "open_prs", "comment_prs", "ci_status"] as const;
@@ -32,6 +34,7 @@ export type GithubProblem =
 	| "app_not_installed"
 	| "app_permission"
 	| "isolated"
+	| "gh_missing"
 	| "unreachable";
 
 export interface GithubAbility {
@@ -139,13 +142,13 @@ class GitHubCrewStore {
 	}
 
 	// ── connect ───────────────────────────────────────────────────────────────
-	/** Start the device-flow login of one server. A second click while one is starting or waiting does nothing. */
-	async startLogin(hostKey: string): Promise<void> {
+	/** `workflows`: also ask to change workflow files. Start the device-flow login of one server. A second click while one is starting or waiting does nothing. */
+	async startLogin(hostKey: string, workflows = false): Promise<void> {
 		if (this._starting.has(hostKey) || this._flows.has(hostKey)) return;
 		this._mark("_starting", hostKey, true);
 		this._setError(hostKey, "");
 		try {
-			const flow = await hostCall<ServerLoginFlow>("crew_github_login_start", { host: hostKey });
+			const flow = await hostCall<ServerLoginFlow>("crew_github_login_start", { host: hostKey, workflows });
 			const next = new Map(this._flows);
 			next.set(hostKey, flow);
 			this._flows = next;

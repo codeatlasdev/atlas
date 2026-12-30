@@ -25,6 +25,12 @@ void main() {
     expect(status('not_installed').login, isNull);
   });
 
+  test('a server connected through its app alone is connected as the bot', () {
+    expect(status('app_connected').login, equals('atlas-crew-box[bot]'));
+    expect(status('app_connected').viaApp, isTrue);
+    expect(status('logged_in').viaApp, isFalse);
+  });
+
   test('CrewGithubLogin parses crew_github_login_start response', () {
     final flow = CrewGithubLogin.fromJson({
       'user_code': 'ABCD-1234',

@@ -4,7 +4,7 @@
 	 * connected-as, disconnect, and what that connection lets the server's crewmates do.
 	 */
 	import { untrack } from "svelte";
-	import { Button, Skeleton, Spinner } from "@codeatlasdev/ui";
+	import { Button, Skeleton, Spinner, Switch } from "@codeatlasdev/ui";
 	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -16,6 +16,9 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	let { onclose }: { onclose: () => void } = $props();
+
+	/** Off unless chosen: a changed workflow runs with the repository's CI secrets. */
+	let workflows = $state(false);
 
 	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
 	// Each crew server tells its own GitHub status: read them when this opens and when a server is added.
@@ -76,11 +79,12 @@
 					<!-- Not connected -->
 					<span class="server-gh-status-off">{m.crew_workspace_github_accounts_not_connected()}</span>
 					{#if error}<span class="server-gh-error" role="alert">{error}</span>{/if}
+					<Switch label={m.crew_workspace_integrations_github_allow_workflows()} bind:checked={workflows} />
 					<Button
 						variant="filled"
 						size="sm"
 						disabled={githubCrew.isStarting(server.key)}
-						onclick={() => void githubCrew.startLogin(server.key)}
+						onclick={() => void githubCrew.startLogin(server.key, workflows)}
 					>
 						{#if githubCrew.isStarting(server.key)}
 							<Spinner size={12} />

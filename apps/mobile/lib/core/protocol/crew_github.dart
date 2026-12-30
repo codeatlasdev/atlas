@@ -3,15 +3,27 @@ library;
 
 /// GitHub status on a crew server (`crew_github_status`).
 class CrewGithubStatus {
-  const CrewGithubStatus({required this.installed, required this.login});
+  const CrewGithubStatus({
+    required this.installed,
+    required this.login,
+    this.viaApp = false,
+  });
 
   final bool installed;
   final String? login;
 
-  factory CrewGithubStatus.fromJson(Map<String, dynamic> j) => CrewGithubStatus(
-    installed: j['installed'] as bool? ?? false,
-    login: j['login'] as String?,
-  );
+  /// Connected through the server's GitHub App alone: [login] is its bot, and there is nothing to sign out of.
+  final bool viaApp;
+
+  factory CrewGithubStatus.fromJson(Map<String, dynamic> j) {
+    final login = j['login'] as String?;
+    final app = j['app'] as String?;
+    return CrewGithubStatus(
+      installed: j['installed'] as bool? ?? false,
+      login: login ?? (app == null ? null : '$app[bot]'),
+      viaApp: login == null && app != null,
+    );
+  }
 }
 
 /// Active device-flow login for a crew server (`crew_github_login_start`).

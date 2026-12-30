@@ -586,6 +586,14 @@ pub(crate) fn has_own_github_token(hub: &Hub, crewmate_id: &str) -> bool {
     )
 }
 
+/// Whether the crewmate's own `GITHUB_TOKEN` was revoked: then it has no GitHub credential, and nobody else's is used.
+pub(crate) fn github_token_revoked(hub: &Hub, crewmate_id: &str) -> bool {
+    matches!(
+        hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
+        Lookup::Revoked
+    )
+}
+
 /// The crewmate's own `GITHUB_TOKEN`, for hostd to ask GitHub which account it commits as; written to the audit.
 pub(crate) fn github_token_for_identity(hub: &Hub, crewmate_id: &str) -> Option<String> {
     match hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN") {

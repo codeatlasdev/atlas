@@ -67,10 +67,10 @@ impl Git {
         self
     }
 
-    /// Whether this crewmate has a GitHub token of its own (always `false` for [`Git::local`]).
+    /// Whether these git processes carry a token of the project's (the crewmate's own, or the app's).
     pub fn has_own_token(&self) -> bool {
         match &self.0 {
-            How::Local { .. } => false,
+            How::Local { token } => token.is_some(),
             #[cfg(unix)]
             How::Crewmate { token, .. } => token.is_some(),
         }

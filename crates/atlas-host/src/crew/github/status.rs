@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::app::TokenError;
+use super::app::{AppRecord, TokenError};
 use crate::server::Hub;
 
 /// The four things, in the order the screen shows them.
@@ -37,6 +37,8 @@ fn all(why: &'static str, repo: Option<&str>, url: Option<String>) -> Can {
         })
     })
 }
+
+const GH_INSTALL: &str = "https://github.com/cli/cli#installation";
 
 /// The scopes of `gh auth status` (`Token scopes: 'gist', 'repo'`), `None` when gh prints none (a fine-grained or
 /// environment token: only the repositories themselves can tell).
@@ -164,35 +166,21 @@ fn merge(into: &mut Can, from: Can) {
     }
 }
 
-/// `CrewGithubStatus`
-pub(crate) async fn status(hub: &Hub) -> Result<Value, String> {
-    let installed = crate::crew::proc::gh_output(&["--version"], "gh --version")
-        .await
-        .is_ok_and(|o| o.status.success());
-    let text = if installed {
-        super::auth_status_text().await?
-    } else {
-        None
-    };
-    let login = text.as_deref().and_then(super::cli::parse_gh_login);
-    let app = hub.crew.github_app.record()?;
-    let cli = login.is_some().then(|| Cli {
-        scopes: text.as_deref().and_then(parse_scopes),
-        isolated: hub.crew.store.isolation().is_some(),
-    });
+/// What the server's app and login together let its crewmates do, over the repositories they work on.
+async fn connection(hub: &Hub, app: Option<&AppRecord>, cli: Option<&Cli>) -> Result<Can, String> {
     // The login serves a crewmate only when it can be handed to it.
-    let cli_reaches = cli.as_ref().is_some_and(|c| !c.isolated);
+    let cli_reaches = cli.is_some_and(|c| !c.isolated);
     let install_url = app
         .as_ref()
         .map(|a| format!("https://github.com/apps/{}/installations/new", a.slug));
     let repos = repos(hub);
     let mut can = Can::default();
-    match (&app, &install_url) {
+    match (app, &install_url) {
         (Some(rec), Some(url)) => {
             for repo in &repos {
                 let one = match hub.crew.github_app.token_for(repo).await {
                     Ok(_) => judge_app(&rec.permissions, url),
-                    Err(TokenError::NotCovered(_)) if cli_reaches => match &cli {
+                    Err(TokenError::NotCovered(_)) if cli_reaches => match cli {
                         Some(c) => c.judge(Some(repo)).await,
                         None => Can::default(),
                     },
@@ -222,7 +210,7 @@ pub(crate) async fn status(hub: &Hub) -> Result<Value, String> {
                 };
             }
         }
-        _ => match &cli {
+        _ => match cli {
             Some(c) if repos.is_empty() => can = c.judge(None).await,
             Some(c) => {
                 for repo in &repos {
@@ -231,6 +219,45 @@ pub(crate) async fn status(hub: &Hub) -> Result<Value, String> {
             }
             None => can = all("not_connected", None, None),
         },
+    }
+    Ok(can)
+}
+
+async fn gh_installed() -> bool {
+    crate::crew::proc::gh_output(&["--version"], "gh --version")
+        .await
+        .is_ok_and(|o| o.status.success())
+}
+
+/// `CrewGithubStatus`
+pub(crate) async fn status(hub: &Hub) -> Result<Value, String> {
+    let has_app = hub.crew.github_app.record()?.is_some();
+    let mut installed = gh_installed().await;
+    // Crewmates open and comment pull requests with `gh`: a server connected through the app only gets it here too.
+    if !installed && has_app {
+        super::app::ensure_gh().await;
+        installed = gh_installed().await;
+    }
+    let text = if installed {
+        super::auth_status_text().await?
+    } else {
+        None
+    };
+    let login = text.as_deref().and_then(super::cli::parse_gh_login);
+    let app = hub.crew.github_app.record()?;
+    let cli = login.is_some().then(|| Cli {
+        scopes: text.as_deref().and_then(parse_scopes),
+        isolated: hub.crew.store.isolation().is_some(),
+    });
+    let mut can = connection(hub, app.as_ref(), cli.as_ref()).await?;
+    if !installed && app.is_some() {
+        for i in [OPEN, COMMENT, CI] {
+            can[i] = Some(Problem {
+                why: "gh_missing",
+                repo: None,
+                url: Some(GH_INSTALL.to_string()),
+            });
+        }
     }
     let can: Map<String, Value> = CAPABILITIES
         .iter()
@@ -252,12 +279,22 @@ pub(crate) async fn status(hub: &Hub) -> Result<Value, String> {
             (name.to_string(), value)
         })
         .collect();
-    Ok(json!({
+    let workflow_refused = super::workflows::still_refused(
+        hub,
+        text.as_deref().and_then(parse_scopes).as_deref(),
+        login.is_some(),
+        app.as_ref().map(|a| &a.permissions),
+    );
+    let mut reply = json!({
         "installed": installed,
         "login": login,
         "app": app.map(|a| a.slug),
         "can": can,
-    }))
+    });
+    if let Some(refused) = workflow_refused {
+        reply["workflow_refused"] = refused;
+    }
+    Ok(reply)
 }
 
 #[cfg(test)]

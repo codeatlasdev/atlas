@@ -8,6 +8,7 @@ pub(crate) mod checks;
 mod cli;
 pub(crate) mod reply;
 pub(crate) mod status;
+pub(crate) mod workflows;
 pub(crate) use api::{Call, GhCli, GithubApi, PullRequest};
 pub(crate) use reply::REPLY_MARKER;
 
@@ -112,7 +113,7 @@ pub(crate) async fn missing_identity(token: Option<&str>) -> Option<app::Identit
 }
 
 /// `CrewGithubLoginStart`
-pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
+pub(super) async fn login_start(hub: &Hub, workflows: bool) -> Result<Value, String> {
     let home = dirs::home_dir().ok_or("no home dir")?;
     ensure_gh_installed(&home).await?;
     {
@@ -121,20 +122,22 @@ pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
     }
     // Interactive and long by design (the user completes it in a browser): not bounded, but started
     // through the one `gh` constructor.
-    let mut child = crate::crew::proc::gh_command()
-        .args([
-            "auth",
-            "login",
-            "--hostname",
-            "github.com",
-            "--git-protocol",
-            "https",
-            "--web",
-            // On top of gh's `repo`, `read:org` and `gist`: without it a push that touches `.github/workflows`
-            // (fixing a red CI) is refused.
-            "--scopes",
-            "workflow",
-        ])
+    let mut login = crate::crew::proc::gh_command();
+    login.args([
+        "auth",
+        "login",
+        "--hostname",
+        "github.com",
+        "--git-protocol",
+        "https",
+        "--web",
+    ]);
+    // A choice, as `workflows` is for the app: on top of gh's `repo`, `read:org` and `gist`, it lets a push change
+    // `.github/workflows`, which decides what runs with the repository's CI secrets.
+    if workflows {
+        login.args(["--scopes", "workflow"]);
+    }
+    let mut child = login
         .env("BROWSER", "false")
         .env("GH_BROWSER", "false")
         .stdin(std::process::Stdio::null())

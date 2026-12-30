@@ -2129,7 +2129,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewTelegramSet { .. }
         | HostCmd::CrewTelegramStatus {}
         | HostCmd::CrewGithubStatus {}
-        | HostCmd::CrewGithubLoginStart {}
+        | HostCmd::CrewGithubLoginStart { .. }
         | HostCmd::CrewGithubLoginPoll {}
         | HostCmd::CrewGithubLoginCancel {}
         | HostCmd::CrewGithubLogout {}

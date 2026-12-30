@@ -252,7 +252,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MobileInviteDismiss { .. }
         | C::EngineLimits {}
         | C::CrewGithubStatus {}
-        | C::CrewGithubLoginStart {}
+        | C::CrewGithubLoginStart { .. }
         | C::CrewGithubLoginPoll {}
         | C::CrewGithubLoginCancel {}
         | C::CrewGithubLogout {}

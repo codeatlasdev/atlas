@@ -330,7 +330,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }
-        | C::CrewGithubLoginStart {}
+        | C::CrewGithubLoginStart { .. }
         | C::CrewGithubLoginCancel {}
         | C::CrewGithubLogout {}
         | C::CrewGithubConnectResume {}

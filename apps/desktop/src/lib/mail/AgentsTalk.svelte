@@ -9,7 +9,8 @@
 	import { load } from "#lib/computers/actions.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
-	import type { AgentState } from "#lib/stores/agents.svelte.ts";
+	import { agents, type AgentState } from "#lib/stores/agents.svelte.ts";
+	import { plain } from "#lib/stores/openAgents.ts";
 	import { errText } from "#lib/api.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -20,6 +21,14 @@
 	import MailSlip from "./MailSlip.svelte";
 	import Party from "./Party.svelte";
 	import { engineOf, pairs, splitName, talks } from "./view.ts";
+
+	// The list was read once: what an agent does since comes from its events here, and from a new read for the ones of
+	// another computer, whose events do not arrive.
+	const every = useNow(5_000);
+	let read = 0;
+	$effect(() => {
+		if (read++ && every.now) void mail.loadNames().catch(() => {});
+	});
 
 	$effect(() => {
 		void mail.load();
@@ -56,6 +65,7 @@
 				<h2>{m.mail_agents()} <span>{mail.names.length}</span></h2>
 				{#each mail.names as a (a.name)}
 					{@const tab = tabOf(a.name, a.tab)}
+					{@const status = tab && agents.status[tab.id]}
 					<svelte:element
 						this={tab ? "button" : "div"}
 						role={tab ? "button" : undefined}
@@ -68,9 +78,9 @@
 								<b>{splitName(a.name).worktree}/{splitName(a.name).agent}</b>
 								<ComputerTag id={a.computer} />
 							</span>
-							<span class="now">{a.now ?? ""}</span>
+							<span class="now">{plain((status ? status.last_message || status.prompt : a.now) ?? "")}</span>
 						</span>
-						<span class="state">{stateWords(a.state)}</span>
+						<span class="state">{stateWords(status ? status.state : a.state)}</span>
 					</svelte:element>
 				{:else}
 					<p class="none">{m.mail_agents_none()}</p>

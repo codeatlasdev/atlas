@@ -20,6 +20,6 @@ export default scene({
 		await loadComputers();
 		const { page } = await import("#lib/place/MyComputers.svelte");
 		page.share = { ...computerBackend.computer_share, short_code: "K7QF2-M9XTP" };
-		page.codeOpen = true;
 	},
+	open: () => void import("#lib/place/MyComputers.svelte").then(({ page }) => (page.codeOpen = true)),
 });

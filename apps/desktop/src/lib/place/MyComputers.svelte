@@ -29,7 +29,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, type Snippet } from "svelte";
 	import { hostCall } from "#lib/host.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
@@ -73,6 +73,9 @@
 		stepWords,
 	} from "#lib/computers/view.ts";
 	import type { Access, Computer } from "#lib/computers/types.ts";
+
+	/** What the page puts under the list, above what is read after it. */
+	let { children }: { children?: Snippet } = $props();
 
 	const clock = useNow(1000);
 
@@ -323,6 +326,8 @@
 		<div class="computer"><Spinner size={14} /><span class="facts">{m.computers_reading()}</span></div>
 	{/if}
 </Group>
+
+{@render children?.()}
 
 {#if access.length}
 	<Group title={m.computers_access_title()}>

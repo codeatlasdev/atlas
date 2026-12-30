@@ -46,7 +46,12 @@
 
 	const open = (hostKey: string) => crewNav.openSettings({ hostKey });
 
-	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
+	const remoteServers = $derived(
+		dedupeBy(
+			crew.servers.filter((h) => h.key !== ""),
+			(h) => h.key,
+		),
+	);
 	// The connected count reads the GitHub status of each crew server, which is 0 until it is loaded. `loadServers` reads
 	// store state: untracked, a failing server would re-run this effect and be asked again in a loop.
 	const crewKeys = $derived(remoteServers.map((h) => h.key).filter((k) => k !== ""));
@@ -175,48 +180,49 @@
 	</ViewHeader>
 	<div class="body">
 		<div class="column">
-			<MyComputers />
-
-			{#if remoteServers.length}
-				<Group title={m.crew_workspace_sidebar_footer_servers()}>
-					{#each remoteServers as h (h.key)}
-						{@const label = crewServerLabel(h.name)}
-						<div class="server" data-server={h.key}>
-							<span class="icon" aria-hidden="true"><Server size={20} /></span>
-							<div class="facts">
-								<p class="name">
-									{label}
-									<span class="state" class:online={crew.connOf(h) === "ok"}>{statusText(h)}</span>
-									{#if h.paused}<span class="state">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
-								</p>
-								<p class="detail">
-									{m.place_server_lives({ count: h.crewmates.length })}{#if h.version}{" · " +
-											m.place_atlas_version({ version: h.version })}{/if}
-								</p>
-								{#if h.crewmates.length}
-									<div class="who">
-										{#each oneEach(h.crewmates) as c (c.id)}
-											<button class="chip" onclick={() => void crewNav.openChat(h.key, c.id)}>
-												<CrewmateFace seed={c.id} look={c.look} state="idle" size={20} />{c.name}
-											</button>
-										{/each}
-									</div>
+			<!-- The servers stand between the list and what is read later, which would push them down. -->
+			<MyComputers>
+				{#if remoteServers.length}
+					<Group title={m.crew_workspace_sidebar_footer_servers()}>
+						{#each remoteServers as h (h.key)}
+							{@const label = crewServerLabel(h.name)}
+							<div class="server" data-server={h.key}>
+								<span class="icon" aria-hidden="true"><Server size={20} /></span>
+								<div class="facts">
+									<p class="name">
+										{label}
+										<span class="state" class:online={crew.connOf(h) === "ok"}>{statusText(h)}</span>
+										{#if h.paused}<span class="state">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
+									</p>
+									<p class="detail">
+										{m.place_server_lives({ count: h.crewmates.length })}{#if h.version}{" · " +
+												m.place_atlas_version({ version: h.version })}{/if}
+									</p>
+									{#if h.crewmates.length}
+										<div class="who">
+											{#each oneEach(h.crewmates) as c (c.id)}
+												<button class="chip" onclick={() => void crewNav.openChat(h.key, c.id)}>
+													<CrewmateFace seed={c.id} look={c.look} state="idle" size={20} />{c.name}
+												</button>
+											{/each}
+										</div>
+									{/if}
+								</div>
+								{#if crew.connOf(h) === "unreachable"}
+									<Button size="sm" variant="ghost" onclick={() => void crew.retryServer(h.key)}>
+										{#snippet leading()}<RotateCw size={13} />{/snippet}
+										{m.common_action_retry()}
+									</Button>
 								{/if}
-							</div>
-							{#if crew.connOf(h) === "unreachable"}
-								<Button size="sm" variant="ghost" onclick={() => void crew.retryServer(h.key)}>
-									{#snippet leading()}<RotateCw size={13} />{/snippet}
-									{m.common_action_retry()}
+								<Button size="sm" variant="outlined" onclick={() => open(h.key)}>
+									{m.common_action_open()}
 								</Button>
-							{/if}
-							<Button size="sm" variant="outlined" onclick={() => open(h.key)}>
-								{m.common_action_open()}
-							</Button>
-						</div>
-					{/each}
-				</Group>
-				<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
-			{/if}
+							</div>
+						{/each}
+					</Group>
+					<LazyOpen when={answering !== ""} load={() => import("#lib/crew/plan/FooterPlan.svelte")} />
+				{/if}
+			</MyComputers>
 		</div>
 	</div>
 </section>

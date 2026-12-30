@@ -22,7 +22,6 @@ export default scene({
 			import("#lib/place/MyComputers.svelte"),
 			import("#lib/computers/view.ts"),
 		]);
-		page.addOpen = true;
 		page.adding = {
 			target: "deploy@build-box.internal",
 			done: ["reach"],
@@ -30,4 +29,5 @@ export default scene({
 			failed: addFailure({ code: "computer.ssh" }, "deploy@build-box.internal"),
 		};
 	},
+	open: () => void import("#lib/place/MyComputers.svelte").then(({ page }) => (page.addOpen = true)),
 });

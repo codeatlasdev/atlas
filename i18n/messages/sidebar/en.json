@@ -188,7 +188,7 @@
       }
     }
   ],
-  "sidebar_filter_worktrees": "Filter worktrees",
+  "sidebar_filter_worktrees": "Filter agents and worktrees",
   "sidebar_footer_settings": "Settings",
   "sidebar_group_gone_action": "Clear the ones gone for good…",
   "sidebar_group_gone_note": "Atlas cannot find these folders. Nothing was deleted.",
@@ -198,6 +198,7 @@
   "sidebar_loose_files_files": "Files",
   "sidebar_loose_files_show_all": "Show all ({count})",
   "sidebar_loose_files_show_fewer": "Show fewer",
+  "sidebar_more_worktrees": "{count} more worktrees",
   "sidebar_no_match": "No worktree matches \"{filter}\".",
   "sidebar_no_projects": "No projects yet. Add any project folder: Atlas detects how to run it.",
   "sidebar_not_found": "Not found",

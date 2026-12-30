@@ -31,6 +31,15 @@ export function matches(p: Row, w: Wt | undefined, filter: string, showArchived:
 	return !q || [p.name, p.branch ?? "", w?.name ?? "", p.root].some((x) => x.toLowerCase().includes(q));
 }
 
+/** Below this many, a line that stands for the others saves nothing. */
+const FOLD_FROM = 4;
+
+/** The rows somebody uses, and the others: with sixty worktrees, a list of all of them hides the three that matter. */
+export function foldUnused<P>(rows: P[], used: (row: P) => boolean): { shown: P[]; folded: P[] } {
+	const folded = rows.filter((r) => !used(r));
+	return folded.length < FOLD_FROM ? { shown: rows, folded: [] } : { shown: rows.filter(used), folded };
+}
+
 /** The parent folder's name, for a project another one shares its name with; else null. */
 export function twinHint(p: Row, projects: Row[]): string | null {
 	if (!projects.some((o) => o.id !== p.id && !o.parent && o.name === p.name)) return null;

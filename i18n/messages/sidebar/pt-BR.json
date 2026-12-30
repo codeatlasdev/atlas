@@ -188,7 +188,7 @@
       }
     }
   ],
-  "sidebar_filter_worktrees": "Filtrar worktrees",
+  "sidebar_filter_worktrees": "Filtrar agentes e worktrees",
   "sidebar_footer_settings": "Configurações",
   "sidebar_group_gone_action": "Limpar as que sumiram de vez…",
   "sidebar_group_gone_note": "O Atlas não encontra estas pastas. Nada foi apagado.",
@@ -198,6 +198,7 @@
   "sidebar_loose_files_files": "Arquivos",
   "sidebar_loose_files_show_all": "Mostrar todos ({count})",
   "sidebar_loose_files_show_fewer": "Mostrar menos",
+  "sidebar_more_worktrees": "Mais {count} worktrees",
   "sidebar_no_match": "Nenhuma worktree corresponde a \"{filter}\".",
   "sidebar_no_projects": "Nenhum projeto ainda. Adicione qualquer pasta de projeto: o Atlas descobre como rodá-lo.",
   "sidebar_not_found": "Não encontrado",

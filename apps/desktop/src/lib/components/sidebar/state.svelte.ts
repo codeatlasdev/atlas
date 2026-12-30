@@ -17,6 +17,9 @@ class SidebarState {
 	deleteIds = $state<string[]>([]);
 	deleteForce = $state(false);
 
+	/** Repos whose worktrees nobody uses are listed too, under their count. */
+	openRest = $state<Record<string, boolean>>({});
+
 	/** The "Not used lately" and "Not found" groups, collapsed by default. */
 	openGroups = $state<Record<"unused" | "gone", boolean>>({ unused: false, gone: false });
 

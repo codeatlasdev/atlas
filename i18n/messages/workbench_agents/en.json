@@ -11,11 +11,13 @@
 	"workbench_agents_empty_no_project": "Add a project first. Agents run inside its worktrees and report back here.",
 	"workbench_agents_empty_no_worktree": "Pick a worktree in the sidebar, then start an agent. Its progress shows up here.",
 	"workbench_agents_feed_no_match": "No activity matches",
-	"workbench_agents_feed_none": "No agent activity yet",
+	"workbench_agents_history": "Earlier sessions",
 	"workbench_agents_in_state": "{age} in this state",
+	"workbench_agents_layout": "How to show the agents",
+	"workbench_agents_layout_board": "Board",
+	"workbench_agents_layout_list": "List",
 	"workbench_agents_new_session": "New agent session",
 	"workbench_agents_none_title": "No agents yet",
 	"workbench_agents_summary": "{working} working · {total} total",
-	"workbench_agents_title_agents": "Agents",
-	"workbench_agents_title_dashboard": "Dashboard"
+	"workbench_agents_title_agents": "Agents"
 }

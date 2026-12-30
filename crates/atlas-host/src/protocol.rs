@@ -116,6 +116,11 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `from_agent` on `pty_write` (#1558): what an agent types is checked where it is written. A client that
         // writes for an agent sends nothing to a hostd without this.
         TERM_AGENT_GUARD,
+        // `short_code` beside `code` in `mobile_pair_start`, `invite_create`, `invite_renew` and `computer_share`: a code
+        // that finds this computer by itself (`mobile::short_code`). A reply without the field has nowhere to publish it.
+        "short_code",
+        // `computer_*` and `folder_list`: the computers of one person (`crate::computers`).
+        "computers",
         "push",
         "update",
         "push_wants",
@@ -2281,6 +2286,10 @@ pub enum HostCmd {
     /// untagged variant of this enum: serde would then answer every wrong command with "did not match any variant".
     #[serde(skip_deserializing)]
     Chat(crate::chat::Cmd),
+    /// The `computer_*` commands and `folder_list` (cap `computers`), declared in [`crate::computers`] and read like
+    /// the chat's.
+    #[serde(skip_deserializing)]
+    Computer(crate::computers::Cmd),
 }
 
 impl HostCmd {
@@ -2398,6 +2407,18 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `computer.unknown` | `computer` | no computer here has that name or id: nothing ran, here or elsewhere |
+/// | `computer.ambiguous` | `computer` | more than one computer has that name: name it by id |
+/// | `computer.unreachable` | `name`, `why` | no route answered |
+/// | `computer.removed` | `name` | that computer no longer lets this one in: add it again |
+/// | `computer.needs_person` | | a `computer_*` change asked by an agent, a phone or another computer |
+/// | `computer.bad_link` | `why` | not a computer's code, or this computer itself |
+/// | `computer.bad_code` | `why` | the code was used, is past its time or is not the one shown |
+/// | `computer.code_unknown` | | the short code found nothing: wrong, used, past its time, or an Atlas there without one |
+/// | `computer.offline` | | the short code could not be looked up: no internet on this computer |
+/// | `computer.not_confirmed` | | nobody on the other computer said yes |
+/// | `computer.outdated` | `name` | the other computer's Atlas knows no computers: update it |
+/// | `computer.ssh` | `why` | SSH did not get there |
 /// | `term.agent_refused` | `pty`, `reason` (`own`, `no_agent`, `needs_person`, `unknown`, `control_keys`) | `pty_write` with `from_agent` into the writer's own terminal, one with no agent in front, one whose agent waits for a person, or one whose state cannot be told, or of bytes that are not text: nothing was typed |
 /// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
@@ -2405,6 +2426,18 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
 pub const REPLY_CODES: &[&str] = &[
+    crate::computers::UNKNOWN,
+    crate::computers::AMBIGUOUS,
+    crate::computers::UNREACHABLE,
+    crate::computers::REMOVED,
+    crate::computers::NEEDS_PERSON,
+    crate::computers::BAD_LINK,
+    crate::computers::BAD_CODE,
+    crate::computers::NOT_CONFIRMED,
+    crate::computers::CODE_UNKNOWN,
+    crate::computers::OFFLINE,
+    crate::computers::OUTDATED,
+    crate::computers::SSH,
     FILE_TOO_LARGE,
     PART_OFF,
     UPDATING,
@@ -2904,6 +2937,7 @@ mod tests {
         ));
         chats.extend(crate::agents::serve::samples());
         chats.push(crate::agent_input::refused("p1", "needs_person"));
+        chats.extend(crate::computers::samples());
         chats.extend(crate::care::samples());
         chats.push(Coded::new(
             UPDATING,

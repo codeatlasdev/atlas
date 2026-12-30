@@ -293,6 +293,72 @@
         "dir"
       ]
     },
+    "computer_add": {
+      "optional": [],
+      "required": [
+        "target"
+      ]
+    },
+    "computer_allow": {
+      "optional": [],
+      "required": [
+        "name",
+        "node"
+      ]
+    },
+    "computer_confirm": {
+      "optional": [],
+      "required": [
+        "allow",
+        "request"
+      ]
+    },
+    "computer_list": {
+      "optional": [
+        "probe"
+      ],
+      "required": []
+    },
+    "computer_remove": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_rename": {
+      "optional": [
+        "computer"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "computer_retry": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_revoke": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
+    "computer_share": {
+      "optional": [],
+      "required": []
+    },
+    "computer_share_cancel": {
+      "optional": [],
+      "required": []
+    },
+    "computer_tunnel": {
+      "optional": [],
+      "required": [
+        "computer"
+      ]
+    },
     "crew_agui_engine_get": {
       "optional": [],
       "required": [
@@ -1131,6 +1197,12 @@
         "argv",
         "cwd"
       ]
+    },
+    "folder_list": {
+      "optional": [
+        "path"
+      ],
+      "required": []
     },
     "fs_list": {
       "optional": [],

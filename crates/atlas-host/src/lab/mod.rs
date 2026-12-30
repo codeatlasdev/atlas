@@ -86,6 +86,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         C::PtyResumeWith { .. } => Route::Refuse("lab hostd has no terminals of its own to continue"),
         C::PtyReturn { .. } | C::PtyResume { .. } => Route::Main,
         C::PtyAttachRaw { .. } => Route::Refuse("lab hostd has no raw terminal attach"),
+        C::Computer(_) => Route::Refuse("lab hostd has no computers of its own: ask the main one"),
         C::AgentBind { .. } | C::AgentPaneExited { .. } => {
             Route::Refuse("lab hostd mirrors agents from main, it is not told about panes")
         }

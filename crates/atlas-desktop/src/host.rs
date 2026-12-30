@@ -265,7 +265,7 @@ pub enum HostFail {
 }
 
 impl HostFail {
-    fn coded(code: &'static str, args: Value, message: impl Into<String>) -> Self {
+    pub(crate) fn coded(code: &'static str, args: Value, message: impl Into<String>) -> Self {
         Self::Coded(Coded::new(code, args, message))
     }
 
@@ -369,6 +369,7 @@ pub fn host_for_path(path: &str) -> String {
 fn machine_of(host: &str) -> &str {
     host.strip_prefix("ssh:")
         .or_else(|| host.strip_prefix("iroh:"))
+        .or_else(|| host.strip_prefix(crate::computers::PREFIX))
         .unwrap_or(host)
 }
 
@@ -398,6 +399,15 @@ impl HostHub {
                         REMOTE_UNREACHABLE,
                         json!({"host": machine, "why": why}),
                         format!("{machine} is not reachable: {why}"),
+                    ));
+                }
+                // A computer nobody keeps is not one that is coming: say so, and never use this one instead.
+                if host.starts_with(crate::computers::PREFIX) && !crate::computers::kept(host) {
+                    let machine = machine_of(host);
+                    return Err(HostFail::coded(
+                        atlas_host::computers::UNKNOWN,
+                        json!({"computer": machine}),
+                        format!("there is no computer {machine} here"),
                     ));
                 }
                 let pending = self.connecting.lock().contains(host);
@@ -487,6 +497,7 @@ impl HostHub {
 
     /// [`call`](Self::call) with the failure's code, for `host_call`: the webview renders a coded rejection itself.
     pub async fn call_coded(&self, cmd: &str, mut args: Value) -> Result<Value, HostFail> {
+        crate::computers::guard(cmd)?;
         let host = self.route(&args);
         if let Some(o) = args.as_object_mut() {
             o.remove("host");
@@ -874,6 +885,9 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
         }
         if !about_this_computer(host, &ev) {
             continue;
+        }
+        if host == LOCAL {
+            crate::computers::on_push(app, &ev);
         }
         if host == LOCAL && ev["ev"] == "pty_activity" {
             crate::term::activity(ev["pty"].as_str().unwrap_or_default());

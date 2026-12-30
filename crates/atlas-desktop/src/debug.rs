@@ -243,6 +243,14 @@ fn wait_body(selector: Option<&str>, expr: Option<&str>, timeout_ms: u64) -> Str
     }
 }
 
+/// Whether a script has run in the page through this bridge: from then on the window is not a person's for what only
+/// a person may do (`crate::computers`).
+static DRIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn driven() -> bool {
+    DRIVEN.load(Ordering::Relaxed)
+}
+
 fn eval_body(js: &str) -> String {
     if js.contains("return") {
         js.to_string()
@@ -263,7 +271,15 @@ async fn handle<R: Runtime>(app: &AppHandle<R>, raw: &Value) -> Result<Value, St
             .ok_or("capture needs the Wry runtime")?;
         return crate::capture::handle(real, c, &args).await;
     }
-    match parse(raw)? {
+    let req = parse(raw)?;
+    // Whatever acts on the page makes the window no longer a person's (`crate::computers`).
+    if matches!(
+        req,
+        Req::Eval { .. } | Req::Click { .. } | Req::Type { .. } | Req::GestureReplay { .. }
+    ) {
+        DRIVEN.store(true, Ordering::Relaxed);
+    }
+    match req {
         Req::Info { frames } => {
             let win = app.get_window("main").ok_or("main window not found")?;
             let view = app.get_webview("main").ok_or("main webview not found")?;

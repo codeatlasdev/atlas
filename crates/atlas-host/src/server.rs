@@ -22,6 +22,8 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use crate::care::{self, Care, daemon};
 pub(crate) use crate::lines::{LongLine, read_line};
 use crate::lines::{read_request, too_long};
+
+pub(crate) mod computer_conn;
 use crate::paths;
 use crate::protocol::{self, Hello, HostCmd, MAX_LINE_BYTES, Request};
 use crate::pty::{Out, Session};
@@ -140,6 +142,8 @@ pub(crate) struct Hub {
     pub(crate) lsp_docs: Mutex<HashMap<String, u64>>,
     /// Coding-agent state per pane (hook-fed); changes are pushed as `agent_status`.
     pub(crate) agents: Arc<crate::agents::AgentHub>,
+    /// The computers this one reaches, and the open routes to them (`crate::computers`).
+    pub(crate) computers: crate::computers::Computers,
     /// Atlas Mobile: identity, paired phones, pairing codes (`crate::mobile`).
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
     /// Crewmate runner: manages crewmate definitions, task queues, push/telegram delivery.
@@ -204,6 +208,7 @@ impl Hub {
             returns: Default::default(),
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
+            computers: crate::computers::Computers::load(dir),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
@@ -269,6 +274,7 @@ impl Hub {
             // Set on a lab lane daemon: the main hostd dir it follows.
             "lab": self.lab.as_ref().map(|l| l.main_dir().to_string_lossy().into_owned()),
             "hostname": hostname(),
+            "computer": crate::computers::identity(self),
             "queued": self.queued(),
         });
         // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
@@ -1017,6 +1023,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         returns: Default::default(),
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
+        computers: crate::computers::Computers::load(dir),
         mobile,
         crew,
         chat: Default::default(),
@@ -1182,7 +1189,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             acc = listener.accept() => {
                 if let Ok(stream) = acc {
                     let hub = hub.clone();
-                    tokio::spawn(async move { conn(hub, stream).await });
+                    tokio::spawn(async move { accept(hub, stream).await });
                 }
             }
             () = &mut broken => {}
@@ -1312,7 +1319,7 @@ impl Terminate {
     }
 }
 
-async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
+async fn accept(hub: Arc<Hub>, stream: ipc::Stream) {
     let conn_id = hub.next_conn.fetch_add(1, Ordering::Relaxed);
     let peer = ipc::peer_pid(&stream);
     let (r, w) = ipc::split(stream);
@@ -1356,19 +1363,26 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
         let _ = writer.await;
         return;
     }
-    // An atlas process a crewmate's agent runs names itself `crewmate:<id>` (`HostClient`, from the env hostd
-    // gives the agent). It can only lower what the connection may do: `crewmate_set_approval` refuses it.
-    if let Some(id) = client_name.strip_prefix("crewmate:") {
-        hub.set_origin(conn_id, format!("crewmate:{id}"));
-    }
-    if client_name.starts_with("agent:") {
-        hub.chat.name_agent(conn_id);
-    }
+    computer_conn::name_client(&hub, conn_id, &client_name);
     hub.returns.connected(conn_id, peer);
     let _ = tx.force(json!({"ok": true, "data": hub.info()}).to_string());
     hub.subscribers.lock().insert(conn_id, tx.clone());
-    let mut shutdown = false;
+    conn(hub, conn_id, None, lines, tx, writer).await;
+}
 
+/// The requests of one authenticated connection; `computer` is the id of the other computer it comes from.
+pub(crate) async fn conn<R, W>(
+    hub: Arc<Hub>,
+    conn_id: u64,
+    computer: Option<String>,
+    mut lines: R,
+    tx: Out,
+    writer: tokio::task::JoinHandle<W>,
+) where
+    R: tokio::io::AsyncBufRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let mut shutdown = false;
     let mut watchers: HashMap<String, notify::RecommendedWatcher> = HashMap::new();
     // Ids, not sessions: a held `Arc<Session>` kept a closed terminal's ring and buffers until the connection ended,
     // and the desktop's connection lives as long as the app. A session gone from the registry has nothing to detach.
@@ -1387,6 +1401,13 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 continue;
             }
         };
+        if let Some(node) = &computer {
+            match computer_conn::incoming(&hub, node, conn_id, &line, &tx) {
+                Some(true) => continue,
+                Some(false) => {}
+                None => break,
+            }
+        }
         let req = match Request::from_line(&line) {
             Ok(r) => r,
             Err(e) => {
@@ -1447,6 +1468,19 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                             return raw(s, conn_id, replay, id, tx, writer, lines).await;
                         }
                         Err(e) => Err(e),
+                    }
+                }
+            }
+            HostCmd::Computer(crate::computers::Cmd::ComputerTunnel { computer: to }) => {
+                let busy = !attached.is_empty() || !watchers.is_empty();
+                match computer_conn::dial(&hub, conn_id, &to, busy).await {
+                    Ok(stream) => {
+                        hub.remove_subscriber(conn_id);
+                        return crate::computers::link::pipe(stream, id, tx, writer, lines).await;
+                    }
+                    Err(e) => {
+                        let _ = tx.force(protocol::reply_failure(id, Err(e)));
+                        continue;
                     }
                 }
             }
@@ -1667,6 +1701,7 @@ pub(crate) async fn answer(
             })
             .await
         }
+        HostCmd::Computer(cmd) => crate::computers::command(hub, cmd, conn_id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -2098,10 +2133,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             body,
             base,
         } => crate::git::pr_create(hub.data_dir(), &root, &title, &body, base.as_deref()).await,
-        HostCmd::MobilePairStart {} => {
-            hub.mobile.ensure_endpoint().await?;
-            hub.mobile.pair_start()
-        }
+        HostCmd::MobilePairStart {} => hub.mobile.pair_offer().await,
         HostCmd::MobileDevices {} => Ok(json!({"devices": hub.mobile.devices_view()})),
         HostCmd::MobileRename { node_id, name } => {
             hub.mobile.rename(&node_id, &name).map(|()| json!({}))
@@ -2281,6 +2313,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             .unwrap_or_else(|| Err("not an lsp command".into())),
         HostCmd::PtyAttach { .. }
         | HostCmd::PtyAttachRaw { .. }
+        | HostCmd::Computer(_)
         | HostCmd::FsWatch { .. }
         | HostCmd::FsUnwatch { .. }
         | HostCmd::Shutdown {}
@@ -2407,15 +2440,18 @@ fn stamp_phone(origin: &str, cmd: &str, mut args: Value) -> Value {
 /// Serve a `pty_attach_raw` connection: reply line, then raw bytes until the pty
 /// exits or the client hangs up.
 #[allow(clippy::too_many_arguments)]
-async fn raw(
+async fn raw<R, W>(
     s: Arc<Session>,
     conn_id: u64,
     replay: bool,
     id: u64,
     tx: Out,
-    writer: tokio::task::JoinHandle<ipc::WriteHalf>,
-    mut lines: BufReader<ipc::ReadHalf>,
-) {
+    writer: tokio::task::JoinHandle<W>,
+    mut lines: R,
+) where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
     let (rtx, mut rrx) = mpsc::channel::<Vec<u8>>(crate::pty::RAW_QUEUE);
     // Subscribe before replying: output produced meanwhile queues in `rrx`.
     let info = s.attach_raw(conn_id, rtx, replay);

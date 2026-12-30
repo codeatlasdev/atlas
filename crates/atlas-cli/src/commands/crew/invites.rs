@@ -147,6 +147,9 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
         ),
     };
     let mut out = vec![format!("\x1b[32m✓\x1b[0m {head}")];
+    if let Some(code) = reply["short_code"].as_str() {
+        out.push(format!("  {}", t!("cmd_crew_short_code", code = code)));
+    }
     out.push(format!(
         "  {}: {}",
         t!("cmd_crew_invite_link"),

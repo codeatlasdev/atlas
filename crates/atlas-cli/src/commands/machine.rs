@@ -25,6 +25,8 @@ pub enum MachineCommands {
         #[arg(long)]
         json: bool,
     },
+    #[command(flatten)]
+    Computers(super::computers::ComputerCommands),
     /// The last times the computer ran out of memory, from the reports of the OS
     Incidents {
         #[arg(long)]
@@ -35,6 +37,7 @@ pub enum MachineCommands {
 impl AtlasCommand for MachineCommands {
     async fn run(self) -> Result<()> {
         match self {
+            Self::Computers(command) => command.run().await?,
             Self::Status { json } => {
                 let st = machine::status();
                 if json {

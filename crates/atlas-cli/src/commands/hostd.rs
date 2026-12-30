@@ -801,19 +801,26 @@ pub struct TermArgs {
     /// Machine-readable output
     #[arg(long, global = true)]
     pub json: bool,
+    #[command(flatten)]
+    pub on: super::computers::OnArg,
 }
 
 impl AtlasCommand for TermArgs {
     async fn run(self) -> Result<()> {
         // These speak to hostd itself, also with the app open.
+        let there = self.on.client(self.json).await;
         if let TermCommands::Back(back) = &self.command {
+            if there.is_some() {
+                return Err(anyhow!(t!("cmd_hostd_term_not_on")));
+            }
             return back.run(self.json).await;
         }
-        // With the app open, go through it: it routes to SSH hosts and knows agent state.
-        if super::wt::desktop_running() {
-            return self.via_desktop();
-        }
-        let c = term_host().await?;
+        let c = match there {
+            Some(c) => c,
+            // The app routes to SSH hosts and knows agent state.
+            None if super::wt::desktop_running() => return self.via_desktop(),
+            None => term_host().await?,
+        };
         let out = |v: &Value, human: &dyn Fn(&Value)| {
             if self.json {
                 println!("{v}");

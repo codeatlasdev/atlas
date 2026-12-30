@@ -114,6 +114,9 @@ impl AtlasCommand for PairArgs {
                 code = start["code"].as_str().unwrap_or_default()
             )
         );
+        if let Some(code) = start["short_code"].as_str() {
+            println!("  {}", t!("cmd_crew_short_code", code = code));
+        }
         println!("  {}", t!("cmd_crew_pair_link", url = url.as_str()));
         println!(
             "  {}",

@@ -4,6 +4,7 @@ pub mod affected;
 pub mod cache;
 pub mod chat;
 pub mod check;
+pub mod computers;
 pub mod config;
 pub mod crash_fingerprint;
 pub mod crew;

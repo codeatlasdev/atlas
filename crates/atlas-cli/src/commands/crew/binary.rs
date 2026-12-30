@@ -37,18 +37,7 @@ pub fn target_for_uname(uname: &str) -> Result<&'static str> {
     }
 }
 
-/// `atlas-<version>-<target>.tar.gz`, the CLI asset of a release.
-pub fn asset_name(version: &str, target: &str) -> String {
-    format!("atlas-{version}-{target}.tar.gz")
-}
-
-/// Where the release asset of `version` for `target` is published.
-pub fn asset_url(version: &str, target: &str) -> String {
-    format!(
-        "https://github.com/codeatlasdev/atlas/releases/download/v{version}/{}",
-        asset_name(version, target)
-    )
-}
+pub use atlas_host::computers::ssh::{asset_name, asset_url};
 
 /// The locally cached Linux binary for `target` (offline fallback), relative to the home dir.
 pub fn offline_cache_path(target: &str) -> &'static str {

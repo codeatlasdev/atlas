@@ -9,6 +9,7 @@
 	"cli_chat_answer_arg_conversation": "O chat",
 	"cli_chat_answer_arg_deny": "Negar a chamada",
 	"cli_chat_arg_json": "Saída para programas",
+	"cli_chat_arg_on": "Executar em outro computador seu (`atlas machine ls`)",
 	"cli_chat_delete_about": "Excluir um chat e o registro dele (ato de uma pessoa: recusado a agentes)",
 	"cli_chat_delete_arg_conversation": "O chat",
 	"cli_chat_delete_arg_dry_run": "Só dizer o que seria excluído",

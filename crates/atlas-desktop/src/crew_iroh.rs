@@ -21,6 +21,7 @@ use atlas_host::HostClient;
 use atlas_host::mobile::dial::{
     DialError, DialKind, Dialer, Ended, InviteLink, Joining, Link, PairLink, Target,
 };
+use atlas_host::mobile::short_code::{self, Found};
 use atlas_i18n::t;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -360,6 +361,60 @@ fn device_name() -> String {
     }
 }
 
+/// The computer a short code (`K7QF-2M9X`) finds; `None`: `input` is something else.
+async fn by_short_code(
+    core: &Core,
+    input: &str,
+) -> Result<Option<(Target, String, Found)>, DialError> {
+    let Some(code) = short_code::normalize(input) else {
+        return Ok(None);
+    };
+    let found = core.dialer().await?.find(&code).await?;
+    let target = Target {
+        node: found.node.clone(),
+        addrs: found.addrs.clone(),
+        relay: found.relay.clone(),
+    };
+    Ok(Some((target, code, found)))
+}
+
+fn wrong_kind() -> DialError {
+    DialError::new(DialKind::BadLink, "that code is for something else")
+}
+
+/// The invite a short code, a link or a code with its server id names.
+async fn invite_link(
+    core: &Core,
+    input: &str,
+    node: Option<&str>,
+) -> Result<InviteLink, DialError> {
+    match by_short_code(core, input).await? {
+        Some((target, token, found)) if found.kind == "invite" => Ok(InviteLink {
+            target,
+            token,
+            name: Some(found.name),
+        }),
+        Some(_) => Err(wrong_kind()),
+        None => parse_invite(input, node),
+    }
+}
+
+/// What the short code `input` is for, so the screen knows what to ask next: `pair` or `invite`.
+#[tauri::command]
+pub async fn crew_code_kind(
+    core: tauri::State<'_, Arc<Core>>,
+    input: String,
+) -> Result<String, DialError> {
+    match by_short_code(core.inner(), &input).await? {
+        Some((_, _, found)) if found.kind == "pair" || found.kind == "invite" => Ok(found.kind),
+        Some(_) => Err(wrong_kind()),
+        None => Err(DialError::new(
+            DialKind::BadLink,
+            "a code is eight letters and digits, like K7QF-2M9X",
+        )),
+    }
+}
+
 /// What a person pasted: the pairing link, or the six digits (with the server's id typed apart).
 fn parse_input(input: &str, node: Option<&str>) -> Result<PairLink, DialError> {
     if input.contains("://") {
@@ -382,7 +437,15 @@ pub async fn crew_servers_join(
     node: Option<String>,
     name: Option<String>,
 ) -> Result<Joined, DialError> {
-    let link = parse_input(&input, node.as_deref())?;
+    let link = match by_short_code(core.inner(), &input).await? {
+        Some((target, code, found)) if found.kind == "pair" => PairLink {
+            target,
+            code,
+            name: Some(found.name),
+        },
+        Some(_) => return Err(wrong_kind()),
+        None => parse_input(&input, node.as_deref())?,
+    };
     core.inner().join(link, &device_name(), name).await
 }
 
@@ -410,7 +473,7 @@ pub async fn crew_invite_preview(
     input: String,
     node: Option<String>,
 ) -> Result<Value, DialError> {
-    let link = parse_invite(&input, node.as_deref())?;
+    let link = invite_link(core.inner(), &input, node.as_deref()).await?;
     core.inner().invite_preview(&link).await
 }
 
@@ -423,7 +486,7 @@ pub async fn crew_invite_join(
     name: String,
     github: Option<String>,
 ) -> Result<InviteJoined, DialError> {
-    let link = parse_invite(&input, node.as_deref())?;
+    let link = invite_link(core.inner(), &input, node.as_deref()).await?;
     let device = device_name();
     let joining = Joining {
         name: name.trim(),

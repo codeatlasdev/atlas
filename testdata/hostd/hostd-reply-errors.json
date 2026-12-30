@@ -1,5 +1,17 @@
 {
 	"codes": [
+		"computer.unknown",
+		"computer.ambiguous",
+		"computer.unreachable",
+		"computer.removed",
+		"computer.needs_person",
+		"computer.bad_link",
+		"computer.bad_code",
+		"computer.not_confirmed",
+		"computer.code_unknown",
+		"computer.offline",
+		"computer.outdated",
+		"computer.ssh",
 		"hostd.file_too_large",
 		"hostd.part_off",
 		"hostd.updating",
@@ -1030,6 +1042,85 @@
 			},
 			"code": "term.agent_refused",
 			"message": "not typed: an agent may only type into another agent that is idle or working"
+		},
+		{
+			"args": {
+				"computer": "linux"
+			},
+			"code": "computer.unknown",
+			"message": "there is no computer linux here"
+		},
+		{
+			"args": {
+				"computer": "linux"
+			},
+			"code": "computer.ambiguous",
+			"message": "two"
+		},
+		{
+			"args": {
+				"name": "linux",
+				"why": "no answer within 15s"
+			},
+			"code": "computer.unreachable",
+			"message": "no route to linux answered: no answer within 15s"
+		},
+		{
+			"args": {
+				"name": "linux"
+			},
+			"code": "computer.removed",
+			"message": "linux no longer lets this computer in"
+		},
+		{
+			"args": {},
+			"code": "computer.needs_person",
+			"message": "only a person at this computer may do this"
+		},
+		{
+			"args": {
+				"why": "self"
+			},
+			"code": "computer.bad_link",
+			"message": "that is this computer"
+		},
+		{
+			"args": {
+				"why": "bad code"
+			},
+			"code": "computer.bad_code",
+			"message": "bad code"
+		},
+		{
+			"args": {
+				"why": "not confirmed"
+			},
+			"code": "computer.not_confirmed",
+			"message": "not confirmed"
+		},
+		{
+			"args": {},
+			"code": "computer.code_unknown",
+			"message": "no computer shows that code"
+		},
+		{
+			"args": {},
+			"code": "computer.offline",
+			"message": "no internet"
+		},
+		{
+			"args": {
+				"name": "linux"
+			},
+			"code": "computer.outdated",
+			"message": "update it"
+		},
+		{
+			"args": {
+				"why": "Permission denied (publickey)."
+			},
+			"code": "computer.ssh",
+			"message": "ssh"
 		},
 		{
 			"args": {

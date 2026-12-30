@@ -25,6 +25,8 @@ use fail::Fail;
 pub struct ChatArgs {
     #[command(subcommand)]
     pub command: ChatCommand,
+    #[command(flatten)]
+    pub on: crate::commands::computers::OnArg,
     /// Machine-readable output
     #[arg(long, global = true)]
     pub json: bool,
@@ -33,6 +35,7 @@ pub struct ChatArgs {
 #[derive(Debug, Subcommand)]
 pub enum ChatCommand {
     /// The chats of this computer, newest first
+    #[command(visible_alias = "ls")]
     List {
         /// Only the chats of this folder
         #[arg(long)]
@@ -85,6 +88,7 @@ pub enum ChatCommand {
     /// Change the engine, model, effort or permission mode of a chat
     Switch(SwitchArgs),
     /// Write a chat as Markdown or JSON
+    #[command(visible_alias = "read")]
     Export {
         /// The chat
         conversation: String,
@@ -230,21 +234,33 @@ pub enum Format {
 impl AtlasCommand for ChatArgs {
     async fn run(self) -> Result<()> {
         let json = self.json;
-        if let Err(fail) = run(self.command, json).await {
+        let there = self.on.client(json).await;
+        if let Err(fail) = run(self.command, there, json).await {
             fail.exit(json);
         }
         Ok(())
     }
 }
 
-/// hostd, checked to have the chat. Its failures are coded.
-pub(crate) struct Host(pub(crate) HostClient);
+/// hostd, checked to have the chat. Its failures are coded. `there`: it is another computer's (`--on`).
+pub(crate) struct Host {
+    pub(crate) client: HostClient,
+    there: bool,
+}
 
 impl Host {
-    async fn connect() -> Result<Self, Fail> {
-        let client = HostClient::connect_dir(&paths::base(), "cli")
-            .await
-            .map_err(|e| Fail::new("chat.hostd_down", &e.to_string()).next("atlas hostd"))?;
+    async fn connect(there: Option<HostClient>) -> Result<Self, Fail> {
+        let (there, client) = match there {
+            Some(client) => (true, client),
+            None => (
+                false,
+                HostClient::connect_dir(&paths::base(), "cli")
+                    .await
+                    .map_err(|e| {
+                        Fail::new("chat.hostd_down", &e.to_string()).next("atlas hostd")
+                    })?,
+            ),
+        };
         let got = client
             .call(
                 "push_wants",
@@ -260,7 +276,7 @@ impl Host {
             return Err(Fail::new("chat.hostd_old", "this hostd has no chat")
                 .next("atlas hostd --reconcile"));
         }
-        Ok(Self(client))
+        Ok(Self { client, there })
     }
 
     pub(crate) async fn call(&self, cmd: &str, args: Value) -> Result<Value, Fail> {
@@ -273,11 +289,11 @@ impl Host {
         };
         match long {
             Some(secs) => {
-                self.0
+                self.client
                     .call_within(cmd, args, Duration::from_secs(secs))
                     .await
             }
-            None => self.0.call(cmd, args).await,
+            None => self.client.call(cmd, args).await,
         }
         .map_err(Fail::from)
     }
@@ -450,7 +466,25 @@ fn view_lines(view: &Value) {
     queue_lines(&view["queue"]);
 }
 
-async fn run(command: ChatCommand, json: bool) -> Result<(), Fail> {
+/// A folder of this computer means nothing on another one.
+fn refuse_path_from_here(command: &ChatCommand) -> Result<(), Fail> {
+    let needs = match command {
+        ChatCommand::Open(a) => {
+            a.agent.is_some() && !a.cwd.as_deref().is_some_and(Path::is_absolute)
+        }
+        ChatCommand::Trust { dir, .. } => !dir.is_absolute(),
+        _ => false,
+    };
+    if needs {
+        return Err(Fail::new(
+            "chat.path_on_other_computer",
+            &t!("cmd_chat_on_needs_path"),
+        ));
+    }
+    Ok(())
+}
+
+async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Result<(), Fail> {
     // Refused before anything is asked of hostd.
     match &command {
         ChatCommand::Answer(_) | ChatCommand::Trust { .. } => person_only()?,
@@ -461,11 +495,17 @@ async fn run(command: ChatCommand, json: bool) -> Result<(), Fail> {
         ChatCommand::Export { debug: true, .. } => person_only()?,
         _ => {}
     }
-    let host = Host::connect().await?;
+    if there.is_some() {
+        refuse_path_from_here(&command)?;
+    }
+    let host = Host::connect(there).await?;
     match command {
         ChatCommand::List { cwd } => {
             let v = host
-                .call("chat_list", json!({"cwd": cwd.as_deref().map(absolute)}))
+                .call(
+                    "chat_list",
+                    json!({"cwd": cwd.map(|c| if host.there { c } else { absolute(&c) })}),
+                )
                 .await?;
             print(json, &v, |v| {
                 let chats = v["chats"].as_array().map_or(&[][..], Vec::as_slice);
@@ -578,7 +618,7 @@ async fn answer(host: &Host, a: AnswerArgs, json: bool) -> Result<(), Fail> {
 /// hostd answers from its cache at once and pushes each engine's own answer: wait for the ones still to come.
 async fn models(host: &Host, refresh: bool, wait: u64, json: bool) -> Result<(), Fail> {
     // Listening before asking, so no answer is missed.
-    let mut pushed = host.0.events();
+    let mut pushed = host.client.events();
     let asked = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);

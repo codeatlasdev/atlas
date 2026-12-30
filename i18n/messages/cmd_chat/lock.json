@@ -48,6 +48,7 @@
     "cmd_chat_next": "b19e34e37677",
     "cmd_chat_none": "72b87a1ec62a",
     "cmd_chat_nothing_running": "91fb39225546",
+    "cmd_chat_on_needs_path": "54852b584967",
     "cmd_chat_options_set": "ed8699418a99",
     "cmd_chat_queue_empty": "26eb9eb7382b",
     "cmd_chat_queue_paused": "f4e062eba4a9",

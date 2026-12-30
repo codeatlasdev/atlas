@@ -141,67 +141,45 @@ pub fn ssh_config_hosts() -> Vec<String> {
         .collect()
 }
 
-/// Make sure atlas is on the host (upload the matching Linux build when
-/// missing) and hostd runs. Returns `(home, token)`.
+/// Make sure atlas is on the host and hostd runs (`atlas_host::computers::ssh`, which `machine add` takes too).
+/// Returns `(home, token)`.
 async fn prepare(alias: &str) -> Result<(String, String), String> {
-    let probe = ssh(
-        alias,
-        r#"printf '%s\n' "$HOME" "$(uname -m)" "$(uname -s)"; test -x "$HOME/.atlas/bin/atlas" && echo yes || echo no"#,
-        Duration::from_secs(20),
-    )
-    .await?;
-    let mut l = probe.lines();
-    let (home, arch, os, has) = (
-        l.next().unwrap_or("").to_string(),
-        l.next().unwrap_or(""),
-        l.next().unwrap_or("").to_lowercase(),
-        l.next() == Some("yes"),
-    );
-    if home.is_empty() {
-        return Err(t!("native_remote_no_home", alias = alias));
+    let target = crate::crew::server_ssh(alias);
+    match atlas_host::computers::ssh::prepare(&target, &|_, _| {}).await {
+        Ok(ready) => Ok((ready.home, ready.token)),
+        Err(e) => Err(said(alias, e)),
     }
-    if !has {
-        let bin = local_dir().join(format!("atlas-{arch}-{os}"));
-        if !bin.is_file() {
-            return Err(t!(
-                "native_remote_atlas_missing",
-                alias = alias,
-                arch = arch,
-                system = &os,
-                path = bin.display().to_string()
-            ));
+}
+
+/// Why the host did not get ready, in the display language.
+fn said(alias: &str, e: atlas_host::computers::ssh::Fail) -> String {
+    use atlas_host::computers::ssh::Fail;
+    match e {
+        Fail::NoAnswer { seconds } => {
+            t!("native_remote_no_answer", target = alias, seconds = seconds)
         }
-        ssh(alias, "mkdir -p ~/.atlas/bin", Duration::from_secs(15)).await?;
-        let st = Command::new("scp")
-            .no_window()
-            .args(crate::crew::server_ssh(alias).scp_argv(&bin, ".atlas/bin/atlas"))
-            .status()
-            .await
-            .map_err(|e| {
-                t!(
-                    "native_remote_spawn_failed",
-                    program = "scp",
-                    error = e.to_string()
-                )
-            })?;
-        if !st.success() {
-            return Err(t!("native_remote_upload_failed", alias = alias));
-        }
-        ssh(
-            alias,
-            "chmod +x ~/.atlas/bin/atlas",
-            Duration::from_secs(15),
-        )
-        .await?;
+        Fail::Spawn { program, error } => t!(
+            "native_remote_spawn_failed",
+            program = program,
+            error = error
+        ),
+        Fail::NoHome => t!("native_remote_no_home", alias = alias),
+        Fail::NoAtlas {
+            arch, system, path, ..
+        } => t!(
+            "native_remote_atlas_missing",
+            alias = alias,
+            arch = arch,
+            system = system,
+            path = path.display().to_string()
+        ),
+        Fail::Upload => t!("native_remote_upload_failed", alias = alias),
+        e @ (Fail::Target | Fail::Refused { .. }) => t!(
+            "native_remote_ssh_failed",
+            alias = alias,
+            detail = e.to_string()
+        ),
     }
-    // Detached from the ssh session so it survives the tunnel dropping.
-    ssh(
-        alias,
-        r#"A="$HOME/.atlas/bin/atlas"; "$A" hostd --status >/dev/null 2>&1 || { setsid "$A" hostd >>"$HOME/.atlas/hostd.log" 2>&1 </dev/null & sleep 1; }; "$A" hostd --status >/dev/null && cat "$HOME/.atlas/hostd.token""#,
-        Duration::from_secs(30),
-    )
-    .await
-    .map(|t| (home, t.trim().to_string()))
 }
 
 async fn connect_once(app: &AppHandle, alias: &str) -> Result<HostClient, String> {

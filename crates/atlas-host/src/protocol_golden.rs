@@ -18,6 +18,8 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+use crate::protocol::HostCmd;
 use crate::protocol::{PROTO, Request};
 
 pub(crate) const FAIL_HELP: &str = "the hostd wire shape changed. Additive changes (a new command, a new optional argument or \
@@ -220,6 +222,7 @@ fn commands() -> BTreeMap<String, Cmd> {
     variants(src, "pub enum HostCmd {", &mut out);
     out.remove("chat");
     variants(include_str!("chat/mod.rs"), "pub enum Cmd {", &mut out);
+    variants(include_str!("computers/mod.rs"), "pub enum Cmd {", &mut out);
     // PtyCreate wraps a struct: its fields are the command's arguments.
     let pc = src
         .find("pub struct PtyCreate {")
@@ -269,6 +272,59 @@ fn commands_fixture_matches_the_real_enum() {
     check_golden("commands.json", &live);
 }
 
+/// One request of `name` with a sample value in every required argument, and which arguments those are.
+fn sample(name: &str) -> (Request, Vec<String>) {
+    // `{"do": …}`: the one argument that is itself a tagged object (`chat_queue`'s `op`).
+    let samples = [
+        json!(""),
+        json!(false),
+        json!(0),
+        json!({"do": "resume"}),
+        json!([]),
+        json!({}),
+    ];
+    let mut args = serde_json::Map::new();
+    let mut required = Vec::new();
+    loop {
+        let line = json!({"id": 1, "cmd": name, "args": args}).to_string();
+        let e = match Request::from_line(&line) {
+            Ok(r) => return (r, required),
+            Err(e) => e,
+        };
+        let msg = e.to_string();
+        let field = msg
+            .strip_prefix("missing field `")
+            .and_then(|r| r.split('`').next())
+            .unwrap_or_else(|| panic!("{name}: unexpected error {msg}"))
+            .to_string();
+        // A field missing inside an argument would be asked for again and again.
+        assert!(!args.contains_key(&field), "{name}: {msg}");
+        // A wrong type for this field is reported as "invalid type"; try the next sample.
+        let fits = samples.iter().find(|s| {
+            let mut probe = args.clone();
+            probe.insert(field.clone(), (*s).clone());
+            let line = json!({"id": 1, "cmd": name, "args": probe}).to_string();
+            Request::from_line(&line)
+                .err()
+                .is_none_or(|e| !e.to_string().contains("invalid type"))
+        });
+        args.insert(field.clone(), fits.cloned().unwrap_or(Value::Null));
+        required.push(field);
+    }
+}
+
+/// Every command of the wire, for a test that asks something of each.
+#[cfg(unix)]
+pub(crate) fn every_command() -> Vec<(String, HostCmd)> {
+    commands()
+        .into_keys()
+        .map(|name| {
+            let cmd = sample(&name).0.cmd;
+            (name, cmd)
+        })
+        .collect()
+}
+
 /// The golden is only worth something if it reads what serde reads. serde reports the first missing
 /// required field of `args: {}`; supplying each reported field (as a string, which any String-typed
 /// field takes, else the next candidate) until the command parses yields the real required set.
@@ -281,43 +337,8 @@ fn the_listed_commands_are_the_ones_the_deserializer_accepts() {
         "the parser found only {} commands",
         cmds.len()
     );
-    // `{"do": …}`: the one argument that is itself a tagged object (`chat_queue`'s `op`).
-    let samples = [
-        json!(""),
-        json!(false),
-        json!(0),
-        json!({"do": "resume"}),
-        json!([]),
-        json!({}),
-    ];
     for (name, c) in &cmds {
-        let mut args = serde_json::Map::new();
-        let mut required = Vec::new();
-        loop {
-            let line = json!({"id": 1, "cmd": name, "args": args}).to_string();
-            let Err(e) = Request::from_line(&line) else {
-                break;
-            };
-            let msg = e.to_string();
-            let field = msg
-                .strip_prefix("missing field `")
-                .and_then(|r| r.split('`').next())
-                .unwrap_or_else(|| panic!("{name}: unexpected error {msg}"))
-                .to_string();
-            // A field missing inside an argument would be asked for again and again.
-            assert!(!args.contains_key(&field), "{name}: {msg}");
-            // A wrong type for this field is reported as "invalid type"; try the next sample.
-            let fits = samples.iter().find(|s| {
-                let mut probe = args.clone();
-                probe.insert(field.clone(), (*s).clone());
-                let line = json!({"id": 1, "cmd": name, "args": probe}).to_string();
-                Request::from_line(&line)
-                    .err()
-                    .is_none_or(|e| !e.to_string().contains("invalid type"))
-            });
-            args.insert(field.clone(), fits.cloned().unwrap_or(Value::Null));
-            required.push(field);
-        }
+        let (_, mut required) = sample(name);
         required.sort();
         assert_eq!(&required, &c.required, "{name}: required arguments");
     }

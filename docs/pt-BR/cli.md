@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "30a7539775859471e7c34c1fd9eb1604109bd049"
+source_sha: "c149b836d92aed7b592ddf7a4f111c5beb776344"
 translation: machine
 ---
 
@@ -395,6 +395,11 @@ Rode um comando pesado (um build, uma suíte de testes, um benchmark) pela **fil
 atlas machine status [--json]
 atlas machine why [--json]
 atlas machine incidents [--json]
+atlas machine ls [--json]
+atlas machine add <user@host | code> [--json]
+atlas machine share [--json]
+atlas machine rename <computer> <name> [--json]
+atlas machine remove <computer> [--json]
 ```
 
 Por que o computador está lento? Todos funcionam sem `atlas dev`.
@@ -405,6 +410,16 @@ Por que o computador está lento? Todos funcionam sem `atlas dev`.
 - `why` também lista **testes e builds rodando sem vaga** na fila pesada (`outside_queue[]` no `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, builds do vite e do astro, go, flutter, gradle e xcodebuild, o processo mais alto de cada um com o que ele iniciou. Cada linha traz o projeto, há quanto tempo roda, CPU e memória, o comando pela fila e a linha de action para o `atlas.yaml` desse projeto. O que um job com vaga iniciou não conta como fora, nem o que um servidor de linguagem roda.
 
 - `incidents`: as últimas vezes em que o computador ficou sem memória, da mais recente para a mais antiga. No macOS lê os relatórios `JetsamEvent` do sistema (os programas que seguravam a memória naquele momento e quantos processos foram encerrados); no Linux, os processos que o kernel matou por falta de memória, do journal. Nenhum dos dois relatórios diz o comando nem a sessão, por isso o `atlas hostd` mantém um gravador de voo: enquanto há uma sessão viva, ele anota os maiores donos (sessão, projeto, nomes dos programas, CPU e memória; nunca uma linha de comando nem o ambiente) a cada 30 s, ou a cada 10 s sob pressão, guardando 30 minutos em `~/.atlas/machine/`. Quando a pressão fica crítica ou o sistema grava um novo relatório de falta de memória, a janela anterior a esse momento é guardada (os últimos 5 incidentes) e o `incidents` mostra quem segurava a memória. No Windows o sistema não grava esse relatório, então só a pressão dá início a um.
+
+### Seus computadores
+
+Vários computadores seus funcionam como um só. Um computador é o host do Atlas dele: um id e um nome, alcançado direto (criptografado, através de NAT) ou por SSH.
+
+- `add <user@host>`: instala o Atlas lá se faltar (o release desta versão, conferido pelo checksum), libera este computador e guarda as duas rotas. `add <código>` recebe o que `share` mostra no outro computador: oito caracteres como `K7QF-2M9X` (maiúsculas e traço não importam), ou o link longo.
+- `share`: mostra um código de uso único, válido por 10 minutos, e pede o seu sim para o computador que o usar. Ele dá acesso total a este computador, por isso só uma pessoa em um terminal pode executar: um agente é recusado.
+- `ls`: seus computadores, se cada um está alcançável e quem pode usar este. `rename` dá um nome. `remove` esquece o computador e tira o acesso dele, cortando as conexões na hora.
+- O código curto encontra o computador sozinho. Dele sai um par de chaves (argon2id), e um registro sob essa chave no relay público de busca guarda os endereços do computador, cifrados com uma segunda chave tirada do código. O registro nunca guarda o código nem o id do computador em claro, e é retirado quando o código é usado ou trocado. `atlas crew pair`, `atlas crew invite` e o pareamento do celular também mostram um (`mobile_pair_start` o devolve como `short_code`). Sem internet, ou com `ATLAS_MOBILE_RELAY=0`, não há código curto e você cola o link.
+- `atlas term ls|read|send|wait --on <computador>` e `atlas chat list|send|export --on <computador>` executam em outro computador (`chat ls` e `chat read` são as mesmas palavras). Um computador desconhecido ou que não responde é um erro: nada é executado aqui no lugar.
 
 `--json` tem chaves estáveis (`pressure` é `ok`, `warn` ou `critical` como o sistema informa; `swap_used_bytes` é `null` no Windows) e `why --json` é o que a ferramenta MCP [`atlas_machine_why`](mcp.md#atlas_machine_why) devolve.
 

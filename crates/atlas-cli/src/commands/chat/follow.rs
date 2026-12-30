@@ -136,7 +136,7 @@ pub(super) async fn follow(
     json: bool,
 ) -> Result<(), Fail> {
     // Listening before the replay, so nothing falls between them.
-    let mut pushed = host.0.events();
+    let mut pushed = host.client.events();
     let mut f = Follow {
         turn: String::new(),
         since,

@@ -1,0 +1,15 @@
+{
+	"hostd_computer_ambiguous": "More than one computer is called {computer}. Use its id.",
+	"hostd_computer_bad_code": "That code was used, ran out or is not the one shown.",
+	"hostd_computer_bad_link": "That is not a code from another computer of yours.",
+	"hostd_computer_code_unknown": "No computer shows that code. It may be used or expired; if the other computer shows no code, paste its link.",
+	"hostd_computer_needs_person": "Only a person at this computer can do this.",
+	"hostd_computer_no_answer": "The other computer did not answer: {why}",
+	"hostd_computer_not_confirmed": "Nobody on the other computer said yes.",
+	"hostd_computer_offline": "The code could not be looked up: this computer has no internet.",
+	"hostd_computer_outdated": "Atlas on the other computer is too old for this. Update it.",
+	"hostd_computer_removed": "{name} no longer lets this computer in. Add it again.",
+	"hostd_computer_ssh": "SSH did not get there: {why}",
+	"hostd_computer_unknown": "There is no computer called {computer} here. Nothing ran.",
+	"hostd_computer_unreachable": "{name} did not answer: {why}"
+}

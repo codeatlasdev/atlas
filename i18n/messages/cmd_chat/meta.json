@@ -141,6 +141,7 @@
 	"cmd_chat_nothing_running": {
 		"description": "`atlas chat` output: nothing running"
 	},
+	"cmd_chat_on_needs_path": "atlas chat --on open/trust without an absolute folder",
 	"cmd_chat_options_set": {
 		"description": "`atlas chat` output: options set"
 	},

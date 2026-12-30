@@ -1,0 +1,62 @@
+{
+	"place_add": "Novo neste projeto…",
+	"place_add_person": "Convidar uma pessoa",
+	"place_answer": "Responder",
+	"place_ask_placeholder": "O que fazer agora?",
+	"place_asked": "perguntou",
+	"place_atlas_version": "Atlas {version}",
+	"place_command_crew": "Ir para um crewmate",
+	"place_command_project": "Página do projeto",
+	"place_computer_running": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum agente rodando",
+				"countExact=*, countPlural=one": "{count} agente rodando",
+				"countExact=*, countPlural=*": "{count} agentes rodando"
+			}
+		}
+	],
+	"place_computers_more": "Mais para todos os servidores",
+	"place_computers_title": "Computadores e servidores",
+	"place_done_title": "Feito hoje",
+	"place_first_crewmate": "Criar o primeiro",
+	"place_group_crewmates": "Crewmates",
+	"place_in_order": "Depois, em ordem",
+	"place_invite_body": "Um crewmate cuida de pull requests, do CI ou do que você pedir, mesmo quando você não está.",
+	"place_next_title": "A seguir",
+	"place_nothing_running": "Nada está rodando neste projeto.",
+	"place_now": "Agora",
+	"place_open_workbench": "Terminais e arquivos",
+	"place_other_crewmates": "Outros crewmates",
+	"place_people": "Pessoas",
+	"place_server_lives": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum crewmate mora aqui",
+				"countExact=*, countPlural=one": "{count} crewmate mora aqui",
+				"countExact=*, countPlural=*": "{count} crewmates moram aqui"
+			}
+		}
+	],
+	"place_this_computer": "Este computador",
+	"place_work": "Terminais e chats",
+	"place_working_title": "Trabalhando agora"
+}

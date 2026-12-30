@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 
-// The crew workspace shows `crewNav.panel` over the current view: a crewmate's profile or the recruit flow, and takes it
+// The crew view of the main column shows `crewNav.panel` over the current view: a crewmate's profile or the recruit flow, and takes it
 // away when another crewmate or view is chosen. The two panels belong to other workstreams: here they are stand-ins that
 // show the props they got.
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
@@ -26,16 +26,16 @@ const standIn = (name) => ({
 			},
 		}),
 });
-await mockModule(join(import.meta.dir, "profile/CrewmateProfile.svelte"), () => standIn("profile"));
-await mockModule(join(import.meta.dir, "recruit/RecruitPanel.svelte"), () => standIn("recruit"));
+await mockModule(join(import.meta.dir, "../crew/profile/CrewmateProfile.svelte"), () => standIn("profile"));
+await mockModule(join(import.meta.dir, "../crew/recruit/RecruitPanel.svelte"), () => standIn("recruit"));
 await mockModule(join(import.meta.dir, "../../routes/(app)/CrewmateView.svelte"), () => standIn("chat"));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: Workspace } = await import("./CrewWorkspace.svelte");
+const { default: Workspace } = await import("./CrewMain.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { crewNav } = await import("./workspace/navigate.svelte.ts");
-const { crewView } = await import("./crewView.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+const { crewView } = await import("#lib/crew/crewView.svelte.ts");
 
 const mate = (id, name) => ({ id, name, role: "", agent: "omp", approval: "ask", state: "idle", queued: 0 });
 let done;
@@ -112,7 +112,7 @@ test("a profile stays when the crewmate it shows becomes the selected one", asyn
 // SN22: the first-run check ran when the workspace was created, before the servers had answered: the crew was always
 // empty then, so a person who never saw the tour (or replayed it and quit) got it over a crew that was about to load.
 test("the first-run tour waits for the first read: not over a crew still loading, not over one that is unreachable", async () => {
-	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 	crewOnboarding.open = false;
 	localStorage.removeItem("crew:onboarding:seen");
 	crew.selected = null;
@@ -132,7 +132,7 @@ test("the first-run tour waits for the first read: not over a crew still loading
 });
 
 test("the first-run tour opens once every server answered and the crew is empty", async () => {
-	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 	crewOnboarding.open = false;
 	localStorage.removeItem("crew:onboarding:seen");
 	crew.selected = null;

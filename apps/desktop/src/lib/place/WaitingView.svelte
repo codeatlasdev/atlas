@@ -1,32 +1,23 @@
-<!--
-	What needs a person, across every crewmate: calls held for an answer, questions, parked cards, budget stops and
-	failed tasks, oldest first, each with how long it has waited. A row is answered where it stands (Allow / Deny, the
-	plain values of a card, Dismiss for a failed task: `AttentionActions`); what only the chat can answer says Review.
-	Opening a row goes to its crewmate's chat at the task. It clears when answered (hostd pushes the change).
--->
 <script lang="ts">
-	import { deliveriesText } from "#lib/crew/chat/taskNotes.ts";
+	/**
+	 * "Waiting for you": the one list of what stopped for the person, whoever it is and wherever it runs: the agents of
+	 * this computer and every crewmate. A row is answered where it stands or one click from where it is answered; it
+	 * clears when answered.
+	 */
 	import { onMount } from "svelte";
-	import { ChevronRight } from "@lucide/svelte";
 	import { Button, SegmentedControl, Skeleton } from "@codeatlasdev/ui";
-	import { clock } from "#lib/clock.svelte.ts";
-	import { ageMs, hasOwners, mineOf } from "#lib/crew/attention.ts";
+	import { hasOwners, mineOf } from "#lib/crew/attention.ts";
 	import { loadSharedPeople, roleOn, sharedPeople } from "#lib/crew/people/people.svelte.ts";
-	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
-	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
-	import { m } from "#lib/i18n/m.ts";
-	import Art from "#lib/art/Art.svelte";
-	import { crew } from "#lib/stores/crew.svelte.ts";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
-	import { fmtElapsed } from "../chat/taskView.ts";
-	import { answerMeaning, attentionTitle, whoLine } from "./attentionText.ts";
+	import WaitingRows from "#lib/place/WaitingRows.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
+	import Art from "#lib/art/Art.svelte";
+	import { openAgents } from "#lib/stores/openAgents.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { m } from "#lib/i18n/m.ts";
 
 	onMount(() => void crew.loadAttention());
-
-	// An age is what hostd said when the list was read plus the time since: it ticks while the list sits unchanged.
-	let now = $state(Date.now());
-	$effect(() => clock.every(30_000, () => (now = Date.now())));
 
 	const all = $derived(crew.attentionEntries);
 	// On a server with members every entry says whose it is (#1316): Mine is what only this person's answer settles, Everyone what
@@ -45,20 +36,23 @@
 		owned && scope === "mine" ? all.filter((x) => mineOf([x.entry], meOf(x.hostKey)).length > 0) : all,
 	);
 	const supported = $derived(crew.servers.some((h) => h.runCap));
+	/** A crew at all: alone, only the agents of this computer are listed and nothing is said of servers. */
+	const hasCrew = $derived(crew.servers.some((h) => h.key !== "" || h.crewmates.length > 0));
+	const agents = $derived(openAgents().filter((x) => x.state === "blocked" || x.state === "waiting"));
+	const nothing = $derived(entries.length === 0 && agents.length === 0);
 	const error = $derived(crew.attentionError);
 	/** Servers that do not answer at all: named, each with its own Retry. */
 	const down = $derived(crew.servers.filter((h) => crew.connOf(h) === "unreachable"));
 	/** Nothing was read yet from any server that has the list. */
-	const loading = $derived(supported && Object.keys(crew.attention).length === 0);
-
-	function open(hostKey: string, crewmateId: string, taskId: string) {
-		void crewNav.openChat(hostKey, crewmateId, taskId);
-	}
+	const loading = $derived(hasCrew && supported && Object.keys(crew.attention).length === 0);
 </script>
 
 <section class="attention" aria-labelledby="attention-title">
 	<ViewHeader>
-		{#snippet start()}<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>{/snippet}
+		{#snippet start()}
+			<ShowSidebar />
+			<h2 id="attention-title">{m.chat_decision_region()}</h2>
+		{/snippet}
 	</ViewHeader>
 	<div class="body">
 		{#if owned}
@@ -75,7 +69,7 @@
 				/>
 			</div>
 		{/if}
-		{#if error && entries.length === 0}
+		{#if hasCrew && error && nothing}
 			<div class="state" role="alert">
 				<Art scene={down.length ? "server-unreachable" : "server-unread"} size="lg" />
 				{#each down as server (server.key)}
@@ -85,18 +79,18 @@
 					<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
 				{/each}
 			</div>
-		{:else if !supported}
+		{:else if hasCrew && !supported && nothing}
 			<div class="state">
 				<Art scene="server-old" />
 				<p>{m.crew_run_attention_unsupported()}</p>
 			</div>
-		{:else if loading}
+		{:else if loading && nothing}
 			<ul aria-busy="true" aria-label={m.common_state_loading()}>
 				{#each [0, 1, 2] as i (i)}
 					<li><div class="item"><Skeleton variant="rounded" height={44} /></div></li>
 				{/each}
 			</ul>
-		{:else if entries.length === 0}
+		{:else if nothing}
 			<div class="state" role="status">
 				{#if owned && scope === "mine"}
 					<Art scene="filtered" />
@@ -117,42 +111,7 @@
 					</Button>
 				</div>
 			{/if}
-			<ul>
-				{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
-					<li data-kind={entry.kind}>
-						<div class="item">
-							<button
-								class="entry"
-								aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
-								onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
-							>
-								<span class="who">{entry.crewmateName}</span>
-								<span class="what">{attentionTitle(entry)}</span>
-								<span class="means">
-									{[
-										answerMeaning(entry),
-										whoLine(entry, sharedPeople(hostKey)?.people, scope === "everyone"),
-										deliveriesText({ deliveries: entry.unreached }, entry.forMember),
-									]
-										.filter(Boolean)
-										.join(" · ")}
-								</span>
-								<span class="age">
-									{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
-								</span>
-								<ChevronRight class="go" size={16} aria-hidden="true" />
-							</button>
-							<div class="act">
-								<AttentionActions
-									{hostKey}
-									{entry}
-									onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
-								/>
-							</div>
-						</div>
-					</li>
-				{/each}
-			</ul>
+			<WaitingRows {agents} {entries} everyone={scope === "everyone"} />
 		{/if}
 	</div>
 </section>
@@ -220,76 +179,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-	}
-	.item {
-		box-sizing: border-box;
-		width: 100%;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 10px 14px;
-		border-radius: 12px;
-		background: var(--ca-surface-sunken);
-		border: 0.5px solid var(--ca-outline-subtle);
-	}
-	.item:hover {
-		background: var(--ca-vibrancy-fill);
-	}
-	.act:empty {
-		display: none;
-	}
-	.entry {
-		all: unset;
-		box-sizing: border-box;
-		width: 100%;
-		cursor: pointer;
-		display: grid;
-		grid-template-columns: 140px 1fr auto 16px;
-		grid-template-areas:
-			"who what age go"
-			"who means age go";
-		column-gap: 14px;
-		row-gap: 2px;
-	}
-	.entry:focus-visible {
-		outline: 2px solid var(--ca-brand-main);
-		outline-offset: 2px;
-	}
-	li[data-kind="failed"] .what {
-		color: var(--ca-semantic-error, #e03131);
-	}
-	.entry :global(.go) {
-		grid-area: go;
-		align-self: center;
-		color: var(--ca-text-secondary);
-	}
-	.entry:hover :global(.go),
-	.entry:focus-visible :global(.go) {
-		color: var(--ca-text-primary);
-	}
-	.who {
-		grid-area: who;
-		font-weight: 600;
-		color: var(--ca-text-primary);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.what {
-		grid-area: what;
-		color: var(--ca-text-primary);
-		font-size: 13.5px;
-	}
-	.means {
-		grid-area: means;
-		color: var(--ca-text-secondary);
-		font-size: 12.5px;
-	}
-	.age {
-		grid-area: age;
-		align-self: center;
-		color: var(--ca-text-secondary);
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
 	}
 </style>

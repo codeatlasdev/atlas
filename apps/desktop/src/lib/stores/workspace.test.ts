@@ -384,7 +384,7 @@ test("restarting a terminal forgets the old pty, and the old pty's late events d
 
 test("watching a crewmate's terminal opens a tab on its pty, shows it again instead of a second tab, and never kills or restarts it", async () => {
 	fresh();
-	ws.appMode = "crew";
+	ws.view = "crew";
 	killed.length = 0;
 	const before = created.length;
 	const p = {
@@ -399,7 +399,7 @@ test("watching a crewmate's terminal opens a tab on its pty, shows it again inst
 		host: "local",
 	};
 	const t = ws.watchPty(p, "Ada");
-	expect(ws.appMode).toBe("ide");
+	expect(ws.view).toBe("worktree");
 	expect(ws.tab(t.id)).toMatchObject({
 		kind: "terminal",
 		pty: "task-pty",

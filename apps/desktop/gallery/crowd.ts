@@ -102,7 +102,7 @@ export const crowdBackend = {
 	host_call: hostd({ fs_read: { data: "", truncated: false }, chat_list: { chats: [] } }),
 };
 
-export async function crowded(view: "worktree" | "agents" | "dashboard" = "worktree") {
+export async function crowded(view: "worktree" | "agents" | "project" | "waiting" = "worktree") {
 	await loadProjects();
 	const [{ store }, { ws }, { agents }] = await Promise.all([
 		import("#lib/stores/projects.svelte.ts"),

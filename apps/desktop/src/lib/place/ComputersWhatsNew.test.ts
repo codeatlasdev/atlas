@@ -1,11 +1,11 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import "../../../../test/setup.ts";
+import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { buildNews } from "../../../../../../scripts/crew-news-data.ts";
-import { mockModule } from "../../../../test/mockModule.ts";
-import { tauriMock } from "../../../../test/tauri.ts";
+import { buildNews } from "../../../../../scripts/crew-news-data.ts";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 
-// "What's new in the Crew" in the footer menu, on the real footer and the real kit menu: it opens the page of the Crew's
+// "What's new in the Crew" in the menu of "Computers and servers", on the real page and the real kit menu: it opens the page of the Crew's
 // headlines (never the browser), and a dot says there is news once a version since the last one seen has a headline to try
 // (#1224). The news is the app's own bundle, so none of it reads the network; the data is the producer's real output
 // (scripts/crew-news.ts, from a CHANGELOG), a version with nothing for the Crew leaves the dot dark.
@@ -36,16 +36,17 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-const uiKit = await import("../../../../test/uiKit.ts");
+const uiKit = await import("../../../test/uiKit.ts");
 await uiKit.useRealKit(
 	"DropdownMenu",
 	"DropdownMenu/DropdownMenuItem",
 	"DropdownMenu/DropdownMenuSeparator",
 	"DropdownMenu/DropdownMenuLabel",
+	"Button",
 );
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: SidebarFooter } = await import("./SidebarFooter.svelte");
+const { default: ComputersPage } = await import("./ComputersPage.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
 const { api } = await import("#lib/api.ts");
@@ -87,9 +88,7 @@ afterEach(() => {
 async function render() {
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() =>
-		mount(SidebarFooter, { target, props: { onintegrations() {}, onsettings() {}, onhelp() {} } }),
-	);
+	const app = flushSync(() => mount(ComputersPage, { target }));
 	done = () => (unmount(app), target.remove());
 	await tick();
 	return target;
@@ -97,7 +96,7 @@ async function render() {
 
 test("the menu has What's new in the Crew and it opens the page of the Crew's headlines, not the browser", async () => {
 	const target = await render();
-	target.querySelector(".footer-pill").click();
+	target.querySelector(".more").click();
 	await settle();
 	expect(item()).toBeTruthy();
 	item().click();
@@ -112,8 +111,8 @@ test("a version since the last seen one with a headline to try lights the dot; o
 	whatsNew.reload();
 	const target = await render();
 	await settle();
-	expect(target.querySelector(".footer-pill .news-dot")).not.toBeNull();
-	target.querySelector(".footer-pill").click();
+	expect(target.querySelector(".more .news-dot")).not.toBeNull();
+	target.querySelector(".more").click();
 	await settle();
 	expect(item().querySelector(".news-dot")).not.toBeNull();
 	item().click();
@@ -136,8 +135,8 @@ test("the dot and the page need no network: the news is the app's own", async ()
 	whatsNew.reload();
 	const target = await render();
 	await settle();
-	expect(target.querySelector(".footer-pill .news-dot")).not.toBeNull();
-	target.querySelector(".footer-pill").click();
+	expect(target.querySelector(".more .news-dot")).not.toBeNull();
+	target.querySelector(".more").click();
 	await settle();
 	item().click();
 	await settle();
@@ -160,7 +159,7 @@ test("a skipped version: both versions' headlines are on the page, newest first"
 	whatsNew.reload();
 	const target = await render();
 	await settle();
-	expect(target.querySelector(".footer-pill .news-dot")).not.toBeNull();
+	expect(target.querySelector(".more .news-dot")).not.toBeNull();
 	await whatsNew.open();
 	expect(whatsNew.view.releases.map((r) => r.version)).toEqual(["1.5.0-alpha.30", "1.5.0-alpha.29"]);
 	expect(whatsNew.view.upToDate).toBe(false);
@@ -208,9 +207,9 @@ test("a crew server that now runs a newer Atlas lights the dot even with no head
 	expect(target.querySelector(".news-dot")).toBeNull();
 	crew.servers[1] = { ...crew.servers[1], version: "1.5.0-alpha.30" };
 	await settle();
-	expect(target.querySelector(".footer-pill .news-dot")).not.toBeNull();
+	expect(target.querySelector(".more .news-dot")).not.toBeNull();
 	// The page counts the news from the version the server was on.
-	target.querySelector(".footer-pill").click();
+	target.querySelector(".more").click();
 	await settle();
 	item().click();
 	await settle();

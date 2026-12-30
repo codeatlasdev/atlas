@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { holdKeys } from "#lib/modalOpen.ts";
 	import { Button, Kbd, toast } from "@codeatlasdev/ui";
 	import { Undo2, X } from "@lucide/svelte";
 	import SearchField from "./SearchField.svelte";
@@ -35,6 +36,8 @@
 	});
 
 	const isDefault = (id: string) => Object.values(DEFAULT_KEYMAP).includes(id);
+
+	$effect(() => (recording ? holdKeys() : undefined));
 
 	function record(e: KeyboardEvent) {
 		const id = recording;

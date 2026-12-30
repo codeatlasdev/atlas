@@ -37,7 +37,7 @@ export const browserPanes = new Map<string, { focusAddress: () => void; reload: 
 /** The action of `stroke` in the focused tab when that is a browser. */
 export function browserKey(stroke: string): (() => void) | undefined {
 	if (stroke !== "cmd-l" && stroke !== "cmd-r") return;
-	const w = ws.appMode === "ide" && ws.view === "worktree" ? ws.selected : undefined;
+	const w = ws.view === "worktree" ? ws.selected : undefined;
 	const tab = w && ws.focusedTab(w.id);
 	// Claimed by the tab's kind, not by the pane: the menu asks before the component has mounted.
 	if (tab?.kind !== "browser") return;

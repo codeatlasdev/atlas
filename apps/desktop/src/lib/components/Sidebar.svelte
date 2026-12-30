@@ -2,7 +2,7 @@
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
 	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
-	import { Bot, ChevronRight, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
+	import { BellRing, Bot, ChevronRight, Columns3, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
@@ -11,13 +11,15 @@
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
-	import { named, register } from "#lib/keymap.svelte.ts";
+	import { IDE, named, register } from "#lib/keymap.svelte.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { isShown, openAgents } from "#lib/stores/openAgents.ts";
+	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
@@ -69,6 +71,7 @@
 	const open = $derived(openAgents());
 	const needing = $derived(open.filter((a) => a.state === "blocked" || a.state === "waiting").length);
 	const working = $derived(open.filter((a) => a.state === "working").length);
+	const waiting = $derived(needing + crewWaiting.count);
 	const agentShown = $derived(open.some((a) => isShown(a.tab)));
 	/** Agents pass the filter by their own name or by the worktree they work in. */
 	const agentsOf = (repoId: string) =>
@@ -79,6 +82,14 @@
 					a.name.toLowerCase().includes(sidebar.filter.trim().toLowerCase()) ||
 					store.projects.some((p) => p.id === a.at && sidebar.matches(p, ws.worktree(p.id)))),
 		);
+	const byPlace = (list: ReturnType<typeof openAgents>) => {
+		const places = new Map<string, typeof list>([["", []]]);
+		for (const a of list) {
+			const host = store.projects.find((p) => p.id === a.at)?.host?.replace(/^ssh:/, "") ?? "";
+			places.set(host, [...(places.get(host) ?? []), a]);
+		}
+		return [...places];
+	};
 	/** Worktrees with something of the person's in them: a terminal, an open file, a page. An agent has a line of its own. */
 	const inUse = $derived(
 		new Set(
@@ -156,27 +167,32 @@
 			named([
 				{
 					id: "atlas::AddProject",
+					on: IDE,
 					label: () => m.shell_home_no_project_add_project(),
 					run: () => void addProject(),
 				},
 				{
 					id: "atlas::RemoveProject",
+					on: IDE,
 					label: () => m.sidebar_command_remove_project(),
 					run: () => activeRepo && void removeProject(activeRepo.id),
 					when: () => !!activeRepo,
 				},
 				{
 					id: "atlas::DiscoverProjects",
+					on: IDE,
 					label: () => m.shell_home_no_project_discover(),
 					run: () => void showDiscover(),
 				},
 				{
 					id: "atlas::RefreshProjects",
+					on: IDE,
 					label: () => m.sidebar_refresh_projects(),
 					run: () => void refresh(),
 				},
 				{
 					id: "atlas::RemoveMissingProjects",
+					on: IDE,
 					label: () => m.sidebar_command_remove_missing(),
 					run: () => void removeAllMissing(),
 					when: () => store.missing.length > 0,
@@ -233,16 +249,47 @@
 			<SidePlace
 				icon={Bot}
 				label={m.shell_commands_agents()}
-				active={ws.view === "agents" || ws.view === "dashboard"}
-				count={needing || working}
-				waiting={needing > 0}
+				active={ws.view === "agents"}
+				count={working}
 				onclick={() => (ws.view = "agents")}
 			/>
+			{#if crewWaiting.mates.length}
+				<SidePlace
+					icon={Columns3}
+					label={m.crew_workspace_view_bar_board()}
+					active={ws.view === "crew" && crewView.value === "board"}
+					onclick={() => void import("#lib/crew/crewViews.ts").then(({ showView }) => showView("board"))}
+				/>
+			{/if}
+			<!-- One list of what waits, agents of this computer and crewmates alike: there only when something does. -->
+			{#if waiting > 0 || ws.view === "waiting"}
+				<SidePlace
+					icon={BellRing}
+					label={m.chat_decision_region()}
+					active={ws.view === "waiting"}
+					count={waiting}
+					waiting
+					onclick={() => (ws.view = "waiting")}
+				/>
+			{/if}
 		</SidePlaces>
 		<LooseFiles />
 		{#if activeRepo}
 			<ProjectHead r={activeRepo} active {onAgent} />
-			{@render inside(activeRepo.id, activeKids.length ? [activeRepo, ...activeKids] : [])}
+			<Lazy
+				load={() => import("#lib/place/ProjectPeople.svelte")}
+				props={{ project: activeRepo, filter: sidebar.filter }}
+			/>
+			{#if !activeRepo.missing && (agentsOf(activeRepo.id).length || activeKids.length)}
+				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
+				<Lazy
+					load={() => import("#lib/place/SectionHead.svelte")}
+					props={{ label: m.place_work(), project: activeRepo, kind: "work" as const }}
+				>
+					{#snippet pending()}<span class="side-title work">{m.place_work()}</span>{/snippet}
+				</Lazy>
+			{/if}
+			{@render inside(activeRepo.id, activeRepo.missing ? [] : [activeRepo, ...activeKids])}
 			{@render creating(activeRepo.id)}
 		{/if}
 		{#if others.length}
@@ -276,6 +323,7 @@
 				{/each}
 			{/if}
 		{/if}
+		<Lazy load={() => import("#lib/place/SidebarCrew.svelte")} props={{ filter: sidebar.filter }} />
 		{#if !store.loaded}
 			<div class="skeleton" aria-busy="true">
 				{#each [0, 1, 2, 3] as i (i)}<Skeleton
@@ -310,7 +358,11 @@
 <!-- Who works in the project comes first, wherever its tab is; then the worktrees in use; the rest is one line. -->
 {#snippet inside(repoId: string, rows: ProjectView[])}
 	{@const { shown, folded } = filtering ? { shown: rows, folded: [] } : foldUnused(rows, used)}
-	{#each agentsOf(repoId) as a (a.tab.id)}<AgentRow {a} />{/each}
+	<!-- By where they run: this computer first, then each SSH host under its name. -->
+	{#each byPlace(agentsOf(repoId)) as [host, list] (host)}
+		{#if host}<span class="side-title place">{host}</span>{/if}
+		{#each list as a (a.tab.id)}<AgentRow {a} />{/each}
+	{/each}
 	{#each shown as p (p.id)}<WorktreeRow {p} {onAgent} {agentShown} />{/each}
 	{#if folded.length}
 		{@const all = !!sidebar.openRest[repoId]}
@@ -431,6 +483,17 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	.work {
+		display: flex;
+		align-items: center;
+		height: 24px;
+		margin-top: 4px;
+		padding-left: 22px;
+	}
+	.place {
+		margin-left: 30px;
+		padding-block: 4px 2px;
 	}
 	.rest {
 		border: 0;

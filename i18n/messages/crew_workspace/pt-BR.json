@@ -125,12 +125,6 @@
 	"crew_workspace_model_picker_no_match": "Nada encontrado: pressione {@common_os_enter_key} para usar o que você digitou",
 	"crew_workspace_model_picker_search": "Pesquisar modelos",
 	"crew_workspace_model_picker_type_id": "Digite o ID de um modelo",
-	"crew_workspace_palette_crew_and_commands": "Crew e comandos",
-	"crew_workspace_palette_crew_search": "Pesquisa do Crew",
-	"crew_workspace_palette_keyboard_shortcuts": "Atalhos de teclado",
-	"crew_workspace_palette_no_results_for_query": "Nenhum resultado para \"{query}\"",
-	"crew_workspace_palette_search_crewmates_and_commands": "Pesquisar crewmates e comandos",
-	"crew_workspace_palette_tour": "Tour da Crew",
 	"crew_workspace_pause_banner_paused": "Crew pausado. As tarefas em execução foram canceladas; as da fila esperam até você retomar.",
 	"crew_workspace_pause_banner_paused_server": "Pausado: {server}. As tarefas em execução foram canceladas; as da fila esperam até você retomar.",
 	"crew_workspace_pause_banner_resume": "Retomar",
@@ -167,6 +161,5 @@
 	"crew_workspace_usage_sparkline_tokens": "{tokens} tokens",
 	"crew_workspace_view_bar_board": "Board",
 	"crew_workspace_view_bar_board_view": "Visualização em board",
-	"crew_workspace_view_bar_chat": "Chat",
-	"crew_workspace_view_bar_chat_view": "Visualização em chat"
+	"crew_workspace_view_bar_chat": "Chat"
 }

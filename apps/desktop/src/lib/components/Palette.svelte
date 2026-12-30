@@ -7,6 +7,8 @@
 		shortcut?: string;
 		/** Inline SVG markup shown before the label. */
 		icon?: string;
+		/** A crewmate's face instead of `icon`. */
+		face?: { seed: string; look?: unknown };
 		/** Repo id: shows that project's identity tile instead of `icon`. */
 		project?: string;
 		/** `split`: Shift-Enter (open beside). */
@@ -26,6 +28,7 @@
 	import { CornerDownLeft, ArrowUpDown } from "@lucide/svelte";
 	import { Kbd } from "@codeatlasdev/ui";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -119,7 +122,12 @@
 						onmouseenter={() => (sel = i)}
 						onclick={(e) => run(i, e.shiftKey)}
 					>
-						{#if it.project}<span class="ico">
+						{#if it.face}<span class="ico">
+								<Lazy
+									load={() => import("#lib/crew/CrewmateFace.svelte")}
+									props={{ ...it.face, state: "idle" as const, size: 18 }}
+								/>
+							</span>{:else if it.project}<span class="ico">
 								<ProjectIcon id={it.project} size={18} />
 							</span>{:else if it.icon}<span class="ico">{@html it.icon}</span>{/if}
 						<span class="label">

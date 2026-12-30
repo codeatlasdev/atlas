@@ -52,7 +52,7 @@ export interface AppOps {
 	click(a: { selector?: string; text?: string }): Promise<boolean>;
 	type(selector: string, text: string, delayMs: number): Promise<void>;
 	key(combo: string): void;
-	view(v: "agents" | "dashboard" | "worktree"): Promise<void>;
+	view(v: "agents" | "project" | "worktree"): Promise<void>;
 	worktree(project: string, name?: string): Promise<void>;
 	tab(kind: "services" | "logs" | "config"): Promise<void>;
 	terminal(argv: string[], label?: string): Promise<void>;

@@ -65,7 +65,7 @@ import {
 	type CrewPolicy,
 } from "#lib/crew/permissionMode.ts";
 import { isUnread, lastActivity, loadSeen, saveSeen } from "#lib/crew/unread.ts";
-import { loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
+import { forgetLastOpen, loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
 import { serverVersionOf } from "#lib/crew/access/serverVersion.ts";
 import { pairUrl, type PairStart } from "#lib/settings/mobile.ts";
 import {
@@ -215,7 +215,7 @@ class CrewStore {
 	]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
-	/** The sidebar's order (first mate, then the list as shown), published by CrewWorkspace for ⌘1…⌘9. */
+	/** The sidebar's order (first mate, then the list as shown), published by the sidebar (place/order.svelte.ts) for ⌘1…⌘9. */
 	sidebarOrder = $state<{ hostKey: string; crewmateId: string }[]>([]);
 	/** A task the chat should scroll to and flash once it shows (set by a Board card); cleared by the chat. */
 	focusTask = $state<string | null>(null);
@@ -1411,6 +1411,19 @@ class CrewStore {
 
 	#restored = false;
 
+	/** Close the open conversation: back to the crew's start, also after a restart. */
+	deselect(): void {
+		const open = this.selected;
+		if (!open) return;
+		this.#cacheTasks(open.hostKey, open.crewmateId, this.tasks);
+		this.#restored = true;
+		this.selected = null;
+		this.tasks = [];
+		this.tasksError = "";
+		this.unreadMark = null;
+		forgetLastOpen(localStorage);
+	}
+
 	/**
 	 * Open the crewmate that was open when the app last ran, once the servers answered and while it still exists. A person's
 	 * own choice (or an earlier restore) is never replaced.
@@ -1898,9 +1911,18 @@ class CrewStore {
 }
 
 export const crew = new CrewStore();
-// The sidebar's badge reads this number, not the store (`crewWaiting.svelte.ts`).
+// The sidebar's badge and ⌘K read these, not the store (`crewWaiting.svelte.ts`).
 $effect.root(() => {
 	$effect(() => {
 		crewWaiting.count = crew.waitingCount;
+	});
+	$effect(() => {
+		crewWaiting.mates = crew.activeCrewmates.map(({ hostKey, crewmate }) => ({
+			hostKey,
+			id: crewmate.id,
+			name: crewmate.name,
+			role: crewmate.role,
+			look: crewmate.look,
+		}));
 	});
 });

@@ -127,7 +127,7 @@
 	"crew_settings_nav_delete_crewmate": "Delete crewmate",
 	"crew_settings_nav_settings_sections": "Settings sections",
 	"crew_settings_save_status_saved": "Saved",
-	"crew_settings_servers_hint": "Each server has its own settings page in the Crew workspace.",
+	"crew_settings_servers_hint": "Each server has its own settings page: Computers and servers, then Open.",
 	"crew_settings_servers_none": "No crew server yet",
 	"crew_settings_servers_open": "Open settings",
 	"crew_settings_servers_open_named": "Open settings of {name}",

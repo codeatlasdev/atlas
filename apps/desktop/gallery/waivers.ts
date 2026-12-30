@@ -127,13 +127,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "the same button in pt-BR (the narrow window)",
 	},
 	{
-		scene: "crew-sidebar-8",
-		rule: "offscreen",
-		file: "CrewmateListRow.svelte",
-		reason:
-			"REAL, open for alpha.34 (atlas#1545): in the 700x620 window a crewmate's right-click menu runs past the bottom edge; a height cap did not make it flip",
-	},
-	{
 		scene: "files",
 		rule: "off-line",
 		file: "Explorer.svelte",

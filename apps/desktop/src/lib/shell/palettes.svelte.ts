@@ -18,12 +18,13 @@ import { lspSymbols } from "#lib/lsp/symbols.svelte.ts";
 import { ops } from "#lib/symbols.ts";
 import { groupCommands } from "#lib/shell/commandOrder.ts";
 import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
+import { surface } from "#lib/shell/surface.ts";
+import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 
 /** Open flags for each palette; `quickRev` counts the times "Go to file" got a (new) file list. */
 export const palettes = $state({
 	jump: false,
 	/** The Atlas Crew palette (crewmates + crew commands); ⌘K opens it instead of Jump while the Crew workspace is shown. */
-	crew: false,
 	commands: false,
 	files: false,
 	symbols: false,
@@ -61,7 +62,8 @@ export function commandItems(): PaletteItem[] {
 		recent.ids,
 	);
 	const cur = store.current;
-	if (!cur) return items;
+	// The project's services and actions are offered only where the project is on screen.
+	if (!cur || surface() !== "projects") return items;
 	for (const s of store.configs[cur.id]?.services.filter((s) => s.target) ?? [])
 		items.push({
 			id: `svc:${s.name}`,
@@ -118,6 +120,19 @@ export function jumpItems(): PaletteItem[] {
 				description: p.branch ?? p.root,
 				run: () => goWorktree(p.id),
 			});
+	for (const c of crewWaiting.mates)
+		items.push({
+			id: `crewmate:${c.hostKey}:${c.id}`,
+			group: m.place_group_crewmates(),
+			label: c.name,
+			description: c.role.split("\n", 1)[0],
+			face: { seed: c.id, look: c.look },
+			// Loaded on the choice: the crew's navigation is not part of the first screen.
+			run: () =>
+				void import("#lib/crew/workspace/navigate.svelte.ts").then(({ crewNav }) =>
+					crewNav.openChat(c.hostKey, c.id),
+				),
+		});
 	items.push(...commandItems());
 	return items;
 }

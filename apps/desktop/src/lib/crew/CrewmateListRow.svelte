@@ -29,6 +29,7 @@
 		crewmate,
 		active = false,
 		unread = false,
+		compact = false,
 		onclick,
 	}: {
 		/** The crew server it lives on: a crewmate id is only unique per server. */
@@ -36,6 +37,8 @@
 		crewmate: Crewmate;
 		active?: boolean;
 		unread?: boolean;
+		/** One line: the small face, the name and one word of what it is doing (the participants of a project). */
+		compact?: boolean;
 		onclick?: () => void;
 	} = $props();
 
@@ -91,6 +94,7 @@
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
 	<div
 		class="row-wrap side-row"
+		class:compact
 		data-on={active || undefined}
 		class:active
 		class:unread
@@ -119,7 +123,7 @@
 					seed={crewmate.id}
 					look={crewmate.look}
 					state={face.state}
-					size={32}
+					size={compact ? 20 : 32}
 					ack={face.ack}
 					cheer={face.cheer}
 					lively={hovered}
@@ -128,65 +132,76 @@
 			</div>
 
 			<div class="row-body">
-				<div class="row-top">
-					<span class="name" class:bold={unread}>{crewmate.name}</span>
-					{#if tag}
-						<span class="role-tag">{tag}</span>
-					{/if}
-					{#if crewmate.over_budget}
-						<span class="status-tag" data-status="over-budget">{m.crew_budget_over()}</span>
-					{/if}
-					{#if tagged}
-						<PresenceChip {presence} step={live.step} />
-					{/if}
-					{#if plan}
-						<span
-							class="plan-dot"
-							role="img"
-							title={m.crew_accounts_plan_high({ pct: plan })}
-							aria-label={m.crew_accounts_plan_high({ pct: plan })}
-						></span>
-					{/if}
-					<span class="time">{fmtTime(crewmate.last?.ts)}</span>
-				</div>
-				<div class="row-bottom">
-					{#if isWorking}
-						<span class="preview crew-shimmer">{live.step ?? m.crew_workspace_status_working()}</span>
-					{:else if lastSeenText}
-						<span class="preview">{lastSeenText}</span>
-					{:else}
-						{#if icon}
-							<span class="preview-icon" aria-hidden="true">
-								{#if icon === "needs_you"}
-									<TriangleAlert size={11} />
-								{:else if icon === "done"}
-									<Check size={11} />
-								{:else if icon === "failed"}
-									<CircleX size={11} />
-								{/if}
+				{#if compact}
+					<div class="row-top">
+						<span class="name" class:bold={unread}>{crewmate.name}</span>
+						{#if crewmate.state === "needs_you"}
+							<span class="word asked">{m.place_asked()}</span>
+						{:else}
+							<span class="word">{(isWorking ? live.step : null) ?? lastSeenText ?? tag ?? ""}</span>
+						{/if}
+					</div>
+				{:else}
+					<div class="row-top">
+						<span class="name" class:bold={unread}>{crewmate.name}</span>
+						{#if tag}
+							<span class="role-tag">{tag}</span>
+						{/if}
+						{#if crewmate.over_budget}
+							<span class="status-tag" data-status="over-budget">{m.crew_budget_over()}</span>
+						{/if}
+						{#if tagged}
+							<PresenceChip {presence} step={live.step} />
+						{/if}
+						{#if plan}
+							<span
+								class="plan-dot"
+								role="img"
+								title={m.crew_accounts_plan_high({ pct: plan })}
+								aria-label={m.crew_accounts_plan_high({ pct: plan })}
+							></span>
+						{/if}
+						<span class="time">{fmtTime(crewmate.last?.ts)}</span>
+					</div>
+					<div class="row-bottom">
+						{#if isWorking}
+							<span class="preview crew-shimmer">{live.step ?? m.crew_workspace_status_working()}</span>
+						{:else if lastSeenText}
+							<span class="preview">{lastSeenText}</span>
+						{:else}
+							{#if icon}
+								<span class="preview-icon" aria-hidden="true">
+									{#if icon === "needs_you"}
+										<TriangleAlert size={11} />
+									{:else if icon === "done"}
+										<Check size={11} />
+									{:else if icon === "failed"}
+										<CircleX size={11} />
+									{/if}
+								</span>
+							{/if}
+							<span class="preview" class:bold={unread}>
+								{(crewmate.last?.text && plainText(crewmate.last.text)) ??
+									(crewmate.role
+										? (tag && crewmate.role.startsWith(tag + ":")
+												? crewmate.role.slice(tag.length + 1).trimStart()
+												: crewmate.role
+											).slice(0, 80)
+										: "")}
 							</span>
 						{/if}
-						<span class="preview" class:bold={unread}>
-							{(crewmate.last?.text && plainText(crewmate.last.text)) ??
-								(crewmate.role
-									? (tag && crewmate.role.startsWith(tag + ":")
-											? crewmate.role.slice(tag.length + 1).trimStart()
-											: crewmate.role
-										).slice(0, 80)
-									: "")}
-						</span>
-					{/if}
-					<!-- "Ask" is the normal mode: a mark on every row would say nothing. -->
-					{#if modeOf(crewmate) !== "ask"}<ModeBadge
-							mode={modeOf(crewmate)}
-							showLabel={false}
-							size={11}
-						/>{/if}
-					{#if unread}
-						<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}
-						></span>
-					{/if}
-				</div>
+						<!-- "Ask" is the normal mode: a mark on every row would say nothing. -->
+						{#if modeOf(crewmate) !== "ask"}<ModeBadge
+								mode={modeOf(crewmate)}
+								showLabel={false}
+								size={11}
+							/>{/if}
+						{#if unread}
+							<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}
+							></span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		</button>
 
@@ -344,6 +359,49 @@
 		height: 8px;
 		border-radius: 50%;
 		background: var(--ca-brand-main, #228be6);
+	}
+
+	.compact .row {
+		gap: 8px;
+		padding-block: 4px;
+	}
+	.compact .avatar-wrap {
+		width: 20px;
+		height: 20px;
+		margin-left: calc(-20px * var(--face-pad));
+		/* The face is drawn low in its box: up, so it centres on the name. */
+		translate: 0 -1.5px;
+	}
+	.compact .row-top {
+		align-items: center;
+		margin: 0;
+	}
+	.compact .name {
+		max-width: 60%;
+		font-weight: 500;
+	}
+	.compact .name.bold {
+		font-weight: 700;
+	}
+	.word {
+		margin-left: auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+	}
+	.word.asked {
+		font-weight: 650;
+		color: var(--ca-semantic-warning);
+	}
+	.compact .menu-wrap {
+		top: 2px;
+	}
+	.compact:hover .word,
+	.compact:has(:focus-visible) .word {
+		visibility: hidden;
 	}
 
 	/* The "…" is always in the tab order; it only shows on hover, on keyboard focus (not after a click) and while its

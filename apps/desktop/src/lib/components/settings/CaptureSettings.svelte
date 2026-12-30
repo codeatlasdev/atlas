@@ -4,6 +4,7 @@
 	 * validates and registers the keys); this page only shows what Rust says and never keeps a value Rust refused:
 	 * `prefs` is assigned from Rust's reply alone. Recording a hotkey: click its button, press the chord; Esc cancels.
 	 */
+	import { holdKeys } from "#lib/modalOpen.ts";
 	import { Button, Select, Switch, toast } from "@codeatlasdev/ui";
 	import { FileImage, Film, Image } from "@lucide/svelte";
 	import { invoke } from "@tauri-apps/api/core";
@@ -148,6 +149,8 @@
 		}
 		await save({ ...prefs, keys: { ...prefs.keys, [field]: stroke } });
 	}
+
+	$effect(() => (recording ? holdKeys() : undefined));
 
 	function record(e: KeyboardEvent) {
 		if (!recording || !prefs) return;

@@ -1,0 +1,199 @@
+<script lang="ts">
+	/**
+	 * The rows of "waiting for you": the agents of this computer that stopped for an answer, then what the crew waits
+	 * for (held calls, questions, parked cards, budget stops, failed tasks, pull requests ready), each answered where it
+	 * stands or one click from where it is answered.
+	 */
+	import { onMount } from "svelte";
+	import { ChevronRight } from "@lucide/svelte";
+	import { Button } from "@codeatlasdev/ui";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
+	import { clock } from "#lib/clock.svelte.ts";
+	import { ageMs, type AttentionEntry } from "#lib/crew/attention.ts";
+	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
+	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import { deliveriesText } from "#lib/crew/chat/taskNotes.ts";
+	import { fmtElapsed } from "#lib/crew/chat/taskView.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { answerMeaning, attentionTitle, whoLine } from "#lib/crew/run/attentionText.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { showAgent, type OpenAgent } from "#lib/stores/openAgents.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import { m } from "#lib/i18n/m.ts";
+
+	let {
+		agents,
+		entries,
+		everyone = false,
+	}: {
+		agents: OpenAgent[];
+		entries: { hostKey: string; entry: AttentionEntry; readAt: number }[];
+		/** Say whom each crew entry is for, on a server with members. */
+		everyone?: boolean;
+	} = $props();
+
+	// An age is what was said when the list was read plus the time since: it ticks while the list sits unchanged.
+	let now = $state(Date.now());
+	onMount(() => clock.every(30_000, () => (now = Date.now())));
+
+	const project = (id: string) => store.projects.find((p) => p.id === id)?.name ?? "";
+
+	function open(hostKey: string, crewmateId: string, taskId: string) {
+		void crewNav.openChat(hostKey, crewmateId, taskId);
+	}
+</script>
+
+<ul>
+	{#each agents as a (a.tab.id)}
+		<li data-kind="agent">
+			<div class="item">
+				<button class="entry" onclick={() => showAgent(a.tab)}>
+					<span class="face agent" aria-hidden="true"><AgentLogo agent={a.agent} size={18} /></span>
+					<span class="what">{a.name}</span>
+					<span class="means">{[project(a.repoId), a.said].filter(Boolean).join(" · ")}</span>
+					<span class="age"
+						>{m.crew_run_attention_waiting({ age: fmtElapsed(Math.max(0, now - a.since)) })}</span
+					>
+					<ChevronRight class="go" size={16} aria-hidden="true" />
+				</button>
+				<div class="act">
+					<Button size="sm" onclick={() => showAgent(a.tab)}>{m.place_answer()}</Button>
+				</div>
+			</div>
+		</li>
+	{/each}
+	{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
+		{@const mate = crew.allCrewmates.find(
+			(x) => x.hostKey === hostKey && x.crewmate.id === entry.crewmateId,
+		)?.crewmate}
+		<li data-kind={entry.kind}>
+			<div class="item">
+				<button
+					class="entry"
+					aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
+					onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
+				>
+					<span class="face" aria-hidden="true">
+						<CrewmateFace seed={entry.crewmateId} look={mate?.look} state="needs_you" size={32} />
+					</span>
+					<span class="what">{attentionTitle(entry)}</span>
+					<span class="means">
+						{[
+							entry.crewmateName,
+							answerMeaning(entry),
+							whoLine(entry, sharedPeople(hostKey)?.people, everyone),
+							deliveriesText({ deliveries: entry.unreached }, entry.forMember),
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					</span>
+					<span class="age">
+						{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
+					</span>
+					<ChevronRight class="go" size={16} aria-hidden="true" />
+				</button>
+				<div class="act">
+					<AttentionActions {hostKey} {entry} onopen={() => open(hostKey, entry.crewmateId, entry.taskId)} />
+				</div>
+			</div>
+		</li>
+	{/each}
+</ul>
+
+<style>
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.item {
+		box-sizing: border-box;
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 14px;
+		border-radius: 12px;
+		background: var(--ca-surface-sunken);
+		border: 0.5px solid var(--ca-outline-subtle);
+	}
+	.item:hover {
+		background: var(--ca-vibrancy-fill);
+	}
+	.act {
+		flex: none;
+	}
+	.act:empty {
+		display: none;
+	}
+	.entry {
+		all: unset;
+		box-sizing: border-box;
+		flex: 1;
+		min-width: 0;
+		cursor: pointer;
+		display: grid;
+		grid-template-columns: 32px minmax(0, 1fr) auto 16px;
+		grid-template-areas:
+			"face what age go"
+			"face means age go";
+		column-gap: 12px;
+		row-gap: 2px;
+	}
+	.entry:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 2px;
+	}
+	li[data-kind="failed"] .what {
+		color: var(--ca-semantic-error);
+	}
+	.entry :global(.go) {
+		grid-area: go;
+		align-self: center;
+		color: var(--ca-text-secondary);
+	}
+	.entry:hover :global(.go),
+	.entry:focus-visible :global(.go) {
+		color: var(--ca-text-primary);
+	}
+	.what,
+	.means {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.what {
+		grid-area: what;
+		font-weight: 600;
+		font-size: 13.5px;
+		color: var(--ca-text-primary);
+	}
+	.means {
+		grid-area: means;
+		color: var(--ca-text-secondary);
+		font-size: 12.5px;
+	}
+	.age {
+		grid-area: age;
+		align-self: center;
+		color: var(--ca-text-secondary);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+	.face {
+		grid-area: face;
+		align-self: center;
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+	}
+	.face.agent {
+		border-radius: 50%;
+		background: var(--ca-vibrancy-fill);
+	}
+</style>

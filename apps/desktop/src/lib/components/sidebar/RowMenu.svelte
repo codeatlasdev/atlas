@@ -37,7 +37,6 @@
 	}
 
 	function createCrewmateForProject() {
-		ws.appMode = "crew";
 		const project = { name: p.name, path: w?.path ?? p.root, branch: w?.branch || undefined };
 		// Loaded on the click, not with the IDE sidebar: the recruit flow (and the crew navigation and onboarding it
 		// brings) stays out of the startup bundle (bundle-budget.json).

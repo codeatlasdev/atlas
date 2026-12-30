@@ -1,0 +1,116 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../test/setup.ts";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
+
+// The project's page on the real stores: what waits, who works, and nothing about a team while there is none.
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd) => (cmd === "project_git_info" ? { url: "https://github.com/acme/shop.git" } : {}),
+}));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+await (await import("../../../test/uiKit.ts")).installUiKit();
+
+const { flushSync, mount, unmount, tick } = await import("svelte");
+const { default: ProjectPage } = await import("./ProjectPage.svelte");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { store } = await import("#lib/stores/projects.svelte.ts");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const { agents } = await import("#lib/stores/agents.svelte.ts");
+
+const saved = [
+	ws.doc.worktrees,
+	ws.doc.tabs,
+	ws.doc.feed,
+	store.projects,
+	store.selected,
+	ws.view,
+	crew.servers,
+];
+let done;
+afterEach(() => {
+	done?.();
+	done = undefined;
+});
+afterAll(() => {
+	[ws.doc.worktrees, ws.doc.tabs, ws.doc.feed, store.projects, store.selected, ws.view, crew.servers] = saved;
+	delete agents.status.ask;
+});
+
+async function render(servers) {
+	store.projects = [{ id: "shop", name: "shop", kind: "project", root: "/p/shop", parent: null }];
+	store.selected = "shop";
+	ws.doc.worktrees = [{ id: "shop", repoId: "shop", path: "/p/shop", name: "shop", isMain: true }];
+	ws.doc.tabs = [
+		{
+			id: "ask",
+			worktreeId: "shop",
+			kind: "terminal",
+			agent: "omp",
+			label: "Release notes",
+			pty: "p",
+			createdAt: 1,
+		},
+	];
+	ws.doc.feed = [];
+	agents.status.ask = { state: "blocked", state_started_at: Date.now(), last_message: "Allow: git push" };
+	crew.servers = servers;
+	ws.view = "project";
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(ProjectPage, { target, props: {} }));
+	done = () => (unmount(app), target.remove());
+	await tick();
+	await new Promise((r) => setTimeout(r, 20));
+	flushSync();
+	return target;
+}
+
+test("alone, an agent that asks is waiting for you, and there is no team area", async () => {
+	const page = await render([{ key: "", name: "This computer", crewmates: [], ok: true }]);
+	expect(page.textContent).toContain("Waiting for you");
+	expect(page.textContent).toContain("Allow: git push");
+	expect(page.textContent).not.toContain("Board");
+	expect(page.textContent).not.toContain("Organization");
+});
+
+test("a crewmate of this repository working on a server is in the same list, one of another is not", async () => {
+	const mate = (id, name, url) => ({
+		id,
+		name,
+		role: `role of ${name}`,
+		agent: "omp",
+		approval: "ask",
+		state: "working",
+		status: "active",
+		queued: 0,
+		running_task: { id: `t-${id}` },
+		project: { kind: "git", url },
+	});
+	const page = await render([
+		{
+			key: "ssh:box",
+			name: "box",
+			ok: true,
+			conn: "ok",
+			crewmates: [
+				mate("z", "Zoro", "git@github.com:acme/shop.git"),
+				mate("r", "Robin", "git@github.com:acme/blog.git"),
+			],
+		},
+	]);
+	const working = page.querySelector("[aria-labelledby=working-title]").textContent;
+	expect(working).toContain("Zoro · box");
+	expect(working).not.toContain("Robin");
+});
+
+test("alone, the first crewmate is offered in one row that can be said no to for good", async () => {
+	localStorage.clear();
+	const servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+	const page = await render(servers);
+	page.querySelector(".invite .dismiss").click();
+	flushSync();
+	expect(page.querySelector(".invite")).toBeNull();
+	done();
+	expect((await render(servers)).querySelector(".invite")).toBeNull();
+	localStorage.clear();
+});

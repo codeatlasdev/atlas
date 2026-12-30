@@ -1,11 +1,11 @@
-import CrewSidebar from "#lib/crew/workspace/CrewSidebar.svelte";
+import CrewList from "#lib/place/CrewList.svelte";
 import { scene } from "../scene.ts";
 import { bootCrew, crewBackend, crewOf } from "../crew.ts";
 
-/** The Crew sidebar with 1 crewmates. */
+/** The sidebar's crewmates outside a project, with 1 crewmates. */
 export default scene({
 	component: () => import("../InApp.svelte"),
-	props: { part: CrewSidebar, onintegrations: () => {}, onsettings: () => {}, onhelp: () => {} },
+	props: { part: CrewList, open: true },
 	frame: "frame-row",
 	backend: crewBackend(crewOf(1)),
 	setup: () => bootCrew(),

@@ -117,18 +117,3 @@ test("a hidden sidebar has a button that shows it", async () => {
 	expect(docks.sidebar).toBe(true);
 	expect(el.querySelector("button")).toBeNull();
 });
-
-test("the switch at the top of both sidebars goes to the other workspace and back, and marks the one on screen", async () => {
-	const { default: SideTop } = await import("./side/SideTop.svelte");
-	const { ws } = await import("#lib/stores/workspace.svelte.ts");
-	ws.appMode = "crew";
-	const el = show(SideTop, { placeholder: "Filter", jumpLabel: "Search", onjump: () => {} });
-	const [projects, crewSeg] = el.querySelectorAll("[data-side='switch'] button");
-	expect(crewSeg.getAttribute("aria-current")).toBe("page");
-	projects.click();
-	flushSync();
-	expect(ws.appMode).toBe("ide");
-	expect(projects.getAttribute("aria-current")).toBe("page");
-	crewSeg.click();
-	expect(ws.appMode).toBe("crew");
-});

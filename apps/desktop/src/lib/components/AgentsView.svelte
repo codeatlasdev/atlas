@@ -1,7 +1,7 @@
 <script lang="ts">
-	/** Every agent that is open, by what it needs, as a list or as a board; under the list, the sessions that are over. */
+	/** Every agent that is open, by what it needs; under them, the sessions that are over. */
 	import { useNow } from "#lib/clock.svelte.ts";
-	import { EmptyState, Card, SegmentedControl, Select } from "@codeatlasdev/ui";
+	import { EmptyState, Select } from "@codeatlasdev/ui";
 	import Art from "#lib/art/Art.svelte";
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
@@ -16,7 +16,6 @@
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
 
-	let { mode }: { mode: "agents" | "dashboard" } = $props();
 	/** `all` = no filter (the kit Select has no empty value). */
 	let repo = $state("all");
 	let stateFilter = $state<AgentState | "all">("all");
@@ -75,16 +74,6 @@
 	{/if}
 	{#if all.length || past.length || repo !== "all" || stateFilter !== "all"}
 		<div class="filters">
-			<SegmentedControl
-				size="sm"
-				aria-label={m.workbench_agents_layout()}
-				value={mode}
-				items={[
-					{ value: "agents", label: m.workbench_agents_layout_list() },
-					{ value: "dashboard", label: m.workbench_agents_layout_board() },
-				]}
-				onchange={(v) => (ws.view = v)}
-			/>
 			<Select
 				size="sm"
 				value={repo}
@@ -151,28 +140,6 @@
 {#if !all.length && !past.length}
 	{@const filtered = repo !== "all" || stateFilter !== "all"}
 	{@render none(filtered ? m.workbench_agents_feed_no_match() : m.workbench_agents_none_title(), filtered)}
-{:else if mode === "dashboard"}
-	<div class="board">
-		{#each columns as col (col.title)}
-			{@const items = shown.filter((a) => col.states.includes(a.state))}
-			<section>
-				<h2>{col.title} <span>{items.length}</span></h2>
-				{#each items as a (a.tab.id)}
-					<button class="card" onclick={() => showAgent(a.tab)}>
-						<Card padding="sm">
-							<div class="row">
-								<AgentGlyph state={a.state} /><AgentLogo agent={a.agent} size={13} /><b>{a.name}</b>
-							</div>
-							<!-- Its own line: beside the name it was cut to "shop / …", which says nothing about where. -->
-							<div class="dim place">{where(a.at, a.branch, a.unsure)}</div>
-							{#if a.said}<p class="msg">{a.said}</p>{/if}
-							<div class="dim">{m.workbench_agents_in_state({ age: age(a.since) })}</div>
-						</Card>
-					</button>
-				{/each}
-			</section>
-		{/each}
-	</div>
 {:else}
 	<div class="list">
 		{#each columns as col (col.title)}
@@ -253,10 +220,6 @@
 		/* "All projects" wrapped onto two lines inside its own box. */
 		white-space: nowrap;
 	}
-	/* The kit's switch scrolls inside itself when it has less room than its words: here it showed one of the two. */
-	.filters > :global(.ca-seg) {
-		min-width: max-content;
-	}
 	.none {
 		flex: 1;
 		display: grid;
@@ -284,21 +247,6 @@
 		font-size: 11px;
 		color: inherit;
 	}
-	/* Both classes: `.dim` below clips to one line, and a card's location must wrap. */
-	.dim.place {
-		margin-top: 2px;
-		white-space: normal;
-		overflow-wrap: anywhere;
-	}
-	.board {
-		font-variant-numeric: tabular-nums;
-		flex: 1;
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 12px;
-		padding: 0 16px 16px;
-		overflow: auto;
-	}
 	section {
 		display: flex;
 		flex-direction: column;
@@ -313,44 +261,6 @@
 	}
 	h2 span {
 		color: var(--ca-text-secondary);
-	}
-	.card {
-		border: 0;
-		padding: 0;
-		background: none;
-		text-align: left;
-		font: inherit;
-		color: inherit;
-	}
-	.row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 12.5px;
-		min-width: 0;
-	}
-	.row b {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.msg {
-		margin: 6px 0 0;
-		font-size: 12px;
-		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		color: var(--ca-text-secondary);
-	}
-	.dim {
-		font-size: 11px;
-		color: var(--ca-text-secondary);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	.list {
 		flex: 1;
@@ -417,11 +327,5 @@
 	}
 	.time {
 		text-align: end;
-	}
-	.card {
-		transition: transform 120ms ease-out;
-	}
-	.card:active {
-		transform: scale(0.99);
 	}
 </style>

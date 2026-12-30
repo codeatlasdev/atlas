@@ -1,14 +1,15 @@
 /**
- * Owns: the four views of the crew workspace and the one way to show one. Every switcher (the segmented control in the
- * view headers and the sidebar, the hover bar, the palette and the commands) goes through `showView`, so choosing a view
- * always shows that view: a profile or the recruit flow open over it is closed, even when it is already the active one.
- * Kept free of components and messages: the startup bundle imports it.
+ * Owns: the views of the crew in the main column and the one way to show one: whatever was on screen (a project's page,
+ * the workbench, a profile or the recruit flow over the view), choosing a view shows that view.
+ * Kept free of components and messages.
  */
 import { crewView, type CrewView } from "#lib/crew/crewView.svelte.ts";
+import { ws } from "#lib/stores/workspace.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 
 /** Show `view`, closing the panel (profile, recruit) that covers whichever view was up. */
 export function showView(view: CrewView): void {
-	crewNav.closePanel();
+	crewNav.dropPanel();
 	crewView.value = view;
+	ws.view = "crew";
 }

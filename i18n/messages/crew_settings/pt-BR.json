@@ -127,7 +127,7 @@
 	"crew_settings_nav_delete_crewmate": "Excluir crewmate",
 	"crew_settings_nav_settings_sections": "Seções das configurações",
 	"crew_settings_save_status_saved": "Salvo",
-	"crew_settings_servers_hint": "Cada servidor tem a própria página de configurações no workspace do Crew.",
+	"crew_settings_servers_hint": "Cada servidor tem a própria página de configurações: Computadores e servidores, depois Abrir.",
 	"crew_settings_servers_none": "Nenhum crew server ainda",
 	"crew_settings_servers_open": "Abrir configurações",
 	"crew_settings_servers_open_named": "Abrir configurações de {name}",

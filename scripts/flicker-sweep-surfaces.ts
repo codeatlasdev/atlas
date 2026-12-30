@@ -80,7 +80,7 @@ export const SURFACES: Surface[] = [
 				return 1`);
 		},
 		async run(d) {
-			await d.eval(`${A}.crew.selected = { hostKey: "", crewmateId: "sweep-cm", hostName: "This computer" }; ${A}.ws.appMode = "crew"; return 1`);
+			await d.eval(`${A}.crew.selected = { hostKey: "", crewmateId: "sweep-cm", hostName: "This computer" }; ${A}.ws.view = "crew"; return 1`);
 			await d.sleep(1800);
 			// the chunk has to have arrived and the fence to be coloured: a surface that filmed an empty chat is not a pass
 			const ok = await d.eval<boolean>(
@@ -91,7 +91,7 @@ export const SURFACES: Surface[] = [
 			await d.sleep(900);
 			await d.eval(`const t = document.querySelector(".chat-col .thread"); t.scrollTo({ top: t.scrollHeight }); return 1`);
 			await d.sleep(900);
-			await d.eval(`${A}.ws.appMode = "ide"; ${A}.crew.selected = null; ${A}.crew.tasks = []; ${A}.crew.servers[0].crewmates = []; return 1`);
+			await d.eval(`${A}.ws.view = "worktree"; ${A}.crew.selected = null; ${A}.crew.tasks = []; ${A}.crew.servers[0].crewmates = []; return 1`);
 			await d.sleep(1500);
 		},
 	},

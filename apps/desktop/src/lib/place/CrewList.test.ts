@@ -1,19 +1,19 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import "../../../../test/setup.ts";
+import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mockModule } from "../../../../test/mockModule.ts";
-import { tauriMock } from "../../../../test/tauri.ts";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { join } from "node:path";
-import fixture from "../../../../../../testdata/crew/crew_groups.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_groups.json" with { type: "json" };
 
-// #804 acceptance, on the real sidebar: with two crew servers it lists crewmates by group, each group naming its
+// #804 acceptance, on the real list of the sidebar: with two crew servers it lists crewmates by group, each group naming its
 // server, and a server with no groups looks as it always did. The crewmates and groups are what hostd's own
 // serializer wrote (`crew_groups.json`); only the Tauri boundary is stubbed.
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // The theme store reads Vite-only `import.meta.glob`, which bun cannot load; the sidebar only needs it to exist.
 await mockModule(
-	join(import.meta.dir, "../../stores/theme.svelte.ts"),
+	join(import.meta.dir, "../stores/theme.svelte.ts"),
 	() => ({
 		themes: { current: { appearance: "light" } },
 	}),
@@ -21,7 +21,7 @@ await mockModule(
 );
 // Dynamic imports on purpose: the module mocks above and the Svelte loader registered by test/setup.ts must exist
 // before these modules load, which a static import cannot guarantee.
-const uiKit = await import("../../../../test/uiKit.ts");
+const uiKit = await import("../../../test/uiKit.ts");
 // The rows' menu is the real kit menu: these tests open it, as a person does.
 await uiKit.useRealKit(
 	"DropdownMenu",
@@ -38,12 +38,13 @@ await uiKit.useRealKit(
 );
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: CrewSidebar } = await import("./CrewSidebar.svelte");
+const { default: CrewList } = await import("./CrewList.svelte");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { parseGroups } = await import("#lib/crew/groups.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
-const { firstMate } = await import("./firstMate.svelte.ts");
-const { crewNav } = await import("./navigate.svelte.ts");
+const { firstMate } = await import("#lib/crew/workspace/firstMate.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 
 const groups = parseGroups(fixture.group_list);
 const mate = (c, name) => ({
@@ -75,16 +76,17 @@ beforeEach(() => {
 	crewView.value = "chat";
 });
 afterEach(() => {
+	// The first mate chosen here is remembered on this computer: the next file starts with none.
+	localStorage.clear();
+	firstMate.reload();
 	done?.();
 	done = undefined;
 });
 
-async function render() {
+async function render(props = { open: true }) {
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() =>
-		mount(CrewSidebar, { target, props: { onintegrations() {}, onsettings() {}, onhelp() {} } }),
-	);
+	const app = flushSync(() => mount(CrewList, { target, props }));
 	done = () => (unmount(app), target.remove());
 	await tick();
 	return target;
@@ -277,12 +279,14 @@ test("choosing a crewmate, in the list or as first mate, shows its chat from any
 			{ key: "ssh:one", name: "box one", ok: true, crewmates: [loose("Cy", "c1"), loose("Di", "d1")] },
 		];
 		const target = await render();
-		for (const view of ["organization", "attention", "board"]) {
+		for (const view of ["organization", "board"]) {
+			ws.view = "project";
 			crewView.value = view;
 			crewNav.openProfile("ssh:one", "c1");
 			rowOf(target, "Di").querySelector(".row").click();
 			await settle();
 			expect(crewView.value).toBe("chat");
+			expect(ws.view).toBe("crew");
 			expect(crewNav.panel).toBeNull();
 		}
 		crewView.value = "board";
@@ -290,7 +294,6 @@ test("choosing a crewmate, in the list or as first mate, shows its chat from any
 		await settle();
 		expect(crewView.value).toBe("chat");
 		expect(selected).toEqual([
-			["ssh:one", "d1"],
 			["ssh:one", "d1"],
 			["ssh:one", "d1"],
 			["ssh:one", "c1"],
@@ -396,7 +399,7 @@ test("archived crewmates are out of the list, the first mate and ⌘1…⌘9, an
 
 // Seen on a real crew server: with the first mate alone the list under it was an empty column.
 test("a crew of one invites a second crewmate under the first mate; it opens recruiting and goes once there are two", async () => {
-	const { recruit } = await import("./actions.svelte.ts");
+	const { recruit } = await import("#lib/crew/workspace/actions.svelte.ts");
 	const seeds = [];
 	const start = recruit.start;
 	recruit.start = (seed = {}) => void seeds.push(seed);
@@ -444,76 +447,10 @@ test("two crew servers may hold a crewmate with the same id: both rows show", as
 	expect(texts(target, ".name")).toContain("Di");
 });
 
-// SN9, SN10, SN18: the footer had a user button that did nothing, a hand-made menu that showed one server, and an
-// "Add a crew server" that began with two intro screens.
-test("the footer has no dead user button; its menu lists every crew server with its own status and a Retry for the one that is down", async () => {
-	const retries = [];
-	const real = crew.retryServer.bind(crew);
-	crew.retryServer = async (key) => void retries.push(key);
-	try {
-		crew.servers = [
-			{ key: "", name: "This computer", crewmates: [], ok: true },
-			{
-				key: "ssh:atlas-crew@one",
-				name: "atlas-crew@one",
-				ok: true,
-				conn: "ok",
-				crewmates: [loose("Cy", "c1")],
-			},
-			{
-				key: "ssh:atlas-crew@two",
-				name: "atlas-crew@two",
-				ok: false,
-				conn: "unreachable",
-				error: "timeout",
-				crewmates: [],
-			},
-		];
-		const target = await render();
-		expect(target.querySelector(".footer-user-btn")).toBeNull();
-		const pill = target.querySelector(".footer-pill");
-		pill.click();
-		await settle();
-		const items = menuItems();
-		expect(items).toContain("one Online");
-		expect(items).toContain("two Can't reach");
-		expect(items).toContain("Add a crew server");
-		// One New group (it asks which server when several answer): it is there because one answers.
-		expect(items.filter((t) => t.startsWith("New group"))).toEqual(["New group…"]);
-		const retry = [...document.querySelectorAll("[role=menuitem]")].find(
-			(e) => e.textContent.trim() === "Retry",
-		);
-		retry.click();
-		await settle();
-		expect(retries).toEqual(["ssh:atlas-crew@two"]);
-	} finally {
-		crew.retryServer = real;
-	}
-});
-
-test("with no crew server the footer button starts the setup at the connect step, not at the intro", async () => {
-	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
-	const steps = [];
-	const real = crewOnboarding.openAt;
-	crewOnboarding.openAt = (step) => void steps.push(step);
-	try {
-		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
-		// Over the empty chat the panel has this button itself: not twice on one screen.
-		expect((await render()).querySelector(".footer-pill--launch")).toBeNull();
-		done();
-		crewView.value = "board";
-		const target = await render();
-		target.querySelector(".footer-pill--launch").click();
-		expect(steps).toEqual(["connect"]);
-	} finally {
-		crewOnboarding.openAt = real;
-	}
-});
-
 // Seen on a fresh install: the empty panel said "recruit your first one" and its Recruit button opened the tour, because
 // a crewmate needs a crew server and there was none. With no server it says so and its one button adds one.
 test("with no crew server the empty panel asks for a server and its button opens the connect step", async () => {
-	const { default: WorkspaceEmpty } = await import("./WorkspaceEmpty.svelte");
+	const { default: WorkspaceEmpty } = await import("#lib/crew/workspace/WorkspaceEmpty.svelte");
 	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 	const steps = [];
 	const real = crewOnboarding.openAt;
@@ -527,7 +464,7 @@ test("with no crew server the empty panel asks for a server and its button opens
 		expect(target.textContent).toContain("A crew runs on a server of yours");
 		expect(target.textContent).not.toContain("recruit your first one");
 		const buttons = [...target.querySelectorAll("button")];
-		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Add a crew server"]);
+		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Add a server"]);
 		buttons[0].click();
 		expect(steps).toEqual(["connect"]);
 	} finally {
@@ -535,25 +472,6 @@ test("with no crew server the empty panel asks for a server and its button opens
 		if (app) unmount(app);
 		target.remove();
 	}
-});
-
-test("the + tile stays on the tab order while recruiting and says why it does nothing", async () => {
-	crew.servers = [
-		{ key: "", name: "This computer", crewmates: [], ok: true },
-		{
-			key: "ssh:atlas-crew@one",
-			name: "atlas-crew@one",
-			ok: true,
-			conn: "ok",
-			crewmates: [loose("Cy", "c1")],
-		},
-	];
-	crewNav.openRecruit({ hostKey: "ssh:atlas-crew@one" });
-	const target = await render();
-	const plus = target.querySelector("[data-side='add']");
-	expect(plus.disabled).toBe(false);
-	expect(plus.getAttribute("aria-disabled")).toBe("true");
-	expect(plus.getAttribute("aria-label")).toBe("A crewmate is already being recruited");
 });
 
 // Archiving a crewmate: the rows below slid up over 200 ms while the "Archived (1)" header was already at its place,
@@ -600,71 +518,31 @@ test("a row that leaves moves the rest at once, like the Archived header; a reor
 // recruit.
 test("a server with nobody on it invites the first crewmate and does not call an empty crew quiet", async () => {
 	crew.servers = [{ key: "ssh:atlas-crew@box", name: "box", ok: true, conn: "ok", crewmates: [] }];
-	const target = document.createElement("div");
-	document.body.append(target);
-	const app = flushSync(() =>
-		mount(CrewSidebar, { target, props: { onintegrations() {}, onsettings() {}, onhelp() {} } }),
-	);
+	const target = await render({});
 	expect(target.textContent).toContain("Recruit a crewmate");
-	expect(target.querySelector("[data-side='add']")).not.toBeNull();
-	unmount(app);
-	target.remove();
 });
 
-const place = (target, name) =>
-	[...target.querySelectorAll("[data-side='place']")].find((b) => b.textContent.includes(name));
-
-test("Needs you counts what waits for the person, a blocked pull request aside, and opens the list", async () => {
+// The crewmates of a project are listed under it: here they would be a second copy.
+test("a crewmate listed under its project is not listed again, and the section starts folded", async () => {
 	crew.servers = [
-		{ key: "ssh:x", name: "x", ok: true, conn: "ok", runCap: true, crewmates: [loose("Ana", "a")] },
-		// An older server keeps no list: its waiting crewmate still counts.
-		{
-			key: "ssh:old",
-			name: "old",
-			ok: true,
-			conn: "ok",
-			crewmates: [{ ...loose("Bo", "b"), state: "needs_you" }],
-		},
+		{ key: "ssh:x", name: "x", ok: true, conn: "ok", crewmates: [loose("Aria", "a"), loose("Boris", "b")] },
 	];
-	const entry = (id, ready) => ({ id, kind: "merge_ready", crewmateId: "a", since: 1, ready });
-	crew.attention = { "ssh:x": { entries: [entry("one", 1), entry("two", 0)], readAt: 0 } };
-	try {
-		const target = await render();
-		const needs = place(target, "Needs you");
-		expect(needs.querySelector("[data-waiting]").textContent).toBe("2");
-		needs.click();
-		flushSync();
-		expect(crewView.value).toBe("attention");
-		// One thing is on at a time.
-		expect([...target.querySelectorAll("[data-on]")].map((e) => e.textContent.trim())).toEqual([
-			"Needs you 2",
-		]);
-	} finally {
-		crew.attention = {};
-	}
+	const target = await render({ skip: new Set(["ssh:x\0a"]) });
+	expect(rowOf(target, "Boris")).toBeUndefined();
+	target.querySelector(".section button").click();
+	await settle();
+	expect(rowOf(target, "Boris")).toBeDefined();
+	expect(target.textContent).not.toContain("Aria");
 });
 
 test("the filter keeps the crewmates it names and says when nobody matches", async () => {
 	crew.servers = [
 		{ key: "ssh:x", name: "x", ok: true, conn: "ok", crewmates: [loose("Aria", "a"), loose("Boris", "b")] },
 	];
-	const target = await render();
-	const field = target.querySelector("[data-side='search'] input");
-	const type = (value) => {
-		field.value = value;
-		field.dispatchEvent(new Event("input", { bubbles: true }));
-		flushSync();
-	};
-	type("bor");
-	expect(target.textContent).toContain("Boris");
-	expect(target.textContent).not.toContain("Aria");
-	type("zzz");
-	expect(target.textContent).toContain('No crewmate matches "zzz"');
-	// It is still there after a visit to the other workspace (the sidebar mounts again).
+	const found = await render({ filter: "bor" });
+	expect(found.textContent).toContain("Boris");
+	expect(found.textContent).not.toContain("Aria");
 	done();
-	const again = await render();
-	expect(again.querySelector("[data-side='search'] input").value).toBe("zzz");
-	const back = again.querySelector("[data-side='search'] input");
-	back.value = "";
-	back.dispatchEvent(new Event("input", { bubbles: true }));
+	const none = await render({ filter: "zzz" });
+	expect(none.textContent).toContain('No crewmate matches "zzz"');
 });

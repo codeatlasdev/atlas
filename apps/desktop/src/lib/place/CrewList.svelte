@@ -1,75 +1,61 @@
-<script module lang="ts">
-	/** What the filter field holds: kept while the person is in the other workspace, like the projects one. */
-	const query = $state({ filter: "" });
-</script>
-
 <script lang="ts">
 	/**
-	 * CrewSidebar — the Crew workspace's left column, built from the same parts as the projects sidebar (shell/side):
-	 * the top (workspace switch, filter), the places, the first mate and the crewmates by crew server and project, and
-	 * the footer. It also publishes the on-screen order for ⌘1…⌘9.
+	 * CrewList: the crewmates that no project of this computer holds (the ones in a project are listed under it): the
+	 * first mate, the crew groups, the rest by server and project, and the archived ones. A crew server that does not
+	 * answer is named here, whether the section is open or not.
 	 */
 	import { untrack } from "svelte";
 	import { flip } from "svelte/animate";
-	import {
-		BellRing,
-		Columns3,
-		Ellipsis,
-		MessageSquare,
-		Network,
-		Pause,
-		Play,
-		Plus,
-		Settings2,
-		Users,
-	} from "@lucide/svelte";
-	import { DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
+	import { Plus } from "@lucide/svelte";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
 	import { visibleSections } from "#lib/crew/sidebar.ts";
-	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
-	import { palettes } from "#lib/shell/palettes.svelte.ts";
+	import { layout, visibleGroups } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import { handleGroupAction, recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
-	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
-	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
-	import SidePlace from "#lib/shell/side/SidePlace.svelte";
-	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
-	import SideTop from "#lib/shell/side/SideTop.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
-	import { showView } from "#lib/crew/crewViews.ts";
+	import GroupMenu from "#lib/place/GroupMenu.svelte";
+	import { publishOrder } from "#lib/place/order.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
-		onintegrations,
-		onsettings,
-		onhelp,
+		filter = "",
+		skip = new Set<string>(),
+		open: startOpen = false,
 	}: {
-		onintegrations: () => void;
-		onsettings: (hostKey: string) => void;
-		onhelp: () => void;
+		filter?: string;
+		/** `crewmateKey`s listed elsewhere. */
+		skip?: Set<string>;
+		/** Open from the start: there is nothing else to show. */
+		open?: boolean;
 	} = $props();
 
-	const favoriteEntry = $derived(firstMate.hero);
-	const needle = $derived(query.filter.trim().toLocaleLowerCase());
+	let toggled = $state<boolean>();
+	const favoriteEntry = $derived(
+		firstMate.hero && !skip.has(crewmateKey(firstMate.hero.hostKey, firstMate.hero.crewmate.id))
+			? firstMate.hero
+			: undefined,
+	);
+	const needle = $derived(filter.trim().toLocaleLowerCase());
 	const matches = ({ crewmate }: { crewmate: Crewmate }) =>
 		!needle ||
 		[crewmate.name, crewmate.role, crewmate.project?.url ?? ""].some((t) =>
 			t?.toLocaleLowerCase().includes(needle),
 		);
-	/** The count of the "Needs you" place, the same number the workspace switch shows from the projects. */
-	const waiting = $derived(crew.waitingCount);
 	// Archived crewmates are kept out of the list, the first mate and ⌘1…⌘9: they wait in their own section.
-	const active = $derived(crew.activeCrewmates);
+	const listedHere = (e: { hostKey: string; crewmate: Crewmate }) =>
+		!skip.has(crewmateKey(e.hostKey, e.crewmate.id));
+	const active = $derived(crew.activeCrewmates.filter(listedHere));
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
 	/** Nobody on the crew: the invitation is the whole list, so it stands in the middle of it, not over a hole. */
@@ -116,58 +102,41 @@
 		untrack(() => void firstMate.adopt());
 	});
 
-	// ⌘1…⌘9 follow what is on screen: the first mate, then the list (commands.svelte.ts reads it from the store).
+	// ⌘1…⌘9 follow what is on screen: the open project's crewmates, the first mate, then the list.
 	$effect(() => {
-		crew.sidebarOrder = shortcutOrder(favoriteEntry, sections, laidOut.groups);
+		const order = shortcutOrder(favoriteEntry ?? null, sections, laidOut.groups);
+		untrack(() => publishOrder("rest", order));
 	});
 
-	// The group whose instructions, secrets and defaults are being edited (#805).
-	// A group's teams and mission (#698): opened from its header, resolved from the store when shown.
-	let teamsOpen = $state(false);
-	let teamsFor = $state<{ hostKey: string; groupId: string } | null>(null);
-	const teamsGroup = $derived(
-		teamsFor
-			? crew.servers.find((h) => h.key === teamsFor!.hostKey)?.groups?.find((g) => g.id === teamsFor!.groupId)
-			: undefined,
+	const others = $derived(active.length + archived.length);
+	/** Closed until asked: these take no part in the projects here. A filter or the page of one of them opens it. */
+	const shownHere = $derived(
+		ws.view === "crew" &&
+			!!crew.selected &&
+			!skip.has(crewmateKey(crew.selected.hostKey, crew.selected.crewmateId)),
 	);
-	function editTeams(hostKey: string, groupId: string) {
-		teamsFor = { hostKey, groupId };
-		teamsOpen = true;
-	}
-	let configOpen = $state(false);
-	let configFor = $state<{ hostKey: string; group: CrewGroup } | null>(null);
-	function editGroup(hostKey: string, id: string) {
-		const group = crew.servers.find((h) => h.key === hostKey)?.groups?.find((g) => g.id === id);
-		if (!group) return;
-		configFor = { hostKey, group };
-		configOpen = true;
-	}
-
 	/** Every way into a crewmate (a row, the first mate) shows its chat, whatever view was up. */
 	function open(hostKey: string, crewmateId: string) {
 		void crewNav.openChat(hostKey, crewmateId);
 	}
 
-	/** One thing is on at a time: the crewmate whose chat is up, else the place that is up. */
-	const chatUp = $derived(crewView.value === "chat" && crewNav.panel === null);
+	/** One thing is on at a time: the crewmate whose page is up. */
+	const chatUp = $derived(ws.view === "crew" && crewView.value === "chat" && crewNav.panel === null);
 
 	function isActive(hostKey: string, crewmateId: string): boolean {
 		return chatUp && crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
 	}
 
-	function place(view: Parameters<typeof showView>[0]) {
-		crewNav.closePanel();
-		showView(view);
-	}
-	const onPlace = (view: string) => crewView.value === view && crewNav.panel === null;
-
 	// The crew is the first mate alone (or nobody): invite the next one where the rows would be, as long as a crew server
 	// answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
 		!needle &&
-			active.length < 2 &&
-			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
+			crew.activeCrewmates.length < 2 &&
+			crew.servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
 	);
+
+	/** A server with nobody on it has one thing to say (the invitation): it is not folded away. */
+	const expanded = $derived(toggled ?? (startOpen || !!needle || shownHere || (others === 0 && invite)));
 </script>
 
 <!-- One row for the grouped and the ungrouped lists: they drifted apart when each had its own copy (a paused crewmate in a
@@ -182,49 +151,24 @@
 	/>
 {/snippet}
 
-<div class="col-left" style:--face-pad={FACE_PAD}>
-	<SideTop
-		bind:filter={query.filter}
-		placeholder={m.crew_workspace_sidebar_filter()}
-		jumpLabel={m.common_action_search()}
-		onjump={() => (palettes.crew = true)}
-	/>
-
-	<div class="places">
-		<SidePlaces>
-			<SidePlace
-				icon={MessageSquare}
-				label={m.crew_workspace_view_bar_chat()}
-				active={chatUp && !crew.selectedCrewmate}
-				onclick={() => place("chat")}
+<div class="crew-list" style:--face-pad={FACE_PAD}>
+	{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
+		<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
+		     when it is tried again), never an empty list that looks like the crew is gone. -->
+		<ServerStatus server={h} />
+	{/each}
+	{#if others > 0 || listedGroups.length > 0 || invite}
+		<div class="section">
+			<SideSection
+				label={m.place_other_crewmates()}
+				count={others}
+				open={expanded}
+				ontoggle={() => (toggled = !expanded)}
 			/>
-			<SidePlace
-				icon={Columns3}
-				label={m.crew_workspace_view_bar_board()}
-				active={onPlace("board")}
-				onclick={() => place("board")}
-			/>
-			<SidePlace
-				icon={BellRing}
-				label={m.crew_chat_header_needs_you()}
-				active={onPlace("attention")}
-				count={waiting}
-				waiting
-				onclick={() => place("attention")}
-			/>
-			<SidePlace
-				icon={Network}
-				label={m.crew_org_title()}
-				active={onPlace("organization")}
-				onclick={() => place("organization")}
-			/>
-		</SidePlaces>
-	</div>
-
-	<!-- Crewmate list, the first mate first. With no crew server the footer "Add a crew server" is the CTA; with nobody
-	     or only the first mate, the list invites the next one. -->
-	<div class="crewmate-list" role="list">
-		<div class="list-body" class:alone>
+		</div>
+	{/if}
+	{#if expanded}
+		<div role="list">
 			{#if hero}
 				<HeroFavorite
 					{hero}
@@ -232,11 +176,6 @@
 					onselect={() => open(hero.hostKey, hero.crewmate.id)}
 				/>
 			{/if}
-			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
-				<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
-				     when it is tried again), never an empty list that looks like the crew is gone. -->
-				<ServerStatus server={h} />
-			{/each}
 			{#each listedGroups as g (g.hostKey + g.id)}
 				<div class="side-title host-hd group-hd" data-status={g.status}>
 					<span class="group-name">{g.name}</span>
@@ -244,42 +183,7 @@
 						<span class="status-tag">{m.crew_status_paused()}</span>
 					{/if}
 					<span class="group-server">{g.hostName}</span>
-					<!-- The group's actions live in one "…" menu, shown on hover and focus: four icons on every header were noise. -->
-					{#if crew.groupActionsOf(g.hostKey, g.id).length > 0 || crew.groupConfigOf(g.hostKey) || crew.orgCapOf(g.hostKey)}
-						<DropdownMenu align="end">
-							{#snippet triggerChild(props)}
-								<button
-									{...props}
-									class="group-act group-more"
-									aria-label={m.crew_workspace_sidebar_group_more({ name: g.name })}
-								>
-									<Ellipsis size={14} aria-hidden="true" />
-								</button>
-							{/snippet}
-							{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
-								<DropdownMenuItem onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}>
-									{#snippet icon()}{#if act === "pause"}<Pause size={14} />{:else}<Play
-												size={14}
-											/>{/if}{/snippet}
-									{act === "pause"
-										? m.crew_workspace_sidebar_group_pause({ name: g.name })
-										: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-								</DropdownMenuItem>
-							{/each}
-							{#if crew.groupConfigOf(g.hostKey)}
-								<DropdownMenuItem onclick={() => editGroup(g.hostKey, g.id)}>
-									{#snippet icon()}<Settings2 size={14} />{/snippet}
-									{m.crew_group_config_open({ name: g.name })}
-								</DropdownMenuItem>
-							{/if}
-							{#if crew.orgCapOf(g.hostKey)}
-								<DropdownMenuItem onclick={() => editTeams(g.hostKey, g.id)}>
-									{#snippet icon()}<Users size={14} />{/snippet}
-									{m.crew_org_teams_open({ name: g.name })}
-								</DropdownMenuItem>
-							{/if}
-						</DropdownMenu>
-					{/if}
+					<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />
 				</div>
 				{#if g.empty}
 					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
@@ -327,73 +231,25 @@
 				{/if}
 			{/if}
 			{#if needle && !hero && found.length === 0 && listedArchived.length === 0}
-				<p class="empty-sub no-match">{m.crew_workspace_sidebar_no_match({ filter: query.filter.trim() })}</p>
+				<p class="empty-sub no-match">{m.crew_workspace_sidebar_no_match({ filter: filter.trim() })}</p>
 			{/if}
 		</div>
-	</div>
-
-	<SidebarFooter {onintegrations} {onsettings} {onhelp} />
+	{/if}
 </div>
 
-{#if teamsGroup && teamsFor}
-	<Lazy
-		load={() => import("#lib/crew/org/TeamsDialog.svelte")}
-		props={{
-			get open() {
-				return teamsOpen;
-			},
-			set open(v: boolean) {
-				teamsOpen = v;
-			},
-			get hostKey() {
-				return teamsFor?.hostKey ?? "";
-			},
-			get group() {
-				return teamsGroup as CrewGroup;
-			},
-		}}
-	/>
-{/if}
-
-{#if configFor}
-	<!-- Its code loads the first time a group's settings open: the startup bundle does not carry it. -->
-	<Lazy
-		load={() => import("#lib/crew/workspace/GroupConfigDialog.svelte")}
-		props={{
-			get open() {
-				return configOpen;
-			},
-			set open(v: boolean) {
-				configOpen = v;
-			},
-			get hostKey() {
-				return configFor?.hostKey ?? "";
-			},
-			get group() {
-				return configFor?.group as CrewGroup;
-			},
-		}}
-	/>
-{/if}
-
 <style>
-	.col-left {
-		width: 260px;
+	.crew-list {
 		flex: none;
 		display: flex;
 		flex-direction: column;
-		background: var(--ca-surface-sunken);
-		border-right: 0.5px solid var(--ca-outline-subtle);
-		/* One gutter for the whole column, the projects sidebar's: the left and right edge of every piece of content. A
-		   row is inset by --side-hit and pads the rest, so its content still lands on the gutter. */
+		margin: 0 -10px;
+		/* The list's gutter is the sidebar's: rows are inset by --side-hit and pad the rest. */
 		--side-gutter: 18px;
 		--side-hit: 10px;
 	}
-	.places {
-		flex: none;
+	.section {
 		padding: 0 var(--side-hit);
 	}
-
 	/* Host header (multi-host only) */
 	.host-hd {
 		padding: 10px var(--side-gutter) 2px;
@@ -401,6 +257,14 @@
 	}
 
 	/* A crew group (#804): its name, and the crew server it lives on as a property of the group. */
+	.group-hd :global(.group-more) {
+		opacity: 0;
+	}
+	.group-hd:hover :global(.group-more),
+	.group-hd:focus-within :global(.group-more),
+	.group-hd :global(.group-more[aria-expanded="true"]) {
+		opacity: 1;
+	}
 	.group-hd {
 		display: flex;
 		align-items: baseline;
@@ -433,33 +297,6 @@
 		padding: 1px 6px;
 		white-space: nowrap;
 	}
-	.group-act {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 20px;
-		height: 20px;
-		border: none;
-		border-radius: 6px;
-		background: none;
-		color: var(--ca-text-secondary);
-		cursor: default;
-	}
-	.group-act:hover,
-	.group-act[aria-expanded="true"] {
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-primary);
-	}
-	/* Out of sight until the header is pointed at or one of its controls has focus. */
-	.group-more {
-		opacity: 0;
-	}
-	.group-hd:hover .group-more,
-	.group-hd:focus-within .group-more,
-	.group-more[aria-expanded="true"] {
-		opacity: 1;
-	}
 	.archived-hd {
 		padding: 0 var(--side-hit);
 	}
@@ -472,28 +309,6 @@
 		padding: 10px var(--side-gutter) 4px;
 	}
 
-	/* Crewmate list */
-	.crewmate-list {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
-	}
-	.list-body {
-		flex: none;
-	}
-	.list-body.alone {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-	}
-	.list-body.alone .invite {
-		flex-direction: column;
-		margin-block: auto;
-		text-align: center;
-		text-wrap: balance;
-	}
 	.no-match {
 		padding: 12px var(--side-gutter);
 	}
@@ -518,8 +333,8 @@
 		background: var(--ca-vibrancy-fill);
 	}
 	.invite:hover .invite-face {
-		border-color: var(--ca-accent);
-		color: var(--ca-accent);
+		border-color: var(--ca-brand-main);
+		color: var(--ca-brand-main);
 		transform: rotate(90deg);
 	}
 	.invite-face {

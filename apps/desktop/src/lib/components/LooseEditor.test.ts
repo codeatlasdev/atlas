@@ -196,7 +196,7 @@ test("switching to another file and back keeps the typed text and the caret", as
 test("Save in Agents or Dashboard writes nothing, and back on the file it writes", async () => {
 	const { view } = await open("/Users/m/Downloads/agents.txt", "one\n");
 	view.dispatch({ changes: { from: 0, insert: "mine " } });
-	for (const screen of ["agents", "dashboard"]) {
+	for (const screen of ["agents", "project"]) {
 		ws.view = screen;
 		await saveNow();
 		expect(writes).toEqual([]);

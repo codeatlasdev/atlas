@@ -1,5 +1,5 @@
 /** LSP commands of the focused editor, registered in the app keymap (rebindable, in the palette). */
-import { named, type Command } from "#lib/keymap.svelte.ts";
+import { EDITORS, named, type Command } from "#lib/keymap.svelte.ts";
 import { activeEditor } from "#lib/shell/editors.ts";
 import { ops } from "#lib/symbols.ts";
 import { navigator } from "#lib/lsp/history.ts";
@@ -34,6 +34,7 @@ type Spec = Parameters<typeof named>[0][number];
 /** Commands are registered once at startup: `named` makes `label` a getter, read each time the palette shows the command. */
 const cmd = (id: string, label: () => string, fn: (v: EditorView) => unknown): Spec => ({
 	id,
+	on: EDITORS,
 	label,
 	run: () => {
 		const v = lspView();
@@ -46,12 +47,14 @@ const cmd = (id: string, label: () => string, fn: (v: EditorView) => unknown): S
 const navCommands = (): Spec[] => [
 	{
 		id: "editor::GoBack",
+		on: EDITORS,
 		label: () => m.workbench_lsp_cmd_go_back(),
 		run: () => void navigator.go(-1),
 		when: () => navigator.canGo(-1),
 	},
 	{
 		id: "editor::GoForward",
+		on: EDITORS,
 		label: () => m.workbench_lsp_cmd_go_forward(),
 		run: () => void navigator.go(1),
 		when: () => navigator.canGo(1),
@@ -88,6 +91,7 @@ export const lspCommands = (): Command[] =>
 		),
 		{
 			id: "editor::Format",
+			on: EDITORS,
 			label: () => m.workbench_lsp_cmd_format(),
 			run: () => {
 				const v = focusedEditor();

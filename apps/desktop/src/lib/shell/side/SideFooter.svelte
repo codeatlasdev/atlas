@@ -22,7 +22,7 @@
 				{...props}
 				class="side-row settings"
 				data-side="settings"
-				onclick={() => updates.show(ws.appMode === "crew" ? "crew" : undefined)}
+				onclick={() => updates.show(ws.view === "crew" ? "crew" : undefined)}
 			>
 				<Settings size={14} />
 				<span>{m.sidebar_footer_settings()}</span>

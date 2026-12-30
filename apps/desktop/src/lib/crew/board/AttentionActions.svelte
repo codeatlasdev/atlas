@@ -77,8 +77,17 @@
 			</Button>
 		{/each}
 		{#if review}
-			<Button size="sm" variant="ghost" disabled={busy !== null} onclick={onopen}>
-				{m.crew_run_attention_review()}
+			<!-- Alone it is the row's one action and looks like one; beside the answers it is the quieter way. -->
+			<Button
+				size="sm"
+				variant={values.length ? "ghost" : "filled"}
+				disabled={busy !== null}
+				onclick={onopen}
+			>
+				<!-- What was asked is answered; only work to look at is reviewed. -->
+				{entry.kind === "question" || entry.kind === "card"
+					? m.place_answer()
+					: m.crew_run_attention_review()}
 			</Button>
 		{/if}
 	</div>

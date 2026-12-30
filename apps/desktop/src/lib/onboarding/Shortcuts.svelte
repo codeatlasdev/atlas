@@ -2,7 +2,7 @@
 	import SearchField from "#lib/components/SearchField.svelte";
 	import { Dialog, Kbd } from "@codeatlasdev/ui";
 	import { Search } from "@lucide/svelte";
-	import { bindingLabels, registeredCommands } from "#lib/keymap.svelte.ts";
+	import { appliesHere, bindingLabels, registeredCommands } from "#lib/keymap.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
 	import { buildSheet } from "./shortcuts.ts";
 	import { surfaceSheet } from "./surfaceKeys.ts";
@@ -13,7 +13,10 @@
 	// Every bound command, the ones that need a focus or a browser tab included: the sheet lists keys, it runs nothing.
 	let groups = $derived(
 		onboarding.helpOpen
-			? [...buildSheet(registeredCommands(), bindingLabels, query), ...surfaceSheet(query)]
+			? [
+					...buildSheet(registeredCommands().filter(appliesHere), bindingLabels, query),
+					...surfaceSheet(query),
+				]
 			: [],
 	);
 

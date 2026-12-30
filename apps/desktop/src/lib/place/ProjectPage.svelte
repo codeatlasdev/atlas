@@ -1,0 +1,521 @@
+<script module lang="ts">
+	/** What was typed for each project: kept while another view is on screen. */
+	const drafts = $state<Record<string, string>>({});
+</script>
+
+<script lang="ts">
+	/**
+	 * The open project's page: what waits for the person, with its answers; what is being worked on now, one row per
+	 * piece of work whoever does it and wherever (the person's first); what comes next and what was done, folded. Alone,
+	 * it is the agents of this computer and the ways to start one.
+	 */
+	import { onMount, untrack } from "svelte";
+	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
+	import { ArrowUp, ChevronRight, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
+	import { showView } from "#lib/crew/crewViews.ts";
+	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import AddMenu from "#lib/place/AddMenu.svelte";
+	import { peopleOf } from "#lib/place/people.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { hostingPlaces } from "#lib/place/places.ts";
+	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { builtinAgent } from "#lib/agentRegistry.ts";
+	import { useNow } from "#lib/clock.svelte.ts";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import ViewHeader from "#lib/crew/ViewHeader.svelte";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import PauseBanner from "#lib/crew/PauseBanner.svelte";
+	import { upperFirst } from "#lib/i18n/fmt.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import GroupMenu from "#lib/place/GroupMenu.svelte";
+	import { crewOf, loadOrigins } from "#lib/place/origins.svelte.ts";
+	import { projectRows, type Mate, type Row } from "#lib/place/rows.ts";
+	import WaitingRows from "#lib/place/WaitingRows.svelte";
+	import WorkRow from "#lib/place/WorkRow.svelte";
+	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { openAgents, pastSessions, showAgent } from "#lib/stores/openAgents.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
+
+	const project = $derived.by(() => {
+		const cur = store.current;
+		return cur?.parent ? store.projects.find((p) => p.id === cur.parent) : cur;
+	});
+
+	const anyCrew = $derived(crew.servers.some((h) => h.crewmates.length > 0 || h.groups?.length));
+	$effect(() => {
+		if (anyCrew) loadOrigins(store.projects);
+	});
+	const team = $derived(project ? crewOf(project) : { crewmates: [], groups: [] });
+	const teamKeys = $derived(new Set(team.crewmates.map((c) => crewmateKey(c.hostKey, c.id))));
+	const mates = $derived<Mate[]>(
+		crew.activeCrewmates
+			.filter((e) => teamKeys.has(crewmateKey(e.hostKey, e.crewmate.id)))
+			.map((e) => ({ ...e, tasks: crew.boardTasks.get(crewmateKey(e.hostKey, e.crewmate.id)) ?? [] })),
+	);
+	const groups = $derived(
+		team.groups.flatMap((ref) => {
+			const g = crew.servers.find((h) => h.key === ref.hostKey)?.groups?.find((g) => g.id === ref.id);
+			return g ? [{ hostKey: ref.hostKey, ...g }] : [];
+		}),
+	);
+	const goal = $derived(groups.find((g) => g.mission)?.mission);
+
+	// The tasks of the project's crewmates, read when the page shows them and again when the team changes.
+	const teamList = $derived([...teamKeys].sort().join("\n"));
+	$effect(() => {
+		if (teamList) untrack(() => void crew.loadBoardTasks());
+	});
+	onMount(() => {
+		void crew.loadAttention();
+	});
+
+	const mine = $derived(openAgents().filter((a) => a.repoId === project?.id));
+	const waitingAgents = $derived(mine.filter((a) => a.state === "blocked" || a.state === "waiting"));
+	const waitingCrew = $derived(
+		crew.attentionEntries.filter(
+			(x) => teamKeys.has(crewmateKey(x.hostKey, x.entry.crewmateId)) && x.entry.ready !== 0,
+		),
+	);
+
+	const clock = useNow(15_000);
+	const today = $derived(new Date(clock.now).setHours(0, 0, 0, 0));
+	const past = $derived(
+		pastSessions(ws.doc.feed, openAgents()).filter((e) => ws.worktree(e.worktreeId)?.repoId === project?.id),
+	);
+	const rows = $derived(
+		projectRows(mine, past, mates, today, (mate) => crewPresence(mate.hostKey, mate.crewmate).step ?? ""),
+	);
+	const waiting = $derived(waitingAgents.length + waitingCrew.length);
+	const idle = $derived(!rows.working.length && !waiting);
+
+	let nextOpen = $state(false);
+	let doneOpen = $state(false);
+
+	const age = (ts: number) => {
+		if (!ts) return "";
+		const s = Math.max(0, Math.floor((clock.now - ts) / 1000));
+		return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
+	};
+
+	const here = $derived(upperFirst(m.common_os_your_computer()));
+	function where(row: Row): string {
+		if (row.kind === "crew") return row.mate.hostKey ? row.mate.hostName : here;
+		const id = row.kind === "agent" ? row.agent.at : row.entry.worktreeId;
+		const w = ws.worktree(id);
+		const host = store.projects.find((p) => p.id === id)?.host?.replace(/^ssh:/, "");
+		return w && !w.isMain ? `${host ?? here} · ${w.name}` : (host ?? here);
+	}
+
+	function open(row: Row) {
+		if (row.kind === "agent") return showAgent(row.agent.tab);
+		if (row.kind === "crew") return void crewNav.openChat(row.mate.hostKey, row.mate.crewmate.id, row.taskId);
+		const t = ws.tab(row.entry.tabId);
+		if (t) return showAgent(t);
+		if (ws.worktree(row.entry.worktreeId)) toWorkbench(row.entry.worktreeId);
+	}
+
+	function toWorkbench(id = ws.selected?.id) {
+		ws.view = "worktree";
+		if (!id) return;
+		store.selected = id;
+		ws.select(id);
+	}
+
+	/** What the person typed is the first thing an agent of the usual kind is asked, in this project. */
+	const agentLabel = $derived(
+		agents.list.find((a) => a.id === agents.defaultAgent)?.label ??
+			builtinAgent(agents.defaultAgent)?.label ??
+			agents.defaultAgent,
+	);
+	function ask(e: SubmitEvent) {
+		e.preventDefault();
+		if (!project) return;
+		const id = ws.selected?.repoId === project.id ? ws.selected.id : project.id;
+		toWorkbench(id);
+		const prompt = drafts[project.id]?.trim();
+		void agents.launch(id, undefined, prompt ? { prompt } : { ask: true });
+		drafts[project.id] = "";
+	}
+	const serverKeys = $derived([...new Set(mates.map((mate) => mate.hostKey))]);
+	$effect(() => {
+		for (const h of serverKeys) untrack(() => void loadSharedPeople(h));
+	});
+	const people = $derived(peopleOf(serverKeys));
+
+	const DISMISSED = "atlas.place.inviteDismissed";
+	let dismissed = $state(localStorage.getItem(DISMISSED) === "1");
+	function dismiss() {
+		localStorage.setItem(DISMISSED, "1");
+		dismissed = true;
+	}
+	/** On this computer when it can host one, else on the first server that can; with neither, a server comes first. */
+	async function firstCrewmate() {
+		const [first] = await hostingPlaces();
+		if (!first) return crewOnboarding.openAt("connect");
+		if (project)
+			await recruit.start({ hostKey: first.id, project: { name: project.name, path: project.root } });
+	}
+	const addCrewmate = () =>
+		project && void recruit.start({ project: { name: project.name, path: project.root } });
+</script>
+
+{#if project}
+	<section class="project-page" aria-labelledby="project-title">
+		<ViewHeader>
+			{#snippet start()}
+				<ShowSidebar />
+				<ProjectIcon id={project.id} size={18} />
+				<h2 id="project-title">{project.name}</h2>
+			{/snippet}
+			{#snippet end()}
+				{#each groups as g (g.hostKey + g.id)}
+					<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />
+				{/each}
+				<!-- Its room is kept while there is no crew, so nothing beside it moves when one arrives. -->
+				<span class:absent={!mates.length}>
+					<DropdownMenu align="end">
+						{#snippet triggerChild(props)}
+							<button {...props} class="more" aria-label={m.shell_project_header_project_menu()}>
+								<Ellipsis size={16} aria-hidden="true" />
+							</button>
+						{/snippet}
+						<DropdownMenuItem onclick={() => showView("organization")}>
+							{#snippet icon()}<Network size={13} />{/snippet}
+							{m.crew_org_title()}
+						</DropdownMenuItem>
+					</DropdownMenu>
+				</span>
+				<Button size="sm" variant="ghost" onclick={() => toWorkbench()}>{m.place_open_workbench()}</Button>
+			{/snippet}
+		</ViewHeader>
+		<div class="body">
+			<div class="column">
+				{#if mates.length}<PauseBanner />{/if}
+				{#if goal}<h1>{goal}</h1>{/if}
+
+				<!-- Who takes part, each one click from their page. Alone there is no line. -->
+				{#if mates.length || people.length}
+					<ul class="participants">
+						{#each people as { hostKey, person, me } (hostKey + person.id)}
+							<li>
+								<button onclick={() => crewNav.openSettings({ hostKey, section: "people" })}>
+									<span class="letter" aria-hidden="true">{person.name.slice(0, 1).toLocaleUpperCase()}</span>
+									{person.name}{#if me}<small>{m.chat_by_you()}</small>{/if}
+								</button>
+							</li>
+						{/each}
+						{#each mates as mate (crewmateKey(mate.hostKey, mate.crewmate.id))}
+							<li>
+								<button onclick={() => void crewNav.openChat(mate.hostKey, mate.crewmate.id)}>
+									<CrewmateFace seed={mate.crewmate.id} look={mate.crewmate.look} state="idle" size={22} />
+									{mate.crewmate.name}
+								</button>
+							</li>
+						{/each}
+						<li><AddMenu {project} /></li>
+					</ul>
+				{/if}
+
+				{#if waiting}
+					<section aria-labelledby="waiting-title">
+						<h3 id="waiting-title">{m.chat_decision_region()} <span>{waiting}</span></h3>
+						<WaitingRows agents={waitingAgents} entries={waitingCrew} />
+					</section>
+				{/if}
+
+				<section aria-labelledby="working-title">
+					<h3 id="working-title">
+						{m.place_working_title()}
+						{#if rows.working.length}<span>{rows.working.length}</span>{/if}
+					</h3>
+					{#each rows.working as row (row.id)}
+						<WorkRow {row} where={where(row)} age={age(row.since)} onopen={() => open(row)} />
+					{/each}
+					{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
+				</section>
+
+				<!-- The person's main action: it stays in sight however long the lists are. -->
+				<form class="composer" onsubmit={ask}>
+					<input
+						bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
+						placeholder={m.place_ask_placeholder()}
+						aria-label={m.place_ask_placeholder()}
+					/>
+					<span class="with">
+						<AgentLogo agent={agents.defaultAgent} size={13} />
+						{agentLabel} · {here}
+					</span>
+					<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
+						<ArrowUp size={15} />
+					</button>
+				</form>
+
+				<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
+				{#if crew.settled && !anyCrew && !dismissed}
+					<aside class="invite">
+						<CrewmateFace seed="nami" state="idle" size={32} />
+						<p>{m.place_invite_body()}</p>
+						<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
+							{m.crew_workspace_sidebar_header_new_crewmate()}
+						</Button>
+						<button class="dismiss" aria-label={m.common_action_close()} onclick={dismiss}>
+							<X size={14} />
+						</button>
+					</aside>
+				{/if}
+
+				{#if rows.next.length}
+					<section>
+						<button class="fold" aria-expanded={nextOpen} onclick={() => (nextOpen = !nextOpen)}>
+							<ChevronRight size={13} class="chev {nextOpen ? 'open' : ''}" />
+							{m.place_next_title()} <span>{rows.next.length}</span>
+							{#if !nextOpen}<small>{rows.next[0]!.title}</small>{/if}
+						</button>
+						{#if nextOpen}
+							{#each rows.next as row (row.id)}
+								<WorkRow {row} quiet where={where(row)} age="" onopen={() => open(row)} />
+							{/each}
+						{/if}
+					</section>
+				{/if}
+
+				{#if rows.done.length}
+					<section>
+						<button class="fold" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
+							<ChevronRight size={13} class="chev {doneOpen ? 'open' : ''}" />
+							{m.place_done_title()} <span>{rows.done.length}</span>
+							{#if !doneOpen}<small>{rows.done[0]!.title}</small>{/if}
+						</button>
+						{#if doneOpen}
+							{#each rows.done as row (row.id)}
+								<WorkRow {row} quiet where={where(row)} age={age(row.since)} onopen={() => open(row)} />
+							{/each}
+						{/if}
+					</section>
+				{/if}
+			</div>
+		</div>
+	</section>
+{/if}
+
+<style>
+	.project-page {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	h2 {
+		margin: 0;
+		font-size: 14px;
+		font-weight: 650;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 16px 24px 32px;
+	}
+	.column {
+		display: flex;
+		flex-direction: column;
+		gap: 22px;
+		max-width: 920px;
+		margin-inline: auto;
+	}
+	h1 {
+		margin: 4px 10px 0;
+		font-size: 20px;
+		font-weight: 650;
+		letter-spacing: -0.01em;
+		text-wrap: balance;
+	}
+	h3 {
+		margin: 0 0 6px;
+		padding: 0 10px;
+		font-size: 12px;
+		font-weight: 650;
+		color: var(--ca-text-secondary);
+	}
+	h3 span,
+	.fold span {
+		font-weight: 500;
+		margin-left: 4px;
+		font-variant-numeric: tabular-nums;
+	}
+	.none {
+		margin: 0;
+		padding: 4px 10px 0;
+		font-size: 13px;
+		color: var(--ca-text-secondary);
+	}
+	.composer {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: -12px;
+		padding: 8px 8px 8px 14px;
+		border-radius: 12px;
+		background: var(--ca-surface-sunken);
+		border: 0.5px solid var(--ca-outline-subtle);
+	}
+	.composer:focus-within {
+		outline: 2px solid var(--atlas-focus-ring, var(--ca-action-focus));
+	}
+	.composer input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: var(--ca-text-primary);
+		outline: none;
+	}
+	.with {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		white-space: nowrap;
+	}
+	.send {
+		display: inline-grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		border: 0;
+		border-radius: 8px;
+		background: var(--ca-brand-fill);
+		color: var(--ca-brand-contrast);
+	}
+	.invite {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 8px 10px;
+		border-radius: 12px;
+		border: 0.5px solid var(--ca-outline-subtle);
+	}
+	.invite p {
+		flex: 1;
+		min-width: 0;
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.dismiss,
+	.more {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border: 0;
+		border-radius: 7px;
+		background: none;
+		color: var(--ca-text-secondary);
+	}
+	.dismiss:hover,
+	.more:hover {
+		background: var(--ca-action-hover);
+		color: var(--ca-text-primary);
+	}
+	.absent {
+		visibility: hidden;
+	}
+	.participants {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px;
+		margin: -10px 0 0;
+		padding: 0 4px;
+		list-style: none;
+	}
+	.participants button:not(:global(.plus)) {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 8px 0 6px;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		font: inherit;
+		font-size: 12.5px;
+		color: var(--ca-text-primary);
+	}
+	.participants button:not(:global(.plus)):hover {
+		background: var(--ca-action-hover);
+	}
+	.participants small {
+		color: var(--ca-text-secondary);
+	}
+	.letter {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background: color-mix(in oklab, var(--ca-brand-main) 22%, transparent);
+		font-size: 11px;
+		font-weight: 700;
+	}
+	.fold {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		min-width: 0;
+		padding: 6px 10px;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 650;
+		color: var(--ca-text-secondary);
+		text-align: left;
+	}
+	.fold:hover {
+		color: var(--ca-text-primary);
+		background: var(--ca-action-hover);
+	}
+	.fold small {
+		min-width: 0;
+		margin-left: 8px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 400;
+		font-size: 12px;
+	}
+	.fold :global(.chev) {
+		flex: none;
+		transition: transform var(--dur-fast) var(--ease);
+	}
+	.fold :global(.chev.open) {
+		transform: rotate(90deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.fold :global(.chev) {
+			transition: none;
+		}
+	}
+</style>

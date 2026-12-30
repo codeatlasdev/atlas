@@ -137,7 +137,7 @@ test("a crew server's device dialog says the same, for a phone and for a compute
 	await until(() => !!button("Add a device") && !button("Add a device").disabled);
 	button("Add a device").click();
 	await until(() => says("012 345") && !!hearers["host://event"]);
-	emit("host://event", { ev: "pairing_ended", kind: "pair", reason: "tries" });
+	emit("host://event", { ev: "pairing_ended", kind: "pair", reason: "tries", host: "ssh:me@ship" });
 	await until(() => says("Too many wrong tries"));
 	button("Computer").click();
 	flushSync();
@@ -145,4 +145,32 @@ test("a crew server's device dialog says the same, for a phone and for a compute
 	button("New code").click();
 	await until(() => !!document.querySelector('[data-testid="pair-server-id"]'));
 	expect(says("Too many wrong tries")).toBe(false);
+});
+
+test("with a code of this computer and one of a crew server on screen, one ending clears only its own", async () => {
+	crew.servers = [{ key: "ssh:me@ship", name: "ship", ok: true, conn: "ok", crewmates: [] }];
+	const phone = show(MobileSettings);
+	const server = show(DevicesBlock, { hostKey: "ssh:me@ship", name: "ship" });
+	await until(
+		() => !!button("Show pairing code") && !!button("Add a device") && !button("Add a device").disabled,
+	);
+	button("Show pairing code").click();
+	button("Add a device").click();
+	// The dialog is drawn outside its block: what is not in the phone screen is the server's.
+	const dialog = () => document.querySelector("[role=dialog]");
+	const shows = (el, text) => !!el?.textContent.includes(text);
+	await until(
+		() => shows(phone, "012 345") && shows(dialog(), "012 345") && hearers["host://event"]?.length >= 2,
+	);
+	// The shell names the server of each push, this computer being "local".
+	emit("host://event", { ev: "pairing_ended", kind: "pair", reason: "tries", host: "ssh:me@ship" });
+	await until(() => shows(dialog(), "Too many wrong tries"));
+	expect(shows(phone, "012 345")).toBe(true);
+	expect(shows(phone, "Too many wrong tries")).toBe(false);
+	// The phone screen's live card has a "New code" button of its own.
+	[...dialog().querySelectorAll("button")].find((b) => b.textContent.trim() === "New code").click();
+	await until(() => shows(dialog(), "012 345"));
+	emit("host://event", { ev: "pairing_ended", kind: "pair", reason: "tries", host: "local" });
+	await until(() => shows(phone, "Too many wrong tries"));
+	expect(shows(dialog(), "012 345")).toBe(true);
 });

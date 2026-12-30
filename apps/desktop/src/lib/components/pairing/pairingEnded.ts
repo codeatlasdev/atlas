@@ -6,15 +6,15 @@ interface Ended {
 	/** `pair`: a phone, or a device of a crew server. A computer's own share is told apart by the shell. */
 	kind?: string;
 	reason?: string;
-	/** The routing key, when the shell says it: a push of hostd may name none. */
+	/** The routing key of the hostd whose code it was (`local`: this computer), named by the shell. */
 	host?: string;
 }
 
 /** `run` when the code shown for `host` (none: this computer) ended. Returns the stop. */
 export function onPairingEnded(host: string | undefined, run: () => void): () => void {
 	const off = listen<Ended>("host://event", ({ payload: p }) => {
-		if (p.ev === "pairing_ended" && p.kind === "pair" && p.reason === "tries" && (!p.host || p.host === host))
-			run();
+		if (p.ev !== "pairing_ended" || p.kind !== "pair" || p.reason !== "tries") return;
+		if ((p.host ?? "local") === (host || "local")) run();
 	});
 	return () => void off.then((u) => u());
 }

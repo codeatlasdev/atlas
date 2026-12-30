@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "30a7539775859471e7c34c1fd9eb1604109bd049"
+source_sha: "ae9b85afdc61aa3cd2535eaadbc25e2e73f5cd2b"
 translation: machine
 ---
 
@@ -664,6 +664,25 @@ Com `--json` uma falha é `{"error": {"code", "message", "args", "next"}}` na sa
 | `chat.record_newer` | `atlas update` |
 | `chat.record_unreadable`, `chat.too_many` | `atlas chat delete <chat>` |
 | `chat.store_failed` (também em `send` e `queue`) | `atlas doctor` |
+
+## `atlas agent`
+
+Os agentes de código vivos neste computador e as mensagens entre eles. Cada um tem um nome, `<worktree>/<engine>` (`feat-cli/claude`, um segundo `feat-cli/claude-2`), mantido até a sessão terminar e não dado a outro no mesmo dia. Como a mensagem chega a cada engine, e o que se sabe disso, está em [Agentes que conversam entre si](agents.md#agentes-que-conversam-entre-si).
+
+```bash
+atlas agent ls                                # quem está aí e o que cada um faz agora (`atlas agent` sozinho também)
+atlas agent send feat-cli/claude "a main está vermelha: não faça land ainda"
+atlas agent ask api/omp "em que porta a API roda?" --wait=300
+atlas agent reply <id> "3000"
+atlas agent inbox                             # o que escreveram para você; uma pessoa vê todas as mensagens
+atlas agent read api/omp                      # o que ele disse por último
+atlas agent wait <id>                         # ou um nome: até o turno dele acabar
+atlas agent quiet on                          # parar todas as mensagens entre agentes; só uma pessoa religa
+```
+
+Quem envia é determinado pelo host de terminais a partir do processo que chama, nunca por uma opção: um comando no seu shell é seu, um comando que um agente roda é daquele agente. Um agente não pode escrever para outro que pode fazer mais que ele sem perguntar, mandar o mesmo texto para o mesmo agente duas vezes em 10 minutos, mandar mais de 30 mensagens por hora para um, nem responder mais de 5 vezes seguidas sem uma pessoa no meio. Uma mensagem leva até 8 KB e espera 24 horas.
+
+`--json` imprime um documento com `ok`; uma recusa tem `code` (`mail.refused`), `reason`, `message` e `next`. Saída 0 feito, 1 recusado ou falhou, 2 uso incorreto, 75 a espera acabou (`next` diz como continuar esperando).
 
 ## `atlas browser`
 

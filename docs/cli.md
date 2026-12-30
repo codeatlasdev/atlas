@@ -663,6 +663,25 @@ With `--json` a failure is `{"error": {"code", "message", "args", "next"}}` on s
 | `chat.record_unreadable`, `chat.too_many` | `atlas chat delete <chat>` |
 | `chat.store_failed` (also from `send` and `queue`) | `atlas doctor` |
 
+## `atlas agent`
+
+The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
+
+```bash
+atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
+atlas agent send feat-cli/claude "main is red: do not land yet"
+atlas agent ask api/omp "which port does the API use?" --wait=300
+atlas agent reply <id> "3000"
+atlas agent inbox                             # what was written to you; a person sees every message
+atlas agent read api/omp                      # what it said last
+atlas agent wait <id>                         # or a name: until its turn ends
+atlas agent quiet on                          # stop all messages between agents; only a person turns it off
+```
+
+Who sends is told by the terminal host from the process that calls, never by a flag: a command in your own shell is yours, a command an agent runs is that agent's. An agent cannot write to one that may do more than it without asking, send the same text to the same one twice in 10 minutes, send more than 30 messages an hour to one, or answer more than 5 times in a row with no person in between. A message holds 8 KB and waits 24 hours.
+
+`--json` prints one document with `ok`; a refusal has `code` (`mail.refused`), `reason`, `message` and `next`. Exit 0 done, 1 refused or failed, 2 usage, 75 a wait ran out (`next` says how to go on waiting).
+
 ## `atlas browser`
 
 ```text

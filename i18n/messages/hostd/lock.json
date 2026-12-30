@@ -90,6 +90,7 @@
     "hostd_wire_lsp_offline_message": "4ba884e5a5c0",
     "hostd_wire_lsp_unsupported_platform_hint": "9ca5ff497951",
     "hostd_wire_lsp_unsupported_platform_message": "c7daf13db55a",
+    "hostd_wire_mail_refused": "a691c7a153af",
     "hostd_wire_member_forbidden": "f79ec88f18fb",
     "hostd_wire_member_not_found": "a8c04303fb31",
     "hostd_wire_member_owner_fixed": "92d1b6a5aea6",

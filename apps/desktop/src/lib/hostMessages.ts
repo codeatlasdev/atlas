@@ -134,6 +134,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_agent_busy();
 		case "term.agent_refused":
 			return m.hostd_wire_term_agent_refused();
+		case "mail.refused":
+			return m.hostd_wire_mail_refused();
 		case "hostd.updating":
 			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {

@@ -102,6 +102,7 @@
 	"hostd_wire_lsp_offline_message": "Could not download {server}: {detail}",
 	"hostd_wire_lsp_unsupported_platform_hint": "There is no prebuilt server for this OS and CPU. Install one yourself and set its command in the language settings.",
 	"hostd_wire_lsp_unsupported_platform_message": "No prebuilt {server} for this system: {detail}",
+	"hostd_wire_mail_refused": "The message was not sent",
 	"hostd_wire_member_forbidden": "Your role on this crew is {role}. To {ability} you need the {needs} role.",
 	"hostd_wire_member_not_found": "That member doesn't exist.",
 	"hostd_wire_member_owner_fixed": "A crew has one owner: the owner's role can't change and the owner can't be removed.",

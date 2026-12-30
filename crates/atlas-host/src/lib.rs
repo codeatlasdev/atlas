@@ -32,6 +32,7 @@ pub mod keeper;
 pub mod lab;
 mod lines;
 mod lsp;
+mod mail;
 pub mod mobile;
 pub mod paths;
 mod projects;

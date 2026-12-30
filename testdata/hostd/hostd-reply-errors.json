@@ -4,6 +4,7 @@
 		"hostd.part_off",
 		"hostd.updating",
 		"term.agent_refused",
+		"mail.refused",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -1030,6 +1031,14 @@
 			},
 			"code": "term.agent_refused",
 			"message": "not typed: an agent may only type into another agent that is idle or working"
+		},
+		{
+			"args": {
+				"next": "atlas agent quiet off",
+				"reason": "quiet"
+			},
+			"code": "mail.refused",
+			"message": "agents are not writing to each other now: a person turned it off"
 		},
 		{
 			"args": {

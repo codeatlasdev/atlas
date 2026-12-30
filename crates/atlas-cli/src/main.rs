@@ -126,6 +126,9 @@ enum Commands {
     /// Drive the project chats without the app: list, send, follow, answer, export
     Chat(commands::chat::ChatArgs),
 
+    /// The other agents of this computer, and messages to them
+    Agent(commands::agent::AgentArgs),
+
     /// Run what the change reaches and prove the exact tree (`affected.checks` of atlas.yaml)
     Check(commands::check::CheckArgs),
 
@@ -349,6 +352,7 @@ async fn run() -> Result<()> {
             | Commands::CrashFingerprint(_)
             | Commands::Term(_)
             | Commands::Chat(_)
+            | Commands::Agent(_)
             | Commands::Wt { .. }
             | Commands::Check(_)
             | Commands::Affected(_)
@@ -396,6 +400,7 @@ async fn run() -> Result<()> {
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
+        Commands::Agent(args) => args.run().await?,
         Commands::Check(args) => args.run().await?,
         Commands::Land(args) => args.run().await?,
         Commands::Affected(args) => args.run().await?,

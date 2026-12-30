@@ -1,0 +1,86 @@
+{
+  "mail": [
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "waiting",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp",
+      "why": "permission"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "delivered",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "read",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "ask",
+      "reply_to": "01aa22bb",
+      "state": "answered",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "refused",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp",
+      "why": "limit"
+    },
+    {
+      "at": 1798588800000,
+      "from": "shop-cli/claude",
+      "from_tab": "pty-pane:a:claude",
+      "id": "9f2c11aa",
+      "kind": "say",
+      "state": "expired",
+      "text": "main is red: do not land yet",
+      "to": "shop-cli/omp",
+      "to_tab": "pty-pane:b:omp"
+    }
+  ],
+  "names": [
+    {
+      "computer": "k51q",
+      "cwd": "/work/shop-cli",
+      "engine": "claude",
+      "name": "shop-cli/claude",
+      "now": "Fixing the login test",
+      "state": "idle",
+      "tab": "pty-pane:a:claude",
+      "worktree": "shop-cli",
+      "you": false
+    }
+  ]
+}

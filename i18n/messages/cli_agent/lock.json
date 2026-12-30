@@ -1,0 +1,27 @@
+{
+  "pt-BR": {
+    "cli_agent_about": "83f80ca8113d",
+    "cli_agent_arg_json": "ffb10a82999e",
+    "cli_agent_ask_about": "434391408974",
+    "cli_agent_ask_arg_client_id": "e16a2fea6646",
+    "cli_agent_ask_arg_text": "674b8ac25cc2",
+    "cli_agent_ask_arg_wait": "c1fe477e39e1",
+    "cli_agent_ask_arg_who": "e1a7b56175df",
+    "cli_agent_inbox_about": "ef38f4b665d0",
+    "cli_agent_ls_about": "d749cef48716",
+    "cli_agent_quiet_about": "7344ca9e61e9",
+    "cli_agent_quiet_arg_state": "d171570ab152",
+    "cli_agent_read_about": "f320b556e9b7",
+    "cli_agent_read_arg_who": "2dbd4e609bb5",
+    "cli_agent_reply_about": "acdb02c5cec6",
+    "cli_agent_reply_arg_id": "f60b2f08fa6f",
+    "cli_agent_reply_arg_text": "74cee3e137a0",
+    "cli_agent_send_about": "ea8daab3c635",
+    "cli_agent_send_arg_client_id": "e16a2fea6646",
+    "cli_agent_send_arg_text": "93cb92977556",
+    "cli_agent_send_arg_who": "e1a7b56175df",
+    "cli_agent_wait_about": "f9b40364c6d4",
+    "cli_agent_wait_arg_target": "24c237acfe19",
+    "cli_agent_wait_arg_timeout": "82c33bf50784"
+  }
+}

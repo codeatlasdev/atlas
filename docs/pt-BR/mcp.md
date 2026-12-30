@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "4db58c6bebfc33e7f36a336cb016c5a5b074b131"
+source_sha: "a6bfe4bdca235b294cf78558f2d2988937092e3b"
 translation: machine
 ---
 
@@ -124,6 +124,11 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_chat_send`](#atlas_chat_) | `conversation`, `text`, `client_id?`, `now?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | não (precisa do `atlas hostd`) |
+| [`atlas_agents`](#atlas_agent_) | nenhum | não (precisa do `atlas hostd`) |
+| [`atlas_agent_send`](#atlas_agent_) | `to`, `text`, `client_id?` | não (precisa do `atlas hostd`) |
+| [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | não (precisa do `atlas hostd`) |
+| [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | não (precisa do `atlas hostd`) |
+| [`atlas_agent_read`](#atlas_agent_) | `who` | não (precisa do `atlas hostd`) |
 
 ### `atlas_status`
 
@@ -474,6 +479,10 @@ Um crewmate desconhecido, uma gravação que não existe, um replay de formato m
 Os [chats de projeto](cli.md#atlas-chat), para um agente: `atlas_chat_list`, `atlas_chat_read` (os `last` eventos mais novos, padrão 100) e `atlas_chat_models` só leem; `atlas_chat_send`, `atlas_chat_queue` com `op` e `atlas_chat_stop` agem, sob a política `agents: { chat: allow | deny }`, e ficam na trilha de auditoria (nunca o texto da mensagem). Cada uma devolve o JSON do mesmo comando `atlas chat --json`; uma falha é o `{"error": {"code", "message", "args", "next"}}` dele.
 
 Não existe ferramenta que responda a um pedido de permissão, marque uma pasta como confiável ou mude o modo de permissão: isso é da pessoa. `send` inicia um turno na conta da própria pessoa.
+
+### `atlas_agent_*`
+
+[Mensagens entre agentes](agents.md#agentes-que-conversam-entre-si): `atlas_agents` lista os agentes, `atlas_agent_send`, `atlas_agent_ask` (espera 120 s, a não ser que `wait_seconds` diga outra coisa) e `atlas_agent_reply` escrevem, `atlas_agent_read` lê o que um deles disse por último. Cada uma devolve o JSON do mesmo comando `atlas agent --json`; uma recusa é `{"ok": false, "code", "reason", "message", "next"}`. O que uma ferramenta envia é sempre de um agente, e nenhuma religa a conversa depois que ela foi parada.
 
 ### Fluxo típico de um agente
 

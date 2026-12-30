@@ -14,6 +14,7 @@ pub mod place;
 pub(crate) use launch::plan as launch_plan;
 #[cfg(all(test, unix))]
 pub(crate) use launch::{TEST_BIN_LOCK as LAUNCH_TEST_BIN_LOCK, set_test_bin as launch_test_bin};
+mod hook_mail;
 mod in_order;
 pub mod push;
 pub(crate) mod reader;
@@ -26,6 +27,7 @@ mod tests;
 mod timeline;
 pub mod tree;
 
+use hook_mail::{HookMail, is_subagent_file};
 use in_order::InOrder;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -253,6 +255,8 @@ pub struct AgentHub {
     by_cwd: Mutex<HashMap<String, String>>,
     /// Hook server port (0 until bound).
     pub port: Mutex<u16>,
+    /// What a status post is answered with: mail for that pane's agent (`crate::mail`).
+    hook_mail: std::sync::OnceLock<HookMail>,
     /// The token of the global hook endpoint, for writing the file again (a handover that failed, `upgrade::hand_over`).
     pub token: Mutex<String>,
     /// Push events for clients (`agent_status`, `agent_approval`, `agent_approval_done`).
@@ -285,6 +289,7 @@ impl Default for AgentHub {
             ended: Mutex::default(),
             by_cwd: Mutex::default(),
             port: Mutex::new(0),
+            hook_mail: Default::default(),
             token: Mutex::new(String::new()),
             tx: broadcast::channel(256).0,
             pending: Mutex::default(),
@@ -356,17 +361,6 @@ pub fn normalize(cur: Option<State>, p: &Value) -> Option<State> {
         | "post_tool_use" => Some(State::Working),
         _ => None,
     }
-}
-
-/// A subagent's transcript lives under its parent's session dir (`<parent>.jsonl` →
-/// `<parent>/<Name>.jsonl`, nested ones deeper).
-fn is_subagent_file(parent: Option<&str>, file: Option<&str>) -> bool {
-    let (Some(parent), Some(file)) = (parent, file) else {
-        return false;
-    };
-    let dir = parent.strip_suffix(".jsonl").unwrap_or(parent);
-    file.strip_prefix(dir)
-        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `/private/tmp/x/` and `/tmp/x` are the same directory on macOS.

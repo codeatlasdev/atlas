@@ -20,6 +20,7 @@ mod keeper_faults;
 #[cfg(unix)]
 mod keeper_lines;
 mod lab;
+mod mail;
 mod phone_rig;
 mod pty;
 mod restart_keeps;

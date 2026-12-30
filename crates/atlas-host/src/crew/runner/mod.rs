@@ -104,12 +104,10 @@ pub(crate) use outcome::finish_task as finish_task_for_test;
 #[cfg(all(test, unix))]
 pub(crate) use outcome::store_step as store_step_for_test;
 use outcome::{audit_task, update_task};
-// Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
-#[cfg(all(test, unix))]
-pub(crate) use pty::launch_argv;
-#[cfg(test)]
-pub(crate) use pty::launch_mode;
+// Only Unix-only tests reach them from outside; on Windows they would be unused imports.
 use pty::run_one_pty;
+#[cfg(all(test, unix))]
+pub(crate) use pty::{launch_argv, launch_mode};
 #[cfg(all(test, unix))]
 pub(crate) use recover::TEST_BEFORE_INTERRUPT;
 #[cfg(test)]

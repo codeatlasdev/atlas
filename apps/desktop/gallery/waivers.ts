@@ -18,12 +18,6 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
-		scene: "project-team",
-		rule: "moved",
-		file: "WorkRow.svelte",
-		reason: "what a crew server says is waiting arrives with it: the person's own rows are drawn before",
-	},
-	{
 		scene: "crewmate",
 		rule: "untranslated",
 		file: "",
@@ -203,20 +197,6 @@ export const WAIVERS: Waiver[] = [
 		file: "WorkspaceEmpty.svelte",
 		selector: "Add a server",
 		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
-	},
-	{
-		scene: "waiting",
-		rule: "moved",
-		file: "WaitingRows.svelte",
-		reason:
-			"what waits is oldest first: a crewmate's older question, read from its server after this computer's agents, takes its place above them",
-	},
-	{
-		scene: "project-team",
-		rule: "moved",
-		file: "WaitingRows.svelte",
-		reason:
-			"what waits is oldest first: a crewmate's older question, read from its server after this computer's agents, takes its place above them",
 	},
 	{
 		scene: "files",

@@ -10,7 +10,7 @@
 	 * it is the agents of this computer and the ways to start one.
 	 */
 	import { onMount, untrack } from "svelte";
-	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
+	import { Button, DropdownMenu, DropdownMenuItem, Skeleton } from "@codeatlasdev/ui";
 	import { ArrowUp, ChevronRight, Columns3, Ellipsis, Network, UserPlus, X } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
@@ -37,7 +37,8 @@
 	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import GroupMenu from "#lib/place/GroupMenu.svelte";
-	import { crewOf, loadOrigins } from "#lib/place/origins.svelte.ts";
+	import { useFirstRead } from "#lib/place/firstRead.svelte.ts";
+	import { crewOf, loadOrigins, originRead } from "#lib/place/origins.svelte.ts";
 	import { projectRows, type Mate, type Row } from "#lib/place/rows.ts";
 	import WaitingRows from "#lib/place/WaitingRows.svelte";
 	import WorkRow from "#lib/place/WorkRow.svelte";
@@ -117,6 +118,7 @@
 	});
 	const waiting = $derived(waitingAgents.length + waitingCrew.length);
 	const idle = $derived(!rows.working.length && !waiting);
+	const first = useFirstRead(() => !anyCrew || !project || originRead(project));
 
 	let nextOpen = $state(false);
 	let doneOpen = $state(false);
@@ -278,82 +280,88 @@
 					<li class="add"><AddMenu {project} /></li>
 				</ul>
 
-				{#if waiting}
-					<section aria-labelledby="waiting-title">
-						<h3 id="waiting-title">{m.chat_decision_region()} <span>{waiting}</span></h3>
-						<WaitingRows agents={waitingAgents} entries={waitingCrew} />
+				{#if !first.done}
+					<div aria-busy="true" aria-label={m.common_state_loading()}>
+						<Skeleton variant="rounded" height={44} />
+					</div>
+				{:else}
+					{#if waiting}
+						<section aria-labelledby="waiting-title">
+							<h3 id="waiting-title">{m.chat_decision_region()} <span>{waiting}</span></h3>
+							<WaitingRows agents={waitingAgents} entries={waitingCrew} />
+						</section>
+					{/if}
+
+					<section aria-labelledby="working-title">
+						<h3 id="working-title">
+							{m.place_working_title()}
+							{#if rows.working.length}<span>{rows.working.length}</span>{/if}
+						</h3>
+						{#each rows.working as row (row.id)}
+							<WorkRow {row} where={where(row)} age={age(row.since)} onopen={() => open(row)} />
+						{/each}
+						{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
 					</section>
-				{/if}
 
-				<section aria-labelledby="working-title">
-					<h3 id="working-title">
-						{m.place_working_title()}
-						{#if rows.working.length}<span>{rows.working.length}</span>{/if}
-					</h3>
-					{#each rows.working as row (row.id)}
-						<WorkRow {row} where={where(row)} age={age(row.since)} onopen={() => open(row)} />
-					{/each}
-					{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
-				</section>
-
-				<!-- The person's main action: it stays in sight however long the lists are. -->
-				<form class="composer" onsubmit={ask}>
-					<input
-						bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
-						placeholder={m.place_ask_placeholder()}
-						aria-label={m.place_ask_placeholder()}
-					/>
-					<span class="with">
-						<AgentLogo agent={agents.defaultAgent} size={14} />
-						{agentLabel} · {startsOn}
-					</span>
-					<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
-						<ArrowUp size={15} />
-					</button>
-				</form>
-
-				<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
-				{#if crew.settled && !anyCrew && !dismissed}
-					<aside class="invite">
-						<FaceMark seed="nami" state="idle" size={28} />
-						<p>{m.place_invite_body()}</p>
-						<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
-							{m.crew_workspace_sidebar_header_new_crewmate()}
-						</Button>
-						<button class="dismiss" aria-label={m.common_action_close()} onclick={dismiss}>
-							<X size={14} />
+					<!-- The person's main action: it stays in sight however long the lists are. -->
+					<form class="composer" onsubmit={ask}>
+						<input
+							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
+							placeholder={m.place_ask_placeholder()}
+							aria-label={m.place_ask_placeholder()}
+						/>
+						<span class="with">
+							<AgentLogo agent={agents.defaultAgent} size={14} />
+							{agentLabel} · {startsOn}
+						</span>
+						<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
+							<ArrowUp size={15} />
 						</button>
-					</aside>
-				{/if}
+					</form>
 
-				{#if rows.next.length}
-					<section>
-						<button class="fold" aria-expanded={nextOpen} onclick={() => (nextOpen = !nextOpen)}>
-							<ChevronRight size={13} class="chev {nextOpen ? 'open' : ''}" />
-							{m.place_next_title()} <span>{rows.next.length}</span>
-							{#if !nextOpen}<small>{rows.next[0]!.title}</small>{/if}
-						</button>
-						{#if nextOpen}
-							{#each rows.next as row (row.id)}
-								<WorkRow {row} quiet where={where(row)} age="" onopen={() => open(row)} />
-							{/each}
-						{/if}
-					</section>
-				{/if}
+					<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
+					{#if crew.settled && !anyCrew && !dismissed}
+						<aside class="invite">
+							<FaceMark seed="nami" state="idle" size={28} />
+							<p>{m.place_invite_body()}</p>
+							<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
+								{m.crew_workspace_sidebar_header_new_crewmate()}
+							</Button>
+							<button class="dismiss" aria-label={m.common_action_close()} onclick={dismiss}>
+								<X size={14} />
+							</button>
+						</aside>
+					{/if}
 
-				{#if rows.done.length}
-					<section>
-						<button class="fold" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
-							<ChevronRight size={13} class="chev {doneOpen ? 'open' : ''}" />
-							{m.place_done_title()} <span>{rows.done.length}</span>
-							{#if !doneOpen}<small>{rows.done[0]!.title}</small>{/if}
-						</button>
-						{#if doneOpen}
-							{#each rows.done as row (row.id)}
-								<WorkRow {row} quiet where={where(row)} age={age(row.since)} onopen={() => open(row)} />
-							{/each}
-						{/if}
-					</section>
+					{#if rows.next.length}
+						<section>
+							<button class="fold" aria-expanded={nextOpen} onclick={() => (nextOpen = !nextOpen)}>
+								<ChevronRight size={13} class="chev {nextOpen ? 'open' : ''}" />
+								{m.place_next_title()} <span>{rows.next.length}</span>
+								{#if !nextOpen}<small>{rows.next[0]!.title}</small>{/if}
+							</button>
+							{#if nextOpen}
+								{#each rows.next as row (row.id)}
+									<WorkRow {row} quiet where={where(row)} age="" onopen={() => open(row)} />
+								{/each}
+							{/if}
+						</section>
+					{/if}
+
+					{#if rows.done.length}
+						<section>
+							<button class="fold" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
+								<ChevronRight size={13} class="chev {doneOpen ? 'open' : ''}" />
+								{m.place_done_title()} <span>{rows.done.length}</span>
+								{#if !doneOpen}<small>{rows.done[0]!.title}</small>{/if}
+							</button>
+							{#if doneOpen}
+								{#each rows.done as row (row.id)}
+									<WorkRow {row} quiet where={where(row)} age={age(row.since)} onopen={() => open(row)} />
+								{/each}
+							{/if}
+						</section>
+					{/if}
 				{/if}
 			</div>
 		</div>
@@ -546,10 +554,6 @@
 		display: inline-flex;
 	}
 	.add {
-		margin-left: auto;
-	}
-	/* The "+" holds the end of the line: who arrives after the first frame never moves it. */
-	.participants li:last-child {
 		margin-left: auto;
 	}
 	.participants small {

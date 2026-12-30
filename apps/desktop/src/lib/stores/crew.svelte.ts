@@ -536,7 +536,6 @@ class CrewStore {
 		await this.refreshHost(hostKey);
 	}
 
-	/** `p` with its `approval` as this server takes it. */
 	#wire<T extends { approval?: PermissionMode }>(hostKey: string, p: T) {
 		return p.approval ? { ...p, approval: toWire(p.approval, this.policyOf(hostKey)) } : p;
 	}
@@ -1171,7 +1170,6 @@ class CrewStore {
 		this.boardLoading = false;
 	}
 
-	/** Read one crewmate's tasks into `boardTasks` again. */
 	async refreshCrewmateBoardTasks(crewmateId: string): Promise<void> {
 		const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
 		if (!entry) return;
@@ -1946,7 +1944,6 @@ $effect.root(() => {
 	$effect(() => {
 		const asks = crew.attentionEntries;
 		crewWaiting.mates = crew.activeCrewmates.map(({ hostKey, crewmate }) => ({
-			// Its oldest open ask: what waits is listed oldest first.
 			since: asks.find((x) => x.hostKey === hostKey && x.entry.crewmateId === crewmate.id)?.entry.since,
 			hostKey,
 			id: crewmate.id,

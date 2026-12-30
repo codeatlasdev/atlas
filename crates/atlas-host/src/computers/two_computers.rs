@@ -422,6 +422,7 @@ async fn two_computers_pair_through_the_public_relay() {
         .expect("the relay took the record")
         .to_string();
     let added = add(a.path(), &pb, short.clone(), true).await.unwrap();
+    // i18n-ignore: a manual test's report
     println!(
         "relay: added {} by its code over the {} route",
         added["name"], added["route"]
@@ -434,6 +435,7 @@ async fn two_computers_pair_through_the_public_relay() {
     })
     .await
     .expect("the spent code stops resolving");
+    // i18n-ignore: a manual test's report
     println!("relay: the spent code no longer resolves");
     let _ = pa.call("shutdown", json!({})).await;
     let _ = pb.call("shutdown", json!({})).await;

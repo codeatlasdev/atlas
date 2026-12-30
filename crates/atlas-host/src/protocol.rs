@@ -181,6 +181,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // `route` on `crewmate_task` and `side` on a task: a message to a busy crewmate is answered at once.
+        v.push("crew_side_answer");
         // `action_hash` on an `agent_approval` and on `agent_approve`, `grant_ttl_minutes` on `crew_policy_set` and
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
@@ -1249,6 +1251,10 @@ pub enum HostCmd {
         /// one left in its work tree and is told its request and its reply.
         #[serde(default)]
         follow_up_of: Option<String>,
+        /// What to do when the crewmate cannot start it now: answer it at once beside the work (cap `crew_side_answer`,
+        /// `crew::runner::side`). Absent: it is queued, as before.
+        #[serde(default)]
+        route: Option<crate::crew::store::SideAsk>,
         /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]

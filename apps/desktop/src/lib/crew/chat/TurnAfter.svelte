@@ -18,6 +18,7 @@
 	import type { ChatState } from "./chat.svelte.ts";
 	import { setupCardFor } from "./engineSetup.ts";
 	import ReadOnlyRefused from "./ReadOnlyRefused.svelte";
+	import SideNote from "./SideNote.svelte";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskNotes from "./TaskNotes.svelte";
 	import TaskOutcome from "./TaskOutcome.svelte";
@@ -93,7 +94,8 @@
 </script>
 
 <div class="after">
-	{#if t.state === "queued"}
+	{#if t.side}<SideNote task={t} name={crewmate.name} {chat} />{/if}
+	{#if t.state === "queued" && t.side?.state !== "answering"}
 		{#if behind}
 			<div class="meta behind">{m.crew_chat_task_queued_behind({ task: behind.prompt })}</div>
 		{/if}

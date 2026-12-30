@@ -64,6 +64,8 @@ interface Outbox {
 	followUpOf?: string;
 	/** It only looks (`crewmate_task {read_only}`). */
 	readOnly: boolean;
+	/** `after`: it is work, whatever a busy crewmate answers to it. */
+	route?: "after" | undefined;
 }
 
 /** Host args for a call on the selected crew server ("" is the local hostd). */
@@ -367,12 +369,13 @@ export class ChatState {
 		dictated: boolean,
 		followUpOf?: string,
 		readOnly = false,
+		route?: "after",
 	): Promise<void> {
 		const sel = crew.selected;
 		if (!sel) return Promise.resolve();
 		const id = crypto.randomUUID();
 		const to = { hostKey: sel.hostKey, crewmateId: sel.crewmateId };
-		this.outbox.set(id, { to, images, ui, dictated, followUpOf, readOnly });
+		this.outbox.set(id, { to, images, ui, dictated, followUpOf, readOnly, route });
 		this.outgoing = [
 			...this.outgoing,
 			{
@@ -400,7 +403,17 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		if (!out || !p) return;
 		try {
-			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to, out.followUpOf, out.readOnly);
+			// A message of the chat is answered at once when the crewmate is busy.
+			await crew.sendTask(
+				p.prompt,
+				out.images,
+				out.ui,
+				out.dictated,
+				out.to,
+				out.followUpOf,
+				out.readOnly,
+				out.route ?? "auto",
+			);
 			this.forget(id);
 		} catch (e) {
 			this.mark(id, { state: "failed", error: errText(e) });
@@ -458,6 +471,12 @@ export class ChatState {
 					return { name: a.name, mime: got.mime, bytes: got.bytes };
 				}),
 		);
+	}
+
+	/** A message the crewmate only answered is work after all: send the same words as a task. */
+	doAfter(t: CrewmateTask): Promise<void> {
+		this.follow();
+		return this.enqueue(t.prompt, [], false, false, undefined, !!t.read_only, "after");
 	}
 
 	/** Send a task that failed or was cancelled again, with the images the person sent with it (not the agent's captures). */

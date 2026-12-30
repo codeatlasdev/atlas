@@ -660,6 +660,7 @@ class CrewStore {
 		to: { hostKey: string; crewmateId: string } | null = this.selected,
 		followUpOf?: string,
 		readOnly = false,
+		route?: "auto" | "after",
 	): Promise<CrewmateTask | undefined> {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
@@ -667,19 +668,19 @@ class CrewStore {
 		const updated = this.whenUpdated(hostKey);
 		if (updated) await updated;
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		const route = { ...hostArgs(hostKey), id: crewmateId };
+		const target = { ...hostArgs(hostKey), id: crewmateId };
 		const attachments = await toSent(
 			images,
 			(cmd, args) => hostCall(cmd, args),
 			() => crypto.randomUUID(),
-			route,
+			target,
 		);
 		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
 		const reply = await withCommandId(
-			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${readOnly}:${followUpOf ?? ""}:${prompt}`,
+			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${readOnly}:${followUpOf ?? ""}:${route ?? ""}:${prompt}`,
 			(command_id) =>
 				hostCall<{ task?: CrewmateTask } | null>("crewmate_task", {
-					...route,
+					...target,
 					prompt,
 					source: "desktop",
 					tz,
@@ -690,6 +691,8 @@ class CrewStore {
 					// Only looks: hostd refuses every call that is not a read. An older server ignores the field.
 					...(readOnly ? { read_only: true } : {}),
 					...(followUpOf ? { follow_up_of: followUpOf } : {}),
+					// Answered at once when the crewmate cannot start it now. An older server ignores the field.
+					...(route ? { route } : {}),
 					command_id,
 				}),
 		);

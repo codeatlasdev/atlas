@@ -55,7 +55,7 @@ pub(super) async fn crewmate_on(client: &HostClient, proj: &Path) -> String {
     client
         .call(
             "crewmate_create",
-            json!({"name": "Guarded", "role": "r", "agent": "claude", "approval": "auto",
+            json!({"name": "Guarded", "role": "r", "agent": "claude", "approval": "ask",
                    "project": {"kind": "path", "path": proj.to_string_lossy()}}),
         )
         .await

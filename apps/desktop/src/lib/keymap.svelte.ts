@@ -5,7 +5,7 @@
  * its current binding.
  */
 import { api } from "#lib/api.ts";
-import { modalOpen } from "#lib/modalOpen.ts";
+import { modalOpen, recordingKeys } from "#lib/modalOpen.ts";
 import {
 	IS_MAC,
 	bindingsOf,
@@ -19,13 +19,39 @@ import {
 } from "#lib/keys.ts";
 import { termTakesKey } from "#lib/stores/termFocus.svelte.ts";
 
+/** What fills the window: the Crew workspace, or one of the IDE's main views (`lib/shell/surface.ts`). */
+export type Surface = "projects" | "agents" | "dashboard" | "file" | "crew";
+
+/** Every view of the IDE (the sidebar is there), the Projects view alone, and the two that hold a file editor. */
+export const IDE: readonly Surface[] = ["projects", "agents", "dashboard", "file"];
+export const PROJECTS: readonly Surface[] = ["projects"];
+export const EDITORS: readonly Surface[] = ["projects", "file"];
+
 export interface Command {
 	id: string;
 	label: string;
 	run: () => void;
+	/**
+	 * Where the command means something. Elsewhere it is inert, whatever its key or menu item: a command that acts on a
+	 * tab, a pane or a terminal must never reach one that is not on screen.
+	 */
+	on: readonly Surface[] | "anywhere";
+	/** Also runs with a dialog open (only closing does). */
+	overModal?: boolean;
 	/** Hidden from the palette and inert while false. */
 	when?: () => boolean;
 }
+
+let currentSurface = (): Surface => "projects";
+export const setSurface = (surface: () => Surface) => void (currentSurface = surface);
+
+/** Does `c` mean something on the surface on screen? */
+export const appliesHere = (c: Command) => !Array.isArray(c.on) || c.on.includes(currentSurface());
+
+const available = (c: Command) => appliesHere(c) && (c.when?.() ?? true);
+
+/** May `c` run under the layers on screen? A shortcut being recorded takes every key. */
+const reachable = (c: Command) => !modalOpen() || (!!c.overModal && !recordingKeys());
 
 /**
  * Commands named by a message (`label: () => m.some_key()`). `label` becomes a getter, read each time the palette
@@ -54,7 +80,7 @@ export function registeredCommands(): Command[] {
 }
 
 export function allCommands(): Command[] {
-	return [...commands.values()].filter((c) => c.when?.() ?? true);
+	return [...commands.values()].filter(available);
 }
 
 const RECENT_KEY = "atlas.recentCommands";
@@ -78,10 +104,10 @@ export function noteRun(id: string) {
 	localStorage.setItem(RECENT_KEY, JSON.stringify(recent.ids));
 }
 
-/** Run a registered command by id (no-op when unknown, its `when` is false or a modal is open over the app). */
+/** Run a registered command by id (no-op when unknown, not available here or under a modal). */
 export function runCommand(id: string) {
 	const c = commands.get(id);
-	if (c && !modalOpen() && (c.when?.() ?? true)) (noteRun(id), c.run());
+	if (c && reachable(c) && available(c)) (noteRun(id), c.run());
 }
 
 /** User overrides from settings.json `keymap`. */
@@ -143,6 +169,8 @@ export const surfaceClaims = (stroke: string) => !!surfaceAction(stroke);
  * browser tab keeps is skipped (⌘K clears a terminal, so Jump shows ⇧⌘K there). Settings lists every binding instead.
  */
 export function liveShortcut(id: string, mac = IS_MAC): string | undefined {
+	const c = commands.get(id);
+	if (c && !appliesHere(c)) return;
 	for (const k of bindingsOf(id, merge(defaultKeymap(mac), keymap.user)))
 		if (!surfaceAction(k) && !termTakesKey(k, mac)) return label(k, mac);
 }
@@ -155,18 +183,18 @@ export function liveShortcut(id: string, mac = IS_MAC): string | undefined {
  */
 export function dispatchStroke(strokes: string | null | readonly string[]): boolean {
 	// A modal owns the keyboard: the page behind it is inert, so its shortcuts are too (the layer's own Esc and Tab
-	// are handled by the kit before this runs).
-	if (!strokes || modalOpen()) return false;
+	// are handled by the kit before this runs). Closing still reaches it (`overModal`).
+	if (!strokes) return false;
 	const effective = merge(defaultKeymap(), keymap.user);
 	for (const s of typeof strokes === "string" ? [strokes] : strokes) {
-		const own = surfaceAction(s);
+		const own = modalOpen() ? undefined : surfaceAction(s);
 		if (own) {
 			own();
 			return true;
 		}
 		const id = effective.get(s);
 		const c = id ? commands.get(id) : undefined;
-		if (!c || !(c.when?.() ?? true)) continue;
+		if (!c || !reachable(c) || !available(c)) continue;
 		noteRun(c.id);
 		c.run();
 		return true;

@@ -17,7 +17,7 @@ async fn create(client: &HostClient, kind: &str) -> String {
     let v = client
         .call(
             "crewmate_create",
-            json!({"name": format!("{kind}Mate"), "role": "r", "agent": "codex", "approval": "auto",
+            json!({"name": format!("{kind}Mate"), "role": "r", "agent": "codex", "approval": "ask",
                    "engine": {"kind": kind}}),
         )
         .await

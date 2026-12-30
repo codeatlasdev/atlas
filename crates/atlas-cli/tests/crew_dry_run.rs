@@ -14,13 +14,19 @@ fn atlas(args: &[&str]) -> std::process::Output {
 
 /// A hostd directory with one crewmate on the claude engine in bypass mode.
 fn hostd_dir(name: &str) -> PathBuf {
+    hostd_dir_in(name, "bypass")
+}
+
+/// A hostd's folder with one crewmate in `mode`: a held call shows as held only where something asks.
+fn hostd_dir_in(name: &str, mode: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("atlas-cli-dry-run-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let crewmate = dir.join("crew").join("pat-1");
     std::fs::create_dir_all(&crewmate).unwrap();
     std::fs::write(
         crewmate.join("crewmate.json"),
-        r#"{"id":"pat-1","name":"Pat","role":"r","agent":"claude","mode":"bypass","engine":{"kind":"claude"},"triggers":[],"created_at":1700000000}"#,
+        r#"{"id":"pat-1","name":"Pat","role":"r","agent":"claude","mode":"MODE","engine":{"kind":"claude"},"triggers":[],"created_at":1700000000}"#
+            .replace("MODE", mode),
     )
     .unwrap();
     dir
@@ -111,7 +117,7 @@ const MERGE_WHEN_PROVEN: &str = r#"{"scope":"crew","rules":[{"id":"org.merge-whe
 // A dry run reads no pull request: a merge a conditional hold names is reported as held, with what the rule requires.
 #[test]
 fn a_conditional_merge_hold_shows_its_conditions_in_the_dry_run() {
-    let dir = hostd_dir("conditions");
+    let dir = hostd_dir_in("conditions", "ask");
     let (replay, policy) = (dir.join("merge.replay.jsonl"), dir.join("merge.json"));
     std::fs::write(&replay, MERGE_REPLAY).unwrap();
     std::fs::write(&policy, MERGE_WHEN_PROVEN).unwrap();

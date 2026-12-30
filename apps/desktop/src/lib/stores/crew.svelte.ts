@@ -61,11 +61,12 @@ import {
 	approveArgs,
 	hasApprovalRecordsCap,
 	parsePolicy,
+	toWire,
 	type ApprovalAnswer,
 	type CrewPolicy,
 } from "#lib/crew/permissionMode.ts";
 import { isUnread, lastActivity, loadSeen, saveSeen } from "#lib/crew/unread.ts";
-import { loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
+import { forgetLastOpen, loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
 import { serverVersionOf } from "#lib/crew/access/serverVersion.ts";
 import { pairUrl, type PairStart } from "#lib/settings/mobile.ts";
 import {
@@ -472,7 +473,7 @@ class CrewStore {
 			role: string;
 			agent: string;
 			/** Absent: the crew's default mode (`default_approval`) decides. */
-			approval?: string;
+			approval?: PermissionMode;
 			look?: CrewmateLook;
 			/** Linked at creation: one call makes the crewmate whole (hostd checks a folder before it makes anything). */
 			project?: CrewmateProject;
@@ -488,7 +489,10 @@ class CrewStore {
 		},
 	): Promise<string> {
 		const p = params.agent ? params : { ...params, agent: undefined };
-		const r = await hostCall<Crewmate>("crewmate_create", { ...hostArgs(hostKey), ...p });
+		const r = await hostCall<Crewmate>("crewmate_create", {
+			...hostArgs(hostKey),
+			...this.#wire(hostKey, p),
+		});
 		await this.refreshHost(hostKey);
 		return r.id;
 	}
@@ -500,7 +504,7 @@ class CrewStore {
 			name: string;
 			role: string;
 			agent: string;
-			approval: string;
+			approval: PermissionMode;
 			look: CrewmateLook;
 			project: CrewmateProject | null;
 			/** The agent writes a `spoken:` line for the chat's "Read replies aloud". */
@@ -511,13 +515,17 @@ class CrewStore {
 			setup_step: string | null;
 		}>,
 	): Promise<void> {
-		await hostCall("crewmate_update", { ...hostArgs(hostKey), id, ...patch });
+		await hostCall("crewmate_update", { ...hostArgs(hostKey), id, ...this.#wire(hostKey, patch) });
 		await this.refreshHost(hostKey);
 	}
 
 	/** Switch a crewmate's permission mode (`crewmate_set_approval`); a refusal rejects with hostd's coded error, read in the catalog. */
 	async setMode(hostKey: string, id: string, mode: PermissionMode): Promise<void> {
-		await hostCall("crewmate_set_approval", { ...hostArgs(hostKey), id, mode });
+		await hostCall("crewmate_set_approval", {
+			...hostArgs(hostKey),
+			id,
+			mode: toWire(mode, this.policyOf(hostKey)),
+		});
 		await this.refreshHost(hostKey);
 	}
 
@@ -525,6 +533,11 @@ class CrewStore {
 	async setContainers(hostKey: string, id: string, containers: boolean): Promise<void> {
 		await hostCall("crewmate_limits_set", { ...hostArgs(hostKey), id, containers });
 		await this.refreshHost(hostKey);
+	}
+
+	/** `p` with its `approval` as this server takes it. */
+	#wire<T extends { approval?: PermissionMode }>(hostKey: string, p: T) {
+		return p.approval ? { ...p, approval: toWire(p.approval, this.policyOf(hostKey)) } : p;
 	}
 
 	/** The crew policy of a server, or the defaults while it is not read yet (or its hostd predates modes). */
@@ -546,9 +559,15 @@ class CrewStore {
 
 	/** Change the crew policy (`crew_settings_set`); the reply is the new one. */
 	async setPolicy(hostKey: string, patch: Partial<CrewPolicy>): Promise<void> {
+		const old = this.policyOf(hostKey);
 		const r = await hostCall<Record<string, unknown>>("crew_settings_set", {
 			...hostArgs(hostKey),
 			...patch,
+			...(patch.default_approval ? { default_approval: toWire(patch.default_approval, old) } : {}),
+			// An old server's two switches are our one: Bypass off must leave no crewmate running unasked.
+			...(patch.allow_bypass !== undefined && old.allow_full_bypass !== undefined
+				? { allow_full_bypass: patch.allow_bypass }
+				: {}),
 		});
 		this.#setPolicy(hostKey, parsePolicy(r));
 		// Taking Bypass off the crew moves its crewmates to Ask: the list says which.
@@ -1410,6 +1429,19 @@ class CrewStore {
 	}
 
 	#restored = false;
+
+	/** Close the open conversation: back to the crew's start, also after a restart. */
+	deselect(): void {
+		const open = this.selected;
+		if (!open) return;
+		this.#cacheTasks(open.hostKey, open.crewmateId, this.tasks);
+		this.#restored = true;
+		this.selected = null;
+		this.tasks = [];
+		this.tasksError = "";
+		this.unreadMark = null;
+		forgetLastOpen(localStorage);
+	}
 
 	/**
 	 * Open the crewmate that was open when the app last ran, once the servers answered and while it still exists. A person's

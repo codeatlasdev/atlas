@@ -1,16 +1,17 @@
 # Atlas — notes for coding agents
 
-This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails past that). Details live in skills (`.agents/skills/`, also visible to Claude Code through the `.claude/skills` link), nested `AGENTS.md` files that load when you work in that directory, and `docs/`.
+This file is a map, under 8 KB (`bun test scripts/agents-md.test.ts` checks). Details live in skills (`.agents/skills/`, linked as `.claude/skills`), nested `AGENTS.md` files that load when you work in that directory, and `docs/`.
 
 ## What this is
 
 - Rust workspace in `crates/*`: `atlas-cli` (the `atlas` binary), `atlas-tui` (runtime, TUI, MCP, runner), `atlas-host` (`atlas hostd`: PTYs, exec, fs), `atlas-core`, `atlas-skills`, `atlas-term` (GPU terminal), `atlas-desktop` (Tauri 2 shell).
 - Desktop frontend `apps/desktop` (SvelteKit 3 + `@codeatlasdev/ui`); phone app `apps/mobile` (Flutter, [docs/mobile.md](docs/mobile.md)); film studio `studio/`; push relay `services/push-relay` (Go); website `site/`.
-- User-facing agent skills are `skills/` (embedded into the binary). Skills for people and agents who work on this repo are `.agents/skills/`.
-- Docs are plain markdown in `docs/`; [docs/contributing.md](docs/contributing.md) is the human reference for setup, the gate and every command.
+- User-facing agent skills are `skills/` (embedded into the binary); skills for work on this repo are `.agents/skills/`.
+- Docs are plain markdown in `docs/`; setup, the gate and every command: [docs/contributing.md](docs/contributing.md).
 
-## Hard rules (breaking these causes damage)
+## Hard rules
 
+- **One product.** Before any feature, screen, command or text read [docs/product.md](docs/product.md): it serves a part of a project, joins what exists and uses those words. A second way to do a thing is a fault.
 - **Merge, push, release.** Agents never merge a PR, never push to `main`, never use the ruleset bypass, unless a maintainer (`atlas-maintainers`) is the one running them and says so for that change. For an external contributor, or when unsure whom you work for: branch `type/short-desc`, open a PR, stop. Never force-push; never move or delete a tag.
 - **Releases.** Alpha is the main channel and GitHub's "Latest" (maintainer decision, standing). Every release is `bun run release alpha` from `main`; do not cut beta/stable, set `make_latest=false` or flip the default channel unless the maintainer asks. Details: `.agents/skills/atlas-workflow/SKILL.md`.
 - **Never show an Atlas window on the user's screen**, take his focus or send input to it. Start your own invisible instance with `bun run desktop:agent` (`.agents/skills/desktop-debug/SKILL.md`). Never run `desktop:build -- --debug` (its DMG step opens Finder).
@@ -49,7 +50,7 @@ This file is a map, kept under 8 KB (`bun test scripts/agents-md.test.ts` fails 
 | desktop backend / UI | `crates/atlas-desktop/src/` / `apps/desktop/src/` |
 | pids, kills, sockets, paths | `crates/atlas-core/` (`sys`, `ipc`) |
 
-The crates and how the processes talk to each other: [docs/architecture.md](docs/architecture.md).
+How crates and processes talk: [docs/architecture.md](docs/architecture.md).
 
 ## Before you touch X, read Y
 

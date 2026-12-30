@@ -159,6 +159,10 @@ impl Inner {
         if unsure {
             self.wait_for_echo(cx);
         }
+        // A card the last hostd showed in Bypass (up to 1.5.0-alpha.33 it did) is not asked again.
+        if self.bypasses() {
+            self.allow_waiting(cx.hub, out);
+        }
         true
     }
 

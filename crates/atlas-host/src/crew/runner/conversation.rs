@@ -17,8 +17,8 @@ use super::outcome::{
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::{recovered_wait, resume_prompt};
 use super::summary::maybe_summarize;
+use crate::crew::bypass;
 use crate::crew::engine::turn_record;
-use crate::crew::full_bypass::{self, Card};
 use crate::crew::store::{Crewmate, EngineConfig, Task, TaskState};
 use crate::crew::{engine, now_s, pane, triggers};
 use crate::server::Hub;
@@ -84,11 +84,15 @@ pub(super) async fn run_one_conversational(
     // The engines that can ask (claude, omp) are always launched in ask mode, with no bypass flag, and hostd decides
     // each call from the crewmate's current mode (`crew::approval`). So are codex and opencode, through hostd's gate
     // (`engine::gate`, R16): every call is decided, and a stranger's text (GitHub, webhook; unless its trigger said
-    // `allow_auto`) runs only where the agent cannot remove that gate (`approval::unattended_ok`), with every call held.
+    // `allow_auto`) runs only where the agent cannot remove that gate (`approval::unattended_ok`), with every call held, or in
+    // Bypass, where no call is.
     // An engine hostd does not see (an unknown kind) always runs unattended: that task is refused, and so is any task
     // when the crew does not allow Bypass.
     let decides = engine::decides(&engine_cfg.kind);
-    let refusal = if task.untrusted() && !crate::crew::approval::unattended_ok(hub, crewmate) {
+    let refusal = if task.untrusted()
+        && !crate::crew::approval::unattended_ok(hub, crewmate)
+        && !bypass::is_on(hub, crewmate, &task)
+    {
         Some(format!(
             "{} cannot ask for approval here, and this task came from text anyone can write (a GitHub event or a webhook); \
              set allow_auto on the trigger to run it without approval",
@@ -970,8 +974,8 @@ impl Turn<'_> {
     }
 }
 
-/// Wait for the user's answer to `action` (the task is parked), then run it as the next turn. `answered`: Full bypass
-/// already answered it (`full_bypass::answers_card`): nothing is parked and nobody is waited for.
+/// Wait for the user's answer to `action` (the task is parked), then run it as the next turn. `answered`: Bypass
+/// already settled it (`bypass::automation`): nothing is parked and nobody is waited for.
 async fn answer_action_turn(
     turn: &Turn<'_>,
     task: &mut Task,
@@ -1029,23 +1033,15 @@ async fn answer_action_turn(
             super::suspend::After::Parked | super::suspend::After::Ended => return,
         }
         match ran {
-            // `actions: false` drops the card first (`cards::parse`), then Full bypass answers what is left at once.
             Ok(reply2) => match super::cards::parse(hub, crewmate, task, &reply2.0) {
-                Some(next) => match full_bypass::answers_card(hub, crewmate, task, &next) {
-                    Card::Finish => {
-                        let said = super::action::visible_reply(&reply2.0);
-                        finish_turn(turn, task, Some((said, reply2.1)), &mut slot).await;
-                        return;
+                Some(next) => {
+                    drop(slot.take());
+                    answered = bypass::automation(hub, crewmate, task, &next);
+                    if answered.is_none() {
+                        park_task(hub, crewmate, task, next.clone());
                     }
-                    card => {
-                        drop(slot.take());
-                        match card {
-                            Card::Answer(a) => answered = Some(a),
-                            _ => park_task(hub, crewmate, task, next.clone()),
-                        }
-                        action = next;
-                    }
-                },
+                    action = next;
+                }
                 None => {
                     finish_turn(turn, task, Some(reply2), &mut slot).await;
                     return;

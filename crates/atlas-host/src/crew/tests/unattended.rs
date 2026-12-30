@@ -58,11 +58,17 @@ impl Rig {
     }
 
     async fn crewmate(&self, kind: &str) -> String {
+        // An engine hostd cannot decide for takes no other mode; the others do not run in Bypass here, where nothing parks.
+        let mode = if crate::crew::engine::decides(kind) {
+            "ask"
+        } else {
+            "auto"
+        };
         let v = self
             .client
             .call(
                 "crewmate_create",
-                json!({"name": format!("{kind}Mate"), "role": "r", "agent": if atlas_core::agents::get(kind).is_some() { kind } else { "codex" }, "approval": "auto",
+                json!({"name": format!("{kind}Mate"), "role": "r", "agent": if atlas_core::agents::get(kind).is_some() { kind } else { "codex" }, "approval": mode,
                        "engine": {"kind": kind}}),
             )
             .await

@@ -504,12 +504,7 @@ export const IDS = [
 				files: ["crew/settings/serverPage/Permissions.svelte"],
 				groups: [
 					{
-						items: [
-							{ id: "crew-default-mode" },
-							{ id: "crew-allow-bypass" },
-							{ id: "crew-allow-full-bypass" },
-							{ id: "crew-policy" },
-						],
+						items: [{ id: "crew-default-mode" }, { id: "crew-allow-bypass" }, { id: "crew-policy" }],
 					},
 				],
 			},

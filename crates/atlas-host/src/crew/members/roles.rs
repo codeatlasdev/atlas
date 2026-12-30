@@ -72,7 +72,7 @@ pub enum Ability {
     Budgets,
     /// Give, revoke or move a secret.
     Secrets,
-    /// Allow Bypass or Full bypass, or put a crewmate in it.
+    /// Allow Bypass, or put a crewmate in it.
     Bypass,
     /// Change the server: limits, Telegram, voice, GitHub, engine sign-in, the AG-UI endpoint, the audit.
     Settings,
@@ -153,7 +153,7 @@ impl Ability {
             Ability::Policy => "change the rules a crewmate works under",
             Ability::Budgets => "change or raise a budget",
             Ability::Secrets => "manage secrets",
-            Ability::Bypass => "allow Bypass or Full bypass",
+            Ability::Bypass => "allow Bypass",
             Ability::Settings => "change the server's settings",
             Ability::Crew => "manage crewmates, groups and automations",
             Ability::Members => "manage members and their devices",
@@ -165,7 +165,7 @@ impl Ability {
 
 /// Whether `mode` (as written on the wire) is one that runs without asking.
 fn bypassing(mode: Option<&str>) -> bool {
-    mode.is_some_and(|m| Mode::parse(m).is_ok_and(Mode::bypasses))
+    mode.is_some_and(|m| Mode::parse(m).is_ok_and(|m| m == Mode::Bypass))
 }
 
 /// The ability `cmd` needs. Exhaustive on purpose: a command added to [`HostCmd`] must be placed here.
@@ -293,20 +293,16 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         C::CrewSettingsSet {
             default_approval,
             allow_bypass,
-            allow_full_bypass,
             ..
         } => {
-            if bypassing(default_approval.as_deref())
-                || *allow_bypass == Some(true)
-                || *allow_full_bypass == Some(true)
-            {
+            if bypassing(default_approval.as_deref()) || *allow_bypass == Some(true) {
                 Ability::Bypass
             } else {
                 Ability::Settings
             }
         }
         C::GroupDefaultsSet { defaults, .. } => {
-            if defaults.mode.is_some_and(Mode::bypasses) {
+            if defaults.mode.is_some_and(|m| m == Mode::Bypass) {
                 Ability::Bypass
             } else {
                 Ability::Crew
@@ -649,10 +645,7 @@ mod tests {
         assert_eq!(set("full"), Ability::Bypass);
         let settings =
             |args: Value| ability_of(&cmd(json!({"cmd": "crew_settings_set", "args": args})));
-        assert_eq!(
-            settings(json!({"allow_full_bypass": true})),
-            Ability::Bypass
-        );
+        assert_eq!(settings(json!({"allow_bypass": true})), Ability::Bypass);
         assert_eq!(settings(json!({"allow_bypass": false})), Ability::Settings);
         assert_eq!(
             settings(json!({"default_approval": "bypass"})),

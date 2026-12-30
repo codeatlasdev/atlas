@@ -3,15 +3,16 @@ import { configKey } from "#lib/actions.svelte.ts";
 import { editorOwnsKey } from "#lib/editor/ownedKeys.ts";
 import { IS_MAC, primaryKey, shellKeepsCtrl } from "#lib/keys.ts";
 import { dispatch } from "#lib/keymap.svelte.ts";
+import { surface } from "#lib/shell/surface.ts";
 import { cancelSwitcher, commitSwitcher, switcher } from "#lib/shell/switcher.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { zoomKey } from "#lib/stores/zoom.svelte.ts";
 import { zoomAction } from "#lib/zoom.ts";
 import { terminalKeeps } from "#lib/termKeys.ts";
 
-/** Bare keys declared in atlas.yaml (`open_key`, action `key`). */
+/** Bare keys declared in atlas.yaml (`open_key`, action `key`): the project's, so only with the project on screen. */
 export function onKeydown(e: KeyboardEvent) {
-	if (!primaryKey(e) && configKey(e)) e.preventDefault();
+	if (surface() === "projects" && !primaryKey(e) && configKey(e)) e.preventDefault();
 }
 
 /** Keymap commands win over focused terminals/editors, as in Zed. */

@@ -118,7 +118,7 @@ fn rule_for(reviewer: &str) -> Value {
                "paths": {"none_of": ["migrations/**", "**/auth/**"]}}})
 }
 
-/// A rig on `bypass` with the conditional rule in the crew's file, the fake GitHub staged green, and a reviewer crewmate
+/// A rig on `ask` with the conditional rule in the crew's file, the fake GitHub staged green, and a reviewer crewmate
 /// whose own call posted an approval of the head (id 501), which hostd wrote down.
 async fn setup() -> (
     Rig,
@@ -127,7 +127,7 @@ async fn setup() -> (
     tokio::sync::MutexGuard<'static, ()>,
 ) {
     let lock = lock_agent_bin().await;
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     let api = Arc::new(FakeGithub::new("crew"));
     green(&api);
     *TEST_GITHUB_API.lock() = Some(api.clone());

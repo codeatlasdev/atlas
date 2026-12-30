@@ -19,13 +19,19 @@ use super::testing::TEST_PAUSE_BEFORE_REGISTER;
 use super::testing::{
     TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN, TEST_PAUSE_BEFORE_START_PUSH,
 };
-use crate::crew::full_bypass::{self, Card};
+use crate::crew::bypass;
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
 use crate::crew::{now_s, pane, triggers};
 use crate::paths;
 use crate::protocol::{Mode, PtyCreate, Scope};
 use crate::pty::Session;
 use crate::server::Hub;
+
+/// The mode a terminal agent is launched in for `task`: the crew's refusal of Bypass and the lineage of a delegated task count,
+/// because hostd sees no call of an agent that runs with its own bypass flag.
+pub(crate) fn launch_mode(hub: &Hub, crewmate: &Crewmate, task: &Task) -> crate::crew::store::Mode {
+    crate::crew::approval::effective_mode(hub, crewmate, Some(task))
+}
 
 /// What a terminal agent is started with. An agent that can ask (claude, omp) never gets its bypass flags: hostd
 /// decides each call through its hook (`crew::approval`) from the crewmate's mode, and the agent's own ask mode
@@ -35,10 +41,9 @@ use crate::server::Hub;
 pub(crate) fn launch_argv(
     def: &atlas_core::agents::AgentDef,
     mode: crate::crew::store::Mode,
-    task: &Task,
     prompt: &str,
 ) -> Vec<String> {
-    let yolo = triggers::yolo_for(mode, task, def.can_ask);
+    let yolo = triggers::yolo_for(mode, def.can_ask);
     let mut argv = def.argv(yolo, Some(prompt));
     if !yolo {
         argv.splice(1..1, def.ask_args.iter().cloned());
@@ -138,30 +143,13 @@ pub(super) async fn run_one_pty(
             rewaiting.or_else(|| super::cards::parse(hub, crewmate, &task, result_text))
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
-        // Full bypass answers the agent's question at once (a card parked before it was switched on keeps waiting).
-        let card = if resumed_card {
-            Card::Park
-        } else {
-            full_bypass::answers_card(hub, crewmate, &task, &action)
-        };
-        let answered = match card {
-            Card::Finish => {
-                let said = visible_reply(result_text);
-                finish_summarized(
-                    hub,
-                    crewmate,
-                    &mut task,
-                    Ok(said),
-                    steps,
-                    &agent_env,
-                    &work_dir,
-                )
-                .await;
-                triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-                return;
-            }
-            Card::Answer(automatic) => Some(automatic),
-            Card::Park => {
+        // An automation proposed in Bypass is added at once (a card parked before it was switched on keeps waiting).
+        let added = (!resumed_card)
+            .then(|| bypass::automation(hub, crewmate, &task, &action))
+            .flatten();
+        let answered = match added {
+            Some(said) => Some(said),
+            None => {
                 // Show what the agent said above the card while it waits (the card replaces the machine line).
                 let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
                 task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
@@ -353,11 +341,10 @@ async fn run_pty_inner(
         "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
-    // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
-    let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
+    let mode = launch_mode(hub, crewmate, task);
     // In tests a fake binary can be injected; production always uses the agent def.
     let own_argv = || {
-        let mut argv = launch_argv(agent_def, mode, task, &prompt);
+        let mut argv = launch_argv(agent_def, mode, &prompt);
         if crewmate.agent == "omp" {
             let mut extra =
                 crate::crew::engine::omp::overlay_args(&ctx.runtime_dir(hub, &crewmate.id));

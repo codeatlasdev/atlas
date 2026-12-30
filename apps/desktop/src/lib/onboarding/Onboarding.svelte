@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { named, register } from "#lib/keymap.svelte.ts";
+	import { IDE, named, register } from "#lib/keymap.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Contain from "#lib/errors/Contain.svelte";
@@ -15,16 +15,19 @@
 			named([
 				{
 					id: "atlas::Help",
+					on: IDE,
 					label: () => m.shell_commands_help(),
 					run: () => (onboarding.helpOpen = true),
 				},
 				{
 					id: "atlas::TakeTour",
+					on: IDE,
 					label: () => m.shell_commands_take_the_tour(),
 					run: () => onboarding.startTour(),
 				},
 				{
 					id: "atlas::ShowChecklist",
+					on: IDE,
 					label: () => m.shell_commands_show_checklist(),
 					run: () => void onboarding.showChecklist(),
 				},

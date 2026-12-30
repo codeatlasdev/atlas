@@ -86,7 +86,7 @@ async fn git_project_crewmate(
     url: &str,
     engine: Option<&str>,
 ) -> String {
-    let mut args = json!({"name": name, "role": "r", "agent": "claude", "approval": "auto",
+    let mut args = json!({"name": name, "role": "r", "agent": "claude", "approval": "ask",
                           "project": {"kind": "git", "url": url}});
     if let Some(kind) = engine {
         args["engine"] = json!({"kind": kind});

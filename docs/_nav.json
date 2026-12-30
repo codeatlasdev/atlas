@@ -17,6 +17,6 @@
   },
   {
     "title": "Project",
-    "items": ["architecture", "contributing", "desktop-art", "crew-chat-states", "build-perf", "terminal-linux-design", "release", "versioning", "deprecation", "supply-chain", "labels", "site"]
+    "items": ["product", "architecture", "contributing", "desktop-art", "crew-chat-states", "build-perf", "terminal-linux-design", "release", "versioning", "deprecation", "supply-chain", "labels", "site"]
   }
 ]

@@ -93,7 +93,7 @@ async fn a_decision_names_the_task_and_whoever_or_whatever_decided() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_decision_a_rule_made_names_the_rule_as_the_actor_and_a_held_one_names_it_beside_the_person()
  {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     rig.client
         .call(
             "crew_policy_set",

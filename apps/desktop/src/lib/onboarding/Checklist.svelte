@@ -3,7 +3,7 @@
 	import { Check, ChevronDown, X } from "@lucide/svelte";
 	import { slide } from "svelte/transition";
 	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
-	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
+	import { runCommand, liveShortcut } from "#lib/keymap.svelte.ts";
 	import CornerCard from "#lib/shell/CornerCard.svelte";
 	import { corner } from "#lib/shell/corner.svelte.ts";
 	import { reducedMotion } from "#lib/shell/cornerMotion.ts";
@@ -33,6 +33,8 @@
 			ws.view = "worktree";
 			updates.open = false;
 		}
+		// What a step opens (a terminal, the file finder) lives in the Projects view: show it first.
+		ws.view = "worktree";
 		runCommand(command);
 	}
 
@@ -93,8 +95,8 @@
 									<span class="label">{c.label}</span>
 									{#if why}<small class="why">{why}</small>{/if}
 								</span>
-								{#if c.command && !done && !why && shortcutFor(c.command)}<Kbd>
-										{shortcutFor(c.command)}
+								{#if c.command && !done && !why && liveShortcut(c.command)}<Kbd>
+										{liveShortcut(c.command)}
 									</Kbd>{/if}
 							</button>
 						</li>

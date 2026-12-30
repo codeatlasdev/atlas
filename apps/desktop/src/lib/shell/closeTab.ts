@@ -1,7 +1,5 @@
 /** Every way of closing a tab or a loose file goes through here: ⌘W, the tab's ✕ and middle click, the menus. */
-import { toast } from "@codeatlasdev/ui";
 import { docs } from "#lib/editor/docs.svelte.ts";
-import { m } from "#lib/i18n/m.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
 import { closable, pinned } from "#lib/stores/tabs.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -31,41 +29,9 @@ export async function requestCloseLoose(paths: string[]) {
 export const closeGroup = (groupId: string, keep?: string) =>
 	requestClose(closable(ws.group(groupId)?.order ?? [], (id) => ws.tab(id), keep));
 
-/** ⌘W: what is on screen. Agents and the Dashboard have nothing to close. */
-export async function closeActive() {
-	if (ws.view === "file") return loose.active ? requestCloseLoose([loose.active]) : undefined;
-	const w = ws.view === "worktree" ? ws.selected : undefined;
-	if (!w) return;
-	const g = ws.focusedGroup(w.id);
-	const t = ws.tab(g?.activeTab);
-	if (!g || !t) return;
-	if (pinned(t)) {
-		// The Panel stays open: tell the user once, and move on to a neighbour.
-		toast.info(m.shell_commands_panel_stays_open());
-		const next = g.order.find((id) => !pinned(ws.tab(id)));
-		if (next) ws.activate(next);
-		return;
-	}
-	await requestClose([t.id]);
-}
-
-export async function closeOthers() {
-	if (ws.view === "file") return requestCloseLoose(loose.files.filter((f) => f !== loose.active));
-	const g = ws.view === "worktree" ? ws.focusedGroup(ws.selected!.id) : undefined;
-	if (g) await closeGroup(g.id, g.activeTab ?? undefined);
-}
-
-export async function closeAll() {
-	if (ws.view === "file") return requestCloseLoose([...loose.files]);
-	if (ws.view === "worktree") await closeGroup(ws.openGroup(ws.selected!.id).id);
-}
-
-export async function closeEditors() {
-	if (ws.view !== "worktree") return;
-	await requestClose(
-		ws
-			.tabsOf(ws.selected!.id)
-			.filter((t) => t.kind === "editor")
-			.map((t) => t.id),
-	);
-}
+/** The keys and menu items that close by what is on screen: their rules load with the first use, not with the shell. */
+const byScreen = () => import("./closeActive.ts");
+export const closeActive = async () => (await byScreen()).closeOnScreen();
+export const closeOthers = async () => (await byScreen()).closeOthers();
+export const closeAll = async () => (await byScreen()).closeAll();
+export const closeEditors = async () => (await byScreen()).closeEditors();

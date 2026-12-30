@@ -4,7 +4,7 @@
  * runs: the shell must not load the editor stack at startup (same rule as `lsp/commands.ts`).
  */
 import type { EditorView } from "@codemirror/view";
-import { named, type Command } from "#lib/keymap.svelte.ts";
+import { EDITORS, named, type Command } from "#lib/keymap.svelte.ts";
 import { activeEditor } from "#lib/shell/editors.ts";
 import { sessionOf } from "#lib/editor/registry.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -43,6 +43,7 @@ export const editorShellCommands = (): Command[] =>
 	named([
 		...COMMANDS.map(({ id, label }) => ({
 			id,
+			on: EDITORS,
 			label,
 			run: () => {
 				const v = focused();
@@ -52,6 +53,7 @@ export const editorShellCommands = (): Command[] =>
 		})),
 		{
 			id: "editor::ToggleSoftWrap",
+			on: EDITORS,
 			label: () => m.workbench_editor_cmd_toggle_wrap(),
 			run: () => {
 				const s = session();
@@ -61,6 +63,7 @@ export const editorShellCommands = (): Command[] =>
 		},
 		{
 			id: "editor::RevertFile",
+			on: EDITORS,
 			label: () => m.workbench_editor_cmd_revert_file(),
 			run: () => void session()?.revert(),
 			when: () => !!session()?.dirty,

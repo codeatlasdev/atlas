@@ -13,6 +13,15 @@ let open = false;
 /** True while at least one modal layer is open. */
 export const modalOpen = () => open;
 
+let recorders = 0;
+/** True while a settings row waits for the next key to bind it. */
+export const recordingKeys = () => recorders > 0;
+/** Held by a shortcut recorder while it waits; returns the release. */
+export function holdKeys(): () => void {
+	recorders++;
+	return () => void recorders--;
+}
+
 /** Start following the kit's layers; returns the teardown, which also reopens the gate (hot reload). */
 export function startModalWatch(): () => void {
 	// `untrack`: the kit says it from inside an effect of its own, which must not come to depend on what a listener reads.

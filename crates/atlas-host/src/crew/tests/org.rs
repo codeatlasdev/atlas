@@ -593,7 +593,7 @@ fn deny(id: &str, argv: &[&str]) -> Value {
 // the team ends it; the settings of the crewmate show it; an unreadable file holds the members' calls only.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_team_policy_binds_its_members_and_nobody_else() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     let client = &rig.client;
     let g = group(client, "Atlas").await;
     client
@@ -612,12 +612,12 @@ async fn a_team_policy_binds_its_members_and_nobody_else() {
         .await
         .unwrap();
 
-    // In `bypass` the call runs: no team rule yet.
+    // No team rule yet: only the mode asks.
     let bash = |c: &str| json!({"command": c});
-    assert_eq!(
-        rig.decided("t1", "Bash", bash("make ship")).await,
-        json!({"behavior": "allow"})
-    );
+    let (call, ev) = rig.held("t1", "Bash", bash("make ship")).await;
+    assert!(ev["rule"].is_null(), "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
 
     let set = |team: &str, rules: Value| {
         client.call(
@@ -638,11 +638,13 @@ async fn a_team_policy_binds_its_members_and_nobody_else() {
         denied["message"].as_str().unwrap().contains("no-ship"),
         "the agent reads which rule: {denied}"
     );
-    assert_eq!(
-        rig.decided("t1", "Bash", bash("make clean")).await,
-        json!({"behavior": "allow"}),
-        "another team's rule binds its own members, not this one"
+    let (call, ev) = rig.held("t1", "Bash", bash("make clean")).await;
+    assert!(
+        ev["rule"].is_null(),
+        "another team's rule binds its own members, not this one: {ev}"
     );
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
 
     // A hold names the team as where the rule came from.
     set(
@@ -753,7 +755,12 @@ async fn a_team_policy_binds_its_members_and_nobody_else() {
     assert_eq!(ev["rule"]["id"], "policy.unreadable", "{ev}");
     rig.answer(&ev, true, None, None).await;
     call.await.unwrap();
-    set(&release, json!([])).await.unwrap();
+    set(
+        &release,
+        json!([{"id": "ls", "match": {"argv_prefix": ["ls"]}, "effect": "allow"}]),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         rig.decided("t2", "Bash", bash("ls")).await,
         json!({"behavior": "allow"})
@@ -770,10 +777,10 @@ async fn a_team_policy_binds_its_members_and_nobody_else() {
     org_set(client, &rig.id, json!({"team": null}))
         .await
         .unwrap();
-    assert_eq!(
-        rig.decided("t3", "Bash", bash("make ship")).await,
-        json!({"behavior": "allow"})
-    );
+    let (call, ev) = rig.held("t3", "Bash", bash("make ship")).await;
+    assert!(ev["rule"].is_null(), "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
     let policy = client
         .call(
             "crew_policy_get",
@@ -1380,7 +1387,7 @@ async fn a_phone_cannot_unbind_a_teams_rules_and_a_deleted_teams_file_stays() {
 // file that cannot be read: the rules might apply. The place is `org.json`, the membership, or the team's own file.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_place_that_cannot_be_read_holds_the_members_calls() {
-    let rig = rig("claude", "bypass").await;
+    let rig = rig("claude", "ask").await;
     let client = &rig.client;
     let g = group(client, "Atlas").await;
     client
@@ -1422,7 +1429,7 @@ async fn a_place_that_cannot_be_read_holds_the_members_calls() {
         let good = std::fs::read(&file).unwrap();
         std::fs::write(&file, "{ torn").unwrap();
         let task = format!("t{}", n + 1);
-        // Not "no team, so allowed" (bypass), and not a deny it cannot know: a person is asked.
+        // Not "no team, so nothing to say", and not a deny it cannot know: a person is asked.
         let (call, ev) = rig.held(&task, "Bash", bash("make ship")).await;
         assert_eq!(ev["rule"]["id"], "policy.unreadable", "{file:?}: {ev}");
         let policy = client

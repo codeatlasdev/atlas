@@ -18,6 +18,7 @@ import { lspSymbols } from "#lib/lsp/symbols.svelte.ts";
 import { ops } from "#lib/symbols.ts";
 import { groupCommands } from "#lib/shell/commandOrder.ts";
 import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
+import { surface } from "#lib/shell/surface.ts";
 
 /** Open flags for each palette; `quickRev` counts the times "Go to file" got a (new) file list. */
 export const palettes = $state({
@@ -61,7 +62,8 @@ export function commandItems(): PaletteItem[] {
 		recent.ids,
 	);
 	const cur = store.current;
-	if (!cur) return items;
+	// The project's services and actions are offered only where the project is on screen.
+	if (!cur || surface() !== "projects") return items;
 	for (const s of store.configs[cur.id]?.services.filter((s) => s.target) ?? [])
 		items.push({
 			id: `svc:${s.name}`,

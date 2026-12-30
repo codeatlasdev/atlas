@@ -177,27 +177,6 @@ async fn a_rail_prompt_cannot_be_approved_by_voice() {
     assert_eq!(call.await.unwrap(), json!({"behavior": "allow"}));
 }
 
-// A crewmate in Bypass: any prompt it still has (a rail's) needs the tap, and says it is Bypass.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_bypass_crewmates_prompt_cannot_be_approved_by_voice() {
-    let rig = rig("claude", "bypass").await;
-    let (call, ev) = rig
-        .held("t1", "Write", json!({"file_path": rig.tree(".git/config")}))
-        .await;
-    assert_eq!(
-        say(&rig, &ev, "allow", None).await,
-        json!({"verdict": "needs_tap", "reason": "bypass"})
-    );
-    still_waiting(&rig, &call, "bypass").await;
-    let refused = rig.audit("approval_voice_refused").await;
-    assert_eq!(refused[0]["reason"], "bypass", "{refused:?}");
-    assert_eq!(
-        say(&rig, &ev, "deny", None).await,
-        json!({"verdict": "deny"})
-    );
-    assert_eq!(call.await.unwrap()["behavior"], "deny");
-}
-
 // A destructive command needs the tap, in either language; a harmless one next to it does not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_destructive_command_cannot_be_approved_by_voice() {
@@ -671,7 +650,7 @@ async fn a_voice_note_from_the_owner_answers_the_prompt_that_waits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_voice_note_that_is_not_an_exact_phrase_or_meets_bypass_decides_nothing() {
+async fn a_voice_note_that_is_not_an_exact_phrase_decides_nothing() {
     let mut rig = Tg::new("allow but only this file", false, true).await;
     rig.client
         .call(
@@ -685,16 +664,6 @@ async fn a_voice_note_that_is_not_an_exact_phrase_or_meets_bypass_decides_nothin
     chat_said(&rig, "Nothing was decided").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!call.is_finished(), "a qualified note decided the prompt");
-    call.abort();
-    rig.done().await;
-
-    // Bypass: even the exact phrase waits for the tap.
-    let mut rig = Tg::new("allow", false, true).await;
-    let (call, _ev) = open_prompt(&rig, "Edit", json!({"file_path": "/work/.env"})).await;
-    rig.note(42, 40_000, None);
-    chat_said(&rig, "crewmate is in Bypass").await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!call.is_finished(), "Bypass was approved by voice");
     call.abort();
     rig.done().await;
 }
@@ -765,20 +734,12 @@ async fn the_voice_answer_fixtures_are_real_replies() {
         let destructive = say(&rig, &ev, "allow", None).await;
         rig.answer(&ev, false, None, None).await;
         call.await.unwrap();
-        rig.set_mode("bypass").await.unwrap();
-        let (call, ev) = rig
-            .held("t1", "Edit", json!({"file_path": rig.tree(".env")}))
-            .await;
-        let bypass = say(&rig, &ev, "allow", None).await;
-        rig.answer(&ev, false, None, None).await;
-        call.await.unwrap();
         rig.client.call("shutdown", json!({})).await.ok();
         json!({
             "allow": allow,
             "deny": deny,
             "comment": comment,
             "unclear": unclear,
-            "needs_tap_bypass": bypass,
             "needs_tap_rail": rail,
             "needs_tap_destructive": destructive,
             // A transcript of a chat that is not the owner's cannot come through a client (hostd names the

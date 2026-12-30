@@ -22,29 +22,44 @@ export function themeCommands(): Command[] {
 	return named([
 		...themes.list.map((t) => ({
 			id: `theme::Set:${t.name}`,
+			on: "anywhere" as const,
 			label: () => m.shell_commands_theme_named({ name: t.name }),
 			run: () => useTheme(t),
 		})),
-		{ id: "theme::Next", label: () => m.shell_commands_theme_next(), run: () => themes.cycle(1) },
-		{ id: "theme::Previous", label: () => m.shell_commands_theme_previous(), run: () => themes.cycle(-1) },
+		{
+			id: "theme::Next",
+			on: "anywhere",
+			label: () => m.shell_commands_theme_next(),
+			run: () => themes.cycle(1),
+		},
+		{
+			id: "theme::Previous",
+			on: "anywhere",
+			label: () => m.shell_commands_theme_previous(),
+			run: () => themes.cycle(-1),
+		},
 		{
 			id: "theme::Import",
+			on: "anywhere",
 			label: () => m.shell_commands_theme_import(),
 			run: () => updates.show("appearance"),
 		},
 		{
 			id: "theme::UseGhostty",
+			on: "anywhere",
 			label: () => m.shell_commands_theme_use_ghostty(),
 			run: () => updates.show("appearance"),
 			when: () => themes.ghostty.available,
 		},
 		{
 			id: "terminal-theme::App",
+			on: "anywhere",
 			label: () => m.shell_commands_terminal_theme_same_as_app(),
 			run: () => void themes.setTheme({ terminal: "app" }),
 		},
 		...themes.list.map((t) => ({
 			id: `terminal-theme::Set:${t.name}`,
+			on: "anywhere" as const,
 			label: () => m.shell_commands_terminal_theme_named({ name: t.name }),
 			run: () => void themes.setTheme({ terminal: t.name }),
 		})),

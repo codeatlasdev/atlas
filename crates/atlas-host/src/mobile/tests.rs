@@ -1303,49 +1303,42 @@ fn starting_and_stopping_agents_need_act() {
     }
 }
 
-/// Full bypass is what answering a prompt amounts to and more: a phone with only `act` cannot set it by any door
-/// (`crewmate_set_approval`, `crewmate_update`, `crewmate_create`, a group's defaults); Bypass keeps its scopes.
+/// Bypass is what answering a prompt amounts to and more: a phone with only `act` cannot set it by any door
+/// (`crewmate_set_approval`, `crewmate_update`, `crewmate_create`, a group's defaults, the crew's settings). `full` is what an
+/// older phone calls it.
 #[test]
-fn setting_full_bypass_needs_approve_through_every_command_that_can_set_a_mode() {
+fn setting_bypass_needs_approve_through_every_command_that_can_set_a_mode() {
     use super::Scope;
     use crate::protocol::HostCmd;
     let scope = |cmd: Value| {
         let c: HostCmd = serde_json::from_value(cmd).unwrap();
         super::required_scope(&c)
     };
+    let new = |key: &str, mode: &str| json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", key: mode}});
+    let doors = |mode: &str| {
+        [
+            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": mode}}),
+            new("mode", mode),
+            new("approval", mode),
+            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": mode}}}),
+            json!({"cmd": "crew_settings_set", "args": {"default_approval": mode}}),
+        ]
+    };
+    for mode in ["bypass", "auto", "full"] {
+        for door in doors(mode) {
+            assert_eq!(scope(door.clone()), Ok(Scope::Approve), "{door}");
+        }
+    }
+    for door in doors("edits") {
+        assert_eq!(scope(door.clone()), Ok(Scope::Act), "{door}");
+    }
+    let allow = |on: bool| json!({"cmd": "crew_settings_set", "args": {"allow_bypass": on}});
+    assert_eq!(scope(allow(true)), Ok(Scope::Approve));
+    assert_eq!(scope(allow(false)), Ok(Scope::Act));
     assert_eq!(
-        scope(json!({"cmd": "crewmate_set_approval", "args": {"id": "c", "mode": "full"}})),
+        scope(json!({"cmd": "crewmate_set_approval", "args": {"id": "c", "mode": "ask"}})),
         Ok(Scope::Approve)
     );
-    for (full, other) in [
-        (
-            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "full"}}),
-            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "full"}}),
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "approval": "full"}}),
-            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude"}}),
-        ),
-        (
-            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "full"}}}),
-            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "bypass"}}}),
-        ),
-        (
-            json!({"cmd": "crew_settings_set", "args": {"default_approval": "full"}}),
-            json!({"cmd": "crew_settings_set", "args": {"default_approval": "bypass"}}),
-        ),
-        (
-            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": true}}),
-            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": false}}),
-        ),
-    ] {
-        assert_eq!(scope(full.clone()), Ok(Scope::Approve), "{full}");
-        assert_eq!(scope(other.clone()), Ok(Scope::Act), "{other}");
-    }
 }
 
 /// Worktrees: any phone may LIST them (`read`), only `act` creates or removes one, and none of the three
@@ -2066,6 +2059,36 @@ async fn a_phone_reads_and_writes_crew_settings_by_scope() {
     // The write is in the mobile audit log (not a read).
     let audit = std::fs::read_to_string(tmp.path().join("mobile/audit.log")).unwrap();
     assert!(audit.contains("\"cmd\":\"crew_settings_set\""), "{audit}");
+    c.call("shutdown", json!({})).await.ok();
+}
+
+// A phone sends every setting it shows with each save, `allow_bypass: true` among them: what does not change asks for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_may_not_approve_saves_a_setting_and_cannot_turn_bypass_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, mut phone, node) = paired(tmp.path()).await;
+    let act = json!({"node_id": node, "scopes": ["read", "act"]});
+    c.call("mobile_set_scopes", act).await.unwrap();
+    let all = |short: bool| json!({"short_replies": short, "default_approval": "ask", "allow_bypass": true});
+    let r = phone.call("crew_settings_set", all(false)).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    let r = phone.call("crew_settings_get", json!({})).await.unwrap();
+    assert_eq!(r["data"]["short_replies"], false, "saved: {r}");
+
+    c.call("crew_settings_set", json!({"allow_bypass": false}))
+        .await
+        .unwrap();
+    let r = phone.call("crew_settings_set", all(true)).await.unwrap();
+    assert_eq!(r["error"], "forbidden: approve", "it turns Bypass on: {r}");
+    let mode = json!({"default_approval": "bypass"});
+    let r = phone.call("crew_settings_set", mode).await.unwrap();
+    assert_eq!(r["error"], "forbidden: approve", "{r}");
+    let r = phone.call("crew_settings_get", json!({})).await.unwrap();
+    assert_eq!(
+        (&r["data"]["allow_bypass"], &r["data"]["short_replies"]),
+        (&json!(false), &json!(false)),
+        "a refused write changes nothing: {r}"
+    );
     c.call("shutdown", json!({})).await.ok();
 }
 

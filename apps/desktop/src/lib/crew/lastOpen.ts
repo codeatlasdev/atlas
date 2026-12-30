@@ -14,6 +14,15 @@ export function saveLastOpen(storage: Pick<Storage, "setItem">, sel: LastOpen): 
 	}
 }
 
+/** The conversation was closed: the next launch opens on the crew's start. */
+export function forgetLastOpen(storage: Pick<Storage, "removeItem">): void {
+	try {
+		storage.removeItem(KEY);
+	} catch {
+		/* storage unavailable */
+	}
+}
+
 export function loadLastOpen(storage: Pick<Storage, "getItem">): LastOpen | null {
 	try {
 		const v = JSON.parse(storage.getItem(KEY) ?? "null");

@@ -1,7 +1,14 @@
 /** Every way of closing a tab or a loose file goes through here: ⌘W, the tab's ✕ and middle click, the menus. */
-import { toast } from "@codeatlasdev/ui";
+import { dismissTopLayer, toast } from "@codeatlasdev/ui";
+import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+import { crewView } from "#lib/crew/crewView.svelte.ts";
+import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { docs } from "#lib/editor/docs.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
+import { modalOpen } from "#lib/modalOpen.ts";
+import { surface } from "#lib/shell/surface.ts";
+import { crew } from "#lib/stores/crew.svelte.ts";
 import { loose } from "#lib/stores/loose.svelte.ts";
 import { closable, pinned } from "#lib/stores/tabs.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -31,8 +38,33 @@ export async function requestCloseLoose(paths: string[]) {
 export const closeGroup = (groupId: string, keep?: string) =>
 	requestClose(closable(ws.group(groupId)?.order ?? [], (id) => ws.tab(id), keep));
 
-/** ⌘W: what is on screen. Agents and the Dashboard have nothing to close. */
+/** The Crew side, from the innermost out: a panel, the crewmate's terminal, the conversation. */
+function closeInCrew() {
+	if (crewNav.panel) return crewNav.closePanel();
+	const open = crew.selected;
+	if (crewView.value !== "chat" || !open) return;
+	if (taskTerminal.of(open.hostKey, open.crewmateId)) taskTerminal.open = null;
+	else crew.deselect();
+}
+
+/**
+ * ⌘W: closes what is on screen, from the innermost out, and never anything that is not. With nothing to close (Agents,
+ * the Dashboard, the Crew's start) it does nothing; it never closes the window.
+ */
 export async function closeActive() {
+	// A menu, popover, dialog, sheet or drawer of the kit; one that refuses Escape still covers what is behind it.
+	if (dismissTopLayer() || modalOpen()) return;
+	// The Crew tour has no Escape of its own.
+	if (crewOnboarding.open && ws.appMode === "crew") return void (crewOnboarding.open = false);
+	// Sheets drawn by the app (the tour, the picture viewers) close on their own Escape.
+	const sheet = [...document.querySelectorAll('[aria-modal="true"]')]
+		.filter((el) => !el.closest("[hidden], [inert]"))
+		.at(-1);
+	if (sheet)
+		return void sheet.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+		);
+	if (surface() === "crew") return closeInCrew();
 	if (ws.view === "file") return loose.active ? requestCloseLoose([loose.active]) : undefined;
 	const w = ws.view === "worktree" ? ws.selected : undefined;
 	if (!w) return;

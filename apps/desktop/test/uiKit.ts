@@ -88,6 +88,8 @@ const base = { ...kit };
 const publish = async () => {
 	// The corner column asks the real layer stack which dialog is on top (`cornerLayers.ts`): it is a store, not a component.
 	kit.layers = (await realKitExports())?.layers ?? { modalOpen: false, blocks: () => false };
+	// ⌘W asks the same stack to close its top layer first.
+	kit.dismissTopLayer = (await realKitExports())?.dismissTopLayer ?? (() => false);
 	await stubKit(() => ({ ...kit }));
 	afterAll(() => {
 		for (const k of Object.keys(kit)) delete kit[k];

@@ -118,10 +118,7 @@ fn file(tag: &str) -> Entry {
             Some(("workspace::Save", t_in!(tag, "common_action_save"))),
             Some(("workspace::SaveAll", t_in!(tag, "shell_commands_save_all"))),
             None,
-            Some((
-                "pane::CloseActiveItem",
-                t_in!(tag, "shell_commands_close_tab"),
-            )),
+            Some(("pane::CloseActiveItem", t_in!(tag, "common_action_close"))),
             Some((
                 "pane::CloseOtherItems",
                 t_in!(tag, "shell_commands_close_other_tabs"),
@@ -325,7 +322,8 @@ pub fn capture(tag: &str, keys: &Keys) -> Entry {
     Entry::submenu(t_in!(tag, "native_menu_title_capture"), items)
 }
 
-/// The macOS menu bar, left to right. Close Window is deliberately absent: ⌘W is "Close Tab".
+/// The macOS menu bar, left to right. Close Window is deliberately absent: ⌘W closes what is on screen ("Close":
+/// a tab, a crew conversation, a sheet).
 pub fn menu_bar(tag: &str, keys: &Keys) -> Vec<Entry> {
     vec![
         app(tag),

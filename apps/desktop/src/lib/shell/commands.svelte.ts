@@ -7,7 +7,16 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { IS_MAC } from "#lib/keys.ts";
-import { named, setSurfaceKeys, type Command } from "#lib/keymap.svelte.ts";
+import {
+	EDITORS,
+	IDE,
+	PROJECTS,
+	named,
+	setSurface,
+	setSurfaceKeys,
+	type Command,
+} from "#lib/keymap.svelte.ts";
+import { surface } from "#lib/shell/surface.ts";
 import { browserKey } from "#lib/stores/browser.svelte.ts";
 import { focusSearch } from "#lib/search/search.svelte.ts";
 import { closeActive, closeAll, closeEditors, closeOthers } from "#lib/shell/closeTab.ts";
@@ -45,6 +54,7 @@ import { m } from "#lib/i18n/m.ts";
 
 const hasWt = () => !!ws.selected;
 
+setSurface(surface);
 setSurfaceKeys(browserKey);
 
 /** F11: the window's own full screen (the page has no title bar on Windows, so this is the only way in or out). */
@@ -73,16 +83,19 @@ function dockCommands(): Command[] {
 	return named([
 		{
 			id: "workspace::ToggleLeftDock",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_left_dock(),
 			run: () => ((docks.left = !docks.left), (docks.zoomed = false)),
 		},
 		{
 			id: "workspace::ToggleRightDock",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_right_sidebar(),
 			run: () => toggleDock("right"),
 		},
 		{
 			id: "workspace::ToggleBottomDock",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_bottom_dock(),
 			run: () => {
 				docks.bottom = !docks.bottom;
@@ -92,17 +105,20 @@ function dockCommands(): Command[] {
 		},
 		{
 			id: "workspace::ToggleAllDocks",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_all_docks(),
 			run: toggleAllDocks,
 		},
 		{
 			id: "workspace::ToggleZoom",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_pane_zoom(),
 			run: () => (docks.zoomed = !docks.zoomed),
 			when: hasWt,
 		},
 		{
 			id: "workspace::ToggleCenteredLayout",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_centered_layout(),
 			run: () => (docks.centered = !docks.centered),
 		},
@@ -113,16 +129,19 @@ function panelCommands(): Command[] {
 	return named([
 		{
 			id: "project_panel::ToggleFocus",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_project_panel(),
 			run: () => toggleLeftPanel("explorer"),
 		},
 		{
 			id: "git_panel::ToggleFocus",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_git_panel(),
 			run: () => toggleLeftPanel("scm"),
 		},
 		{
 			id: "terminal_panel::ToggleFocus",
+			on: PROJECTS,
 			label: () => m.shell_commands_toggle_terminal_panel(),
 			run: () => void toggleTerminalPanel(),
 			when: hasWt,
@@ -134,23 +153,27 @@ function paletteCommands(): Command[] {
 	return named([
 		{
 			id: "command_palette::Toggle",
+			on: "anywhere",
 			label: () => m.shell_commands_command_palette(),
 			run: () => (palettes.commands = true),
 		},
 		{
 			id: "atlas::Jump",
+			on: "anywhere",
 			label: () => m.shell_commands_jump(),
 			// One ⌘K: in the Crew workspace it jumps between crewmates, elsewhere between worktrees and terminals.
 			run: () => (ws.appMode === "crew" ? (palettes.crew = true) : (palettes.jump = true)),
 		},
 		{
 			id: "file_finder::Toggle",
+			on: PROJECTS,
 			label: () => m.shell_commands_go_to_file(),
 			run: () => void openQuick(),
 			when: hasWt,
 		},
 		{
 			id: "outline::Toggle",
+			on: EDITORS,
 			label: () => m.shell_commands_go_to_symbol(),
 			run: () => {
 				const v = activeEditor();
@@ -176,18 +199,21 @@ function chatCommands(): Command[] {
 	return named([
 		{
 			id: "atlas::NewAgentChat",
+			on: PROJECTS,
 			label: () => m.project_chat_new(),
 			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(ws.selected!.id)),
 			when: hasLocalWt,
 		},
 		{
 			id: "atlas::OpenLastChat",
+			on: PROJECTS,
 			label: () => m.project_chat_open_last(),
 			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openLast(ws.selected!.id)),
 			when: hasLocalWt,
 		},
 		{
 			id: "atlas::NextWaitingChat",
+			on: IDE,
 			label: () => m.chat_decision_next_command(),
 			run: () =>
 				void import("#lib/projectChat/chats.svelte.ts").then((c) =>
@@ -196,6 +222,7 @@ function chatCommands(): Command[] {
 		},
 		{
 			id: "atlas::ToggleChatTerminal",
+			on: PROJECTS,
 			label: () => m.project_chat_toggle(),
 			// The view of the tab (the chat's header, the line above an agent terminal) asks what it must first.
 			run: () =>
@@ -214,18 +241,25 @@ function tabCommands(): Command[] {
 	return named([
 		{
 			id: "workspace::NewTerminal",
+			on: PROJECTS,
 			label: () => m.shell_commands_new_terminal(),
 			run: () => void ws.newTerminal(ws.selected!.id),
 			when: hasWt,
 		},
 		{
 			id: "atlas::NewAgentSession",
+			on: IDE,
 			label: () => m.shell_commands_new_agent_session(),
-			run: () => void agents.launch(ws.selected!.id, undefined, { ask: true }),
+			// From Agents or the Dashboard (their "new session" button) the session shows where it starts.
+			run: () => {
+				ws.view = "worktree";
+				void agents.launch(ws.selected!.id, undefined, { ask: true });
+			},
 			when: hasWt,
 		},
 		{
 			id: "atlas::NewBrowserTab",
+			on: PROJECTS,
 			label: () => m.shell_commands_new_browser_tab(),
 			// The name a browser tab is stored with: an identifier that the tab label maps to the app's language.
 			run: () => ws.openTab(ws.selected!.id, { kind: "browser", label: "Browser" }),
@@ -233,6 +267,7 @@ function tabCommands(): Command[] {
 		},
 		{
 			id: "atlas::PreviewHtml",
+			on: PROJECTS,
 			label: () => m.shell_commands_open_html_preview(),
 			run: () => {
 				const w = ws.selected!;
@@ -246,6 +281,7 @@ function tabCommands(): Command[] {
 		},
 		{
 			id: "terminal::Reload",
+			on: PROJECTS,
 			label: () => m.shell_commands_reload_terminal(),
 			run: () => {
 				const tab = ws.focusedTab(ws.selected!.id)!.id;
@@ -254,85 +290,171 @@ function tabCommands(): Command[] {
 			when: () => !!ws.selected && hasTermView(ws.focusedTab(ws.selected.id)?.id),
 		},
 		{
-			id: "pane::CloseActiveItem",
-			label: () => m.shell_commands_close_tab(),
-			run: () => void closeActive(),
-			when: () => ws.view === "file" || hasWt(),
-		},
-		{
-			id: "pane::CloseOtherItems",
-			label: () => m.shell_commands_close_other_tabs(),
-			run: () => void closeOthers(),
-			when: () => ws.view === "file" || hasWt(),
-		},
-		{
-			id: "pane::CloseAllItems",
-			label: () => m.shell_commands_close_all_tabs(),
-			run: () => void closeAll(),
-			when: () => ws.view === "file" || hasWt(),
-		},
-		{
-			id: "pane::ReopenClosedItem",
-			label: () => m.shell_commands_reopen_closed_tab(),
-			run: () => void ws.reopenClosed(ws.selected!.id),
-			when: () => !!ws.selected && !!ws.doc.closed[ws.selected.id]?.length,
-		},
-		{
 			id: "pane::ActivateRecentItem",
+			on: PROJECTS,
 			label: () => m.shell_commands_switch_to_recent_tab(),
 			run: () => switchTab(1),
 			when: hasWt,
 		},
 		{
 			id: "pane::ActivateOlderRecentItem",
+			on: PROJECTS,
 			label: () => m.shell_commands_switch_to_older_tab(),
 			run: () => switchTab(-1),
 			when: hasWt,
 		},
 		{
 			id: "pane::ActivateLastItem",
+			on: ["projects", "crew"],
 			label: () => m.shell_commands_go_to_last_tab(),
 			// In the Crew workspace the same chord picks the last crewmate of the sidebar.
 			run: () => (ws.appMode === "crew" ? openNthCrewmate("last") : ws.activateNth(ws.selected!.id, 9)),
 			when: () => (ws.appMode === "crew" ? crew.sidebarOrder.length > 0 : hasWt()),
 		},
 		{
-			id: "atlas::CloseEditors",
-			label: () => m.shell_commands_close_all_editors(),
-			run: () => void closeEditors(),
+			id: "pane::SplitRight",
+			on: PROJECTS,
+			label: () => m.shell_commands_split_right(),
+			run: split("h"),
 			when: hasWt,
 		},
-		{ id: "pane::SplitRight", label: () => m.shell_commands_split_right(), run: split("h"), when: hasWt },
-		{ id: "pane::SplitDown", label: () => m.shell_commands_split_down(), run: split("v"), when: hasWt },
+		{
+			id: "pane::SplitDown",
+			on: PROJECTS,
+			label: () => m.shell_commands_split_down(),
+			run: split("v"),
+			when: hasWt,
+		},
 		{
 			id: "pane::ActivateNextItem",
+			on: PROJECTS,
 			label: () => m.shell_commands_next_tab(),
 			run: () => ws.cycle(ws.selected!.id, 1),
 			when: hasWt,
 		},
 		{
 			id: "pane::ActivatePreviousItem",
+			on: PROJECTS,
 			label: () => m.shell_commands_previous_tab(),
 			run: () => ws.cycle(ws.selected!.id, -1),
 			when: hasWt,
 		},
+	]);
+}
+
+/** Closing tabs, and bringing the last one back. */
+function closeCommands(): Command[] {
+	return named([
+		{
+			id: "pane::CloseActiveItem",
+			on: "anywhere",
+			// The Crew, Agents and the Dashboard have no tabs: there it is just "Close".
+			label: () =>
+				surface() === "projects" || surface() === "file"
+					? m.shell_commands_close_tab()
+					: m.common_action_close(),
+			overModal: true,
+			run: () => void closeActive(),
+		},
+		{
+			id: "pane::CloseOtherItems",
+			on: EDITORS,
+			label: () => m.shell_commands_close_other_tabs(),
+			run: () => void closeOthers(),
+			when: () => ws.view === "file" || hasWt(),
+		},
+		{
+			id: "pane::CloseAllItems",
+			on: EDITORS,
+			label: () => m.shell_commands_close_all_tabs(),
+			run: () => void closeAll(),
+			when: () => ws.view === "file" || hasWt(),
+		},
+		{
+			id: "atlas::CloseEditors",
+			on: PROJECTS,
+			label: () => m.shell_commands_close_all_editors(),
+			run: () => void closeEditors(),
+			when: hasWt,
+		},
+		{
+			id: "pane::ReopenClosedItem",
+			on: PROJECTS,
+			label: () => m.shell_commands_reopen_closed_tab(),
+			run: () => void ws.reopenClosed(ws.selected!.id),
+			when: () => !!ws.selected && !!ws.doc.closed[ws.selected.id]?.length,
+		},
+	]);
+}
+
+/** Git of the selected worktree. */
+function gitCommands(): Command[] {
+	return named([
 		{
 			id: "git::Diff",
+			on: PROJECTS,
 			label: () => m.shell_commands_open_diff(),
 			run: () => openDiff(ws.selected!.id),
 			when: hasWt,
 		},
 		{
 			id: "git::GenerateCommitMessage",
+			on: PROJECTS,
 			label: () => m.shell_commands_generate_commit_message(),
 			run: generateForSelected,
 			when: () => hasWt() && commitMessages.provider.state !== "off",
 		},
 		{
 			id: "git::Branch",
+			on: PROJECTS,
 			label: () => m.shell_commands_switch_branch(),
 			run: () => void openBranchPicker(),
 			when: hasWt,
+		},
+	]);
+}
+
+/** The window's views, and what is created from any of them. */
+function viewCommands(): Command[] {
+	return named([
+		{
+			id: "agent::Toggle",
+			on: IDE,
+			label: () => m.shell_commands_agents(),
+			run: () => (ws.view = ws.view === "agents" ? "worktree" : "agents"),
+		},
+		{
+			id: "atlas::Dashboard",
+			on: IDE,
+			label: () => m.shell_commands_dashboard(),
+			run: () => (ws.view = "dashboard"),
+		},
+		{
+			id: "atlas::ToggleCrewWorkspace",
+			on: "anywhere",
+			label: () => m.shell_commands_crew(),
+			run: () => (ws.appMode = ws.appMode === "crew" ? "ide" : "crew"),
+		},
+		{
+			id: "atlas::ReplayCrewOnboarding",
+			on: "anywhere",
+			label: () => m.shell_commands_crew_replay_onboarding(),
+			run: replayCrewOnboarding,
+		},
+		{
+			id: "atlas::ToggleCrewBoard",
+			on: ["crew"],
+			label: () => m.shell_commands_crew_toggle_board(),
+			run: () => {
+				crewView.value = crewView.value === "chat" ? "board" : "chat";
+			},
+			when: () => ws.appMode === "crew",
+		},
+		{
+			id: "atlas::NewWorktree",
+			on: IDE,
+			label: () => m.shell_commands_new_worktree(),
+			run: () => (worktrees.newDialog = { open: true, repoId: null }),
 		},
 	]);
 }
@@ -343,6 +465,7 @@ function numberedCommands(): Command[] {
 	for (let n = 1; n <= 9; n++)
 		list.push({
 			id: `shell::Space${n}`,
+			on: IDE,
 			label: () => m.shell_commands_go_to_space({ n }),
 			run: () => shell.spaceAt(n),
 			when: () => !!shell.spaces[n - 1],
@@ -350,6 +473,7 @@ function numberedCommands(): Command[] {
 	for (let n = 1; n <= 8; n++)
 		list.push({
 			id: `pane::ActivateItem${n}`,
+			on: ["projects", "crew"],
 			label: () => m.shell_commands_go_to_tab({ n }),
 			// ⌘n: the n-th tab in the IDE, the n-th crewmate of the sidebar in the Crew workspace (where there are no tabs).
 			run: () => (ws.appMode === "crew" ? openNthCrewmate(n) : ws.activateNth(ws.selected!.id, n)),
@@ -358,6 +482,7 @@ function numberedCommands(): Command[] {
 	for (let n = 1; n <= 6; n++)
 		list.push({
 			id: `atlas::RecentWorktree${n}`,
+			on: IDE,
 			label: () => m.shell_commands_recent_worktree({ n }),
 			run: () => {
 				const r = recentWorktrees()[n - 1];
@@ -372,6 +497,7 @@ export function shellCommands(): Command[] {
 		...named([
 			{
 				id: "search::Toggle",
+				on: PROJECTS,
 				label: () => m.shell_commands_search_in_project(),
 				run: () => {
 					if (!(docks.left && docks.leftPanel === "search")) toggleLeftPanel("search");
@@ -379,23 +505,36 @@ export function shellCommands(): Command[] {
 				},
 				when: hasWt,
 			},
-			{ id: "shell::ToggleSidebar", label: () => m.shell_commands_toggle_sidebar(), run: toggleSidebar },
+			{
+				id: "shell::ToggleSidebar",
+				on: IDE,
+				label: () => m.shell_commands_toggle_sidebar(),
+				run: toggleSidebar,
+			},
 			// Off macOS only (their keys: lib/keys.ts); macOS has the menu's ⌘Q and the green button.
 			{
 				id: "shell::Quit",
+				on: "anywhere",
 				label: () => m.shell_commands_quit(),
 				run: () => void invoke("app_quit").catch(() => {}),
 				when: () => !IS_MAC,
 			},
 			{
 				id: "shell::ToggleFullscreen",
+				on: "anywhere",
 				label: () => m.shell_commands_toggle_fullscreen(),
 				run: toggleFullscreen,
 				when: () => !IS_MAC,
 			},
-			{ id: "workspace::Save", label: () => m.common_action_save(), run: () => void saveActive() },
+			{
+				id: "workspace::Save",
+				on: EDITORS,
+				label: () => m.common_action_save(),
+				run: () => void saveActive(),
+			},
 			{
 				id: "workspace::SaveAll",
+				on: EDITORS,
 				label: () => m.shell_commands_save_all(),
 				run: () =>
 					void saveAllEditors().then((n) => {
@@ -404,26 +543,45 @@ export function shellCommands(): Command[] {
 			},
 			{
 				id: "shell::Back",
+				on: IDE,
 				label: () => m.shell_commands_go_back(),
 				run: () => shell.go(-1),
 				when: () => shell.canGo(-1),
 			},
 			{
 				id: "shell::Forward",
+				on: IDE,
 				label: () => m.shell_commands_go_forward(),
 				run: () => shell.go(1),
 				when: () => shell.canGo(1),
 			},
 			{
 				id: "shell::PreviousSpace",
+				on: IDE,
 				label: () => m.shell_commands_previous_space(),
 				run: () => shell.cycleSpace(-1),
 			},
-			{ id: "shell::NextSpace", label: () => m.shell_commands_next_space(), run: () => shell.cycleSpace(1) },
-			{ id: "shell::ZoomIn", label: () => m.shell_commands_zoom_in(), run: () => void stepZoom("in") },
-			{ id: "shell::ZoomOut", label: () => m.shell_commands_zoom_out(), run: () => void stepZoom("out") },
+			{
+				id: "shell::NextSpace",
+				on: IDE,
+				label: () => m.shell_commands_next_space(),
+				run: () => shell.cycleSpace(1),
+			},
+			{
+				id: "shell::ZoomIn",
+				on: "anywhere",
+				label: () => m.shell_commands_zoom_in(),
+				run: () => void stepZoom("in"),
+			},
+			{
+				id: "shell::ZoomOut",
+				on: "anywhere",
+				label: () => m.shell_commands_zoom_out(),
+				run: () => void stepZoom("out"),
+			},
 			{
 				id: "shell::ZoomReset",
+				on: "anywhere",
 				label: () => m.shell_commands_zoom_reset(),
 				run: () => void stepZoom("reset"),
 			},
@@ -431,42 +589,10 @@ export function shellCommands(): Command[] {
 		...dockCommands(),
 		...paletteCommands(),
 		...panelCommands(),
-		...named([
-			{
-				id: "agent::Toggle",
-				label: () => m.shell_commands_agents(),
-				run: () => (ws.view = ws.view === "agents" ? "worktree" : "agents"),
-			},
-			{
-				id: "atlas::Dashboard",
-				label: () => m.shell_commands_dashboard(),
-				run: () => (ws.view = "dashboard"),
-			},
-			{
-				id: "atlas::ToggleCrewWorkspace",
-				label: () => m.shell_commands_crew(),
-				run: () => (ws.appMode = ws.appMode === "crew" ? "ide" : "crew"),
-			},
-			{
-				id: "atlas::ReplayCrewOnboarding",
-				label: () => m.shell_commands_crew_replay_onboarding(),
-				run: replayCrewOnboarding,
-			},
-			{
-				id: "atlas::ToggleCrewBoard",
-				label: () => m.shell_commands_crew_toggle_board(),
-				run: () => {
-					crewView.value = crewView.value === "chat" ? "board" : "chat";
-				},
-				when: () => ws.appMode === "crew",
-			},
-			{
-				id: "atlas::NewWorktree",
-				label: () => m.shell_commands_new_worktree(),
-				run: () => (worktrees.newDialog = { open: true, repoId: null }),
-			},
-		]),
+		...viewCommands(),
 		...tabCommands(),
+		...closeCommands(),
+		...gitCommands(),
 		...chatCommands(),
 		...projectCommands(),
 		...lspCommands(),

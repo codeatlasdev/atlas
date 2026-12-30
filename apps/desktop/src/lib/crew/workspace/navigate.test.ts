@@ -76,3 +76,12 @@ test("⌘n opens the n-th crewmate of the sidebar as its chat, from any view and
 		["h1", "c"],
 	]);
 });
+
+// ⇧⌘B picks the first crewmate when none is selected: the one open last has to be back before it looks.
+test("showing the crewmates brings back the one that was open last", async () => {
+	const { showView } = await import("#lib/crew/crewViews.ts");
+	const restore = spyOn(crew, "restoreSelection").mockImplementation(async () => {});
+	crew.selected = null;
+	showView("chat");
+	expect(restore).toHaveBeenCalled();
+});

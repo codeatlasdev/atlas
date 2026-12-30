@@ -7,6 +7,7 @@
 	"place_atlas_version": "Atlas {version}",
 	"place_command_crew": "Go to a crewmate",
 	"place_command_project": "Project page",
+	"place_computers_connect_ready": "Connect a server that already runs Atlas",
 	"place_computers_more": "More for every server",
 	"place_computers_title": "Computers and servers",
 	"place_done_title": "Done today",

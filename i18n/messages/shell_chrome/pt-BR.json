@@ -1,6 +1,6 @@
 {
 	"shell_chrome_agent_state_idle": "Ocioso",
-	"shell_chrome_agent_state_needs_you": "Precisa de você",
+	"shell_chrome_agent_state_needs_you": "Esperando por você",
 	"shell_chrome_agent_state_working": "Trabalhando",
 	"shell_chrome_corner_notice_dismiss": "Dispensar",
 	"shell_chrome_corner_stack_hidden_count": "+{count} mais",

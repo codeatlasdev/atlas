@@ -202,7 +202,7 @@ test("agents tab, populated: the agents running here with their state and last w
 	await settle();
 	const rows = [...target.querySelectorAll("[data-live-agent]")];
 	expect(rows.map((r) => r.getAttribute("data-live-agent"))).toEqual(["t2", "t1"]); // needs you first; t3 is another worktree
-	expect(rows[0].textContent).toContain("Needs you");
+	expect(rows[0].textContent).toContain("Waiting for you");
 	expect(rows[0].textContent).toContain("Apply the patch?");
 	expect(rows[1].textContent).toContain("Working");
 	expect(rows[1].textContent).toContain("Reading the edge peek code");

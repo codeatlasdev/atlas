@@ -91,3 +91,34 @@ test("the project's crewmates are under it, the rest once at the end, and there 
 	expect(names(target).filter((n) => n === "Zoro")).toHaveLength(1);
 	expect(target.querySelector("[data-side='switch']")).toBeNull();
 });
+
+test("the filter finds a crewmate of a project that is not open", async () => {
+	const { default: SidebarCrew } = await import("./SidebarCrew.svelte");
+	const mate = (id, name, url) => ({
+		id,
+		name,
+		role: "",
+		agent: "omp",
+		approval: "ask",
+		state: "idle",
+		status: "active",
+		queued: 0,
+		project: { kind: "git", url },
+	});
+	const blog = "git@github.com:acme/blog.git";
+	store.projects = [
+		{ id: "shop", name: "shop", kind: "project", root: "/p/shop", parent: null },
+		{ id: "blog", name: "blog", kind: "project", root: "/p/blog", parent: null, last_remote: blog },
+	];
+	store.loaded = true;
+	store.selected = "shop";
+	crew.servers = [
+		{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [mate("r", "Robin", blog)] },
+	];
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(SidebarCrew, { target, props: { filter: "rob" } }));
+	await until("Robin", () => target.textContent.includes("Robin"));
+	unmount(app);
+	target.remove();
+});

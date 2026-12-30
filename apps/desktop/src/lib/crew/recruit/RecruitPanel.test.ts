@@ -327,3 +327,26 @@ test("the offer card's open edit is still there after leaving", async () => {
 	await until_(() => again.target.querySelector("[data-testid=offer-card]"), "the offer card again");
 	expect(field(again.target)?.value).toBe("Robin");
 });
+
+test("a form left in one project is not resumed in another, where the crewmate would be made in the first", () => {
+	const at = (name) => {
+		done?.();
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() =>
+			mount(Panel, {
+				target,
+				props: { seed: { hostKey: HOST, project: { name, path: `/p/${name}` } }, onclose: () => {} },
+			}),
+		);
+		done = () => (unmount(app), target.remove());
+		return target;
+	};
+	at("a");
+	crewNav.recruiting.input = "a reviewer";
+	const kept = crewNav.recruiting;
+	at("a");
+	expect(crewNav.recruiting).toBe(kept);
+	at("b");
+	expect(crewNav.recruiting).not.toBe(kept);
+});

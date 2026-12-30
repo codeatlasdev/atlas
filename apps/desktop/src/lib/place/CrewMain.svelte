@@ -65,6 +65,8 @@
 		untrack(() => {
 			if (!answered) return;
 			firstRunChecked = true;
+			// Somebody who is already making or setting something up is not walked through it first.
+			if (crewNav.panel) return;
 			if (typeof localStorage !== "undefined" && !localStorage.getItem(SEEN_KEY) && none)
 				crewOnboarding.open = true;
 		});
@@ -79,6 +81,8 @@
 	$effect(() => {
 		void crew.allCrewmates.length;
 		void crew.settled;
+		// Not while the person has a panel open: the crewmate coming back would read as one chosen and close it.
+		if (crewNav.panel) return;
 		untrack(() => void crew.restoreSelection());
 	});
 

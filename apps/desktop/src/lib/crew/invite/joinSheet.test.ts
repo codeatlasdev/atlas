@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The join sheet's state machine against the shell's real answers: what each step is for, what the person keeps, and
@@ -52,6 +52,7 @@ await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 const { JoinSheet } = await import("./joinSheetState.svelte.ts");
 const { crew } = await import("../../stores/crew.svelte.ts");
+const { crewNav } = await import("../workspace/navigate.svelte.ts");
 const { until } = await import("../../../../test/until.ts");
 
 beforeEach(() => localStorage.clear());
@@ -215,4 +216,20 @@ test("a link that names no invite is invalid, with the shell's own text under it
 	s.show("atlas://crew/join?node=ab");
 	await until(() => s.step === "invalid");
 	expect(s.failure.detail).toBe("the link has no invite");
+});
+
+test("Open after an invite goes to the server: its first crewmate, or its page when it has none", () => {
+	const chat = spyOn(crewNav, "openChat").mockImplementation(async () => {});
+	const settings = spyOn(crewNav, "openSettings").mockImplementation(() => {});
+	const open = (crewmates) => {
+		crew.servers = [{ key: "iroh:x", name: "Ship", ok: true, crewmates }];
+		const s = new JoinSheet();
+		s.joined = { key: "iroh:x" };
+		s.openServer();
+	};
+	open([]);
+	expect(settings).toHaveBeenCalledWith({ hostKey: "iroh:x" });
+	open([{ id: "c1", name: "Ada" }]);
+	expect(chat).toHaveBeenCalledWith("iroh:x", "c1");
+	mock.restore();
 });

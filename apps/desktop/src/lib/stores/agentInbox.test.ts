@@ -63,10 +63,10 @@ test("an inbox entry is a state, read in the language on screen", async () => {
 	await inLocale("pt-BR", () => {
 		for (const state of ["working", "waiting", "working", "done"])
 			agents.apply("n1", { state, agent: "omp" });
-		expect(banners).toEqual(["Precisa de você", "Tarefa concluída"]);
+		expect(banners).toEqual(["Esperando por você", "Tarefa concluída"]);
 	});
 	expect(agents.inbox.map((n) => [n.state, agents.inboxBody(n)])).toEqual([
 		["done", "Done"],
-		["needs_you", "Needs you"],
+		["needs_you", "Waiting for you"],
 	]);
 });

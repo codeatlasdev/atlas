@@ -580,13 +580,26 @@ test("a server that is still connecting is read anyway; only one that failed is 
 	expect(flow.question.step).toBe("role");
 });
 
-test("with no crew server the crewmate is recruited on this computer, which starts hosting with nothing installed", async () => {
+test("opening the form for this computer changes nothing on it; hosting starts with the press on Create", async () => {
+	// Not hosting yet: it cannot be asked which engines are signed in.
+	offline = new Set([""]);
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: false }];
-	const flow = await started({});
+	const { agents } = await import("#lib/stores/agents.svelte.ts");
+	const before = agents.list;
+	agents.list = [{ id: "omp", label: "omp", installed: true }];
+	const flow = await started({ project: ide[0] });
 	expect(flow.hostKey).toBe("");
 	expect(flow.noEngine).toBe(false);
-	expect(flow.question.step).toBe("role");
+	await flow.answer({ option: "ci" });
+	await flow.answer({ text: "Chopper" });
+	await toOffer(flow);
+	expect(sent("crew_host_start")).toEqual([]);
+
+	offline.clear();
+	await flow.accept();
 	expect(sent("crew_host_start")).toHaveLength(1);
+	expect(sent("crewmate_create")).toHaveLength(1);
+	agents.list = before;
 });
 
 test("a git URL is read on the crew server: an unreadable one is refused inline, with Connect GitHub for GitHub", async () => {

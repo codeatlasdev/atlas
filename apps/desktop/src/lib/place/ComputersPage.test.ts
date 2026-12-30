@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // The servers of the "Computers and servers" page with several of them (#1319), on the real page and the real kit menu.
@@ -30,6 +30,8 @@ await uiKit.useRealKit(
 	"DropdownMenu/DropdownMenuSeparator",
 	"DropdownMenu/DropdownMenuLabel",
 	"Button",
+	"Dialog",
+	"TextField",
 );
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
@@ -185,4 +187,23 @@ test("Pause all keeps the owner's server when another one only lets this person 
 	t.querySelector(".more").click();
 	await settle();
 	expect(items().filter((x) => x.startsWith("Pause all servers (1)"))).toHaveLength(1);
+});
+
+test("a server that already runs Atlas is added by its address, under its host name", async () => {
+	const add = spyOn(crew, "addServer").mockResolvedValue(undefined);
+	const { default: ServerConnect } = await import("./ServerConnect.svelte");
+	const target = document.createElement("div");
+	document.body.append(target);
+	let closed = 0;
+	const app = flushSync(() => mount(ServerConnect, { target, props: { onclose: () => closed++ } }));
+	done = () => (unmount(app), target.remove());
+	const field = document.querySelector("form input");
+	field.value = "atlas-crew@east";
+	field.dispatchEvent(new Event("input", { bubbles: true }));
+	flushSync();
+	field.closest("form").dispatchEvent(new Event("submit", { cancelable: true }));
+	await settle();
+	expect(add).toHaveBeenCalledWith("atlas-crew@east", "east");
+	expect(closed).toBe(1);
+	add.mockRestore();
 });

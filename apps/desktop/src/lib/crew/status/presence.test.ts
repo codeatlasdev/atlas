@@ -63,7 +63,7 @@ describe("presenceLabel", () => {
 		expect(presenceLabel({ kind: "idle" })).toBe("Idle");
 		expect(presenceLabel({ kind: "working" })).toBe("Working");
 		expect(presenceLabel({ kind: "working" }, "Reading app.ts")).toBe("Reading app.ts");
-		expect(presenceLabel({ kind: "needs_you", count: 1 })).toBe("Needs you");
+		expect(presenceLabel({ kind: "needs_you", count: 1 })).toBe("Waiting for you");
 		expect(presenceLabel({ kind: "queued", count: 3 })).toBe("3 queued");
 		expect(presenceLabel({ kind: "starting", slow: false })).toBe("Starting…");
 		expect(presenceLabel({ kind: "starting", slow: true })).toBe("Still starting…");

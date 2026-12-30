@@ -410,7 +410,7 @@ test("a crew of one invites a second crewmate under the first mate; it opens rec
 		];
 		const target = await render();
 		const invite = target.querySelector(".invite");
-		expect(invite?.textContent).toContain("Recruit a crewmate");
+		expect(invite?.textContent).toContain("New crewmate");
 		invite.click();
 		expect(seeds).toEqual([{}]);
 		crew.servers[1] = { ...crew.servers[1], crewmates: [loose("Cy", "c1"), loose("Di", "d1")] };
@@ -461,7 +461,7 @@ test("with no crew server the empty panel recruits here or adds a server", async
 		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 		app = flushSync(() => mount(WorkspaceEmpty, { target }));
 		const buttons = [...target.querySelectorAll("button")];
-		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Recruit a crewmate", "Add a server"]);
+		expect(buttons.map((b) => b.textContent.trim())).toEqual(["New crewmate", "Add a server"]);
 		buttons[1].click();
 		expect(steps).toEqual(["connect"]);
 	} finally {
@@ -516,7 +516,7 @@ test("a row that leaves moves the rest at once, like the Archived header; a reor
 test("a server with nobody on it invites the first crewmate and does not call an empty crew quiet", async () => {
 	crew.servers = [{ key: "ssh:atlas-crew@box", name: "box", ok: true, conn: "ok", crewmates: [] }];
 	const target = await render({});
-	expect(target.textContent).toContain("Recruit a crewmate");
+	expect(target.textContent).toContain("New crewmate");
 });
 
 // The crewmates of a project are listed under it: here they would be a second copy.

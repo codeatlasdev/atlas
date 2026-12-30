@@ -1,6 +1,5 @@
 {
 	"settings_registry_crew_celebrations_description": "Let a crewmate hop and toss its hat when a task ends well.",
-	"settings_registry_crew_crew_add_description": "Connect a crew server running `atlas crew install`.",
 	"settings_registry_crew_crew_github_description": "Connect GitHub so your crew can clone private repositories.",
 	"settings_registry_crew_description": "Crewmates running on your crew servers: agents working around the clock.",
 	"settings_registry_crew_dictation_key_description": "Choose between hold to talk and press to start, press to stop for the message box microphone.",
@@ -55,6 +54,5 @@
 	"settings_registry_crew_server_tab_voice_description": "Dictation on this server: its speech engine and the crew-wide switch.",
 	"settings_registry_crew_server_tab_voice_label": "Voice",
 	"settings_registry_crew_server_version_description": "This server's Atlas version next to this app's, and its update.",
-	"settings_registry_crew_servers_description": "The crew servers of this computer, each with its own settings page.",
 	"settings_registry_crew_short_replies_description": "Summarize long crewmate replies with a cheap model before showing them."
 }

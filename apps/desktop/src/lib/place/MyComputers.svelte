@@ -13,15 +13,29 @@
 		codeOpen: false,
 		target: "",
 		share: null as Share | null,
-		adding: null as { target: string; done: AddStep[]; now?: AddStep; failed?: string } | null,
+		/** Too many wrong tries ended the code that was on show. */
+		ended: false,
+		adding: null as {
+			target: string;
+			done: AddStep[];
+			now?: AddStep;
+			failed?: string;
+			tail?: string;
+		} | null,
 	});
 	let hearing = false;
 	function hearProgress() {
 		if (hearing) return;
 		hearing = true;
+		void hear("computers://share_ended", () => {
+			if (!page.share) return;
+			page.share = null;
+			page.ended = true;
+		});
 		void hear<AddProgress>("computers://progress", ({ payload }) => {
 			const job = page.adding;
 			if (!job || payload.target !== job.target) return;
+			job.tail = payload.tail ?? job.tail;
 			if (!payload.done) job.now = payload.step;
 			else if (!job.done.includes(payload.step)) job.done.push(payload.step);
 		});
@@ -51,6 +65,7 @@
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import Row from "#lib/settings/Row.svelte";
+	import CodeEnded from "#lib/components/pairing/CodeEnded.svelte";
 	import CodeField from "#lib/components/pairing/CodeField.svelte";
 	import ShortCode from "#lib/components/pairing/ShortCode.svelte";
 	import { recognize } from "#lib/components/pairing/recognize.ts";
@@ -170,6 +185,7 @@
 		page.codeOpen = true;
 		if (share && share.expires_at > clock.now) return;
 		copied = false;
+		page.ended = false;
 		page.share = await invoke<Share>("computer_share").catch((e) => {
 			toast.error(errText(e));
 			return null;
@@ -178,6 +194,7 @@
 
 	async function stopSharing() {
 		page.codeOpen = false;
+		page.ended = false;
 		page.share = null;
 		await invoke("computer_share_cancel").catch((e) => toast.error(errText(e)));
 	}
@@ -396,6 +413,9 @@
 					</li>
 				{/each}
 			</ol>
+			{#if adding.tail && adding.now === "pair" && !adding.done.includes("pair") && !adding.failed}
+				<p class="check" role="status">{m.computers_check_tail({ tail: adding.tail })}</p>
+			{/if}
 			{#if adding.failed}
 				<Alert severity="error" title={m.computers_add_failed_title({ target: adding.target })}>
 					{adding.failed}
@@ -450,6 +470,8 @@
 				<p class="warning">{m.computers_share_warning()}</p>
 			{/if}
 		</div>
+	{:else if page.ended}
+		<CodeEnded onrenew={() => void showCode()} />
 	{:else if share}
 		<p class="facts">{m.computers_share_expired()}</p>
 		<div class="actions">
@@ -461,6 +483,12 @@
 </Dialog>
 
 <style>
+	.check {
+		margin: 0;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
 	.computer {
 		display: flex;
 		align-items: center;

@@ -3,6 +3,7 @@
 <script lang="ts">
 	import { Alert, Button, CopyButton, Spinner } from "@codeatlasdev/ui";
 	import { clock, groupCode, pairUrl, secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
+	import CodeEnded from "#lib/components/pairing/CodeEnded.svelte";
 	import ShortCode from "#lib/components/pairing/ShortCode.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -12,6 +13,7 @@
 		busy,
 		error,
 		onstart,
+		ended = false,
 	}: {
 		pairing: { p: PairStart; at: number } | null;
 		now: number;
@@ -19,6 +21,8 @@
 		/** Why a code could not be made. */
 		error: string | null;
 		onstart: () => void;
+		/** Too many wrong tries ended the code. */
+		ended?: boolean;
 	} = $props();
 
 	const left = $derived(pairing ? secondsLeft(pairing.p, pairing.at, now) : 0);
@@ -62,7 +66,9 @@
 			{m.mobile_pair_card_error_body({ error })}
 		</Alert>
 	{/if}
-	{#if short && pairing}
+	{#if ended}
+		<CodeEnded onrenew={onstart} {busy} />
+	{:else if short && pairing}
 		<ShortCode
 			code={short}
 			expiresAt={pairing.at + (pairing.p.short_expires_in_s ?? 0) * 1000}

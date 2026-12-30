@@ -63,6 +63,7 @@
 			}
 		}
 	],
+	"computers_check_tail": "Check that both screens show {tail}",
 	"computers_engines_installed": "Installed: {names}",
 	"computers_engines_none": "no agent installed",
 	"computers_hint_outdated": "Update Atlas on that computer, then it connects by itself.",

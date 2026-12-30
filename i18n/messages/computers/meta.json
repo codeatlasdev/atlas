@@ -65,6 +65,7 @@
 	"computers_agents_working": {
 		"description": "i18n-allow pt-zero: only called with a count above 0 (view.ts factsLine)"
 	},
+	"computers_check_tail": "Shown on both computers while one adds the other; {tail} is six characters to compare",
 	"computers_engines_installed": {
 		"description": "Computers: settings, Run on and away notices"
 	},

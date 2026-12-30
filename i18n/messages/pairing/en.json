@@ -1,5 +1,7 @@
 {
 	"pairing_code_aria": "Copy the code {code}",
+	"pairing_ended_tries": "This code no longer works. Make a new one and type it again.",
+	"pairing_ended_tries_title": "Too many wrong tries",
 	"pairing_field_label": "Code or link",
 	"pairing_field_label_ssh": "Code, link or user@host",
 	"pairing_field_placeholder": "K7QF2-M9XTP, or paste a link",

@@ -623,6 +623,7 @@ mod tests {
             }))
             .unwrap();
             task_prompt(
+                false,
                 &crewmate,
                 "/w",
                 Path::new("/m"),

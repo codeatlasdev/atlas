@@ -62,7 +62,7 @@ pub(crate) struct Builtin {
 }
 
 /// Every tool of hostd's own MCP server (`crew::mcp`): a test keeps this list and `tools/list` the same.
-pub(crate) const BUILTIN: [Builtin; 19] = [
+pub(crate) const BUILTIN: [Builtin; 21] = [
     Builtin {
         name: "approve",
         group: "approval",

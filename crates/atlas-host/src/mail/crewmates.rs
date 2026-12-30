@@ -12,6 +12,7 @@ use std::sync::Arc;
 use atlas_core::heavy::now_ms;
 use atlas_core::progress::Failure;
 use atlas_core::repo::keys_of;
+use atlas_core::sys::CommandExt as _;
 use serde_json::{Value, json};
 
 use super::directory::{self, Row};
@@ -470,6 +471,7 @@ mod tests {
             id: "m-1".into(),
             device: None,
             name: None,
+            via: None,
         };
         let mut t = owners();
         t.creator = Some(member);

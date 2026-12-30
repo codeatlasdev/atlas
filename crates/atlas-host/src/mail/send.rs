@@ -104,12 +104,17 @@ pub(super) fn receiver(
             "that agent's session ended",
         ));
     }
-    Err(refusal_with(
+    Err(no_such_name(who))
+}
+
+/// What a sender is told of a name it may not write to: the same whether nobody has it or it may not be seen.
+fn no_such_name(who: &str) -> Failure {
+    refusal_with(
         "unknown_name",
         json!({ "agent": who }),
         "atlas agent ls",
         "no agent has that name",
-    ))
+    )
 }
 
 fn quiet_now() -> Failure {

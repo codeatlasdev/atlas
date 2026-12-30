@@ -114,7 +114,7 @@
 								entry.crewmateName,
 								projectOfMate(hostKey, entry.crewmateId),
 								// A question shown in full says what answering takes.
-								task?.ask || task?.action ? undefined : answerMeaning(entry),
+								attentionTitle(entry, task) === attentionTitle(entry) ? answerMeaning(entry) : undefined,
 								whoLine(entry, sharedPeople(hostKey)?.people, everyone),
 								deliveriesText({ deliveries: entry.unreached }, entry.forMember),
 							]

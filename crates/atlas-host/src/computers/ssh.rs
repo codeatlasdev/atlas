@@ -196,12 +196,33 @@ pub async fn prepare(t: &SshTarget, step: Step<'_>) -> Result<Ready, Fail> {
     })
 }
 
+/// `uname -s` in lower case and `uname -m` of a host Atlas runs on, as constants of ours.
+fn known_host(system: &str, arch: &str) -> Option<(&'static str, &'static str)> {
+    let system = match system {
+        "Linux" => "linux",
+        "Darwin" => "darwin",
+        _ => return None,
+    };
+    let arch = ["x86_64", "aarch64", "arm64"]
+        .into_iter()
+        .find(|a| *a == arch)?;
+    Some((system, arch))
+}
+
 async fn install(t: &SshTarget, system: &str, arch: &str) -> Result<(), Fail> {
-    let lower = system.to_lowercase();
-    let local = upload_dir().join(format!("atlas-{arch}-{lower}"));
+    // Both words are the host's own: only the known ones become part of a path on this computer.
+    let Some((lower, arch_name)) = known_host(system, arch) else {
+        return Err(Fail::NoAtlas {
+            arch: crate::mobile::plain(arch, 16),
+            system: crate::mobile::plain(system, 16).to_lowercase(),
+            path: upload_dir(),
+            why: "there is no release for this system".into(),
+        });
+    };
+    let local = upload_dir().join(format!("atlas-{arch_name}-{lower}"));
     let missing = |why: String| Fail::NoAtlas {
-        arch: arch.to_string(),
-        system: lower.clone(),
+        arch: arch_name.to_string(),
+        system: lower.to_string(),
         path: local.clone(),
         why,
     };
@@ -358,6 +379,21 @@ mod tests {
         ));
         assert!(run(&script));
         assert!(installed.is_file());
+    }
+
+    /// A hostile host answers `uname` with a path: nothing of it reaches a path of this computer.
+    #[test]
+    fn only_a_known_system_and_arch_name_a_file_to_upload() {
+        assert_eq!(known_host("Linux", "x86_64"), Some(("linux", "x86_64")));
+        assert_eq!(known_host("Darwin", "arm64"), Some(("darwin", "arm64")));
+        for (system, arch) in [
+            ("y/../../../.ssh/id_ed25519", "x86_64"),
+            ("Linux", "x/../../.."),
+            ("Linux", ""),
+            ("FreeBSD", "amd64"),
+        ] {
+            assert_eq!(known_host(system, arch), None, "{system} {arch}");
+        }
     }
 
     #[test]

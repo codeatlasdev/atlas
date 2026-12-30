@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::mobile::dial::{DialKind, Dialer, PairLink, Target};
 use crate::mobile::short_code;
+use crate::mobile::{plain, system_name, tail};
 use crate::server::Hub;
 
 /// No computer here has that name or id.
@@ -259,11 +260,7 @@ fn now_s() -> u64 {
 }
 
 fn clean_name(name: &str) -> String {
-    name.trim()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(64)
-        .collect()
+    plain(name, 64)
 }
 
 impl Computers {
@@ -562,8 +559,9 @@ async fn add(hub: &Arc<Hub>, conn_id: u64, target: &str) -> Result<Value, Coded>
     let step = |step: &'static str, done: bool| {
         if let Some(tx) = &asked {
             let _ = tx.send(
-                json!({"ev": "computer_progress", "target": target, "step": step, "done": done})
-                    .to_string(),
+                json!({"ev": "computer_progress", "target": target, "step": step, "done": done,
+                       "tail": tail(&hub.mobile.node_id())})
+                .to_string(),
             );
         }
     };
@@ -652,8 +650,8 @@ async fn add_code(hub: &Arc<Hub>, link: PairLink, step: Step<'_>) -> Result<Stri
     let c = hub.computers.upsert(Computer {
         id: link.target.node,
         name: clean_name(&text(&info["computer"]["name"])),
-        os: text(&info["computer"]["os"]),
-        atlas: text(&info["version"]),
+        os: system_name(&text(&info["computer"]["os"])).into(),
+        atlas: plain(&text(&info["version"]), 32),
         addrs: link.target.addrs,
         relay: link.target.relay,
         last_seen: Some(now_s()),
@@ -692,8 +690,8 @@ async fn add_ssh(hub: &Arc<Hub>, target: &str, step: Step<'_>) -> Result<String,
     let saved = hub.computers.upsert(Computer {
         id,
         name: clean_name(&text("name")),
-        os: text("os"),
-        atlas: text("atlas"),
+        os: system_name(&text("os")).into(),
+        atlas: plain(&text("atlas"), 32),
         addrs: serde_json::from_value(theirs["addrs"].clone()).unwrap_or_default(),
         relay: theirs["relay_url"].as_str().map(str::to_string),
         ssh: Some(target.to_string()),

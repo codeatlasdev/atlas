@@ -379,13 +379,13 @@ pub(crate) async fn open(hub: &Hub, what: &str, who: &str) -> Result<Stream, Cod
     hub.computers.note(&c.id, |c| {
         c.last_seen = Some(now_ms() / 1000);
         if let Some(n) = info["computer"]["name"].as_str() {
-            c.name = n.to_string();
+            c.name = crate::mobile::plain(n, 64);
         }
         if let Some(os) = info["computer"]["os"].as_str() {
-            c.os = os.to_string();
+            c.os = crate::mobile::system_name(os).into();
         }
         if let Some(v) = info["version"].as_str() {
-            c.atlas = v.to_string();
+            c.atlas = crate::mobile::plain(v, 32);
         }
         if let Ok(addrs) = serde_json::from_value::<Vec<String>>(info["reach"]["addrs"].clone())
             && !addrs.is_empty()

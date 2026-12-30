@@ -2,8 +2,9 @@
 //! them (`atlas_host::computers`) as `atlas machine` uses them, and one keeper per computer that keeps a connection
 //! to it in the host hub under `computer:<id>`.
 //!
-//! Events: `computers://changed`, `computers://request {request, name, os}`, `computers://progress {target, step,
-//! done}`.
+//! Events: `computers://changed`, `computers://request {request, name, os, tail}`, `computers://progress {target,
+//! step, done, tail}` (`tail`: the end of the asking computer's id, to compare on both screens), and `computers://share_ended {reason}` when
+//! the code shown ended by itself (too many wrong tries): share again.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -273,10 +274,19 @@ pub(crate) fn on_push(app: &AppHandle, ev: &Value) {
             tauri::async_runtime::spawn(async move { reconcile(&app).await });
         }
         Some("computer_request") => {
-            let _ = app.emit("computers://request", pick(&["request", "name", "os"]));
+            let _ = app.emit(
+                "computers://request",
+                pick(&["request", "name", "os", "tail"]),
+            );
+        }
+        Some("pairing_ended") if ev["kind"] == "computer" => {
+            let _ = app.emit("computers://share_ended", pick(&["reason"]));
         }
         Some("computer_progress") => {
-            let _ = app.emit("computers://progress", pick(&["target", "step", "done"]));
+            let _ = app.emit(
+                "computers://progress",
+                pick(&["target", "step", "done", "tail"]),
+            );
         }
         _ => {}
     }

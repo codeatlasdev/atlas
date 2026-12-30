@@ -109,6 +109,10 @@ fn words(code: &str, args: &serde_json::Map<String, Value>) -> (String, Option<&
         ),
         core::NEEDS_PERSON => (t!("cmd_machine_needs_person"), None),
         core::BAD_LINK => (t!("cmd_machine_bad_link"), Some("atlas machine share")),
+        core::BAD_CODE if why == "tries" => (
+            t!("cmd_machine_too_many_tries"),
+            Some("atlas machine share"),
+        ),
         core::BAD_CODE => (t!("cmd_machine_bad_code"), Some("atlas machine share")),
         core::CODE_UNKNOWN => (t!("cmd_machine_code_unknown"), Some("atlas machine share")),
         core::OFFLINE => (t!("cmd_machine_offline"), None),
@@ -240,8 +244,16 @@ async fn add(target: &str, json_output: bool) -> Result<()> {
         tokio::select! {
             r = &mut call => break r?,
             Ok(ev) = pushes.recv() => {
-                if ev["ev"] == "computer_progress" && ev["done"] == false && !json_output {
-                    eprintln!("  {}", step_words(ev["step"].as_str().unwrap_or_default()));
+                if ev["ev"] == "computer_progress" && ev["done"] == false {
+                    let step = ev["step"].as_str().unwrap_or_default();
+                    if !json_output {
+                        eprintln!("  {}", step_words(step));
+                    }
+                    // The other screen shows the same characters beside its question.
+                    if step == "pair" {
+                        let tail = ev["tail"].as_str().unwrap_or_default();
+                        eprintln!("  {}", t!("cmd_machine_check_tail", tail = tail));
+                    }
                 }
             }
         }
@@ -274,6 +286,32 @@ fn quoted(name: &str) -> String {
     }
 }
 
+/// The first push that ends the wait for who types the code: the question, or the code ending. `None`: the link to
+/// hostd went; `Err`: nobody came by `expires_at` (ms).
+async fn first_answer(
+    pushes: &mut tokio::sync::broadcast::Receiver<atlas_host::client::HostEvent>,
+    expires_at: u64,
+) -> Result<Option<Value>, tokio::time::error::Elapsed> {
+    let left = expires_at.saturating_sub(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64),
+    );
+    tokio::time::timeout(Duration::from_millis(left), async {
+        loop {
+            match pushes.recv().await {
+                Ok(ev) if ev["ev"] == "computer_request" || ev["ev"] == "pairing_ended" => {
+                    break Some(Value::clone(&ev));
+                }
+                Ok(ev) if ev["ev"] == "disconnected" => break None,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break None,
+                _ => {}
+            }
+        }
+    })
+    .await
+}
+
 /// Show the code, wait for the computer that types it and ask the person here.
 async fn share(json_output: bool) -> Result<()> {
     let env = |k: &str| std::env::var(k).ok();
@@ -300,22 +338,7 @@ async fn share(json_output: bool) -> Result<()> {
         .as_str()
         .map_or_else(|| format!("'{code}'"), str::to_string);
     eprintln!("{}", out.next(&format!("atlas machine add {typed}"), ""));
-    let left = shared["expires_at"].as_u64().unwrap_or(0).saturating_sub(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64),
-    );
-    let asked = tokio::time::timeout(Duration::from_millis(left), async {
-        loop {
-            match pushes.recv().await {
-                Ok(ev) if ev["ev"] == "computer_request" => break Some(Value::clone(&ev)),
-                Ok(ev) if ev["ev"] == "disconnected" => break None,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break None,
-                _ => {}
-            }
-        }
-    })
-    .await;
+    let asked = first_answer(&mut pushes, shared["expires_at"].as_u64().unwrap_or(0)).await;
     let Ok(Some(request)) = asked else {
         let _ = c.call("computer_share_cancel", json!({})).await;
         if json_output {
@@ -332,13 +355,25 @@ async fn share(json_output: bool) -> Result<()> {
         }
         std::process::exit(EXIT_WAIT);
     };
+    if request["ev"] == "pairing_ended" {
+        return Err(Coded::new(
+            core::BAD_CODE,
+            json!({"why": "tries"}),
+            "too many wrong tries",
+        )
+        .into());
+    }
     let name = request["name"].as_str().unwrap_or_default().to_string();
     eprint!(
         "  {} ",
         t!(
             "cmd_machine_share_ask",
             name = name.as_str(),
-            os = request["os"].as_str().unwrap_or_default()
+            os = request["os"]
+                .as_str()
+                .filter(|o| !o.is_empty())
+                .unwrap_or("?"),
+            tail = request["tail"].as_str().unwrap_or_default()
         )
     );
     std::io::stderr().flush()?;

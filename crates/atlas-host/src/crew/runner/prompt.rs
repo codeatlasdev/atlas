@@ -40,6 +40,7 @@ pub(super) async fn prepare_task(
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
     // A dry run reaches no GitHub: there is no login to wait for.
     if hub.crew.dry_run().is_none()
+        && !crate::crew::secrets::has_own_github_token(hub, &crewmate.id)
         && !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
@@ -501,6 +502,11 @@ fn task_prompt(
         }
         None => format!("Your working directory is {work_dir}.\n"),
     };
+    // A finished task with commits ends as a pull request without anyone asking for it.
+    let pull_request = match &crewmate.project {
+        Some(ProjectRef::Git { url, .. }) if url.contains("github.com") => PULL_REQUEST_RULE,
+        _ => "",
+    };
     let tz_line = tz_line(tz, now_s() as i64);
     // The group's instructions come before the role, whole: they are not part of the role's 2000 characters. After them,
     // where the crewmate sits in the organization (#698).
@@ -526,7 +532,7 @@ fn task_prompt(
          Keep your memory file short, in sections that each start with a markdown heading (`## `): past {cap} KiB hostd \
          moves its oldest sections out of the file.\n\
          Never use emojis in replies.\n\
-         {asking}",
+         {pull_request}{asking}",
         cap = crate::crew::memory::CAP_BYTES / 1024,
     );
     let request = format!(
@@ -542,6 +548,11 @@ fn task_prompt(
     );
     (standing, request)
 }
+
+/// What a crewmate of a GitHub project does with its commits.
+const PULL_REQUEST_RULE: &str = "When your work ends in commits, push them to a branch and open the pull request yourself \
+(`gh pr create`) without waiting to be asked, unless the task says otherwise. A task about an existing pull request \
+pushes to its branch. Never merge it.\n";
 
 /// Asking a person: how an agent says it needs one.
 const ASK_INSTRUCTION: &str = "If you need the user to do something (connect to GitHub, provide a secret, answer a \
@@ -591,7 +602,7 @@ pub(crate) fn load_agent_env(dir: &Path, agent: &str) -> BTreeMap<String, String
 }
 
 /// The hook endpoint the desktop wrote (`ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`), `(0, "")` when absent.
-pub(super) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
+pub(crate) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
     let env_path = dir.join("desktop").join("hook-endpoint.env");
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     let content = std::fs::read_to_string(env_path).unwrap_or_default();
@@ -611,6 +622,38 @@ pub(super) fn load_hook_endpoint(dir: &Path) -> (u16, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A task of a GitHub project that ends in commits opens its pull request unasked; another project has none to open.
+    #[test]
+    fn only_a_github_project_is_told_to_open_the_pull_request() {
+        let standing = |project: serde_json::Value| {
+            let crewmate: Crewmate = serde_json::from_value(serde_json::json!({
+                "id": "c", "name": "C", "role": "r", "agent": "claude", "mode": "auto",
+                "created_at": 0, "project": project,
+            }))
+            .unwrap();
+            task_prompt(
+                &crewmate,
+                "/w",
+                Path::new("/m"),
+                "",
+                "go",
+                None,
+                None,
+                None,
+                None,
+            )
+            .0
+        };
+        assert!(
+            standing(serde_json::json!({"kind": "git", "url": "https://github.com/o/r"}))
+                .contains("open the pull request yourself")
+        );
+        assert!(
+            !standing(serde_json::json!({"kind": "path", "path": "/p"}))
+                .contains("open the pull request yourself")
+        );
+    }
 
     // Contract (chrono → jiff migration, #540): the zone line the agent reads. The abbreviation is the zone
     // database's own (`CET`, `IST`, `-03` where a zone has no letters).

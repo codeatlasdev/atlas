@@ -31,6 +31,8 @@
 	"crew_news_bypass_and_full_bypass_say_what_still_asks_try": "Abra o menu de modo de permissão embaixo da caixa de mensagem de um crewmate e leia Bypass e Bypass total.",
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_title": "A captura e o UI gate olham só no Chromium",
 	"crew_news_capture_and_the_ui_gate_look_in_chromium_only_try": "Peça a um crewmate para capturar uma página do seu app e abra as imagens na tarefa dele.",
+	"crew_news_connecting_github_to_a_crew_server_now_gives_all_title": "Conectar o GitHub a um crew server agora libera os quatro itens",
+	"crew_news_connecting_github_to_a_crew_server_now_gives_all_try": "Integrações → GitHub, depois `atlas crew github <host>`",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Cada pessoa recebe seus próprios resultados, cards e Telegram",
 	"crew_news_each_person_gets_their_own_results_cards_and_try": "Com uma segunda pessoa no servidor, peça uma tarefa pequena a um crewmate pelo celular: o resultado vem para você e não para a outra pessoa.",
 	"crew_news_editing_an_automation_on_the_phone_no_longer_title": "Editar uma automação no celular não a muda mais",

@@ -32,6 +32,7 @@ mod binary;
 mod browsers;
 mod dry_run;
 mod first_mate;
+mod github;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -108,6 +109,8 @@ pub enum CrewCommands {
     Resources(Box<resources::ResourcesArgs>),
     /// Pull requests of a crew server: list the ready ones, merge them, watch one until it merges
     Prs(Box<prs::PrsArgs>),
+    /// What the server's GitHub connection lets its crewmates do
+    Github(Box<github::GithubArgs>),
     /// The tokens of a crew server's AG-UI endpoint: list, mint (for an app's end users too), revoke
     Agui(Box<agui::AguiArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
@@ -228,6 +231,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Prs(a) => a.run().await,
+            CrewCommands::Github(a) => a.run().await,
             CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "11c4b4efe09f2490e3319e08fb68ca524d9ea0f8"
+source_sha: "f15d20c318fd692aeaa676e88f5d9dd393d5017d"
 translation: machine
 ---
 
@@ -1213,7 +1213,27 @@ O Crew board (abaixo) mostra todas as tarefas na fila, em andamento, em espera e
 
 ## GitHub
 
-Crewmates que clonam repositórios privados ou abrem PRs precisam do `gh` com login feito no crew server. No Atlas Desktop, Configurações → Atlas Crew → GitHub inicia um login por código de dispositivo (`crew_github_login_start` e depois `crew_github_login_poll`); o hostd instala o `gh` na home do usuário do crew se ele não existir e configura o git para usá-lo. `crew_github_status` retorna `{installed, login}`, `crew_github_logout` o remove. `crew_github_login_cancel` para um login iniciado e encerra o `gh` que ele roda no servidor. Uma tarefa que precisa do GitHub espera em uma ação **Conectar o GitHub** e retoma quando o login termina (`crew_github_connect_resume`).
+Uma conexão dá ao crewmate os quatro itens: clonar repositórios privados, abrir pull requests, comentar neles e ler o CI. Conecte o `gh` (abaixo) ou crie um [GitHub App](#github-app); não há mais nada para configurar.
+
+No Atlas Desktop, Integrações → GitHub inicia um login por código de dispositivo (`crew_github_login_start` e depois `crew_github_login_poll`). O hostd instala o `gh` na home do usuário do crew se ele não existir, pede os escopos do GitHub CLI mais `workflow` (um conserto de CI edita arquivos de workflow), configura o git para usá-lo e, num servidor cujo git não tem `user.name`/`user.email`, define os dois com a conta (`<id>+<login>@users.noreply.github.com`). Tudo fica na configuração git do servidor e nos arquivos do `gh`, então um crewmate que já está trabalhando usa a conexão a partir do próximo comando. `crew_github_logout` remove o login, `crew_github_login_cancel` para um login iniciado. Uma tarefa que precisa do GitHub espera em uma ação **Conectar o GitHub** e retoma quando o login termina, ou quando o app é instalado no projeto dela.
+
+Um crewmate com um secret `GITHUB_TOKEN` próprio não precisa de login: git e `gh` usam o token, e ele faz commits como aquela conta.
+
+**Abrir o pull request é o padrão.** Um crewmate de um projeto no GitHub cujo trabalho termina em commits envia os commits para uma branch e abre o pull request sem ninguém pedir, a menos que a tarefa diga o contrário. Ele nunca faz o merge.
+
+#### O que a conexão consegue fazer
+
+`crew_github_status` retorna `{installed, login, app, can}`. `can` tem uma entrada para cada um de `clone`, `open_prs`, `comment_prs` e `ci_status`: `{ok: true}` ou `{ok: false, why, repo?, url?}`, verificado nos repositórios do GitHub em que os crewmates do servidor trabalham (até 20). O Desktop mostra isso por servidor, `atlas crew github <ssh-target> [--json]` imprime.
+
+| `why` | Significa | Correção |
+|---|---|---|
+| `not_connected` | sem login e sem app | conectar |
+| `scope` | o token não tem o escopo `repo`, ou o GitHub o recusou | entrar de novo |
+| `org_approval`, `sso` | a organização não aprovou o GitHub CLI, ou exige single sign-on | `url` |
+| `no_access`, `read_only` | a conta não enxerga o repositório, ou não pode fazer push nele | `url` |
+| `app_not_installed`, `app_permission` | o app não cobre o repositório, ou falta uma permissão | `url` |
+| `isolated` | os crewmates rodam como usuários Linux próprios e nunca recebem o login `gh` do usuário do crew: ele só clona para eles | criar um GitHub App |
+| `unreachable` | o GitHub não respondeu | conferir de novo |
 
 ### GitHub App
 

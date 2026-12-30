@@ -171,6 +171,66 @@ async fn the_app_commands_over_the_wire_and_their_desktop_fixture() {
     );
 }
 
+// A crewmate already working when the person sets up the app: the environment it was started with (no app then) asks
+// hostd at its next git operation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_started_before_the_app_gets_its_token_once_the_app_is_there() {
+    let _lock = lock_agent_bin().await;
+    let (gh, _) = fake_github().await;
+    let _base = Base::set(&gh.base);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let config = tmp.path().join("gitconfig");
+    std::fs::write(&config, "").unwrap();
+    let _server = Server::set(device_gh(tmp.path()), config);
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Early").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    let mut live = crate::crew::store::Task::new("test", "look");
+    live.state = crate::crew::store::TaskState::Running;
+    hub.crew.store.append_task(&id, &live).unwrap();
+    hub.crew.runners.test_set_running(&id, &live.id, true);
+    let pane = format!("crew:{id}:{}", live.id);
+    let mut env: BTreeMap<String, String> = crate::crew::github::app::agent_env(&hub, &id, &pane)
+        .await
+        .into_iter()
+        .collect();
+    // `gh`'s shim directory is already first on its `PATH`, empty until there is an app.
+    let shims = std::path::PathBuf::from(env["PATH"].split(':').next().unwrap());
+    assert!(
+        shims.ends_with("shims") && !shims.join("gh").exists(),
+        "{shims:?}"
+    );
+    env.insert("ATLAS_PANE_KEY".into(), pane);
+    env.insert("ATLAS_CREWMATE_ID".into(), id.clone());
+    env.insert(
+        "ATLAS_HOOK_PORT".into(),
+        crate::crew::runner::prompt::load_hook_endpoint(&hub.dir)
+            .0
+            .to_string(),
+    );
+    env.insert(
+        "ATLAS_HOOK_TOKEN".into(),
+        hub.crew.task_hooks.issue(&id, &live.id).unwrap(),
+    );
+
+    fake::install_app(&dir);
+    let out = tokio::task::spawn_blocking(move || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        helper::get(
+            "protocol=https\nhost=github.com\npath=acme/web.git\n\n".as_bytes(),
+            &mut out,
+            &mut err,
+            |k: &str| env.get(k).cloned(),
+        )
+        .unwrap();
+        String::from_utf8(out).unwrap() + &String::from_utf8(err).unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(out.contains("password=ghs_token_1"), "{out}");
+}
+
 // What a crewmate gets: the helper and the bot in its environment, no token anywhere in it; the token comes from
 // hostd, through the crewmate's own authenticated route, scoped to the repo git names, one operation at a time.
 #[tokio::test(flavor = "multi_thread")]
@@ -442,33 +502,322 @@ exit 0"#,
     assert!(!audit.contains("ghs_"));
 }
 
-// Contract with both apps (`testdata/crew/crew_github_status.json`): what `crew_github_status` answers over the wire for a
-// server with no `gh`, a `gh` that is logged out and one logged in as `alice`. The desktop (`githubCrew`) and the phone
-// (`CrewGithubStatus`) read the same file.
+// Contract with both apps (`testdata/crew/crew_github_status.json`): what `crew_github_status` answers over the wire. What
+// each connection can do comes from what `gh` and GitHub really say about the repositories the crewmates work on.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_github_status_over_the_wire_and_its_fixture() {
     let _lock = lock_agent_bin().await;
+    let (api, _) = fake_github().await;
+    let _base = Base::set(&api.base);
     let tmp = tempfile::tempdir().unwrap();
-    let client = daemon(&tmp.path().join("hostd")).await;
-    let gh = |script: &str| fake_agent(tmp.path(), "gh", script).display().to_string();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    // `gh` as the server's: its scopes and what GitHub answers about a repository are files a case rewrites.
+    let gh = fake_agent(
+        tmp.path(),
+        "gh",
+        &format!(
+            r#"cd "{}"
+[ "$1" = --version ] && exit 0
+if [ "$1" = auth ]; then
+  [ -f scopes ] || exit 1
+  echo '  ✓ Logged in to github.com account alice (keyring)'
+  echo "  - Token scopes: $(cat scopes)"
+  exit 0
+fi
+case "$(cat repo 2>/dev/null)" in
+  readonly) echo '{{"permissions":{{"push":false}}}}' ;;
+  org) echo 'gh: the `acme` organization has enabled OAuth App access restrictions (HTTP 403)' >&2; exit 1 ;;
+  sso) echo 'gh: Resource protected by organization SAML enforcement. (HTTP 403)' >&2; exit 1 ;;
+  gone) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  *) echo '{{"permissions":{{"push":true}}}}' ;;
+esac"#,
+            tmp.path().display()
+        ),
+    )
+    .display()
+    .to_string();
+    let set = |file: &str, v: &str| std::fs::write(tmp.path().join(file), v).unwrap();
     let status = || async { client.call("crew_github_status", json!({})).await.unwrap() };
+    let why = |v: &Value| -> Vec<String> {
+        ["clone", "open_prs", "comment_prs", "ci_status"]
+            .iter()
+            .map(|c| v["can"][c]["why"].as_str().unwrap_or("ok").to_string())
+            .collect()
+    };
 
     *crate::crew::proc::TEST_GH_PROGRAM.lock() =
         Some(tmp.path().join("no-gh").display().to_string());
     let not_installed = status().await;
-    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh("[ \"$1\" = auth ] && exit 1\nexit 0"));
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh);
     let logged_out = status().await;
-    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh(
-        "[ \"$1\" = auth ] && echo '  ✓ Logged in to github.com account alice (keyring)'\nexit 0",
-    ));
+    assert_eq!(why(&logged_out), ["not_connected"; 4]);
+    set("scopes", "'gist', 'read:org', 'repo', 'workflow'");
     let logged_in = status().await;
+    assert_eq!(why(&logged_in), ["ok"; 4]);
+
+    // A crewmate on a repository: from here each answer is about it.
+    let mate = super::fixture::create_crewmate(&client, "Repo").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    let project = |repo: &str| {
+        let mut c = hub.crew.store.load_crewmate(&mate).unwrap();
+        c.project = Some(crate::crew::store::ProjectRef::Git {
+            url: format!("https://github.com/{repo}.git"),
+            branch: None,
+        });
+        hub.crew.store.save_crewmate(&c).unwrap();
+    };
+    project("acme/web");
+
+    set("scopes", "'gist', 'read:org'");
+    let scope_missing = status().await;
+    assert_eq!(why(&scope_missing), ["scope"; 4]);
+    set("scopes", "'repo', 'read:org'");
+
+    set("repo", "org");
+    let org_approval = status().await;
+    assert_eq!(why(&org_approval), ["org_approval"; 4]);
+    assert_eq!(org_approval["can"]["clone"]["repo"], "acme/web");
+    assert!(
+        org_approval["can"]["clone"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://github.com/settings/connections/applications/")
+    );
+    set("repo", "sso");
+    assert_eq!(why(&status().await), ["sso"; 4]);
+    set("repo", "gone");
+    assert_eq!(why(&status().await), ["no_access"; 4]);
+    set("repo", "readonly");
+    let read_only = status().await;
+    assert_eq!(why(&read_only), ["ok", "read_only", "ok", "ok"]);
+    set("repo", "ok");
+
+    // The app, with no `gh` login: all four where it is installed, its install page where it is not.
+    std::fs::remove_file(tmp.path().join("scopes")).unwrap();
+    fake::install_app(&dir);
+    let app_connected = status().await;
+    assert_eq!(why(&app_connected), ["ok"; 4]);
+    assert_eq!(app_connected["app"], "atlas-crew-box");
+    project("acme/other");
+    let app_not_installed = status().await;
+    assert_eq!(why(&app_not_installed), ["app_not_installed"; 4]);
+    assert_eq!(
+        app_not_installed["can"]["open_prs"]["url"],
+        "https://github.com/apps/atlas-crew-box/installations/new"
+    );
     *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
 
-    assert_eq!(not_installed, json!({"installed": false, "login": null}));
-    assert_eq!(logged_out, json!({"installed": true, "login": null}));
-    assert_eq!(logged_in, json!({"installed": true, "login": "alice"}));
     super::contract::check(
         "crew_github_status.json",
-        &json!({"logged_in": logged_in, "logged_out": logged_out, "not_installed": not_installed}),
+        &json!({
+            "logged_in": logged_in, "logged_out": logged_out, "not_installed": not_installed,
+            "scope_missing": scope_missing, "org_approval": org_approval, "read_only": read_only,
+            "app_connected": app_connected, "app_not_installed": app_not_installed,
+        }),
     );
+}
+
+/// A `gh` signed in as `alice` that writes what it was run with, and gives a device code to `auth login`.
+fn device_gh(dir: &std::path::Path) -> String {
+    fake_agent(
+        dir,
+        "gh",
+        &format!(
+            r#"echo "$@" >> "{0}/gh.args"
+case "$1 $2" in
+  "auth login") echo '! First copy your one-time code: ABCD-1234' >&2 ;;
+  "auth status") echo '  ✓ Logged in to github.com account alice (keyring)' ;;
+  "api user") echo '{{"login":"alice","id":7,"name":"Alice A"}}' ;;
+esac"#,
+            dir.display()
+        ),
+    )
+    .display()
+    .to_string()
+}
+
+/// Points `gh` and `git config --global` at the test's own, for as long as it lives.
+struct Server;
+
+impl Server {
+    fn set(gh: String, git_config: std::path::PathBuf) -> Self {
+        *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh);
+        *crate::crew::github::TEST_GIT_CONFIG_GLOBAL.lock() = Some(git_config);
+        Self
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
+        *crate::crew::github::TEST_GIT_CONFIG_GLOBAL.lock() = None;
+    }
+}
+
+// The device login is the one step: it asks for the workflow scope (a CI fix edits workflows) and leaves the server with
+// a git identity, which a crewmate already working reads at its next commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_device_login_asks_for_workflows_and_gives_the_server_a_git_identity() {
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("gitconfig");
+    std::fs::write(&config, "").unwrap();
+    let _server = Server::set(device_gh(tmp.path()), config.clone());
+    let client = daemon(&tmp.path().join("hostd")).await;
+
+    let flow = client
+        .call("crew_github_login_start", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(flow["user_code"], "ABCD-1234");
+    let ended = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        loop {
+            let p = client
+                .call("crew_github_login_poll", json!({}))
+                .await
+                .unwrap();
+            if p["state"] != "pending" {
+                return p;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the login never ended");
+    assert_eq!(ended, json!({"state": "done", "login": "alice"}));
+
+    let args = std::fs::read_to_string(tmp.path().join("gh.args")).unwrap();
+    assert!(args.contains("--web --scopes workflow"), "{args}");
+    let written = std::fs::read_to_string(&config).unwrap();
+    assert!(written.contains("name = Alice A"), "{written}");
+    assert!(
+        written.contains("email = 7+alice@users.noreply.github.com"),
+        "{written}"
+    );
+}
+
+// A server logged in before this (no git identity) still commits, as the account; a server that has its own identity keeps it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_commits_as_the_logged_in_account_only_when_the_server_has_no_identity() {
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("gitconfig");
+    std::fs::write(&config, "").unwrap();
+    let _server = Server::set(device_gh(tmp.path()), config.clone());
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Alone").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    let env = || async {
+        crate::crew::github::app::agent_env(&hub, &id, "crew:x:y")
+            .await
+            .into_iter()
+            .collect::<BTreeMap<_, _>>()
+    };
+
+    let none = env().await;
+    assert_eq!(none["GIT_AUTHOR_NAME"], "Alice A");
+    assert_eq!(
+        none["GIT_COMMITTER_EMAIL"],
+        "7+alice@users.noreply.github.com"
+    );
+
+    std::fs::write(&config, "[user]\nname = Own\nemail = own@box\n").unwrap();
+    assert!(!env().await.contains_key("GIT_AUTHOR_NAME"));
+}
+
+/// What git answers for a github.com password with `env`, and nothing of the machine's own configuration.
+fn git_password(env: &[(String, String)], token: &str) -> String {
+    use std::io::Write as _;
+    let mut git = std::process::Command::new("git")
+        .args(["credential", "fill"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .env("GITHUB_TOKEN", token)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    git.stdin
+        .take()
+        .unwrap()
+        .write_all(b"protocol=https\nhost=github.com\n\n")
+        .unwrap();
+    String::from_utf8(git.wait_with_output().unwrap().stdout).unwrap()
+}
+
+// A crewmate with a `GITHUB_TOKEN` of its own and a server with no login at all: git takes the token from the environment
+// (`gh` already does), the commits are its account's, and its task does not wait for a login.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmates_own_token_is_enough_for_git() {
+    let _lock = lock_agent_bin().await;
+    let fake = fake::serve(|r| match r.path.as_str() {
+        "/user" if r.bearer.as_deref() == Some("ghp_own") => {
+            (200, r#"{"login":"bot","id":9}"#.into())
+        }
+        _ => (404, "{}".into()),
+    })
+    .await;
+    let _base = Base::set(&fake.base);
+    let tmp = tempfile::tempdir().unwrap();
+    let _server = Server::set(device_gh(tmp.path()), tmp.path().join("gitconfig"));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Own").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    hub.crew
+        .store
+        .set_secret(&id, "GITHUB_TOKEN", "ghp_own")
+        .unwrap();
+
+    let env = crate::crew::github::app::agent_env(&hub, &id, "crew:x:y").await;
+
+    let answer = git_password(&env, "ghp_own");
+    assert!(answer.contains("password=ghp_own\n"), "{answer}");
+    let env: BTreeMap<_, _> = env.into_iter().collect();
+    assert_eq!(env["GIT_AUTHOR_EMAIL"], "9+bot@users.noreply.github.com");
+    assert!(!env.values().any(|v| v.contains("ghp_own")), "{env:?}");
+}
+
+// The app alone, on a server with no isolation and no `gh` login: hostd's own clone and fetch use an installation token, so
+// the task does not wait for a second connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_only_the_app_hostds_checkout_authenticates_with_an_installation_token() {
+    let _lock = lock_agent_bin().await;
+    let (gh, _) = fake_github().await;
+    let _base = Base::set(&gh.base);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    std::fs::create_dir_all(&dir).unwrap();
+    fake::install_app(&dir);
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Cloner").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    let mut c = hub.crew.store.load_crewmate(&id).unwrap();
+    c.project = Some(crate::crew::store::ProjectRef::Git {
+        url: "https://github.com/acme/web.git".into(),
+        branch: None,
+    });
+    hub.crew.store.save_crewmate(&c).unwrap();
+
+    assert!(crate::crew::github::app::reaches_project(&hub, &id).await);
+    let git =
+        crate::crew::github::app::with_project_token(&hub, &id, crate::crew::gitrun::Git::local())
+            .await;
+    let out = git
+        .run_net(
+            Some(tmp.path()),
+            &[
+                "-c",
+                "alias.ask=!printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill",
+                "ask",
+            ],
+        )
+        .await
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("password=ghs_token_1\n"), "{said}");
 }

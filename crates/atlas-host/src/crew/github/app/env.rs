@@ -36,20 +36,59 @@ pub(crate) fn git_env(
     if let Some(dir) = hooks {
         cfg.push(("core.hooksPath".to_string(), dir.to_string()));
     }
+    let mut env = encode(cfg, who);
+    if let Some(c) = co_author {
+        env.push(("ATLAS_CO_AUTHOR".to_string(), c.to_string()));
+    }
+    env
+}
+
+/// With no app (yet): the helper answers after git's own ones, so nothing that works today changes, and an app connected
+/// while the agent runs is asked from its next git command on.
+pub(crate) fn later_app_env(exe: &str, who: Option<&Identity>) -> Vec<(String, String)> {
+    let github = "credential.https://github.com";
+    encode(
+        vec![
+            (format!("{github}.useHttpPath"), "true".to_string()),
+            (
+                format!("{github}.helper"),
+                format!("!{} crew git-credential", sh_quote(exe)),
+            ),
+        ],
+        who,
+    )
+}
+
+/// A crewmate that carries `GITHUB_TOKEN` in its environment: git reads it from there for github.com (`gh` already does),
+/// with no login on the server.
+pub(crate) fn own_token_env(who: Option<&Identity>) -> Vec<(String, String)> {
+    let helper = "credential.https://github.com.helper".to_string();
+    encode(
+        vec![
+            (helper.clone(), String::new()),
+            (
+                helper,
+                "!f() { test \"$1\" = get && echo username=x-access-token && echo \"password=$GITHUB_TOKEN\"; }; f"
+                    .to_string(),
+            ),
+        ],
+        who,
+    )
+}
+
+/// The git configuration and the commit identity, as environment.
+fn encode(cfg: Vec<(String, String)>, who: Option<&Identity>) -> Vec<(String, String)> {
     let mut env = vec![("GIT_CONFIG_COUNT".to_string(), cfg.len().to_string())];
     for (i, (k, v)) in cfg.into_iter().enumerate() {
         env.push((format!("GIT_CONFIG_KEY_{i}"), k));
         env.push((format!("GIT_CONFIG_VALUE_{i}"), v));
     }
-    // No identity: the crewmate carries its own `GITHUB_TOKEN` (a lease), so it commits as itself.
+    // No identity: whatever the server's git has stands.
     for who_is in ["AUTHOR", "COMMITTER"] {
         if let Some(who) = who {
             env.push((format!("GIT_{who_is}_NAME"), who.name.clone()));
             env.push((format!("GIT_{who_is}_EMAIL"), who.email.clone()));
         }
-    }
-    if let Some(c) = co_author {
-        env.push(("ATLAS_CO_AUTHOR".to_string(), c.to_string()));
     }
     env
 }

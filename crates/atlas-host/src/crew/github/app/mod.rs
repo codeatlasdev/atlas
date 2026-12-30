@@ -45,6 +45,7 @@ use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
 
 pub(crate) use api::Routed;
+pub(crate) use record::Identity;
 // Only the Unix-only `crew::tests::github_app` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
 pub(crate) use http::TEST_API_BASE;
@@ -88,12 +89,45 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
                 url.as_deref(),
             )
         }
-        HostCmd::CrewGithubAppConvert { code } => app.convert(&code, url.as_deref()).await,
+        HostCmd::CrewGithubAppConvert { code } => {
+            let out = app.convert(&code, url.as_deref()).await;
+            if out.is_ok() {
+                ensure_gh().await;
+                #[cfg(unix)]
+                ensure_shim(
+                    hub,
+                    &std::env::current_exe().unwrap_or_else(|_| "atlas".into()),
+                );
+                // A task parked on the Connect GitHub card looks again.
+                hub.crew.notify_github_connected();
+            }
+            out
+        }
         HostCmd::CrewGithubAppStatus {} => app.status(url.as_deref()).await,
         HostCmd::CrewGithubAppRemove {} => app.remove().await,
         _ => return Err("not a GitHub App command".into()),
     };
     out.map_err(Failure::from)
+}
+
+/// Crewmates open and comment pull requests with `gh`, which an app-only server may not have yet. Linux only: the
+/// release the installer downloads is the Linux one.
+async fn ensure_gh() {
+    if cfg!(all(target_os = "linux", not(test)))
+        && let Some(home) = dirs::home_dir()
+        && let Err(e) = super::cli::ensure_gh_installed(&home).await
+    {
+        // i18n-ignore: log
+        eprintln!("atlas crew: cannot install gh: {e}");
+    }
+}
+
+#[cfg(unix)]
+fn ensure_shim(hub: &Hub, exe: &std::path::Path) {
+    if let Err(e) = gh_shim::ensure_dir(&hub.crew.dir, exe) {
+        // i18n-ignore: log
+        eprintln!("atlas crew: cannot make the gh shim: {e}");
+    }
 }
 
 /// `POST /crew/<id>/git_credential` of the hook server: the installation token git needs for one operation of
@@ -157,6 +191,13 @@ pub(crate) async fn credential_reply(
             Err(c) => crate::crew::secrets::route::refusal(&c),
         };
     }
+    // Every crewmate asks here, app or not (it may be connected while the task runs): none set up is not a refusal to audit.
+    if matches!(hub.crew.github_app.record(), Ok(None)) {
+        return refuse(
+            "404 Not Found",
+            "no GitHub App is set up on this server".into(),
+        );
+    }
     // A lease like any other secret: decided by the policy, audited with its task, scrubbed in every output.
     match crate::crew::secrets::issue_github(
         hub,
@@ -208,36 +249,57 @@ pub(crate) fn uses_app(hub: &Hub, id: &str) -> bool {
         )
 }
 
-/// The environment of crewmate `id`'s agent for git and `gh` through the app: empty when no app is set up, and for
-/// a crewmate that carries a `GITHUB_TOKEN` secret of its own (its own credential stays its own). Never a token:
-/// the git credential helper and the `gh` shim ask hostd per operation.
+/// The environment of crewmate `id`'s agent for git and `gh`. Never a token: the git credential helper and the `gh`
+/// shim ask hostd per operation.
 ///
-/// - the helper, the bot identity, the hooks directory (`hooks`), and `ATLAS_CO_AUTHOR` for the person who started the
-///   task (`pane_key` names it), whom the `commit-msg` hook credits;
+/// - with an app: the helper, the bot identity, the hooks directory (`hooks`), and `ATLAS_CO_AUTHOR` for the person who
+///   started the task (`pane_key` names it), whom the `commit-msg` hook credits;
+/// - without one: the helper still, after git's own, so an app connected while the task runs is used at once; and, on a
+///   server whose git has no identity, the account of the `gh` login;
+/// - a crewmate with a `GITHUB_TOKEN` of its own keeps it, and commits as that account;
 /// - `PATH` with the `gh` shim first, for a crewmate that is not its own Linux user. For one that is, the spawn helper
 ///   pins `PATH` and the installer links the shim into its engine directory.
 pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(String, String)> {
     use crate::crew::store::secrets::{Delivery, Lookup};
-    // Its own token, in the environment: git and `gh` use it as they always did. Leased (or revoked): the helper and the
-    // shim still ask hostd, which answers from the crewmate's own secret, and the commits are the crewmate's own.
-    let own_leased = match hub.crew.store.lookup_secret(id, "GITHUB_TOKEN") {
-        Lookup::Found(f) if f.delivery == Delivery::Env => return vec![],
-        Lookup::Unknown => false,
-        Lookup::Found(_) | Lookup::Revoked => true,
+    // A dry run reaches no GitHub and runs no `git` or `gh`.
+    let ask = hub.crew.dry_run().is_none();
+    let isolated = hub.crew.store.isolated(id).is_some();
+    // Its own token, in the environment: `gh` reads it there, and git is told to. Leased (or revoked): the helper and
+    // the shim ask hostd, which answers from the crewmate's own secret.
+    let (own, in_env) = match hub.crew.store.lookup_secret(id, "GITHUB_TOKEN") {
+        Lookup::Found(f) => (true, f.delivery == Delivery::Env),
+        Lookup::Revoked => (true, false),
+        Lookup::Unknown => (false, false),
     };
-    let who = if own_leased {
-        None
-    } else {
-        match hub.crew.github_app.identity().await {
-            Some(who) => Some(who),
-            None => return vec![],
+    let own_identity = async || {
+        let token = crate::crew::secrets::github_token_for_identity(hub, id)?;
+        super::missing_identity(Some(&token)).await
+    };
+    if in_env {
+        let who = if ask { own_identity().await } else { None };
+        return env::own_token_env(who.as_ref());
+    }
+    let bot = hub.crew.github_app.identity().await;
+    let app = bot.is_some();
+    let who = if own {
+        if ask { own_identity().await } else { None }
+    } else if app {
+        if ask {
+            ensure_gh().await;
         }
+        bot
+    } else if ask && !isolated {
+        super::missing_identity(None).await
+    } else {
+        None
     };
     let exe = std::env::current_exe().unwrap_or_else(|_| "atlas".into());
     let isolated = hub.crew.store.isolated(id).is_some();
     // Where the agent reads what hostd writes for it: `crew-runtime/` when isolated.
     #[cfg(unix)]
-    let hooks = {
+    let hooks = if !app && !own {
+        None
+    } else {
         let runtime = match hub.crew.store.isolated(id) {
             Some(iso) => iso.runtime(),
             None => hub.crew.store.crewmate_dir(id),
@@ -267,27 +329,28 @@ pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(Strin
     });
     // A crewmate that is its own Linux user never gets the crew user's `gh` login as a fallback.
     #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut out = env::git_env(
-        &exe.to_string_lossy(),
-        who.as_ref(),
-        !isolated,
-        hooks.as_deref(),
-        co_author.as_deref(),
-    );
+    let mut out = if app || own {
+        env::git_env(
+            &exe.to_string_lossy(),
+            who.as_ref(),
+            !isolated,
+            hooks.as_deref(),
+            co_author.as_deref(),
+        )
+    } else {
+        env::later_app_env(&exe.to_string_lossy(), who.as_ref())
+    };
+    // The directory is on `PATH` with or without an app; `gh` appears in it once there is one, so an agent already
+    // running finds it at its next command.
     #[cfg(unix)]
     if !isolated {
-        match gh_shim::ensure_dir(&hub.crew.dir, &exe) {
-            Ok(dir) => {
-                let old = std::env::var_os("PATH").unwrap_or_default();
-                let paths = std::iter::once(dir).chain(std::env::split_paths(&old));
-                if let Ok(path) = std::env::join_paths(paths) {
-                    out.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
-                }
-            }
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: crewmate {id}: cannot make the gh shim: {e}");
-            }
+        if app || own {
+            ensure_shim(hub, &exe);
+        }
+        let old = std::env::var_os("PATH").unwrap_or_default();
+        let paths = std::iter::once(gh_shim::dir(&hub.crew.dir)).chain(std::env::split_paths(&old));
+        if let Ok(path) = std::env::join_paths(paths) {
+            out.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
         }
     }
     out
@@ -308,11 +371,10 @@ pub(crate) fn commit_note(missing: &[String]) -> String {
     note
 }
 
-/// Whether crewmate `id`'s project is reached through the app, with nothing from the `gh` login: an isolated
-/// crewmate (its checkout is made by its own Linux user, with a token for that one operation) whose repo an installation
-/// covers. Such a task does not wait for a `gh` login.
+/// Whether crewmate `id`'s project is reached through the app, with nothing from the `gh` login: an installation
+/// covers its repo. Such a task does not wait for a `gh` login.
 pub(crate) async fn reaches_project(hub: &Hub, id: &str) -> bool {
-    if hub.crew.store.isolated(id).is_none() {
+    if hub.crew.store.isolated(id).is_none() && !uses_app(hub, id) {
         return false;
     }
     match project_repo(hub, id) {
@@ -322,15 +384,15 @@ pub(crate) async fn reaches_project(hub: &Hub, id: &str) -> bool {
 }
 
 /// `git` with an installation token for the crewmate's project repo, for the commands that talk to the network
-/// (clone, fetch). The token lives only in that one git process's environment, in the spawn helper's cleared
-/// environment, and expires within the hour; the crewmate's agent never receives it. A crewmate with a token of its
-/// own, or a repo no installation covers, keeps what it had (its own token, or hostd's mirror).
+/// (clone, fetch). The token lives only in that one git process's environment and expires within the hour; the
+/// crewmate's agent never receives it. A crewmate with a token of its own, or a repo no installation covers, keeps
+/// what it had (its own token, hostd's mirror, or the server's `gh` login).
 pub(crate) async fn with_project_token(
     hub: &Hub,
     id: &str,
     git: crate::crew::gitrun::Git,
 ) -> crate::crew::gitrun::Git {
-    if git.has_own_token() || !reaches_project(hub, id).await {
+    if git.has_own_token() || !uses_app(hub, id) {
         return git;
     }
     let Some(repo) = project_repo(hub, id) else {

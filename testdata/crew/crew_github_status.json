@@ -1,14 +1,193 @@
 {
+  "app_connected": {
+    "app": "atlas-crew-box",
+    "can": {
+      "ci_status": {
+        "ok": true
+      },
+      "clone": {
+        "ok": true
+      },
+      "comment_prs": {
+        "ok": true
+      },
+      "open_prs": {
+        "ok": true
+      }
+    },
+    "installed": true,
+    "login": null
+  },
+  "app_not_installed": {
+    "app": "atlas-crew-box",
+    "can": {
+      "ci_status": {
+        "ok": false,
+        "repo": "acme/other",
+        "url": "https://github.com/apps/atlas-crew-box/installations/new",
+        "why": "app_not_installed"
+      },
+      "clone": {
+        "ok": false,
+        "repo": "acme/other",
+        "url": "https://github.com/apps/atlas-crew-box/installations/new",
+        "why": "app_not_installed"
+      },
+      "comment_prs": {
+        "ok": false,
+        "repo": "acme/other",
+        "url": "https://github.com/apps/atlas-crew-box/installations/new",
+        "why": "app_not_installed"
+      },
+      "open_prs": {
+        "ok": false,
+        "repo": "acme/other",
+        "url": "https://github.com/apps/atlas-crew-box/installations/new",
+        "why": "app_not_installed"
+      }
+    },
+    "installed": true,
+    "login": null
+  },
   "logged_in": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": true
+      },
+      "clone": {
+        "ok": true
+      },
+      "comment_prs": {
+        "ok": true
+      },
+      "open_prs": {
+        "ok": true
+      }
+    },
     "installed": true,
     "login": "alice"
   },
   "logged_out": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "clone": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "comment_prs": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "open_prs": {
+        "ok": false,
+        "why": "not_connected"
+      }
+    },
     "installed": true,
     "login": null
   },
   "not_installed": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "clone": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "comment_prs": {
+        "ok": false,
+        "why": "not_connected"
+      },
+      "open_prs": {
+        "ok": false,
+        "why": "not_connected"
+      }
+    },
     "installed": false,
     "login": null
+  },
+  "org_approval": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": false,
+        "repo": "acme/web",
+        "url": "https://github.com/settings/connections/applications/178c6fc778ccc68e1d6a",
+        "why": "org_approval"
+      },
+      "clone": {
+        "ok": false,
+        "repo": "acme/web",
+        "url": "https://github.com/settings/connections/applications/178c6fc778ccc68e1d6a",
+        "why": "org_approval"
+      },
+      "comment_prs": {
+        "ok": false,
+        "repo": "acme/web",
+        "url": "https://github.com/settings/connections/applications/178c6fc778ccc68e1d6a",
+        "why": "org_approval"
+      },
+      "open_prs": {
+        "ok": false,
+        "repo": "acme/web",
+        "url": "https://github.com/settings/connections/applications/178c6fc778ccc68e1d6a",
+        "why": "org_approval"
+      }
+    },
+    "installed": true,
+    "login": "alice"
+  },
+  "read_only": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": true
+      },
+      "clone": {
+        "ok": true
+      },
+      "comment_prs": {
+        "ok": true
+      },
+      "open_prs": {
+        "ok": false,
+        "repo": "acme/web",
+        "url": "https://github.com/acme/web",
+        "why": "read_only"
+      }
+    },
+    "installed": true,
+    "login": "alice"
+  },
+  "scope_missing": {
+    "app": null,
+    "can": {
+      "ci_status": {
+        "ok": false,
+        "why": "scope"
+      },
+      "clone": {
+        "ok": false,
+        "why": "scope"
+      },
+      "comment_prs": {
+        "ok": false,
+        "why": "scope"
+      },
+      "open_prs": {
+        "ok": false,
+        "why": "scope"
+      }
+    },
+    "installed": true,
+    "login": "alice"
   }
 }

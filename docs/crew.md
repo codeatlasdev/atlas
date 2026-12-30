@@ -1213,11 +1213,31 @@ The Crew board (below) shows every queued, working, waiting and finished task ac
 
 ## GitHub
 
-Crewmates that clone private repositories or open PRs need `gh` signed in on the crew server. In Atlas Desktop, Settings → Atlas Crew → GitHub starts a device-code login (`crew_github_login_start`, then `crew_github_login_poll`); hostd installs `gh` under the crew user's home if it is missing and configures git to use it. `crew_github_status` reports `{installed, login}`, `crew_github_logout` removes it. `crew_github_login_cancel` stops a login that was started and ends the `gh` it runs on the server. A task that needs GitHub waits in a **Connect GitHub** action and resumes when the login completes (`crew_github_connect_resume`).
+One connection gives a crewmate all four things: clone private repositories, open pull requests, comment on them and read CI. Connect `gh` (below) or create a [GitHub App](#github-app); nothing else has to be set up.
+
+In Atlas Desktop, Integrations → GitHub starts a device-code login (`crew_github_login_start`, then `crew_github_login_poll`). hostd installs `gh` under the crew user's home if it is missing, asks for GitHub CLI's scopes plus `workflow` (a CI fix edits workflow files), configures git to use it and, on a server whose git has no `user.name`/`user.email`, sets them to the account (`<id>+<login>@users.noreply.github.com`). All of it is in the server's git config and `gh`'s own files, so a crewmate that is already working uses it from its next command. `crew_github_logout` removes the login, `crew_github_login_cancel` stops a login that was started. A task that needs GitHub waits in a **Connect GitHub** action and resumes when the login completes, or when the app is installed on its project.
+
+A crewmate with a `GITHUB_TOKEN` secret of its own needs no login: git and `gh` use the token, and it commits as that account.
+
+**Opening the pull request is the default.** A crewmate of a GitHub project whose work ends in commits pushes them to a branch and opens the pull request without being asked, unless the task says otherwise. It never merges it.
+
+#### What the connection can do
+
+`crew_github_status` reports `{installed, login, app, can}`. `can` has one entry for each of `clone`, `open_prs`, `comment_prs` and `ci_status`: `{ok: true}` or `{ok: false, why, repo?, url?}`, checked against the GitHub repositories the server's crewmates work on (up to 20). Desktop shows it per server, `atlas crew github <ssh-target> [--json]` prints it.
+
+| `why` | Means | Fix |
+|---|---|---|
+| `not_connected` | no login and no app | connect |
+| `scope` | the token has no `repo` scope, or GitHub refused it | sign in again |
+| `org_approval`, `sso` | the organization has not approved GitHub CLI, or wants single sign-on | `url` |
+| `no_access`, `read_only` | the account cannot see the repository, or cannot push to it | `url` |
+| `app_not_installed`, `app_permission` | the app does not cover the repository, or lacks a permission | `url` |
+| `isolated` | crewmates run as their own Linux users and never receive the crew user's `gh` login: it only clones for them | create a GitHub App |
+| `unreachable` | GitHub did not answer | check again |
 
 ### GitHub App
 
-Instead of the `gh` login, a crew server can have its own **GitHub App**. Crewmates and hostd then reach GitHub as `<slug>[bot]` with short-lived installation tokens, scoped to the repositories you picked, and no personal login is shared. `gh` stays the simple option: a repo outside every installation still uses it.
+Instead of the `gh` login, a crew server can have its own **GitHub App**. Crewmates and hostd then reach GitHub as `<slug>[bot]` with short-lived installation tokens, scoped to the repositories you picked, and no personal login is shared. `gh` stays the simple option: a repo outside every installation still uses it, and on a server where crewmates run as their own users the app is the one connection that reaches them.
 
 **Create it** (Atlas Desktop, the server's settings → Integrations → Create a GitHub App; the desktop drives the wire commands below). You choose your account or an organization, GitHub shows the prefilled app, you confirm, then you pick the repositories on the install page (`https://github.com/apps/<slug>/installations/new`). The code GitHub sends back lives one hour and works once.
 
@@ -1244,7 +1264,7 @@ Failures carry a code: `crew.github_app.exists` (an app is already set up; check
 
 **Attribution.** A task started by a GitHub event records who set it off (`origin.requester`). The agent's environment then carries `ATLAS_CO_AUTHOR` (`<login> <id>+<login>@users.noreply.github.com`, not a secret) and `core.hooksPath` pointing at a directory hostd writes (`<crewmate dir>/githooks`, or `crew-runtime/githooks` when isolated; the agent cannot change it). Its `commit-msg` hook adds `Co-authored-by: <person>` to a commit message that lacks it, for each person in `ATLAS_CO_AUTHOR` (several are joined by commas): the requester and, on a server with [members](#members-and-roles), every member who steered the task and linked a GitHub account, then runs the repository's own hook of that name; every other client-side hook is a dispatcher that runs the repository's own (from `.git/hooks`, or from the `core.hooksPath` the repository sets, as husky does). `git commit --no-verify` skips it, as it skips every commit hook. The task prompt only says the identity is set and a hook adds the trailer.
 
-**Limits.** An isolated crewmate's checkout and fetch use an installation token for that one git process (in the spawn helper's cleared environment), and such a task does not wait for a `gh` login when the app covers its project. A crewmate that is not isolated is checked out by hostd's own git, which still uses the `gh` login for the clone. The `gh` link in the engine directory is what an isolated crewmate runs; a server installed before it needs `atlas crew install` again.
+**Limits.** The checkout and fetch of a project the app covers use an installation token for that one git process (for an isolated crewmate, in the spawn helper's cleared environment), and such a task does not wait for a `gh` login. A crewmate started before the app was set up asks the helper from its next git command on. The `gh` link in the engine directory is what an isolated crewmate runs; a server installed before it needs `atlas crew install` again.
 
 ### Webhooks
 

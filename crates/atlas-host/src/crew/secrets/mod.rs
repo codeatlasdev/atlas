@@ -578,6 +578,25 @@ pub(crate) fn audit_hostd(hub: &Hub, crewmate_id: &str, name: &str, purpose: &st
     );
 }
 
+/// Whether the crewmate carries a `GITHUB_TOKEN` of its own (a revoked one counts: nothing else answers for it).
+pub(crate) fn has_own_github_token(hub: &Hub, crewmate_id: &str) -> bool {
+    !matches!(
+        hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
+        Lookup::Unknown
+    )
+}
+
+/// The crewmate's own `GITHUB_TOKEN`, for hostd to ask GitHub which account it commits as; written to the audit.
+pub(crate) fn github_token_for_identity(hub: &Hub, crewmate_id: &str) -> Option<String> {
+    match hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN") {
+        Lookup::Found(f) => {
+            audit_hostd(hub, crewmate_id, "GITHUB_TOKEN", "identity");
+            Some(f.value)
+        }
+        _ => None,
+    }
+}
+
 /// [`CrewStore::git_for_checkout`] that records the crewmate's own `GITHUB_TOKEN` going to a git process of hostd's.
 pub(crate) fn git_for_checkout(
     hub: &Hub,

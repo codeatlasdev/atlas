@@ -12,12 +12,6 @@ export type IntegrationCategory = "Code" | "Productivity" | "Communication" | "D
 
 export type IntegrationStatus = "real" | "coming-soon";
 
-export interface IntegrationSkill {
-	label: string;
-	/** false = displayed as "Coming soon" */
-	available: boolean;
-}
-
 export interface Integration {
 	id: string;
 	name: string;
@@ -26,7 +20,6 @@ export interface Integration {
 	status: IntegrationStatus;
 	/** Link shown as "View source ↗" on the detail page. Only for real integrations. */
 	sourceUrl?: string;
-	skills: IntegrationSkill[];
 }
 
 export const CATEGORIES = [
@@ -68,32 +61,6 @@ export const CATALOG: Integration[] = [
 		},
 		status: "real",
 		sourceUrl: "https://github.com/codeatlasdev",
-		skills: [
-			{
-				get label() {
-					return m.crew_workspace_integrations_github_skill_clone();
-				},
-				available: true,
-			},
-			{
-				get label() {
-					return m.crew_workspace_integrations_github_skill_open_prs();
-				},
-				available: false,
-			},
-			{
-				get label() {
-					return m.crew_workspace_integrations_github_skill_comment_prs();
-				},
-				available: false,
-			},
-			{
-				get label() {
-					return m.crew_workspace_integrations_github_skill_ci_status();
-				},
-				available: false,
-			},
-		],
 	},
 	{
 		id: "linear",
@@ -103,7 +70,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_linear_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 	{
 		id: "notion",
@@ -113,7 +79,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_notion_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 	{
 		id: "slack",
@@ -123,7 +88,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_slack_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 	{
 		id: "figma",
@@ -133,7 +97,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_figma_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 	{
 		id: "1password",
@@ -143,7 +106,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_1password_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 	{
 		id: "google-docs",
@@ -153,7 +115,6 @@ export const CATALOG: Integration[] = [
 			return m.crew_workspace_integrations_google_docs_description();
 		},
 		status: "coming-soon",
-		skills: [],
 	},
 ];
 

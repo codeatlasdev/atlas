@@ -93,18 +93,6 @@ describe("CATALOG integrity", () => {
 		}
 	});
 
-	test("coming-soon entries have no skills listed", () => {
-		const comingSoon = CATALOG.filter((i) => i.status === "coming-soon");
-		for (const i of comingSoon) {
-			expect(i.skills).toHaveLength(0);
-		}
-	});
-
-	test("GitHub skills include at least one available skill", () => {
-		const github = CATALOG.find((i) => i.id === "github")!;
-		expect(github.skills.some((s) => s.available)).toBe(true);
-	});
-
 	test("GitHub has a sourceUrl", () => {
 		const github = CATALOG.find((i) => i.id === "github")!;
 		expect(typeof github.sourceUrl).toBe("string");

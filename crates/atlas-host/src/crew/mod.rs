@@ -114,7 +114,6 @@ pub(crate) mod routing;
 pub(crate) mod run;
 pub(crate) mod run_events;
 mod run_files;
-pub(crate) mod run_plan;
 pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod secrets;

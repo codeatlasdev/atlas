@@ -42,7 +42,7 @@ const SCRIPT: &str = r#">{"type":"prompt"}
 struct Scripted(Fault);
 
 impl Adapter for Scripted {
-    fn agent(&self) -> &'static str {
+    fn agent(&self) -> &str {
         "scripted"
     }
 

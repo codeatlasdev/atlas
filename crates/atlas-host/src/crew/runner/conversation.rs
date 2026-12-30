@@ -708,7 +708,7 @@ impl Turn<'_> {
                     hub,
                     &crewmate.id,
                     &task_id,
-                    crate::crew::run_events::RunEvent::Retrying {
+                    crate::engine_events::RunEvent::Retrying {
                         why: why.to_string(),
                         attempt,
                         max,

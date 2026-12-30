@@ -1,4 +1,5 @@
 {
+	"cmd_chat_acp_version": "atlas chat follow",
 	"cmd_chat_answered": {
 		"description": "`atlas chat` output: answered"
 	},
@@ -135,6 +136,7 @@
 	"cmd_chat_next": {
 		"description": "`atlas chat` output: next"
 	},
+	"cmd_chat_no_pictures": "atlas chat follow",
 	"cmd_chat_none": {
 		"description": "`atlas chat` output: none"
 	},
@@ -159,6 +161,7 @@
 	"cmd_chat_sent": {
 		"description": "`atlas chat` output: sent"
 	},
+	"cmd_chat_sign_in": "atlas chat follow; how is a command",
 	"cmd_chat_stopping": {
 		"description": "`atlas chat` output: stopping"
 	},

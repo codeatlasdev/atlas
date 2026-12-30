@@ -12,7 +12,7 @@ use super::feed::Feed;
 use super::record::Record;
 use super::session::{Chat, Inner};
 use super::{Running, handoff};
-use crate::crew::run_events::RunEvent;
+use crate::engine_events::RunEvent;
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 

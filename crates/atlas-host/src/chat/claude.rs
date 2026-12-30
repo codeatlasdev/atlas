@@ -16,9 +16,8 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::trust::{self, Source};
-use crate::crew::engine::claude::usage_reset;
-use crate::crew::run_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
-use crate::crew::run_plan;
+use crate::engine_events::usage_reset;
+use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 
 const MODES: [&str; 6] = [
     "manual",
@@ -78,7 +77,7 @@ impl Adapter for ClaudeAdapter {
         trust::claude_trusts(home, folders)
     }
 
-    fn agent(&self) -> &'static str {
+    fn agent(&self) -> &str {
         "claude"
     }
 
@@ -338,7 +337,7 @@ impl Claude {
             }
             let (id, tool, input) = (text(&block["id"]), text(&block["name"]), &block["input"]);
             tool_started(out, id, tool, input, parent);
-            if let Some(items) = run_plan::from_call(tool, input, str::to_string) {
+            if let Some(items) = crate::engine_events::from_call(tool, input, str::to_string) {
                 out.push_back(Out::Event(RunEvent::Plan { items }));
             }
             if matches!(tool, "Task" | "Agent") {

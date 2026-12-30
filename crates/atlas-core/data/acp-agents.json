@@ -1,0 +1,56 @@
+[
+  {
+    "id": "gemini",
+    "label": "Gemini CLI",
+    "command": "gemini",
+    "args": ["--acp"],
+    "install": "npm install -g @google/gemini-cli",
+    "sign_in": "gemini",
+    "proof": "github.com/google-gemini/gemini-cli docs/cli/acp-mode.md"
+  },
+  {
+    "id": "copilot",
+    "label": "GitHub Copilot CLI",
+    "command": "copilot",
+    "args": ["--acp"],
+    "install": "npm install -g @github/copilot",
+    "sign_in": "copilot, then /login",
+    "proof": "docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server"
+  },
+  {
+    "id": "cursor",
+    "label": "Cursor CLI",
+    "command": "cursor-agent",
+    "args": ["acp"],
+    "install": "curl https://cursor.com/install -fsS | bash",
+    "sign_in": "cursor-agent login",
+    "proof": "cursor.com/docs/cli/acp; binary name in the ACP registry"
+  },
+  {
+    "id": "qwen",
+    "label": "Qwen Code",
+    "command": "qwen",
+    "args": ["--acp"],
+    "install": "npm install -g @qwen-code/qwen-code@latest",
+    "sign_in": "qwen, then /auth",
+    "proof": "github.com/QwenLM/qwen-code docs/users/integration-zed.md"
+  },
+  {
+    "id": "opencode-acp",
+    "label": "OpenCode (ACP)",
+    "command": "opencode",
+    "args": ["acp"],
+    "install": "curl -fsSL https://opencode.ai/install | bash",
+    "sign_in": "opencode auth login",
+    "proof": "opencode acp --help (2.0.16); opencode.ai/docs/acp"
+  },
+  {
+    "id": "omp-acp",
+    "label": "omp (ACP)",
+    "command": "omp",
+    "args": ["acp"],
+    "install": "curl -fsSL https://omp.sh/install | sh",
+    "sign_in": "omp login",
+    "proof": "omp acp --help (19.8.16)"
+  }
+]

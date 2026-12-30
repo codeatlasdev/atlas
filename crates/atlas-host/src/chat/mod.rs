@@ -9,6 +9,9 @@
 //!   own unless the person changes it.
 //! * A new engine is an [`adapter::Adapter`] and its [`driver::Driver`].
 
+mod acp;
+mod acp_frames;
+mod acp_host;
 mod adapter;
 mod cards;
 mod claude;
@@ -38,6 +41,8 @@ mod upload;
 mod conformance;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod tests_acp;
 #[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]

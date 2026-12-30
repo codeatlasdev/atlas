@@ -18,7 +18,7 @@ use super::fixture::{
 use super::permissions::rig;
 use crate::HostClient;
 use crate::client::HostEvent;
-use crate::crew::run_events::RunEvent;
+use crate::engine_events::RunEvent;
 
 const CAP: &str = "crew_run_events";
 const HANG: Duration = atlas_core::scaling::HANG;

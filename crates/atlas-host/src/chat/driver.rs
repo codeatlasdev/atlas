@@ -8,8 +8,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::crew::journal::classify::summarize;
-use crate::crew::run_events::{FileDelta, FileOp, RunEvent};
+use crate::engine_events::summarize;
+use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
 /// The most of a tool's output one event's detail carries, in characters.
 const MAX_OUTPUT: usize = 20_000;
@@ -115,6 +115,15 @@ pub(crate) enum Out {
     },
     /// The engine named its conversation.
     Session(String),
+    /// The engine could not take back the session it was to resume.
+    NoResume,
+    /// A request of the engine that hostd answers: a file or a command of the project.
+    Client(Box<Value>),
+    /// The call `call_id` shows the output of hostd's `terminal`.
+    Shell {
+        call_id: String,
+        terminal: String,
+    },
     /// The engine took the message with this client id.
     Read(String),
     /// The engine would not add the message with this client id to the turn.
@@ -207,6 +216,8 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn interrupt(&mut self, out: &mut Outs);
+    /// What was said before [`Out::NoResume`], for the message that still waits.
+    fn carry(&mut self, _words: String) {}
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs);
     fn set(&mut self, _what: Setting, _value: &str, _out: &mut Outs) -> Result<(), Unsupported> {
         Err(Unsupported)
@@ -296,7 +307,7 @@ pub(crate) fn tool_started(
     input: &Value,
     parent: Option<&str>,
 ) {
-    let (verb, object) = crate::crew::run_events::doing(tool, input);
+    let (verb, object) = crate::engine_events::doing(tool, input);
     let summary = summary_of(input);
     out.push_back(Out::Detail(
         RunEvent::ToolStarted {

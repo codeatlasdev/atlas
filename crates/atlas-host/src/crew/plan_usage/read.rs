@@ -204,17 +204,6 @@ fn claude(out: &str) -> Reading {
     Ok(windows)
 }
 
-/// When codex's used-up windows open again, in unix seconds: the latest of them, and nothing when no window of the
-/// snapshot (`rateLimits`) is full or says when.
-pub(crate) fn codex_reset(limits: &Value) -> Option<u64> {
-    ["primary", "secondary"]
-        .iter()
-        .map(|field| &limits[*field])
-        .filter(|w| w["usedPercent"].as_f64().is_some_and(|used| used >= 100.0))
-        .filter_map(|w| w["resetsAt"].as_u64())
-        .max()
-}
-
 fn codex(out: &str) -> Reading {
     let v = answer("codex", out)?;
     if let Some(e) = v.get("error") {

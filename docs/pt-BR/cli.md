@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "30a7539775859471e7c34c1fd9eb1604109bd049"
+source_sha: "9f861b6b14b86e09231d0228d5b6b3044dfa5c1c"
 translation: machine
 ---
 
@@ -604,7 +604,7 @@ Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado 
 
 ```text
 atlas chat list [--cwd DIR]
-atlas chat open <chat> | --agent claude|codex|omp|opencode [--cwd DIR] [--session ID]
+atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
@@ -620,6 +620,26 @@ atlas chat trust [DIR] [--agent A] [--digest D]
 ```
 
 Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd` (em execução; `atlas hostd --reconcile` quando ele é mais antigo que o comando). Nada faz perguntas: todo comando termina ou falha sozinho.
+
+### Engines e o que cada um faz
+
+| `--agent` | Acrescentar ao turno em andamento | Cartões de permissão | Perguntas | Imagens | Modelo | Esforço | Modo de permissão | Passar para um terminal |
+|---|---|---|---|---|---|---|---|---|
+| `claude` | sim | sim | sim | sim | sim | sim | sim | sim |
+| `omp` | sim | sim | sim | sim | sim | sim | não | sim |
+| `codex` | sim | sim | sim | sim | sim | sim | não | sim |
+| `opencode` | não | não | não | não | sim | não | não | não |
+| qualquer agente ACP | não: a mensagem espera | sim, quando o agente pede | não | se declarar | se oferecer | se oferecer | se oferecer | não |
+
+**Agentes ACP** falam o [Agent Client Protocol](https://agentclientprotocol.com) versão 1 por stdio: `gemini`, `copilot`, `cursor`, `qwen`, `opencode-acp` e `omp-acp`. O Atlas pergunta ao agente o que ele faz, então as capacidades aparecem depois da primeira mensagem, e só então ele aceita imagens. Os arquivos do agente são lidos e escritos apenas dentro da pasta do chat, e os comandos dele rodam nessa pasta. O Atlas nunca responde um pedido de permissão por você. Entre com o comando do próprio agente; quando ele diz que você não entrou, o chat diz qual. Um agente que fala uma versão mais nova do protocolo é recusado.
+
+Qualquer outro agente ACP é adicionado em `~/.atlas/desktop/settings.json` e passa a ser um `--agent` próprio:
+
+```json
+{ "acpAgents": [{ "id": "mine", "label": "Meu", "command": "meu-agente", "args": ["--acp"] }] }
+```
+
+`id` é `a-z0-9-`, com até 32 caracteres, e não pode ser o nome de um agente da lista. O chat de um agente ACP pede que você confie em uma pasta que tenha configurações que algum agente de código carrega.
 
 - **`send`** mostra o ID de cliente da mensagem (o seu com `--client-id`, senão um novo). O mesmo ID nunca é enviado duas vezes, então enviar de novo depois de uma falha ou de uma conexão perdida é seguro. Durante um turno a mensagem vai para a fila; `--now` a acrescenta ao turno em andamento onde o engine permite.
 - **`follow`** mostra os eventos de um turno (`--turn`, o ID de cliente da mensagem; senão, o que está em andamento ou o último), primeiro do registro e depois ao vivo, e sai quando o turno termina. Com `--json` cada linha é um objeto de evento.

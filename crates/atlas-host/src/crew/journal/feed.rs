@@ -7,7 +7,7 @@
 //!
 //! The same calls are the `tool_started` and `tool_ended` events clients that asked for them are pushed
 //! (`crew::run_events`): one feed, so every engine's tool rows read the same. A call of an engine's plan tool is also
-//! the `plan` event (`crew::run_plan`).
+//! the `plan` event (`engine_events`).
 //!
 //! Hook coverage differs and the journal is only as good as the feed: Claude's and Codex's `pre_tool_use` is
 //! registered for `Bash` only (`atlas setup`), so another tool of theirs is recorded when it ends; opencode reports
@@ -22,10 +22,11 @@ use super::classify::{self, Kind};
 use super::{Class, Of};
 use crate::crew::approval::{self, Call};
 use crate::crew::pane;
-use crate::crew::run_events::{self, FileDelta, RunEvent};
+use crate::crew::run_events;
 use crate::crew::run_files;
-use crate::crew::run_plan;
 use crate::crew::store::{Crewmate, Task};
+use crate::engine_events;
+use crate::engine_events::{FileDelta, RunEvent};
 use crate::server::Hub;
 
 /// A hook the agent posted: `path` is the route (`/hook/<agent>`), `v` the body (`pane_key`, `payload`).
@@ -127,7 +128,7 @@ pub(crate) fn engine_todos(
     phases: &Value,
 ) {
     if let Some(feed) = Feed::open(hub, crewmate_id, task_id, Some(work)) {
-        feed.plan(run_plan::from_omp(phases, |t| feed.scrub(t)));
+        feed.plan(engine_events::from_omp(phases, |t| feed.scrub(t)));
     }
 }
 
@@ -209,9 +210,9 @@ impl<'a> Feed<'a> {
         };
         let mut kind = kind_of(self.hub, &self.crewmate, task.as_ref(), &call);
         // What a person reads later (the card) never carries a secret of the crewmate.
-        kind.summary = kind
-            .summary
-            .map(|s| classify::summarize(&self.hub.crew.audit.scrubbed(&self.crewmate.id, &s)));
+        kind.summary = kind.summary.map(|s| {
+            engine_events::summarize(&self.hub.crew.audit.scrubbed(&self.crewmate.id, &s))
+        });
         kind
     }
 
@@ -220,14 +221,14 @@ impl<'a> Feed<'a> {
         self.hub.crew.audit.scrubbed_full(&self.crewmate.id, text)
     }
 
-    /// The plan a call of `tool` publishes, when it is a plan tool (`crew::run_plan`).
+    /// The plan a call of `tool` publishes, when it is a plan tool (`engine_events`).
     fn plan_of(&self, tool: &str, input: &Value) {
-        if let Some(items) = run_plan::from_call(tool, input, |t| self.scrub(t)) {
+        if let Some(items) = engine_events::from_call(tool, input, |t| self.scrub(t)) {
             self.plan(items);
         }
     }
 
-    fn plan(&self, items: Vec<run_plan::PlanItem>) {
+    fn plan(&self, items: Vec<engine_events::PlanItem>) {
         self.hub
             .crew
             .runs
@@ -243,7 +244,7 @@ impl<'a> Feed<'a> {
     }
 
     fn emit_started(&self, call_id: String, tool: &str, input: &Value, summary: Option<String>) {
-        let (verb, object) = run_events::doing(tool, input);
+        let (verb, object) = engine_events::doing(tool, input);
         let object = object.and_then(|o| run_events::summary(self.hub, &self.crewmate.id, &o));
         self.emit(RunEvent::ToolStarted {
             call_id,

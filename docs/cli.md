@@ -602,7 +602,7 @@ Terminals of Atlas Desktop. With the app open it routes through the app (SSH hos
 
 ```text
 atlas chat list [--cwd DIR]
-atlas chat open <chat> | --agent claude|codex|omp|opencode [--cwd DIR] [--session ID]
+atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
@@ -618,6 +618,26 @@ atlas chat trust [DIR] [--agent A] [--digest D]
 ```
 
 The chats of your projects' own coding agents, without the app, through `atlas hostd` (running; `atlas hostd --reconcile` when it is older than the command). Nothing asks a question: every command finishes or fails by itself.
+
+### Engines and what each can do
+
+| `--agent` | Add to a running turn | Permission cards | Questions | Pictures | Model | Effort | Permission mode | Hand over to a terminal |
+|---|---|---|---|---|---|---|---|---|
+| `claude` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `omp` | yes | yes | yes | yes | yes | yes | no | yes |
+| `codex` | yes | yes | yes | yes | yes | yes | no | yes |
+| `opencode` | no | no | no | no | yes | no | no | no |
+| any ACP agent | no: the message waits | yes, when the agent asks | no | if declared | if offered | if offered | if offered | no |
+
+**ACP agents** speak the [Agent Client Protocol](https://agentclientprotocol.com) version 1 over stdio: `gemini`, `copilot`, `cursor`, `qwen`, `opencode-acp` and `omp-acp`. Atlas asks the agent what it can do, so abilities show after its first message, and a picture is taken only then. The agent's files are read and written inside the chat's folder only, and its commands run in that folder. Atlas never answers a permission request for you. Sign in with the agent's own command; when it says you are not signed in, the chat tells you which. An agent that speaks a newer protocol version is refused.
+
+Any other ACP agent is added in `~/.atlas/desktop/settings.json`, and is then an `--agent` of its own:
+
+```json
+{ "acpAgents": [{ "id": "mine", "label": "Mine", "command": "my-agent", "args": ["--acp"] }] }
+```
+
+`id` is `a-z0-9-`, at most 32 characters, and not the name of a listed agent. The chat of an ACP agent asks you to trust a folder that has settings any coding agent is known to load.
 
 - **`send`** prints the message's client id (yours with `--client-id`, else a new one). The same id is never sent twice, so sending again after a failure or a lost connection is safe. While a turn runs the message is queued; `--now` adds it to the running turn where the engine can.
 - **`follow`** prints the events of one turn (`--turn`, the client id of its message; else the running or the last one), first from the record and then live, and exits when the turn ends. With `--json` each line is one event object.

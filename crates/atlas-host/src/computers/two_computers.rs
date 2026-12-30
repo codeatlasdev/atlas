@@ -457,7 +457,7 @@ async fn an_agent_of_another_computer_is_never_the_person() {
         (
             "agent_approve",
             json!({"pane": "p", "req": "r", "allow": true}),
-            "mail.refused",
+            "crew.approval.forbidden",
         ),
         (
             "pty_write",

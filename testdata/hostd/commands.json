@@ -1592,6 +1592,14 @@
         "name"
       ]
     },
+    "mail_crew_sees": {
+      "optional": [
+        "on"
+      ],
+      "required": [
+        "cwd"
+      ]
+    },
     "mail_list": {
       "optional": [
         "before",

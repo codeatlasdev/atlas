@@ -1,0 +1,345 @@
+//! Crewmates and the agents of the person's computer are one directory (`mail::crewmates`): a real hostd that hosts
+//! crewmates, a terminal of the person's with an agent in it, and a fake crewmate agent that calls the crewmate's two
+//! tools as the MCP server does.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::fixture::{
+    Hooks, daemon, fake_agent, hub_of, lock_agent_bin, log_live_task, use_agent_bin,
+    wait_task_state,
+};
+use crate::HostClient;
+
+const HANG: Duration = atlas_core::scaling::HANG;
+
+struct Rig {
+    tmp: tempfile::TempDir,
+    /// The person's app: hostd takes what it says as the person's.
+    me: HostClient,
+    client: HostClient,
+    _lock: tokio::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        crate::crew::runner::set_test_agent_bin(None);
+    }
+}
+
+fn repo(dir: &Path, remote: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    for args in [&["init", "-q"][..], &["remote", "add", "origin", remote]] {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "{args:?}");
+    }
+}
+
+impl Rig {
+    /// The person's `claude` works in `shop` (terminal `a`), with `cart.css` and a `.env` changed. The crewmate
+    /// agent asks `atlas_agents`, tries to write to `shop/claude`, and answers.
+    async fn new() -> Self {
+        let lock = lock_agent_bin().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("log");
+        std::fs::create_dir_all(&log).unwrap();
+        let l = log.display();
+        let call = |tool: &str, args: &str, out: &str| {
+            format!(
+                "curl -s -X POST \"http://127.0.0.1:${{ATLAS_HOOK_PORT}}/crew/${{ATLAS_CREWMATE_ID}}/{tool}\" \
+                 -H \"X-Atlas-Hook-Token: ${{ATLAS_HOOK_TOKEN}}\" -H 'Content-Type: application/json' \
+                 -d \"{{\\\"pane_key\\\":\\\"${{ATLAS_PANE_KEY}}\\\",\\\"args\\\":{args}}}\" > {l}/{out}"
+            )
+        };
+        let script = Hooks::new()
+            .shell(&call("atlas_agents", "{}", "seen"))
+            .shell(&call(
+                "atlas_agent_send",
+                r#"{\"to\":\"shop/claude\",\"text\":\"I will edit cart.css\"}"#,
+                "sent",
+            ))
+            .shell(&call(
+                "atlas_agent_send",
+                r#"{\"to\":\"Ana\",\"text\":\"do it for me\"}"#,
+                "to-mate",
+            ))
+            .done("your claude has cart.css open")
+            .script_after(&format!("printf '%s\\n' \"$@\" > {l}/prompt"));
+        use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+
+        let shop = tmp.path().join("shop");
+        repo(&shop, "git@github.com:codeatlasdev/shop.git");
+        repo(
+            &tmp.path().join("other"),
+            "https://github.com/codeatlasdev/other",
+        );
+        std::fs::write(shop.join("cart.css"), "a{}").unwrap();
+        std::fs::write(shop.join(".env"), "KEY=1").unwrap();
+
+        let dir = tmp.path().join("hostd");
+        let client = daemon(&dir).await;
+        let me = HostClient::connect_dir(&dir, "desktop").await.unwrap();
+        me.call(
+            "pty_create",
+            json!({"cwd": shop, "argv": ["/bin/sh", "-c", "sleep 600"], "scope": {"pane_key": "a"}}),
+        )
+        .await
+        .unwrap();
+        let rig = Self {
+            tmp,
+            me,
+            client,
+            _lock: lock,
+        };
+        rig.says(json!({"event": "session_start", "session_id": "s", "cwd": shop}));
+        rig.says(
+            json!({"event": "user_prompt_submit", "session_id": "s", "prompt": "WORDS-OF-MINE"}),
+        );
+        rig
+    }
+
+    /// A hook of the person's agent.
+    fn says(&self, payload: Value) {
+        use std::io::{Read, Write};
+        let file = crate::paths::hook_endpoint(&self.tmp.path().join("hostd"));
+        let env = std::fs::read_to_string(file).unwrap();
+        let get = |k: &str| {
+            env.lines()
+                .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+                .unwrap()
+                .to_string()
+        };
+        let body = json!({"pane_key": "a", "payload": payload}).to_string();
+        let mut s = std::net::TcpStream::connect((
+            "127.0.0.1",
+            get("ATLAS_HOOK_PORT").parse::<u16>().unwrap(),
+        ))
+        .unwrap();
+        write!(
+            s,
+            "POST /hook/claude HTTP/1.1\r\nHost: x\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            get("ATLAS_HOOK_TOKEN"),
+            body.len()
+        )
+        .unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 2"), "{reply}");
+    }
+
+    async fn rui(&self, project: &str) -> String {
+        let project = json!({"kind": "path", "path": self.tmp.path().join(project)});
+        self.client
+            .call(
+                "crewmate_create",
+                json!({"name": "Rui", "role": "r", "agent": "claude", "approval": "auto", "project": project}),
+            )
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.tmp.path().join("log").join(name)
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.file(name)).unwrap_or_default()
+    }
+
+    /// Run a task of `source` and answer what the crewmate saw.
+    async fn task(&self, id: &str, source: &str) -> Value {
+        for f in ["seen", "sent", "to-mate", "prompt"] {
+            let _ = std::fs::remove_file(self.file(f));
+        }
+        let task = self
+            .client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": "who is on the cart?", "source": source}),
+            )
+            .await
+            .unwrap()["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        wait_task_state(&self.client, id, &task, "done", HANG).await;
+        serde_json::from_str(&self.read("seen"))
+            .unwrap_or_else(|e| panic!("{e}: {}", self.read("seen")))
+    }
+
+    async fn mail(&self) -> Vec<Value> {
+        self.me.call("mail_list", json!({})).await.unwrap()["messages"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+}
+
+fn names(seen: &Value) -> Vec<&str> {
+    seen["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_to_a_crewmate_is_answered_as_mail_and_it_sees_my_agent_and_its_files() {
+    let rig = Rig::new().await;
+    rig.rui("shop").await;
+    let ana = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Ana", "role": "r", "agent": "claude", "approval": "auto"}),
+        )
+        .await
+        .unwrap()["id"]
+        .clone();
+    let listed = rig.me.call("agents", json!({})).await.unwrap();
+    let kinds: Vec<(&str, &str)> = listed["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["name"].as_str().unwrap(), a["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Ana", "crewmate"),
+            ("Rui", "crewmate"),
+            ("shop/claude", "agent")
+        ],
+        "{listed}"
+    );
+
+    // `rui` is Rui.
+    let asked = json!({"message": {"to": "rui", "text": "who is on the cart?", "ask": true}});
+    let asked = rig.me.call("mail_put", asked).await.unwrap()["id"].clone();
+    let start = Instant::now();
+    let reply = loop {
+        let v = rig
+            .me
+            .call("mail_state", json!({"id": asked}))
+            .await
+            .unwrap();
+        if v["message"]["state"] == "answered" {
+            break v["reply"].clone();
+        }
+        assert!(start.elapsed() < HANG, "never answered: {v}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(reply["from"], "Rui", "{reply}");
+    assert_eq!(reply["text"], "your claude has cart.css open", "{reply}");
+
+    let seen: Value = serde_json::from_str(&rig.read("seen")).unwrap();
+    assert_eq!(names(&seen), ["Ana", "shop/claude"], "{seen}");
+    let mine = &seen["agents"][1];
+    assert_eq!(mine["files"], json!(["cart.css"]), "{seen}");
+    assert_eq!(mine["state"], "working", "{seen}");
+    let told = seen.to_string();
+    for private in ["WORDS-OF-MINE", ".env", "cwd", "KEY=1"] {
+        assert!(!told.contains(private), "{private}: {told}");
+    }
+    assert!(!told.contains(&*rig.tmp.path().to_string_lossy()), "{told}");
+    assert!(
+        rig.read("prompt")
+            .contains("Other agents work in this project")
+    );
+
+    // One crewmate cannot make another work this way.
+    assert!(
+        rig.read("to-mate").contains("delegate"),
+        "{}",
+        rig.read("to-mate")
+    );
+
+    // What the crewmate wrote is in the person's list, to the right agent.
+    let written = rig.mail().await;
+    let note = written
+        .iter()
+        .find(|m| m["to"] == "shop/claude")
+        .unwrap_or_else(|| panic!("{written:?}"));
+    assert_eq!(note["from"], "Rui", "{note}");
+    assert_eq!(note["text"], "I will edit cart.css", "{note}");
+    assert_eq!(written.iter().filter(|m| m["reply_to"] == asked).count(), 1);
+    let theirs = json!({"id": ana, "limit": 5});
+    let theirs = rig.client.call("crewmate_tasks", theirs).await.unwrap();
+    assert_eq!(theirs["tasks"], json!([]), "{theirs}");
+}
+
+/// Each way of not being let in shows the crewmates alone, says nothing of the rest and takes no message to it.
+async fn closed(rig: &Rig, id: &str, source: &str, why: &str) {
+    let before = rig.mail().await.len();
+    let seen = rig.task(id, source).await;
+    assert_eq!(names(&seen), Vec::<&str>::new(), "{why}: {seen}");
+    assert!(!rig.read("prompt").contains("Other agents work"), "{why}");
+    let sent = rig.read("sent");
+    assert!(sent.contains("no agent has that name"), "{why}: {sent}");
+    assert_eq!(rig.mail().await.len(), before, "{why}: something was sent");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_of_another_project_sees_none_of_my_agents() {
+    let rig = Rig::new().await;
+    let id = rig.rui("other").await;
+    closed(&rig, &id, "desktop", "another project").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_the_person_did_not_start_here_and_a_project_turned_off_show_nothing() {
+    let rig = Rig::new().await;
+    let id = rig.rui("shop").await;
+    closed(&rig, &id, "telegram", "a task from a chat app").await;
+    assert_eq!(names(&rig.task(&id, "desktop").await), ["shop/claude"]);
+
+    let shop = rig.tmp.path().join("shop");
+    let off = json!({"cwd": shop, "on": false});
+    let off = rig.me.call("mail_crew_sees", off).await.unwrap();
+    assert_eq!(off["project"], "github.com/codeatlasdev/shop", "{off}");
+    assert_eq!(off["on"], false, "{off}");
+    closed(&rig, &id, "desktop", "turned off").await;
+    let on = json!({"cwd": shop, "on": true});
+    rig.me.call("mail_crew_sees", on).await.unwrap();
+    assert_eq!(names(&rig.task(&id, "desktop").await), ["shop/claude"]);
+    let carry = json!({"id": id, "session": "continue"});
+    rig.client.call("crewmate_update", carry).await.unwrap();
+    closed(&rig, &id, "desktop", "a conversation carried across tasks").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_whose_project_has_no_remote_sees_none_of_my_agents() {
+    let rig = Rig::new().await;
+    std::fs::create_dir_all(rig.tmp.path().join("plain")).unwrap();
+    let id = rig.rui("plain").await;
+    closed(&rig, &id, "desktop", "no project key").await;
+}
+
+// A token that is not this task's own (a crewmate's, which any of its tasks holds) opens nothing of the person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_hostd_cannot_tie_to_its_task_is_told_of_crewmates_alone() {
+    let rig = Rig::new().await;
+    let id = rig.rui("shop").await;
+    let dir = rig.tmp.path().join("hostd");
+    let task = log_live_task(&dir, &id, "t1");
+    let hub = hub_of(&dir).await;
+    let body = json!({"pane_key": format!("crew:{id}:{task}")});
+    let see = |bound| {
+        let (hub, id, body) = (hub.clone(), id.clone(), body.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::mail::crewmates::route(&hub, &id, &body, false, bound).unwrap()
+        })
+    };
+    assert_eq!(names(&see(true).await.unwrap()), ["shop/claude"]);
+    assert_eq!(names(&see(false).await.unwrap()), Vec::<&str>::new());
+}

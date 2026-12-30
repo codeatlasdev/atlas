@@ -6,6 +6,7 @@
 //! connection from another computer names itself `computer:<name>` (`Hub::origin_of`); only it may say who sent a
 //! message, and that name is kept as the suffix of the sender.
 
+pub(crate) mod crewmates;
 mod deliver;
 mod directory;
 mod guard;
@@ -265,6 +266,7 @@ pub(crate) fn is(cmd: &HostCmd) -> bool {
             | HostCmd::MailList { .. }
             | HostCmd::MailRead { .. }
             | HostCmd::MailQuiet { .. }
+            | HostCmd::MailCrewSees { .. }
     )
 }
 
@@ -318,6 +320,16 @@ fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Resul
             )
         }
         HostCmd::MailQuiet { on } => quiet(hub, caller, on),
+        HostCmd::MailCrewSees { cwd, on } => {
+            // Anyone may close it; only a person opens it again.
+            if on == Some(true) {
+                person_only(caller)?;
+            }
+            if !crewmates::is_dir(&cwd) {
+                return Err("that is not a folder".into());
+            }
+            crewmates::sees(hub, &cwd, on)
+        }
         _ => Err("not a mail command".into()),
     }
 }

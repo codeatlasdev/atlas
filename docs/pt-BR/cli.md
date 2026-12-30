@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "256dcd1aeb60ce490b02a90e8944dfb69cd24a16"
+source_sha: "31ef5210d122482c1035d626394161b45ee632fc"
 translation: machine
 ---
 
@@ -595,6 +595,7 @@ atlas agent reply <id> "3000"
 atlas agent inbox                             # o que escreveram para você; uma pessoa vê todas as mensagens
 atlas agent read api/omp                      # o que ele disse por último
 atlas agent wait <id>                         # ou um nome: até o turno dele acabar
+atlas agent crew off                          # os crewmates deste projeto deixam de ver seus agentes
 atlas agent quiet on                          # parar todas as mensagens entre agentes; só uma pessoa religa
 ```
 

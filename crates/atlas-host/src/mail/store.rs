@@ -90,6 +90,12 @@ pub(crate) struct Message {
     /// How often a chat engine did not take it.
     #[serde(default)]
     pub tries: u8,
+    /// The task a crewmate was given for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Its sender may do less than the crewmate: the task it makes only looks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 impl Message {
@@ -117,6 +123,8 @@ pub(crate) struct Store {
     /// Session key to name.
     pub names: HashMap<String, Named>,
     pub quiet: bool,
+    /// The projects whose crewmates do not see the person's agents (`atlas agent crew off`).
+    pub crew_hidden: std::collections::BTreeSet<String>,
 }
 
 impl Store {
@@ -145,11 +153,16 @@ impl Store {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let quiet = dir.join("quiet.json").exists();
+        let crew_hidden = std::fs::read(dir.join("crew-hidden.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Self {
             dir,
             messages,
             names,
             quiet,
+            crew_hidden,
         }
     }
 
@@ -172,6 +185,20 @@ impl Store {
     pub(crate) fn save_names(&self) {
         // A name that cannot be written is given again after a restart: nothing is lost.
         let _ = self.write("names.json", &self.names);
+    }
+
+    pub(crate) fn set_crew_sees(&mut self, projects: &[String], on: bool) -> std::io::Result<()> {
+        let mut hidden = self.crew_hidden.clone();
+        for project in projects {
+            if on {
+                hidden.remove(project);
+            } else {
+                hidden.insert(project.clone());
+            }
+        }
+        self.write("crew-hidden.json", &hidden)?;
+        self.crew_hidden = hidden;
+        Ok(())
     }
 
     pub(crate) fn set_quiet(&mut self, on: bool, by: &str) -> std::io::Result<()> {

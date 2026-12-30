@@ -15,7 +15,7 @@ use atlas_core::heavy::now_ms;
 use serde_json::{Value, json};
 
 use super::store::{Message, State, Store};
-use super::{directory, end, read, update, who};
+use super::{crewmates, directory, end, read, update, who};
 use crate::server::Hub;
 
 /// The line typed into an idle agent.
@@ -172,9 +172,13 @@ pub(crate) async fn run(hub: Weak<Hub>) {
             continue;
         }
         let shared = hub.clone();
-        let Ok((idle, chats)) = tokio::task::spawn_blocking(move || step(&shared)).await else {
+        let Ok((idle, chats, mates)) = tokio::task::spawn_blocking(move || step(&shared)).await
+        else {
             continue;
         };
+        for m in mates {
+            crewmates::advance(&hub, &m);
+        }
         for (id, pane) in idle {
             nudge(&hub, &pane, &id).await;
         }
@@ -184,7 +188,7 @@ pub(crate) async fn run(hub: Weak<Hub>) {
     }
 }
 
-type Steps = (Vec<(String, String)>, Vec<(Message, String)>);
+type Steps = (Vec<(String, String)>, Vec<(Message, String)>, Vec<Message>);
 
 fn step(hub: &Arc<Hub>) -> Steps {
     hub.mail.with(hub, |store| {
@@ -198,8 +202,9 @@ fn step(hub: &Arc<Hub>) -> Steps {
         let rows = directory::rows(hub, store, None);
         let mut idle: Vec<(String, String)> = Vec::new();
         let mut chats = Vec::new();
+        let mut mates = Vec::new();
         for m in open {
-            if m.state == State::Waiting && m.expires_at <= now {
+            if m.state == State::Waiting && m.expires_at <= now && m.task.is_none() {
                 end(hub, store, &m.id, State::Expired, None);
                 continue;
             }
@@ -210,7 +215,8 @@ fn step(hub: &Arc<Hub>) -> Steps {
                     .names
                     .iter()
                     .any(|(k, n)| k.split('#').next() == Some(key) && n.ended_day.is_some());
-                if m.state == State::Waiting && ended {
+                // A crewmate that is not listed is archived or gone.
+                if m.state == State::Waiting && (ended || crewmates::is_party(&m.to)) {
                     end(hub, store, &m.id, State::Refused, Some("ended"));
                 } else if let Some(conversation) = key.strip_prefix("chat:")
                     && (m.from.is_person() || !store.quiet)
@@ -222,7 +228,9 @@ fn step(hub: &Arc<Hub>) -> Steps {
             if store.quiet && !m.from.is_person() {
                 continue;
             }
-            if let Some(conversation) = &row.conversation {
+            if row.crewmate.is_some() {
+                mates.push(m);
+            } else if let Some(conversation) = &row.conversation {
                 chats.push((m, conversation.clone()));
             } else if let Some(pane) = &row.pane
                 && m.state == State::Waiting
@@ -233,7 +241,7 @@ fn step(hub: &Arc<Hub>) -> Steps {
                 idle.push((m.id.clone(), pane.clone()));
             }
         }
-        (idle, chats)
+        (idle, chats, mates)
     })
 }
 
@@ -372,6 +380,8 @@ mod tests {
             delivered_at: None,
             read_at: None,
             tries: 0,
+            task: None,
+            read_only: false,
         };
         assert_eq!(
             envelope(&m),

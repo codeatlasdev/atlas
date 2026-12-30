@@ -1793,12 +1793,28 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 | `ui_gate` | the fast UI gate: capture only what a change needs, rerun only failures, replay past bugs ([UI gate](#ui-gate)). Backed by `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | hand work to another crewmate, read how it stands, list what was delegated ([Delegation](#delegation)). Backed by `POST /crew/<id>/delegate`, `task_status` and `my_tasks` |
 | `knowledge_add`, `knowledge_search`, `knowledge_retract` | write, find and withdraw a record of the crew's [organization memory](#organization-memory). Backed by `POST /crew/<id>/knowledge_add`, `knowledge_search` and `knowledge_retract` |
+| `atlas_agents`, `atlas_agent_send` | see the other agents working in this project and write to one ([Crewmates and your agents](#crewmates-and-your-agents)) |
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool mcp__atlas__approve`) |
 | `my_capabilities` | what you may use: the tools you have, the ones you do not (with the reason and which grants decided) and the external MCP servers the owner gave you ([Capabilities](#capabilities)). Backed by `POST /crew/<id>/capabilities` |
 
 The hook routes live on the same local HTTP server as the agent hooks and need its token.
 
 **What the engine loads.** `atlas setup` registers `atlas mcp` (the project tools, with no profile deciding what they start) in the user-level config of every agent, so on a crew server where the crew user ran it a headless engine could load it next to, or in place of, the server above. hostd therefore asks each engine for exactly one server. `claude` gets `--strict-mcp-config` (`--mcp-config` only: not `~/.claude.json`, a project `.mcp.json` or a plugin's servers, which also means a crewmate's claude has no MCP server of its own beyond this one), `omp` gets `--only-mcp atlas` (the server of its extension package; omp's own precedence decides when a user-level server is also named `atlas`) when its binary has the flag (omp 19.4.3 and later: hostd asks `omp --help` once per binary, remembered by path and modification time, as the crewmate's user when it has one), and `codex` and `opencode` get the server under the name `atlas`, which replaces an entry of that name in their config (`-c mcp_servers.atlas.*`, the inline `mcp.atlas`); a server of another name in their config still loads. A crewmate that runs as its own Linux user reads its own home, never the crew user's. **An omp older than 19.4.3** never fails a turn over the flag. A task you started runs without it, the audit says so once per binary (`engine_mcp_not_exclusive`: `engine`, `version`, `minimum`, `reason`) and the crewmate is listed with `engine_mcp_not_exclusive: true`, which Desktop and Mobile show as a warning under its permission mode. A task that is not yours (`Task::origin()`: a schedule, another crewmate, an outside event, a stranger's text) is refused before the turn, as [an engine that cannot ask](#permission-modes) is: it parks on the card the guards use (`refused`, so every client and Telegram show and answer it) that names the omp version found and says to update omp to 19.4.3 or later. **Retry** asks the binary again (a newer one is found by its modification time); **Override** runs the task anyway, your word, audited as `engine_mcp_overridden`; each refusal is audited as `engine_mcp_refused` (`task_id`, `engine`, `origin`, `version`). What is left: an agent in a terminal (no engine) reads the user's config as it always did, and a crewmate's own shell is the policy's to govern ([Policy](#policy)).
+
+## Crewmates and your agents
+
+A crewmate that lives on your own computer and the agents you run there are one [directory](agents.md#agents-that-talk-to-each-other). `atlas agent ls` lists the crewmates beside your agents, and `atlas agent ask rui "who is on the cart?"` asks one by name: a busy crewmate [answers beside its work](#tasks-and-approvals), an idle one runs the question as a task. A `send` is a task of the crewmate. What the task answers comes back to whoever asked, as a message.
+
+The crewmate sees your agents and the files each has changed (names only, never a file that reads like a secret), and can write to one, only when **all** of this holds:
+
+- you started the task, on this computer (not another member, an automation, GitHub, a webhook, Telegram, a customer or another crewmate);
+- its project is the same repository as the agent's folder (a crewmate or a folder with no git remote sees and shows nothing);
+- you have not turned that project off with `atlas agent crew off`;
+- the crewmate starts each task with a conversation of its own (one that [carries on](#tasks-and-approvals) would take what it read into the next task).
+
+One crewmate cannot write to another this way: between crewmates there is [delegation](#delegation).
+
+In any other task it sees only the other crewmates. It is never told what your agents were asked, what they printed or where their folders are. An agent that may do less than a crewmate can still ask it a question, but the task that answers only looks.
 
 ## Capabilities
 

@@ -18,6 +18,9 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
         pty: Some(format!("pty-{key}")),
         conversation: None,
         draft,
+        crewmate: None,
+        title: String::new(),
+        since: 0,
     }
 }
 
@@ -42,6 +45,8 @@ fn message(from: Party, to: &Row, state: State) -> Message {
         delivered_at: None,
         read_at: None,
         tries: 0,
+        task: None,
+        read_only: false,
     }
 }
 

@@ -15,6 +15,7 @@
 	"crew_capabilities_form_tools_hint": "Acrescente :read a uma ferramenta que só lê. Qualquer outra conta como agir fora da árvore de trabalho: tarefas que não são suas esperam por você antes de rodar.",
 	"crew_capabilities_form_trusted": "As respostas dele são seguras de ler",
 	"crew_capabilities_form_trusted_hint": "Desligado por padrão: uma tarefa que lê uma resposta deste servidor é tratada como uma iniciada por texto de um desconhecido. Ligue só para um servidor cujos dados ninguém mais escreve.",
+	"crew_capabilities_group_agents": "Outros agentes",
 	"crew_capabilities_group_approval": "Permissões",
 	"crew_capabilities_group_ask": "Perguntas para você",
 	"crew_capabilities_group_capabilities": "O que pode usar",

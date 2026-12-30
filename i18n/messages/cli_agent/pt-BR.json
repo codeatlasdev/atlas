@@ -6,6 +6,8 @@
 	"cli_agent_ask_arg_text": "A pergunta",
 	"cli_agent_ask_arg_wait": "Esperar a resposta, no máximo estes segundos",
 	"cli_agent_ask_arg_who": "O nome do agente, de `atlas agent ls`",
+	"cli_agent_crew_about": "Se os crewmates deste projeto veem seus agentes e o que eles alteram",
+	"cli_agent_crew_arg_state": "Sem valor: dizer como está",
 	"cli_agent_inbox_about": "As mensagens para você, ou todas elas para uma pessoa",
 	"cli_agent_ls_about": "Os agentes rodando neste computador",
 	"cli_agent_quiet_about": "Parar todas as mensagens entre agentes, ou liberá-las de novo",

@@ -123,6 +123,8 @@ mod time_contract;
 #[cfg(unix)]
 mod actions;
 #[cfg(unix)]
+mod agents_talk;
+#[cfg(unix)]
 mod agui_end_users;
 #[cfg(unix)]
 mod agui_inbound;

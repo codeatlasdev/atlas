@@ -1852,17 +1852,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
     let e = |e: anyhow::Error| format!("{e:#}");
     match cmd {
         HostCmd::PtyCreate(mut req) => {
-            // Any agent started in a terminal of a pane reports to the hook server (the omp
-            // extension and `atlas hook` need both); a launcher's own values win.
-            if let Some(pane) = req.scope.pane_key.clone() {
-                let endpoint = paths::hook_endpoint(&hub.dir)
-                    .to_string_lossy()
-                    .into_owned();
-                req.env.entry("ATLAS_PANE_KEY".into()).or_insert(pane);
-                req.env
-                    .entry("ATLAS_HOOK_ENDPOINT".into())
-                    .or_insert(endpoint);
-            }
+            hook_env(hub, &mut req);
             let id = start_session(hub, req).await?.id.clone();
             Ok(json!({"pty": id}))
         }
@@ -1936,7 +1926,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MailState { .. }
         | HostCmd::MailList { .. }
         | HostCmd::MailRead { .. }
-        | HostCmd::MailQuiet { .. } => Err("handled by answer".into()),
+        | HostCmd::MailQuiet { .. }
+        | HostCmd::MailCrewSees { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
         HostCmd::AtlasUpdate {} => crate::update::start(hub, &hub.origin_of(conn_id)).await,

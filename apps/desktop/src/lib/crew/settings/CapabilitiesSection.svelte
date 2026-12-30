@@ -41,6 +41,8 @@
 				return m.crew_capabilities_group_ui();
 			case "delegation":
 				return m.crew_capabilities_group_delegation();
+			case "agents":
+				return m.crew_capabilities_group_agents();
 			case "project":
 				return m.crew_capabilities_group_project();
 			case "gate":

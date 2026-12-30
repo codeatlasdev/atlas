@@ -7,7 +7,8 @@
 			"state": "working",
 			"now": "Reading the seam",
 			"tab": "c1",
-			"computer": "n-mac"
+			"computer": "n-mac",
+			"kind": "agent"
 		},
 		{
 			"name": "feat-web/codex",
@@ -16,7 +17,8 @@
 			"state": "waiting",
 			"now": "Waiting for your yes",
 			"tab": "p2",
-			"computer": "n-mac"
+			"computer": "n-mac",
+			"kind": "agent"
 		},
 		{
 			"name": "feat-hostd/omp@build-box",
@@ -24,14 +26,16 @@
 			"worktree": "feat-hostd",
 			"state": "working",
 			"now": "cargo test -p atlas-host",
-			"computer": "n-build"
+			"computer": "n-build",
+			"kind": "agent"
 		},
 		{
 			"name": "feat-a-branch-with-a-very-long-descriptive-name/claude-2@PC do trabalho",
 			"engine": "claude",
 			"worktree": "feat-a-branch-with-a-very-long-descriptive-name",
 			"state": "idle",
-			"computer": "n-win"
+			"computer": "n-win",
+			"kind": "agent"
 		}
 	],
 	"mail": [

@@ -13,7 +13,7 @@
 //! and each guess costs one argon2id run over 64 MiB (93 ms on one core of an M4 Pro; special hardware is faster by
 //! an amount not measured here). To find one live code in its ten minutes takes half of them on average, about
 //! 5e10 such cores; a whole table for one hour takes about 1.7 million core-years, and is dead with the hour.
-//! Online, against the computer that shows the code, five wrong pairing tries cancel it, and wrong
+//! Online, against the computer that shows the code, five wrong pairing tries refuse the node that made them and twenty in all end the code, and wrong
 //! invite codes are limited for each connecting node and in all, without cancelling anything.
 
 use std::path::PathBuf;

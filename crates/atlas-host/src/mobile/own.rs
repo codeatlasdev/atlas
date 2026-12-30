@@ -23,7 +23,19 @@ impl Mobile {
 
     /// Spend the code: it must be the one shown, in time, and made for this kind of device (`own`: another computer).
     /// What a code grants was decided here when it was made, never by who redeems it.
-    pub(super) fn redeem(&self, code: &str, own: bool) -> Result<(), String> {
+    /// Too many wrong tries: the record goes back and the person here is told.
+    fn end_pairing(&self, ended: Option<super::PairCode>) {
+        let Some(code) = ended else { return };
+        let kind = if code.own { "computer" } else { "pair" };
+        self.codes.retract(code.short);
+        if let Some(hub) = self.hub.get().and_then(std::sync::Weak::upgrade) {
+            hub.broadcast(
+                json!({"ev": "pairing_ended", "kind": kind, "reason": "tries"}).to_string(),
+            );
+        }
+    }
+
+    pub(super) fn redeem(&self, node: &str, code: &str, own: bool) -> Result<(), String> {
         let mut g = self.pair.lock();
         let Some(p) = g.as_mut() else {
             return Err("no pairing in progress".into());
@@ -36,14 +48,18 @@ impl Mobile {
             }
             return Err("code expired".into());
         }
+        if p.wrong.blocked(node) {
+            return Err("bad code".into());
+        }
         let right = (p.expires >= now && p.code == code)
             || p.short.as_ref().is_some_and(|s| {
                 s.end >= now && short_code::normalize(code).as_deref() == Some(s.code.as_str())
             });
         if !right || p.own != own {
-            p.bad += 1;
-            if p.bad >= MAX_BAD_CODES {
-                self.codes.retract(g.take().and_then(|p| p.short));
+            if p.wrong.count(node) {
+                let ended = g.take();
+                drop(g);
+                self.end_pairing(ended);
             }
             return Err("bad code".into());
         }
@@ -66,7 +82,7 @@ impl Mobile {
     ) -> Device {
         Device {
             node_id: node_id.to_string(),
-            name: name.chars().take(64).collect(),
+            name: plain(name, 64),
             paired_at: now_s(),
             scopes,
             revoked: false,
@@ -208,6 +224,8 @@ impl Mobile {
         let mut g = self.pair.lock();
         // The code may have been replaced while the record was made.
         let Some(p) = g.as_mut().filter(|p| start["code"] == p.code.as_str()) else {
+            // The record is out already: it goes back.
+            self.codes.retract(Some(short));
             return;
         };
         start["short_code"] = short_code::shown(&short.code).into();
@@ -277,6 +295,57 @@ impl Mobile {
     }
 }
 
+/// Text another computer chose, as it may be shown: no control characters (a terminal reads them as orders), none that
+/// turn or hide text, and no more than `max` characters.
+pub(crate) fn plain(text: &str, max: usize) -> String {
+    text.chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+        })
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// The system another computer says it runs, when it is one Atlas knows; else empty.
+pub(crate) fn system_name(os: &str) -> &'static str {
+    ["macos", "linux", "windows"]
+        .into_iter()
+        .find(|k| *k == os)
+        .unwrap_or_default()
+}
+
+/// The end of a node id: both screens of a pairing show it, so that a person can compare them.
+pub(crate) fn tail(node: &str) -> &str {
+    &node[node.len().saturating_sub(6)..]
+}
+
+/// Wrong tries of one pairing code. A node is refused from its fifth; the code ends at [`CODE_TRIES`] from all nodes
+/// together, since a node key costs nothing and nobody may try without end. The person makes a new one.
+#[derive(Default)]
+pub(super) struct Tries {
+    by_node: std::collections::HashMap<String, u32>,
+    all: u32,
+}
+
+/// Wrong tries, from every node, that end a pairing code.
+const CODE_TRIES: u32 = 20;
+
+impl Tries {
+    fn blocked(&self, node: &str) -> bool {
+        self.by_node.get(node).is_some_and(|n| *n >= MAX_BAD_CODES)
+    }
+
+    /// Count a wrong try; true when the code is over.
+    fn count(&mut self, node: &str) -> bool {
+        *self.by_node.entry(node.to_string()).or_default() += 1;
+        self.all += 1;
+        self.all >= CODE_TRIES
+    }
+}
+
 /// How long the person has to say yes.
 pub(crate) const CONFIRM_WITHIN: Duration = Duration::from_secs(120);
 
@@ -289,14 +358,9 @@ pub(super) async fn pair(
     args: &Value,
 ) -> Result<Value, Failure> {
     let m = &hub.mobile;
-    m.redeem(args["code"].as_str().unwrap_or_default(), true)?;
-    let name: String = args["name"]
-        .as_str()
-        .unwrap_or("computer")
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(64)
-        .collect();
+    m.redeem(node, args["code"].as_str().unwrap_or_default(), true)?;
+    // Whoever holds the code wrote these: only plain words reach the question.
+    let name = plain(args["name"].as_str().unwrap_or("computer"), 64);
     let mut id = [0u8; 8];
     atlas_core::sys::random_bytes(&mut id).map_err(|e| format!("random: {e}"))?;
     let request = format!("{:016x}", u64::from_le_bytes(id));
@@ -304,7 +368,7 @@ pub(super) async fn pair(
     m.asking.lock().insert(request.clone(), tx);
     hub.broadcast(
         json!({"ev": "computer_request", "request": request, "name": name,
-               "os": args["os"].as_str().unwrap_or_default()})
+               "os": system_name(args["os"].as_str().unwrap_or_default()), "tail": tail(node)})
         .to_string(),
     );
     let yes = tokio::select! {

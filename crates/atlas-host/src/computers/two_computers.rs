@@ -485,3 +485,94 @@ async fn an_agent_of_another_computer_is_never_the_person() {
         .unwrap();
     let _ = pb.call("pty_kill", json!({"pty": terminal})).await;
 }
+
+#[tokio::test]
+async fn the_question_holds_only_plain_words_and_both_screens_show_the_same_end_of_the_id() {
+    let (a, _pa, _b, pb) = two().await;
+    let share = pb.call("computer_share", json!({})).await.unwrap();
+    let link = share["code"].as_str().unwrap().to_string();
+    let asking = person(a.path()).await;
+    let (mut asked, mut told) = (pb.events(), asking.events());
+    let adding =
+        tokio::spawn(async move { asking.call("computer_add", json!({"target": link})).await });
+    let next = |events: &mut tokio::sync::broadcast::Receiver<crate::client::HostEvent>,
+                want: &'static str| {
+        let mut events = events.resubscribe();
+        async move {
+            loop {
+                let ev = events.recv().await.unwrap();
+                if ev["ev"] == want && (want != "computer_progress" || ev["step"] == "pair") {
+                    return ev;
+                }
+            }
+        }
+    };
+    let (request, progress) = tokio::time::timeout(HANG, async {
+        tokio::join!(
+            next(&mut asked, "computer_request"),
+            next(&mut told, "computer_progress")
+        )
+    })
+    .await
+    .expect("both screens are told");
+    let id = hub_of(a.path()).await.mobile.node_id();
+    assert_eq!(request["tail"], &id[id.len() - 6..]);
+    assert_eq!(progress["tail"], request["tail"]);
+    pb.call(
+        "computer_confirm",
+        json!({"request": request["request"], "allow": false}),
+    )
+    .await
+    .unwrap();
+    assert!(adding.await.unwrap().is_err());
+
+    // Somebody who holds a code writes what it likes.
+    let share = pb.call("computer_share", json!({})).await.unwrap();
+    let url = url::Url::parse(share["code"].as_str().unwrap()).unwrap();
+    let code = url
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .unwrap()
+        .1
+        .into_owned();
+    let mut asked = pb.events();
+    let mut stranger = Phone::dial(&hub_of(_b.path()).await.mobile.reach()).await;
+    let pairing = tokio::spawn(async move {
+        stranger
+            .call(
+                "pair",
+                json!({"code": code, "kind": OWN, "name": "a\u{1b}[2Jb\u{202e}c", "os": "linux\u{1b}[31m"}),
+            )
+            .await
+    });
+    let request = tokio::time::timeout(HANG, async {
+        loop {
+            let ev = asked.recv().await.unwrap();
+            if ev["ev"] == "computer_request" {
+                return ev;
+            }
+        }
+    })
+    .await
+    .expect("asked");
+    assert_eq!(request["name"], "a[2Jbc");
+    assert_eq!(request["os"], "");
+    pb.call(
+        "computer_confirm",
+        json!({"request": request["request"], "allow": false}),
+    )
+    .await
+    .unwrap();
+    let _ = pairing.await;
+}
+
+#[tokio::test]
+async fn a_cancelled_share_takes_its_record_back() {
+    let (_a, _pa, b, pb) = two().await;
+    let store = tempfile::tempdir().unwrap();
+    look_up_in(store.path(), &[b.path()]).await;
+    let share = pb.call("computer_share", json!({})).await.unwrap();
+    let short = share["short_code"].as_str().unwrap().to_string();
+    pb.call("computer_share_cancel", json!({})).await.unwrap();
+    gone(store.path(), &short).await;
+}

@@ -42,6 +42,7 @@ pub(crate) mod tests;
 mod update_tests;
 
 pub(crate) use gateway::{loopback_only, start};
+pub(crate) use own::{plain, system_name, tail};
 pub(crate) use session::at_once;
 
 use std::collections::HashMap;
@@ -150,7 +151,7 @@ struct PairCode {
     own: bool,
     code: String,
     expires: std::time::Instant,
-    bad: u32,
+    wrong: own::Tries,
 }
 
 pub struct Mobile {
@@ -331,7 +332,7 @@ impl Mobile {
             own,
             code: code.clone(),
             expires: std::time::Instant::now() + ttl,
-            bad: 0,
+            wrong: Default::default(),
         });
         {
             let mut invites = self.invites.lock();
@@ -381,7 +382,7 @@ impl Mobile {
         name: &str,
         kind: Option<&str>,
     ) -> Result<Device, String> {
-        self.redeem(code, false)?;
+        self.redeem(node_id, code, false)?;
         self.enroll(node_id, name, kind, None, ALL_SCOPES.to_vec())
     }
 
@@ -389,7 +390,7 @@ impl Mobile {
     pub(crate) fn cancel_share(&self) {
         let mut g = self.pair.lock();
         if g.as_ref().is_some_and(|p| p.own) {
-            *g = None;
+            self.codes.retract(g.take().and_then(|p| p.short));
         }
         drop(g);
         self.asking.lock().clear();

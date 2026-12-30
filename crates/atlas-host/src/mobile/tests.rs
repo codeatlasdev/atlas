@@ -526,28 +526,6 @@ async fn an_unpaired_peer_sending_an_endless_line_is_cut_off() {
     c.call("shutdown", json!({})).await.ok();
 }
 
-#[tokio::test]
-async fn five_wrong_codes_invalidate_the_code() {
-    let tmp = tempfile::tempdir().unwrap();
-    let c = daemon(tmp.path()).await;
-    let info = pair_start(&c).await;
-    for _ in 0..5 {
-        let mut p = Phone::dial(&info).await;
-        let r = p
-            .call("pair", json!({"code": "000000x", "name": "n"}))
-            .await
-            .unwrap();
-        assert_eq!(r["error"], "bad code");
-    }
-    let mut p = Phone::dial(&info).await;
-    let r = p
-        .call("pair", json!({"code": info["code"], "name": "n"}))
-        .await
-        .unwrap();
-    assert_eq!(r["error"], "no pairing in progress");
-    c.call("shutdown", json!({})).await.ok();
-}
-
 /// POST to the hook server the way `atlas hook` does; the reply body.
 pub(crate) fn post_hook(dir: &Path, path: &str, body: Value) -> String {
     use std::io::{Read, Write};
@@ -2691,5 +2669,7 @@ async fn a_phone_is_refused_a_part_that_is_off() {
     assert_eq!(r["args"]["part"], "crew", "{r}");
 }
 
+#[path = "tests/guess_tests.rs"]
+mod guess;
 #[path = "tests/kill_tests.rs"]
 mod kill;

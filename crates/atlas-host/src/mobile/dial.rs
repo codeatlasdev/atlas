@@ -37,7 +37,7 @@ pub enum DialKind {
     BadLink,
     /// The server did not answer: offline, asleep, or no relay and no address that works.
     Unreachable,
-    /// The server answered the code with "bad code": a mistyped one (five wrong tries cancel it).
+    /// The server answered the code with "bad code": a mistyped one (a node that tries five wrong ones is refused, and twenty in all end the code).
     BadCode,
     /// The code is past its two minutes, or none is in progress (it was used, replaced or cancelled).
     CodeExpired,

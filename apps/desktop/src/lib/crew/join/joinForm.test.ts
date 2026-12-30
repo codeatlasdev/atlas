@@ -7,6 +7,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // a join that worked ends the onboarding on the server it joined. Only the Tauri boundary is fake.
 const NODE = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
 let joinCalls: Record<string, unknown>[] = [];
+let codeKind: () => unknown = () => "pair";
 let outcome: () => unknown = () => ({ key: `iroh:${NODE}`, name: "Ship", already: false });
 
 tauriMock("@tauri-apps/api/core", () => ({
@@ -15,6 +16,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			joinCalls.push(a);
 			return outcome();
 		}
+		if (cmd === "crew_code_kind") return codeKind();
 		if (cmd === "host_call") return { crewmates: [], paused: false };
 		return undefined;
 	},
@@ -26,6 +28,7 @@ const { JoinForm } = await import("./joinForm.svelte.ts");
 
 afterEach(() => {
 	joinCalls = [];
+	codeKind = () => "pair";
 	outcome = () => ({ key: `iroh:${NODE}`, name: "Ship", already: false });
 });
 
@@ -34,7 +37,7 @@ test("Join is off with a reason until the field holds a link, or a code and the 
 	expect(f.canSubmit).toBe(false);
 	expect(f.reason).toContain("Paste the link");
 	f.input = "hello";
-	expect(f.reason).toContain("neither a pairing link nor six digits");
+	expect(f.reason).toContain("not a code or a link");
 	f.input = "012 345";
 	expect(f.needsNode).toBe(true);
 	expect(f.canSubmit).toBe(false);
@@ -138,4 +141,40 @@ test("an invite pasted here is read on the join sheet, not paired as a code, and
 	await g.submit();
 	expect(joinSheet.node).toBe(NODE);
 	joinSheet.close();
+});
+
+test("a short code joins with no server id; one that stands for an invite opens the sheet", async () => {
+	const keys: string[] = [];
+	const f = new JoinForm((k) => keys.push(k));
+	f.input = "k7qf2 m9xtp";
+	expect(f.needsNode).toBe(false);
+	expect(f.canSubmit).toBe(true);
+	f.node = "left over";
+	await f.submit();
+	expect(joinCalls).toEqual([{ input: "k7qf2 m9xtp", node: null, name: null }]);
+	expect(keys).toEqual([`iroh:${NODE}`]);
+
+	const { joinSheet } = await import("../invite/joinSheetState.svelte.ts");
+	codeKind = () => "invite";
+	await f.submit();
+	expect(joinCalls).toHaveLength(1);
+	expect(joinSheet.open && joinSheet.link).toBe("k7qf2 m9xtp");
+	joinSheet.close();
+});
+
+test("each way a short code fails is said with what to do", async () => {
+	const f = new JoinForm(() => {});
+	f.input = "K7QF2-M9XTP";
+	const failing = async (kind: string) => {
+		codeKind = () => {
+			throw { kind, detail: "" };
+		};
+		await f.submit();
+		return f.failure;
+	};
+	expect(await failing("code_unknown")).toMatchObject({ title: "No computer shows that code", retry: false });
+	expect(await failing("offline")).toMatchObject({ title: "This computer is offline", retry: true });
+	expect(await failing("unreachable")).toMatchObject({ title: "Can't reach the server", retry: true });
+	expect(await failing("bad_link")).toMatchObject({ title: "That code is for something else" });
+	expect(joinCalls).toEqual([]);
 });

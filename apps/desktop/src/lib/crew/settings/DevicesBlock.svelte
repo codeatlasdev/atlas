@@ -44,7 +44,7 @@
 	// "connected now" and "last seen" stay true.
 	usePoll(
 		1000,
-		() => online && !!list.pairing && left > 0,
+		() => online && (kind === "computer" ? list.alive(clk.now) : left > 0),
 		() => void list.load(),
 	);
 	usePoll(

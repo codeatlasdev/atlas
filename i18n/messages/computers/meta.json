@@ -20,13 +20,7 @@
 	"computers_add_failed_title": {
 		"description": "Computers: settings, Run on and away notices"
 	},
-	"computers_add_field": {
-		"description": "Computers: settings, Run on and away notices"
-	},
 	"computers_add_from_ssh_config": {
-		"description": "Computers: settings, Run on and away notices"
-	},
-	"computers_add_placeholder": {
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_add_steps": {
@@ -266,9 +260,12 @@
 	"computers_why_bad_link": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_code_unknown": "Add a computer failed.",
 	"computers_why_needs_person": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_not_confirmed": "Add a computer failed.",
+	"computers_why_offline": "Add a computer failed.",
 	"computers_why_other": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -281,6 +278,7 @@
 	"computers_why_ssh": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_why_that_computer": "Stands for a computer's name at the start of a sentence when only its code is known.",
 	"computers_why_unknown": {
 		"description": "Computers: settings, Run on and away notices"
 	},

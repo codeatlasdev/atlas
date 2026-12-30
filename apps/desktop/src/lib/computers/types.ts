@@ -36,7 +36,10 @@ export interface Access {
 }
 
 export interface Share {
+	/** The long link. */
 	code: string;
+	/** Absent from an older host, or when it has nowhere to publish it. */
+	short_code?: string;
 	expires_at: number;
 }
 

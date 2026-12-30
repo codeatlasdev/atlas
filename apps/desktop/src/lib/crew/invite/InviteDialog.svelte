@@ -1,6 +1,6 @@
 <!--
-  "Invite someone" (#1313): the owner picks a role and a time, and gets a link, a QR code, a short code and a message to
-  paste. Owner only: hostd refuses anyone else with a coded reason, shown here with what to do. The token exists in this
+  "Invite someone" (#1313): the owner picks a role and a time, and gets a short code to read aloud, with the link, its QR
+  code and a message to paste one step behind (a server without short codes shows those and the long code first). Owner only: hostd refuses anyone else with a coded reason, shown here with what to do. The token exists in this
   dialog only (hostd keeps a hash), so closing it forgets the link; the list of pending invites renews one on demand.
 -->
 <script lang="ts">
@@ -28,6 +28,7 @@
 		type Created,
 	} from "#lib/crew/invite/invite.ts";
 	import { roleLabel } from "#lib/crew/people/roleText.ts";
+	import ShortCode from "#lib/components/pairing/ShortCode.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -67,6 +68,49 @@
 	const rowSaid = $derived(row ? roleSentences(row.role, row.can, row.cannot) : null);
 </script>
 
+{#snippet qr(c: Created)}
+	<div class="qr" role="img" aria-label={m.crew_invite_qr_label()}>{@html renderSVG(c.link)}</div>
+{/snippet}
+
+{#snippet facts(c: Created)}
+	<p class="who">
+		{m.crew_invite_for({ role: roleWord(c.invite.role) })}{#if c.invite.name}:
+			<strong>{c.invite.name}</strong>{/if}
+	</p>
+	<p class="when">
+		{m.crew_invite_expires({
+			when: dateTime(c.invite.expires_at * 1000),
+			relative: timeUntil(c.invite.expires_at * 1000),
+		})}
+	</p>
+{/snippet}
+
+{#snippet can()}
+	{#if said}
+		<div class="can">
+			<p>{said.can}</p>
+			<p>{said.cannot}</p>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet copies(c: Created)}
+	<div class="copy">
+		<CopyButton
+			variant="filled"
+			label={m.crew_invite_copy_message()}
+			value={form.message}
+			toast={m.crew_invite_message_copied()}
+		/>
+		<CopyButton
+			variant="outlined"
+			label={m.crew_invite_copy_link()}
+			value={c.link}
+			toast={m.crew_invite_link_copied()}
+		/>
+	</div>
+{/snippet}
+
 <Dialog
 	bind:open={() => open, dismiss.set}
 	title={m.crew_invite_title()}
@@ -78,65 +122,61 @@
 	{#if form.phase === "done" && form.created}
 		{@const c = form.created}
 		<div class="done" data-testid="invite-done">
-			<div class="top">
-				<div class="qr" role="img" aria-label={m.crew_invite_qr_label()}>{@html renderSVG(c.link)}</div>
+			{#if c.short_code}
 				<div class="facts">
-					<p class="who">
-						{m.crew_invite_for({ role: roleWord(c.invite.role) })}{#if c.invite.name}:
-							<strong>{c.invite.name}</strong>{/if}
-					</p>
-					<p class="when">
-						{m.crew_invite_expires({
-							when: dateTime(c.invite.expires_at * 1000),
-							relative: timeUntil(c.invite.expires_at * 1000),
-						})}
-					</p>
-					<div class="code-line">
-						<span class="code ca-selectable" aria-label={m.crew_invite_code_label()}>{c.code}</span>
-						<CopyButton
-							size="sm"
-							variant="ghost"
-							label={m.crew_invite_copy_code()}
-							value={c.code}
-							toast={m.crew_invite_code_copied()}
-						/>
-					</div>
-					<div class="code-line id-line">
-						<span class="id-label">{m.crew_invite_server_id_label()}</span>
-						<span class="id ca-selectable">{c.node}</span>
-						<CopyButton
-							size="sm"
-							variant="ghost"
-							label={m.crew_invite_copy_server_id()}
-							value={c.node}
-							toast={m.crew_invite_server_id_copied()}
-						/>
-					</div>
-					<p class="hint">{m.crew_invite_code_hint()}</p>
+					{@render facts(c)}
 				</div>
-			</div>
-
-			{#if said}
-				<div class="can">
-					<p>{said.can}</p>
-					<p>{said.cannot}</p>
+				<ShortCode
+					code={c.short_code}
+					expiresAt={form.madeAt + (c.short_expires_in_s ?? 0) * 1000}
+					hint={m.pairing_hint_invite()}
+					onrenew={form.renew}
+					renewNote={m.pairing_renew_note()}
+					busy={form.renewing}
+				/>
+				{#if form.error}
+					<Alert severity="error" title={m.crew_invite_failed_title()}>{form.error}</Alert>
+				{/if}
+				{@render can()}
+				<details class="behind">
+					<summary>{m.pairing_send_link()}</summary>
+					<div class="inner">
+						{@render qr(c)}
+						{@render copies(c)}
+					</div>
+				</details>
+			{:else}
+				<div class="top">
+					{@render qr(c)}
+					<div class="facts">
+						{@render facts(c)}
+						<div class="code-line">
+							<span class="code ca-selectable" aria-label={m.crew_invite_code_label()}>{c.code}</span>
+							<CopyButton
+								size="sm"
+								variant="ghost"
+								label={m.crew_invite_copy_code()}
+								value={c.code}
+								toast={m.crew_invite_code_copied()}
+							/>
+						</div>
+						<div class="code-line id-line">
+							<span class="id-label">{m.crew_invite_server_id_label()}</span>
+							<span class="id ca-selectable">{c.node}</span>
+							<CopyButton
+								size="sm"
+								variant="ghost"
+								label={m.crew_invite_copy_server_id()}
+								value={c.node}
+								toast={m.crew_invite_server_id_copied()}
+							/>
+						</div>
+						<p class="hint">{m.crew_invite_code_hint()}</p>
+					</div>
 				</div>
+				{@render can()}
+				{@render copies(c)}
 			{/if}
-
-			<div class="copy">
-				<CopyButton
-					variant="filled"
-					label={m.crew_invite_copy_message()}
-					value={form.message}
-					toast={m.crew_invite_message_copied()}
-				/>
-				<CopyButton
-					variant="outlined"
-					label={m.crew_invite_copy_link()}
-					value={c.link}
-					toast={m.crew_invite_link_copied()}
-				/>
-			</div>
 			<p class="hint">{m.crew_invite_single_use()}</p>
 		</div>
 	{:else}
@@ -284,6 +324,18 @@
 		font-size: 13px;
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
+	}
+	.behind summary {
+		cursor: pointer;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.behind .inner {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 16px;
+		margin-top: 12px;
 	}
 	.copy {
 		display: flex;

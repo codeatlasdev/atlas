@@ -39,7 +39,9 @@
 	import Group from "#lib/settings/Group.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import Row from "#lib/settings/Row.svelte";
-	import TextInput from "#lib/settings/TextInput.svelte";
+	import CodeField from "#lib/components/pairing/CodeField.svelte";
+	import ShortCode from "#lib/components/pairing/ShortCode.svelte";
+	import { recognize } from "#lib/components/pairing/recognize.ts";
 	import RowMore from "#lib/components/RowMore.svelte";
 	import SshHosts from "./SshHosts.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -93,8 +95,10 @@
 	const left = $derived(share ? Math.max(0, Math.ceil((share.expires_at - clock.now) / 1000)) : 0);
 	const clockWords = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+	const seen = $derived(recognize(page.target, "computers"));
+
 	async function add(to = page.target.trim()) {
-		if (!to || (adding && !adding.failed)) return;
+		if (!to || recognize(to, "computers")?.warn || (page.adding && !page.adding.failed)) return;
 		page.target = to;
 		page.adding = { target: to, done: [] };
 		const job = page.adding;
@@ -236,16 +240,15 @@
 				void add();
 			}}
 		>
-			<TextInput
-				mono
-				width="100%"
-				label={m.computers_add_field()}
-				placeholder={m.computers_add_placeholder()}
-				value={page.target}
-				oninput={(v) => (page.target = v)}
-				onchange={(v) => (page.target = v)}
+			<CodeField
+				where="computers"
+				name="computer-target"
+				label={m.pairing_field_label_ssh()}
+				placeholder={m.pairing_field_placeholder_ssh()}
+				bind:value={page.target}
+				onsubmit={() => void add()}
 			/>
-			<Button size="sm" type="submit" disabled={!page.target.trim() || (!!adding && !adding.failed)}>
+			<Button type="submit" disabled={!page.target.trim() || !!seen?.warn || (!!adding && !adding.failed)}>
 				{m.common_action_add()}
 			</Button>
 		</form>
@@ -292,21 +295,42 @@
 	</div>
 </Group>
 
+{#snippet long(timed: boolean)}
+	{#if share}
+		<div class="code ca-selectable" title={share.code}>
+			<span class="start">{share.code.slice(0, -12)}</span><span class="end">{share.code.slice(-12)}</span>
+		</div>
+		<div class="actions">
+			<Button variant={timed ? "filled" : "outlined"} size={timed ? "md" : "sm"} onclick={() => void copy()}>
+				{#snippet leading()}{#if copied}<Check size={13} />{:else}<Copy size={13} />{/if}{/snippet}
+				{copied ? m.computers_share_copied() : m.computers_share_copy()}
+			</Button>
+			{#if timed}
+				<span class="timer">{m.computers_share_left({ time: clockWords(left) })}</span>
+				<Button variant="ghost" onclick={() => void stopSharing()}>{m.computers_share_stop()}</Button>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
 <Group title={m.computers_share_title()}>
 	{#if share && left > 0}
 		<div class="share">
-			<div class="code ca-selectable" title={share.code}>
-				<span class="start">{share.code.slice(0, -12)}</span><span class="end">{share.code.slice(-12)}</span>
-			</div>
-			<div class="actions">
-				<Button onclick={() => void copy()}>
-					{#snippet leading()}{#if copied}<Check size={13} />{:else}<Copy size={13} />{/if}{/snippet}
-					{copied ? m.computers_share_copied() : m.computers_share_copy()}
-				</Button>
-				<span class="timer">{m.computers_share_left({ time: clockWords(left) })}</span>
-				<Button variant="ghost" onclick={() => void stopSharing()}>{m.computers_share_stop()}</Button>
-			</div>
-			<p class="warning">{m.computers_share_warning()}</p>
+			{#if share.short_code}
+				<ShortCode code={share.short_code} expiresAt={share.expires_at} hint={m.pairing_hint_computers()} />
+				<p class="warning">{m.computers_share_warning()}</p>
+				<div class="actions">
+					<Button size="sm" variant="outlined" tone="neutral" onclick={() => void stopSharing()}>
+						{m.computers_share_stop()}
+					</Button>
+				</div>
+				<details class="behind">
+					<summary>{m.pairing_long_link()}</summary>
+					<div class="inner">{@render long(false)}</div>
+				</details>
+			{:else}
+				{@render long(true)}
+				<p class="warning">{m.computers_share_warning()}</p>
+			{/if}
 		</div>
 	{:else}
 		<Row
@@ -425,7 +449,28 @@
 	.ask {
 		display: flex;
 		gap: 8px;
-		align-items: center;
+		align-items: flex-start;
+	}
+	/* The button stands level with the field's box, under its label. */
+	.ask > :global(button) {
+		margin-top: 21px;
+	}
+	.behind summary {
+		cursor: pointer;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.behind .inner {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		margin-top: 8px;
+	}
+	.behind .code {
+		max-width: 100%;
+		box-sizing: border-box;
+		font-size: 13px;
 	}
 	.ask > :global(:first-child) {
 		flex: 1;

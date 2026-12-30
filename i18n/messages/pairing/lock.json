@@ -1,0 +1,28 @@
+{
+  "pt-BR": {
+    "pairing_code_aria": "0a1f8cf3f6b9",
+    "pairing_field_label": "dc767cf2907c",
+    "pairing_field_label_ssh": "60915ec4fbb8",
+    "pairing_field_placeholder": "8118722ff80f",
+    "pairing_field_placeholder_ssh": "69f17f0db2e1",
+    "pairing_hint_computers": "d9254bfef1a3",
+    "pairing_hint_invite": "09e02070ce62",
+    "pairing_hint_server": "c8e537ea4a82",
+    "pairing_long_link": "4de61ec17910",
+    "pairing_renew_note": "43e77fe56fd3",
+    "pairing_seen_code": "db4c2ba3d9eb",
+    "pairing_seen_digits": "e3324ce7c29d",
+    "pairing_seen_invite": "b1e269cd28d8",
+    "pairing_seen_invite_code": "c98a8c7b18fa",
+    "pairing_seen_link": "8baae175eb4f",
+    "pairing_seen_link_plain": "2bb8b50f10c6",
+    "pairing_seen_maybe_ssh": "dfc8c22120de",
+    "pairing_seen_mistyped": "69d6f467483d",
+    "pairing_seen_other_link": "b36fbd13540b",
+    "pairing_seen_ssh": "d5dc4e3788c2",
+    "pairing_seen_wrong_computer": "47cff2dc3aca",
+    "pairing_seen_wrong_digits": "881e32b1a4ed",
+    "pairing_seen_wrong_invite": "b895254ac368",
+    "pairing_send_link": "de856de55c32"
+  }
+}

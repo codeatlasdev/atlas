@@ -105,10 +105,10 @@ test("the join field shows the invite link a person is given, and the code, in t
 	await settle();
 	const input = () => el.querySelector('input[name="join-input"]');
 	// Not the phone's `atlas-mobile://pair` scheme: what an invite gives is `atlas://crew/join` and a code like ABCD-EFGH.
-	expect(input().placeholder).toBe("atlas://crew/join?…  or  ABCD-EFGH-JKMN-PQRS");
+	expect(input().placeholder).toBe("K7QF2-M9XTP, or paste a link");
 	await inLocale("pt-BR", async () => {
 		await settle();
-		expect(input().placeholder).toBe("atlas://crew/join?…  ou  ABCD-EFGH-JKMN-PQRS");
+		expect(input().placeholder).toBe("K7QF2-M9XTP, ou cole um link");
 	});
 });
 

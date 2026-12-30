@@ -1,5 +1,6 @@
 /** What a person reads about a computer: its state in words, and when a break is worth saying. */
 import { builtinAgent } from "#lib/agentRegistry.ts";
+import { shortCode } from "#lib/crew/join/join.ts";
 import { dateTime, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { Computer, Link, Os } from "./types.ts";
@@ -81,6 +82,12 @@ export function whyWords(code: string | undefined, name: string): string | undef
 			return m.computers_why_ssh({ name });
 		case "computer.bad_code":
 			return m.computers_why_bad_code();
+		case "computer.code_unknown":
+			return m.computers_why_code_unknown();
+		case "computer.offline":
+			return m.computers_why_offline();
+		case "computer.not_confirmed":
+			return m.computers_why_not_confirmed();
 		case "computer.bad_link":
 			return m.computers_why_bad_link();
 		case "computer.needs_person":
@@ -117,7 +124,9 @@ export function hostsNotAdded(saved: readonly string[], computers: readonly Comp
 export function addFailure(e: unknown, target: string): string {
 	const w = e && typeof e === "object" ? (e as { code?: unknown; message?: unknown }) : undefined;
 	const code = typeof w?.code === "string" ? w.code : undefined;
-	const why = code && whyWords(code, target);
+	// A code or a link is no name to call a computer by.
+	const name = shortCode(target) || target.includes("://") ? m.computers_why_that_computer() : target;
+	const why = code && whyWords(code, name);
 	if (why) return why;
 	const message = typeof e === "string" ? e : typeof w?.message === "string" ? w.message : String(e);
 	return m.computers_add_failed({ why: message });

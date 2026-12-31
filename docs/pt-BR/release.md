@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "f4af12134e30dce56304d63a8a2731448120eaf3"
+source_sha: "bd6479f3a2f3e4c671fdc027cbf01d9f2253655a"
 translation: machine
 ---
 
@@ -196,7 +196,7 @@ Um build leva cerca de 8 minutos e 1.660 créditos (200 por minuto no `m4pro.med
 bun scripts/circleci-mac.ts <full sha> --out mac --minutes 0 --json    # is there a build of this commit? downloads it
 ```
 
-As ferramentas de que um job de versão precisa (`cargo-tauri`, `cargo-xwin`, `cargo-cyclonedx`) são os binários que os seus projetos publicam, fixados por sha256 em `scripts/release-tools.ts`. Depois de uma nova versão do `tauri-cli` em `scripts/setup.ts`, `bun scripts/release-tools.ts --pins cargo-tauri <version>` imprime as linhas para colar.
+O `cargo-tauri` e o `cargo-cyclonedx` são os binários que os seus projetos publicam, fixados por sha256 em `scripts/release-tools.ts`; o `cargo-xwin` é compilado no job, na versão que o `release.yml` diz, porque o binário publicado descompacta o SDK do Windows bem mais devagar. Depois de uma nova versão do `tauri-cli` em `scripts/setup.ts`, `bun scripts/release-tools.ts --pins cargo-tauri <version>` imprime as linhas para colar.
 
 ### Instalador do Windows (`Atlas-Setup.exe`)
 

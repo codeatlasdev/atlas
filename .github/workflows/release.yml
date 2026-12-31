@@ -37,6 +37,9 @@ env:
   # A build-only run names its files after a throwaway valid prerelease version (the Arch package version is
   # rendered from it) and builds the dispatched commit; a release builds the tag.
   TAG: ${{ inputs.build_only && format('v0.0.0-alpha.{0}', github.run_number) || inputs.tag || github.ref_name }}
+  # Compiled in the job, unlike the tools of scripts/release-tools.ts: the binary its project publishes is linked with musl
+  # and unpacks the Windows SDK 9 to 14 minutes slower (two runs of 2026-12-31).
+  CARGO_XWIN_VERSION: "0.25.0"
   REF: ${{ inputs.build_only && github.sha || inputs.commit || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
 concurrency:
@@ -610,7 +613,7 @@ jobs:
 
       - name: Build CLI
         run: |
-          bun scripts/release-tools.ts cargo-xwin
+          cargo install cargo-xwin --version "$CARGO_XWIN_VERSION" --locked
           cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p atlas-cli
 
       # Only the app binary here (--no-bundle): the NSIS installer is packed later, from the signed files.
@@ -839,15 +842,9 @@ jobs:
           name: ${{ needs.sign-installer.result == 'success' && 'windows-installer-signed' || 'windows-installer' }}
           path: payload/
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-
       - name: Build Atlas-Setup
         run: |
-          bun scripts/release-tools.ts cargo-xwin
+          cargo install cargo-xwin --version "$CARGO_XWIN_VERSION" --locked
           T=x86_64-pc-windows-msvc
           NSIS="$(ls "$PWD"/payload/*-setup.exe)"
           ATLAS_SETUP_PAYLOAD="$NSIS" cargo xwin build --release --locked --target "$T" -p atlas-setup

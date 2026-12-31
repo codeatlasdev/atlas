@@ -194,7 +194,7 @@ A build takes about 8 minutes and 1,660 credits (200 a minute on `m4pro.medium`)
 bun scripts/circleci-mac.ts <full sha> --out mac --minutes 0 --json    # is there a build of this commit? downloads it
 ```
 
-The tools a release job needs (`cargo-tauri`, `cargo-xwin`, `cargo-cyclonedx`) are the binaries their projects publish, pinned by sha256 in `scripts/release-tools.ts`. After a new `tauri-cli` version in `scripts/setup.ts`, `bun scripts/release-tools.ts --pins cargo-tauri <version>` prints the lines to paste.
+`cargo-tauri` and `cargo-cyclonedx` are the binaries their projects publish, pinned by sha256 in `scripts/release-tools.ts`; `cargo-xwin` is compiled in the job at the version `release.yml` names, because its published binary unpacks the Windows SDK far slower. After a new `tauri-cli` version in `scripts/setup.ts`, `bun scripts/release-tools.ts --pins cargo-tauri <version>` prints the lines to paste.
 
 ### Windows installer (`Atlas-Setup.exe`)
 

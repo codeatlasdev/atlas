@@ -34,14 +34,6 @@ export const TOOLS: Record<string, Tool> = {
       "darwin-arm64": ["cargo-cyclonedx-aarch64-apple-darwin.tar.xz", "4c39e13494d51c9d7f63e2923e7afdb5648a7a806a9ed7684dbe3786d2e2d1da"],
     },
   },
-  "cargo-xwin": {
-    version: "0.25.0",
-    repo: "rust-cross/cargo-xwin",
-    tag: "v",
-    assets: {
-      "linux-x64": ["cargo-xwin-v0.25.0.x86_64-unknown-linux-musl.tar.gz", "0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85"],
-    },
-  },
 };
 
 export const sha256 = (bytes: ArrayBuffer | Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");

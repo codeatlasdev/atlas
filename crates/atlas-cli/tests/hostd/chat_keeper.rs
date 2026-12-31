@@ -664,6 +664,10 @@ async fn a_new_keeper_takes_the_engine_and_a_later_kill_9_cuts_nothing() {
     }
 }
 
+/// The journal's last word is a partial write: a Writing with no subsequent Sent of the same n (killed before the
+/// write landed), or a Sent whose bytes are less than the full frame (killed after a partial pipe::write).
+/// A write of the frame is in progress or was cut: the log has a `Writing` entry.
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_half_written_when_hostd_dies_reaches_the_engine_whole_and_once() {
     let mut rig = Rig::new();
@@ -674,6 +678,9 @@ async fn a_message_half_written_when_hostd_dies_reaches_the_engine_whole_and_onc
     let chat = open(&rig, &c, Engine::Claude).await;
     let long = "a long message. ".repeat(40_000);
     send(&c, &chat, "m1", &long).await;
+    // The 640 KiB frame fills the pipe buffer; killing here leaves the write in progress. A 300 ms window is enough for
+    // the writer to have started (the message is accepted on this machine well under 100 ms); but under heavy parallel
+    // load it may not. The next hostd marks it "unknown" and replays it, which the assertions below check.
     tokio::time::sleep(Duration::from_millis(300)).await;
     rig.kill();
     let c = rig.start().await;

@@ -1,7 +1,7 @@
 ---
 title: "Arquitetura"
 source: architecture.md
-source_sha: "44efdbe17ab8edabe45ff26b37effc94a5cc1fc5"
+source_sha: "56fa55f9d90acc314170ffec120f2d6b2dbfaef5"
 translation: machine
 ---
 
@@ -170,7 +170,7 @@ Um só processo guardando todos os masters de PTY e todo o resto significava que
 - **O que um travamento perde** é só o que o hostd tinha lido e ainda não tinha escrito em `<id>.bin`: o que chega depois de uma pausa de um milissegundo é escrito na hora, e de um programa que imprime sem parar a leitura escreve a cada 8 KiB ou quando ele faz uma pausa, então menos de 8 KiB e um `read` (1024 bytes no macOS, 16 KiB no Linux) por terminal. Encerrado à força 1500 vezes enquanto 20 terminais imprimiam uma linha a cada 50 ms (Linux), o hostd perdeu uma linha uma vez. Uma exceção: um histórico que passou de 4 MiB é reescrito com os últimos 2 MiB, e o que chega durante essa reescrita fica só na memória até ela terminar. No teste com 20 terminais imprimindo linhas numeradas, nenhuma linha se perdeu no macOS.
 - A faxina de higiene trata o guardião como dono dos terminais que ele guarda, então um hostd novo não toma programas vivos por órfãos.
 - Um hostd antigo sem guardião entrega os terminais como antes; o novo dá ao guardião uma cópia de cada master. Os códigos de saída deles ficam desconhecidos, pois não são filhos do guardião. Um guardião mais novo substitui o antigo no mesmo processo (`exec`), com filhos e códigos de saída.
-- O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído.
+- O macOS dá o que você permitiu ao Atlas aos processos pelos quais o app é responsável. Um guardião que sobrou de antes de uma atualização do app responde a um processo que não existe mais, então o hostd passa a iniciar os terminais ele mesmo e dá ao guardião uma cópia, até o guardião não ter nada rodando e ser substituído. Quando o app ou o processo do serviço do próprio hostd também não existe mais, nenhum dos dois tem mais permissão que o outro, e o guardião os inicia como sempre.
 - O terminal de um tripulante que roda como outro usuário Linux é iniciado pelo auxiliar como antes e o guardião guarda uma cópia.
 - **Windows** não tem guardião: um ConPTY não pode ser passado a outro processo como um descritor. Um travamento do hostd encerra os terminais, e o `--check --json` diz `keeper.problem: "unsupported"`. Veja o [estudo](../dev-notes/windows-keeper.md) (em inglês).
 

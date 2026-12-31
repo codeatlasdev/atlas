@@ -258,6 +258,19 @@ async fn a_hostd_started_the_old_way_moves_into_the_service_and_keeps_its_termin
         "responsible after its supervisor died: {:?} (supervisor was {supervisor}, hostd {next})",
         responsible(next as u32)
     );
+    // Its keeper lost the same supervisor, so nothing it starts is allowed less: until that upgrade it goes on starting
+    // the programs, or a crash of hostd would take every new chat's turn with it.
+    std::fs::remove_file(s.dir.join("pid")).unwrap();
+    let (_, later) = counter(&c, &s.dir).await;
+    let ps = Command::new("ps")
+        .args(["-o", "ppid=", "-p", &later.to_string()])
+        .output()
+        .unwrap();
+    let parent: u32 = String::from_utf8_lossy(&ps.stdout).trim().parse().unwrap();
+    assert_eq!(Some(parent), atlas_host::keeper::pid(&s.dir));
+    // Said of hostd, not of the terminal the question is asked in, which answers to another app.
+    let check = s.check();
+    assert_eq!(check["keeper"]["chats_survive"], true, "{check}");
     c.call("upgrade", json!({"exe": BIN})).await.unwrap();
     let c = connect_retry(&s.dir, next).await;
     let (_, next, _) = s.info().await;

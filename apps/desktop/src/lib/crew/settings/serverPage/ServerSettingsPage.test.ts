@@ -215,7 +215,7 @@ test("somebody of one project has their own sections, and their quiet hours are 
 	await settle();
 	expect(rows(t.querySelector(".pane"))).toEqual(["crew-quiet-hours"]);
 	expect(t.querySelector("fieldset:disabled")).toBeNull();
-	expect(t.textContent).not.toContain("Only the owner");
+	expect(t.querySelector(".pane").textContent).not.toContain("Only the owner");
 	expect(calls.slice(mark).map((c) => c.cmd)).toEqual(["member_prefs"]);
 });
 

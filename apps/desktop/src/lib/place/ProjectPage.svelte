@@ -58,6 +58,7 @@
 	import WorkRow from "#lib/place/WorkRow.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
+	import { mail } from "#lib/mail/mail.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { openAgents, pastSessions, showTab } from "#lib/stores/openAgents.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -137,7 +138,7 @@
 	// What the crew did arrives above the worktrees: they are drawn once it is in, so they never jump.
 	let settled = $state(false);
 	$effect(() => {
-		if (first.done && !(mates.length && crew.boardLoading)) settled = true;
+		if (first.done && !(mates.length && (crew.boardLoading || !mail.asked))) settled = true;
 	});
 
 	let nextOpen = $state(false);
@@ -481,16 +482,15 @@
 							{/if}
 						</section>
 					{/if}
-					{#if settled && store.projects.some((p) => p.parent === project.id)}
-						<Lazy load={() => import("#lib/place/ProjectWorktrees.svelte")} props={{ project }} />
-					{/if}
-
-					<!-- Last: the messages are read after the page stands, and push nothing under them. -->
+					<!-- The messages are read after the page stands; the worktrees wait for them, so nothing is pushed. -->
 					{#if mates.length}
 						<Lazy
 							load={() => import("#lib/place/ProjectTalk.svelte")}
 							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}
 						/>
+					{/if}
+					{#if settled && store.projects.some((p) => p.parent === project.id)}
+						<Lazy load={() => import("#lib/place/ProjectWorktrees.svelte")} props={{ project }} />
 					{/if}
 				{/if}
 			</div>

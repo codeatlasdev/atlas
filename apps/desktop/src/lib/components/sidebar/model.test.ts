@@ -3,17 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import prViewOpen from "#lib/__fixtures__/gh/pr-view-open.json";
 import { m } from "#lib/i18n/m.ts";
-import {
-	childrenOf,
-	matches,
-	prChip,
-	stepLabel,
-	strongest,
-	placeOf,
-	UNUSED_AFTER_MS,
-	branchHint,
-	twinHint,
-} from "./model.ts";
+import { childrenOf, matches, prChip, stepLabel, placeOf, UNUSED_AFTER_MS, twinHint } from "./model.ts";
 
 const p = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
@@ -35,21 +25,11 @@ test("childrenOf keeps only the repo's worktrees, pinned first", () => {
 	expect(childrenOf(rows, "a").map((r) => r.id)).toEqual(["c", "b"]);
 });
 
-test("matches hides archived rows unless shown, and filters on name/branch/worktree/root", () => {
-	const row = p("api", { branch: "feat/x" });
-	expect(matches(row, { name: "w", archived: true }, "", false)).toBe(false);
-	expect(matches(row, { name: "w", archived: true }, "", true)).toBe(true);
-	expect(matches(row, undefined, "  FEAT ", false)).toBe(true);
-	expect(matches(row, { name: "scratch", archived: false }, "scr", false)).toBe(true);
-	expect(matches(row, undefined, "/r/api", false)).toBe(true);
-	expect(matches(row, undefined, "nope", false)).toBe(false);
-});
-
-test("strongest picks blocked over waiting over working over done over idle", () => {
-	expect(strongest([])).toBeNull();
-	expect(strongest(["idle", "done"])).toBe("done");
-	expect(strongest(["working", "waiting", "idle"])).toBe("waiting");
-	expect(strongest(["done", "blocked"])).toBe("blocked");
+test("an empty filter passes, and any of the texts is enough", () => {
+	expect(matches("", null)).toBe(true);
+	expect(matches("  FEAT ", "api", "feat/x")).toBe(true);
+	expect(matches("/r/api", null, "/r/api")).toBe(true);
+	expect(matches("nope", "api", undefined)).toBe(false);
 });
 
 // `worktree://progress` sends the step as a bare id from `create.rs`; every one of them must read as a phrase, not as the id.
@@ -97,10 +77,4 @@ test("only projects that share a name say which folder they are in", () => {
 	expect(twinHint(a, [a, b, c, wt])).toBe("client");
 	expect(twinHint(b, [a, b, c, wt])).toBe("fork");
 	expect(twinHint(c, [a, b, c, wt])).toBeNull();
-});
-
-test("a branch that repeats the worktree's name is left out", () => {
-	expect(branchHint("main", "main")).toBeNull();
-	expect(branchHint("ana/fix-login", "fix-login")).toBeNull();
-	expect(branchHint("release", "fix-login")).toBe("release");
 });

@@ -33,7 +33,6 @@
 	"shell_commands_group_project": "Group heading of the command palette for the current project's services and actions.",
 	"shell_commands_group_recent_chats": "Group heading of the jump palette for the chats and terminals used last.",
 	"shell_commands_group_recent_commands": "Group heading of the command palette for the commands used last.",
-	"shell_commands_group_recent_worktrees": "Group heading of the jump palette for the worktrees used last.",
 	"shell_commands_group_symbols": "Group heading of the go-to-symbol palette.",
 	"shell_commands_help": {
 		"description": "Command palette command that opens the keyboard shortcuts sheet."

@@ -123,7 +123,7 @@ const session = (over = {}) => ({
 test("agents tab, nothing yet: says what the panel is for and how to start", async () => {
 	render();
 	await settle();
-	expect(text()).toContain("Sessions of agents you run in this worktree");
+	expect(text()).toContain("Sessions of agents you run in this project");
 	const start = button(/New agent session/);
 	expect(start).toBeTruthy();
 	// The keymap's own label of the command (a user remap shows too); the platform spelling is edgePeek.test.ts's.
@@ -169,7 +169,7 @@ test("agents tab, populated: the agents running here with their state and last w
 		},
 		{
 			id: "t3",
-			worktreeId: "other",
+			worktreeId: "another-project",
 			groupId: "g",
 			kind: "terminal",
 			label: "omp",
@@ -200,7 +200,7 @@ test("agents tab, populated: the agents running here with their state and last w
 	render();
 	await settle();
 	const rows = [...target.querySelectorAll("[data-live-agent]")];
-	expect(rows.map((r) => r.getAttribute("data-live-agent"))).toEqual(["t2", "t1"]); // needs you first; t3 is another worktree
+	expect(rows.map((r) => r.getAttribute("data-live-agent"))).toEqual(["t2", "t1"]); // needs you first; t3 is another project's
 	expect(rows[0].textContent).toContain("Waiting for you");
 	expect(rows[0].textContent).toContain("Apply the patch?");
 	expect(rows[1].textContent).toContain("Working");

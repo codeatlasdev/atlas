@@ -20,8 +20,7 @@ afterEach(() => mock.restore());
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { handleContextAction, handleGroupAction, handleMode, togglePauseAll, pauseSummary, pauseSwitch } =
-	await import("./actions.svelte.ts");
+const { handleContextAction, handleGroupAction, handleMode } = await import("./actions.svelte.ts");
 const { crewNav } = await import("./navigate.svelte.ts");
 const { firstMate } = await import("./firstMate.svelte.ts");
 const { toast } = await import("@codeatlasdev/ui");
@@ -118,101 +117,6 @@ test("archive asks only for a crewmate at work and sends nothing on no; an idle 
 test("a refusal of the crew server is said, not thrown", async () => {
 	spyOn(crew, "setStatus").mockRejectedValue(new Error("crewmate c1 is archived"));
 	await handleContextAction("h1", "c1", "pause");
-});
-
-// "Pause all" cancels every running task: it asks first when something runs, includes this computer when it holds a crew,
-// tries every server and says in one toast which paused and which did not.
-const twoServers = (working) => {
-	crew.servers = [
-		{ key: "", name: "This computer", ok: true, conn: "ok", crewmates: [] },
-		{
-			key: "ssh:atlas-crew@a",
-			name: "atlas-crew@a",
-			ok: true,
-			conn: "ok",
-			crewmates: [
-				{
-					id: "c1",
-					name: "Nami",
-					state: working ? "working" : "idle",
-					running_task: working ? { id: "t" } : undefined,
-				},
-			],
-		},
-		{ key: "ssh:atlas-crew@b", name: "atlas-crew@b", ok: true, conn: "ok", crewmates: [] },
-		{ key: "ssh:atlas-crew@down", name: "atlas-crew@down", ok: false, conn: "unreachable", crewmates: [] },
-	];
-};
-
-test("pause all asks first when a task is running and pauses nothing on no; an unreachable server and an empty this-computer are left out", async () => {
-	twoServers(true);
-	const paused = [];
-	spyOn(crew, "pauseServer").mockImplementation(async (k) => void paused.push(k));
-	const pending = togglePauseAll();
-	await Promise.resolve();
-	expect(ask.current.destructive).toBe(true);
-	expect(ask.current.title ?? ask.current.message ?? JSON.stringify(ask.current)).toContain(
-		"1 running task is cancelled",
-	);
-	ask.current.resolve(false);
-	await pending;
-	expect(paused).toEqual([]);
-
-	const again = togglePauseAll();
-	await Promise.resolve();
-	ask.current.resolve(true);
-	await again;
-	expect(paused).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
-});
-
-test("pause all with nothing running pauses at once, this computer included once it holds a crew, and one failing server does not stop the others", async () => {
-	twoServers(false);
-	crew.servers[0].crewmates = [{ id: "l1", name: "Local", state: "idle" }];
-	const paused = [];
-	spyOn(crew, "pauseServer").mockImplementation(async (k) => {
-		if (k === "ssh:atlas-crew@b") throw new Error("hostd is restarting");
-		paused.push(k);
-	});
-	const errors = [];
-	spyOn(toast, "error").mockImplementation((t) => void errors.push(t));
-	const asked = ask.current;
-	await togglePauseAll();
-	expect(ask.current).toBe(asked);
-	expect(paused).toEqual(["", "ssh:atlas-crew@a"]);
-	expect(errors).toEqual(["Paused This computer, a, but not b: hostd is restarting"]);
-});
-
-// Reported on #1364: Pause all tried every server that answers, so on one this person only joined (a viewer device, or a
-// member who is not the owner) it failed with a refusal toast after the others had paused. It acts on the servers they may.
-test("pause all leaves out a server this device may not act on, and resume all too", async () => {
-	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	twoServers(false);
-	crew.servers = [
-		...crew.servers,
-		{ key: IROH, name: "Ship", ok: true, conn: "ok", crewmates: [], device: { scopes: ["read"] } },
-	];
-	const paused = [];
-	spyOn(crew, "pauseServer").mockImplementation(async (k) => void paused.push(k));
-	await togglePauseAll();
-	expect(paused).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
-	expect(pauseSwitch().targets.map((h) => h.key)).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
-
-	crew.servers = crew.servers.map((h) => (h.key === IROH ? { ...h, paused: true } : h));
-	const resumed = [];
-	spyOn(crew, "resumeServer").mockImplementation(async (k) => void resumed.push(k));
-	expect(pauseSwitch()).toMatchObject({ resuming: true, targets: [] });
-	await togglePauseAll();
-	expect(resumed).toEqual([]);
-});
-
-test("the summary names the servers that did and did not, in both directions", () => {
-	const servers = [{ name: "atlas-crew@a" }, { name: "atlas-crew@b" }];
-	const ok = { status: "fulfilled" };
-	const bad = { status: "rejected", reason: new Error("nope") };
-	expect(pauseSummary(false, servers, [ok, ok])).toEqual({ ok: true, text: "Paused a, b" });
-	expect(pauseSummary(true, servers, [ok, ok])).toEqual({ ok: true, text: "Resumed a, b" });
-	expect(pauseSummary(false, servers, [bad, bad])).toEqual({ ok: false, text: "Couldn't pause a, b: nope" });
-	expect(pauseSummary(true, servers, [ok, bad])).toEqual({ ok: false, text: "Resumed a, but not b: nope" });
 });
 
 // F7: a refused delete (the crew server rejected it) was an unhandled promise rejection, the one menu action with no

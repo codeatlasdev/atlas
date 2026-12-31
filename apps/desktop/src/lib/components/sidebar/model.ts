@@ -1,7 +1,6 @@
-/** Pure sidebar rules: which worktrees pass the filter, child ordering, strongest agent state, row labels. */
+/** Pure sidebar rules: what passes the filter, where a project sits, and the words of its worktrees. */
 
 import { m } from "#lib/i18n/m.ts";
-import type { AgentState } from "#lib/stores/agents.svelte.ts";
 
 /** What the rules need to know about a project row. */
 interface Row {
@@ -13,42 +12,21 @@ interface Row {
 	pinned: boolean;
 }
 
-/** Worktree facts the filter looks at. */
-interface Wt {
-	name: string;
-	archived: boolean;
-}
-
 /** Linked worktrees of `repoId`, pinned first (stable otherwise). `sorted` is the store's order. */
 export function childrenOf<P extends Row>(sorted: P[], repoId: string): P[] {
 	return sorted.filter((p) => p.parent === repoId).sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/** Does the row survive the filter text and the "show archived" toggle? */
-export function matches(p: Row, w: Wt | undefined, filter: string, showArchived: boolean): boolean {
-	if (w?.archived && !showArchived) return false;
+/** Whether one of the texts has what was typed; all of them pass an empty filter. */
+export function matches(filter: string, ...texts: (string | null | undefined)[]): boolean {
 	const q = filter.trim().toLowerCase();
-	return !q || [p.name, p.branch ?? "", w?.name ?? "", p.root].some((x) => x.toLowerCase().includes(q));
-}
-
-/** Below this many, a line that stands for the others saves nothing. */
-const FOLD_FROM = 4;
-
-/** The rows somebody uses, and the others: with sixty worktrees, a list of all of them hides the three that matter. */
-export function foldUnused<P>(rows: P[], used: (row: P) => boolean): { shown: P[]; folded: P[] } {
-	const folded = rows.filter((r) => !used(r));
-	return folded.length < FOLD_FROM ? { shown: rows, folded: [] } : { shown: rows.filter(used), folded };
+	return !q || texts.some((x) => !!x && x.toLowerCase().includes(q));
 }
 
 /** The parent folder's name, for a project another one shares its name with; else null. */
 export function twinHint(p: Row, projects: Row[]): string | null {
 	if (!projects.some((o) => o.id !== p.id && !o.parent && o.name === p.name)) return null;
 	return p.root.split(/[\\/]/).at(-2) || null;
-}
-
-/** A branch that only repeats the row's name (`user/fix-login` on `fix-login`) says nothing. */
-export function branchHint(branch: string | null | undefined, label: string): string | null {
-	return branch && branch !== label && !branch.endsWith(`/${label}`) ? branch : null;
 }
 
 /** A project nobody touched for this long moves to the "Not used lately" group. */
@@ -65,13 +43,6 @@ export function placeOf(
 ): "live" | "unused" | "gone" {
 	if (p.missing) return "gone";
 	return !p.pinned && !p.running && now - lastActive > UNUSED_AFTER_MS ? "unused" : "live";
-}
-
-const GLYPH_ORDER: AgentState[] = ["blocked", "waiting", "working", "done", "idle"];
-
-/** Strongest agent state among a set of states, or null when there are none. */
-export function strongest(states: AgentState[]): AgentState | null {
-	return GLYPH_ORDER.find((s) => states.includes(s)) ?? null;
 }
 
 /**

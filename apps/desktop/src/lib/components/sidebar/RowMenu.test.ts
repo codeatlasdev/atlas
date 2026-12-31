@@ -20,7 +20,7 @@ const { default: Harness } = await import("../../../../test/RowMenuHarness.svelt
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
-const { default: WorktreeRow } = await import("./WorktreeRow.svelte");
+const { default: WorktreeLine } = await import("../../place/WorktreeLine.svelte");
 const { until } = await import("../../../../test/until.ts");
 
 let done: (() => void) | undefined;
@@ -74,7 +74,7 @@ test("Create a crewmate for this project opens the recruit conversation with the
 	});
 });
 
-test("right-click on a worktree row opens the menu of its … button", async () => {
+test("right-click on a worktree line opens the menu of its … button", async () => {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const p = {
@@ -85,12 +85,13 @@ test("right-click on a worktree row opens the menu of its … button", async () 
 		running: false,
 		pinned: false,
 	};
-	ws.doc.worktrees = [{ id: "w9", repoId: "p1", path: p.root, name: "fix" }];
-	const app = flushSync(() => mount(WorktreeRow, { target, props: { p } }));
+	ws.doc.worktrees = [{ id: "w9", repoId: "p1", path: p.root, name: "fix", lastActivityAt: 1 }];
+	const props = { p, open: [], kept: null, onhover: () => {} };
+	const app = flushSync(() => mount(WorktreeLine, { target, props }));
 	done = () => (unmount(app), target.remove());
 
 	const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-	target.querySelector(".item").dispatchEvent(ev);
+	target.querySelector(".line").dispatchEvent(ev);
 	flushSync();
 	await tick();
 	expect(ev.defaultPrevented).toBe(true);

@@ -1,6 +1,6 @@
 <!--
-	The computers of this person on "Computers and servers": one list with this one first, who may enter here and the SSH
-	hosts saved before. Adding one and showing a code for this one are dialogs, opened from the page.
+	The computers of this person on "Computers and servers": one list with this one first, who may enter here and the saved
+	SSH hosts that are no machine of the list. Adding one and showing a code for this one are dialogs, opened from the page.
 -->
 <script module lang="ts">
 	import { listen as hear } from "@tauri-apps/api/event";
@@ -50,7 +50,7 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { Alert, Button, Dialog, DropdownMenuItem, Spinner, StatusChip, toast } from "@codeatlasdev/ui";
-	import { Check, Copy, Ellipsis, Pencil, Settings, Trash2 } from "@lucide/svelte";
+	import { Check, Copy, Pencil, Settings, Trash2 } from "@lucide/svelte";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { coded } from "#lib/hostText.ts";
@@ -61,7 +61,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
-	import { openAgents, showAgent, type OpenAgent } from "#lib/stores/openAgents.ts";
+	import { openAgents, showTab, type OpenAgent } from "#lib/stores/openAgents.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -72,7 +72,9 @@
 	import CodeField from "#lib/components/pairing/CodeField.svelte";
 	import ShortCode from "#lib/components/pairing/ShortCode.svelte";
 	import { recognize } from "#lib/components/pairing/recognize.ts";
-	import RowMore from "#lib/components/RowMore.svelte";
+	import HostItems from "#lib/computers/HostItems.svelte";
+	import MachineMore from "#lib/computers/MachineMore.svelte";
+	import { ssh } from "#lib/computers/sshHosts.svelte.ts";
 	import SshHosts from "#lib/place/SshHosts.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime, list, relativeTime } from "#lib/i18n/fmt.ts";
@@ -84,6 +86,7 @@
 		ADD_STEPS,
 		addFailure,
 		engineName,
+		isAddressOf,
 		osName,
 		rowHint,
 		shownLink,
@@ -92,8 +95,8 @@
 	} from "#lib/computers/view.ts";
 	import type { Access, Computer } from "#lib/computers/types.ts";
 
-	/** What the page puts under the list, above what is read after it. */
-	let { children }: { children?: Snippet } = $props();
+	/** What the page puts under the list, above what is read after it: the servers, which share these two acts. */
+	let { children }: { children?: Snippet<[(alias: string) => void, (c: Computer) => void]> } = $props();
 
 	const clock = useNow(1000);
 
@@ -128,7 +131,10 @@
 	const suggestions = $derived(aliases.filter((a) => !computers.list.some((c) => c.ssh === a)).slice(0, 6));
 	const adding = $derived(page.adding);
 	const share = $derived(page.share);
-	const others = $derived(computers.list.filter((c) => !c.here));
+	/** A computer added by a server's address is that server's card. */
+	const others = $derived(
+		computers.list.filter((c) => !c.here && !(c.ssh && crew.servers.some((h) => isAddressOf(h.key, c.ssh!)))),
+	);
 	const mine = $derived(computers.list.find((c) => c.here));
 	const theirs = (id: string) => openAgents().filter((a) => ws.worktree(a.at)?.computer === id);
 	const ours = $derived(openAgents().filter((a) => !computers.elsewhere(ws.worktree(a.at)?.computer)));
@@ -264,7 +270,7 @@
 				</button>
 			{/each}
 			{#each open.slice(0, Math.max(0, SHOWN - mates.length)) as a (a.tab.id)}
-				<button type="button" class="chip" title={a.name} onclick={() => showAgent(a.tab)}>
+				<button type="button" class="chip" title={a.name} onclick={() => showTab(a.tab)}>
 					<AgentLogo agent={a.agent} size={13} /><span>{a.name}</span>
 				</button>
 			{/each}
@@ -296,8 +302,7 @@
 					{m.computers_share_show_here()}
 				</Button>
 			{/if}
-			<RowMore label={m.computers_more({ name: mine?.name || hostname })} class="computer-more">
-				{#snippet icon()}<Ellipsis size={14} />{/snippet}
+			<MachineMore label={m.computers_more({ name: mine?.name || hostname })}>
 				{#if mine}
 					<DropdownMenuItem onclick={() => void rename(mine)}>
 						{#snippet icon()}<Pencil />{/snippet}
@@ -308,7 +313,7 @@
 					{#snippet icon()}<Settings />{/snippet}
 					{m.shell_commands_settings()}
 				</DropdownMenuItem>
-			</RowMore>
+			</MachineMore>
 		</div>
 	</div>
 	{#each others as c (c.id)}
@@ -322,6 +327,7 @@
 				</div>
 				<span class="facts">{facts(c, theirs(c.id))}</span>
 				{#if hint}<span class="why">{hint}</span>{/if}
+				{#if c.ssh && ssh.tests[c.ssh]}<span class="facts" role="status">{ssh.tests[c.ssh]}</span>{/if}
 				{@render who(theirs(c.id), [])}
 			</div>
 			<div class="side">
@@ -329,8 +335,7 @@
 				{#if shownLink(c, clock.now) === "away"}
 					<Button size="sm" variant="outlined" onclick={() => retry(c.id)}>{m.computers_try_again()}</Button>
 				{/if}
-				<RowMore label={m.computers_more({ name: c.name })} class="computer-more">
-					{#snippet icon()}<Ellipsis size={14} />{/snippet}
+				<MachineMore label={m.computers_more({ name: c.name })}>
 					<DropdownMenuItem onclick={() => void rename(c)}>
 						{#snippet icon()}<Pencil />{/snippet}
 						{m.common_action_rename()}
@@ -339,7 +344,8 @@
 						{#snippet icon()}<Trash2 />{/snippet}
 						{m.common_action_remove()}
 					</DropdownMenuItem>
-				</RowMore>
+					{#if c.ssh && ssh.saved.includes(c.ssh)}<HostItems alias={c.ssh} />{/if}
+				</MachineMore>
 			</div>
 		</div>
 	{/each}
@@ -348,7 +354,7 @@
 	{/if}
 </Group>
 
-{@render children?.()}
+{@render children?.(addHost, (c) => void remove(c))}
 
 {#if access.length}
 	<Group title={m.computers_access_title()}>
@@ -592,20 +598,6 @@
 		flex: none;
 		/* A long state ("Fora do ar desde 14:02") stays on one line; the name gives way. */
 		white-space: nowrap;
-	}
-	.side :global(.computer-more) {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 26px;
-		height: 26px;
-		border: 0;
-		border-radius: 6px;
-		background: none;
-		color: var(--ca-text-secondary);
-	}
-	.side :global(.computer-more:hover) {
-		background: var(--ca-action-hover);
 	}
 	.add,
 	.share {

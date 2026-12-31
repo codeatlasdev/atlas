@@ -114,7 +114,7 @@ beforeEach(() => {
 	disk = "one\n";
 	invoked.length = 0;
 	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
-	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/tmp/w", name: "w", isMain: true }];
 	ws.select("w");
 	ws.view = "worktree";
 	app = mount(PaneTreeHarness, { target, props: { id: "w" } });

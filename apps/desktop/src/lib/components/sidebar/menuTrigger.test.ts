@@ -18,7 +18,7 @@ function styles(file: string) {
 describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs from", () => {
 	test("stays on the page while its menu is open, and only then without the pointer", async () => {
 		const sidebar = styles("../Sidebar.svelte");
-		const rows = { project: styles("ProjectHead.svelte"), item: styles("WorktreeRow.svelte") };
+		const rows = { project: styles("ProjectHead.svelte"), work: styles("WorkItem.svelte") };
 		const row = ([name, { scope }]) =>
 			["true", "false"]
 				.map(
@@ -35,8 +35,8 @@ describe.skipIf(process.platform !== "darwin")("the button a row's menu hangs fr
 		expect(shown).toEqual({
 			"project-true": true,
 			"project-false": false,
-			"item-true": true,
-			"item-false": false,
+			"work-true": true,
+			"work-false": false,
 		});
 	}, 20_000); // Longer than the deadline of test/webkit.ts, whose error names the step.
 });

@@ -134,7 +134,7 @@ describe("stateFromSettings: onboarding state when settings could not be read", 
 
 describe("shortcut sheet", () => {
 	const cmds = [
-		{ id: "atlas::Jump", label: "Jump to worktree or terminal" },
+		{ id: "atlas::Jump", label: "Jump to a chat, terminal or project" },
 		{ id: "workspace::ToggleLeftDock", label: "Toggle left dock" },
 		{ id: "pane::SplitRight", label: "Split right" },
 		{ id: "atlas::Logs", label: "Logs" },

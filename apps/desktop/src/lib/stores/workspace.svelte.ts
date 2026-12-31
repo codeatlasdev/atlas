@@ -6,9 +6,19 @@ import { registerFact } from "#lib/errors/facts.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { host, type PtySummary } from "#lib/host.ts";
-import { firstMovable, mruNext, pinned, pinnedFirst, pushClosed, snapshot, tabAt } from "#lib/stores/tabs.ts";
-import { clampRatio, leaves, removeLeaf, splitAt, splitLeaf } from "#lib/stores/layout.ts";
+import {
+	firstMovable,
+	mruNext,
+	pinned,
+	pinnedFirst,
+	pushClosed,
+	snapshot,
+	tabAt,
+	type ClosedTab,
+} from "#lib/stores/tabs.ts";
+import { clampRatio, leaves, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
+import { dropIfEmpty, homeOf, rehome, sweepWindow, unplace, windowTabs } from "#lib/stores/windows.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
 import { WorkspacePersist } from "#lib/stores/workspacePersist.svelte.ts";
 import { tabTitle } from "#lib/title.ts";
@@ -26,7 +36,7 @@ import {
 export type { DiffComment, Layout, Tab, Worktree } from "#lib/stores/workspaceTypes.ts";
 export { leaves } from "#lib/stores/layout.ts";
 
-const RECENT_TABS = 6;
+const RECENT_TABS = 20;
 const FEED_MAX = 500;
 
 export const uid = () => crypto.randomUUID();
@@ -60,6 +70,8 @@ class Workspace {
 	#persist = new WorkspacePersist(this);
 	/** Ptys killed by closing their tab that have not reported their exit yet: their last events are ignored. */
 	#closing = new Set<string>();
+	/** Told when the focus moved to a tab of another copy of the project, which is now the one looked at. */
+	onLook: ((worktreeId: string) => void) | undefined;
 
 	get selected(): Worktree | undefined {
 		return this.doc.worktrees.find((w) => w.id === this.doc.selected);
@@ -77,8 +89,37 @@ class Workspace {
 		return this.doc.groups.find((g) => g.id === id);
 	}
 
+	/** The window of tabs of the project a worktree belongs to (`windows.ts`). */
+	home(worktreeId: string): string {
+		return homeOf(this.doc, worktreeId);
+	}
+
+	/** The tabs that run in this copy. */
 	tabsOf(worktreeId: string) {
 		return this.doc.tabs.filter((t) => t.worktreeId === worktreeId);
+	}
+
+	/** Every tab of the project's window, whichever copy it runs in. */
+	tabsIn(worktreeId: string) {
+		return windowTabs(this.doc, this.home(worktreeId));
+	}
+
+	/** In front in one of the panes of the project looked at: two copies of it can be side by side. */
+	inFront(t: Tab): boolean {
+		const selected = this.doc.selected;
+		if (!selected || this.home(selected) !== this.home(t.worktreeId)) return false;
+		return this.group(t.groupId)?.activeTab === t.id;
+	}
+
+	/** In front, and no page over it. */
+	onScreen(t: Tab): boolean {
+		return this.view === "worktree" && this.inFront(t);
+	}
+
+	/** Another copy of the project looked at: what opens there by itself waits behind the tab in front. */
+	behind(worktreeId: string): boolean {
+		const selected = this.doc.selected;
+		return !!selected && selected !== worktreeId && this.home(selected) === this.home(worktreeId);
 	}
 
 	init() {
@@ -178,72 +219,102 @@ class Workspace {
 
 	upsertWorktree(w: Worktree) {
 		const i = this.doc.worktrees.findIndex((x) => x.id === w.id);
+		const from = this.home(w.id);
 		if (i < 0) this.doc.worktrees.push(w);
 		else this.doc.worktrees[i] = { ...this.doc.worktrees[i], ...w };
+		if (this.home(w.id) === from) return;
+		rehome(this.doc, w.id, from);
+		if (this.doc.selected === w.id) this.select(w.id);
 	}
 
 	removeWorktree(id: string) {
 		// A watched pty is a crewmate's: it keeps running when the worktree goes.
-		const ptys = this.tabsOf(id).flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
+		const gone = this.tabsOf(id);
+		const home = this.home(id);
+		const ptys = gone.flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
 		this.doc.tabs = this.doc.tabs.filter((t) => t.worktreeId !== id);
 		for (const pty of ptys) this.forgetPty(pty);
-		this.doc.groups = this.doc.groups.filter((g) => g.worktreeId !== id);
-		delete this.doc.layouts[id];
-		delete this.doc.focusedGroup[id];
-		delete this.doc.recentTabs[id];
-		delete this.doc.closed[id];
+		unplace(this.doc, home, new Set(gone.map((t) => t.id)));
+		const closed = this.doc.closed[home];
+		if (closed) this.doc.closed[home] = closed.filter((c) => (c.worktreeId ?? home) !== id);
 		delete this.doc.diffComments[id];
 		delete this.doc.commitDrafts[id];
 		this.doc.worktrees = this.doc.worktrees.filter((w) => w.id !== id);
 		this.doc.recentWorktrees = this.doc.recentWorktrees.filter((x) => x !== id);
-		if (this.doc.selected === id) this.doc.selected = this.doc.worktrees[0]?.id ?? null;
+		sweepWindow(this.doc, home);
+		if (this.doc.selected === id)
+			this.doc.selected =
+				(this.doc.worktrees.find((w) => w.id === home) ?? this.doc.worktrees[0])?.id ?? null;
+		this.#follow(this.focusedTab(home));
 	}
 
+	/** Look at a copy of a project: its files, git and services, with the tab last used in it in front. */
 	select(id: string) {
+		this.#look(id);
+		this.ensureLayout(id);
+		this.ensurePanel(id);
+		const now = this.focusedTab(id);
+		if (!now || pinned(now) || now.worktreeId === id) return;
+		const own = this.tabsOf(id).filter((t) => !pinned(t));
+		const last = this.mru(id).find((tab) => own.some((t) => t.id === tab)) ?? own.at(-1)?.id;
+		// Nothing of its own is open: the Panel, which shows the services of the copy looked at.
+		const show = last ?? this.tabsIn(id).find(pinned)?.id;
+		if (show) this.activate(show);
+	}
+
+	#look(id: string) {
 		this.doc.selected = id;
 		this.doc.recentWorktrees = [id, ...this.doc.recentWorktrees.filter((x) => x !== id)].slice(0, 20);
 		const w = this.worktree(id);
-		if (w) {
-			w.lastActivityAt = Date.now();
-			if (document.hasFocus()) w.unread = false;
-		}
-		this.ensureLayout(id);
-		this.ensurePanel(id);
+		if (!w) return;
+		w.lastActivityAt = Date.now();
+		if (document.hasFocus()) w.unread = false;
+	}
+
+	/** The copy looked at is the one the focused tab runs in. The Panel belongs to all of them and moves nothing. */
+	#follow(t: Tab | undefined) {
+		const selected = this.doc.selected;
+		if (!t || !selected || pinned(t) || t.worktreeId === selected) return;
+		if (this.home(selected) !== this.home(t.worktreeId)) return;
+		this.#look(t.worktreeId);
+		this.onLook?.(t.worktreeId);
 	}
 
 	// ---------- layout ----------
 
 	ensureLayout(worktreeId: string): Layout {
-		let l = this.doc.layouts[worktreeId];
+		const home = this.home(worktreeId);
+		let l = this.doc.layouts[home];
 		if (!l || !leaves(l).every((g) => this.group(g))) {
-			const g = this.newGroup(worktreeId);
+			const g = this.newGroup(home);
 			l = { type: "leaf", group: g.id };
-			this.doc.layouts[worktreeId] = l;
-			this.doc.focusedGroup[worktreeId] = g.id;
+			this.doc.layouts[home] = l;
+			this.doc.focusedGroup[home] = g.id;
 		}
 		return l;
 	}
 
-	private newGroup(worktreeId: string): TabGroup {
-		const g: TabGroup = { id: uid(), worktreeId, activeTab: null, order: [] };
+	private newGroup(home: string): TabGroup {
+		const g: TabGroup = { id: uid(), worktreeId: home, activeTab: null, order: [] };
 		this.doc.groups.push(g);
 		return this.doc.groups[this.doc.groups.length - 1];
 	}
 
 	/**
-	 * The group with focus, `undefined` for a worktree with no layout yet. A read: it creates nothing, so it is safe
+	 * The group with focus, `undefined` for a project with no layout yet. A read: it creates nothing, so it is safe
 	 * inside `$derived` and templates. To put something in it, use `openGroup`.
 	 */
 	focusedGroup(worktreeId: string): TabGroup | undefined {
-		const l = this.doc.layouts[worktreeId];
+		const home = this.home(worktreeId);
+		const l = this.doc.layouts[home];
 		if (!l) return undefined;
-		const id = this.doc.focusedGroup[worktreeId];
-		if (id && id === this.doc.bottomGroup[worktreeId] && this.group(id)) return this.group(id);
+		const id = this.doc.focusedGroup[home];
+		if (id && id === this.doc.bottomGroup[home] && this.group(id)) return this.group(id);
 		return this.group(leaves(l).includes(id) ? id : leaves(l)[0]);
 	}
 
-	/** The focused group, creating the worktree's layout when it has none: the target of a new tab or split. */
+	/** The focused group, creating the project's layout when it has none: the target of a new tab or split. */
 	openGroup(worktreeId: string): TabGroup {
 		this.ensureLayout(worktreeId);
 		return this.focusedGroup(worktreeId)!;
@@ -256,23 +327,25 @@ class Workspace {
 
 	focusGroup(groupId: string) {
 		const g = this.group(groupId);
-		if (g) this.doc.focusedGroup[g.worktreeId] = g.id;
+		if (!g) return;
+		this.doc.focusedGroup[g.worktreeId] = g.id;
+		this.#follow(this.tab(g.activeTab));
 	}
 
 	/** The bottom dock's tab group, created on first use. */
 	bottomGroup(worktreeId: string): TabGroup {
-		const g = this.group(this.doc.bottomGroup[worktreeId]);
+		const home = this.home(worktreeId);
+		const g = this.group(this.doc.bottomGroup[home]);
 		if (g) return g;
-		const ng = this.newGroup(worktreeId);
-		this.doc.bottomGroup[worktreeId] = ng.id;
+		const ng = this.newGroup(home);
+		this.doc.bottomGroup[home] = ng.id;
 		return ng;
 	}
 
 	/** Focus the split tree again (the bottom dock was hidden). */
 	focusTree(worktreeId: string) {
 		const l = this.ensureLayout(worktreeId);
-		if (!leaves(l).includes(this.doc.focusedGroup[worktreeId]))
-			this.doc.focusedGroup[worktreeId] = leaves(l)[0];
+		if (!leaves(l).includes(this.doc.focusedGroup[this.home(worktreeId)])) this.focusGroup(leaves(l)[0]);
 	}
 
 	/** Split `groupId`; the new group goes right (`h`) or below (`v`). Returns it. */
@@ -293,29 +366,16 @@ class Workspace {
 	 */
 	sideGroup(worktreeId: string): string | undefined {
 		const from = this.openGroup(worktreeId);
-		const bottom = this.doc.bottomGroup[worktreeId];
+		const home = this.home(worktreeId);
+		const bottom = this.doc.bottomGroup[home];
 		return (
-			rightNeighbor(this.doc.layouts[worktreeId], from.id, (g) => g === bottom) ??
-			this.split(from.id, "h")?.id
+			rightNeighbor(this.doc.layouts[home], from.id, (g) => g === bottom) ?? this.split(from.id, "h")?.id
 		);
 	}
 
 	setRatio(path: number[], worktreeId: string, ratio: number) {
-		const node = splitAt(this.doc.layouts[worktreeId], path);
+		const node = splitAt(this.doc.layouts[this.home(worktreeId)], path);
 		if (node) node.ratio = clampRatio(ratio);
-	}
-
-	private dropGroupIfEmpty(groupId: string) {
-		const g = this.group(groupId);
-		if (!g || g.order.length) return;
-		// The bottom dock keeps its (possibly empty) group.
-		if (this.doc.bottomGroup[g.worktreeId] === groupId) return;
-		const l = this.doc.layouts[g.worktreeId];
-		if (!l || leaves(l).length <= 1) return;
-		this.doc.layouts[g.worktreeId] = removeLeaf(l, groupId)!;
-		this.doc.groups = this.doc.groups.filter((x) => x.id !== groupId);
-		if (this.doc.focusedGroup[g.worktreeId] === groupId)
-			this.doc.focusedGroup[g.worktreeId] = leaves(this.doc.layouts[g.worktreeId])[0];
 	}
 
 	// ---------- tabs ----------
@@ -326,36 +386,41 @@ class Workspace {
 		if (!t || !g) return;
 		g.activeTab = t.id;
 		this.focusGroup(g.id);
-		const r = this.doc.recentTabs[t.worktreeId] ?? [];
-		this.doc.recentTabs[t.worktreeId] = [t.id, ...r.filter((x) => x !== t.id)].slice(0, RECENT_TABS);
+		const w = this.worktree(t.worktreeId);
+		if (w?.unread && document.hasFocus()) w.unread = false;
+		const r = this.doc.recentTabs[g.worktreeId] ?? [];
+		this.doc.recentTabs[g.worktreeId] = [t.id, ...r.filter((x) => x !== t.id)].slice(0, RECENT_TABS);
 	}
 
 	/**
-	 * The Panel is pinned: exactly one per worktree, first tab of the first tree group.
+	 * The Panel is pinned: exactly one per project, first tab of the first tree group.
 	 * Recreated when missing, pulled back when it ended up elsewhere (old docs, bottom dock).
 	 */
 	ensurePanel(worktreeId: string) {
 		const first = this.group(leaves(this.ensureLayout(worktreeId))[0]);
 		if (!first) return;
-		const panels = this.tabsOf(worktreeId).filter(pinned);
+		const home = this.home(worktreeId);
+		const panels = this.tabsIn(worktreeId).filter(pinned);
 		// A plain folder has no stack to show: no Panel, and one an older workspace saved for it goes.
-		if (this.worktree(worktreeId)?.plain) {
+		if (this.worktree(home)?.plain) {
 			for (const p of panels) this.closeTab(p.id, true, true);
 			return;
 		}
-		const [keep, ...extra] = panels;
-		for (const p of extra) this.closeTab(p.id, true, true);
+		// An older app had one per copy: the one in front stays.
+		const keep = panels.find((p) => this.group(p.groupId)?.activeTab === p.id) ?? panels[0];
+		for (const p of panels) if (p !== keep) this.closeTab(p.id, true, true);
 		if (!keep) {
-			this.openTab(worktreeId, { kind: "services", label: "Panel" }, first.id);
+			this.openTab(home, { kind: "services", label: "Panel" }, first.id);
 			return;
 		}
+		keep.worktreeId = home;
 		const from = this.group(keep.groupId);
 		if (from && from.id !== first.id) {
 			from.order = from.order.filter((x) => x !== keep.id);
 			if (from.activeTab === keep.id) from.activeTab = from.order[0] ?? null;
 			keep.groupId = first.id;
 			first.order.unshift(keep.id);
-			this.dropGroupIfEmpty(from.id);
+			dropIfEmpty(this.doc, from.id);
 		} else first.order = pinnedFirst(first.order, (id) => this.tab(id));
 	}
 
@@ -363,6 +428,8 @@ class Workspace {
 		worktreeId: string,
 		partial: Omit<Tab, "id" | "worktreeId" | "groupId" | "createdAt"> & { id?: string },
 		groupId?: string,
+		/** False: it waits behind the tab in front. */
+		front = true,
 	): Tab {
 		const g = this.group(groupId) ?? this.openGroup(worktreeId);
 		const t: Tab = { ...partial, id: partial.id ?? uid(), worktreeId, groupId: g.id, createdAt: Date.now() };
@@ -372,13 +439,13 @@ class Workspace {
 			? 0
 			: Math.max(floor, g.activeTab ? g.order.indexOf(g.activeTab) + 1 : g.order.length);
 		g.order.splice(at, 0, t.id);
-		this.activate(t.id);
+		if (front || !g.activeTab) this.activate(t.id);
 		return this.tab(t.id)!;
 	}
 
-	/** Focus an existing tab matching `pred`, else open one. */
+	/** Focus the copy's tab matching `pred` (the Panel is every copy's), else open one. */
 	reveal(worktreeId: string, pred: (t: Tab) => boolean, partial: Parameters<Workspace["openTab"]>[1]): Tab {
-		const existing = this.tabsOf(worktreeId).find(pred);
+		const existing = (pinned(partial) ? this.tabsIn(worktreeId) : this.tabsOf(worktreeId)).find(pred);
 		if (existing) {
 			this.activate(existing.id);
 			return existing;
@@ -400,24 +467,24 @@ class Workspace {
 		to.order.splice(at, 0, tabId);
 		t.groupId = to.id;
 		this.activate(tabId);
-		if (from.id !== to.id) this.dropGroupIfEmpty(from.id);
+		if (from.id !== to.id) dropIfEmpty(this.doc, from.id);
 	}
 
-	/** Take a tab (its terminal keeps running) to another worktree and show it there (#1439). */
+	/** A tab (its terminal keeps running) is of another worktree from now on: shown there, restarted there (#1439). */
 	moveTabToWorktree(tabId: string, worktreeId: string) {
 		const t = this.tab(tabId);
 		const to = this.worktree(worktreeId);
 		if (!t || !to || t.worktreeId === worktreeId || pinned(t)) return;
-		const from = t.worktreeId;
-		this.ensureLayout(worktreeId);
-		this.ensurePanel(worktreeId);
-		const group = this.openGroup(worktreeId);
-		this.doc.recentTabs[from] = (this.doc.recentTabs[from] ?? []).filter((id) => id !== tabId);
+		const from = this.home(t.worktreeId);
 		t.worktreeId = worktreeId;
-		// A restart starts it where it is now.
 		t.cwd = to.path;
 		t.moveSession = true;
-		this.moveTab(tabId, group.id);
+		if (this.home(worktreeId) !== from) {
+			this.ensureLayout(worktreeId);
+			this.ensurePanel(worktreeId);
+			this.doc.recentTabs[from] = (this.doc.recentTabs[from] ?? []).filter((id) => id !== tabId);
+			this.moveTab(tabId, this.openGroup(worktreeId).id);
+		}
 		this.select(worktreeId);
 		this.activate(tabId);
 	}
@@ -436,18 +503,21 @@ class Workspace {
 		}
 		if (t.kind === "browser") void invoke("browser_close", { tab: t.id }).catch(() => {});
 		const g = this.group(t.groupId);
+		const home = this.home(t.worktreeId);
 		const i = g ? g.order.indexOf(tabId) : -1;
 		// Reopening would start a new terminal with the agent's argv, not watch the task again.
 		const snap = t.watch ? null : snapshot(t, i);
-		if (snap) this.doc.closed[t.worktreeId] = pushClosed(this.doc.closed[t.worktreeId] ?? [], snap);
+		if (snap) this.doc.closed[home] = pushClosed(this.doc.closed[home] ?? [], snap);
 		if (g) {
 			g.order = g.order.filter((x) => x !== tabId);
 			if (g.activeTab === tabId) g.activeTab = g.order[Math.min(i, g.order.length - 1)] ?? null;
 		}
 		this.doc.tabs = this.doc.tabs.filter((x) => x.id !== tabId);
-		const r = this.doc.recentTabs[t.worktreeId];
-		if (r) this.doc.recentTabs[t.worktreeId] = r.filter((x) => x !== tabId);
-		if (g) this.dropGroupIfEmpty(g.id);
+		const r = this.doc.recentTabs[home];
+		if (r) this.doc.recentTabs[home] = r.filter((x) => x !== tabId);
+		if (g) dropIfEmpty(this.doc, g.id);
+		// The Panel is every copy's: one closed because there were two moves nobody.
+		if (!pinned(t)) this.#follow(this.focusedTab(home));
 		return true;
 	}
 
@@ -464,12 +534,13 @@ class Workspace {
 		}
 		const kept = $state.snapshot(tab) as Tab;
 		const worktreeId = tab.worktreeId;
+		const home = this.home(worktreeId);
 		const group = $state.snapshot(this.group(tab.groupId))!;
-		const layout = $state.snapshot(this.doc.layouts[worktreeId]);
+		const layout = $state.snapshot(this.doc.layouts[home]);
 		const at = group.order.indexOf(tabId);
-		const closed = this.doc.closed[worktreeId] ?? [];
+		const closed = this.doc.closed[home] ?? [];
 		this.closeTab(tabId, false);
-		const reopenable = this.doc.closed[worktreeId] !== closed;
+		const reopenable = this.doc.closed[home] !== closed;
 		this.forgetPty(pty);
 		// A hostd that cannot hold a terminal (an older one) ends it now, as closing always did.
 		const held = host.ptyClose(pty, HOLD_MS).then(
@@ -490,40 +561,47 @@ class Workspace {
 			this.#closing.delete(pty);
 			await this.syncPtys();
 			if (!this.worktree(worktreeId)) return false;
-			if (!this.group(group.id)) this.#regroup(worktreeId, group, layout);
+			if (!this.group(group.id)) this.#regroup(home, group, layout);
 			const g = this.group(group.id) ?? this.openGroup(worktreeId);
 			this.doc.tabs.push({ ...kept, groupId: g.id });
 			g.order.splice(Math.max(0, Math.min(at, g.order.length)), 0, tabId);
-			if (reopenable) this.doc.closed[worktreeId] = (this.doc.closed[worktreeId] ?? []).slice(0, -1);
+			if (reopenable) this.doc.closed[home] = (this.doc.closed[home] ?? []).slice(0, -1);
 			this.activate(tabId);
 			return true;
 		};
 	}
 
 	/** Put back a split that closing its last tab removed, when the others are still as they were. */
-	#regroup(worktreeId: string, group: TabGroup, layout: Layout | undefined) {
-		const now = this.doc.layouts[worktreeId];
+	#regroup(home: string, group: TabGroup, layout: Layout | undefined) {
+		const now = this.doc.layouts[home];
 		if (!layout || !now) return;
 		const before = leaves(layout).filter((id) => id !== group.id);
 		if (before.join() !== leaves(now).join()) return;
-		this.doc.layouts[worktreeId] = layout;
+		this.doc.layouts[home] = layout;
 		this.doc.groups.push({ ...group, order: [], activeTab: null });
 	}
 
-	/** Reopen the most recently closed tab of the worktree. Terminals restart in their cwd. */
+	/** What {@link reopenClosed} would bring back, newest last. */
+	closedIn(worktreeId: string): ClosedTab[] {
+		return this.doc.closed[this.home(worktreeId)] ?? [];
+	}
+
+	/** Reopen the most recently closed tab of the project, in the copy it ran in. Terminals restart in their cwd. */
 	async reopenClosed(worktreeId: string): Promise<Tab | undefined> {
-		const stack = this.doc.closed[worktreeId] ?? [];
+		const stack = this.closedIn(worktreeId);
 		const c = stack[stack.length - 1];
 		if (!c) return;
-		this.doc.closed[worktreeId] = stack.slice(0, -1);
+		const home = this.home(worktreeId);
+		this.doc.closed[home] = stack.slice(0, -1);
+		const at = this.worktree(c.worktreeId) ? c.worktreeId! : home;
 		const groupId = this.openGroup(worktreeId).id;
 		let t: Tab | undefined;
 		if (c.kind === "terminal") {
 			const { argv, env, label, agent, cwd } = c;
-			t = await this.newTerminal(worktreeId, { argv, env, label, agent, groupId, cwd });
+			t = await this.newTerminal(at, { argv, env, label, agent, groupId, cwd });
 		} else {
-			const { index: _index, ...rest } = c;
-			t = this.openTab(worktreeId, { ...rest, kind: rest.kind as TabKind }, groupId);
+			const { index: _index, worktreeId: _at, ...rest } = c;
+			t = this.openTab(at, { ...rest, kind: rest.kind as TabKind }, groupId);
 		}
 		const g = this.group(groupId);
 		if (t && g && c.index >= 0) {
@@ -543,9 +621,9 @@ class Workspace {
 		if (id) this.activate(id);
 	}
 
-	/** Tabs of the worktree, most recently used first (⌃Tab order). */
+	/** Tabs of the project, most recently used first (⌃Tab order). */
 	mru(worktreeId: string): string[] {
-		return (this.doc.recentTabs[worktreeId] ?? []).filter((id) => this.tab(id));
+		return (this.doc.recentTabs[this.home(worktreeId)] ?? []).filter((id) => this.tab(id));
 	}
 
 	/** Activate the next/previous tab in MRU order relative to `from`. */
@@ -574,6 +652,8 @@ class Workspace {
 			groupId?: string;
 			/** Start in this folder (absolute) instead of the worktree root. */
 			cwd?: string;
+			/** False: its tab waits behind the one in front. */
+			front?: boolean;
 		} = {},
 	): Promise<Tab | undefined> {
 		const w = this.worktree(worktreeId);
@@ -613,6 +693,7 @@ class Workspace {
 					agent: opts.agent,
 				},
 				opts.groupId,
+				opts.front,
 			);
 		} catch (e) {
 			this.fail(e);

@@ -4,7 +4,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	let { id }: { id: string } = $props();
-	let layout = $derived(ws.doc.layouts[id]);
+	let layout = $derived(ws.doc.layouts[ws.home(id)]);
 </script>
 
 {#if layout}<PaneTree {layout} worktreeId={id} />{/if}

@@ -166,6 +166,20 @@ function offscreen(add: (f: LayoutFinding) => void) {
 	}
 }
 
+/** What a menu hides under its edge is not found: it scrolls only when the window cannot hold all of it. */
+function cutMenu(add: (f: LayoutFinding) => void) {
+	for (const menu of document.querySelectorAll<HTMLElement>('.ca-floating[role="menu"]')) {
+		const hidden = menu.scrollHeight - menu.clientHeight;
+		if (hidden <= SLACK || !shown(menu) || menu.scrollHeight > innerHeight - 48) continue;
+		add({
+			rule: "cut",
+			selector: name(menu),
+			source: source(menu),
+			detail: `${hidden} px of the menu are hidden, and the window (${innerHeight} px) has room for all ${menu.scrollHeight}`,
+		});
+	}
+}
+
 /** A notice floats over the page; a status line that is part of a page is dimmed with it, as meant. */
 const floats = (el: Element | null): boolean =>
 	!!el && (getComputedStyle(el).position === "fixed" || floats(el.parentElement));
@@ -516,6 +530,7 @@ export function layout(): LayoutFinding[] {
 	for (const rule of [
 		escaped,
 		offscreen,
+		cutMenu,
 		overlapping,
 		offLine,
 		layers,

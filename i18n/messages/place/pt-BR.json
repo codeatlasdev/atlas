@@ -11,7 +11,6 @@
 	"place_computer_off": "computador desligado",
 	"place_computer_off_since": "desde {time}, computador desligado",
 	"place_computers_connect_ready": "Conectar um servidor que já roda o Atlas",
-	"place_computers_more": "Mais para todos os servidores",
 	"place_computers_title": "Computadores e servidores",
 	"place_done_title": "Feito hoje",
 	"place_first_crewmate": "Criar o primeiro",
@@ -65,5 +64,24 @@
 	"place_this_computer": "Este computador",
 	"place_told_your": "{who} avisou o seu {agent}",
 	"place_work": "Terminais e chats",
-	"place_working_title": "Trabalhando agora"
+	"place_working_title": "Trabalhando agora",
+	"place_worktree_archived": "Arquivada",
+	"place_worktree_stack": "Stack no ar",
+	"place_worktrees_empty": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} sem nada",
+				"countPlural=*": "{count} sem nada"
+			}
+		}
+	],
+	"place_worktrees_remove_empty": "Remover as que não têm nada",
+	"place_worktrees_title": "Worktrees"
 }

@@ -97,7 +97,7 @@ beforeEach(() => {
 	crew.tasks = [task];
 	crew.tasksLoading = false;
 	// An IDE project of the person's, open and in front of nothing: the Crew workspace is up.
-	ws.doc.worktrees = [{ id: "w1", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w1", repoId: "w1", path: "/tmp/w", name: "w", isMain: true }];
 	ws.doc.tabs = [];
 	ws.doc.groups = [];
 	ws.doc.layouts = {};

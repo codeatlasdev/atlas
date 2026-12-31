@@ -50,6 +50,6 @@
 	"shell_home_no_project_first_hint": "O Atlas executa os serviços, terminais e agentes de código do seu projeto em um só lugar e descobre como iniciá-lo a partir da pasta.",
 	"shell_home_no_project_first_title": "Adicione seu primeiro projeto",
 	"shell_home_no_project_none_title": "Nenhum projeto selecionado",
-	"shell_home_no_project_pick_a_worktree": "Escolha uma worktree na barra lateral ou pressione {key} para ir até uma.",
+	"shell_home_no_project_pick_a_worktree": "Escolha um projeto na barra lateral ou pressione {key} para ir até um.",
 	"shell_home_no_project_retry": "Tentar novamente"
 }

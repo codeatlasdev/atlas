@@ -29,7 +29,21 @@ const themeInit: Plugin = {
 	},
 };
 
-export const SITE = `${app}node_modules/.vite-gallery-site`;
+/** Each run builds its own page: two at once in one checkout would empty the folder the other serves. */
+export const SITES = `${app}node_modules/.vite-gallery-sites`;
+export const SITE = `${SITES}/${process.pid}`;
+
+/** A page is loaded again after every press; Vite's preview has each of its files asked for again every time. */
+const keepAssets: Plugin = {
+	name: "gallery-keep-assets",
+	configurePreviewServer: (server) => {
+		server.middlewares.use("/assets", (_request, response, next) => {
+			// Their names carry the hash of what is in them.
+			response.setHeader("Cache-Control", "max-age=31536000, immutable");
+			next();
+		});
+	},
+};
 
 export default defineConfig(() => {
 	// With the pseudo-locale: the longest words the app can show are on trial.
@@ -48,6 +62,7 @@ export default defineConfig(() => {
 			}),
 			caThemePlugin(),
 			themeInit,
+			keepAssets,
 			svelte({ compilerOptions: { dev: true } }),
 		],
 		// The app's own `imports` entry, said to Vite too: a `#lib` module is source to compile, never a dependency.

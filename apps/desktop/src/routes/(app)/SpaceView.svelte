@@ -90,7 +90,7 @@
 	<Contain
 		where="Workbench"
 		file="workspace.json"
-		identity={space.worktree?.id}
+		identity={space.worktree && ws.home(space.worktree.id)}
 		title={m.shell_space_view_title()}
 		hint={m.shell_space_view_hint()}
 		recover={space.worktree && {

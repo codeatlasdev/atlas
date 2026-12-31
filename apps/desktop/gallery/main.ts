@@ -116,6 +116,11 @@ if (query.has("fixtures")) {
 		},
 		true,
 	);
+	// Never the clipboard of the machine that runs this: WebKit refuses it to a window nobody sees, and it is its owner's.
+	const copied = async () => void fake.calls.push({ cmd: "clipboard:write", args: {} });
+	Object.defineProperty(navigator, "clipboard", {
+		value: { writeText: copied, write: copied, readText: async () => "", read: async () => [] },
+	});
 	// CI's Macs have it on and a desk's usually does not: one state has it everywhere, so both see the same.
 	if (state === "narrow") probe.reduceMotion();
 	const host = mount(Host, {

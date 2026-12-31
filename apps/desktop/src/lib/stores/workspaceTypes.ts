@@ -7,6 +7,7 @@ export type TabKind =
 
 export interface Tab {
 	id: string;
+	/** The copy of the project it runs in. The window it is in is the project's (`windows.ts`). */
 	worktreeId: string;
 	groupId: string;
 	kind: TabKind;
@@ -40,6 +41,7 @@ export interface Tab {
 
 export interface TabGroup {
 	id: string;
+	/** The window it is a pane of: the id of the project's main checkout (`homeOf`). */
 	worktreeId: string;
 	activeTab: string | null;
 	order: string[];
@@ -123,7 +125,9 @@ export interface Doc {
 	worktrees: Worktree[];
 	tabs: Tab[];
 	groups: TabGroup[];
+	/** This and the other records of panes and tabs are per window: by the id of the project's main checkout. */
 	layouts: Record<string, Layout>;
+	/** The copy looked at: whose files, git and services are shown. */
 	selected: string | null;
 	focusedGroup: Record<string, string>;
 	recentTabs: Record<string, string[]>;
@@ -132,9 +136,9 @@ export interface Doc {
 	commitDrafts: Record<string, CommitDraft>;
 	feed: FeedEntry[];
 	urlHistory: Record<string, string[]>;
-	/** Per worktree: the tab group shown in the bottom dock (outside the split tree). */
+	/** The tab group shown in the bottom dock (outside the split tree). */
 	bottomGroup: Record<string, string>;
-	/** Per worktree: recently closed tabs, newest last (⌘⇧T). */
+	/** Recently closed tabs, newest last (⌘⇧T). */
 	closed: Record<string, ClosedTab[]>;
 	/** Worktrees that left the registry, kept for Undo. */
 	gone: Record<string, GoneWorktree>;

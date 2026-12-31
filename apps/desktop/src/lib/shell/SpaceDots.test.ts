@@ -259,7 +259,7 @@ test("pressing a mark moves one page that way", () => {
 });
 
 // The owner asked for a "+" tile in the line instead of a line of its own: it must stay one press away.
-const addTile = (t) => t.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Add project…"]');
+const addTile = (t) => t.target.querySelectorAll<HTMLButtonElement>('button[aria-label$="Add project…"]');
 
 /** Press the tile and choose an entry of its menu (the menu lives on `<body>`). */
 async function choose(tile: HTMLButtonElement, label: string) {
@@ -302,16 +302,15 @@ test("the + tile offers adding a folder and finding projects", async () => {
 	}
 });
 
-test("the name line says what the + tile does while it is pointed or focused", () => {
-	const t = strip([project("a"), project("b")], { selected: "a" });
-	const head = () => t.target.querySelector("button[aria-expanded]").textContent;
+// Owner: the open project's name was said twice, above the icons and under its tile.
+test("the line above the tiles is only their heading; folded, it names the open project", () => {
+	const t = strip([project("a-long-name"), project("b")], { selected: "a-long-name" });
+	const head = () => t.target.querySelector("button[aria-expanded]").textContent.trim();
 	try {
-		flushSync(() => addTile(t)[0].dispatchEvent(new PointerEvent("pointerenter")));
-		expect(head()).toContain("Add project");
-		flushSync(() => addTile(t)[0].dispatchEvent(new PointerEvent("pointerleave")));
-		expect(head()).not.toContain("Add project");
-		flushSync(() => addTile(t)[0].focus());
-		expect(head()).toContain("Add project");
+		expect(head()).toBe("Projects");
+		expect(t.tabs()[0]!.title).toStartWith("a-long-name");
+		flushSync(() => t.target.querySelector("button[aria-expanded]").click());
+		expect(head()).toContain("a-long-name");
 	} finally {
 		t.done();
 	}
@@ -344,6 +343,74 @@ test("a right-click on an icon offers to pin and to move it where there is a pla
 		t.tabs()[0]!.dispatchEvent(new MouseEvent("contextmenu", at));
 		await until(() => entry("Move right"), "the menu");
 		expect([!!entry("Pin to top"), !!entry("Move left")]).toEqual([true, false]);
+	} finally {
+		t.done();
+	}
+});
+
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+
+const server = (name: string, more = {}) => ({
+	key: `ssh:atlas-crew@${name}`,
+	name: `atlas-crew@${name}`,
+	ok: true,
+	conn: "ok",
+	crewmates: [],
+	...more,
+});
+
+/** The strip with `north` (one crewmate waits) and `south` (does not answer); the servers load after the mount. */
+async function withServers(projects) {
+	const before = crew.servers;
+	const crewmates = [{ id: "c", name: "Nami", role: "", state: "needs_you" }];
+	crew.servers = [server("north", { crewmates }), server("south", { ok: false, conn: "unreachable" })];
+	const t = strip(projects, { selected: projects[0]?.id ?? null });
+	// The tiles remembered from last time come first; these are the read ones.
+	await until(() => (flushSync(), t.names().includes("south, Can't reach")), "the server tiles");
+	const done = t.done;
+	t.done = () => (
+		done(),
+		(crew.servers = before),
+		(docks.stripServers = []),
+		(ws.view = "worktree"),
+		crewNav.dropPanel()
+	);
+	return t;
+}
+
+test("crew servers follow the projects, say their state and take no project number", async () => {
+	const t = await withServers([project("a"), project("b")]);
+	try {
+		expect(t.names()).toEqual(["a", "b", "north, Online, 1 waits for you", "south, Can't reach"]);
+		expect(shell.spaceIds).toEqual(["a", "b"]);
+		t.tabs()[1]!.focus();
+		document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+		expect(document.activeElement).toBe(t.tabs()[2]);
+	} finally {
+		t.done();
+	}
+});
+
+test("pressing a server opens its page, and it is then the one marked as open", async () => {
+	const t = await withServers([project("a")]);
+	try {
+		flushSync(() => t.tabs()[1]!.click());
+		await until(() => (flushSync(), crewNav.panel), "the server's page");
+		expect(crewNav.panel).toMatchObject({ kind: "settings", hostKey: "ssh:atlas-crew@north" });
+		expect(t.tabs().map((x) => x.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+	} finally {
+		t.done();
+	}
+});
+
+test("with a server and no project the strip still shows it", async () => {
+	const t = await withServers([]);
+	try {
+		expect(t.tabs().map((x) => x.textContent.trim())).toEqual([
+			expect.stringContaining("north"),
+			expect.stringContaining("south"),
+		]);
 	} finally {
 		t.done();
 	}

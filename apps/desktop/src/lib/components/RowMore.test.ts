@@ -147,7 +147,6 @@ import { join } from "node:path";
 // The label is a catalog key (the app is translated): the markup must pass this key's message to the RowMore.
 const rows = {
 	"sidebar/ProjectHead.svelte": "shell_project_header_project_menu",
-	"sidebar/WorktreeRow.svelte": "sidebar_worktree_row_worktree_menu",
 };
 for (const [file, key] of Object.entries(rows)) {
 	test(`${file}: the … is a RowMore button and the row ignores events from its menu`, () => {

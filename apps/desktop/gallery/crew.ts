@@ -65,9 +65,14 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		group_list: { groups: [] },
 		crew_voice_status: {},
 		crew_github_status: {},
-		crew_engine_status: { engines: [] },
 		member_list: { members: [] },
 		crew_plan_usage: {},
+		capability_list: { servers: [], grants: [], errors: [] },
+		crew_engine_status: { engines: [], isolated: false },
+		crew_github_app_status: {},
+		crew_toolchain_status: {},
+		crew_audit: { entries: [] },
+		crew_agui_get: { listener: { enabled: false, bind: "127.0.0.1", port: 4780 }, tokens: [] },
 		// What a press on these screens sends: each answers as hostd does when it takes it.
 		member_prefs: { owner: true },
 		// A crewmate's profile, which the chat's header opens, reads these.

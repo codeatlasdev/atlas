@@ -17,12 +17,14 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	const space = useSpace();
+	/** The copy looked at: the docks are its own. The panes are the project's and stay when it changes. */
 	let wt = $derived(space.worktree);
-	let layout = $derived(wt ? ws.doc.layouts[wt.id] : undefined);
-	let bottomId = $derived(wt ? ws.doc.bottomGroup[wt.id] : undefined);
+	let home = $derived(wt && ws.home(wt.id));
+	let layout = $derived(home ? ws.doc.layouts[home] : undefined);
+	let bottomId = $derived(home ? ws.doc.bottomGroup[home] : undefined);
 	// The bottom dock's group exists whenever the dock is shown.
 	$effect(() => {
-		const id = wt?.id;
+		const id = home;
 		if (docks.bottom && id) untrack(() => ws.bottomGroup(id));
 	});
 	// A plain folder is its files: show the explorer the first time it is the space on screen (not a mounted neighbour).
@@ -32,7 +34,7 @@
 	});
 
 	/** A terminal here was lost to a reboot or a crash and is still to be acted on. */
-	let returned = $derived(!!wt && ws.tabsOf(wt.id).some((t) => !!t.pty && !!ws.ptys[t.pty]?.returned));
+	let returned = $derived(!!home && ws.tabsIn(home).some((t) => !!t.pty && !!ws.ptys[t.pty]?.returned));
 	/** No tab in the main pane tree (the bottom dock has its own group). */
 	let empty = $derived(!!layout && leaves(layout).every((id) => !ws.group(id)?.order.length));
 	/** A plain folder: the Changes panel has nothing to show, so it says why instead of failing on `git status`. */
@@ -70,25 +72,25 @@
 {/snippet}
 
 <section class="body">
-	{#if wt && layout}
-		{#key wt.id}
-			{#if prefs.value.project_panel.dock === "left" && docks.left && !docks.zoomed}
-				{@render dockPanel(wt.id, "left")}
-			{/if}
+	{#if wt && home && layout}
+		{#if prefs.value.project_panel.dock === "left" && docks.left && !docks.zoomed}
+			{#key wt.id}{@render dockPanel(wt.id, "left")}{/key}
+		{/if}
+		{#key home}
 			<div class="center">
 				{#if returned}
 					<Lazy
 						load={() => import("#lib/components/terminal/ReturnedLine.svelte")}
-						props={{ worktreeId: wt.id }}
+						props={{ worktreeId: home }}
 					/>
 				{/if}
 				<div class="tree" class:centered={docks.centered && !docks.zoomed}>
 					{#if empty}
 						<Welcome worktreeId={wt.id} />
 					{:else if docks.zoomed}
-						<TabGroupView groupId={ws.focusedGroup(wt.id)!.id} />
+						<TabGroupView groupId={ws.focusedGroup(home)!.id} />
 					{:else}
-						<PaneTree {layout} worktreeId={wt.id} />
+						<PaneTree {layout} worktreeId={home} />
 					{/if}
 				</div>
 				{#if docks.bottom && !docks.zoomed && bottomId}
@@ -98,6 +100,8 @@
 					</div>
 				{/if}
 			</div>
+		{/key}
+		{#key wt.id}
 			{#if prefs.value.project_panel.dock === "right" && docks.left && !docks.zoomed}
 				{@render dockPanel(wt.id, "right")}
 			{/if}

@@ -36,6 +36,6 @@
 	"shell_home_no_project_first_hint": "Atlas runs your project's services, terminals and coding agents in one place, and works out how to start it from the folder.",
 	"shell_home_no_project_first_title": "Add your first project",
 	"shell_home_no_project_none_title": "No project selected",
-	"shell_home_no_project_pick_a_worktree": "Pick a worktree in the sidebar, or press {key} to jump.",
+	"shell_home_no_project_pick_a_worktree": "Pick a project in the sidebar, or press {key} to jump.",
 	"shell_home_no_project_retry": "Try again"
 }

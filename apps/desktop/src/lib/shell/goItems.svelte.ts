@@ -3,6 +3,7 @@
  * that have no tab, of every engine. What waits for the person comes first, then what is working. Loaded with the first ⌘K
  * (`JumpPalette.svelte`), with the rest of that palette.
  */
+import type { ProjectView } from "#lib/api.ts";
 import { agentStateLabel } from "#lib/agentState.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
 import type { PaletteItem } from "#lib/components/Palette.svelte";
@@ -10,13 +11,14 @@ import { m } from "#lib/i18n/m.ts";
 import { computers } from "#lib/computers/computers.svelte.ts";
 import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 import { goSession, keyOf, listSessions, usable, type Session } from "#lib/projectChat/sessions.ts";
-import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
+import { goTab, goWorktree, recentWorktrees } from "#lib/shell/navigate.ts";
 import { commandItems } from "#lib/shell/palettes.svelte.ts";
+import { shell } from "#lib/shell/shell.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 import { openAgents } from "#lib/stores/openAgents.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
-import { tabLabel } from "#lib/stores/tabLabel.ts";
+import { tabName } from "#lib/stores/tabName.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
 /** The sessions of this computer, whatever their folder; read again each time ⌘K opens. */
@@ -39,7 +41,7 @@ const waitingFirst = (a: PaletteItem, b: PaletteItem) =>
 export function goItems(): PaletteItem[] {
 	const agentsByTab = new Map(openAgents().map((a) => [a.tab.id, a]));
 	// The tab looked at last comes first among equals.
-	const recent = recentWorktrees().flatMap((w) => ws.doc.recentTabs[w.id] ?? []);
+	const recent = [...new Set(recentWorktrees().map((w) => ws.home(w.id)))].flatMap((id) => ws.mru(id));
 	const age = (id: string) => {
 		const i = recent.indexOf(id);
 		return i < 0 ? recent.length : i;
@@ -63,7 +65,7 @@ export function goItems(): PaletteItem[] {
 						m.shell_commands_group_recent_chats(),
 					][rank]!,
 					project: w.repoId,
-					label: a?.name ?? ((tab.pty && ws.titles[tab.pty]) || tabLabel(tab)),
+					label: tabName(tab),
 					description: line(
 						projectOf(w.repoId),
 						a?.branch ?? w.branch,
@@ -112,32 +114,31 @@ export function goItems(): PaletteItem[] {
 	return [...open, ...closed, ...mates].sort(waitingFirst);
 }
 
-/** Jump palette: recent terminals and worktrees, every worktree by repo, then the commands. */
-export function jumpItems(): PaletteItem[] {
-	const items: PaletteItem[] = [];
-	items.push(...goItems());
-	for (const w of recentWorktrees().slice(0, 6))
-		items.push({
-			id: w.id,
-			group: m.shell_commands_group_recent_worktrees(),
-			project: w.repoId,
-			label: wtLabel(w.id),
-			description: w.path,
-			run: () => goWorktree(w.id),
-		});
-	for (const r of store.sorted.filter((p) => !p.parent))
-		for (const p of [r, ...store.projects.filter((x) => x.parent === r.id)])
-			items.push({
-				id: p.id,
-				group: r.name,
-				project: r.id,
-				label: p.parent ? (ws.worktree(p.id)?.name ?? p.root) : "main",
-				// A copy of the project on another computer says which.
-				description: [p.branch ?? p.root, computers.elsewhere(p.computer)?.name].filter(Boolean).join(" · "),
-				run: () => goWorktree(p.id),
-			});
-	items.push(...commandItems());
-	return items;
+/**
+ * Jump palette: chats and terminals, the projects, then the commands. A worktree is where one of them runs, not a place
+ * to go to: it is listed only when what was typed finds it.
+ */
+export function jumpItems(query = ""): PaletteItem[] {
+	const roots = store.sorted.filter((p) => !p.parent);
+	const where = (p: ProjectView) => computers.elsewhere(p.computer)?.name ?? p.host?.replace(/^ssh:/, "");
+	const projects = roots.map((p): PaletteItem => ({
+		id: p.id,
+		group: m.shell_chrome_space_dots_projects(),
+		project: p.id,
+		label: p.name,
+		description: line(where(p), p.root),
+		run: () => shell.switchTo(p.id),
+	}));
+	const copies = roots.flatMap((r) => store.projects.filter((p) => p.parent === r.id).map((p) => ({ r, p })));
+	const found = copies.map(({ r, p }): PaletteItem => ({
+		id: p.id,
+		group: m.place_worktrees_title(),
+		project: r.id,
+		label: ws.worktree(p.id)?.name ?? p.name,
+		description: line(r.name, p.branch, where(p)),
+		run: () => goWorktree(p.id),
+	}));
+	return [...goItems(), ...projects, ...(query ? found : []), ...commandItems()];
 }
 
 /** Typed text offered as a new worktree name in the project of the current selection. */

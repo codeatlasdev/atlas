@@ -89,8 +89,8 @@
 <!--
 	Nothing here sets `--space-accent` or `--space-tint` on `.app`. A custom property inherits, so writing it on the root
 	restyled every node of the chrome on each selection (~2 ms of the main thread, #452). The leaves that read the
-	selection's hue carry it themselves: the `.content` wash and the nav chips below, the edge peek's glass (EdgePeek)
-	and the selected worktree row (WorktreeRow). `--space-accent-text` and `--space-on-accent` are read only below a
+	selection's hue carry it themselves: the `.content` wash and the nav chips below, and the edge peek's glass
+	(EdgePeek). `--space-accent-text` and `--space-on-accent` are read only below a
 	layer, and every layer carries all four itself (`shell.layerVars`, SpacePager).
 -->
 <div class="app">

@@ -3,7 +3,7 @@ import { computerBackend } from "../computers.ts";
 import { scene } from "../scene.ts";
 import { withTeam } from "../place.ts";
 
-/** Computers and servers: this computer, the person's other computers and one server with three crewmates. */
+/** Computers and servers: this computer, the other computers, a server also saved as SSH host, and a host apart. */
 export default scene({
 	component: () => import("../InProject.svelte"),
 	props: { part: ComputersPage },
@@ -14,7 +14,10 @@ export default scene({
 		computer_access: computerBackend.computer_access,
 		ssh_config_hosts: ["prod"],
 		ssh_status: {},
-		settings_get: {},
+		// The server's own address saved as a host, and a host that is nothing else.
+		settings_get: {
+			sshHosts: [{ alias: "atlas-crew@box" }, { alias: "deploy@a-host-that-is-nothing-else" }],
+		},
 		computer_retry: null,
 		computer_add: computerBackend.computer_add,
 		computer_rename: null,

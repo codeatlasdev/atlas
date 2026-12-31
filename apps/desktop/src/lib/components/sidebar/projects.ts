@@ -3,6 +3,9 @@
 import { marked } from "#lib/shell/notice.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
 import { api, type ProjectView } from "#lib/api.ts";
+import { load } from "#lib/computers/actions.ts";
+import { computers } from "#lib/computers/computers.svelte.ts";
+import { loadHosts, ssh } from "#lib/computers/sshHosts.svelte.ts";
 import { list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -12,8 +15,27 @@ import { addedToast, addPlan, removeDescription } from "./addProject.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { announceTidy } from "#lib/stores/tidy.ts";
 
-/** Pick a folder and add it. */
+/**
+ * The one way to add a project: with another computer or a saved SSH host it first asks where (`AddProject.svelte`),
+ * else it is the folder picker at once.
+ */
 export async function addProject() {
+	if (await elsewhereToo()) computers.addThere = { from: undefined };
+	else await addFromDisk();
+}
+
+/**
+ * There is somewhere else a project could be. Both lists are read before the dialog opens, so nothing in it moves; what
+ * cannot be read says so elsewhere and never stands in the way of adding one here.
+ */
+async function elsewhereToo(): Promise<boolean> {
+	if (!computers.ready) await load();
+	await loadHosts();
+	return computers.list.some((c) => !c.here) || ssh.saved.length > 0;
+}
+
+/** Pick a folder of this computer and add it. */
+export async function addFromDisk() {
 	const dir = await api.pickPath({ directory: true, title: m.sidebar_projects_add_title() });
 	if (typeof dir === "string") await addFolder(dir);
 }

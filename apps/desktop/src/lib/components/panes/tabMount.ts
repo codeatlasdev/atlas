@@ -20,6 +20,9 @@ export function mountedTabs({
 	return new Set(tabs.filter((t) => t === active || seen.has(t)));
 }
 
+/** A project's window holds the tabs of all its copies: past this many, a tab mounts when it is first shown. */
+const FILLED = 12;
+
 /**
  * Should the fill-in take another step: only a current space fills in, and only while a tab is still unmounted.
  * It compares what is mounted, not a counter, so a counter left over from an earlier visit cannot end it early.
@@ -33,5 +36,5 @@ export function fillStep({
 	mounted: Set<string>;
 	current: boolean;
 }): boolean {
-	return current && tabs.some((t) => !mounted.has(t));
+	return current && mounted.size < FILLED && tabs.some((t) => !mounted.has(t));
 }

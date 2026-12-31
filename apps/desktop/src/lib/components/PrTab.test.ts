@@ -156,7 +156,7 @@ beforeEach(() => {
 	gh = { auth: { code: 0, stdout: "", stderr: "" }, view: fixture("view-no-pr") };
 	dir = join(root, `d${n++}`);
 	mkdirSync(dir);
-	ws.doc.worktrees = [{ id: "wt", repoId: "r", path: dir, name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "wt", repoId: "wt", path: dir, name: "w", isMain: true }];
 });
 afterEach(() => {
 	done?.();

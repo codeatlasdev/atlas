@@ -1,18 +1,30 @@
 // End to end on an iOS Simulator against a real `atlas hostd` over iroh: pairing,
 // projects, the project screen, an agent and its terminal. Run by
 // `bun scripts/mobile-e2e.ts`, which starts an isolated hostd with a fixture
-// project and an agent terminal and passes the pairing URL in `E2E_PAIR_URL`.
+// project and an agent terminal and serves a fresh pairing link at `E2E_PAIR_FROM`.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
+import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/features/pair/pair_screen.dart';
 import 'package:atlas_mobile/main.dart';
 import 'package:atlas_mobile/src/rust/frb_generated.dart';
 
-const _pairUrl = String.fromEnvironment('E2E_PAIR_URL');
+const _pairFrom = String.fromEnvironment('E2E_PAIR_FROM');
+
+/// A pairing link made now: its code lives two minutes, so it cannot be built into the app.
+Future<String> _pairUrl() async {
+  final reply = await (await HttpClient().getUrl(Uri.parse(_pairFrom))).close();
+  final body = await reply.transform(utf8.decoder).join();
+  expect(reply.statusCode, 200, reason: body);
+  return body;
+}
 
 /// `--watch`: pause on each step so a person can follow it.
 const _slow = bool.fromEnvironment('E2E_SLOW');
@@ -105,12 +117,22 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   await _pause(t, 800);
 }
 
+/// A tab of the bar at the bottom: icons only, named for a screen reader.
+Finder _tab(String name) => find.byWidgetPredicate(
+  (w) =>
+      w is Semantics &&
+      w.properties.button == true &&
+      (w.properties.label ?? '').startsWith(name),
+);
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('pair, open the project, its agent and the terminal', (t) async {
-    expect(_pairUrl, isNotEmpty, reason: 'run through scripts/mobile-e2e.ts');
+    expect(_pairFrom, isNotEmpty, reason: 'run through scripts/mobile-e2e.ts');
     await RustLib.init();
+    // The words looked for below, whatever the language of the computer that runs this.
+    t.platformDispatcher.localesTestValue = const [Locale('en')];
     await t.pumpWidget(
       _withBanner(const ProviderScope(child: AtlasMobileApp())),
     );
@@ -120,10 +142,14 @@ void main() {
     );
 
     await _step(t, '1/6  Pairing with the computer');
+    // The pairing screen explains the local network first; until then the app dials no address of it.
+    await container
+        .read(permissionsProvider)
+        .request(AtlasPermission.localNetwork);
     // Pairing: the code a scan would read, through the same notifier, kept alive
     // the way the pairing screen keeps it (it watches the state).
     final keep = container.listen(pairNotifierProvider, (_, _) {});
-    await container.read(pairNotifierProvider.notifier).pair(_pairUrl);
+    await container.read(pairNotifierProvider.notifier).pair(await _pairUrl());
     expect(
       container.read(pairNotifierProvider).status,
       PairStatus.success,
@@ -146,8 +172,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
 
     await _step(t, '5/6  Agents: the agent and its chat');
-    // Agents tab: the agent from the hook, with its last reply; then its chat.
-    await _tap(t, find.textContaining('Agents'));
+    // Agents tab: the agent from the hook, with its last reply; then its chat. A project's screen hides the bar.
+    await _tap(t, find.byType(BackButton));
+    await _tap(t, _tab('Agents'));
     await _tap(t, find.textContaining('e2e reply'));
 
     await _step(t, '6/6  The agent\'s terminal');

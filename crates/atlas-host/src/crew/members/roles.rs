@@ -388,6 +388,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PushForget { .. }
         | C::MemberAdd { .. }
         | C::MemberSet { .. }
+        | C::MemberProjectSet { .. }
         | C::MemberRemove { .. }
         | C::MemberAssign { .. }
         | C::InviteCreate { .. }

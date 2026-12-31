@@ -101,12 +101,23 @@ async fn a_restarted_hostd_listens_on_the_port_it_had() {
         p.sort_unstable();
         p
     };
-    let first = start().await;
-    let had = ports(&first);
-    first.close().await;
-    let second = start().await;
-    assert_eq!(ports(&second), had);
+    // Another program may be given one of the two ports while nobody has them, and then hostd rightly takes others: a run of
+    // the whole suite opens thousands. A hostd that does not go back to its ports has others every time.
+    let mut runs = vec![];
+    let (second, had) = loop {
+        let first = start().await;
+        let had = ports(&first);
+        first.close().await;
+        let second = start().await;
+        runs.push((had.clone(), ports(&second)));
+        if ports(&second) == had {
+            break (second, had);
+        }
+        assert!(runs.len() < 5, "never the ports it had: {runs:?}");
+        second.close().await;
+    };
     // Taken (a second daemon on the folder, another program): any other, never no gateway.
     let third = start().await;
     assert_ne!(ports(&third), had);
+    drop(second);
 }

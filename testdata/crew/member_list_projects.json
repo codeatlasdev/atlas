@@ -1,0 +1,361 @@
+{
+  "as_owner": {
+    "abilities": [
+      {
+        "id": "see",
+        "min_role": "viewer"
+      },
+      {
+        "id": "task",
+        "min_role": "operator"
+      },
+      {
+        "id": "answer",
+        "min_role": "operator"
+      },
+      {
+        "id": "mode",
+        "min_role": "operator"
+      },
+      {
+        "id": "rails",
+        "min_role": "owner"
+      },
+      {
+        "id": "policy",
+        "min_role": "owner"
+      },
+      {
+        "id": "budgets",
+        "min_role": "owner"
+      },
+      {
+        "id": "secrets",
+        "min_role": "owner"
+      },
+      {
+        "id": "bypass",
+        "min_role": "owner"
+      },
+      {
+        "id": "settings",
+        "min_role": "owner"
+      },
+      {
+        "id": "crew",
+        "min_role": "owner"
+      },
+      {
+        "id": "members",
+        "min_role": "owner"
+      },
+      {
+        "id": "merge",
+        "min_role": "owner"
+      },
+      {
+        "id": "computer",
+        "min_role": "owner"
+      }
+    ],
+    "active": true,
+    "former": [],
+    "me": "owner",
+    "members": [
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
+        "created_at": 0,
+        "devices": [],
+        "id": "owner",
+        "name": "Owner",
+        "named": false,
+        "role": "owner"
+      },
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "name": "Rica",
+            "node_id": "node-r",
+            "paired_at": 1700000000
+          }
+        ],
+        "id": "m-aaaaaaaa",
+        "invited_by": "owner",
+        "name": "Rica",
+        "projects": [
+          {
+            "group": "group-ac",
+            "name": "AC",
+            "role": "operator"
+          },
+          {
+            "group": "group-blue",
+            "name": "Cofre Azul",
+            "role": "viewer"
+          }
+        ],
+        "role": "operator"
+      },
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "name": "Vera",
+            "node_id": "node-v",
+            "paired_at": 1700000000
+          }
+        ],
+        "id": "m-bbbbbbbb",
+        "invited_by": "owner",
+        "name": "Vera",
+        "projects": [
+          {
+            "group": "group-ac",
+            "name": "AC",
+            "role": "viewer"
+          }
+        ],
+        "role": "viewer"
+      }
+    ],
+    "roles": [
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "cannot": [],
+        "role": "owner"
+      },
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode"
+        ],
+        "cannot": [
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "role": "operator"
+      },
+      {
+        "can": [
+          "see"
+        ],
+        "cannot": [
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "role": "viewer"
+      }
+    ]
+  },
+  "as_person": {
+    "abilities": [
+      {
+        "id": "see",
+        "min_role": "viewer"
+      },
+      {
+        "id": "task",
+        "min_role": "operator"
+      },
+      {
+        "id": "answer",
+        "min_role": "operator"
+      },
+      {
+        "id": "mode",
+        "min_role": "operator"
+      },
+      {
+        "id": "rails",
+        "min_role": "owner"
+      },
+      {
+        "id": "policy",
+        "min_role": "owner"
+      },
+      {
+        "id": "budgets",
+        "min_role": "owner"
+      },
+      {
+        "id": "secrets",
+        "min_role": "owner"
+      },
+      {
+        "id": "bypass",
+        "min_role": "owner"
+      },
+      {
+        "id": "settings",
+        "min_role": "owner"
+      },
+      {
+        "id": "crew",
+        "min_role": "owner"
+      },
+      {
+        "id": "members",
+        "min_role": "owner"
+      },
+      {
+        "id": "merge",
+        "min_role": "owner"
+      },
+      {
+        "id": "computer",
+        "min_role": "owner"
+      }
+    ],
+    "active": true,
+    "former": [],
+    "me": "m-bbbbbbbb",
+    "members": [
+      {
+        "id": "owner",
+        "name": "Owner",
+        "named": false,
+        "role": "owner"
+      },
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "name": "Vera",
+            "node_id": "node-v",
+            "paired_at": 1700000000
+          }
+        ],
+        "id": "m-bbbbbbbb",
+        "invited_by": "owner",
+        "name": "Vera",
+        "projects": [
+          {
+            "group": "group-ac",
+            "name": "AC",
+            "role": "viewer"
+          }
+        ],
+        "role": "viewer"
+      }
+    ],
+    "roles": [
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "cannot": [],
+        "role": "owner"
+      },
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode"
+        ],
+        "cannot": [
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "role": "operator"
+      },
+      {
+        "can": [
+          "see"
+        ],
+        "cannot": [
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "merge",
+          "computer"
+        ],
+        "role": "viewer"
+      }
+    ]
+  }
+}

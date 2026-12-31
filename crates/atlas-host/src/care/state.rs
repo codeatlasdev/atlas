@@ -35,8 +35,9 @@ enum Shape {
 }
 
 /// Files whose readers answer for them.
-const THEIRS: [&str; 6] = [
+const THEIRS: [&str; 7] = [
     "members.json",
+    "project-members.json",
     "secrets.json",
     "vault.json",
     "secret-meta.json",
@@ -47,7 +48,7 @@ const THEIRS: [&str; 6] = [
 /// A bigger file is not state: it is left alone.
 const MOST: u64 = 64 << 20;
 /// No second copy: an old list of who may get in would let them in again.
-const NO_COPY: [&str; 1] = ["invites.json"];
+const NO_COPY: [&str; 2] = ["invites.json", "project-invites.json"];
 
 /// Check every state file under `dir` (and the desktop's list of crew servers under `registry`), and say which
 /// were ever unreadable and are still kept.

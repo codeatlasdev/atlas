@@ -106,6 +106,7 @@
 	"hostd_wire_member_forbidden": "Seu papel neste crew é {role}. Para {ability} você precisa do papel {needs}.",
 	"hostd_wire_member_not_found": "Esse membro não existe.",
 	"hostd_wire_member_owner_fixed": "Um crew tem um único dono: o papel do dono não pode mudar e o dono não pode ser removido.",
+	"hostd_wire_member_projects": "Isto não está aberto para você: você está neste servidor só por alguns dos projetos dele. Peça ao dono.",
 	"hostd_wire_member_unknown": "Este dispositivo pertence a um membro que este crew não tem mais. Peça ao dono para atribuí-lo de novo.",
 	"hostd_wire_older": "O host de terminais {version} é mais antigo que o Atlas {app_version}.",
 	"hostd_wire_older_features": "O host de terminais {version} é mais antigo que o Atlas {app_version}. Até ele reiniciar, ficam desativados: {features}.",

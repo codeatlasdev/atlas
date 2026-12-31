@@ -207,7 +207,7 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value, bound: bool) -> Resul
         // is not its to know of, so an add of the same fact is answered exactly as a fresh one.
         // Readable means readable by *this* caller: a task a stranger's text led to reads its own scope only, so it learns
         // nothing of the crew's records from the answer either.
-        let may_read = readable_by(&hub.crew.store, &c.crewmate, c.tainted()).contains(&scope);
+        let may_read = readable_by(hub, &c.crewmate, c.tainted()).contains(&scope);
         if let Some(r) = here.iter().find(|r| {
             r.live(now)
                 && same_fact_key(&r.text) == same
@@ -351,7 +351,7 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value, bound: bool) -> Resul
     let overlaps: Vec<&str> = rec.conflicts();
     if !duplicate
         && !overlaps.is_empty()
-        && readable_by(&hub.crew.store, &c.crewmate, c.tainted()).contains(&scope)
+        && readable_by(hub, &c.crewmate, c.tainted()).contains(&scope)
     {
         reply["overlaps"] = json!(overlaps);
         reply["note"] = json!(
@@ -374,7 +374,7 @@ pub(crate) fn search(
 ) -> Result<Value, String> {
     let c = caller(hub, crewmate_id, v, "knowledge_search", bound)?;
     let args = &v["args"];
-    let allowed = readable_by(&hub.crew.store, &c.crewmate, c.tainted());
+    let allowed = readable_by(hub, &c.crewmate, c.tainted());
     let scopes = match args["scope"].as_str() {
         Some(s) => vec![resolve(&allowed, s).map_err(|e| format!("knowledge_search: {e}"))?],
         None => allowed,
@@ -404,11 +404,17 @@ pub(crate) fn search(
             .as_ref()
             .map(|t| crate::crew::delegation::text::clean_name(&t.source));
         let mut source = json!({"kind": r.source.kind});
-        if let Some(w) = r.writer() {
-            source["crewmate"] = json!(w);
-        }
-        if let Some(t) = &r.source.task {
-            source["task"] = json!(t);
+        // Two projects can share a repository, and what is known of it: not who, in the other one, wrote it down.
+        let theirs = r
+            .writer()
+            .is_none_or(|w| crate::crew::members::same_people(hub, &c.crewmate.id, w));
+        if theirs {
+            if let Some(w) = r.writer() {
+                source["crewmate"] = json!(w);
+            }
+            if let Some(t) = &r.source.task {
+                source["task"] = json!(t);
+            }
         }
         out.push(json!({
             "id": r.id,

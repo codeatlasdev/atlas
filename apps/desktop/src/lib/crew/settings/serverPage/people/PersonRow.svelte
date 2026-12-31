@@ -1,10 +1,11 @@
 <!--
   One person of a crew server: initials, name, role, GitHub login, when they joined, who invited them and when they were last
   active; under it their devices with Revoke device. The owner changes a member's role (a Select) and removes them; a member
-  who is not the owner sees the same row read-only and acts only on their own devices.
+  who is not the owner sees the same row read-only and acts only on their own devices. Somebody who is here for some projects
+  has one Select per project (their role in it, or out of it) and a way to give them another.
 -->
 <script lang="ts">
-	import { Avatar, Badge, Button, Select } from "@codeatlasdev/ui";
+	import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Select } from "@codeatlasdev/ui";
 	import { dateTime, list, relativeTime } from "#lib/i18n/fmt.ts";
 	import type { PeopleStore } from "#lib/crew/people/people.svelte.ts";
 	import {
@@ -14,8 +15,10 @@
 		canRemove,
 		canRevoke,
 		nameOf,
+		projectLabel,
 		type Person,
 		type PersonDevice,
+		type PersonProject,
 		type RoleId,
 	} from "#lib/crew/people/people.ts";
 	import { roleLabel } from "#lib/crew/people/roleText.ts";
@@ -27,7 +30,9 @@
 		store,
 		person,
 		now,
+		groups = [],
 		onrole,
+		onproject,
 		onremove,
 		onrevoke,
 		onleave,
@@ -36,7 +41,10 @@
 		store: PeopleStore;
 		person: Person;
 		now: number;
+		/** The projects of the server: what somebody who is here for some can still be given. */
+		groups?: readonly { id: string; name: string }[];
 		onrole: (p: Person, role: RoleId) => void;
+		onproject: (p: Person, project: PersonProject, role: RoleId | null) => void;
 		onremove: (p: Person) => void;
 		onrevoke: (p: Person, d: PersonDevice) => void;
 		onleave: () => void;
@@ -71,6 +79,9 @@
 		return out;
 	});
 	const roleOptions = $derived(GIVABLE.map((r) => ({ value: r, label: roleLabel(r) })));
+	const OUT = "out";
+	const others = $derived(groups.filter((g) => !person.projects?.some((p) => p.group === g.id)));
+	const change = $derived(canChangeRole(people, person));
 	const revocable = $derived(canRevoke(people, person));
 </script>
 
@@ -80,7 +91,55 @@
 	{/snippet}
 	<span class="badges">
 		{#if me}<Badge tone="brand" subtle size="sm">{m.crew_people_you()}</Badge>{/if}
-		{#if canChangeRole(people, person)}
+		{#if person.projects}
+			{#each person.projects as p (p.group)}
+				{@const project = projectLabel(p)}
+				{#if change}
+					<span class="project">
+						<Select
+							size="sm"
+							aria-label={m.crew_people_role_in({ name: label, project })}
+							value={p.role}
+							options={[
+								...GIVABLE.map((r) => ({
+									value: r,
+									label: m.crew_people_project_role({ project, role: roleLabel(r) }),
+								})),
+								{ value: OUT, label: m.crew_people_project_out({ project }) },
+							]}
+							disabled={busy}
+							onchange={(v) => onproject(person, p, v === OUT ? null : (v as RoleId))}
+						/>
+					</span>
+				{:else}
+					<Badge tone="neutral" subtle size="sm">
+						{m.crew_people_project_role({ project, role: roleLabel(p.role) })}
+					</Badge>
+				{/if}
+			{/each}
+			{#if change && others.length}
+				<DropdownMenu align="end">
+					{#snippet triggerChild(props)}
+						<Button
+							{...props}
+							size="sm"
+							variant="outlined"
+							disabled={busy}
+							aria-label={m.crew_people_project_add_named({ name: label })}
+						>
+							{m.crew_people_project_add()}
+						</Button>
+					{/snippet}
+					{#each others as g (g.id)}
+						<DropdownMenuItem
+							onclick={() => onproject(person, { group: g.id, name: g.name, role: person.role }, person.role)}
+						>
+							{m.crew_people_project_role({ project: g.name, role: roleLabel(person.role) })}
+						</DropdownMenuItem>
+					{/each}
+				</DropdownMenu>
+			{/if}
+		{:else if change}
 			<span class="select">
 				<Select
 					size="sm"
@@ -96,7 +155,8 @@
 				{roleLabel(person.role)}
 			</Badge>
 		{/if}
-		{#if canChangeRole(people, person)}
+		<!-- A Telegram chat is told of the whole crew: not for somebody who sees some projects. -->
+		{#if change && !person.projects}
 			<Button
 				size="sm"
 				variant="outlined"
@@ -155,6 +215,9 @@
 	}
 	.select {
 		width: 130px;
+	}
+	.project {
+		width: 190px;
 	}
 	.devices {
 		list-style: none;

@@ -133,6 +133,17 @@ test("an invite from an owner with no display name says the owner of the server,
 	expect(d.textContent).not.toMatch(/Owner invited/);
 });
 
+test("an invite to a project names it before joining, and says that nothing else of the server shows", async () => {
+	outcome = () => ({
+		...preview({ name: "Owner", named: false }, { id: "owner", name: "Owner" }),
+		projects: [{ group: "g1", name: "AC", role: "operator" }],
+	});
+	const d = await open("ready");
+	expect(d.textContent).toContain("Join AC on Ship");
+	expect(d.textContent).toContain("You see only AC here");
+	expect(d.textContent).not.toContain("audit");
+});
+
 test("a named owner, or another member who made the invite, is named", async () => {
 	outcome = () => preview({ name: "Matheus", named: true }, { id: "owner", name: "Owner" });
 	expect((await open("ready")).textContent).toContain("Matheus invited you as operator");

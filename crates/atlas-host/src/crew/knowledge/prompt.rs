@@ -39,7 +39,7 @@ pub(crate) struct Block {
 /// The block for `task` of `crewmate`, as of `now`.
 pub(crate) fn block(hub: &Hub, crewmate: &Crewmate, task: &Task, now: u64) -> Block {
     // A task a stranger's text started reads its own scope only (it is told nothing the crew or its team knows).
-    let scopes = readable_by(&hub.crew.store, crewmate, task.untrusted());
+    let scopes = readable_by(hub, crewmate, task.untrusted());
     let candidates: Vec<Record> = scopes
         .iter()
         .flat_map(|s| hub.crew.knowledge.read(s))
@@ -124,11 +124,16 @@ fn entry(hub: &Hub, reader: &Crewmate, r: &Record) -> String {
         |_| "an unknown scope".into(),
         |s| label(&hub.crew.store, &s),
     );
+    // Two projects can share a repository, and what is known of it: not who, in the other one, wrote it down.
+    let theirs = r
+        .writer()
+        .is_none_or(|w| crate::crew::members::same_people(hub, &reader.id, w));
     let by = match r.source.kind {
         SourceKind::Owner => "the owner".to_string(),
         SourceKind::System => "hostd".to_string(),
         SourceKind::Agent => match r.writer() {
             Some(id) if id == reader.id => "you".to_string(),
+            Some(_) if !theirs => "an agent".to_string(),
             Some(id) => match hub.crew.store.load_crewmate(id) {
                 Ok(c) => who(id, &c.name),
                 Err(_) => format!("the crewmate {id}, which is gone"),
@@ -140,6 +145,7 @@ fn entry(hub: &Hub, reader: &Crewmate, r: &Record) -> String {
         .source
         .task
         .as_deref()
+        .filter(|_| theirs)
         .map(|t| format!(", task {}", clean_name(t)))
         .unwrap_or_default();
     let date = jiff::Timestamp::from_second(r.ts as i64)

@@ -28,7 +28,7 @@ pub(super) async fn relay_agent_events(
             && ev["source"] == "person"
             && let Some(a) = ev["req"]
                 .as_str()
-                .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
+                .and_then(|req| crate::crew::routing::approval_answered(&hub, None, req))
         {
             ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
         }

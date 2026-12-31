@@ -71,7 +71,8 @@ pub(super) fn renamed(hub: &Hub, id: &str) -> bool {
 
 /// Whether this crew has people besides the owner: what the person's agents do is not theirs to read.
 pub(super) fn others(hub: &Hub) -> bool {
-    hub.crew.members.list().iter().any(|m| m.id != OWNER)
+    let m = &hub.crew.members;
+    m.list().iter().any(|m| m.id != OWNER) || !m.of_projects().is_empty()
 }
 
 /// The crewmates that live here, as entries of the directory.
@@ -290,7 +291,12 @@ pub(crate) fn route(
     let c = calling(hub, crewmate_id, body)?;
     let open = bound && opens_for(&c.task) && !others(hub);
     let (me, rows, sees) = hub.mail.with(hub, |store| {
-        let rows = directory::rows(hub, store, None);
+        let mut rows = directory::rows(hub, store, None);
+        // A crewmate that somebody who reaches this one must not know of is not in its directory.
+        rows.retain(|r| {
+            let other = r.crewmate.as_deref();
+            other.is_none_or(|id| crate::crew::members::same_people(hub, crewmate_id, id))
+        });
         let sees = visible(store, &rows, &c.crewmate, open);
         let me = rows.iter().find(|r| r.key == key(crewmate_id)).cloned();
         (me, rows, sees)

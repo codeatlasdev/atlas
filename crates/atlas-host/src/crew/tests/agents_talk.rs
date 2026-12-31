@@ -941,10 +941,7 @@ async fn nothing_of_mine_is_on_a_server_that_is_off_or_has_other_members() {
         .await
         .crew
         .members
-        .edit(|members| {
-            members.push(ana);
-            Ok(())
-        })
+        .add(ana)
         .unwrap();
     // The next turn here hears it.
     turn();

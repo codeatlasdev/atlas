@@ -3,6 +3,7 @@
 	import { Button } from "@codeatlasdev/ui";
 	import type { Crewmate } from "#lib/crew.ts";
 	import { describeTrigger } from "#lib/crew/automations.ts";
+	import { hereForProjects } from "#lib/crew/people/hereFor.ts";
 	import { loadReach, type Reach } from "#lib/crew/profile/reach.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -40,44 +41,46 @@
 <section class="block" aria-labelledby="profile-reach">
 	<h2 id="profile-reach">{m.crew_profile_section_reach()}</h2>
 	<div class="card rows">
-		<div class="row">
-			<div class="row-text">
-				<span class="row-label">{m.crew_settings_telegram_row_telegram()}</span>
-				<span class="row-hint">
-					{#if !reach}
-						{m.crew_settings_browsers_row_checking()}
-					{:else if !reach.telegram}
-						{m.crew_profile_reach_unknown()}
-					{:else if reach.telegram.configured}
-						{m.crew_settings_telegram_row_connected({ count: reach.telegram.chats })}
-					{:else}
-						{m.crew_settings_telegram_row_not_set_up()}
-					{/if}
-				</span>
+		{#if !hereForProjects(hostKey)}
+			<div class="row">
+				<div class="row-text">
+					<span class="row-label">{m.crew_settings_telegram_row_telegram()}</span>
+					<span class="row-hint">
+						{#if !reach}
+							{m.crew_settings_browsers_row_checking()}
+						{:else if !reach.telegram}
+							{m.crew_profile_reach_unknown()}
+						{:else if reach.telegram.configured}
+							{m.crew_settings_telegram_row_connected({ count: reach.telegram.chats })}
+						{:else}
+							{m.crew_settings_telegram_row_not_set_up()}
+						{/if}
+					</span>
+				</div>
+				<Button size="sm" variant="ghost" onclick={() => onserver("integrations")}>
+					{m.crew_profile_reach_open_settings()}
+				</Button>
 			</div>
-			<Button size="sm" variant="ghost" onclick={() => onserver("integrations")}>
-				{m.crew_profile_reach_open_settings()}
-			</Button>
-		</div>
-		<div class="row">
-			<div class="row-text">
-				<span class="row-label">{m.settings_agents_paired_phones()}</span>
-				<span class="row-hint">
-					{#if !reach}
-						{m.crew_settings_browsers_row_checking()}
-					{:else if !reach.phones}
-						{m.crew_profile_reach_unknown()}
-					{:else if reach.phones.length > 0}
-						{reach.phones.join(", ")}
-					{:else}
-						{m.crew_profile_reach_phones_none()}
-					{/if}
-				</span>
+			<div class="row">
+				<div class="row-text">
+					<span class="row-label">{m.settings_agents_paired_phones()}</span>
+					<span class="row-hint">
+						{#if !reach}
+							{m.crew_settings_browsers_row_checking()}
+						{:else if !reach.phones}
+							{m.crew_profile_reach_unknown()}
+						{:else if reach.phones.length > 0}
+							{reach.phones.join(", ")}
+						{:else}
+							{m.crew_profile_reach_phones_none()}
+						{/if}
+					</span>
+				</div>
+				<Button size="sm" variant="ghost" onclick={() => onserver("devices")}>
+					{m.crew_profile_reach_open_settings()}
+				</Button>
 			</div>
-			<Button size="sm" variant="ghost" onclick={() => onserver("devices")}>
-				{m.crew_profile_reach_open_settings()}
-			</Button>
-		</div>
+		{/if}
 		<div class="row">
 			<div class="row-text">
 				<span class="row-label">{m.crew_settings_crewmate_dialog_automations()}</span>

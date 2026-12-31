@@ -9,6 +9,7 @@
 	"cmd_crew_invite_list_state_pending": "State column of the pending invites list.",
 	"cmd_crew_invite_made": "First line of `atlas crew invite` when no name was given. Placeholders as cmd_crew_invite_made_named.",
 	"cmd_crew_invite_made_named": "First line of `atlas crew invite`. {id} the invite id, {name} the person, {role} the role word, {expires} a span such as 24 h.",
+	"cmd_crew_invite_projects": "Line of atlas crew invite --project. {projects} is a list such as AC (Operator), Site (Viewer).",
 	"cmd_crew_invite_server_id": "Label of the server id line in `atlas crew invite`: it goes with the code when joining without the link.",
 	"cmd_crew_invite_single_use": "Closing line of `atlas crew invite`."
 }

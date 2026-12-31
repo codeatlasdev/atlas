@@ -5,6 +5,7 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, SessionMode } from "#lib/crew.ts";
 	import InlineField from "#lib/crew/profile/InlineField.svelte";
+	import { hereForProjects } from "#lib/crew/people/hereFor.ts";
 	import ProfileAccounts from "#lib/crew/profile/ProfileAccounts.svelte";
 	import {
 		continues,
@@ -181,7 +182,7 @@
 			/>
 		</div>
 	{/if}
-	{#if kind === "claude" || kind === "codex"}
+	{#if (kind === "claude" || kind === "codex") && !hereForProjects(hostKey)}
 		<ProfileAccounts {crewmate} {settings} {hostKey} />
 	{/if}
 	{#if sessionCap && continues(crewmate)}

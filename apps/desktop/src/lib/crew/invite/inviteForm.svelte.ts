@@ -18,6 +18,10 @@ export type Phase = "form" | "creating" | "done" | "failed";
 
 export class InviteForm {
 	role = $state<InviteRole>("operator");
+	/** The group they will see and nothing else; `""`: the whole server. */
+	project = $state("");
+	/** Whether the server can keep a person to a project (`project_members`): `undefined` until it said. */
+	perProject = $state<boolean | undefined>(undefined);
 	name = $state("");
 	note = $state("");
 	expiry = $state(DEFAULT_EXPIRY);
@@ -48,6 +52,14 @@ export class InviteForm {
 		return this.created ? inviteMessage(this.created, this.serverName()) : "";
 	}
 
+	/** Whether this server can keep a person to one project, once per opening. One that does not answer cannot. */
+	loadCaps = async () => {
+		const info = await hostCall<{ caps?: unknown }>("info", { host: this.server() }).catch(() => null);
+		this.perProject = Array.isArray(info?.caps) && info.caps.includes("project_members");
+		// Never sent as an invite to the whole server: the choice goes back to what is on screen.
+		if (!this.perProject) this.project = "";
+	};
+
 	/** Read what each role may do, once per opening: the hint under the role choice is that table, not a text of ours. */
 	loadRoles = async () => {
 		try {
@@ -68,7 +80,8 @@ export class InviteForm {
 			const note = this.note.trim();
 			const c = await hostCall<Created>("invite_create", {
 				host: this.server(),
-				role: this.role,
+				// One of the two, never both: a server that cannot keep a person to a project refuses the second.
+				...(this.project ? { projects: [{ group: this.project, role: this.role }] } : { role: this.role }),
 				expires_in_s: this.expiry,
 				...(name ? { name } : {}),
 				...(note ? { note } : {}),

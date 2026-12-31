@@ -327,10 +327,24 @@ pub(crate) fn telegram_link(
 ) -> Result<Value, atlas_core::progress::Failure> {
     // The chat that sends the code becomes a channel of this member; none (or the owner) is the owner's, as it always was.
     let member = member.filter(|m| m != crate::crew::members::OWNER);
-    if let Some(id) = &member
-        && hub.crew.members.get(id).is_none()
-    {
-        return Err(crate::crew::members::not_found(id).into());
+    if let Some(id) = &member {
+        let who = hub
+            .crew
+            .members
+            .get(id)
+            .ok_or_else(|| crate::crew::members::not_found(id))?;
+        // A chat commands and is told of the whole crew.
+        if !who.projects.is_empty() {
+            return Err(crate::protocol::invalid_argument(
+                "member",
+                "of_projects",
+                format!(
+                    "{} is here for some projects only, and a Telegram chat is told of the whole crew",
+                    who.name
+                ),
+            )
+            .into());
+        }
     }
     let code = hub.crew.telegram.start_link(member.as_deref());
     Ok(

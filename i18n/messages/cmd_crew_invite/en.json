@@ -9,6 +9,7 @@
 	"cmd_crew_invite_list_state_pending": "pending",
 	"cmd_crew_invite_made": "Invite {id} as {role}: works once, expires in {expires}",
 	"cmd_crew_invite_made_named": "Invite {id} for {name} as {role}: works once, expires in {expires}",
+	"cmd_crew_invite_projects": "Sees only: {projects}",
 	"cmd_crew_invite_server_id": "Server ID",
 	"cmd_crew_invite_single_use": "Share it only with the person it is for: whoever holds the link can join until it is used or revoked."
 }

@@ -10,7 +10,7 @@
 	import Art from "#lib/art/Art.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { joinSheet as s } from "#lib/crew/invite/joinSheetState.svelte.ts";
-	import { firstSentence, roleSentences, roleWord } from "#lib/crew/invite/invite.ts";
+	import { firstSentence, inviteTo, roleSentences, roleWord } from "#lib/crew/invite/invite.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -20,12 +20,14 @@
 	const owner = $derived(
 		(p?.owner.named ? p.owner.name : null) ?? (s.failure?.args?.owner as string | undefined) ?? null,
 	);
-	const said = $derived(p ? roleSentences(p.role, p.can, p.cannot) : null);
+	const said = $derived(p ? roleSentences(p.role, p.can, p.cannot, p.projects) : null);
+	/** Where they are going: the server, or the project of it they were invited to. */
+	const to = $derived(inviteTo(server, p?.projects));
 
 	const title = $derived.by(() => {
 		switch (s.step) {
 			case "done":
-				return m.crew_invite_join_done_title({ server });
+				return m.crew_invite_join_done_title({ server: to });
 			case "already":
 				return m.crew_invite_join_already_title({ server: s.here?.name ?? "" });
 			case "ended":
@@ -39,7 +41,7 @@
 			case "failed":
 				return m.crew_invite_join_failed_title();
 			default:
-				return server ? m.crew_invite_join_title({ server }) : m.crew_invite_join_title_unknown();
+				return server ? m.crew_invite_join_title({ server: to }) : m.crew_invite_join_title_unknown();
 		}
 	});
 

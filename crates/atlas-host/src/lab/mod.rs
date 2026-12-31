@@ -293,6 +293,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MemberList {}
         | C::MemberAdd { .. }
         | C::MemberSet { .. }
+        | C::MemberProjectSet { .. }
         | C::MemberRemove { .. }
         | C::MemberAssign { .. }
         | C::MemberPrefs {}

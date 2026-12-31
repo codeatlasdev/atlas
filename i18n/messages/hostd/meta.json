@@ -93,6 +93,7 @@
 	"hostd_wire_member_forbidden": "Shown for the coded failure crew.member.forbidden: a member's device used a command above its role. {role} and {needs} are role names, {ability} is the phrase of the ability (hostd_member_ability_*) that fits after \"To\".",
 	"hostd_wire_member_not_found": "Shown for the coded failure crew.member.not_found.",
 	"hostd_wire_member_owner_fixed": "Shown for the coded failure crew.member.owner_fixed.",
+	"hostd_wire_member_projects": "Shown for the coded failure crew.member.forbidden with reach projects: the person is on this crew server for some of its projects, and the command is about all of it.",
 	"hostd_wire_member_unknown": "Shown for the coded failure crew.member.unknown: the device's member is not on record any more.",
 	"hostd_wire_older": "Why the terminal host (hostd) is not current, when only its version differs (code hostd.older with no lost feature). Shown on the sidebar chip, in the restart prompt, in Settings and in the update card. {version} is the host version, {app_version} the Atlas version.",
 	"hostd_wire_older_features": "Why the terminal host (hostd) is not current, when features are off until it restarts (code hostd.older). {features} is a list of the feature names hostd_wire_feature_*, joined with the language's \"and\".",

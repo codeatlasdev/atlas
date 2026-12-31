@@ -259,6 +259,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_presence_set`, `crew_presence` and the `crew_presence` push, `author` and `answer_by` on a task, `answered_by` on a
         // question and `device` on every `answered_by` (#1316): who wrote what and who is looking, on a server with members.
         v.push("crew_presence");
+        // `projects` on `member_add`, `invite_create`, a member of `member_list`, an invite and its preview, and
+        // `member_project_set`: a person who is here for some projects of the server only, and learns of no other. Their
+        // replies say `shared_user` when such an operator could still reach the files of the others.
+        v.push("project_members");
     }
     v
 }
@@ -2177,16 +2181,35 @@ pub enum HostCmd {
     /// role, removed_at}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first. `me` is the id of who
     /// asked. `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
     /// (`crew::members::roles`). Any member may read it (#1314): the owner sees every device, a member the people and only
-    /// their own devices. `former` names the people removed, for a record that still carries their id.
+    /// their own devices. `former` names the people removed, for a record that still carries their id. A member with
+    /// `projects: [{group, name?, role}]` (cap `project_members`) is here for those projects only and `role` is the highest
+    /// of them; one of them who asks reads only themselves and the owner.
     MemberList {},
     /// Add a member: `name` (1 to 64 characters), `role` (`operator` or `viewer`; a crew has one owner) and the GitHub account
     /// they linked (`github: {login, id}`), whose noreply address credits them on a pull request. Replies `{member}`. They
-    /// reach the crew once a paired device is given to them (`member_assign`). Owner only.
+    /// reach the crew once a paired device is given to them (`member_assign`). Instead of `role`, `projects: [{group, role}]`
+    /// (a group's id or name; cap `project_members`): they are here for those only and learn of no other. One of the two,
+    /// never both: a server from before projects refuses a request with no `role`, where a key it does not know would have
+    /// given the whole server. Owner only.
     MemberAdd {
         name: String,
-        role: String,
+        #[serde(default)]
+        role: Option<String>,
         #[serde(default)]
         github: Option<crate::crew::store::GithubUser>,
+        #[serde(default)]
+        projects: Vec<crate::crew::members::ProjectRole>,
+    },
+    /// Give member `id` a role in the project `group` (`operator` or `viewer`), change it, or take them out of it (`role:
+    /// null`); cap `project_members`. Taking the last one away removes the member, their devices included (`{removed,
+    /// devices, removes_member: true}`); else replies `{member}`. `dry_run` changes nothing and says `{member, group, from,
+    /// to, removes_member}`. A member of the whole server is refused (`invalid_argument`, `whole_server`). Owner only.
+    MemberProjectSet {
+        id: String,
+        group: String,
+        role: Option<String>,
+        #[serde(default)]
+        dry_run: bool,
     },
     /// Change a member: what is absent stays, `github: null` unlinks the account. A role change resets the scopes of their
     /// devices to the role's ceiling and applies to their next request. The owner's role cannot change
@@ -2252,15 +2275,19 @@ pub enum HostCmd {
     /// token, code, link, app_link, can, cannot}`: `can` and `cannot` are the ability ids of the role (`member_list.roles`), `owner` is `{name, named}`, `node` the server's id (what a typed `code` needs beside it);
     /// `token` is shown here and never again (hostd keeps a salted hash), `code` is it grouped
     /// for reading aloud, `link` the join page with the invite in its `#` fragment, `app_link` the `atlas://crew/join` one.
-    /// Owner only.
+    /// Instead of `role`, `projects` as in `member_add`: whoever joins is here for those only; the invite and its preview
+    /// name them. Owner only.
     InviteCreate {
-        role: String,
+        #[serde(default)]
+        role: Option<String>,
         #[serde(default)]
         name: Option<String>,
         #[serde(default)]
         note: Option<String>,
         #[serde(default)]
         expires_in_s: Option<u64>,
+        #[serde(default)]
+        projects: Vec<crate::crew::members::ProjectRole>,
     },
     /// The invites that can still be redeemed: `{invites: [{id, role, name?, note?, created_at, expires_at, created_by,
     /// state: pending|locked}]}`, newest first. No token, no link. Owner only.
@@ -2445,7 +2472,7 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `device.forbidden` | `scope` (`read`, `act`, `approve`, `term_read`, `term_write`) | `forbidden: <scope>`: a paired device (a phone, or an Atlas Desktop paired over iroh) asked for something its scopes do not include |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
-/// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table); on a paired phone this is checked before the phone's own allow-list, so a member's phone is told its role even for a call no phone may make |
+/// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table); on a paired phone this is checked before the phone's own allow-list, so a member's phone is told its role even for a call no phone may make. With `reach: "projects"` the caller is here for some projects only and asked for something of the whole server |
 /// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
 /// | `crew.member.not_found` | `id` | no member with this id |
 /// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |

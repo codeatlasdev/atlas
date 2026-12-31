@@ -22,6 +22,8 @@ let ready: string[] = ["omp"];
 let offline: Set<string> = new Set();
 /** An engine of this computer whose status command never ends: whoever asks for it, or for all, waits. */
 let silentEngine = "";
+/** What this computer's hostd kept from the last time it asked claude, and what claude says when it is asked again. */
+let claude = { kept: "signed_in", now: "signed_in" };
 /** The git URLs the crew server can read; `ls-remote` of any other fails like a private repository. */
 let readable = new Set<string>();
 let repoList = "";
@@ -54,7 +56,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (cmd === "crew_engine_status")
 			return {
 				engines: [
-					{ engine: "claude", state: "signed_in" },
+					{ engine: "claude", state: args.refresh ? (claude.kept = claude.now) : claude.kept },
 					{ engine: "codex", state: "needs_signin" },
 				],
 			};
@@ -626,6 +628,46 @@ test("an engine that does not answer holds neither the form nor the creation on 
 	} finally {
 		engineLimit.ms = limit;
 		silentEngine = "";
+	}
+});
+
+async function offerHere() {
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+	const flow = await started({ project: ide[0] });
+	await flow.answer({ option: "ci" });
+	await flow.answer({ text: "Chopper" });
+	await toOffer(flow);
+	return flow;
+}
+
+// Real app, 2026-12-30: an engine that never answered was refused with "No coding agent is signed in".
+test("an engine that did not answer is not called signed out, and one that did is named", async () => {
+	const flow = await offerHere();
+	claude = { kept: "unknown", now: "unknown" };
+	try {
+		await flow.accept();
+		expect(flow.error).toContain("Claude Code did not say whether it is signed in");
+		claude = { kept: "needs_signin", now: "needs_signin" };
+		await flow.accept();
+		expect(flow.error).toContain("Claude Code is not signed in on this computer");
+		expect(sent("crewmate_create")).toEqual([]);
+	} finally {
+		claude = { kept: "signed_in", now: "signed_in" };
+	}
+});
+
+// hostd answers from what it kept, so the person who signed in as the message says was refused again.
+test("signing in to the engine, or opening it, is enough for the next press on Recruit", async () => {
+	for (const kept of ["needs_signin", "unknown"]) {
+		calls.length = 0;
+		const flow = await offerHere();
+		claude = { kept, now: kept };
+		await flow.accept();
+		expect(flow.error).not.toBe("");
+		claude.now = "signed_in";
+		await flow.accept();
+		expect(flow.error, kept).toBe("");
+		expect(sent("crewmate_create"), kept).toHaveLength(1);
 	}
 });
 

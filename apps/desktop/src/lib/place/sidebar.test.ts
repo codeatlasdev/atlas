@@ -32,12 +32,15 @@ const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { shell } = await import("#lib/shell/shell.svelte.ts");
 const { stopNativeSwipe } = await import("#lib/shell/nativeSwipe.ts");
+const { forgetSharedPeople } = await import("#lib/crew/people/people.svelte.ts");
 
 const saved = [store.projects, store.loaded, store.selected, crew.servers];
 let done;
 afterAll(() => {
 	done?.();
 	stopNativeSwipe();
+	// Nothing answers here, so the people it asked for are being read for ever: the next file would wait for them.
+	forgetSharedPeople();
 	[store.projects, store.loaded, store.selected, crew.servers] = saved;
 });
 

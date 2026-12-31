@@ -3,7 +3,7 @@
 //! rail is the owner's, and a task steered by two members credits both.
 //!
 //! Most requests of a member go in as the gateway hands them over: the command the phone sent, on a connection whose origin
-//! is the paired device (`Hub::set_origin`), through `server::answer`. The ones that matter end to end (a role applied to the
+//! is the paired device (`Hub::set_origin`), through `server::answer_for`. The ones that matter end to end (a role applied to the
 //! next request, a device cut off) cross a real paired phone.
 
 use std::sync::Arc;
@@ -47,7 +47,7 @@ pub(super) async fn run(
 ) -> Result<Value, Failure> {
     let cmd: HostCmd = serde_json::from_value(json!({"cmd": cmd, "args": args}))
         .unwrap_or_else(|e| panic!("{cmd}: {e}"));
-    crate::server::answer(hub, cmd, conn).await
+    crate::server::answer_for(hub, cmd, conn).await
 }
 
 fn refused(r: &Result<Value, Failure>) -> Option<&atlas_core::progress::Coded> {
@@ -68,7 +68,7 @@ fn github(login: &str, id: u64) -> Value {
 
 /// `list` as a client fixture: the random member ids named `(id, placeholder)` and every clock value fixed, so the file is the
 /// same on every run and still the real shape.
-fn stable(list: &Value, ids: &[(&str, &str)]) -> Value {
+pub(super) fn stable(list: &Value, ids: &[(&str, &str)]) -> Value {
     fn walk(v: &mut Value) {
         match v {
             Value::Object(o) => {
@@ -327,7 +327,7 @@ async fn a_pushed_event_reaches_a_device_only_within_the_ceiling_of_its_role() {
     ] {
         for scope in crate::mobile::ALL_SCOPES {
             assert_eq!(
-                members::scope_allowed(&hub, node, scope),
+                members::push_allowed(&hub, node, scope, "{}"),
                 allowed.contains(&scope),
                 "{node} {scope:?}"
             );
@@ -492,19 +492,13 @@ async fn a_device_whose_member_is_gone_is_refused_until_it_is_assigned_again() {
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let hub = hub_of(&dir).await;
-    member(&client, &hub, "Op", "operator", None, "node-o").await;
+    let op = member(&client, &hub, "Op", "operator", None, "node-o").await;
     let conn = connection_of(&hub, "node-o");
     assert_ne!(
         code(&run(&hub, conn, "crewmate_list", json!({})).await),
         members::UNKNOWN
     );
-    hub.crew
-        .members
-        .edit(|all| {
-            all.clear();
-            Ok(())
-        })
-        .unwrap();
+    hub.crew.members.undo_add(&op).unwrap();
     let r = run(&hub, conn, "crewmate_list", json!({})).await;
     assert_eq!(code(&r), members::UNKNOWN, "{r:?}");
     client

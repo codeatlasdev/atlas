@@ -67,6 +67,7 @@ fn rights_follow_the_power_the_agent_already_has() {
         ("mobile_pair_start", json!({}), [No, No, No, Yes]),
         ("invite_create", json!({"name": "x", "role": "owner"}), [No, No, No, Yes]),
         ("member_add", json!({"name": "x", "role": "owner"}), [No, No, No, Yes]),
+        ("member_project_set", json!({"id": "m", "group": "g", "role": "operator"}), [No, No, No, Yes]),
     ];
     let askers = [None, Some(0), Some(1), Some(2)];
     let mine = crew(false);

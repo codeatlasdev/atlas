@@ -275,9 +275,16 @@ pub struct AgentHub {
     mirrored: Mutex<InOrder<Value>>,
     /// Pane → when its last `agent_status` was pushed (ms), for the [`HEARTBEAT_MS`] throttle.
     pushed: Mutex<HashMap<String, u64>>,
-    /// Who answered each recent prompt and when (unix seconds), written in the same critical section that takes the prompt
-    /// away: the one that lost a race reads here whom it lost to (`settled_by`). Oldest first, at most [`SETTLED_KEPT`].
-    settled: Mutex<std::collections::VecDeque<(String, String, u64)>>,
+    /// Written in the critical section that takes a prompt away, oldest first, at most [`SETTLED_KEPT`] (`settled_by`).
+    settled: Mutex<std::collections::VecDeque<Settled>>,
+}
+
+/// Which connection answered a prompt, and when (unix seconds): the one that lost a race reads here whom it lost to.
+struct Settled {
+    pane: String,
+    req: String,
+    by: String,
+    at: u64,
 }
 
 /// How many answered prompts [`AgentHub::settled_by`] remembers.
@@ -776,21 +783,26 @@ impl AgentHub {
             if settled.len() >= SETTLED_KEPT {
                 settled.pop_front();
             }
-            settled.push_back((req.to_string(), answer.by.clone(), crate::crew::now_s()));
+            settled.push_back(Settled {
+                pane: pane.to_string(),
+                req: req.to_string(),
+                by: answer.by.clone(),
+                at: crate::crew::now_s(),
+            });
         }
         tx.send(answer)
             .map_err(|_| "no such pending request".to_string())
     }
 
-    /// Who answered the prompt `req` and when (unix seconds), while it is among the last [`SETTLED_KEPT`]: `by` is the
-    /// connection that answered (`desktop`, `phone:<node>`, `telegram:<chat>`).
-    pub fn settled_by(&self, req: &str) -> Option<(String, u64)> {
+    /// Who answered the prompt `req` (of `pane`, when one is named) and when (unix seconds), while it is among the last
+    /// [`SETTLED_KEPT`]: `by` is the connection that answered (`desktop`, `phone:<node>`, `telegram:<chat>`).
+    pub fn settled_by(&self, pane: Option<&str>, req: &str) -> Option<(String, u64)> {
         self.settled
             .lock()
             .iter()
             .rev()
-            .find(|(r, _, _)| r == req)
-            .map(|(_, by, at)| (by.clone(), *at))
+            .find(|s| s.req == req && pane.is_none_or(|p| s.pane == p))
+            .map(|s| (s.by.clone(), s.at))
     }
 
     /// The whole input of the call `req` of `pane` waits on, for a client that is to answer it: what its event left out because

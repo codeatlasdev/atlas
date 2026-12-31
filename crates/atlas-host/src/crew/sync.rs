@@ -99,11 +99,19 @@ impl SyncLog {
             while g.by_rev.len() > cap {
                 if let Some((dropped, key)) = g.by_rev.pop_first() {
                     g.by_key.remove(&key);
-                    g.floor = dropped;
+                    g.floor = g.floor.max(dropped);
                 }
             }
         }
         g.rev
+    }
+
+    /// No cursor given out so far is answered with a delta any more: what somebody may see changed, which is no change of
+    /// an object, so whoever comes back reads everything again.
+    pub(crate) fn forget(&self) {
+        let mut g = self.inner.lock();
+        g.rev += 1;
+        g.floor = g.rev;
     }
 
     /// The cursor of now.

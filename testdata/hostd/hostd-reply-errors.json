@@ -660,6 +660,16 @@
 		},
 		{
 			"args": {
+				"ability": "settings",
+				"needs": "owner",
+				"reach": "projects",
+				"role": "operator"
+			},
+			"code": "crew.member.forbidden",
+			"message": "you are on this server for some of its projects, and to change the server's settings is about the whole server"
+		},
+		{
+			"args": {
 				"member": "m-1a2b3c4d"
 			},
 			"code": "crew.member.unknown",

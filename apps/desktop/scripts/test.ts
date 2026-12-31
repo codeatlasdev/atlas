@@ -37,8 +37,9 @@ async function suite(together: boolean): Promise<number> {
 		const held = Promise.all([new Response(second.stdout).text(), new Response(second.stderr).text()]);
 		code = await run(sorted!);
 		const [out, err] = await held;
-		process.stdout.write(out);
-		process.stderr.write(err);
+		// Written to the end before the exit, which cuts what a pipe has not taken yet: the failures are the last lines.
+		await Bun.write(Bun.stdout, out);
+		await Bun.write(Bun.stderr, err);
 		code ||= await second.exited;
 	} else code = (await run(sorted!)) || (await run(reversed!));
 	return code || (await run(cases!));

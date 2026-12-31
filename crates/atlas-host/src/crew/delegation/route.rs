@@ -52,9 +52,12 @@ pub(crate) fn delegate(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Result<V
     }
 }
 
-/// The recipient `to` names: a crewmate id, else the one crewmate of that name (case does not matter).
-fn recipient(hub: &Hub, to: &str) -> Result<Crewmate, Refusal> {
-    let all = hub.crew.store.list_crewmates();
+/// The recipient `to` names for the crewmate `from`: a crewmate id, else the one crewmate of that name (case does not
+/// matter). One that somebody who reaches `from` must not know of, or the other way round, is no crewmate at all
+/// (`members::same_people`): the handed work and its answer carry both names.
+fn recipient(hub: &Hub, from: &str, to: &str) -> Result<Crewmate, Refusal> {
+    let mut all = hub.crew.store.list_crewmates();
+    all.retain(|c| crate::crew::members::same_people(hub, from, &c.id));
     if let Some(c) = all.iter().find(|c| c.id == to) {
         return Ok(c.clone());
     }
@@ -99,7 +102,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     // carve are read from what the other calls made.
     let _turn = hub.crew.delegation_book.turn(&from.id);
     let store = &hub.crew.store;
-    let to = recipient(hub, &req.to)?;
+    let to = recipient(hub, &from.id, &req.to)?;
 
     // A crewmate already in the chain that led here, or the delegating one itself, cannot receive the work: A to B to A
     // stops at the second A.

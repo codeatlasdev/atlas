@@ -24,6 +24,7 @@ mod feed;
 mod handoff;
 mod journal;
 mod lifecycle;
+mod menu;
 mod models;
 mod omp;
 mod opencode;
@@ -83,6 +84,17 @@ pub enum Cmd {
         query: Option<String>,
         #[serde(default)]
         limit: Option<usize>,
+    },
+    /// What `/` offers: the commands, skills and MCP prompts of the engine, asked of it and never known by hostd, in one
+    /// shape. Of a chat, or of an `agent` before there is one. Replies `{agent, here, commands: [{name, kind:
+    /// command|skill|prompt, description?, hint?, aliases?, subs?: [{name, description?, hint?}], from?, run?, midway?}]}`;
+    /// `run` is what is sent for it when that is not `/name`; `here` false: the engine has not started in this folder,
+    /// so the folder's own are missing. `options.menu` of a chat is another one when the list changed.
+    ChatCommands {
+        #[serde(default)]
+        conversation: Option<String>,
+        #[serde(default)]
+        agent: Option<String>,
     },
     /// The person's yes to what a folder would run, or with `dry_run` only the list. `digest` is the list that was
     /// shown: another one refuses. A person's act: not a crewmate's, not a phone's.

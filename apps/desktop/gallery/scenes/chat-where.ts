@@ -1,3 +1,4 @@
+import menus from "#lib/__fixtures__/chat-commands.json";
 import ChatTab from "#lib/components/ChatTab.svelte";
 import { saveDraft } from "#lib/chat/draft.ts";
 import { keepWhere } from "#lib/projectChat/where.ts";
@@ -43,6 +44,7 @@ export default scene({
 			chat_since: { gen: 1, seq: 0, events: [] },
 			chat_models: { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
 			chat_draft: {},
+			chat_commands: menus.claude,
 			chat_sessions: { sessions: [], more: false },
 			chat_send: { state: "accepted", queued: false },
 			chat_release: { session_id: null, argv: ["claude"], cwd: "/projects/shop" },

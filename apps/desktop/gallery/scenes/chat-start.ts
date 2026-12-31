@@ -1,3 +1,4 @@
+import menus from "#lib/__fixtures__/chat-commands.json";
 import ChatTab from "#lib/components/ChatTab.svelte";
 import { scene } from "../scene.ts";
 import { chatSessions } from "../sessions.ts";
@@ -51,6 +52,7 @@ export default scene({
 			chat_since: { gen: 1, seq: 0, events: [] },
 			chat_models: { engines: { omp: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
 			chat_draft: {},
+			chat_commands: menus.omp,
 			chat_sessions: chatSessions,
 			chat_send: { state: "accepted", queued: false },
 			chat_release: { session_id: null, argv: ["omp"], cwd: "/projects/shop" },

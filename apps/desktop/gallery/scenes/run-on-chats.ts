@@ -1,3 +1,4 @@
+import menus from "#lib/__fixtures__/chat-commands.json";
 import WelcomeChats from "#lib/components/WelcomeChats.svelte";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { computerBackend, loadComputers, placed } from "../computers.ts";
@@ -18,6 +19,7 @@ export default scene({
 			chat_sessions: { sessions: [], more: false },
 			chat_open: {},
 			chat_draft: {},
+			chat_commands: menus.claude,
 			chat_models: { engines: {} },
 		}),
 	},

@@ -30,17 +30,18 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import {
-		engineCommands,
 		engines,
 		liveChat,
 		loadEngines,
 		nextWaiting,
+		openChat,
 		pictures,
 		releaseChat,
 		toTerminal,
 		waitingElsewhere,
 	} from "#lib/projectChat/chats.svelte.ts";
 	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
 	import { FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
 	import RecentSessions from "#lib/projectChat/RecentSessions.svelte";
@@ -329,6 +330,23 @@
 		else void toTerminal(tab);
 	}
 
+	const menu = new ChatMenu();
+	$effect(() => {
+		// Another list: the engine said its own, another engine has the chat, or what it said outside a project came.
+		void [v(() => c.options.menu), agent, engines.list.find((e) => e.id === agent)?.state];
+		if (ready) void menu.read(() => c.commands());
+	});
+	const own = $derived(
+		ownCommands({
+			empty: !turns.length,
+			working,
+			fresh: () => void openChat(tab.worktreeId, agent, { groupId: tab.groupId }),
+			sessions: () => (picking = true),
+			terminal: v(() => c.capabilities.terminal) ? leave : undefined,
+			stop: () => void c.stop(),
+		}),
+	);
+
 	/** hostd waits for the turn and keeps the queue from starting the next one. */
 	let waits = 0;
 	async function afterTurn() {
@@ -510,7 +528,10 @@
 				paused: v(() => c.paused),
 				stopped: turns.at(-1)?.turn?.phase === "cancelled",
 				files,
-				commands: v(() => c.options.commands) ?? engineCommands[agent] ?? [],
+				commands: menu.commands,
+				own,
+				engine: label,
+				note: menu.partial ? m.chat_menu_not_here({ engine: label }) : undefined,
 				pictures: v(() => c.capabilities.images) !== false,
 				context: v(() => c.context),
 				models: engines.list.length

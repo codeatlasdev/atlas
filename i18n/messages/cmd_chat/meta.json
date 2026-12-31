@@ -3,6 +3,11 @@
 	"cmd_chat_answered": {
 		"description": "`atlas chat` output: answered"
 	},
+	"cmd_chat_commands_none": "atlas chat commands: the list is empty.",
+	"cmd_chat_commands_outside": "atlas chat commands: note under a list that was read outside any project.",
+	"cmd_chat_commands_own": "atlas chat commands: heading over the engine's own commands.",
+	"cmd_chat_commands_prompts": "atlas chat commands: heading over the prompts of the MCP servers.",
+	"cmd_chat_commands_skills": "atlas chat commands: heading over the skills the engine found.",
 	"cmd_chat_deleted": {
 		"description": "`atlas chat` output: deleted"
 	},

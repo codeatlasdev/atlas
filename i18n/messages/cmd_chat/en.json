@@ -1,6 +1,11 @@
 {
 	"cmd_chat_acp_version": "This agent speaks ACP version {version}. Atlas speaks version 1",
 	"cmd_chat_answered": "Answered.",
+	"cmd_chat_commands_none": "This engine said no commands.",
+	"cmd_chat_commands_outside": "The engine has not started in this folder: a project's own are missing until the first message.",
+	"cmd_chat_commands_own": "Commands",
+	"cmd_chat_commands_prompts": "MCP prompts",
+	"cmd_chat_commands_skills": "Skills",
 	"cmd_chat_deleted": "Chat deleted.",
 	"cmd_chat_err_agent_refused": "Only a person can do this. It is refused inside an agent's session.",
 	"cmd_chat_err_ask_gone": "That request no longer waits.",

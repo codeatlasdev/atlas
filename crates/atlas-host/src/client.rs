@@ -353,6 +353,7 @@ const LONG: &[&str] = &[
     "folder_list",
     // A project chat's: each waits for an engine to start or to end.
     "chat_close",
+    "chat_commands",
     "chat_models",
     "chat_release",
     "chat_switch",

@@ -1,3 +1,4 @@
+import menus from "#lib/__fixtures__/chat-commands.json";
 import diff from "#lib/__fixtures__/git-diff.json";
 import status from "#lib/__fixtures__/git-status.json";
 import ChatTab from "#lib/components/ChatTab.svelte";
@@ -64,6 +65,7 @@ const hostd: Record<string, unknown> = {
 		},
 	},
 	chat_draft: {},
+	chat_commands: menus.claude,
 };
 
 export default scene({

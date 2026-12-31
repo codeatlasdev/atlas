@@ -49,6 +49,7 @@ const READS: &[&str] = &[
     "app debug shot",
     "app debug state",
     "app debug wait",
+    "chat commands",
     "chat export",
     "chat follow",
     "chat list",

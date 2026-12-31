@@ -975,24 +975,5 @@ mod tests_sessions;
 #[path = "tests_bypass.rs"]
 mod bypass;
 
-#[test]
-fn the_engines_own_commands_reach_the_composer() {
-    let mut d = omp();
-    let mut out = driver::Outs::new();
-    d.line(
-        &json!({"type": "available_commands_update", "commands":
-            [{"name": "compact", "description": "Summarize"}, {"name": "clear"}]}),
-        &mut out,
-    );
-    assert!(out.contains(&driver::Out::Options));
-    assert_eq!(
-        json!(d.options().commands),
-        json!([{"name": "compact", "description": "Summarize"}, {"name": "clear"}])
-    );
-    let mut claude = adapter::of(std::path::Path::new("/nobody"), "claude")
-        .unwrap()
-        .driver(PathBuf::from("/work"), None);
-    let out = replay(claude.as_mut(), APPROVAL);
-    assert!(!out.is_empty());
-    assert_eq!(claude.options().commands[0].name, "compact");
-}
+#[path = "tests_menu.rs"]
+mod menu;

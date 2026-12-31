@@ -13,14 +13,14 @@ use tokio::sync::watch;
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
 use super::commands;
-use super::driver::{
-    Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
-};
+use super::driver::{Answer, Ask, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid};
 use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
 use super::handoff;
 use super::journal::{self, Input};
+use super::menu;
+use super::models;
 use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
@@ -76,12 +76,19 @@ pub(super) struct Inner {
     pub(super) bins: Arc<Bins>,
 }
 
-pub(super) fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
+/// `known`: the commands to offer until the engine says its own.
+pub(super) fn driver_for(
+    adapter: &dyn Adapter,
+    record: &Record,
+    known: Vec<menu::CommandInfo>,
+) -> Box<dyn Driver> {
     let session = record
         .resumable
         .then(|| record.session_id.clone())
         .flatten();
-    adapter.driver(record.cwd.clone(), session)
+    let mut driver = adapter.driver(record.cwd.clone(), session);
+    driver.expect(known);
+    driver
 }
 
 /// The values of the environment a debug view must not show.
@@ -118,7 +125,11 @@ impl Chat {
             feed: Feed::open(record.conversation.clone(), &dir),
             frames: Log::frames(&dir),
             releasing: false,
-            driver: driver_for(adapter.as_ref(), &record),
+            driver: driver_for(
+                adapter.as_ref(),
+                &record,
+                models::commands(&hub.dir, &record.agent),
+            ),
             adapter,
             record,
             engine: None,
@@ -272,28 +283,6 @@ impl Inner {
         let queue = self.queue_value();
         self.say(hub, "queue", &[], map("queue", queue));
         saved
-    }
-
-    pub(super) fn options_value(&self) -> Value {
-        let mut options = serde_json::to_value(self.driver.options()).unwrap_or_default();
-        // What the person chose, for a chat whose engine has not started.
-        for (key, chosen) in [
-            ("model", &self.record.model),
-            ("effort", &self.record.effort),
-            ("mode", &self.record.mode),
-        ] {
-            if options[key].is_null()
-                && let Some(value) = chosen
-            {
-                options[key] = value.clone().into();
-            }
-        }
-        options["modes"] = self.modes().into();
-        // hostd's own yes, not a mode of the engine: that one is in the mode that asks, or in a plan it began.
-        if self.bypasses() && options["mode"] != "plan" {
-            options["mode"] = BYPASS.into();
-        }
-        options
     }
 
     /// Start the turn of the first message that waits.
@@ -491,7 +480,8 @@ impl Inner {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
-                self.driver = driver_for(self.adapter.as_ref(), &self.record);
+                let known = self.options().commands.clone();
+                self.driver = driver_for(self.adapter.as_ref(), &self.record, known);
                 self.spawn(cx, &args, true)?;
                 self.log(Input::Start(self.choices()));
                 let mut set = Outs::new();
@@ -976,8 +966,9 @@ impl Inner {
     }
 
     /// Go on with another engine: the next message starts a session of it.
-    pub(super) fn change_engine(&mut self, adapter: AdapterRef) {
-        self.driver = driver_for(adapter.as_ref(), &self.record);
+    pub(super) fn change_engine(&mut self, hub: &Hub, adapter: AdapterRef) {
+        let known = models::commands(&hub.dir, &self.record.agent);
+        self.driver = driver_for(adapter.as_ref(), &self.record, known);
         self.adapter = adapter;
     }
 

@@ -1,7 +1,7 @@
 //! `codex app-server`: thread, turn, item, steer, interrupt and approvals, as openai/codex's published JSON schema says
 //! (`app-server-protocol/schema/json`). Written from the schema: no recorded frames of a real codex.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -14,6 +14,7 @@ use super::driver::{
     Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
     tool_ended, tool_started, write,
 };
+use super::menu;
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
 use crate::engine_events::codex_reset;
@@ -46,6 +47,9 @@ pub(crate) struct Codex {
     thinking: HashMap<String, Instant>,
     /// A message with no phase: the last one of the turn is its answer.
     held: Option<(String, String)>,
+    /// Where each skill is, by name: a message that names one says so.
+    #[serde(default)]
+    skills: HashMap<String, String>,
 }
 
 pub(crate) struct CodexAdapter;
@@ -95,8 +99,19 @@ impl Adapter for CodexAdapter {
     }
 }
 
-fn input(m: &Message) -> Value {
-    let mut input = vec![json!({"type": "text", "text": m.text})];
+fn input(m: &Message, words: &str, skills: &HashMap<String, String>) -> Value {
+    let mut input = vec![json!({"type": "text", "text": words})];
+    let named = words.split_whitespace().filter_map(|w| {
+        let name = w.strip_prefix('$')?;
+        let name = name.trim_end_matches(['.', ',', ';', '!', '?', ')']);
+        skills.get_key_value(name)
+    });
+    let named: BTreeMap<_, _> = named.collect();
+    input.extend(
+        named
+            .into_iter()
+            .map(|(name, path)| json!({"type": "skill", "name": name, "path": path})),
+    );
     input.extend(
         m.images
             .iter()
@@ -129,9 +144,42 @@ impl Codex {
         );
     }
 
+    fn input(&self, m: &Message) -> Value {
+        input(
+            m,
+            &menu::spoken(&m.text, &self.options.commands),
+            &self.skills,
+        )
+    }
+
+    /// The commands codex takes as requests of their own: written in a message, the model would read them as words.
+    fn command(&mut self, m: &Message, out: &mut Outs) -> bool {
+        let (word, rest) = m.text.trim().split_once(' ').unwrap_or((m.text.trim(), ""));
+        let (method, target) = match word {
+            "/compact" => ("thread/compact/start", Value::Null),
+            "/review" if rest.trim().is_empty() => {
+                ("review/start", json!({"type": "uncommittedChanges"}))
+            }
+            "/review" => {
+                let target = json!({"type": "custom", "instructions": rest.trim()});
+                ("review/start", target)
+            }
+            _ => return false,
+        };
+        let mut params = json!({"threadId": self.thread});
+        if !target.is_null() {
+            params["target"] = target;
+        }
+        self.request(out, method, Some(m.client_id.clone()), params);
+        true
+    }
+
     fn start_turn(&mut self, m: &Message, out: &mut Outs) {
+        if self.command(m, out) {
+            return;
+        }
         let mut params = json!({
-            "threadId": self.thread, "input": input(m), "clientUserMessageId": m.client_id,
+            "threadId": self.thread, "input": self.input(m), "clientUserMessageId": m.client_id,
         });
         if let Some(model) = &self.options.model {
             params["model"] = model.clone().into();
@@ -173,6 +221,8 @@ impl Codex {
         if v["error"].is_object() {
             let why = text(&v["error"]["message"]).to_string();
             match method.as_str() {
+                // A codex from before it, or a skill it cannot read: the chat goes on without the list.
+                "skills/list" => {}
                 "turn/steer" | "model/list" | "turn/interrupt" => {
                     if method == "turn/steer" {
                         out.extend(client.map(Out::Refused));
@@ -212,13 +262,16 @@ impl Codex {
                     .model
                     .take()
                     .or(r["model"].as_str().map(Into::into));
+                self.list_skills(out);
                 self.request(out, "model/list", None, json!({}));
                 if let Some(m) = self.pending.take() {
                     self.start_turn(&m, out);
                 }
             }
             "model/list" => self.models(r, out),
-            "turn/start" => {
+            "skills/list" => self.offers(r, out),
+            "thread/compact/start" => out.extend(client.map(Out::Read)),
+            "turn/start" | "review/start" => {
                 self.turn = r["turn"]["id"].as_str().map(Into::into);
                 out.extend(client.map(Out::Read));
                 if std::mem::take(&mut self.stop_wanted) {
@@ -228,6 +281,20 @@ impl Codex {
             "turn/steer" => out.extend(client.map(Out::Read)),
             _ => {}
         }
+    }
+
+    fn list_skills(&mut self, out: &mut Outs) {
+        self.request(out, "skills/list", None, json!({"cwds": [self.cwd]}));
+    }
+
+    fn offers(&mut self, r: &Value, out: &mut Outs) {
+        let all = r["data"].as_array().into_iter().flatten();
+        self.skills = all
+            .flat_map(|f| f["skills"].as_array().into_iter().flatten())
+            .map(|s| (text(&s["name"]).into(), text(&s["path"]).into()))
+            .collect();
+        self.options.list(menu::of_codex(r));
+        out.push_back(Out::Options);
     }
 
     fn models(&mut self, r: &Value, out: &mut Outs) {
@@ -501,6 +568,11 @@ impl Driver for Codex {
                     }));
                 }
             }
+            // A compaction says its turn here only.
+            "turn/started" if self.turn.is_none() => {
+                self.turn = p["turn"]["id"].as_str().map(Into::into);
+            }
+            "skills/changed" if self.thread.is_some() => self.list_skills(out),
             "account/rateLimits/updated" => self.rate_limits(&p["rateLimits"]),
             "turn/completed" => self.turn_completed(&p["turn"], out),
             "error" if p["willRetry"] == true => out.push_back(Out::Event(RunEvent::Retrying {
@@ -532,7 +604,7 @@ impl Driver for Codex {
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         let turn = self.turn.clone().ok_or(Unsupported)?;
-        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": input(m),
+        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": self.input(m),
                             "clientUserMessageId": m.client_id});
         self.request(out, "turn/steer", Some(m.client_id.clone()), params);
         Ok(())
@@ -588,5 +660,9 @@ impl Driver for Codex {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
     }
 }

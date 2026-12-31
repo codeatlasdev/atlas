@@ -11,9 +11,10 @@ use serde_json::{Map, Value, json};
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, diff_counts, kept, message, notice, num, pictures, text,
-    tool_ended, tool_started, write,
+    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
+    tool_started, write,
 };
+use super::menu;
 use super::trust::Source;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 
@@ -563,7 +564,7 @@ impl Driver for Omp {
             }
             "tool_execution_end" => self.tool_end(v, out),
             "available_commands_update" => {
-                self.options.commands = commands(&v["commands"]);
+                self.options.list(menu::of_omp(&v["commands"]));
                 out.push_back(Out::Options);
             }
             "extension_ui_request" => self.dialog(v, out),
@@ -604,17 +605,19 @@ impl Driver for Omp {
             return;
         }
         self.prompt = Some(m.client_id.clone());
+        let words = menu::spoken(&m.text, &self.options.commands).into_owned();
         self.command(
             out,
-            json!({"type": "prompt", "message": m.text, "images": images(m)}),
+            json!({"type": "prompt", "message": words, "images": images(m)}),
         );
     }
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         self.steers.push(m.client_id.clone());
+        let words = menu::spoken(&m.text, &self.options.commands).into_owned();
         self.command(
             out,
-            json!({"type": "steer", "message": m.text, "images": images(m)}),
+            json!({"type": "steer", "message": words, "images": images(m)}),
         );
         Ok(())
     }
@@ -650,5 +653,9 @@ impl Driver for Omp {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
     }
 }

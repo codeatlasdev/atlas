@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "c17948231ba75d951c287166c51710b818e6baad"
+source_sha: "39019605de0ac3020994a366f896963b4ab68eb3"
 translation: machine
 ---
 
@@ -688,6 +688,7 @@ Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado 
 ```text
 atlas chat list [--cwd DIR]
 atlas chat sessions [PALAVRA...] [--cwd DIR]... [--limit N]
+atlas chat commands <chat>|<engine> [PALAVRA...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
@@ -710,6 +711,10 @@ Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd`
 `atlas chat sessions` lista aquilo a que você pode voltar neste computador, seja qual for o engine e onde quer que tenha rodado: os chats do Atlas e as sessões que `omp`, `claude` e `codex` guardam, inclusive de um terminal fora do Atlas (`opencode` e agentes ACP: as que começaram no Atlas). O que está aberto agora vem primeiro, depois as mais recentes. Os ajudantes de um agente, as tarefas de um crewmate e uma sessão em que nada foi dito não são conversas suas, então ficam de fora. O `chat_sessions` do `atlas hostd` responde o mesmo a todo cliente.
 
 `atlas chat open --agent <engine> --session <id>` continua uma delas num chat, na pasta em que ela começou. Quando essa pasta não existe mais (uma worktree apagada), ela continua em `--cwd` como uma sessão nova que recebe o texto da conversa. Uma sessão que está num terminal do Atlas é recusada até o agente de lá ser encerrado; `outside: true` em `--json` diz que outra coisa escreveu nela há menos de um minuto.
+
+### O que `/` inicia
+
+`atlas chat commands <chat>` lista o que o engine de um chat aceita depois de `/`: os comandos dele com seus argumentos e subcomandos, as skills que ele encontrou e os prompts dos servidores MCP. Quem responde é o engine, então uma skill que você adiciona aparece sem atualizar o Atlas. Um nome no lugar do chat (`claude`, `codex`, `omp`) lista o que aquele engine tem fora de qualquer projeto. Em `--json`, `run` é o que enviar quando não é `/nome` (`$bun` no codex, `/skill:bun` no omp), `midway: true` diz que também funciona no meio de uma mensagem, e `here: false` que o engine ainda não começou nesta pasta, então faltam os do projeto.
 
 ### Engines e o que cada um faz
 

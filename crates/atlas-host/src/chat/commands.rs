@@ -14,7 +14,7 @@ use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
-use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, sessions, upload};
+use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, menu, models, sessions, upload};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -171,6 +171,14 @@ pub(super) fn released(inner: &Inner) -> Result<(), Failure> {
     Ok(())
 }
 
+fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
+    chat(hub, conversation)?.with(hub, |inner, cx, out| {
+        let running = inner.record.running.is_some();
+        inner.stop(cx, Some(origin), out);
+        Ok(json!({ "stopping": running }))
+    })
+}
+
 async fn listed(
     hub: &Arc<Hub>,
     cwds: Vec<PathBuf>,
@@ -186,6 +194,10 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
     match cmd {
         Cmd::ChatList { cwd } => Ok(lifecycle::list(hub, cwd)),
         Cmd::ChatSessions { cwds, query, limit } => listed(hub, cwds, query, limit).await,
+        Cmd::ChatCommands {
+            conversation,
+            agent,
+        } => menu::answer(hub, conversation.as_deref(), agent),
         Cmd::ChatOpen {
             conversation,
             agent,
@@ -217,11 +229,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             images,
         } => steer(hub, &conversation, client_id, text, images),
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
-        Cmd::ChatStop { conversation } => chat(hub, &conversation)?.with(hub, |inner, cx, out| {
-            let running = inner.record.running.is_some();
-            inner.stop(cx, Some(origin), out);
-            Ok(json!({ "stopping": running }))
-        }),
+        Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
         Cmd::ChatAnswer {
             conversation,
             ask,
@@ -835,10 +843,10 @@ async fn switch(
             .take()
             .filter(|m| [MANUAL, BYPASS].contains(&m.as_str()));
         inner.record.carry = (!words.is_empty()).then_some(carry);
-        inner.change_engine(adapter.clone());
+        inner.change_engine(cx.hub, adapter.clone());
         if !inner.save(cx.hub) {
             inner.record = before.0;
-            inner.change_engine(before.1);
+            inner.change_engine(cx.hub, before.1);
             return Err(error::store(conversation));
         }
         let old = inner.take_engine();

@@ -12,9 +12,10 @@ use sha2::{Digest, Sha256};
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    Setting, Unsupported, delta, kept, message, notice, num, pictures, summary_of, text,
     tool_ended, tool_started, write,
 };
+use super::menu;
 use super::trust::{self, Source};
 use crate::engine_events::usage_reset;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
@@ -162,7 +163,8 @@ impl Claude {
 
     fn user(&mut self, out: &mut Outs, m: &Message, priority: Option<&str>) -> String {
         let uuid = uuid_of(&m.client_id);
-        let mut content = vec![json!({"type": "text", "text": m.text})];
+        let words = menu::spoken(&m.text, &self.options.commands);
+        let mut content = vec![json!({"type": "text", "text": words})];
         content.extend(m.images.iter().map(|i| {
             json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.data}})
         }));
@@ -193,7 +195,7 @@ impl Claude {
                     efforts: strings(&m["supportedEffortLevels"]),
                 })
                 .collect();
-            self.options.commands = commands(&body["commands"]);
+            self.options.list(menu::of_claude(&body["commands"]));
             self.options.mode = body["current_permission_mode"].as_str().map(Into::into);
             let account = &body["account"];
             let none = |k: &str| account[k].as_str().is_none_or(|v| v == "none");
@@ -237,6 +239,10 @@ impl Claude {
                 }
             }
             "compact_boundary" => notice(out, "compaction", &[]),
+            "commands_changed" => {
+                self.options.list(menu::of_claude(&v["commands"]));
+                out.push_back(Out::Options);
+            }
             "api_retry" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: if v["usage_limit"].is_object() {
                     "usage_limit".into()
@@ -690,6 +696,10 @@ impl Driver for Claude {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
     }
 }
 

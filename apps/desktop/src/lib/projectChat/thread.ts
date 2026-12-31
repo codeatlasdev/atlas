@@ -27,7 +27,8 @@ export interface Options {
 	effort?: string | null;
 	mode?: string | null;
 	signed_in?: boolean;
-	commands?: { name: string; description?: string }[];
+	/** Another one when the engine's commands changed (`chat_commands`). */
+	menu?: string;
 }
 
 export interface AskQuestion {
@@ -85,7 +86,6 @@ const pictureOf = (raw: unknown, turn: string): PictureRef | undefined => {
 export const listed = (o: Options): Options => ({
 	...o,
 	...(o.modes ? { modes: dedupeBy(o.mode ? [o.mode, ...o.modes] : o.modes, (x) => x) } : {}),
-	...(o.commands ? { commands: dedupeBy(o.commands, (c) => c.name) } : {}),
 });
 
 export abstract class ConversationThread {

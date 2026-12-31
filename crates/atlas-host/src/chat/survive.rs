@@ -128,7 +128,7 @@ impl Inner {
         ) else {
             return false;
         };
-        self.driver = driver_for(self.adapter.as_ref(), &self.record);
+        self.driver = driver_for(self.adapter.as_ref(), &self.record, Vec::new());
         self.driver.restore(state);
         self.epoch = epoch;
         self.engine = Some(engine);

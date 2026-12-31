@@ -1,5 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 // The project chat tab over hostd's wire: helpers, the engine's name, the model that runs.
+import menus from "#lib/__fixtures__/chat-commands.json";
 import { afterEach, expect, test } from "bun:test";
 import { flushSync, mount, unmount } from "svelte";
 import { tauriMock } from "../../../test/tauri.ts";
@@ -46,6 +47,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			};
 		if (cmd === "chat_release") return (release = Promise.withResolvers()).promise;
 		if (cmd === "chat_since") return { gen: 1, events: log };
+		if (cmd === "chat_commands") return menus.claude;
 		if (cmd === "chat_models")
 			return { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus Nine" }] } } };
 		return {};
@@ -217,4 +219,37 @@ test("a chat that is off in the terminal host says so once", async () => {
 	await hostHealth.refresh();
 	await until(() => !/Chat is off/.test(target.textContent), "the notice gone");
 	await until(() => calls.some(([c]) => c === "chat_since"), "the record read again");
+});
+
+test("the box knows the engine's commands, and Atlas's own word is done here and never sent", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const before = ws.doc.worktrees;
+	ws.doc.worktrees = [{ id: "w", repoId: "w", name: "shop", path: "/w", branch: "main", lastActivityAt: 0 }];
+	await open([
+		line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+		line(2, "t", { type: "phase", phase: "done" }),
+	]);
+	const box = target.querySelector("textarea");
+	const write = (text) => {
+		box.value = text;
+		box.setSelectionRange(text.length, text.length);
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+	};
+	const press = (key) => {
+		box.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+		flushSync();
+	};
+	const names = () => [...target.querySelectorAll("[role=option] .name")].map((e) => e.textContent);
+	write("/real");
+	await until(() => names().length, "the engine's list");
+	expect(names()).toEqual(["/real-tests"]);
+	write("/clear");
+	expect(names()).toEqual(["/new"]);
+	calls.length = 0;
+	press("Enter");
+	await until(() => calls.some((c) => c[0] === "chat_open"), "the new chat");
+	expect(calls.find((c) => c[0] === "chat_open")[1]).toEqual({ agent: "claude", cwd: "/w" });
+	expect([calls.some((c) => c[0] === "chat_send"), box.value]).toEqual([false, ""]);
+	ws.doc.worktrees = before;
 });

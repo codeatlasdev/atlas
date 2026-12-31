@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "chat_menu_also": "0ea75c6872ea",
+    "chat_menu_commands": "a771b9660dc8",
+    "chat_menu_compact": "aa5641f8f124",
+    "chat_menu_engine": "bca3d03111ab",
+    "chat_menu_files": "6e190b061b83",
+    "chat_menu_no_file": "8a82f7fa06bc",
+    "chat_menu_none": "006a28ca1b27",
+    "chat_menu_not_here": "2be113470e23",
+    "chat_menu_own_model": "b3073a7e5f53",
+    "chat_menu_own_new": "9be500e692b0",
+    "chat_menu_own_new_off": "1567fdfe1a05",
+    "chat_menu_own_sessions": "e08f30afd096",
+    "chat_menu_own_stop": "22e0f9adfdac",
+    "chat_menu_own_stop_off": "51f37fd7b45f",
+    "chat_menu_own_terminal": "c9c4f0e94551",
+    "chat_menu_project": "3fa6cca4f0cc",
+    "chat_menu_prompts": "cb68ce60fdd1",
+    "chat_menu_recent": "7607ab1ce855",
+    "chat_menu_review": "5b03769e7bca",
+    "chat_menu_skills": "9ef553603568",
+    "chat_menu_subs": "3cc47b4ff9f3",
+    "chat_menu_yours": "7c7ad26c58b1"
+  }
+}

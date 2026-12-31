@@ -2,6 +2,11 @@
   "pt-BR": {
     "cmd_chat_acp_version": "0df16f086f58",
     "cmd_chat_answered": "abfa08095914",
+    "cmd_chat_commands_none": "a1aa0856f7e7",
+    "cmd_chat_commands_outside": "34d209afd961",
+    "cmd_chat_commands_own": "a771b9660dc8",
+    "cmd_chat_commands_prompts": "cb68ce60fdd1",
+    "cmd_chat_commands_skills": "9ef553603568",
     "cmd_chat_deleted": "710a0266e961",
     "cmd_chat_err_agent_refused": "f0fe0353fc50",
     "cmd_chat_err_ask_gone": "ea5d04fb5b9b",

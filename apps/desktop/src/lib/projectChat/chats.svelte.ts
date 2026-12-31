@@ -369,7 +369,6 @@ interface WireEngine {
 	models?: { id: string; label: string; resolved?: string; efforts?: string[] }[];
 	efforts?: string[];
 	version?: string;
-	commands?: { name: string; description?: string }[];
 }
 
 const EFFORTS: Record<string, () => string> = {
@@ -408,15 +407,7 @@ export function toEngines(wire: Record<string, WireEngine>): Engine[] {
 
 /** The model lists as hostd last cached them; they show while a new answer is on its way. */
 export const engines = $state<{ list: Engine[] }>({ list: [] });
-/** Each engine's `/` commands as its probe heard them: what a chat lists before its engine has started. */
-export const engineCommands = $state<Record<string, { name: string; description?: string }[]>>({});
-
-function commandsOf(agent: string, engine: WireEngine) {
-	if (engine.commands) engineCommands[agent] = dedupeBy(engine.commands, (c) => c.name);
-}
-
 function heard(agent: string, engine: WireEngine) {
-	commandsOf(agent, engine);
 	const next = toEngines({ [agent]: engine })[0]!;
 	const at = engines.list.findIndex((e) => e.id === agent);
 	if (at < 0) engines.list.push(next);
@@ -430,7 +421,6 @@ export async function loadEngines(refresh = false): Promise<void> {
 		() => null,
 	);
 	if (!r) return;
-	for (const [agent, engine] of Object.entries(r.engines)) commandsOf(agent, engine);
 	engines.list = toEngines(r.engines);
 	// A probe that failed, or a sign-in done since, is asked again rather than shown as it was.
 	if (!refresh && Object.values(r.engines).some((e) => e.status === "failed" || e.status === "signed_out"))

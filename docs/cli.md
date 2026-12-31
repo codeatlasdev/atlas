@@ -686,6 +686,7 @@ Terminals of Atlas Desktop. With the app open it routes through the app (SSH hos
 ```text
 atlas chat list [--cwd DIR]
 atlas chat sessions [WORD...] [--cwd DIR]... [--limit N]
+atlas chat commands <chat>|<engine> [WORD...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
@@ -708,6 +709,10 @@ The chats of your projects' own coding agents, without the app, through `atlas h
 `atlas chat sessions` lists what you can go back to on this computer, whatever engine it is of and wherever it ran: the chats of Atlas, and the sessions `omp`, `claude` and `codex` keep themselves, a terminal outside Atlas included (`opencode` and ACP agents: the ones that began in Atlas). What is open now comes first, then the newest. An agent's helpers, a crewmate's tasks and a session nothing was said in are not conversations of yours, so they are left out. `chat_sessions` of `atlas hostd` answers the same to every client.
 
 `atlas chat open --agent <engine> --session <id>` goes on with one in a chat, in the folder it began in. When that folder is gone (a deleted worktree), it goes on in `--cwd` as a new session that is given the text of the conversation. A session that a terminal of Atlas has is refused until the agent there is quit; `outside: true` in `--json` says that something else wrote in it less than a minute ago.
+
+### What `/` starts
+
+`atlas chat commands <chat>` lists what the engine of a chat takes after `/`: its commands with their arguments and sub-commands, the skills it found and the prompts of its MCP servers. The engine is asked, so a skill you add is there without an update of Atlas. A name in place of the chat (`claude`, `codex`, `omp`) lists what that engine has outside any project. In `--json`, `run` is what to send when it is not `/name` (`$bun` in codex, `/skill:bun` in omp), `midway: true` says that it also works in the middle of a message, and `here: false` that the engine has not started in this folder yet, so the project's own are missing.
 
 ### Engines and what each can do
 

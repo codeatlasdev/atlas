@@ -15,9 +15,10 @@ use serde_json::{Value, json};
 use super::acp_frames::{changed, diffs, file, input_of, texts, tool_of, values};
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, CommandInfo, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, message, notice, num, text, tool_ended, tool_started, write,
+    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
+    Unsupported, message, notice, num, text, tool_ended, tool_started, write,
 };
+use super::menu;
 use super::trust::Source;
 use crate::engine_events::{PlanItem, RunEvent};
 
@@ -698,17 +699,7 @@ impl Acp {
     fn update(&mut self, u: &Value, out: &mut Outs) {
         match text(&u["sessionUpdate"]) {
             "available_commands_update" => {
-                self.options.commands = u["availableCommands"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|c| {
-                        Some(CommandInfo {
-                            name: c["name"].as_str()?.into(),
-                            description: c["description"].as_str().map(Into::into),
-                        })
-                    })
-                    .collect();
+                self.options.list(menu::of_acp(&u["availableCommands"]));
                 out.push_back(Out::Options);
             }
             "current_mode_update" => {

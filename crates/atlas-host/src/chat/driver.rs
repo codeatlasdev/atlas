@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::menu::CommandInfo;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
@@ -148,29 +149,6 @@ pub(crate) struct ModelInfo {
     pub efforts: Vec<String>,
 }
 
-/// A `/` command the engine says it takes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub(crate) struct CommandInfo {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-/// The engine's `commands` list, as claude and omp both write it.
-pub(crate) fn commands(list: &Value) -> Vec<CommandInfo> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| {
-            Some(CommandInfo {
-                name: c["name"].as_str()?.into(),
-                description: c["description"].as_str().map(Into::into),
-            })
-        })
-        .collect()
-}
-
 /// Only what the engine reports: an empty list means the client shows no pill.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -180,12 +158,22 @@ pub(crate) struct Options {
     pub modes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandInfo>,
+    /// The engine said `commands` in this folder; else they are what it last said outside any project.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
     /// `Some(false)`: the engine says nobody is signed in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signed_in: Option<bool>,
+}
+
+impl Options {
+    pub(crate) fn list(&mut self, commands: Vec<CommandInfo>) {
+        self.commands = commands;
+        self.listed = true;
+    }
 }
 
 /// The mode in which no action waits for the person: hostd says yes to every permission the engine asks for
@@ -229,6 +217,8 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn options(&self) -> &Options;
+    /// The commands known before the engine says its own.
+    fn expect(&mut self, _commands: Vec<CommandInfo>) {}
     /// What it holds between turns, for the journal of an engine that outlives hostd.
     fn snapshot(&self) -> Value;
     /// A new driver of the same chat goes on from [`Driver::snapshot`].

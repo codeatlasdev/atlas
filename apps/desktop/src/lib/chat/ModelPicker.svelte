@@ -64,6 +64,7 @@
 						? `${e.name}: ${m.chat_loading_models()}`
 						: e.name;
 
+	export const show = () => void opened(true);
 	async function opened(next: boolean) {
 		open = next;
 		if (!next) return;

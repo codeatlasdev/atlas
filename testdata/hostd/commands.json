@@ -160,6 +160,13 @@
         "conversation"
       ]
     },
+    "chat_commands": {
+      "optional": [
+        "agent",
+        "conversation"
+      ],
+      "required": []
+    },
     "chat_debug": {
       "optional": [],
       "required": [

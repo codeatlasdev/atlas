@@ -6,6 +6,7 @@
 import { applyPeek } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Attachment } from "#lib/chat/draft.ts";
+import type { Command } from "#lib/chat/menu.ts";
 import type { Queued } from "#lib/chat/queue.ts";
 import type { TurnInput } from "#lib/chat/view.ts";
 import { parsePeek } from "#lib/chat/wire.ts";
@@ -596,6 +597,11 @@ export class Conversation extends ConversationThread {
 		this.draft = null;
 		await this.call("chat_draft", { conversation: this.id, text: "", images: [] }).catch(() => {});
 		return null;
+	}
+
+	/** What `/` starts: every command, skill and prompt of the engine. `here`: it said them in this folder. */
+	commands(): Promise<{ commands: Command[]; here: boolean }> {
+		return this.call("chat_commands", { conversation: this.id });
 	}
 
 	async picture(hash: string, thumb: boolean): Promise<{ data?: string; media?: string; state?: string }> {

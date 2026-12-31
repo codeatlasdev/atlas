@@ -1,6 +1,9 @@
-<!-- Messages waiting to be read: edit, reorder, delete, and send now only where the engine can be steered (§5). -->
+<!--
+	Every message the agent has not read (§5), in the order it will: those on their way to the running turn, then the
+	numbered ones that wait for its end, to edit, reorder, delete, or send now where the engine can be steered.
+-->
 <script lang="ts">
-	import { ArrowDown, ArrowUp, Pencil, Trash2 } from "@lucide/svelte";
+	import { ArrowDown, ArrowUp, CornerDownRight, Pencil, Trash2 } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
 	import FileChip from "./FileChip.svelte";
@@ -27,63 +30,91 @@
 		onresume?: (() => void) | undefined;
 		onedit: (q: Queued) => void;
 	} = $props();
+
+	const going = $derived(queue.filter((q) => q.going));
+	const waiting = $derived(queue.filter((q) => !q.going));
+	const change = (next: Queued[]) => onchange([...going, ...next]);
 </script>
 
+{#snippet words(q: Queued)}
+	{@const said = cutFiles(q.text)}
+	{#if said.text || !said.files.length}<span class="text ca-selectable" title={said.text}
+			>{said.text || m.chat_image()}</span
+		>{/if}
+	{#each chips(said.files) as file (file.path)}<FileChip {...file} />{/each}
+{/snippet}
+
 <section class="queue" aria-label={m.chat_queue_title()}>
-	<div class="title">
-		<span
-			>{!paused
-				? m.chat_queue_title()
-				: stopped
-					? m.chat_finish_stopped_held({ count: queue.length })
-					: m.chat_finish_held({ count: queue.length })}</span
-		>
-		{#if paused && onresume}<Button size="sm" variant="outlined" tone="neutral" onclick={onresume}
-				>{m.chat_finish_send_held({ count: queue.length })}</Button
-			>{/if}
-	</div>
-	<ol>
-		{#each queue as q, i (q.id)}
-			{@const said = cutFiles(q.text)}
-			<li>
-				<span class="text ca-selectable">{said.text}</span>
-				{#each chips(said.files) as file (file.path)}<FileChip {...file} />{/each}
-				{#if onsendnow && !paused}
-					<Button size="sm" variant="ghost" tone="neutral" onclick={() => onsendnow(q)}
-						>{m.chat_send_now()}</Button
+	{#if going.length}
+		<ul>
+			{#each going as q (q.id)}
+				<li class="going" data-going={q.going}>
+					<CornerDownRight size={13} aria-hidden="true" />
+					{@render words(q)}
+					<span class="state" role="status"
+						><i aria-hidden="true"></i>{q.going === "turn"
+							? m.chat_queue_going()
+							: m.chat_sent_sending()}</span
 					>
-				{/if}
-				{#if i > 0}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#if waiting.length}
+		<div class="title">
+			<span
+				>{!paused
+					? m.chat_queue_after({ count: waiting.length })
+					: stopped
+						? m.chat_finish_stopped_held({ count: waiting.length })
+						: m.chat_finish_held({ count: waiting.length })}</span
+			>
+			{#if paused && onresume}<Button size="sm" variant="outlined" tone="neutral" onclick={onresume}
+					>{m.chat_finish_send_held({ count: waiting.length })}</Button
+				>{/if}
+		</div>
+		<ol>
+			{#each waiting as q, i (q.id)}
+				<li>
+					<span class="place" aria-hidden="true">{i + 1}</span>
+					{@render words(q)}
+					{#if onsendnow && !paused}
+						<Button size="sm" variant="ghost" tone="neutral" onclick={() => onsendnow(q)}
+							>{m.chat_send_now()}</Button
+						>
+					{/if}
+					{#if i > 0}
+						<button
+							type="button"
+							aria-label={m.chat_move_up()}
+							title={m.chat_move_up()}
+							onclick={() => change(moved(waiting, i, i - 1))}><ArrowUp size={13} /></button
+						>
+					{/if}
+					{#if i < waiting.length - 1}
+						<button
+							type="button"
+							aria-label={m.chat_move_down()}
+							title={m.chat_move_down()}
+							onclick={() => change(moved(waiting, i, i + 1))}><ArrowDown size={13} /></button
+						>
+					{/if}
 					<button
 						type="button"
-						aria-label={m.chat_move_up()}
-						title={m.chat_move_up()}
-						onclick={() => onchange(moved(queue, i, i - 1))}><ArrowUp size={13} /></button
+						aria-label={m.common_action_edit()}
+						title={m.common_action_edit()}
+						onclick={() => onedit(q)}><Pencil size={13} /></button
 					>
-				{/if}
-				{#if i < queue.length - 1}
 					<button
 						type="button"
-						aria-label={m.chat_move_down()}
-						title={m.chat_move_down()}
-						onclick={() => onchange(moved(queue, i, i + 1))}><ArrowDown size={13} /></button
+						aria-label={m.common_action_delete()}
+						title={m.common_action_delete()}
+						onclick={() => change(waiting.filter((x) => x.id !== q.id))}><Trash2 size={13} /></button
 					>
-				{/if}
-				<button
-					type="button"
-					aria-label={m.common_action_edit()}
-					title={m.common_action_edit()}
-					onclick={() => onedit(q)}><Pencil size={13} /></button
-				>
-				<button
-					type="button"
-					aria-label={m.common_action_delete()}
-					title={m.common_action_delete()}
-					onclick={() => onchange(queue.filter((x) => x.id !== q.id))}><Trash2 size={13} /></button
-				>
-			</li>
-		{/each}
-	</ol>
+				</li>
+			{/each}
+		</ol>
+	{/if}
 </section>
 
 <style>
@@ -102,7 +133,8 @@
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
 	}
-	ol {
+	ol,
+	ul {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
@@ -120,6 +152,37 @@
 		border-radius: 10px;
 		background: var(--ca-surface-raised);
 		font-size: 13px;
+	}
+	li.going {
+		gap: 8px;
+		border-style: solid;
+		border-color: color-mix(in oklab, var(--chat-accent) 45%, transparent);
+	}
+	.going > :global(svg) {
+		flex: none;
+		color: var(--chat-accent);
+	}
+	.state {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding-right: 6px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+	}
+	.state i {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--chat-accent);
+	}
+	.place {
+		flex: none;
+		min-width: 14px;
+		font-size: 11.5px;
+		font-variant-numeric: tabular-nums;
+		color: var(--ca-text-secondary);
 	}
 	.text {
 		flex: 1;

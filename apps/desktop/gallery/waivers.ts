@@ -18,6 +18,12 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "chat-queue",
+		rule: "untranslated",
+		file: "",
+		reason: "the person's own words in the message box",
+	},
+	{
 		scene: "chat-files",
 		rule: "moved",
 		file: "FileChip.svelte",

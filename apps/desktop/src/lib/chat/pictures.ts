@@ -18,6 +18,7 @@ export function conversationPictures(turns: readonly TurnData[]): Shot[] {
 		const tools = new Map<string, string>();
 		for (const i of turn?.items ?? []) {
 			if (i.kind === "tool") tools.set(i.id, i.tool);
+			if (i.kind === "said") for (const picture of i.images) out.push({ picture, at: i.at });
 			if (i.kind !== "picture") continue;
 			const tool = i.callId ? tools.get(i.callId) : undefined;
 			out.push({ picture: i.picture, at: i.at, ...(tool ? { tool } : {}) });

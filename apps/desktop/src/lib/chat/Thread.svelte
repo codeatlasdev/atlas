@@ -196,6 +196,7 @@
 			sent={b.sent}
 			open={open.has(key)}
 			ontoggle={() => toggle(key)}
+			joined={b.joined}
 			onretry={actions.retry && (() => actions.retry!(turn))}
 			onedit={actions.edit && (() => actions.edit!(turn))}
 		/>

@@ -80,7 +80,6 @@
 	"chat_plan_progress": "Which item of the plan is being done",
 	"chat_presence_free": "Title over a short conversation",
 	"chat_presence_offline": "Title over a short conversation",
-	"chat_queue_title": "Title of the queued messages",
 	"chat_quiet_engine": "Live row after a long silence; engine is a product name",
 	"chat_quiet_for": "Live row when the engine says nothing for a while",
 	"chat_ran": "A finished command",
@@ -92,8 +91,15 @@
 	"chat_receipt_cut": "Receipt of an approval card whose turn was cut",
 	"chat_receipt_denied": "Answered approval",
 	"chat_receipt_expired": "Expired approval",
+	"chat_receipt_got": {
+		"description": "Under the newest message of the person: the agent has it, nothing answered yet"
+	},
+	"chat_receipt_joined": {
+		"description": "Under a message of the person that went into the running answer"
+	},
 	"chat_receipt_question_cut": "Receipt of a question card whose turn was cut",
 	"chat_receipt_question_stopped": "Receipt of a question card that was open when the person stopped the turn",
+	"chat_receipt_sent": "Under the newest message of the person: Atlas has it, the agent has not said it read it",
 	"chat_refresh_models": "Button of the model picker",
 	"chat_remove_image": "On an attached picture",
 	"chat_retrying": "Live row",

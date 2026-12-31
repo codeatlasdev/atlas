@@ -6,9 +6,8 @@
 -->
 <script lang="ts">
 	import { ArrowUp, Paperclip, Square, X } from "@lucide/svelte";
-	import { Button, Dialog } from "@codeatlasdev/ui";
+	import { Button, Dialog, toast } from "@codeatlasdev/ui";
 	import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
-	import { toast } from "@codeatlasdev/ui";
 	import ComposerMenu from "./ComposerMenu.svelte";
 	import { pushHistory } from "./composer.ts";
 	import {
@@ -577,6 +576,15 @@
 						onclick={onstop}><Square size={12} fill="currentColor" /></button
 					>
 				{/if}
+				{#if steers && ready}
+					<!-- The other choice of the key, where it can be seen and pressed. -->
+					<button
+						type="button"
+						class="later"
+						title={m.chat_steer_later_about({ key: kbd("cmd-enter") })}
+						onclick={() => void send(true)}>{m.chat_steer_later()}</button
+					>
+				{/if}
 				{#if !working || ready}
 					<button
 						type="button"
@@ -692,6 +700,22 @@
 		cursor: default;
 	}
 	.round:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
+	.later {
+		height: 28px;
+		padding: 0 10px;
+		border: 0.5px solid var(--ca-outline-default);
+		border-radius: 14px;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		white-space: nowrap;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.later:hover {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}

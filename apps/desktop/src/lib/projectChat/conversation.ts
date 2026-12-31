@@ -43,7 +43,7 @@ interface View {
 	released: boolean;
 	capabilities: Capabilities;
 	options: Options;
-	queue: { items: WireMessage[]; paused: boolean };
+	queue: { items: WireMessage[]; paused: boolean; steering?: string[] };
 	draft: WireMessage | null;
 	asks: Ask[];
 	/** An older hostd has none. */
@@ -75,6 +75,8 @@ export class Conversation extends ConversationThread {
 
 	#outbox: Outbox;
 	#syncing: Raw[] | undefined;
+	/** Said into the running turn, and not in hostd's hands yet. */
+	#steering = new Map<string, string>();
 	/** What the folder has to be trusted for, while a message waits on it. */
 	#trust: { digest: string; dir: string; card: NonNullable<TurnInput["trust"]> } | undefined;
 	#trusting = false;
@@ -101,7 +103,23 @@ export class Conversation extends ConversationThread {
 	}
 
 	protected taken(id: string) {
+		this.#steering.delete(id);
 		this.#outbox.remove(id);
+	}
+
+	/** Every message the agent has not read, in the order it will: from the key press on, none is out of sight. */
+	get waiting(): Queued[] {
+		const mine = (id: string) => this.queue.some((q) => q.id === id);
+		const steering = [...this.#steering].filter(([id]) => !mine(id));
+		const sending = [...this.#outbox.unsent].filter(
+			([id, u]) => u.hidden && !this.inputs.has(id) && !mine(id),
+		);
+		return [
+			...this.queue.filter((q) => q.going),
+			...steering.map(([id, text]) => ({ id, text, going: "turn" as const })),
+			...this.queue.filter((q) => !q.going),
+			...sending.map(([id, u]) => ({ id, text: u.message.text, going: "host" as const })),
+		];
 	}
 
 	protected lost(message: string, after: number) {
@@ -410,13 +428,19 @@ export class Conversation extends ConversationThread {
 		await this.#send(message);
 	}
 
-	/** The message of a turn that failed, said again as a new one: hostd takes an id only once. */
+	/**
+	 * The message of a turn that failed, with what was said while it ran, again as a new one: hostd takes an id only
+	 * once.
+	 */
 	async again(turn: string): Promise<void> {
-		const sent = this.inputs.get(turn)?.sent;
-		if (!sent) return;
-		const images = await this.attachments(
-			(sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
-		).catch((e) => void this.#failed(e));
+		const first = this.inputs.get(turn)?.sent;
+		if (!first) return;
+		const later = this.thread.turns.find((t) => t.id === turn)?.items.filter((i) => i.kind === "said") ?? [];
+		const all = [first, ...later];
+		const sent = { text: all.map((s) => s.text).join("\n\n"), images: all.flatMap((s) => s.images ?? []) };
+		const images = await this.attachments(sent.images.map((p) => ({ mime: p.mime, hash: p.hash! }))).catch(
+			(e) => void this.#failed(e),
+		);
 		if (!images) return this.#publish();
 		await this.send(sent.text, images);
 	}
@@ -494,8 +518,10 @@ export class Conversation extends ConversationThread {
 	}
 
 	/** What the queue cards changed, one hostd operation per change. */
-	async requeue(next: Queued[]): Promise<void> {
+	async requeue(wanted: Queued[]): Promise<void> {
 		const held = this.queue;
+		// One still on its way to hostd has no place there to change.
+		const next = wanted.filter((n) => held.some((q) => q.id === n.id));
 		for (const q of held)
 			if (!next.some((n) => n.id === q.id))
 				await this.#do("chat_queue", { op: { do: "remove", client_id: q.id } });
@@ -550,11 +576,14 @@ export class Conversation extends ConversationThread {
 	/** New words into the running turn. The turn that ended meanwhile takes them as the next message. */
 	async steer(text: string, images: Attachment[] = []): Promise<void> {
 		const message = { client_id: crypto.randomUUID(), text, images: images.map(toImage) };
+		this.#steering.set(message.client_id, text);
+		this.#publish();
 		try {
 			await this.#outbox.withPictures("chat_steer", { client_id: message.client_id, text }, message.images);
 			this.error = undefined;
 			this.#outbox.uploaded(message.images);
 		} catch (e) {
+			this.#steering.delete(message.client_id);
 			if (e && typeof e === "object" && "code" in e && e.code === "chat.unsupported")
 				return void (await this.#send(message));
 			this.#failed(e);

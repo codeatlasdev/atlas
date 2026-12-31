@@ -61,6 +61,8 @@ export interface Sent {
 	state?: "sending" | "queued" | "read" | "failed" | "unknown" | "waiting_trust";
 	/** The turn's live line already says it waits: the bubble does not say it again. */
 	quiet?: boolean;
+	/** How far the newest message got while nothing answers it: with hostd (`sent`), or with the engine (`got`). */
+	receipt?: "sent" | "got";
 	error?: string;
 }
 
@@ -120,7 +122,8 @@ export interface FileTotal {
 }
 
 export type Block =
-	| { kind: "sent"; key: string; sent: Sent }
+	/** `joined`: said while the turn ran, and part of it. */
+	| { kind: "sent"; key: string; sent: Sent; joined?: true }
 	| { kind: "message"; key: string; item: MessageItem }
 	| {
 			kind: "group";
@@ -475,6 +478,9 @@ function blocksOf(
 		flush();
 		if (i.kind === "message") {
 			if (i.text) out.push({ kind: "message", key: `m:${i.id}`, item: i });
+		} else if (i.kind === "said") {
+			const sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
+			out.push({ kind: "sent", key: `s:${i.id}`, sent, joined: true });
 		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });
@@ -657,8 +663,11 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 				calls,
 			});
 	}
-	const sent = input.sent && deliveryOf(input.sent, input, items);
+	const sent = input.sent && { ...deliveryOf(input.sent, input, items) };
 	const unconfirmed = cut && sent?.state === "unknown";
+	// Only while it is news: a turn that did something, or is over, shows that it was read.
+	if (sent?.receipt && (!header || header.state !== "working" || sent.state || items.length || o.offline))
+		delete sent.receipt;
 	if (cut) blocks.push({ kind: "cut", key: "cut", ...(unconfirmed ? { unconfirmed } : {}) });
 	if (input.error) blocks.push({ kind: "error", key: "error", error: input.error });
 	if (input.trust && !input.trustBelow) blocks.push({ kind: "trust", key: "trust", trust: input.trust });

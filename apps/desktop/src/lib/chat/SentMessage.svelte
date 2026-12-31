@@ -3,6 +3,7 @@
 	long is decided from the text, so nothing jumps after it is measured.
 -->
 <script lang="ts">
+	import { Check, CheckCheck } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import FileChip from "./FileChip.svelte";
 	import { chips, cutFiles } from "./files.ts";
@@ -14,11 +15,14 @@
 	let {
 		sent,
 		open,
+		joined,
 		ontoggle,
 		onretry,
 		onedit,
 	}: {
 		sent: Sent;
+		/** Said while the answer was on its way: the agent has it. */
+		joined?: boolean | undefined;
 		open: boolean;
 		ontoggle: () => void;
 		onretry?: (() => void) | undefined;
@@ -55,6 +59,19 @@
 		<button type="button" class="link" aria-expanded={open} onclick={ontoggle}
 			>{open ? m.chat_show_less() : m.chat_show_all()}</button
 		>
+	{/if}
+	{#if joined || sent.receipt}
+		<div class="receipt" data-receipt={joined ? "joined" : sent.receipt}>
+			{#if sent.receipt === "sent"}<Check size={12} aria-hidden="true" />{:else}<CheckCheck
+					size={12}
+					aria-hidden="true"
+				/>{/if}
+			{joined
+				? m.chat_receipt_joined()
+				: sent.receipt === "sent"
+					? m.chat_receipt_sent()
+					: m.chat_receipt_got()}
+		</div>
 	{/if}
 	{#if sent.state && sent.state !== "read" && !(sent.quiet && sent.state === "queued" && !sent.error)}
 		<div class="state" data-state={sent.state}>
@@ -126,6 +143,20 @@
 	.state[data-state="failed"],
 	.state[data-state="unknown"] {
 		color: var(--ca-semantic-error);
+	}
+	.receipt {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+	}
+	.receipt :global(svg) {
+		position: relative;
+		top: 0.75px;
+	}
+	.receipt:not([data-receipt="sent"]) :global(svg) {
+		color: var(--chat-accent);
 	}
 	.why {
 		color: var(--ca-text-secondary);

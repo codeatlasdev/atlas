@@ -644,6 +644,12 @@ async fn stop_after_send_now_withdraws_the_message_and_keeps_it_once() {
         !waiting.iter().any(|l| l["prompt"]["steer"] == true),
         "not part of the turn before claude takes it"
     );
+    // On its way to the turn is not the same as waiting for its end: a client can say which.
+    let told = |thread: &[Value]| {
+        let queue = |l: &&Value| l["event"]["code"] == "queue";
+        thread.iter().rfind(queue).unwrap()["queue"]["steering"].clone()
+    };
+    assert_eq!(told(&waiting), json!(["m2"]));
     rig.ok("chat_stop", c).await;
     let thread = rig.settled(&chat, "cancelled").await;
     let queue = thread
@@ -653,6 +659,7 @@ async fn stop_after_send_now_withdraws_the_message_and_keeps_it_once() {
     assert_eq!(queue["queue"]["items"][0]["client_id"], "m2", "{queue}");
     assert_eq!(queue["queue"]["items"].as_array().unwrap().len(), 1);
     assert_eq!(queue["queue"]["paused"], true);
+    assert_eq!(told(&thread), json!([]));
     let sent = rig.log("in.log");
     let steer = sent.iter().filter(|v| v["type"] == "user").nth(1).unwrap();
     let of = |subtype: &str| {

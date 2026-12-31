@@ -278,8 +278,9 @@ impl Inner {
         );
     }
 
+    /// `steering`: the ones of `items` given to the running turn, which has not said it took them.
     pub(super) fn queue_value(&self) -> Value {
-        json!({"items": self.record.queue, "paused": self.record.paused})
+        json!({"items": self.record.queue, "paused": self.record.paused, "steering": self.steering})
     }
 
     /// Tell the queue as it stands, and keep it.

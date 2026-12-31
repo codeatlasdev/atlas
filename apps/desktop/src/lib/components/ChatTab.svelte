@@ -532,7 +532,7 @@
 					working,
 					answering: !!question,
 					blocked,
-					queue: v(() => c.queue),
+					queue: v(() => c.waiting),
 					paused: v(() => c.paused),
 					stopped: turns.at(-1)?.turn?.phase === "cancelled",
 					files,

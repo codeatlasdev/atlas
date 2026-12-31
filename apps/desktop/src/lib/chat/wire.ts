@@ -72,6 +72,8 @@ export type Event =
 	| { type: "approval_held"; req: string; tool: string; expiresAt: number; rule?: string; callId?: string }
 	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string; reason?: string }
 	| { type: "phase"; phase: Phase; on?: WaitOn }
+	/** The person's words into the running turn, once the engine has them. Made by a place, not on the wire. */
+	| { type: "said"; id: string; text: string; images: PictureRef[] }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
 	| { type: "stalled"; secs: number }

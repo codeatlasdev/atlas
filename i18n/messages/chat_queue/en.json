@@ -1,0 +1,19 @@
+{
+	"chat_queue_after": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "In the queue: sent when this answer ends",
+				"countPlural=*": "In the queue: {count} messages, sent one by one when this answer ends"
+			}
+		}
+	],
+	"chat_queue_going": "Reaches the agent at its next step",
+	"chat_queue_title": "Messages the agent has not read"
+}

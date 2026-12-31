@@ -2,6 +2,8 @@
 export interface Queued {
 	id: string;
 	text: string;
+	/** On its way, and out of the person's hands: to the app's host, or from there into the running turn. */
+	going?: "host" | "turn";
 }
 
 export function moved<T>(list: readonly T[], from: number, to: number): T[] {

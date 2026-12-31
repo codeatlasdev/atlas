@@ -84,6 +84,9 @@ const pictureOf = (raw: unknown, turn: string): PictureRef | undefined => {
 	return e?.type === "picture" ? e.picture : undefined;
 };
 
+const pictured = (raw: unknown, turn: string): PictureRef[] =>
+	(Array.isArray(raw) ? raw : []).flatMap((one) => pictureOf(one, turn) ?? []);
+
 /** Each mode once (what is shown is keyed by it), the current one among them: claude calls `manual` "default". */
 export const listed = (o: Options): Options => ({
 	...o,
@@ -166,7 +169,10 @@ export abstract class ConversationThread {
 		const prompt = o.prompt as { client_id: string; text: string; steer?: boolean } | undefined;
 		if (prompt) {
 			this.taken(prompt.client_id);
-			this.#prompt(turn, prompt, o.pictures, line.ts);
+			if (prompt.steer) {
+				const images = pictured(o.pictures, turn);
+				line.event = { type: "said", id: prompt.client_id, text: prompt.text, images };
+			} else this.#prompt(turn, prompt, o.pictures, line.ts);
 			if (o.terminal) this.patch(turn, { terminal: true });
 		}
 		if (o.ask) this.#held(o.ask as Ask, line);
@@ -195,7 +201,7 @@ export abstract class ConversationThread {
 	#notice(o: Raw, line: Line): boolean {
 		const { code, params = {} } = o.event as { code: string; params?: Record<string, string> };
 		if (code === "message") this.said(params.id!, params.state!);
-		else if (code === "queue") this.applyQueue(o.queue as { items: WireMessage[]; paused: boolean });
+		else if (code === "queue") this.applyQueue(o.queue as Parameters<typeof this.applyQueue>[0]);
 		else if (code === "options") this.options = listed(o.options as Options);
 		else if (code === "session_restarted") this.patch(line.turn, { cut: true });
 		else if (code === "turn_failed")
@@ -279,19 +285,21 @@ export abstract class ConversationThread {
 		if (turn) this.#questions(turn);
 	}
 
-	protected applyQueue(q: { items: WireMessage[]; paused: boolean }) {
-		this.queue = dedupeBy(q.items, (m) => m.client_id).map((m) => ({ id: m.client_id, text: m.text }));
+	/** `steering`: those the running turn was given. An older hostd does not say. */
+	protected applyQueue(q: { items: WireMessage[]; paused: boolean; steering?: string[] }) {
+		this.queue = dedupeBy(q.items, (m) => m.client_id).map((m) => ({
+			id: m.client_id,
+			text: m.text,
+			...(q.steering?.includes(m.client_id) ? { going: "turn" as const } : {}),
+		}));
 		this.queuedImages = new Map(q.items.map((m) => [m.client_id, m.images ?? []]));
 		for (const m of q.items) this.taken(m.client_id);
 		this.paused = q.paused;
 	}
 
-	#prompt(turn: string, p: { text: string; steer?: boolean }, pictures: unknown, at: number) {
-		const images = (Array.isArray(pictures) ? pictures : [])
-			.map((raw) => pictureOf(raw, turn))
-			.filter((x): x is PictureRef => !!x);
+	#prompt(turn: string, { text }: { text: string }, pictures: unknown, at: number) {
+		const images = pictured(pictures, turn);
 		const held = this.inputs.get(turn)?.sent;
-		const text = p.steer && held ? `${held.text}\n\n${p.text}` : p.text;
 		const state = held?.state === "queued" || held?.state === "sending" ? undefined : held?.state;
 		this.patch(turn, {
 			trust: undefined,
@@ -300,6 +308,7 @@ export abstract class ConversationThread {
 			sent: {
 				text,
 				at,
+				receipt: "sent",
 				...(images.length ? { images } : held?.images ? { images: held.images } : {}),
 				...(state ? { state } : {}),
 			},
@@ -336,7 +345,7 @@ export abstract class ConversationThread {
 		if (state === "unknown") this.unconfirmed.add(id);
 		const next: Sent["state"] =
 			state === "not_sent" ? "failed" : state === "unknown" && !answered ? "unknown" : undefined;
-		const { state: _, ...sent } = held;
+		const { state: _, ...sent } = state === "read" ? { ...held, receipt: "got" as const } : held;
 		this.patch(id, { sent: next ? { ...sent, state: next } : sent });
 	}
 

@@ -40,6 +40,15 @@ if [[ -n "$last" ]]; then
     die "$version is lower than the last release ($last)"
 fi
 
+# Testers and store pages get this text: the one of the release before would tell them old news.
+news=apps/mobile/fastlane/metadata/android
+for f in "$news"/{en-US,pt-BR}/changelogs/default.txt; do
+  [[ -s "$f" ]] || die "$f is missing: write what is new in $version"
+  [[ -z "$last" ]] || ! git diff --quiet "mobile-v$last" HEAD -- "$f" || die "$f still says what was new in $last: write what is new in $version"
+  # Characters, not bytes, whatever the locale of this shell.
+  (($(bun -e 'console.log([...(await Bun.file(process.argv.at(-1)).text()).trim()].length)' "$f") <= 500)) || die "$f has more than 500 characters (Google Play's limit)"
+done
+
 run git tag -a "$tag" -m "Atlas Mobile $version"
 run git push origin "$tag"
 [[ $dry == 1 ]] && exit 0

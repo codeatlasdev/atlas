@@ -53,6 +53,9 @@ test("testing: a new tag gets a pre-release with the APK, never Latest", () => {
 	expect(c.some((a) => a.endsWith("atlas-mobile-1.0.2.apk"))).toBe(true);
 	expect(c.some((a) => a.endsWith("atlas-mobile-1.0.2.apk.sha256"))).toBe(true);
 	expect(c[c.indexOf("--title") + 1]).toBe("Atlas Mobile 1.0.2 (testing)");
+	// What testers read in TestFlight and in Google Play, not only where the files are.
+	const news = readFileSync(join(import.meta.dir, "../apps/mobile/fastlane/metadata/android/en-US/changelogs/default.txt"), "utf8").trim();
+	expect(c[c.indexOf("--notes") + 1]).toContain(news);
 });
 
 test("store: the existing pre-release becomes a normal release, still not Latest", () => {

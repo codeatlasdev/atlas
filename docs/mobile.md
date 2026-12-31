@@ -407,11 +407,12 @@ Shipping an update, step by step:
 
 1. Merge the app's changes into `main` (nothing is published).
 2. `git checkout main && git pull`.
-3. `bun run mobile:release 1.0.1`: a fix bumps the last number, new features the middle one, a big change the first.
-4. About 20 minutes later testers have it in TestFlight and Play internal testing (Actions → **Mobile release** shows the run).
-5. Try it on a phone.
-6. Good: in that run, **Review deployments** → `mobile-store` → **Approve and deploy**. Not good: do not approve; fix, merge and release the next version.
-7. Apple reviews (usually 1 to 2 days) and releases on approval; Google reviews and publishes. A store that rejects says why by email; the rejected version never reaches the public.
+3. Write what is new in `apps/mobile/fastlane/metadata/android/{en-US,pt-BR}/changelogs/default.txt` (at most 500 characters each) and merge it: TestFlight, Google Play and the tag's GitHub release show it, and the release refuses a text that did not change.
+4. `bun run mobile:release 1.0.1`: a fix bumps the last number, new features the middle one, a big change the first.
+5. About 20 minutes later testers have it in TestFlight and Play internal testing (Actions → **Mobile release** shows the run).
+6. Try it on a phone.
+7. Good: in that run, **Review deployments** → `mobile-store` → **Approve and deploy**. Not good: do not approve; fix, merge and release the next version.
+8. Apple reviews (usually 1 to 2 days) and releases on approval; Google reviews and publishes. A store that rejects says why by email; the rejected version never reaches the public.
 
 How it works:
 

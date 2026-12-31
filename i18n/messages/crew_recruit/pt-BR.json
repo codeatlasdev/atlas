@@ -34,6 +34,8 @@
 	"crew_recruit_filter_projects": "Filtrar projetos",
 	"crew_recruit_finish_intro": "A configuração não foi concluída. Confira os detalhes abaixo e conclua.",
 	"crew_recruit_here_no_engine": "Nenhum agente de código está conectado neste computador. Entre em um no terminal e tente de novo.",
+	"crew_recruit_here_signed_out": "{agent} não está conectado neste computador. Entre nele no terminal e recrute de novo.",
+	"crew_recruit_here_silent": "{agent} não disse se está conectado. Abra-o uma vez no terminal ou escolha outro agente e recrute de novo.",
 	"crew_recruit_look_option": "Visual {n}",
 	"crew_recruit_look_shuffle": "Embaralhar",
 	"crew_recruit_mode_fixed": "Esta engine não pede aprovação antes, então roda sem supervisão.",

@@ -29,7 +29,6 @@
 	"shell_commands_group_project": "Project",
 	"shell_commands_group_recent_chats": "Recent chats & terminals",
 	"shell_commands_group_recent_commands": "Recent commands",
-	"shell_commands_group_recent_worktrees": "Recent worktrees",
 	"shell_commands_group_symbols": "Symbols",
 	"shell_commands_help": "Help: keyboard shortcuts",
 	"shell_commands_jump": "Jump to a chat, terminal or project",

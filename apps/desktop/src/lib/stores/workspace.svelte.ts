@@ -16,9 +16,9 @@ import {
 	tabAt,
 	type ClosedTab,
 } from "#lib/stores/tabs.ts";
-import { clampRatio, leaves, removeLeaf, splitAt, splitLeaf } from "#lib/stores/layout.ts";
+import { clampRatio, leaves, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
-import { homeOf, rehome, sweepWindow, unplace, windowTabs } from "#lib/stores/windows.ts";
+import { dropIfEmpty, homeOf, rehome, sweepWindow, unplace, windowTabs } from "#lib/stores/windows.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
 import { WorkspacePersist } from "#lib/stores/workspacePersist.svelte.ts";
 import { tabTitle } from "#lib/title.ts";
@@ -104,12 +104,22 @@ class Workspace {
 		return windowTabs(this.doc, this.home(worktreeId));
 	}
 
-	/** In front in one of the panes on screen: two copies of a project can be side by side. */
-	onScreen(t: Tab): boolean {
+	/** In front in one of the panes of the project looked at: two copies of it can be side by side. */
+	inFront(t: Tab): boolean {
 		const selected = this.doc.selected;
-		if (this.view !== "worktree" || !selected || this.home(selected) !== this.home(t.worktreeId))
-			return false;
+		if (!selected || this.home(selected) !== this.home(t.worktreeId)) return false;
 		return this.group(t.groupId)?.activeTab === t.id;
+	}
+
+	/** In front, and no page over it. */
+	onScreen(t: Tab): boolean {
+		return this.view === "worktree" && this.inFront(t);
+	}
+
+	/** Another copy of the project looked at: what opens there by itself waits behind the tab in front. */
+	behind(worktreeId: string): boolean {
+		const selected = this.doc.selected;
+		return !!selected && selected !== worktreeId && this.home(selected) === this.home(worktreeId);
 	}
 
 	init() {
@@ -212,7 +222,9 @@ class Workspace {
 		const from = this.home(w.id);
 		if (i < 0) this.doc.worktrees.push(w);
 		else this.doc.worktrees[i] = { ...this.doc.worktrees[i], ...w };
+		if (this.home(w.id) === from) return;
 		rehome(this.doc, w.id, from);
+		if (this.doc.selected === w.id) this.select(w.id);
 	}
 
 	removeWorktree(id: string) {
@@ -224,7 +236,6 @@ class Workspace {
 		this.doc.tabs = this.doc.tabs.filter((t) => t.worktreeId !== id);
 		for (const pty of ptys) this.forgetPty(pty);
 		unplace(this.doc, home, new Set(gone.map((t) => t.id)));
-		for (const group of new Set(gone.map((t) => t.groupId))) this.dropGroupIfEmpty(group);
 		const closed = this.doc.closed[home];
 		if (closed) this.doc.closed[home] = closed.filter((c) => (c.worktreeId ?? home) !== id);
 		delete this.doc.diffComments[id];
@@ -367,19 +378,6 @@ class Workspace {
 		if (node) node.ratio = clampRatio(ratio);
 	}
 
-	private dropGroupIfEmpty(groupId: string) {
-		const g = this.group(groupId);
-		if (!g || g.order.length) return;
-		// The bottom dock keeps its (possibly empty) group.
-		if (this.doc.bottomGroup[g.worktreeId] === groupId) return;
-		const l = this.doc.layouts[g.worktreeId];
-		if (!l || leaves(l).length <= 1) return;
-		this.doc.layouts[g.worktreeId] = removeLeaf(l, groupId)!;
-		this.doc.groups = this.doc.groups.filter((x) => x.id !== groupId);
-		if (this.doc.focusedGroup[g.worktreeId] === groupId)
-			this.doc.focusedGroup[g.worktreeId] = leaves(this.doc.layouts[g.worktreeId])[0];
-	}
-
 	// ---------- tabs ----------
 
 	activate(tabId: string) {
@@ -408,8 +406,9 @@ class Workspace {
 			for (const p of panels) this.closeTab(p.id, true, true);
 			return;
 		}
-		const [keep, ...extra] = panels;
-		for (const p of extra) this.closeTab(p.id, true, true);
+		// An older app had one per copy: the one in front stays.
+		const keep = panels.find((p) => this.group(p.groupId)?.activeTab === p.id) ?? panels[0];
+		for (const p of panels) if (p !== keep) this.closeTab(p.id, true, true);
 		if (!keep) {
 			this.openTab(home, { kind: "services", label: "Panel" }, first.id);
 			return;
@@ -421,7 +420,7 @@ class Workspace {
 			if (from.activeTab === keep.id) from.activeTab = from.order[0] ?? null;
 			keep.groupId = first.id;
 			first.order.unshift(keep.id);
-			this.dropGroupIfEmpty(from.id);
+			dropIfEmpty(this.doc, from.id);
 		} else first.order = pinnedFirst(first.order, (id) => this.tab(id));
 	}
 
@@ -429,6 +428,8 @@ class Workspace {
 		worktreeId: string,
 		partial: Omit<Tab, "id" | "worktreeId" | "groupId" | "createdAt"> & { id?: string },
 		groupId?: string,
+		/** False: it waits behind the tab in front. */
+		front = true,
 	): Tab {
 		const g = this.group(groupId) ?? this.openGroup(worktreeId);
 		const t: Tab = { ...partial, id: partial.id ?? uid(), worktreeId, groupId: g.id, createdAt: Date.now() };
@@ -438,7 +439,7 @@ class Workspace {
 			? 0
 			: Math.max(floor, g.activeTab ? g.order.indexOf(g.activeTab) + 1 : g.order.length);
 		g.order.splice(at, 0, t.id);
-		this.activate(t.id);
+		if (front || !g.activeTab) this.activate(t.id);
 		return this.tab(t.id)!;
 	}
 
@@ -466,7 +467,7 @@ class Workspace {
 		to.order.splice(at, 0, tabId);
 		t.groupId = to.id;
 		this.activate(tabId);
-		if (from.id !== to.id) this.dropGroupIfEmpty(from.id);
+		if (from.id !== to.id) dropIfEmpty(this.doc, from.id);
 	}
 
 	/** A tab (its terminal keeps running) is of another worktree from now on: shown there, restarted there (#1439). */
@@ -514,8 +515,9 @@ class Workspace {
 		this.doc.tabs = this.doc.tabs.filter((x) => x.id !== tabId);
 		const r = this.doc.recentTabs[home];
 		if (r) this.doc.recentTabs[home] = r.filter((x) => x !== tabId);
-		if (g) this.dropGroupIfEmpty(g.id);
-		this.#follow(this.focusedTab(home));
+		if (g) dropIfEmpty(this.doc, g.id);
+		// The Panel is every copy's: one closed because there were two moves nobody.
+		if (!pinned(t)) this.#follow(this.focusedTab(home));
 		return true;
 	}
 
@@ -650,6 +652,8 @@ class Workspace {
 			groupId?: string;
 			/** Start in this folder (absolute) instead of the worktree root. */
 			cwd?: string;
+			/** False: its tab waits behind the one in front. */
+			front?: boolean;
 		} = {},
 	): Promise<Tab | undefined> {
 		const w = this.worktree(worktreeId);
@@ -689,6 +693,7 @@ class Workspace {
 					agent: opts.agent,
 				},
 				opts.groupId,
+				opts.front,
 			);
 		} catch (e) {
 			this.fail(e);

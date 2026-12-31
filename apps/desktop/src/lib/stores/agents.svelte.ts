@@ -378,7 +378,15 @@ class Agents {
 	async launch(
 		worktreeId: string,
 		agent = this.defaultAgent,
-		opts: { prompt?: string; resume?: string; groupId?: string; chat?: boolean; ask?: boolean } = {},
+		opts: {
+			prompt?: string;
+			resume?: string;
+			groupId?: string;
+			chat?: boolean;
+			ask?: boolean;
+			/** False: its tab waits behind the one in front. */
+			front?: boolean;
+		} = {},
 	) {
 		if (
 			opts.chat !== false &&
@@ -408,6 +416,7 @@ class Agents {
 				label: cmd.label,
 				agent,
 				groupId: opts.groupId,
+				front: opts.front,
 			});
 			// Hooks that arrive without this tab's env (Codex) are matched by agent + cwd.
 			const w = ws.worktree(worktreeId);

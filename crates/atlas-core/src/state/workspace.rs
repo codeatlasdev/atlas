@@ -264,6 +264,9 @@ fn repair(doc: &mut Value) -> Result<Vec<Fix>, Unusable> {
     if let Some(l) = list_of(doc, "recentWorktrees") {
         dedupe(l, by_value, "duplicate_entry", &mut fixes, same);
     }
+    let homes = homes(doc);
+    one_window(doc, &homes, &mut fixes);
+    // After the join: two windows of one project may both remember a tab.
     for (key, id) in [
         ("recentTabs", by_value as fn(&Value) -> String),
         ("urlHistory", by_value),
@@ -279,8 +282,6 @@ fn repair(doc: &mut Value) -> Result<Vec<Fix>, Unusable> {
             dedupe(l, id, "duplicate_entry", &mut fixes, same);
         }
     }
-    let homes = homes(doc);
-    one_window(doc, &homes, &mut fixes);
     place_tabs(doc, &homes, &mut fixes);
     Ok(fixes)
 }
@@ -683,6 +684,25 @@ mod tests {
             [],
             "a second pass changes nothing"
         );
+    }
+
+    // New app, then an older one, then the new one: the older one notes a tab under its worktree too. Listed twice, the
+    // Ctrl+Tab list could not be drawn.
+    #[test]
+    fn a_tab_two_windows_remember_is_remembered_once() {
+        let tab = |id: &str, at: &str| json!({"id": id, "worktreeId": at, "groupId": "g", "kind": "editor", "label": id});
+        let mut doc = json!({
+            "version": 1,
+            "worktrees": [{"id": "shop", "repoId": "shop"}, {"id": "fix", "repoId": "shop"}],
+            "tabs": [tab("a", "fix"), tab("main", "shop")],
+            "groups": [{"id": "g", "worktreeId": "shop", "activeTab": "a", "order": ["main", "a"]}],
+            "layouts": {"shop": {"type": "leaf", "group": "g"}},
+            "recentWorktrees": ["fix", "shop"],
+            "recentTabs": {"shop": ["a", "main"], "fix": ["a"]},
+        });
+        repair(&mut doc).unwrap();
+        assert_eq!(doc["recentTabs"], json!({"shop": ["a", "main"]}));
+        assert_eq!(repair(&mut doc).unwrap(), []);
     }
 
     #[test]

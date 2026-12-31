@@ -176,3 +176,26 @@ test("what waits is listed oldest first", () => {
 	crewWaiting.mates = [];
 	expect(names).toEqual(["Zoro", "Nami"]);
 });
+
+// Every worktree was listed, twice for the ones used last, before the first command: they are not places to go to.
+test("with nothing typed each project is one line and no worktree is listed; its name or branch still finds one", () => {
+	store.projects = [
+		...store.projects,
+		{ id: "wt", name: "cart", kind: "project", root: "/wt/cart", parent: "shop", branch: "fix/cart-total" },
+	];
+	ws.doc.worktrees.push({
+		id: "wt",
+		repoId: "shop",
+		name: "cart",
+		path: "/wt/cart",
+		branch: "fix/cart-total",
+	});
+	const names = (items) => items.map((i) => i.label);
+	expect(
+		names(jumpItems())
+			.filter((n) => ["shop", "payments", "cart", "main"].includes(n))
+			.sort(),
+	).toEqual(["payments", "shop"]);
+	jumpTo("cart-total");
+	expect(ws.selected.id).toBe("wt");
+});

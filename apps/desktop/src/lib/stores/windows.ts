@@ -4,7 +4,7 @@
  * A document saved when each worktree had a window of its own is joined as it is loaded
  * (`crates/atlas-core/src/state/workspace.rs`).
  */
-import { leaves } from "#lib/stores/layout.ts";
+import { leaves, removeLeaf } from "#lib/stores/layout.ts";
 import type { Doc, Tab } from "#lib/stores/workspaceTypes.ts";
 
 /** What a window keeps besides its panes and tabs. */
@@ -41,15 +41,28 @@ export function placeLoose(doc: Doc, home: string) {
 	first.activeTab ??= first.order[0] ?? null;
 }
 
-/** Take tabs out of the panes of a window; an emptied pane stays, for who called to drop. */
+/** Drop a pane with no tab. The last one of a window and the bottom dock's stay. */
+export function dropIfEmpty(doc: Doc, groupId: string) {
+	const g = doc.groups.find((x) => x.id === groupId);
+	if (!g || g.order.length || doc.bottomGroup[g.worktreeId] === groupId) return;
+	const layout = doc.layouts[g.worktreeId];
+	if (!layout || leaves(layout).length <= 1) return;
+	const rest = removeLeaf(layout, groupId)!;
+	doc.layouts[g.worktreeId] = rest;
+	doc.groups = doc.groups.filter((x) => x.id !== groupId);
+	if (doc.focusedGroup[g.worktreeId] === groupId) doc.focusedGroup[g.worktreeId] = leaves(rest)[0]!;
+}
+
+/** Take tabs out of a window, with the panes they were alone in. */
 export function unplace(doc: Doc, home: string, ids: Set<string>) {
-	for (const g of doc.groups) {
-		if (g.worktreeId !== home || !g.order.some((id) => ids.has(id))) continue;
+	const touched = doc.groups.filter((g) => g.worktreeId === home && g.order.some((id) => ids.has(id)));
+	for (const g of touched) {
 		const at = g.order.indexOf(g.activeTab ?? "");
 		g.order = g.order.filter((id) => !ids.has(id));
 		if (g.activeTab && ids.has(g.activeTab))
 			g.activeTab = g.order[Math.max(0, Math.min(at, g.order.length - 1))] ?? null;
 	}
+	for (const g of touched) dropIfEmpty(doc, g.id);
 	const recent = doc.recentTabs[home];
 	if (recent) doc.recentTabs[home] = recent.filter((id) => !ids.has(id));
 }
@@ -61,11 +74,32 @@ export function sweepWindow(doc: Doc, home: string) {
 	for (const key of PER_WINDOW) delete doc[key][home];
 }
 
-/** A copy changed project (its main checkout was added, or left): its tabs go to the window it is in now. */
+/** A copy changed project (its main checkout was added, or left): what is open in it goes to the window it is in now. */
 export function rehome(doc: Doc, worktreeId: string, from: string) {
 	const to = homeOf(doc, worktreeId);
 	if (to === from) return;
-	unplace(doc, from, new Set(doc.tabs.filter((t) => t.worktreeId === worktreeId).map((t) => t.id)));
+	const closed = (doc.closed[from] ?? []).map((c) => ({ ...c, worktreeId: c.worktreeId ?? from }));
+	const alone = !doc.worktrees.some((w) => w.id !== worktreeId && homeOf(doc, w.id) === from);
+	if (alone && !doc.layouts[to]) {
+		// The window itself moves: its splits and what was in front stay.
+		for (const key of ["layouts", "focusedGroup", "bottomGroup", "recentTabs"] as const) {
+			if (doc[key][from] !== undefined) doc[key][to] = doc[key][from] as never;
+			delete doc[key][from];
+		}
+		for (const g of doc.groups) if (g.worktreeId === from) g.worktreeId = to;
+		if (closed.length) doc.closed[to] = [...closed, ...(doc.closed[to] ?? [])];
+		delete doc.closed[from];
+		return;
+	}
+	const ids = new Set(doc.tabs.filter((t) => t.worktreeId === worktreeId).map((t) => t.id));
+	const recent = (doc.recentTabs[from] ?? []).filter((id) => ids.has(id));
+	unplace(doc, from, ids);
 	placeLoose(doc, to);
+	if (recent.length) doc.recentTabs[to] = [...recent, ...(doc.recentTabs[to] ?? [])];
+	const mine = closed.filter((c) => c.worktreeId === worktreeId);
+	if (mine.length) {
+		doc.closed[to] = [...mine, ...(doc.closed[to] ?? [])];
+		doc.closed[from] = doc.closed[from]!.filter((c) => (c.worktreeId ?? from) !== worktreeId);
+	}
 	sweepWindow(doc, from);
 }

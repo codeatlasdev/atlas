@@ -490,6 +490,69 @@ test("two worktrees side by side are both on screen, a tab behind another is not
 	ws.doc.worktrees.pop();
 });
 
+/** Two copies of the project beside the main checkout; `done` takes them out again. */
+const copies = () => {
+	for (const id of ["w2", "w3"])
+		ws.doc.worktrees.push({ id, repoId: W, path: `/tmp/${id}`, name: id, isMain: false });
+	return () => (ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id === W));
+};
+
+// Review of 2026-12-31: what an agent opens through the CLI took the pane and the keys of the person typing in another copy.
+test("what an agent opens in another copy of the project on screen waits behind", async () => {
+	fresh();
+	const done = copies();
+	const mine = ws.openTab(W, { kind: "chat", label: "mine" });
+	expect([ws.behind("w2"), ws.behind(W)]).toEqual([true, false]);
+	const t = await ws.newTerminal("w2", { argv: ["omp"], front: !ws.behind("w2") });
+	expect([ws.focusedTab(W).id, ws.doc.selected]).toEqual([mine.id, W]);
+	expect(ws.focusedGroup(W).order).toEqual([
+		ws.tabsIn(W).find((x) => x.kind === "services").id,
+		mine.id,
+		t.id,
+	]);
+	expect(ws.tab(t.id).groupId).toBe(ws.focusedGroup(W).id);
+	done();
+});
+
+// Same review: an older file has one Panel per worktree, and closing the extra ones moved the selection back.
+test("the first look at a worktree after the windows were joined stays on it, and the Panel in front stays in front", () => {
+	const panel = (id, worktreeId) => ({ id, worktreeId, groupId: "g", kind: "services", label: "Panel" });
+	const joined = (activeTab) => {
+		fresh();
+		const work = { id: "work", worktreeId: "w2", groupId: "g", kind: "editor", label: "a", path: "a.ts" };
+		ws.doc.tabs = [panel("p2", "w2"), panel("p1", W), panel("p3", "w3"), work];
+		ws.doc.groups = [{ id: "g", worktreeId: W, activeTab, order: ["p2", "p1", "p3", "work"] }];
+		ws.doc.layouts = { [W]: { type: "leaf", group: "g" } };
+		ws.doc.focusedGroup = { [W]: "g" };
+		ws.doc.selected = "w2";
+	};
+	const done = copies();
+	const looked = [];
+	ws.onLook = (id) => looked.push(id);
+	joined("work");
+	ws.select("w3");
+	expect([ws.doc.selected, looked, ws.focusedTab(W).kind]).toEqual(["w3", [], "services"]);
+	joined("p1");
+	ws.select(W);
+	expect([ws.focusedTab(W).id, ws.tabsIn(W).map((t) => t.id)]).toEqual(["p1", ["p1", "work"]]);
+	ws.onLook = undefined;
+	done();
+});
+
+test("a copy that joins the project while it is looked at keeps its tab in front", () => {
+	fresh();
+	ws.openTab(W, { kind: "editor", label: "main", path: "m.ts" });
+	ws.doc.worktrees.push({ id: "far", repoId: "far", path: "/tmp/far", name: "far", isMain: true });
+	ws.select("far");
+	ws.openTab("far", { kind: "editor", label: "one", path: "1.ts" });
+	const two = ws.openTab("far", { kind: "editor", label: "two", path: "2.ts" });
+	ws.openTab("far", { kind: "editor", label: "three", path: "3.ts" });
+	ws.activate(two.id);
+	ws.upsertWorktree({ id: "far", repoId: W, path: "/tmp/far", name: "far", isMain: false });
+	expect([ws.doc.selected, ws.focusedTab(W).id]).toEqual(["far", two.id]);
+	ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id !== "far");
+});
+
 test("removing a worktree takes only its tabs out of the project, and shows what is left", async () => {
 	fresh();
 	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });

@@ -163,7 +163,14 @@ export async function setOpenAs(agent: string, as: OpenAs): Promise<void> {
 export async function asChat(
 	worktreeId: string,
 	agent: string,
-	opts: { chat?: boolean; ask?: boolean; resume?: string; prompt?: string; groupId?: string },
+	opts: {
+		chat?: boolean;
+		ask?: boolean;
+		resume?: string;
+		prompt?: string;
+		groupId?: string;
+		front?: boolean;
+	},
 ): Promise<Tab | undefined | null> {
 	if (!opts.chat) {
 		let as = (await openChoices())[agent];
@@ -187,6 +194,7 @@ export async function asChat(
 		...(opts.resume ? { session: opts.resume } : {}),
 		...(opts.prompt ? { prompt: opts.prompt } : {}),
 		...(opts.groupId ? { groupId: opts.groupId } : {}),
+		front: opts.front ?? true,
 	});
 }
 
@@ -197,17 +205,25 @@ export async function openNew(worktreeId: string): Promise<void> {
 }
 
 /** Show a conversation as a tab of the worktree: the one that already shows it, else a new one. */
-export function showChat(worktreeId: string, agent: string, conversation: string, groupId?: string): Tab {
+export function showChat(
+	worktreeId: string,
+	agent: string,
+	conversation: string,
+	groupId?: string,
+	/** False: opened for somebody else, behind what the person looks at. */
+	front = true,
+): Tab {
 	const shown = ws.doc.tabs.find((t) => t.conversation === conversation);
-	ws.view = "worktree";
+	if (front) ws.view = "worktree";
 	if (shown) {
-		ws.activate(shown.id);
+		if (front) ws.activate(shown.id);
 		return shown;
 	}
 	return ws.openTab(
 		worktreeId,
 		{ kind: "chat", label: builtinAgent(agent)?.label ?? agent, agent, conversation },
 		groupId,
+		front,
 	);
 }
 
@@ -235,14 +251,14 @@ export async function chatOf(
 export async function openChat(
 	worktreeId: string,
 	agent: string,
-	opts: { session?: string; prompt?: string; groupId?: string; draft?: () => Draft } = {},
+	opts: { session?: string; prompt?: string; groupId?: string; draft?: () => Draft; front?: boolean } = {},
 ): Promise<Tab | undefined> {
 	const conversation = await chatOf(worktreeId, agent, { session: opts.session });
 	if (!conversation) return;
 	try {
 		// Before the tab shows: its box reads the draft when it appears.
 		if (opts.draft) saveDraft(conversation, opts.draft());
-		const tab = showChat(worktreeId, agent, conversation, opts.groupId);
+		const tab = showChat(worktreeId, agent, conversation, opts.groupId, opts.front);
 		if (opts.prompt) {
 			const c = liveChat(conversation).conversation;
 			await c.open();

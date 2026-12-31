@@ -86,6 +86,23 @@ test("the main checkout back on its own keeps only the tabs that came with it", 
 	expect(d.groups.find((g) => g.id === "g1").order).toEqual(["t1", "t2"]);
 });
 
+test("a project back without one of its worktrees has no empty pane, and no tab another project shows now", () => {
+	const d = doc();
+	d.groups[0] = { id: "g1", worktreeId: "shop", activeTab: "t1", order: ["t1"] };
+	d.groups.push({ id: "g3", worktreeId: "shop", activeTab: "t2", order: ["t2"] });
+	d.tabs[1].groupId = "g3";
+	const [first, second] = ["g1", "g3"].map((group) => ({ type: "leaf", group }));
+	d.layouts.shop = { type: "split", dir: "h", ratio: 0.5, first, second };
+	drop(d, ["shop", "fix"]);
+	// The worktree alone, its main checkout away: a project of its own meanwhile.
+	d.gone.fix.worktree.repoId = "fix";
+	unstash(d, ["fix"]);
+	unstash(d, ["shop"]);
+	expect(d.layouts.shop).toEqual(first);
+	expect(d.groups.filter((g) => g.order.includes("t2")).map((g) => g.worktreeId)).toEqual(["fix"]);
+	expect(d.groups.every((g) => g.order.length)).toBe(true);
+});
+
 test("a worktree with nothing to lose is not stashed, and the stash is bounded", () => {
 	const d = doc();
 	d.worktrees.push({ id: "empty", name: "e" } as Worktree);

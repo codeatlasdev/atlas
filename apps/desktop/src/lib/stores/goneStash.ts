@@ -3,7 +3,7 @@
  * checkout left), set aside so an Undo (or the same folder added again) brings it back.
  */
 import type { Doc, GoneWorktree } from "#lib/stores/workspaceTypes.ts";
-import { homeOf, placeLoose } from "#lib/stores/windows.ts";
+import { dropIfEmpty, homeOf, placeLoose } from "#lib/stores/windows.ts";
 
 /** Stashes kept; the oldest goes first. */
 export const GONE_KEPT = 200;
@@ -57,16 +57,15 @@ export function unstash(doc: Doc, ids: string[]) {
 		const home = homeOf(doc, id);
 		for (const key of PER_COPY) if (kept[key] !== undefined) doc[key][id] = kept[key] as never;
 		if (id === home && !doc.layouts[home]) {
-			const here = new Set(doc.tabs.map((t) => t.id));
+			// Only the tabs still of these panes: a worktree that came back before its project has its own in another.
+			const paneOf = new Map(doc.tabs.map((t) => [t.id, t.groupId]));
 			for (const g of kept.groups) {
-				const order = g.order.filter((t) => here.has(t));
-				doc.groups.push({
-					...g,
-					order,
-					activeTab: here.has(g.activeTab ?? "") ? g.activeTab : (order[0] ?? null),
-				});
+				const order = g.order.filter((t) => paneOf.get(t) === g.id);
+				const activeTab = g.activeTab && order.includes(g.activeTab) ? g.activeTab : (order[0] ?? null);
+				doc.groups.push({ ...g, order, activeTab });
 			}
 			for (const key of PER_WINDOW) if (kept[key] !== undefined) doc[key][home] = kept[key] as never;
+			for (const g of kept.groups) dropIfEmpty(doc, g.id);
 		}
 		if (kept.closed?.length) {
 			const mine = kept.closed.map((c) => ({ ...c, worktreeId: c.worktreeId ?? id }));

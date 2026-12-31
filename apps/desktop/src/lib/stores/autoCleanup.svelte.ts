@@ -25,7 +25,11 @@ export async function sweep(now = Date.now()) {
 		const before = restorable(s.cleanedWorktrees, now);
 		const log = [...before];
 		// A worktree whose stack is up is in use, whatever its agents or its PR say: auto clean up never stops it.
-		const busy = new Set(store.projects.filter((p) => p.running).map((p) => p.id));
+		// So is one with a tab in front beside the one that has the focus.
+		const busy = new Set([
+			...store.projects.filter((p) => p.running).map((p) => p.id),
+			...ws.doc.tabs.filter((t) => ws.inFront(t)).map((t) => t.worktreeId),
+		]);
 		for (const w of candidates(ws.doc.worktrees, prefs, ws.doc.selected, now, busy)) {
 			// Nothing is cleaned up under a program that would be lost with it: nobody is here to be asked.
 			const { lossesOf } = await import("#lib/shell/loses.ts");

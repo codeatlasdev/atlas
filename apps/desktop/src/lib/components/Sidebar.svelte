@@ -28,7 +28,7 @@
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorkList from "./sidebar/WorkList.svelte";
 	import { droppedOn } from "./sidebar/addProject.ts";
-	import LooseFiles from "./sidebar/LooseFiles.svelte";
+	import { loose } from "#lib/stores/loose.svelte.ts";
 	import { dropAction } from "#lib/openPath.ts";
 	import { openPath } from "#lib/ctl.ts";
 	import { host } from "#lib/host.ts";
@@ -229,7 +229,9 @@
 				/>
 			{/if}
 		</SidePlaces>
-		<LooseFiles />
+		{#if loose.recent.length}
+			<Lazy load={() => import("./sidebar/LooseFiles.svelte")} props={{}} />
+		{/if}
 		{#if activeRepo}
 			{@const rows = rowsOf(activeRepo.id)}
 			<ProjectHead r={activeRepo} active {onAgent} />

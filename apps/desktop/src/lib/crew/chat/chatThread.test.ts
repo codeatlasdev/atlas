@@ -320,10 +320,10 @@ describe("while the crewmate is busy", () => {
 	});
 
 	test("an older server, or an engine that cannot answer beside its work, keeps the old words", async () => {
-		expect(hint(await show(busy(), [running()]))).toContain("Enter queues it, to be read next");
+		expect(hint(await show(busy(), [running()]))).toContain("Enter puts it in the queue, after this answer");
 		done?.();
 		const codex = busy({ sideCap: true }, { agent: "codex", engine: { kind: "codex" } });
-		expect(hint(await show(codex, [running()]))).toContain("Enter queues it, to be read next");
+		expect(hint(await show(codex, [running()]))).toContain("Enter puts it in the queue, after this answer");
 	});
 
 	test("what waits is drawn under what runs", async () => {

@@ -355,7 +355,7 @@ fn unknown_command(cmd: &str) -> HostFail {
     HostFail::coded(
         UNKNOWN_COMMAND,
         json!({"command": cmd}),
-        "The terminal host still running is older than the app and cannot do this until it restarts.",
+        "Atlas was updated, but its terminal host is still the old version and does not have this yet. Restart it to finish the update.",
     )
 }
 

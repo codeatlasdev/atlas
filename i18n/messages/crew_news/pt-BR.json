@@ -54,7 +54,7 @@
 	"crew_news_join_a_crew_server_with_a_code_or_link_with_no_title": "Entre num crew server com um código ou link, sem SSH",
 	"crew_news_join_a_crew_server_with_a_code_or_link_with_no_try": "Escolha Adicionar um crew server, depois Entrar com código ou link, e cole o que `atlas crew pair` imprime no servidor.",
 	"crew_news_join_two_computers_with_a_short_code_title": "Junte dois computadores com um código curto",
-	"crew_news_join_two_computers_with_a_short_code_try": "Computadores e servidores, Conectar a partir de outro computador; no outro, Adicionar, Um computador meu, e digite.",
+	"crew_news_join_two_computers_with_a_short_code_try": "Computadores e servidores, Mostrar um código deste computador; no outro, Adicionar, Um computador meu, e digite.",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_title": "Precisa de você lista os pull requests prontos, e você faz o merge ali",
 	"crew_news_needs_you_lists_the_pull_requests_that_are_ready_try": "Deixe um crewmate concluir uma tarefa que abre um pull request com checks verdes e abra **Esperando por você**.",
 	"crew_news_nothing_you_typed_is_lost_when_you_look_title": "Nada do que você digitou se perde quando você olha outra coisa, e uma linha repetida não derruba mais a tela",

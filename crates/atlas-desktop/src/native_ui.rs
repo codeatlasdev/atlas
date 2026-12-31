@@ -410,6 +410,32 @@ pub fn launch(what: &str, target: &str) -> Result<(), String> {
     launch_with(Mode::current(), what, target, record)
 }
 
+/// [`request_screen_recording`] with the mode, the recording and the system's prompt injected.
+#[cfg(any(target_os = "macos", test))]
+fn request_screen_recording_with(
+    mode: Mode,
+    record: impl FnOnce(String),
+    ask: impl FnOnce() -> bool,
+) -> bool {
+    judge(
+        mode,
+        Kind::Alert,
+        "screen recording permission",
+        "capture",
+        record,
+    ) == Verdict::Allowed
+        && ask()
+}
+
+/// Ask macOS for Screen Recording (its prompt shows once; macOS remembers the answer) and return the grant there is
+/// now. An agent instance never asks: the prompt is the system's, on the user's screen.
+#[cfg(target_os = "macos")]
+pub fn request_screen_recording() -> bool {
+    request_screen_recording_with(Mode::current(), record, || {
+        objc2_core_graphics::CGRequestScreenCaptureAccess()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,6 +562,30 @@ mod tests {
             launch_with(Mode::User, "open URL", "https://example.com", |_| panic!()),
             Ok(())
         );
+    }
+
+    /// Incident 2026-12-31: the menu sweep clicked "Grant access" in an agent instance, and macOS asked the maintainer
+    /// for Screen Recording on his own screen.
+    #[test]
+    fn an_agent_instance_never_asks_for_screen_recording_and_the_users_app_does() {
+        let asked = Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        let lines = RefCell::new(Vec::new());
+        let granted =
+            request_screen_recording_with(Mode::Agent, |l| lines.borrow_mut().push(l), ask);
+        assert_eq!((asked.get(), granted), (0, false));
+        assert_eq!(lines.borrow().len(), 1);
+        assert!(lines.borrow()[0].contains("screen recording"));
+
+        assert!(request_screen_recording_with(
+            Mode::User,
+            |_| panic!("nothing to record"),
+            ask
+        ));
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]

@@ -717,6 +717,8 @@ pub fn relaunch(app: AppHandle, answered: Option<bool>) -> Result<(), String> {
     let bundle = atlas_core::paths::installed_app()
         .or_else(own_bundle)
         .ok_or_else(|| t!("native_updates_not_installed"))?;
+    // The bundle is the installed app: an agent instance would end itself and bring the user's window to the front.
+    crate::native_ui::launch("restart Atlas", &bundle.to_string_lossy())?;
     // macOS opens the bundle through Launch Services; Linux runs the AppImage/binary in its own session.
     #[cfg(unix)]
     {

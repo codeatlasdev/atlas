@@ -584,7 +584,7 @@ pub fn shots_permission() -> Result<Permission, String> {
 pub fn shots_permission_request() -> Result<Permission, String> {
     #[cfg(target_os = "macos")]
     return Ok(Permission {
-        granted: sck::request_permission(),
+        granted: crate::native_ui::request_screen_recording(),
     });
     #[cfg(not(target_os = "macos"))]
     unavailable()

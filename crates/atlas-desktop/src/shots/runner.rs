@@ -97,7 +97,7 @@ fn show_overlay(app: &AppHandle, pick: Pick) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     if !sck::permission_granted() {
         // Ask once (the system prompt), and say what to do: macOS only applies the grant after a restart.
-        sck::request_permission();
+        crate::native_ui::request_screen_recording();
         return Err(t!("native_notify_no_permission"));
     }
     let shots = app.state::<Shots>();
@@ -398,7 +398,7 @@ struct Taken {
 
 fn still(app: &AppHandle, s: Still, then: Then) -> Result<(), String> {
     if !sck::permission_granted() {
-        sck::request_permission();
+        crate::native_ui::request_screen_recording();
         return Err(t!("native_notify_no_permission"));
     }
     let t0 = std::time::Instant::now();

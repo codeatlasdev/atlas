@@ -13,6 +13,12 @@ fn expand_home(p: &str, home: &Path) -> PathBuf {
     }
 }
 
+/// Does `p`, a word of a shell command, name its place by itself? `/tmp/x` does in Git Bash too, where Windows calls it
+/// relative to the current drive (`is_absolute` wants a drive letter).
+pub(super) fn rooted(p: &str) -> bool {
+    Path::new(p).has_root()
+}
+
 /// Git Bash and Cygwin write Windows paths as `/c/Users/x`, `/cygdrive/c/x` and `/tmp/x`; Windows APIs read those as
 /// "current drive, folder c". `None`: not one of those spellings.
 pub fn from_msys(p: &str, temp: &str) -> Option<String> {

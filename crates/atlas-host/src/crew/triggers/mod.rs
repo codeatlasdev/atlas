@@ -20,6 +20,7 @@
 //! - `runner::finish_task` calls `triggers::on_task_finished`.
 //! - `hook_server::route` calls `triggers::webhook::handle` for `/crew/…/hook/…`.
 
+mod file_look;
 mod file_watch;
 pub(crate) mod gate;
 mod github;

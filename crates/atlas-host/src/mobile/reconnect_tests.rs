@@ -121,3 +121,43 @@ async fn a_restarted_hostd_listens_on_the_port_it_had() {
     assert_ne!(ports(&third), had);
     drop(second);
 }
+
+/// The one before may hold its port for a moment after it stopped (its connections drain). A hostd that took another
+/// port at once was lost to a computer that knows only the old address: "no route to … answered".
+#[tokio::test]
+async fn a_restarted_hostd_waits_for_its_port_to_be_let_go() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mobile = || {
+        let m = super::Mobile::load(tmp.path(), false).unwrap();
+        std::sync::Arc::new(m.loopback_only(true))
+    };
+    let port = |m: &super::Mobile| {
+        let sockets = m.endpoint_sockets();
+        sockets.iter().find(|a| a.is_ipv4()).unwrap().port()
+    };
+    // Another program may be given the port in between, as in the test above.
+    let mut runs = vec![];
+    while runs.len() < 5 {
+        let first = mobile();
+        first.ensure_endpoint().await.unwrap();
+        let had = port(&first);
+        first.close().await;
+        let Ok(held) = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, had)) else {
+            continue;
+        };
+        let let_go = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            drop(held);
+        });
+        let second = mobile();
+        second.ensure_endpoint().await.unwrap();
+        let_go.await.unwrap();
+        let now = port(&second);
+        second.close().await;
+        if now == had {
+            return;
+        }
+        runs.push((had, now));
+    }
+    panic!("never the port it had: {runs:?}");
+}

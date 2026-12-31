@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::driver::{BYPASS, Options};
+use super::driver::{BYPASS, Options, Outs};
+use super::journal::Input;
 use super::session::Inner;
-use super::{commands, models};
+use super::{commands, models, servers};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -69,20 +70,27 @@ pub(super) fn answer(
     conversation: Option<&str>,
     agent: Option<String>,
 ) -> Result<Value, Failure> {
-    let agent = if let Some(id) = conversation {
-        let chat = commands::chat(hub, id)?;
-        let inner = chat.inner.lock();
-        let said = inner.options();
-        if said.listed {
-            let agent = &inner.record.agent;
-            return Ok(json!({"agent": agent, "commands": said.commands, "here": true}));
-        }
-        inner.record.agent.clone()
-    } else {
-        agent.unwrap_or_default()
-    };
+    if let Some(id) = conversation {
+        return Ok(commands::chat(hub, id)?.with(hub, |inner, cx, out| {
+            inner.look_again(out);
+            let said = inner.options();
+            let commands = if said.listed {
+                Cow::Borrowed(&said.commands)
+            } else {
+                Cow::Owned(models::commands(&hub.dir, &inner.record.agent))
+            };
+            let servers = if said.servers.is_empty() {
+                let home = commands::home(cx.hub);
+                servers::written(inner.adapter.as_ref(), &home, &inner.record.cwd, &commands)
+            } else {
+                said.servers.clone()
+            };
+            json!({"agent": inner.record.agent, "commands": commands, "servers": servers, "here": said.listed})
+        }));
+    }
+    let agent = agent.unwrap_or_default();
     let list = models::commands(&hub.dir, &agent);
-    Ok(json!({"agent": agent, "commands": list, "here": false}))
+    Ok(json!({"agent": agent, "commands": list, "servers": [], "here": false}))
 }
 
 /// `text` as the engine takes it: a person writes `/bun` whatever the engine, one wants `$bun` and another `/skill:bun`.
@@ -118,6 +126,13 @@ pub(crate) fn spoken<'a>(text: &'a str, commands: &[CommandInfo]) -> Cow<'a, str
 }
 
 impl Inner {
+    fn look_again(&mut self, out: &mut Outs) {
+        if self.engine.is_some() {
+            self.log(Input::Look);
+            self.driver.look_again(out);
+        }
+    }
+
     pub(super) fn options(&self) -> &Options {
         self.driver.options()
     }
@@ -140,8 +155,10 @@ impl Inner {
         // Long, and the same in every line that says the options: a client reads it once, by `chat_commands`.
         if let Some(o) = options.as_object_mut() {
             let listed = o.remove("listed").is_some();
-            if let Some(commands) = o.remove("commands") {
-                o.insert("menu".into(), mark(&commands, listed).into());
+            let (commands, servers) = (o.remove("commands"), o.remove("servers"));
+            if commands.is_some() || servers.is_some() {
+                let whole = json!([commands, servers]);
+                o.insert("menu".into(), mark(&whole, listed).into());
             }
         }
         // hostd's own yes, not a mode of the engine: that one is in the mode that asks, or in a plan it began.

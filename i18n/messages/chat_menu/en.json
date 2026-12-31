@@ -1,5 +1,21 @@
 {
 	"chat_menu_also": "Also {names}",
+	"chat_menu_changes": "Changes",
+	"chat_menu_changes_detail": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "What is not committed: {count} file",
+				"countPlural=*": "What is not committed: {count} files"
+			}
+		}
+	],
 	"chat_menu_commands": "Commands",
 	"chat_menu_compact": "Sum up the conversation to free room for more",
 	"chat_menu_engine": "{engine} commands",
@@ -21,6 +37,29 @@
 	"chat_menu_prompts": "MCP prompts",
 	"chat_menu_recent": "Used lately",
 	"chat_menu_review": "Look for faults in the changes that are not committed",
+	"chat_menu_server_failed": "Not running: {why}",
+	"chat_menu_server_failed_bare": "Not running",
+	"chat_menu_server_off": "Turned off in {engine}",
+	"chat_menu_server_sign_in": "Sign in first: open {engine} in a terminal and type /mcp",
+	"chat_menu_server_starting": "starting",
+	"chat_menu_server_tools": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} tool",
+				"countPlural=*": "{count} tools"
+			}
+		}
+	],
+	"chat_menu_servers": "MCP servers",
+	"chat_menu_services": "Service logs",
+	"chat_menu_sessions": "Conversations",
 	"chat_menu_skills": "Skills",
 	"chat_menu_subs": "After {command}",
 	"chat_menu_yours": "yours"

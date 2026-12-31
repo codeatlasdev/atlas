@@ -31,6 +31,8 @@ export interface Session {
 	/** Something that is not Atlas wrote in it a moment ago. */
 	outside?: boolean;
 	folder_gone?: boolean;
+	/** What points at it in a message. */
+	mark?: string;
 }
 
 export interface Sessions {

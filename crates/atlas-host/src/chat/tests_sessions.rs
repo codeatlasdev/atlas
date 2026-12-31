@@ -7,7 +7,14 @@ fn line(v: Value) -> String {
 }
 
 /// A session file of `agent` as it writes one, at `path` under the home; `said`: the messages of the person.
-fn session(rig: &Rig, agent: &str, path: &str, id: &str, cwd: &std::path::Path, said: &[&str]) {
+pub(in crate::chat) fn engine_file(
+    rig: &Rig,
+    agent: &str,
+    path: &str,
+    id: &str,
+    cwd: &std::path::Path,
+    said: &[&str],
+) {
     let mut text = match agent {
         "omp" => {
             line(json!({"type": "title", "v": 1, "title": format!("\u{e000} About {id}")}))
@@ -59,14 +66,14 @@ const CODEX: &str = ".codex/sessions/2026/12/30/rollout-cc.jsonl";
 
 fn three(rig: &Rig) {
     let work = rig.path("work");
-    session(rig, "omp", OMP, "aa", &work, &["fix the cart"]);
-    session(rig, "claude", CLAUDE, "bb", &work, &["write the docs"]);
+    engine_file(rig, "omp", OMP, "aa", &work, &["fix the cart"]);
+    engine_file(rig, "claude", CLAUDE, "bb", &work, &["write the docs"]);
     let said = [
         "# AGENTS.md instructions for /work",
         "<environment_context>x</environment_context>",
         "count the orders",
     ];
-    session(rig, "codex", CODEX, "cc", &work, &said);
+    engine_file(rig, "codex", CODEX, "cc", &work, &said);
     for (path, ago) in [(OMP, 300), (CLAUDE, 200), (CODEX, 100)] {
         aged(rig, path, ago);
     }
@@ -131,10 +138,10 @@ async fn only_what_a_person_said_something_in_is_a_session() {
             "[Atlas permissions] Your permission mode is ask.",
         ),
     ] {
-        session(&rig, "omp", &beside(path), id, &work, &[said]);
+        engine_file(&rig, "omp", &beside(path), id, &work, &[said]);
     }
-    session(&rig, "omp", &beside("2026_ee"), "ee", &work, &[]);
-    session(
+    engine_file(&rig, "omp", &beside("2026_ee"), "ee", &work, &[]);
+    engine_file(
         &rig,
         "claude",
         ".claude/projects/-work/ff.jsonl",
@@ -160,10 +167,10 @@ async fn a_folder_has_its_own_sessions_and_those_of_what_is_in_it() {
     let app = rig.path("work").join("apps/web");
     std::fs::create_dir_all(&app).unwrap();
     let path = ".omp/agent/sessions/-app/2026_in.jsonl";
-    session(&rig, "omp", path, "in", &app, &["in the app"]);
+    engine_file(&rig, "omp", path, "in", &app, &["in the app"]);
     let gone = rig.path("work-two");
     let path = ".omp/agent/sessions/-two/2026_two.jsonl";
-    session(&rig, "omp", path, "two", &gone, &["elsewhere"]);
+    engine_file(&rig, "omp", path, "two", &gone, &["elsewhere"]);
     assert_eq!(
         titles(&rig, json!({"cwds": [rig.path("work")]}))
             .await
@@ -185,7 +192,7 @@ async fn a_session_opened_in_a_chat_is_that_chat() {
     three(&rig);
     let app = rig.path("work").join("apps/web");
     std::fs::create_dir_all(&app).unwrap();
-    session(&rig, "claude", CLAUDE, "bb", &app, &["write the docs"]);
+    engine_file(&rig, "claude", CLAUDE, "bb", &app, &["write the docs"]);
     aged(&rig, CLAUDE, 200);
     let chat = rig
         .ok(
@@ -216,7 +223,7 @@ async fn a_session_of_a_folder_that_is_gone_goes_on_in_another() {
     let rig = Rig::new();
     let said = ["the cart total is wrong"];
     let path = ".claude/projects/-gone/hh.jsonl";
-    session(&rig, "claude", path, "hh", &rig.path("gone"), &said);
+    engine_file(&rig, "claude", path, "hh", &rig.path("gone"), &said);
     let chat = rig
         .ok(
             "chat_open",

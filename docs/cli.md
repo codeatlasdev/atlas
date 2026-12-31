@@ -715,6 +715,17 @@ The chats of your projects' own coding agents, without the app, through `atlas h
 
 `atlas chat commands <chat>` lists what the engine of a chat takes after `/`: its commands with their arguments and sub-commands, the skills it found and the prompts of its MCP servers. The engine is asked, so a skill you add is there without an update of Atlas. A name in place of the chat (`claude`, `codex`, `omp`) lists what that engine has outside any project. In `--json`, `run` is what to send when it is not `/name` (`$bun` in codex, `/skill:bun` in omp), `midway: true` says that it also works in the middle of a message, and `here: false` that the engine has not started in this folder yet, so the project's own are missing.
 
+### Point at something with `@`
+
+A message may name things with `@`, from the app or from `atlas chat send`, whatever the engine:
+
+- `@src/cart.ts`: a file of the folder, `@.logs/web.log` among them. The engine reads it by itself.
+- `@changes`: what is not committed in the folder.
+- `@session:<name>-<id>`: another conversation of this computer. The `mark` of each row of `atlas chat sessions --json` is this. The engine is given its newest words (up to 24 KB, at most three conversations in a message), and is told when the beginning is left out.
+- `@mcp:<server>`: an MCP server of the engine, by the name `atlas chat commands <chat>` lists it with, beside how it stands where the engine says so (claude and codex do; for omp the names come from its files).
+
+The text stays as you wrote it in the conversation; what the marks stand for goes to the engine after it.
+
 ### Ask on the side
 
 `atlas chat aside <chat> <question>` asks the chat's engine something beside its turn (what `/btw` does in the app) and prints the answer. The engine answers from the conversation as it stands; the turn, the queue and what waits for an answer go on, and neither the question nor its answer enters the conversation or is carried to another engine. Asked while another one is being answered, it waits for it. `--after <id>` goes on with an earlier one, and without a question the last 20 are printed with their ids. claude answers it with its own side question, omp with its `btw`, and codex in a fork of the thread that only reads and is not kept; opencode and ACP agents have none, and refuse with `chat.unsupported`. With no turn running the engine is started for it, under the same trust as a message. A question that got no answer exits with 8, a stopped one with 9.

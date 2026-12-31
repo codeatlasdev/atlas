@@ -12,18 +12,36 @@ const SAID: Record<string, () => string> = {
 	review: () => m.chat_menu_review(),
 };
 
+/** An MCP server of the engine, and how it stands where the engine says. */
+export interface Server {
+	name: string;
+	state?: "on" | "starting" | "sign_in" | "failed" | "off";
+	why?: string;
+	tools?: number;
+}
+
+/** hostd's answer to `chat_commands`. */
+export interface Menu {
+	commands: Command[];
+	/** An older hostd says none. */
+	servers?: Server[];
+	here: boolean;
+}
+
 export class ChatMenu {
 	commands = $state.raw<Command[]>([]);
+	servers = $state.raw<Server[]>([]);
 	/** The engine has not said them in this folder yet: the folder's own are missing. */
 	partial = $state(false);
 	#asked = 0;
 
-	async read(ask: () => Promise<{ commands: Command[]; here: boolean }>): Promise<void> {
+	async read(ask: () => Promise<Menu>): Promise<void> {
 		const mine = ++this.#asked;
 		// Another computer's hostd may be older than the question: the box then has Atlas's own words only.
-		const r = await ask().catch(() => ({ commands: [], here: true }));
+		const r = await ask().catch((): Menu => ({ commands: [], here: true }));
 		if (mine !== this.#asked) return;
 		this.partial = !r.here;
+		this.servers = r.servers ?? [];
 		this.commands = dedupeBy(r.commands, (c) => `${c.kind}:${c.name}`).map((c) => {
 			const said = !c.description && !c.from ? SAID[c.name]?.() : undefined;
 			return said ? { ...c, description: said } : c;

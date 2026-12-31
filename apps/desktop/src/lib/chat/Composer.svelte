@@ -32,6 +32,7 @@
 	import ComposerMenu from "./ComposerMenu.svelte";
 	import { pushHistory } from "./composer.ts";
 	import {
+		isPoint,
 		keepUsed,
 		ownIn,
 		painted,
@@ -41,6 +42,7 @@
 		written,
 		type Command,
 		type Own,
+		type Point,
 		type Row,
 	} from "./menu.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -75,6 +77,8 @@
 		engine,
 		note,
 		files = [],
+		points = [],
+		onpoint,
 		context,
 		models,
 		pills,
@@ -116,6 +120,10 @@
 		/** What the list of commands still lacks, said at its end. */
 		note?: string | undefined;
 		files?: string[];
+		/** What else `@` points at. */
+		points?: Point[];
+		/** `@` was typed: what it lists is about to be read. */
+		onpoint?: (() => void) | undefined;
 		context?: { used: number; max: number } | undefined;
 		/** The engine and model picker, when the place has a list to show. */
 		models?: ComponentProps<typeof ModelPicker> | undefined;
@@ -189,15 +197,19 @@
 	const word = $derived(
 		writing && text !== dismissed ? wordAt(text, Math.min(cursor, text.length)) : undefined,
 	);
-	const rows = $derived(word ? rowsFor(word, { commands, own, files, used }) : []);
+	const rows = $derived(word ? rowsFor(word, { commands, own, files, points, used }) : []);
 	/** A name nothing answers to is said, and sent as it was written; after a command's argument there is nothing to say. */
 	const listed = $derived(
 		!!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
 	);
+	const pointing = $derived(word?.mark === "@");
+	$effect(() => {
+		if (pointing) untrack(() => onpoint?.());
+	});
 	/** The first row again for every other word. */
 	let at = $derived.by(() => (void [word?.from, word?.query], 0));
 	const paths = $derived(new Set(files));
-	const paint = $derived(painted(text, commands, own, (path) => paths.has(path)));
+	const paint = $derived(painted(text, commands, own, (name) => paths.has(name) || isPoint(name, points)));
 	const ready = $derived(
 		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
 	);
@@ -269,7 +281,7 @@
 			void put(text.slice(0, word.from) + text.slice(word.to), word.from);
 			return row.run();
 		}
-		if (row.section !== "file" && row.section !== "sub") used = keepUsed(row.label.slice(1));
+		if (word.mark === "/" && row.section !== "sub") used = keepUsed(row.label.slice(1));
 		const next = written(text, word, row.put!);
 		void put(next.text, next.cursor);
 	}

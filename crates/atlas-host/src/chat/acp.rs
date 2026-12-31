@@ -418,8 +418,8 @@ impl Acp {
             return self.fail("the agent takes no pictures".into(), out);
         }
         let carried = match self.carry.take() {
-            Some(carry) => format!("{carry}\n\n{}", m.text),
-            None => m.text.clone(),
+            Some(carry) => m.with_about(&format!("{carry}\n\n{}", m.text)),
+            None => m.with_about(&m.text),
         };
         let mut prompt = vec![json!({"type": "text", "text": carried})];
         prompt.extend(

@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::aside::{Asked, Told};
 use super::menu::CommandInfo;
+use super::servers::Server;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
@@ -35,6 +36,20 @@ pub struct Message {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
+    /// What the engine is told of the text's `@` marks (`marks::about`). Found when the engine is given the message, and
+    /// kept with it: found again later it could be another, and a journal played again must say the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+impl Message {
+    /// The words for an engine that takes one text; `said`: the person's, as this engine is told them.
+    pub(crate) fn with_about(&self, said: &str) -> String {
+        match &self.about {
+            Some(about) => format!("{said}\n\n{about}"),
+            None => said.into(),
+        }
+    }
 }
 
 /// How a person answers a card.
@@ -164,6 +179,9 @@ pub(crate) struct Options {
     /// The engine said `commands` in this folder; else they are what it last said outside any project.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub listed: bool,
+    /// Its MCP servers, where the engine says them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<Server>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
@@ -228,6 +246,8 @@ pub(crate) trait Driver: Send {
     fn options(&self) -> &Options;
     /// The commands known before the engine says its own.
     fn expect(&mut self, _commands: Vec<CommandInfo>) {}
+    /// Somebody looks at the list: ask again what was still starting when it was last said.
+    fn look_again(&mut self, _out: &mut Outs) {}
     /// What it holds between turns, for the journal of an engine that outlives hostd.
     fn snapshot(&self) -> Value;
     /// A new driver of the same chat goes on from [`Driver::snapshot`].

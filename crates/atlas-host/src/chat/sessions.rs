@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use super::commands::home;
+use super::marks;
 use super::record::{self, Record};
 use crate::agents::history::{clean_title, text_of, typed};
 use crate::server::Hub;
@@ -404,6 +405,13 @@ impl Row {
             "agent": self.agent, "session_id": self.session_id, "cwd": self.cwd,
             "title": self.title, "updated_ms": self.updated_ms,
         });
+        // The chat's own id where it is one: that stays when its engine changes.
+        let id = self.conversation.as_deref().or(self.session_id.as_deref());
+        if let Some(mark) =
+            id.and_then(|id| marks::of_session(self.title.as_deref().unwrap_or_default(), id))
+        {
+            v["mark"] = mark.into();
+        }
         if let Some(id) = self.conversation {
             v["conversation"] = id.into();
         }

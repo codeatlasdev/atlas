@@ -25,6 +25,7 @@ mod feed;
 mod handoff;
 mod journal;
 mod lifecycle;
+mod marks;
 mod menu;
 mod models;
 mod omp;
@@ -33,6 +34,7 @@ pub(crate) mod pictures;
 mod plan;
 mod record;
 mod request;
+mod servers;
 mod session;
 mod sessions;
 mod survive;
@@ -50,6 +52,8 @@ mod tests_acp;
 mod tests_aside;
 #[cfg(all(test, unix))]
 mod tests_faults;
+#[cfg(all(test, unix))]
+mod tests_marks;
 #[cfg(all(test, unix))]
 mod tests_real;
 
@@ -78,7 +82,7 @@ pub enum Cmd {
     /// the sessions the engines keep, what is open first, then the newest. `cwds`: only what began in or under one of
     /// them; `query`: every word of it is in the title, the first message, the folder or the engine's name. Replies
     /// `{sessions: [{agent, session_id, title, cwd, updated_ms, conversation?, file?, open?: {in: chat|terminal, state,
-    /// pane?}, outside?, folder_gone?}], more}`. `chat_open {agent, cwd, session_id}` goes on with one that has no
+    /// pane?}, outside?, folder_gone?, mark?}], more}`. `chat_open {agent, cwd, session_id}` goes on with one that has no
     /// `conversation`.
     ChatSessions {
         #[serde(default)]
@@ -90,7 +94,8 @@ pub enum Cmd {
     },
     /// What `/` offers: the commands, skills and MCP prompts of the engine, asked of it and never known by hostd, in one
     /// shape. Of a chat, or of an `agent` before there is one. Replies `{agent, here, commands: [{name, kind:
-    /// command|skill|prompt, description?, hint?, aliases?, subs?: [{name, description?, hint?}], from?, run?, midway?}]}`;
+    /// command|skill|prompt, description?, hint?, aliases?, subs?: [{name, description?, hint?}], from?, run?, midway?}],
+    /// servers: [{name, state?: on|starting|sign_in|failed|off, why?, tools?}]}` (its MCP servers, for `@mcp:<name>`);
     /// `run` is what is sent for it when that is not `/name`; `here` false: the engine has not started in this folder,
     /// so the folder's own are missing. `options.menu` of a chat is another one when the list changed.
     ChatCommands {
@@ -126,7 +131,8 @@ pub enum Cmd {
         peek: bool,
     },
     /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
-    /// queued.
+    /// queued. What the text marks with `@` is told to the engine with it: `@changes`, `@mcp:<server>`, and another
+    /// conversation by the `mark` that `chat_sessions` gives it.
     ChatSend {
         conversation: String,
         client_id: String,

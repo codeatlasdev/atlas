@@ -16,6 +16,7 @@ use super::driver::Outs;
 use super::error::{self, fail};
 use super::feed::now;
 use super::journal::Input;
+use super::marks;
 use super::session::{Cx, Inner};
 use crate::protocol::PUSH_CHAT;
 use crate::server::Hub;
@@ -197,6 +198,9 @@ impl Inner {
                 .map(|a| (a.question.clone(), a.answer.clone()))
                 .collect(),
         };
+        if let Some(about) = marks::about(cx.hub, &asked.question) {
+            asked.question = format!("{}\n\n{about}", asked.question);
+        }
         // An engine that was not handed the conversation yet has nothing to answer from.
         if let Some(carry) = &self.record.carry {
             asked.question = format!("{carry}\n\n{}", asked.question);

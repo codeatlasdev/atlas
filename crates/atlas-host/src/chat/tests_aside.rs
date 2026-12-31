@@ -25,6 +25,7 @@ fn message(text: &str) -> driver::Message {
         client_id: "m1".into(),
         text: text.into(),
         images: Vec::new(),
+        about: None,
     }
 }
 
@@ -221,7 +222,7 @@ fn a_driver_made_again_from_its_state_still_knows_the_question() {
         (
             "claude",
             json!({"type": "control_response", "response": {"subtype": "success",
-                "request_id": "atlas-2", "response": {"response": "a float"}}}),
+                "request_id": "asked", "response": {"response": "a float"}}}),
         ),
     ] {
         let mut first = Hand::new(agent);
@@ -230,6 +231,12 @@ fn a_driver_made_again_from_its_state_still_knows_the_question() {
         let mut second = Hand::new(agent);
         second.0.restore(first.0.snapshot());
         second.1.clear();
+        // claude answers by the id of the request that asked.
+        let asked = first.written(|f| f["request"]["subtype"] == "side_question");
+        let mut answer = answer;
+        if let Some(asked) = asked {
+            answer["response"]["request_id"] = asked["request_id"].clone();
+        }
         second.line(answer);
         assert_eq!(second.told(), [Told::Done("a float".into())], "{agent}");
     }

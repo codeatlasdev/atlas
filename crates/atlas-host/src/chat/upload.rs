@@ -190,6 +190,7 @@ pub(super) fn draft(
             client_id: String::new(),
             text,
             images,
+            about: None,
         });
         if let Some(draft) = &mut draft {
             kept(cx.hub, inner, draft)?;

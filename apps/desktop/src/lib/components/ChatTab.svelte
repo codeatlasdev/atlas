@@ -44,6 +44,7 @@
 	import Asides from "#lib/projectChat/Asides.svelte";
 	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
+	import { Points } from "#lib/projectChat/points.svelte.ts";
 	import { FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
 	import RecentSessions from "#lib/projectChat/RecentSessions.svelte";
 	import SessionPicker from "#lib/projectChat/SessionPicker.svelte";
@@ -338,6 +339,15 @@
 		void [v(() => c.options.menu), agent, engines.list.find((e) => e.id === agent)?.state];
 		if (ready) void menu.read(() => c.commands());
 	});
+	const pointed = new Points(
+		untrack(() => tab.worktreeId),
+		c.id,
+	);
+	/** A server still starting when the list was read last is asked about again. */
+	function point() {
+		void pointed.read();
+		void menu.read(() => c.commands());
+	}
 	const own = $derived(
 		ownCommands({
 			empty: !turns.length,
@@ -533,6 +543,8 @@
 				paused: v(() => c.paused),
 				stopped: turns.at(-1)?.turn?.phase === "cancelled",
 				files,
+				points: pointed.list(menu.servers, label),
+				onpoint: point,
 				commands: menu.commands,
 				own,
 				engine: label,

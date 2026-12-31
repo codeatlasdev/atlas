@@ -546,6 +546,7 @@ fn send(
         client_id,
         text,
         images,
+        about: None,
     };
     chat(hub, conversation)?.with(hub, |inner, cx, out| {
         released(inner)?;
@@ -618,6 +619,7 @@ fn steer(
                 client_id: client_id.clone(),
                 text,
                 images,
+                about: None,
             };
             let message = upload::stored(cx.hub, inner, message)?;
             inner.record.queue.push(message);
@@ -780,13 +782,13 @@ fn options(
     })
 }
 
-/// The conversation as another engine is handed it: the newest words that fit.
-pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
+/// The newest of `words` that fit in `max` bytes, each with who said it, and how many were left out.
+pub(super) fn newest(words: &[(bool, String)], max: usize) -> (String, usize) {
     let mut kept = Vec::new();
     let mut size = 0;
     for (person, text) in words.iter().rev() {
         size += text.len() + 16;
-        if size > CARRY_MAX {
+        if size > max {
             break;
         }
         kept.push(format!(
@@ -795,14 +797,16 @@ pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
         ));
     }
     kept.reverse();
-    let dropped = words.len() - kept.len();
-    (
-        format!(
-            "This conversation continues from another coding agent. What was said so far:\n\n{}\n\nThe user's next message follows.",
-            kept.join("\n\n")
-        ),
-        dropped,
-    )
+    (kept.join("\n\n"), words.len() - kept.len())
+}
+
+/// The conversation as another engine is handed it.
+pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
+    let (kept, dropped) = newest(words, CARRY_MAX);
+    let carry = format!(
+        "This conversation continues from another coding agent. What was said so far:\n\n{kept}\n\nThe user's next message follows."
+    );
+    (carry, dropped)
 }
 
 async fn switch(

@@ -17,6 +17,7 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::menu;
+use super::servers::{self, State};
 use super::trust::{self, Source};
 use crate::engine_events::usage_reset;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
@@ -170,6 +171,11 @@ impl Claude {
         let uuid = uuid_of(&m.client_id);
         let words = menu::spoken(&m.text, &self.options.commands);
         let mut content = vec![json!({"type": "text", "text": words})];
+        content.extend(
+            m.about
+                .iter()
+                .map(|about| json!({"type": "text", "text": about})),
+        );
         content.extend(m.images.iter().map(|i| {
             json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.data}})
         }));
@@ -210,6 +216,8 @@ impl Claude {
                 self.options.signed_in = Some(!account["email"].is_null());
             }
             out.push_back(Out::Options);
+        } else if body["mcpServers"].is_array() {
+            self.servers(&body["mcpServers"], out);
         } else if let Some(max) = body["maxTokens"].as_u64() {
             out.push_back(Out::Event(RunEvent::Context {
                 used: num(&body["totalTokens"]),
@@ -229,10 +237,19 @@ impl Claude {
         }
     }
 
+    fn servers(&mut self, list: &Value, out: &mut Outs) {
+        let now = servers::of_claude(list, &self.options.servers);
+        if !now.is_empty() && now != self.options.servers {
+            self.options.servers = now;
+            out.push_back(Out::Options);
+        }
+    }
+
     fn system(&mut self, v: &Value, out: &mut Outs) {
         match text(&v["subtype"]) {
             "init" => {
                 out.push_back(Out::Session(text(&v["session_id"]).into()));
+                self.servers(&v["mcp_servers"], out);
                 if self.options.model.is_none() {
                     self.options.model = v["model"].as_str().map(Into::into);
                     out.push_back(Out::Options);
@@ -592,6 +609,7 @@ fn background(out: &mut Outs, v: &Value, state: ItemState) {
 impl Driver for Claude {
     fn hello(&mut self, out: &mut Outs) {
         self.control(out, json!({"subtype": "initialize", "hooks": null}));
+        self.control(out, json!({"subtype": "mcp_status"}));
     }
 
     fn line(&mut self, v: &Value, out: &mut Outs) {
@@ -721,6 +739,13 @@ impl Driver for Claude {
         let id = self.control(out, request);
         self.setting.insert(id, (what, value.into()));
         Ok(())
+    }
+
+    fn look_again(&mut self, out: &mut Outs) {
+        let starting = |s: &servers::Server| s.state == Some(State::Starting);
+        if self.options.servers.iter().any(starting) {
+            self.control(out, json!({"subtype": "mcp_status"}));
+        }
     }
 
     kept!();

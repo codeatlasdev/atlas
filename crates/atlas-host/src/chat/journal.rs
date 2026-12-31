@@ -45,6 +45,7 @@ pub(crate) enum Input {
     Set(Setting, String),
     Aside(Asked),
     AsideStop,
+    Look,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

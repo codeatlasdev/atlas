@@ -170,6 +170,11 @@
 	"cmd_chat_sent": {
 		"description": "`atlas chat` output: sent"
 	},
+	"cmd_chat_server_failed": "`atlas chat commands`: an MCP server that failed; {why} is what the agent's program said, in English",
+	"cmd_chat_server_off": "`atlas chat commands`: an MCP server the person turned off",
+	"cmd_chat_server_sign_in": "`atlas chat commands`: an MCP server that waits for the person to sign in",
+	"cmd_chat_server_starting": "`atlas chat commands`: state of an MCP server",
+	"cmd_chat_servers": "`atlas chat commands`: heading over the MCP servers of the agent",
 	"cmd_chat_session_folder_gone": "Beside the folder of an old conversation in atlas chat sessions, in parentheses: the folder was deleted.",
 	"cmd_chat_session_waits": "State of a conversation in atlas chat sessions: the agent waits for an answer or an approval of the person.",
 	"cmd_chat_sessions_more": "Under a cut list of atlas chat sessions. --limit is a flag: keep it.",

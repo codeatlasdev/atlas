@@ -1,5 +1,24 @@
 {
 	"chat_menu_also": "Também {names}",
+	"chat_menu_changes": "Mudanças",
+	"chat_menu_changes_detail": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Tudo tem commit",
+				"countExact=*, countPlural=one": "O que não tem commit: {count} arquivo",
+				"countExact=*, countPlural=*": "O que não tem commit: {count} arquivos"
+			}
+		}
+	],
 	"chat_menu_commands": "Comandos",
 	"chat_menu_compact": "Resumir a conversa para liberar espaço",
 	"chat_menu_engine": "Comandos do {engine}",
@@ -21,6 +40,32 @@
 	"chat_menu_prompts": "Prompts de MCP",
 	"chat_menu_recent": "Usados há pouco",
 	"chat_menu_review": "Procurar falhas nas mudanças sem commit",
+	"chat_menu_server_failed": "Não está rodando: {why}",
+	"chat_menu_server_failed_bare": "Não está rodando",
+	"chat_menu_server_off": "Desligado no {engine}",
+	"chat_menu_server_sign_in": "Entre na conta primeiro: abra {engine} em um terminal e digite /mcp",
+	"chat_menu_server_starting": "iniciando",
+	"chat_menu_server_tools": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "nenhuma ferramenta",
+				"countExact=*, countPlural=one": "{count} ferramenta",
+				"countExact=*, countPlural=*": "{count} ferramentas"
+			}
+		}
+	],
+	"chat_menu_servers": "Servidores MCP",
+	"chat_menu_services": "Logs dos serviços",
+	"chat_menu_sessions": "Conversas",
 	"chat_menu_skills": "Skills",
 	"chat_menu_subs": "Depois de {command}",
 	"chat_menu_yours": "seu"

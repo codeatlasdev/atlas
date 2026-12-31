@@ -64,6 +64,7 @@ fn message(text: &str) -> driver::Message {
         client_id: "m1".into(),
         text: text.into(),
         images: Vec::new(),
+        about: None,
     }
 }
 

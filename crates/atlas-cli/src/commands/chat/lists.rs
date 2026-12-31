@@ -82,10 +82,37 @@ fn command_row(look: Out, c: &Value) -> [String; 3] {
     ]
 }
 
+/// The MCP servers of the engine, as `@mcp:<name>` names them, and how each stands where the engine says.
+fn servers(look: Out, all: &[Value]) {
+    if all.is_empty() {
+        return;
+    }
+    out(&look.strong(&t!("cmd_chat_servers")));
+    let row = |s: &Value| {
+        let (mark, state) = match str_of(s, "state") {
+            "on" => (Mark::Live, String::new()),
+            "starting" => (Mark::Live, t!("cmd_chat_server_starting")),
+            "sign_in" => (Mark::Needs, t!("cmd_chat_server_sign_in")),
+            "failed" => (
+                Mark::Needs,
+                t!("cmd_chat_server_failed", why = str_of(s, "why")),
+            ),
+            "off" => (Mark::Off, t!("cmd_chat_server_off")),
+            _ => (Mark::Off, String::new()),
+        };
+        let name = look.strong(&format!("@mcp:{}", str_of(s, "name")));
+        [format!("{} {name}", look.mark(mark)), state]
+    };
+    let rows: Vec<_> = all.iter().map(row).collect();
+    for line in look.columns(2, &rows) {
+        out(&line);
+    }
+}
+
 pub(super) fn commands(v: &Value) {
     let all = v["commands"].as_array().map_or(&[][..], Vec::as_slice);
     if all.is_empty() {
-        return out(&t!("cmd_chat_commands_none"));
+        out(&t!("cmd_chat_commands_none"));
     }
     let look = Out::stdout();
     let kinds = [
@@ -104,6 +131,7 @@ pub(super) fn commands(v: &Value) {
             out(&line);
         }
     }
+    servers(look, v["servers"].as_array().map_or(&[][..], Vec::as_slice));
     if v["here"] != true {
         out(&t!("cmd_chat_commands_outside"));
     }

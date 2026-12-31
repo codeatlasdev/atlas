@@ -80,6 +80,19 @@ export const WAIVERS: Waiver[] = [
 		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
 	},
 	{
+		scene: "chat-mention",
+		rule: "dead-control",
+		file: "AnswerRow.svelte",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		sometimes: true,
+	},
+	{
+		scene: "chat-point",
+		rule: "dead-control",
+		file: "AnswerRow.svelte",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
+	},
+	{
 		scene: "ship-card",
 		rule: "way-out",
 		file: "",

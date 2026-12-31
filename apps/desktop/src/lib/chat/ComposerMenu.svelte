@@ -3,7 +3,8 @@
 	whole of the row under the cursor beside it (under it in a narrow pane). The box keeps the focus and has the keys.
 -->
 <script lang="ts">
-	import { AtSign, BookOpen, Clock, Plug, SquareSlash } from "@lucide/svelte";
+	import { BookOpen, Clock, GitCompare, Plug, ScrollText, SquareSlash } from "@lucide/svelte";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { highlight } from "#lib/fuzzy.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { fileIcon } from "#lib/icons.ts";
@@ -40,6 +41,10 @@
 		prompt: () => m.chat_menu_prompts(),
 		sub: () => m.chat_menu_subs({ command: `/${word.of}` }),
 		file: () => m.chat_menu_files(),
+		change: () => m.chat_menu_changes(),
+		session: () => m.chat_menu_sessions(),
+		service: () => m.chat_menu_services(),
+		server: () => m.chat_menu_servers(),
 	};
 	const ICONS = {
 		recent: Clock,
@@ -48,6 +53,10 @@
 		skill: BookOpen,
 		prompt: Plug,
 		sub: SquareSlash,
+		change: GitCompare,
+		session: Clock,
+		service: ScrollText,
+		server: Plug,
 	};
 
 	const searched = $derived(word.query !== "" && word.of === undefined);
@@ -100,6 +109,8 @@
 						{#if r.section === "file"}
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- our own icon set -->
 							{@html fileIcon(base(r.label))}
+						{:else if r.agent}
+							<AgentLogo agent={r.agent} size={14} />
 						{:else}
 							{@const Icon = ICONS[r.section]}
 							<Icon size={14} />
@@ -139,7 +150,7 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if row.aliases?.length}
+			{#if row.aliases?.length && word.mark === "/"}
 				<p class="also">{m.chat_menu_also({ names: row.aliases.map((a) => `/${a}`).join(", ") })}</p>
 			{/if}
 		</div>

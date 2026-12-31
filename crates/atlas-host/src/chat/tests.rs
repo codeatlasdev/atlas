@@ -565,6 +565,7 @@ fn replay(driver: &mut dyn driver::Driver, recording: &str) -> Vec<driver::Out> 
             client_id: "m1".into(),
             text: "go".into(),
             images: Vec::new(),
+            about: None,
         },
         &mut out,
     );
@@ -779,6 +780,7 @@ fn codex_starts_a_thread_and_a_turn_and_asks_before_a_command() {
         client_id: "m1".into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     };
     d.prompt(&message, &mut out);
     for line in [
@@ -817,6 +819,7 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
         client_id: "m1".into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     };
     assert_eq!(d.turn_args(&message).unwrap().last().unwrap(), "go");
     let recorded = include_str!("../crew/engine/testdata/opencode.jsonl");
@@ -970,7 +973,7 @@ async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can
 #[path = "tests_store.rs"]
 mod store;
 #[path = "tests_sessions.rs"]
-mod tests_sessions;
+pub(super) mod tests_sessions;
 
 #[path = "tests_bypass.rs"]
 mod bypass;

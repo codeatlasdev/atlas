@@ -1,6 +1,7 @@
 /**
  * Owns: what `/` and `@` offer in the message box: the word being written, the rows that answer it and their order. The
- * engine says its commands, skills and prompts (`chat_commands`), Atlas adds its own; nothing here knows an engine.
+ * engine says its commands, skills and prompts (`chat_commands`), Atlas adds its own, and the place says what else than
+ * files there is to point at; nothing here knows an engine.
  */
 import { dedupeBy } from "#lib/dedupe.ts";
 import { fuzzy } from "#lib/fuzzy.ts";
@@ -44,7 +45,23 @@ export function ownIn(text: string, own: readonly Own[]): { own: Own; words: str
 	return { own: mine, words: words.trim() };
 }
 
-export type Section = "recent" | "atlas" | "command" | "skill" | "prompt" | "sub" | "file";
+/** Something that `@` points at and is no file. hostd tells the engine what the mark means. */
+export interface Point {
+	section: "change" | "session" | "service" | "server";
+	/** As it is listed. */
+	label: string;
+	detail?: string | undefined;
+	/** The mark, as it is written: `@changes`. */
+	mark: string;
+	/** Whose it is, for its logo: the agent of a session. */
+	agent?: string | undefined;
+	/** What is in it: the changed files. */
+	subs?: Command["subs"];
+	/** It cannot be used now, and what to do about it. */
+	off?: string | undefined;
+}
+
+export type Section = "recent" | "atlas" | "command" | "skill" | "prompt" | "sub" | "file" | Point["section"];
 
 export interface Row {
 	id: string;
@@ -60,6 +77,7 @@ export interface Row {
 	put?: string;
 	run?: (() => void) | undefined;
 	off?: string | undefined;
+	agent?: string | undefined;
 }
 
 /** The word the cursor is in, when it asks for a list. */
@@ -93,12 +111,12 @@ const has = (names: readonly string[], q: string, how: (n: string) => boolean) =
 /** How well a row answers `q`, higher first; 0: not at all. */
 export function rate(row: Pick<Row, "label" | "aliases" | "detail">, q: string): number {
 	const query = q.toLowerCase();
-	const name = row.label.slice(1).toLowerCase();
+	const name = row.label.replace(/^[/@]/, "").toLowerCase();
 	const names = [name, ...(row.aliases ?? []).map((a) => a.toLowerCase())];
 	if (has(names, query, (n) => n === query)) return 6000;
 	if (name.startsWith(query)) return 5000 - name.length;
 	if (has(names, query, (n) => n.startsWith(query))) return 4000;
-	if (name.split(/[-_:.]/).some((w) => w.startsWith(query))) return 3000 - name.length;
+	if (name.split(/[-_:.\s]/).some((w) => w.startsWith(query))) return 3000 - name.length;
 	if (name.includes(query)) return 2000 - name.length;
 	const letters = fuzzy(query, name);
 	// Letters scattered over a long name are no answer.
@@ -111,6 +129,7 @@ export interface Offer {
 	commands: readonly Command[];
 	own: readonly Own[];
 	files: readonly string[];
+	points?: readonly Point[];
 	/** The names used lately, newest first. */
 	used: readonly string[];
 }
@@ -173,9 +192,46 @@ function filesAt(word: Word, files: readonly string[]): Row[] {
 	}));
 }
 
+const ofPoint = (p: Point): Row => ({
+	id: p.mark,
+	section: p.section,
+	label: p.label,
+	detail: p.detail,
+	subs: p.subs,
+	agent: p.agent,
+	off: p.off,
+	// `@session:` and `@mcp:` typed by hand find theirs too.
+	aliases: [p.mark.slice(1)],
+	put: `${p.mark} `,
+});
+
+/** With nothing typed a few files, so that what else there is stays in sight; then what a name answers best. */
+const FIRST_FILES = 8;
+function pointedAt(word: Word, { files, points = [] }: Offer): Row[] {
+	const rows = dedupeBy(points, (p) => p.mark).map(ofPoint);
+	const found = filesAt(word, files);
+	if (!word.query) {
+		const [changes, others] = [
+			rows.filter((r) => r.section === "change"),
+			rows.filter((r) => r.section !== "change"),
+		];
+		return [...changes, ...(points.length ? found.slice(0, FIRST_FILES) : found), ...others];
+	}
+	const rated = rows
+		.map((row, i) => ({ row, i, rate: rate(row, word.query) }))
+		.filter((x) => x.rate)
+		.sort((a, b) => b.rate - a.rate || a.i - b.i);
+	const strong = rated.filter((x) => x.rate >= 2000).map((x) => x.row);
+	return [...strong, ...found, ...rated.filter((x) => x.rate < 2000).map((x) => x.row)];
+}
+
+/** Whether `@name` marks one of `points`, or a conversation that is listed no more: hostd finds that one by its id. */
+export const isPoint = (name: string, points: readonly Point[]) =>
+	points.some((p) => p.mark === `@${name}`) || (points.length > 0 && /^session:\S*[a-z0-9]{8}$/i.test(name));
+
 /** The rows for `word`, best first; with nothing typed after the mark, all of them, section by section. */
 export function rowsFor(word: Word, offer: Offer): Row[] {
-	if (word.mark === "@") return filesAt(word, offer.files);
+	if (word.mark === "@") return pointedAt(word, offer);
 	if (word.of !== undefined) return subsOf(word, offer.commands);
 	const all = commandsAt(word, offer);
 	if (word.query)

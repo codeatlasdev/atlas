@@ -359,6 +359,7 @@ impl Inner {
                 let _ = self.driver.aside(&asked, &mut said);
             }
             Input::AsideStop => self.driver.aside_stop(&mut said),
+            Input::Look => self.driver.look_again(&mut said),
         }
     }
 
@@ -402,6 +403,7 @@ impl Inner {
                 let _ = self.driver.aside(&asked, &mut out);
             }
             Input::AsideStop => self.driver.aside_stop(&mut out),
+            Input::Look => self.driver.look_again(&mut out),
         }
         self.drain(cx, out);
         self.redoing = false;

@@ -1,6 +1,8 @@
 {
   "pt-BR": {
     "chat_menu_also": "0ea75c6872ea",
+    "chat_menu_changes": "16c39df3e6a2",
+    "chat_menu_changes_detail": "3c0aee2ddc65",
     "chat_menu_commands": "a771b9660dc8",
     "chat_menu_compact": "aa5641f8f124",
     "chat_menu_engine": "bca3d03111ab",
@@ -22,6 +24,15 @@
     "chat_menu_prompts": "cb68ce60fdd1",
     "chat_menu_recent": "7607ab1ce855",
     "chat_menu_review": "5b03769e7bca",
+    "chat_menu_server_failed": "0ac69d58c0cd",
+    "chat_menu_server_failed_bare": "3c2d34fd860b",
+    "chat_menu_server_off": "7bd1555cf263",
+    "chat_menu_server_sign_in": "e22452f9d977",
+    "chat_menu_server_starting": "29f06debacd5",
+    "chat_menu_server_tools": "4cc75b52e052",
+    "chat_menu_servers": "7af49b433332",
+    "chat_menu_services": "c6b7e0522c82",
+    "chat_menu_sessions": "7b28776e1ef7",
     "chat_menu_skills": "9ef553603568",
     "chat_menu_subs": "3cc47b4ff9f3",
     "chat_menu_yours": "7c7ad26c58b1"

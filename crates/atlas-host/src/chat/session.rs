@@ -19,6 +19,7 @@ use super::error;
 use super::feed::{self, Feed};
 use super::handoff;
 use super::journal::{self, Input};
+use super::marks;
 use super::menu;
 use super::models;
 use super::pictures;
@@ -359,10 +360,11 @@ impl Inner {
     pub(super) fn start_turn(
         &mut self,
         cx: &Cx<'_>,
-        message: Message,
+        mut message: Message,
         out: &mut Outs,
     ) -> Result<(), Failure> {
         upload::present(cx.hub, self, &message)?;
+        message.about = marks::about(cx.hub, &message.text);
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
         self.turns += 1;
@@ -696,6 +698,10 @@ impl Inner {
         if !self.save(hub) {
             return Err(error::store(&self.record.conversation));
         }
+        let message = Message {
+            about: marks::about(hub, &message.text),
+            ..message
+        };
         self.log(Input::Steer(message.clone()));
         let sent = self.loaded(hub, message);
         let taken = self.driver.steer(&sent, out).is_ok();

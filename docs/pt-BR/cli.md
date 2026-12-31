@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "24a0173804f251bbfe9012cbaa7796977b001505"
+source_sha: "94e67200f220a526f348c30e7f79e4f3c2f95d8c"
 translation: machine
 ---
 
@@ -716,6 +716,17 @@ Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd`
 ### O que `/` inicia
 
 `atlas chat commands <chat>` lista o que o engine de um chat aceita depois de `/`: os comandos dele com seus argumentos e subcomandos, as skills que ele encontrou e os prompts dos servidores MCP. Quem responde é o engine, então uma skill que você adiciona aparece sem atualizar o Atlas. Um nome no lugar do chat (`claude`, `codex`, `omp`) lista o que aquele engine tem fora de qualquer projeto. Em `--json`, `run` é o que enviar quando não é `/nome` (`$bun` no codex, `/skill:bun` no omp), `midway: true` diz que também funciona no meio de uma mensagem, e `here: false` que o engine ainda não começou nesta pasta, então faltam os do projeto.
+
+### Apontar para algo com `@`
+
+Uma mensagem pode citar coisas com `@`, pelo app ou por `atlas chat send`, em qualquer engine:
+
+- `@src/cart.ts`: um arquivo da pasta, `@.logs/web.log` inclusive. O engine lê sozinho.
+- `@changes`: o que não tem commit na pasta.
+- `@session:<nome>-<id>`: outra conversa deste computador. É o `mark` de cada linha de `atlas chat sessions --json`. O engine recebe as palavras mais novas dela (até 24 KB, no máximo três conversas por mensagem) e é avisado quando o começo ficou de fora.
+- `@mcp:<servidor>`: um servidor MCP do engine, pelo nome com que `atlas chat commands <chat>` o lista, ao lado de como ele está quando o engine diz (claude e codex dizem; no omp os nomes vêm dos arquivos dele).
+
+O texto fica na conversa como você escreveu; o que as marcas significam vai para o engine depois dele.
 
 ### Perguntar à parte
 

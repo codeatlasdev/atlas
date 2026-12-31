@@ -192,7 +192,7 @@ impl Driver for Opencode {
         if self.options.mode.as_deref() == Some(BYPASS) {
             args.push("--auto".into());
         }
-        args.extend(["--".into(), m.text.clone()]);
+        args.extend(["--".into(), m.with_about(&m.text)]);
         Some(args)
     }
 

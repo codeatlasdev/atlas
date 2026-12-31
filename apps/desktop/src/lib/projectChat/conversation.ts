@@ -6,12 +6,12 @@
 import { applyPeek } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Attachment } from "#lib/chat/draft.ts";
-import type { Command } from "#lib/chat/menu.ts";
 import type { Queued } from "#lib/chat/queue.ts";
 import type { TurnInput } from "#lib/chat/view.ts";
 import { parsePeek } from "#lib/chat/wire.ts";
 import { placed, type Aside } from "./aside.ts";
 import { keepCopy, readCopy } from "./cache.ts";
+import type { Menu } from "./chatMenu.svelte.ts";
 import {
 	Outbox,
 	toAttachment,
@@ -635,7 +635,7 @@ export class Conversation extends ConversationThread {
 	}
 
 	/** What `/` starts: every command, skill and prompt of the engine. `here`: it said them in this folder. */
-	commands(): Promise<{ commands: Command[]; here: boolean }> {
+	commands(): Promise<Menu> {
 		return this.call("chat_commands", { conversation: this.id });
 	}
 

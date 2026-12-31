@@ -16,6 +16,7 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::menu;
+use super::servers;
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
 use crate::engine_events::codex_reset;
@@ -121,6 +122,11 @@ impl Adapter for CodexAdapter {
 
 fn input(m: &Message, words: &str, skills: &HashMap<String, String>) -> Value {
     let mut input = vec![json!({"type": "text", "text": words})];
+    input.extend(
+        m.about
+            .iter()
+            .map(|about| json!({"type": "text", "text": about})),
+    );
     let named = words.split_whitespace().filter_map(|w| {
         let name = w.strip_prefix('$')?;
         let name = name.trim_end_matches(['.', ',', ';', '!', '?', ')']);
@@ -341,7 +347,7 @@ impl Codex {
             let why = text(&v["error"]["message"]).to_string();
             match method.as_str() {
                 // A codex from before it, or a skill it cannot read: the chat goes on without the list.
-                "skills/list" | "thread/unsubscribe" => {}
+                "skills/list" | "mcpServerStatus/list" | "thread/unsubscribe" => {}
                 "aside/thread" | "aside/turn" => {
                     let asked = self.side.asked.as_ref();
                     if asked.is_some_and(|a| Some(&a.id) == client.as_ref()) {
@@ -394,9 +400,15 @@ impl Codex {
                 if let Some(m) = self.pending.take() {
                     self.start_turn(&m, out);
                 }
+                // After the message: it starts what is not running yet, and nobody waits for it.
+                self.list_servers(out);
             }
             "model/list" => self.models(r, out),
             "skills/list" => self.offers(r, out),
+            "mcpServerStatus/list" => {
+                self.options.servers = servers::of_codex(r);
+                out.push_back(Out::Options);
+            }
             "thread/compact/start" => out.extend(client.map(Out::Read)),
             "turn/start" | "review/start" => {
                 self.turn = r["turn"]["id"].as_str().map(Into::into);
@@ -415,6 +427,11 @@ impl Codex {
 
     fn list_skills(&mut self, out: &mut Outs) {
         self.request(out, "skills/list", None, json!({"cwds": [self.cwd]}));
+    }
+
+    fn list_servers(&mut self, out: &mut Outs) {
+        let params = json!({"threadId": self.thread, "detail": "toolsAndAuthOnly"});
+        self.request(out, "mcpServerStatus/list", None, params);
     }
 
     fn offers(&mut self, r: &Value, out: &mut Outs) {
@@ -706,6 +723,11 @@ impl Driver for Codex {
                 self.turn = p["turn"]["id"].as_str().map(Into::into);
             }
             "skills/changed" if self.thread.is_some() => self.list_skills(out),
+            "mcpServer/startupStatus/updated" => {
+                if servers::told_by_codex(&mut self.options.servers, p) {
+                    out.push_back(Out::Options);
+                }
+            }
             "account/rateLimits/updated" => self.rate_limits(&p["rateLimits"]),
             "turn/completed" => self.turn_completed(&p["turn"], out),
             "error" if p["willRetry"] == true => out.push_back(Out::Event(RunEvent::Retrying {

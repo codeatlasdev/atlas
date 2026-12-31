@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import menus from "#lib/__fixtures__/chat-commands.json";
-import { grouped, ownIn, painted, rate, rowsFor, wordAt, written } from "./menu.ts";
+import { grouped, isPoint, ownIn, painted, rate, rowsFor, wordAt, written } from "./menu.ts";
 
 /** What hostd answers for omp, and a skill of the project. */
 const commands = [
@@ -123,4 +123,47 @@ test("a command of Atlas that takes words is written for them to follow, and is 
 	expect(ownIn("/new cart page", all)).toBeUndefined();
 	expect(ownIn("see /btw why?", all)).toBeUndefined();
 	expect(ownIn("/new ", all)?.own.name).toBe("new");
+});
+
+const points = [
+	{ section: "change", label: "@changes", mark: "@changes", detail: "What is not committed: 2 files" },
+	{
+		section: "session",
+		label: "Fix the cart total",
+		mark: "@session:fix-the-cart-total-de6f7650",
+		agent: "codex",
+	},
+	{ section: "service", label: "web", mark: "@.logs/web.log" },
+	{ section: "server", label: "atlas", mark: "@mcp:atlas", detail: "31 tools" },
+	{ section: "server", label: "figma", mark: "@mcp:figma", off: "Sign in first" },
+];
+const at = (text) => rowsFor(wordAt(text, text.length), { ...offer, points });
+
+test("@ alone shows everything to point at: the changes, some files, conversations, logs and servers", () => {
+	const groups = grouped(at("see @"), false).map((g) => [g.section, g.rows.map((r) => r.label)]);
+	expect(groups).toEqual([
+		["change", ["@changes"]],
+		["file", ["src/cart.ts", "src/cart.test.ts", "README.md", "docs/a b.md"]],
+		["session", ["Fix the cart total"]],
+		["service", ["web"]],
+		["server", ["atlas", "figma"]],
+	]);
+});
+
+test("@ finds a conversation by its title, a server by its name or its mark, and a file ahead of a weak answer", () => {
+	expect(at("@cart").map((r) => r.label)).toEqual(["Fix the cart total", "src/cart.ts", "src/cart.test.ts"]);
+	expect(at("@mcp:").map((r) => r.label)).toEqual(["atlas", "figma"]);
+	expect(at("@fig")[0]).toMatchObject({ put: "@mcp:figma ", off: "Sign in first" });
+	expect(at("@changes")[0].put).toBe("@changes ");
+	const twice = rowsFor(wordAt("@mcp", 4), { ...offer, points: [...points, ...points] });
+	expect(new Set(twice.map((r) => r.id)).size).toBe(twice.length);
+});
+
+test("the box marks what hostd will know, also a conversation that is not listed any more", () => {
+	const known = (name) => isPoint(name, points);
+	expect(["changes", "mcp:atlas", "session:gone-1234abcd"].map(known)).toEqual([true, true, true]);
+	expect(["change", "mcp:other", "session:x"].map(known)).toEqual([false, false, false]);
+	// A place with nothing but files (a crew chat) marks none of them.
+	expect(isPoint("changes", [])).toBe(false);
+	expect(isPoint("session:gone-1234abcd", [])).toBe(false);
 });

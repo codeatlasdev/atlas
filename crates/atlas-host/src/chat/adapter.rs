@@ -64,6 +64,10 @@ pub(crate) trait Adapter: Send + Sync {
     fn loads(&self) -> &'static [Source] {
         &[]
     }
+    /// The `mcpServers` file under the person's home, for an engine that does not say its servers itself.
+    fn servers_file(&self) -> Option<&'static str> {
+        None
+    }
     /// The engine's own record says the person trusted one of `folders`. Read only.
     fn trusts(&self, _home: &Path, _folders: &[PathBuf]) -> bool {
         false

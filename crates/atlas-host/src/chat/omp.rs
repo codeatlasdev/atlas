@@ -94,6 +94,10 @@ impl Adapter for OmpAdapter {
         "omp"
     }
 
+    fn servers_file(&self) -> Option<&'static str> {
+        Some(".omp/agent/mcp.json")
+    }
+
     fn starts_outside(&self) -> bool {
         true
     }
@@ -647,7 +651,7 @@ impl Driver for Omp {
             return;
         }
         self.prompt = Some(m.client_id.clone());
-        let words = menu::spoken(&m.text, &self.options.commands).into_owned();
+        let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
         self.command(
             out,
             json!({"type": "prompt", "message": words, "images": images(m)}),
@@ -656,7 +660,7 @@ impl Driver for Omp {
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         self.steers.push(m.client_id.clone());
-        let words = menu::spoken(&m.text, &self.options.commands).into_owned();
+        let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
         self.command(
             out,
             json!({"type": "steer", "message": words, "images": images(m)}),

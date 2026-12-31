@@ -144,6 +144,7 @@ fn message() -> driver::Message {
         client_id: "m1".into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     }
 }
 

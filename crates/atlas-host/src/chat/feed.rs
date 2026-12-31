@@ -105,6 +105,23 @@ fn lines(log: &str) -> impl DoubleEndedIterator<Item = Value> + '_ {
     log.lines().filter_map(|l| serde_json::from_str(l).ok())
 }
 
+fn said_in(log: &str) -> Vec<(bool, String)> {
+    lines(log)
+        .filter_map(|v| {
+            if let Some(t) = v["prompt"]["text"].as_str() {
+                return Some((true, t.to_string()));
+            }
+            (v["event"]["type"] == "message")
+                .then(|| Some((false, v["event"]["text"].as_str()?.to_string())))?
+        })
+        .collect()
+}
+
+/// [`Feed::words`] of the record in `dir`, whoever has it open.
+pub(crate) fn words_in(dir: &Path) -> Vec<(bool, String)> {
+    said_in(&Log::events(dir).read())
+}
+
 impl Feed {
     /// The feed of the record in `dir`, numbering on from what it holds, under a new `gen`: a power cut may have taken
     /// lines a client already saw (only some are flushed), and their numbers, given again, would be skipped by its
@@ -404,14 +421,6 @@ impl Feed {
 
     /// What was said, as (the person's turn?, text), oldest first: what another engine is handed.
     pub(crate) fn words(&self) -> Vec<(bool, String)> {
-        lines(&self.log.read())
-            .filter_map(|v| {
-                if let Some(t) = v["prompt"]["text"].as_str() {
-                    return Some((true, t.to_string()));
-                }
-                (v["event"]["type"] == "message")
-                    .then(|| Some((false, v["event"]["text"].as_str()?.to_string())))?
-            })
-            .collect()
+        said_in(&self.log.read())
     }
 }

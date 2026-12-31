@@ -6,9 +6,11 @@
 >{"id":3,"method":"skills/list"}
 >{"id":4,"method":"model/list"}
 >{"id":5,"method":"turn/start"}
+>{"id":6,"method":"mcpServerStatus/list"}
 {"id":3,"result":{"data":[{"cwd":"/w","skills":[{"name":"real-tests","description":"Writing tests","path":"/w/.agents/skills/real-tests/SKILL.md","scope":"repo","enabled":true}],"errors":[]}]}}
 {"id":4,"result":{"data":[{"model":"gpt-5.5-codex","displayName":"GPT-5.5 Codex","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}}
 {"id":5,"result":{"turn":{"id":"turn-1"}}}
+{"id":6,"result":{"data":[{"name":"atlas","runtimeStatus":null,"authStatus":"unsupported","toolsError":null,"tools":{"atlas_status":{"name":"atlas_status"}}}]}}
 {"method":"turn/started","params":{"threadId":"0199-thread","turn":{"id":"turn-1"}}}
 {"method":"item/started","params":{"item":{"type":"commandExecution","id":"call-1","command":"touch made.txt","cwd":"/w","status":"inProgress"}}}
 {"id":100,"method":"item/commandExecution/requestApproval","params":{"threadId":"0199-thread","turnId":"turn-1","itemId":"call-1","command":"touch made.txt","cwd":"/w"}}

@@ -159,7 +159,9 @@ const label = (el) => {
 	// A project of the strip also says what happens in it ("shop, finished"), which changes while the sweep runs.
 	if (el.matches("[data-tour=spaces] [role=tab]")) return "strip " + el.querySelector(".name").textContent.trim();
 	const crew = CREW.find(([region]) => el.matches(region));
-	return (crew ? crew[2] + el.querySelector(crew[1])?.textContent : el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || el.className || el.tagName)
+	// The keys beside the words come once the command can run: "Search a file", then "Search a file Ctrl+P".
+	const words = () => [...el.querySelectorAll("kbd")].reduce((text, keys) => text.replace(keys.textContent, ""), el.textContent);
+	return (crew ? crew[2] + el.querySelector(crew[1])?.textContent : el.getAttribute("aria-label") || el.getAttribute("title") || words() || el.className || el.tagName)
 		.toString().trim().replace(/\s+/g, " ").slice(0, 60);
 };
 const POPUP = "[aria-haspopup]";

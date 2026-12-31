@@ -63,6 +63,9 @@ fn loopback_on(
         .map_err(|e| format!("mobile gateway: {e}"))
 }
 
+/// How long the ports of the last run are waited for; then the gateway takes any others.
+const LET_GO: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl Mobile {
     /// A bound gateway endpoint on these IPv4 and IPv6 ports (0: any).
     async fn bind(&self, (v4, v6): (u16, u16)) -> Result<Endpoint, String> {
@@ -91,6 +94,21 @@ impl Mobile {
             .map_err(|e| format!("mobile gateway: {e}"))
     }
 
+    /// On the ports of the last run. Whoever had them may still be letting go (its connections drain), and on another
+    /// port a computer that knows only this address is lost: they are asked for again for [`LET_GO`].
+    async fn bind_again(&self, ports: (u16, u16)) -> Option<Endpoint> {
+        let until = tokio::time::Instant::now() + LET_GO;
+        loop {
+            if let Ok(ep) = self.bind(ports).await {
+                return Some(ep);
+            }
+            if tokio::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
     /// Bind the iroh endpoint (once) and accept phones until the process exits.
     pub(crate) async fn ensure_endpoint(self: &Arc<Self>) -> Result<(), String> {
         let _one = self.binding.lock().await;
@@ -106,9 +124,9 @@ impl Mobile {
             Some((v4.parse().ok()?, v6.parse().ok()?))
         });
         let ep = match had {
-            Some(ports) => match self.bind(ports).await {
-                Ok(ep) => ep,
-                Err(_) => self.bind((0, 0)).await?,
+            Some(ports) => match self.bind_again(ports).await {
+                Some(ep) => ep,
+                None => self.bind((0, 0)).await?,
             },
             None => self.bind((0, 0)).await?,
         };

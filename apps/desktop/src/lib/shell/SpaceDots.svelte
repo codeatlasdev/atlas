@@ -49,13 +49,10 @@
 	let roving = $state<string | null>(null);
 	const open = $derived(!docks.spacesCollapsed);
 	const loadServers = () => import("./side/servers.svelte.ts");
-	/** The signs over the icons and the servers, loaded once the strip stands: the app opens without them. */
+	/** The signs over the icons and the servers, loaded once the strip stands and has one: the app opens without them. */
 	let live = $state.raw<typeof import("./Signs.svelte")>();
 	let remote = $state.raw<typeof import("./side/servers.svelte.ts")>();
-	onMount(() => {
-		void import("./Signs.svelte").then((s) => (live = s));
-		void loadServers().then((s) => (remote = s));
-	});
+	onMount(() => void loadServers().then((s) => (remote = s)));
 	const known = $derived(remote?.serversKnown() ? remote.serverTiles() : undefined);
 	const servers = $derived<import("./side/servers.svelte.ts").ServerTile[]>(
 		known ??
@@ -83,6 +80,9 @@
 		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
 	};
 	const empty = $derived(!shell.spaces.length && !servers.length);
+	$effect(() => {
+		if (!empty) void import("./Signs.svelte").then((s) => (live = s));
+	});
 	/** What happens in a project, in words. */
 	const doing = (id: string) => live?.wordsOf(id) ?? [];
 	/** A project on another computer is never named as if it were here. */

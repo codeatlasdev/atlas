@@ -99,6 +99,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
+		/* A scrollbar that takes room (a mouse) never pushes the page aside when the lists arrive. */
+		scrollbar-gutter: stable;
 		padding: 16px 24px 32px;
 	}
 	.column {

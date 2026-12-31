@@ -56,7 +56,7 @@
 	);
 
 	const dismiss = discardGuard(
-		() => form.phase !== "done" && !!form.name.trim(),
+		() => form.phase !== "done" && !!(form.name.trim() || form.note.trim()),
 		(v) => (open = v),
 	);
 
@@ -314,6 +314,10 @@
 		font-size: 12px;
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
+	}
+	/* The room of the longest answer, so the fields under it stay put when it arrives or the role changes. */
+	.role-hint {
+		min-height: 5lh;
 	}
 	.who {
 		margin: 0;

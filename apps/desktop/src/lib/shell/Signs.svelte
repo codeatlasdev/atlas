@@ -18,7 +18,8 @@
 </script>
 
 {#if doing}
-	<span class="signs" style:--s="{size}px" aria-hidden="true">
+	<!-- Out of the flow by itself: this view comes later than the strip, and WebKit may draw it once before its CSS. -->
+	<span class="signs" style:position="absolute" style:inset="0" style:--s="{size}px" aria-hidden="true">
 		{#if ring}<span class="ring {ring}"><i></i></span>{/if}
 		{#if all && doing.waiting}<b>{doing.waiting}</b>{/if}
 		{#if all && doing.services !== "off"}<i class="stack {doing.services}"></i>{/if}
@@ -27,8 +28,6 @@
 
 <style>
 	.signs {
-		position: absolute;
-		inset: 0;
 		pointer-events: none;
 	}
 	/* Only the band around the icon is left of it: what turns inside is cut by the mask. */

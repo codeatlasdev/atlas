@@ -431,12 +431,6 @@
 						</button>
 					</form>
 
-					{#if mates.length}
-						<Lazy
-							load={() => import("#lib/place/ProjectTalk.svelte")}
-							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}
-						/>
-					{/if}
 					{#if seesOpen}
 						<Lazy
 							load={() => import("#lib/place/CrewSeesDialog.svelte")}
@@ -490,6 +484,14 @@
 					{#if settled && store.projects.some((p) => p.parent === project.id)}
 						<Lazy load={() => import("#lib/place/ProjectWorktrees.svelte")} props={{ project }} />
 					{/if}
+
+					<!-- Last: the messages are read after the page stands, and push nothing under them. -->
+					{#if mates.length}
+						<Lazy
+							load={() => import("#lib/place/ProjectTalk.svelte")}
+							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}
+						/>
+					{/if}
 				{/if}
 			</div>
 		</div>
@@ -516,6 +518,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
+		/* A scrollbar that takes room (a mouse) never pushes the page aside when the lists arrive. */
+		scrollbar-gutter: stable;
 		padding: 16px 24px 32px;
 	}
 	.column {

@@ -1,0 +1,8 @@
+• Aba Agentes: os agentes de todos os seus computadores, primeiro quem precisa de você. Permita ou negue ali mesmo.
+• O chat do crewmate mostra o trabalho ao vivo, com as imagens que o agente vê. Deslize e dê zoom.
+• Convide pessoas para o seu crew com um link ou código, cada uma com um papel.
+• Reconecta em segundos quando o Atlas reinicia ou atualiza no computador.
+• Salvar uma automação não muda mais a automação.
+• Tudo em português.
+
+Melhor com o Atlas 1.5.0-alpha.34 no computador.

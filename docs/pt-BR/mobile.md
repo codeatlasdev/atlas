@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "c797be68919120ad13653f57904c410b06b34377"
+source_sha: "1072d80f1469cf12800a4cfb0565f969b9d3c0e2"
 translation: machine
 ---
 
@@ -409,11 +409,12 @@ Publicar uma atualização, passo a passo:
 
 1. Faça merge das mudanças do app na `main` (nada é publicado).
 2. `git checkout main && git pull`.
-3. `bun run mobile:release 1.0.1`: uma correção aumenta o último número, recursos novos o do meio, uma mudança grande o primeiro.
-4. Cerca de 20 minutos depois, os testers têm o build no TestFlight e no Play internal testing (Actions → **Mobile release** mostra a execução).
-5. Teste num celular.
-6. Bom: nessa execução, **Review deployments** → `mobile-store` → **Approve and deploy**. Ruim: não aprove; corrija, faça merge e publique a próxima versão.
-7. A Apple revisa (em geral de 1 a 2 dias) e publica na aprovação; o Google revisa e publica. Uma loja que rejeita diz o motivo por e-mail; a versão rejeitada nunca chega ao público.
+3. Escreva o que há de novo em `apps/mobile/fastlane/metadata/android/{en-US,pt-BR}/changelogs/default.txt` (no máximo 500 caracteres cada) e faça merge: o TestFlight, o Google Play e a release da tag no GitHub mostram esse texto, e o comando recusa um texto que não mudou.
+4. `bun run mobile:release 1.0.1`: uma correção aumenta o último número, recursos novos o do meio, uma mudança grande o primeiro.
+5. Cerca de 20 minutos depois, os testers têm o build no TestFlight e no Play internal testing (Actions → **Mobile release** mostra a execução).
+6. Teste num celular.
+7. Bom: nessa execução, **Review deployments** → `mobile-store` → **Approve and deploy**. Ruim: não aprove; corrija, faça merge e publique a próxima versão.
+8. A Apple revisa (em geral de 1 a 2 dias) e publica na aprovação; o Google revisa e publica. Uma loja que rejeita diz o motivo por e-mail; a versão rejeitada nunca chega ao público.
 
 Como funciona:
 

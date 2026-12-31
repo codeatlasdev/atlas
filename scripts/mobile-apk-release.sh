@@ -34,7 +34,11 @@ store)
 *) echo "unknown stage: $stage (testing|store)" >&2; exit 1 ;;
 esac
 
+news="$(cat "$(dirname "$0")/../apps/mobile/fastlane/metadata/android/en-US/changelogs/default.txt")"
+
 notes="Atlas Mobile $version (build $build), $where.
+
+$news
 
 **Android:** \`atlas-mobile-$version.apk\` is Google Play's universal APK of this build, signed with the same key as the Play Store app, so installing it over the Play version (or the reverse) updates it in place. Check it with \`sha256sum -c atlas-mobile-$version.apk.sha256\`.
 

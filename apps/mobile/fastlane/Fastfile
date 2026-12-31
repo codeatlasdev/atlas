@@ -28,6 +28,17 @@ BETA_DESCRIPTION = <<~TEXT.strip
   projects, services and logs, talk to your agents and answer their permission prompts.
 TEXT
 
+# What is new, for testers and for the stores: one text per language, at most 500 characters (Google Play's limit).
+# Play reads these files itself (metadata_path); TestFlight and the tag's GitHub release get the same words.
+METADATA = File.join(__dir__, "metadata/android")
+def whats_new(locale)
+  File.read(File.join(METADATA, locale, "changelogs/default.txt"), encoding: "UTF-8").strip
+end
+
+def testflight_notes
+  %w[en-US pt-BR].to_h { |locale| [locale, { whats_new: whats_new(locale) }] }
+end
+
 # One build number for both stores, increasing on every run: minutes since the Unix epoch
 # (~29 million, well under Play's 2.1 billion limit). BUILD_NUMBER overrides it.
 def build_number
@@ -150,7 +161,9 @@ lane :ios_beta do |options|
     # TestFlight asks for these before handing a build to a group.
     beta_app_description: BETA_DESCRIPTION,
     beta_app_feedback_email: ENV["BETA_FEEDBACK_EMAIL"],
-    changelog: ENV.fetch("BETA_CHANGELOG", "New test build."),
+    # `changelog` makes fastlane wait until the build appears; the text of each language is the one below.
+    changelog: whats_new("en-US"),
+    localized_build_info: testflight_notes,
     # The groups are internal (see above), and internal testers need no beta review. pilot submits one
     # by default, which fails without the beta review contact ("Missing required information to submit
     # for external testing"), after the build is already uploaded (mobile-v1.0.1).
@@ -183,6 +196,7 @@ lane :android_beta do |options|
     track: "internal",
     aab: File.join(APP, "build/app/outputs/bundle/prodRelease/app-prod-release.aab"),
     json_key_data: ENV["PLAY_SERVICE_ACCOUNT_JSON"],
+    metadata_path: METADATA, # only its changelogs: the store texts and pictures are kept in Play Console
     skip_upload_metadata: true,
     skip_upload_images: true,
     skip_upload_screenshots: true,
@@ -337,7 +351,8 @@ lane :ios_distribute do
     groups: groups,
     beta_app_description: BETA_DESCRIPTION,
     beta_app_feedback_email: ENV["BETA_FEEDBACK_EMAIL"],
-    changelog: ENV.fetch("BETA_CHANGELOG", "New test build."),
+    changelog: whats_new("en-US"),
+    localized_build_info: testflight_notes,
     submit_beta_review: false, # internal groups only, as in ios_beta
   )
 end

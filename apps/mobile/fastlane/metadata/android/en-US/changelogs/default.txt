@@ -1,0 +1,8 @@
+• Agents tab: the agents of all your computers, who needs you first. Allow or deny right there.
+• A crewmate's chat shows the work live, with the pictures the agent sees. Swipe and zoom.
+• Invite people to your crew with a link or a code, each with a role.
+• Reconnects in seconds when Atlas restarts or updates on the computer.
+• Saving an automation no longer changes it.
+• Portuguese everywhere, and large text fits.
+
+Best with Atlas 1.5.0-alpha.34 on the computer.

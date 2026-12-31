@@ -540,6 +540,10 @@
 		font-size: 11px;
 		font-weight: 700;
 	}
+	/* On the project's colour the faint one is lost. */
+	.list :global([data-on] .glyph) {
+		color: var(--ca-text-secondary);
+	}
 	.list :global(.branch) {
 		margin-left: 6px;
 		font-size: 10.5px;

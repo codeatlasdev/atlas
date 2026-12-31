@@ -410,7 +410,7 @@
 					</section>
 
 					<!-- The person's main action: it stays in sight however long the lists are. -->
-					<form class="composer" onsubmit={ask}>
+					<form class="composer atlas-field" onsubmit={ask}>
 						<input
 							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
 							placeholder={m.place_ask_placeholder()}
@@ -551,12 +551,8 @@
 		gap: 10px;
 		margin-top: -12px;
 		padding: 8px 8px 8px 14px;
-		border-radius: 12px;
-		background: var(--ca-surface-sunken);
-		border: 0.5px solid var(--ca-outline-subtle);
-	}
-	.composer:focus-within {
-		outline: 2px solid var(--atlas-focus-ring, var(--ca-action-focus));
+		/* The look of every field (`.atlas-field`), but filled: the lists pass under it. */
+		--ca-field-bg: var(--ca-surface-sunken);
 	}
 	.composer input {
 		flex: 1;

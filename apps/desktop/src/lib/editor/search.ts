@@ -438,7 +438,14 @@ export const findTheme = EditorView.theme({
 		fontSize: "12px",
 	},
 	".cm-find-row": { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px" },
-	".cm-find-row .cm-textfield": { flex: "1 1 120px", minWidth: "0px", margin: 0, padding: "3px 6px" },
+	".cm-find-row .cm-textfield": {
+		flex: "1 1 120px",
+		minWidth: "0px",
+		margin: 0,
+		padding: "3px 6px",
+		// The panel is a lighter surface than the editor in dark themes.
+		borderColor: "var(--atlas-control-border-overlay, var(--ca-outline-default))",
+	},
 	".cm-find-row .cm-textfield.cm-find-invalid": { outline: "1px solid var(--ca-semantic-error)" },
 	".cm-find-replace": { paddingLeft: "22px" },
 	".cm-find-btn": {

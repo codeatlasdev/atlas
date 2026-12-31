@@ -13,7 +13,8 @@ use std::time::{Duration, SystemTime};
 use notify::{RecursiveMode, Watcher};
 use tokio::task::JoinHandle;
 
-#[cfg(test)]
+// Only the Unix e2e tests use it (`crew/tests/file_watch.rs` is `cfg(unix)`).
+#[cfg(all(test, unix))]
 pub(crate) use super::file_look::TEST_FILE_REPLAY_CAP;
 use super::file_look::{SLACK, changed_since, replay_cap, untouched_since};
 use crate::crew::store::TriggerKind;

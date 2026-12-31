@@ -156,6 +156,8 @@ const EMPTY = "file tree, empty area";
 const CREW = [[".row-wrap", ".name", "crew row "], [".hero-wrap", ".hero-name", "crew favourite "], [".header:has(> .header-pill)", ".pill-name", "crew chat header "]];
 const label = (el) => {
 	if (el.matches(".explorer .list")) return EMPTY;
+	// A project of the strip also says what happens in it ("shop, finished"), which changes while the sweep runs.
+	if (el.matches("[data-tour=spaces] [role=tab]")) return "strip " + el.querySelector(".name").textContent.trim();
 	const crew = CREW.find(([region]) => el.matches(region));
 	return (crew ? crew[2] + el.querySelector(crew[1])?.textContent : el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || el.className || el.tagName)
 		.toString().trim().replace(/\s+/g, " ").slice(0, 60);
@@ -586,6 +588,10 @@ const RESTORE = () => `const i = window.__TAURI_INTERNALS__.invoke;
 	await i("settings_patch", { patch });
 	localStorage.clear();
 	for (const [key, value] of ${saved.storage}) localStorage.setItem(key, value);
+	// Pinned or moved by the item before this one: a project that is first has no "Move left".
+	const all = await i("projects_list");
+	const others = ${JSON.stringify([basename(other), basename(project)])}.flatMap((n) => all.filter((p) => p.root.endsWith(n)).map((p) => p.id));
+	await i("projects_arrange", { pinned: [], others });
 	return true`;
 
 /**

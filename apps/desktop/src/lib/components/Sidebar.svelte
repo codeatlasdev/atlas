@@ -431,6 +431,8 @@
 	.list {
 		flex: 1;
 		overflow-y: auto;
+		/* A scrollbar that takes room (a mouse) never pushes the rows aside when the crew arrives. */
+		scrollbar-gutter: stable;
 		padding: 0 10px;
 		display: flex;
 		flex-direction: column;

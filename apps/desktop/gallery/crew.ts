@@ -65,6 +65,7 @@ export function crewBackend(crewmates: unknown[], tasks: unknown[] = [], more: R
 		group_list: { groups: [] },
 		crew_voice_status: {},
 		crew_github_status: {},
+		crew_engine_status: { engines: [] },
 		member_list: { members: [] },
 		crew_plan_usage: {},
 		// What a press on these screens sends: each answers as hostd does when it takes it.

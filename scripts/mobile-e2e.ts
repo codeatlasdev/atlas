@@ -4,7 +4,7 @@
 // iroh, lists the fixture project, opens it, its agent and the agent's terminal
 // (apps/mobile/integration_test/e2e_test.dart). Nothing touches the user's Atlas or screen:
 //
-// - hostd runs in its own dir under /tmp (`--dir`), with no relay (the simulator shares the Mac's
+// - hostd runs in its own home under /tmp, with no relay (the simulator shares the Mac's
 //   network), a fixture project and one agent terminal.
 // - The device is a dedicated one named `atlas-e2e`, erased each run so no earlier pairing
 //   survives, and started without a window: an iOS Simulator (default) or, with `--android`, an
@@ -156,7 +156,7 @@ function ios(): Device {
 			};
 		},
 		async stop() {
-			await device.stop();
+			await $`xcrun simctl shutdown ${udid}`.quiet().nothrow();
 		},
 	};
 }
@@ -292,8 +292,8 @@ function androidEmulator(): Device {
 }
 
 /** Fixture: a project with two services and a log line, registered where hostd reads it. */
-function fixture(dir: string): string {
-	const proj = join(dir, "e2e-shop");
+function fixture(home: string, dir: string): string {
+	const proj = join(home, "e2e-shop");
 	mkdirSync(join(proj, ".logs"), { recursive: true });
 	writeFileSync(
 		join(proj, "atlas.yaml"),
@@ -312,17 +312,20 @@ function fixture(dir: string): string {
 	return proj;
 }
 
+// A home of its own: hostd lists the projects of `~/.atlas`, wherever its `--dir` is.
 // /tmp, not os.tmpdir(): macOS caps a unix socket path at 104 bytes.
-const dir = mkdtempSync("/tmp/atlas-e2e-");
+const home = mkdtempSync("/tmp/atlas-e2e-");
+const dir = join(home, ".atlas");
 const device = android ? androidEmulator() : ios();
 let status = 1;
+let links: ReturnType<typeof Bun.serve> | undefined;
 try {
 	await $`cargo build -p atlas-cli`.cwd(root);
-	const proj = fixture(dir);
+	const proj = fixture(home, dir);
 
-	// hostd: isolated dir, no relay. It runs in the foreground; `--stop --dir` ends it.
+	// hostd: isolated home and dir, no relay. It runs in the foreground; `--stop --dir` ends it.
 	Bun.spawn([atlas, "hostd", "--dir", dir], {
-		env: { ...process.env, ATLAS_MOBILE_RELAY: "0" },
+		env: { ...process.env, HOME: home, ATLAS_MOBILE_RELAY: "0" },
 		stdout: "ignore",
 		stderr: Bun.file(join(dir, "hostd.out")),
 	});
@@ -352,26 +355,39 @@ try {
 		payload: { event: "agent_end", text: "e2e reply" },
 	});
 
-	const p = (await h.call("mobile_pair_start")) as PairStart; // hostd's mobile::pair_start shape
-	h.close();
-	const q = new URLSearchParams({
-		node: p.node_id,
-		code: p.code,
-		name: p.hostname || "e2e",
+	// The app asks for its pairing link when it opens: a code lives two minutes, less than the build takes.
+	const pairUrl = async () => {
+		let p = (await h.call("mobile_pair_start")) as PairStart; // hostd's mobile::pair_start shape
+		// No address until hostd's endpoint is bound.
+		for (const end = Date.now() + 15_000; !p.addrs?.length; ) {
+			if (Date.now() > end) throw new Error("hostd's pairing has no address after 15 s");
+			await Bun.sleep(100);
+			p = (await h.call("mobile_pair_start")) as PairStart;
+		}
+		const q = new URLSearchParams({
+			node: p.node_id,
+			code: p.code,
+			name: p.hostname || "e2e",
+		});
+		for (const a of p.addrs) q.append("addr", a);
+		// An emulator does not share this computer's network: its loopback, by the emulator's alias.
+		if (device.loopback)
+			for (const a of p.addrs)
+				if (a.startsWith("127.0.0.1:"))
+					q.append("addr", a.replace("127.0.0.1", device.loopback));
+		return `atlas-mobile://pair?${q}`;
+	};
+	links = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: async () => new Response(await pairUrl()),
 	});
-	for (const a of p.addrs ?? []) q.append("addr", a);
-	// An emulator does not share this computer's network: its loopback, by the emulator's alias.
-	if (device.loopback)
-		for (const a of p.addrs ?? [])
-			if (a.startsWith("127.0.0.1:"))
-				q.append("addr", a.replace("127.0.0.1", device.loopback));
-	const url = `atlas-mobile://pair?${q}`;
 
 	const id = await device.boot();
 	const saveFilm = record ? device.film(record) : null;
 
 	const defines = [
-		`--dart-define=E2E_PAIR_URL=${url}`,
+		`--dart-define=E2E_PAIR_FROM=http://${device.loopback ?? "127.0.0.1"}:${links.port}/`,
 		"--dart-define=ATLAS_ALWAYS_ONBOARD=false",
 	];
 	if (watch) defines.push("--dart-define=E2E_SLOW=true");
@@ -416,10 +432,11 @@ try {
 		`mobile-e2e: ${err.message ?? e}\n${err.stderr?.toString() ?? ""}`,
 	);
 } finally {
+	links?.stop(true);
 	if (!keep) {
 		await $`${atlas} hostd --stop --dir ${dir}`.quiet().nothrow();
 		await device.stop();
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(home, { recursive: true, force: true });
 	} else {
 		console.log(`kept: hostd dir ${dir}, device ${SIM}`);
 	}

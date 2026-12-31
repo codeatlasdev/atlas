@@ -16,6 +16,7 @@
 			}
 		}
 	],
+	"chat_menu_changes_none": "Everything is committed",
 	"chat_menu_commands": "Commands",
 	"chat_menu_compact": "Sum up the conversation to free room for more",
 	"chat_menu_engine": "{engine} commands",

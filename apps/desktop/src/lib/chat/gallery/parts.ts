@@ -14,6 +14,12 @@ export const said =
 	(...args: unknown[]) =>
 		void invoke(`gallery:${what}`, { args });
 
+/** Takes the person's words with it: refused (`gallery/backend.ts`), they must come back. */
+const given =
+	(what: "send" | "deny" | "reply") =>
+	(...args: unknown[]) =>
+		invoke(`gallery:${what}`, { args });
+
 export const actions: NonNullable<Props["actions"]> = {
 	openChild: said("open-child"),
 	pick: said("pick"),
@@ -90,8 +96,8 @@ const decisions = (asks: Asks, extra: Partial<NonNullable<Props["decisions"]>> =
 	engine: "Claude Code",
 	place: "shop · feat/coupon",
 	allow: said("allow"),
-	deny: said("deny"),
-	reply: said("reply"),
+	deny: given("deny"),
+	reply: given("reply"),
 	dismiss: said("dismiss"),
 	openFile: said("open-file"),
 	...extra,
@@ -155,7 +161,7 @@ export const child = (id: string, name: string, kind: string, state: string, ext
 export const composer = (extra: Partial<Props["composer"]> = {}): Props["composer"] => ({
 	draftKey: "gallery",
 	name: "Rui",
-	onsend: said("send"),
+	onsend: given("send"),
 	onstop: said("stop"),
 	context: { used: 61_000, max: 200_000 },
 	models: { engines, selection, onselect: said("model"), onrefresh: said("refresh"), onfix: said("fix") },
@@ -182,6 +188,7 @@ export const page = (hash: string) => {
 	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 };
 const loadPicture: Props["loadPicture"] = (picture) => Promise.resolve(page(picture.hash));
+const readPicture: Props["readPicture"] = async (picture) => (await fetch(page(picture.hash))).blob();
 export const PICTURED: fx.Ev[] = [
 	...fx.WORK,
 	fx.start("p", "Browser", "localhost:3000/cart"),
@@ -213,6 +220,7 @@ export const base = (extra: Partial<Props>): Props => ({
 	crewmate: rui,
 	actions,
 	loadPicture,
+	readPicture,
 	savePicture: said("save"),
 	onstopchild: said("stop-child"),
 	...extra,

@@ -43,7 +43,7 @@
 	"project_chat_sessions_hint": "Tooltip of the Sessions button in a chat.",
 	"project_chat_sessions_keys": "Under the list of sessions: what the keys do. {beside} is a shortcut such as ⌘↵.",
 	"project_chat_sessions_more": "Under a list of sessions that was cut: typing in the search finds the rest.",
-	"project_chat_sessions_none": "The list of sessions is empty and nothing was typed in the search.",
+	"project_chat_sessions_none": "The list of sessions is empty and nothing was typed in the search. The chat it is opened from is never in it.",
 	"project_chat_sessions_open": "Heading in the list of sessions: those running or open in a terminal or a chat.",
 	"project_chat_sessions_today": "Heading in the list of sessions.",
 	"project_chat_sessions_unreadable": "Under the list of sessions.",

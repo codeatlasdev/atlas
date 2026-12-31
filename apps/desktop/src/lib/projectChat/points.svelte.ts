@@ -16,22 +16,19 @@ const SESSIONS = 40;
 const FILES_TOLD = 12;
 
 /** The changed paths once each, without what git ignores. */
-const changedOf = (status: GitStatus | undefined) => [
-	...new Set(status?.entries.filter((e) => e.x !== "!").map((e) => e.path)),
+const changedOf = (status: GitStatus) => [
+	...new Set(status.entries.filter((e) => e.x !== "!").map((e) => e.path)),
 ];
 
-function changesPoint(status: GitStatus | undefined): Point[] {
+/** First in the list, so it has its row before git answers: one that came later would push the others from the pointer. */
+function changesPoint(status: GitStatus | "asking" | undefined): Point[] {
+	if (!status) return [];
+	const point = { section: "change", label: "@changes", mark: "@changes" } as const;
+	if (status === "asking") return [point];
 	const paths = changedOf(status);
-	if (!paths.length) return [];
-	return [
-		{
-			section: "change",
-			label: "@changes",
-			mark: "@changes",
-			detail: m.chat_menu_changes_detail({ count: paths.length }),
-			subs: paths.slice(0, FILES_TOLD).map((name) => ({ name })),
-		},
-	];
+	if (!paths.length) return [{ ...point, detail: m.chat_menu_changes_none() }];
+	const detail = m.chat_menu_changes_detail({ count: paths.length });
+	return [{ ...point, detail, subs: paths.slice(0, FILES_TOLD).map((name) => ({ name })) }];
 }
 
 function sessionPoint(s: Session): Point[] {
@@ -60,7 +57,8 @@ export function serverPoint(s: Server, engine: string): Point {
 
 export class Points {
 	#sessions = $state.raw<Session[]>([]);
-	#status = $state.raw<GitStatus>();
+	/** Undefined: the folder has no git. */
+	#status = $state.raw<GitStatus | "asking" | undefined>("asking");
 	#asked = 0;
 
 	constructor(

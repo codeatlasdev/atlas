@@ -66,7 +66,7 @@
 	}
 	.pick :global(.mark) {
 		position: relative;
-		top: 0.5px;
+		top: -0.75px;
 	}
 	b {
 		font-weight: 600;

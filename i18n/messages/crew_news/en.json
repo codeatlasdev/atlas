@@ -85,6 +85,8 @@
 	"crew_news_the_phone_s_crew_chat_shows_what_is_happening_try": "Open a crewmate chat on the phone while it works, and open a picture it took.",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "The progress comment on GitHub speaks the project's language",
 	"crew_news_the_progress_comment_on_github_speaks_the_try": "Set `language: pt-BR` in a project's `.atlas/crew.yaml`, then give its crewmate an issue: the comment it posts on GitHub is in Portuguese.",
+	"crew_news_the_strip_has_your_crew_servers_too_title": "The strip has your crew servers too",
+	"crew_news_the_strip_has_your_crew_servers_too_try": "Press a crew server in the strip at the bottom of the sidebar.",
 	"crew_news_watch_a_pull_request_until_it_merges_title": "Watch a pull request until it merges",
 	"crew_news_watch_a_pull_request_until_it_merges_try": "Turn on **Watch this PR** on a finished task and push a commit that fails its checks.",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "What's new in the Crew has a try-this for every headline, in the app and on the site",

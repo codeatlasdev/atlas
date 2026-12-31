@@ -4,7 +4,7 @@
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
-	import { tabLabel } from "#lib/stores/tabLabel.ts";
+	import { tabName } from "#lib/stores/tabName.ts";
 	import { openBranchPicker } from "#lib/stores/branch.svelte.ts";
 	import Tip from "#lib/components/Tip.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
@@ -17,7 +17,7 @@
 	const space = useSpace();
 	const w = $derived(space.worktree);
 	const tab = $derived(w ? ws.focusedTab(w.id) : undefined);
-	const tabName = $derived(tab ? tabLabel(tab, tab.pty ? ws.titles[tab.pty] : "") : "");
+	const tabTitle = $derived(tab ? tabName(tab) : "");
 	const spaceName = $derived(shell.active?.name ?? "");
 
 	/** The project's window as it was left. */
@@ -30,7 +30,7 @@
 		const v = shell.target(delta);
 		if (!v) return bare;
 		const t = v.tabId ? ws.tab(v.tabId) : undefined;
-		const tl = t ? tabLabel(t, t.pty ? ws.titles[t.pty] : "") : "";
+		const tl = t ? tabName(t) : "";
 		const project = store.projects.find((p) => p.id === ws.home(v.worktreeId))?.name ?? "";
 		const same = !!w && ws.home(v.worktreeId) === ws.home(w.id);
 		const label = same ? tl || project : [project, tl].filter(Boolean).join(" › ");
@@ -80,7 +80,7 @@
 	{/if}
 	{#if tab}
 		<ChevronRight size={11} class="sep tab-sep" />
-		<span class="seg last" aria-current="page"><span class="label">{tabName}</span></span>
+		<span class="seg last" aria-current="page"><span class="label">{tabTitle}</span></span>
 	{/if}
 </nav>
 

@@ -42,8 +42,7 @@
 		return [a.name, a.branch, w?.path, computer, request].filter(Boolean).join("\n");
 	});
 
-	/** The `…` button: right-click on the row opens the same menu through it. */
-	let menuTrigger: HTMLButtonElement | undefined = $state();
+	let menu: RowMore | undefined = $state();
 </script>
 
 <div
@@ -53,13 +52,12 @@
 	role="presentation"
 	oncontextmenu={(e) => {
 		e.preventDefault();
-		if (!fromMenu(e)) menuTrigger?.click();
+		if (!fromMenu(e)) menu?.openAt(e);
 	}}
 >
 	<Tooltip content={about} side="right" delay={400} class="work-tip">
 		{#snippet triggerChild(props)}
 			<button {...props} class="go" aria-current={on ? "true" : undefined} onclick={() => showTab(a.tab)}>
-				{#if a.state}<AgentGlyph state={a.state} />{:else}<span class="nostate"></span>{/if}
 				{#if a.agent}<AgentLogo agent={a.agent} size={13} />{:else}<SquareTerminal size={13} />{/if}
 				<span class="name">{a.name}</span>
 				{#if twin && a.branch}
@@ -72,10 +70,11 @@
 						{m.sidebar_worktree_row_pr({ number: w.linkedPr })}
 					</span>
 				{/if}
+				{#if a.state}<AgentGlyph state={a.state} />{/if}
 			</button>
 		{/snippet}
 	</Tooltip>
-	<RowMore label={m.sidebar_work_menu({ name: a.name })} class="hover-btn" bind:el={menuTrigger}>
+	<RowMore label={m.sidebar_work_menu({ name: a.name })} class="hover-btn" bind:this={menu}>
 		{#snippet icon()}<Ellipsis size={13} />{/snippet}
 		<WorkMenu {a} />
 	</RowMore>
@@ -87,7 +86,7 @@
 		flex: none;
 		align-items: center;
 		height: 28px;
-		margin-left: 22px;
+		margin-left: 14px;
 		padding-right: 4px;
 	}
 	.go {
@@ -112,10 +111,6 @@
 		overflow-wrap: anywhere;
 	}
 	.go > :global(svg) {
-		flex: none;
-	}
-	.nostate {
-		width: 14px;
 		flex: none;
 	}
 	.name {

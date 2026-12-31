@@ -10,7 +10,8 @@
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import type { AgentState } from "#lib/stores/agents.svelte.ts";
-	import { openAgents, pastSessions, plain, showTab } from "#lib/stores/openAgents.ts";
+	import { openAgents, pastSessions, showTab } from "#lib/stores/openAgents.ts";
+	import { plain } from "#lib/stores/tabName.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import SideSection from "#lib/shell/side/SideSection.svelte";

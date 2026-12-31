@@ -188,7 +188,7 @@
 			}
 		}
 	],
-	"sidebar_filter_work": "Filtrar projetos, chats e branches",
+	"sidebar_filter_work": "Filtrar projetos e chats",
 	"sidebar_footer_settings": "Configurações",
 	"sidebar_group_gone_action": "Limpar as que sumiram de vez…",
 	"sidebar_group_gone_note": "O Atlas não encontra estas pastas. Nada foi apagado.",

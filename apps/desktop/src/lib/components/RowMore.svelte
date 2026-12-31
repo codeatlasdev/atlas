@@ -11,7 +11,6 @@
 		icon,
 		children,
 		class: className = "",
-		el = $bindable(),
 	}: {
 		/** Accessible name of the button. */
 		label: string;
@@ -19,14 +18,31 @@
 		/** Menu items. */
 		children: Snippet;
 		class?: string;
-		/** The button, for a row that opens its own menu from elsewhere (right-click clicks it). */
-		el?: HTMLButtonElement;
 	} = $props();
+
+	let open = $state(false);
+	/** Where a right-click asked for the menu; null: it hangs from the "…". */
+	let at = $state<{ x: number; y: number } | null>(null);
+
+	/** The row was right-clicked: the menu opens under the pointer, as every other menu of the system does. */
+	export function openAt(e: MouseEvent) {
+		// Opened from the keyboard there is no pointer.
+		at = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null;
+		open = true;
+	}
+	const fromButton = () => (at = null);
 </script>
 
-<DropdownMenu align="end">
+<DropdownMenu bind:open anchor={at} align={at ? "start" : "end"}>
 	{#snippet triggerChild(props)}
-		<button type="button" {...props} bind:this={el} class={className} aria-label={label}>
+		<button
+			type="button"
+			{...props}
+			class={className}
+			aria-label={label}
+			onpointerdowncapture={fromButton}
+			onkeydowncapture={fromButton}
+		>
 			{@render icon()}
 		</button>
 	{/snippet}

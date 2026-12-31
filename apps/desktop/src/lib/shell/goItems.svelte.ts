@@ -16,7 +16,7 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 import { openAgents } from "#lib/stores/openAgents.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
-import { tabLabel } from "#lib/stores/tabLabel.ts";
+import { tabName } from "#lib/stores/tabName.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
 /** The sessions of this computer, whatever their folder; read again each time ⌘K opens. */
@@ -63,7 +63,7 @@ export function goItems(): PaletteItem[] {
 						m.shell_commands_group_recent_chats(),
 					][rank]!,
 					project: w.repoId,
-					label: a?.name ?? ((tab.pty && ws.titles[tab.pty]) || tabLabel(tab)),
+					label: tabName(tab),
 					description: line(
 						projectOf(w.repoId),
 						a?.branch ?? w.branch,

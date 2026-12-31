@@ -47,7 +47,7 @@
 		return "";
 	});
 
-	let menuTrigger: HTMLButtonElement | undefined = $state();
+	let menu: RowMore | undefined = $state();
 
 	function press(e: MouseEvent) {
 		if (primaryKey(e)) {
@@ -64,7 +64,7 @@
 	class:multi={sidebar.multi[p.id]}
 	oncontextmenu={(e) => {
 		e.preventDefault();
-		if (!fromMenu(e)) menuTrigger?.click();
+		if (!fromMenu(e)) menu?.openAt(e);
 	}}
 	onmouseenter={() => onhover(p.id)}
 	onmouseleave={() => onhover(null)}
@@ -95,7 +95,7 @@
 		</span>
 		<span class="used">{w ? relativeTime(w.lastActivityAt) : ""}</span>
 	</button>
-	<RowMore label={m.sidebar_worktree_row_worktree_menu()} class="worktree-menu" bind:el={menuTrigger}>
+	<RowMore label={m.sidebar_worktree_row_worktree_menu()} class="worktree-menu" bind:this={menu}>
 		{#snippet icon()}<Ellipsis size={14} />{/snippet}
 		<RowMenu {p} {w} />
 	</RowMore>

@@ -9,7 +9,8 @@ tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
-const { openAgents, pastSessions, plain, sessionName } = await import("./openAgents.ts");
+const { openAgents, pastSessions } = await import("./openAgents.ts");
+const { plain, sessionName, tabName, withoutFolder } = await import("./tabName.ts");
 
 const saved = [ws.doc.tabs, ws.doc.worktrees, ws.doc.feed, ws.titles];
 afterAll(() => {
@@ -116,4 +117,24 @@ test("a name and a last word lose the agent's signs, never the person's text", (
 	expect(plain("## Done\nSee [the docs](https://x.y) for `snake_case`\n\n- one")).toBe(
 		"Done See the docs for snake_case one",
 	);
+});
+
+// The same terminal was "Terminal" in the sidebar and "/p/t/shop" in the tab strip: nobody could tell they were one.
+test("a title that is only the folder is no name, and the command that runs there is", () => {
+	const at = ["/private/tmp/shop", undefined];
+	expect(withoutFolder("/p/t/shop", at)).toBe("");
+	expect(withoutFolder("vim /p/t/shop", at)).toBe("vim");
+	expect(withoutFolder("C:\\work\\shop", ["C:\\work\\shop"])).toBe("");
+	expect(withoutFolder("/p/t/shop/api", at)).toBe("/p/t/shop/api");
+	expect(withoutFolder("make release", at)).toBe("make release");
+});
+
+test("a tab has one name wherever it is said: the person's, the session's, else the agent's", () => {
+	const [typed] = ws.doc.tabs;
+	const name = () => [tabName(ws.doc.tabs[0]), openAgents()[0].name];
+	says({ title: "Fix login" });
+	expect(name()).toEqual(["Fix login", "Fix login"]);
+	ws.doc.tabs = [{ ...typed, customLabel: true, label: "mine" }];
+	expect(name()).toEqual(["mine", "mine"]);
+	ws.doc.tabs = [typed];
 });

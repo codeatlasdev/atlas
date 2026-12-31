@@ -85,6 +85,8 @@
 	"crew_news_the_phone_s_crew_chat_shows_what_is_happening_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_the_progress_comment_on_github_speaks_the_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_the_strip_has_your_crew_servers_too_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_the_strip_has_your_crew_servers_too_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_watch_a_pull_request_until_it_merges_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_watch_a_pull_request_until_it_merges_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",

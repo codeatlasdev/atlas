@@ -12,7 +12,7 @@
 	import { browserSurface } from "#lib/browserSync.ts";
 	import { createWaiting, failureHint, idle, step, type LoadEvent } from "#lib/browserLoad.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
-	import { tabLabel } from "#lib/stores/tabLabel.ts";
+	import { tabName } from "#lib/stores/tabName.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { grabPrompt, type Grab } from "#lib/grab.ts";
 	import { nativeRect } from "#lib/zoom.ts";
@@ -233,7 +233,7 @@
 				{#snippet trigger()}<span class="send">{m.capture_quick_page_send_to_agent()}</span>{/snippet}
 				{#each agents.tabsIn(tab.worktreeId) as t (t.id)}
 					<DropdownMenuItem onclick={() => send(t.id)}>
-						{tabLabel(t, t.pty ? ws.titles[t.pty] : "")}
+						{tabName(t)}
 					</DropdownMenuItem>
 				{/each}
 				<DropdownMenuItem onclick={() => send(null)}>

@@ -188,7 +188,7 @@
 			}
 		}
 	],
-	"sidebar_filter_work": "Filter projects, chats and branches",
+	"sidebar_filter_work": "Filter projects and chats",
 	"sidebar_footer_settings": "Settings",
 	"sidebar_group_gone_action": "Clear the ones gone for good…",
 	"sidebar_group_gone_note": "Atlas cannot find these folders. Nothing was deleted.",

@@ -54,8 +54,8 @@
 		align-items: center;
 		gap: 7px;
 		min-height: 28px;
-		margin-left: 22px;
-		padding: 0 8px 0 29px;
+		margin-left: 14px;
+		padding: 0 8px;
 		border: 0;
 		background: none;
 		font: inherit;

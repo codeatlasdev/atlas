@@ -42,7 +42,7 @@
 	import TabStrip from "./TabStrip.svelte";
 	import PaneNotice from "./PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
-	import { tabLabel } from "#lib/stores/tabLabel.ts";
+	import { tabName } from "#lib/stores/tabName.ts";
 	import { takeFocus } from "#lib/dom/node.ts";
 
 	let { groupId }: { groupId: string } = $props();
@@ -121,7 +121,7 @@
 		browser: Globe,
 	} as const;
 
-	const label = (t: Tab) => tabLabel(t, t.pty ? ws.titles[t.pty] : "");
+	const label = tabName;
 	const closeKey = $derived(shortcutFor("pane::CloseActiveItem"));
 
 	/** Right-click on a tab: the actions of its ✕, double click and of the tab menu, on that tab. */

@@ -6,8 +6,9 @@ mod export;
 mod fail;
 mod follow;
 mod lists;
+mod tell;
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -590,7 +591,7 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
             helper,
             text,
             client_id,
-        } => tell(&host, conversation, helper, text, client_id, json).await?,
+        } => tell::tell(&host, conversation, helper, text, client_id, json).await?,
         ChatCommand::Aside {
             conversation,
             question,
@@ -836,45 +837,8 @@ async fn open(host: &Host, a: OpenArgs, json: bool) -> Result<(), Fail> {
     Ok(())
 }
 
-/// `-`: the input is the message.
-fn message_text(text: String) -> Result<String, Fail> {
-    if text != "-" {
-        return Ok(text);
-    }
-    let mut text = String::new();
-    std::io::stdin()
-        .read_to_string(&mut text)
-        .map_err(|e| Fail::new("chat.failed", &e.to_string()))?;
-    Ok(text)
-}
-
-async fn tell(
-    host: &Host,
-    conversation: String,
-    helper: String,
-    text: String,
-    client_id: Option<String>,
-    json: bool,
-) -> Result<(), Fail> {
-    let text = message_text(text)?;
-    let client_id = client_id.unwrap_or_else(paths::new_id);
-    let args = json!({"conversation": conversation, "client_id": client_id, "helper": helper, "text": text});
-    let mut v = host
-        .call("chat_tell", args)
-        .await
-        .map_err(|f| f.arg("client_id", &client_id))?;
-    v["conversation"] = conversation.into();
-    v["helper"] = helper.into();
-    v["client_id"] = client_id.into();
-    print(json, &v, |v| {
-        let (id, state) = (str_of(v, "client_id"), str_of(v, "state"));
-        out(&t!("cmd_chat_sent", id = id, state = state));
-    });
-    Ok(())
-}
-
 async fn send(host: &Host, a: SendArgs, json: bool) -> Result<(), Fail> {
-    let text = message_text(a.text)?;
+    let text = tell::message_text(a.text)?;
     let images = pictures(host, &a.conversation, &a.images).await?;
     let client_id = a.client_id.unwrap_or_else(paths::new_id);
     let cmd = if a.now { "chat_steer" } else { "chat_send" };

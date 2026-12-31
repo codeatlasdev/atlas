@@ -23,7 +23,7 @@ use super::marks;
 use super::menu;
 use super::models;
 use super::pictures;
-use super::record::{self, Log, Record, SendState, Tell};
+use super::record::{self, Log, Record, SendState};
 use super::upload;
 use crate::engine_events::{ItemState, RunEvent};
 use crate::server::Hub;
@@ -680,118 +680,6 @@ impl Inner {
                 chat.inner.lock().feed.flush(&hub);
             });
         }
-    }
-
-    /// Give the queued message `id` to the running turn. `Ok(false)`: the engine cannot take it now.
-    /// `Err`: the record was not written, and the engine got nothing.
-    pub(super) fn steer(&mut self, hub: &Hub, id: &str, out: &mut Outs) -> Result<bool, Failure> {
-        let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
-            return Ok(false);
-        };
-        if self.engine.is_none() {
-            return Ok(false);
-        }
-        upload::present(hub, self, &self.record.queue[at])?;
-        // Ahead of what still waits, after what went to the turn before it.
-        let message = self.record.queue.remove(at);
-        let ahead = self
-            .record
-            .queue
-            .iter()
-            .take_while(|m| self.steering.contains(&m.client_id))
-            .count();
-        self.record.queue.insert(ahead, message.clone());
-        self.record.mark(id, SendState::Accepted);
-        if !self.save(hub) {
-            return Err(error::store(&self.record.conversation));
-        }
-        let message = Message {
-            about: marks::about(hub, &message.text),
-            ..message
-        };
-        self.log(Input::Steer(message.clone()));
-        let sent = self.loaded(hub, message);
-        let taken = self.driver.steer(&sent, out).is_ok();
-        if taken {
-            self.steering.push(id.into());
-        }
-        Ok(taken)
-    }
-
-    /// Give words to the helper that runs. Kept before the engine gets them, so they are never given twice.
-    pub(super) fn tell(&mut self, hub: &Hub, tell: Tell, out: &mut Outs) -> Result<(), Failure> {
-        let before = (self.record.ledger.clone(), self.record.tells.clone());
-        self.record.mark(&tell.client_id, SendState::Accepted);
-        self.record.tells.push(tell.clone());
-        if !self.save(hub) {
-            (self.record.ledger, self.record.tells) = before;
-            return Err(error::store(&self.record.conversation));
-        }
-        self.log(Input::Tell(tell.clone()));
-        self.driver
-            .tell(&tell, out)
-            .map_err(|_| error::unsupported(&self.record.agent, "tell a helper"))
-    }
-
-    /// The engine took a helper's words, which then stand in the thread, or refused them. `false`: `id` is no such
-    /// message.
-    fn answered_tell(&mut self, hub: &Hub, id: &str, taken: bool) -> bool {
-        let Some(at) = self.record.tells.iter().position(|t| t.client_id == id) else {
-            return false;
-        };
-        let tell = self.record.tells.remove(at);
-        if taken {
-            let line = map(
-                "prompt",
-                json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper}),
-            );
-            let params = [("helper".to_string(), tell.helper)].into();
-            let told = RunEvent::Notice {
-                code: "told".into(),
-                params,
-            };
-            self.emit(hub, told, line);
-        }
-        self.mark(
-            hub,
-            id,
-            if taken {
-                SendState::Read
-            } else {
-                SendState::NotSent
-            },
-        );
-        self.save(hub);
-        self.told.notify_waiters();
-        true
-    }
-
-    /// Nobody will answer any more: what became of the words is not known.
-    pub(super) fn drop_tells(&mut self, hub: &Hub) {
-        if self.record.tells.is_empty() {
-            return;
-        }
-        for tell in std::mem::take(&mut self.record.tells) {
-            self.mark(hub, &tell.client_id, SendState::Unknown);
-        }
-        self.save(hub);
-        self.told.notify_waiters();
-    }
-
-    /// The running turn has the message: it leaves the queue for the thread.
-    pub(super) fn taken(&mut self, hub: &Hub, id: &str) {
-        self.steering.retain(|i| i != id);
-        let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
-            return;
-        };
-        let message = self.record.queue.remove(at);
-        let extra = self.prompt_line(hub, &message, true);
-        let running = RunEvent::Phase {
-            phase: "running",
-            on: None,
-        };
-        self.emit(hub, running, extra);
-        self.queue_changed(hub);
     }
 
     pub(super) fn set(&mut self, what: Setting, value: &str, out: &mut Outs) -> bool {

@@ -149,7 +149,14 @@ export type Block =
 	| { kind: "fold"; key: string; steps: number; ms?: number; blocks: Block[] }
 	| { kind: "child"; key: string; item: ChildItem; now?: ToolItem; said?: string }
 	| { kind: "approval"; key: string; item: ApprovalItem; subject?: string }
-	| { kind: "question"; key: string; ask: Question; open: boolean; cut?: boolean; unanswered?: boolean }
+	| {
+			kind: "question";
+			key: string;
+			ask: Question;
+			open: boolean;
+			cut?: boolean;
+			unanswered?: boolean;
+	  }
 	| { kind: "notice"; key: string; item: NoticeItem }
 	| { kind: "plan"; key: string; items: PlanItem[] }
 	| {
@@ -175,8 +182,22 @@ export type Live = { files?: FileTotal } & (
 	| { kind: "needs"; what: "approval" | "question" | "card"; since?: number }
 	| { kind: "stopping" }
 	| { kind: "offline" }
-	| { kind: "waiting"; code: string; since?: number; after?: string; who?: string[]; place?: number }
-	| { kind: "retrying"; why: string; attempt: number; max: number; retryAt: number; resetsAt?: number }
+	| {
+			kind: "waiting";
+			code: string;
+			since?: number;
+			after?: string;
+			who?: string[];
+			place?: number;
+	  }
+	| {
+			kind: "retrying";
+			why: string;
+			attempt: number;
+			max: number;
+			retryAt: number;
+			resetsAt?: number;
+	  }
 	| { kind: "compacting"; since?: number }
 	/** `calls`: every call running at once, the newest first. */
 	| { kind: "call"; call: ToolItem; calls: ToolItem[]; since: number }
@@ -294,6 +315,19 @@ function refusedCalls(items: readonly Item[]) {
 function approvalBlock(item: ApprovalItem, items: readonly Item[]): Block {
 	const subject = heldCall(items, item.tool, item.ord, item.callId)?.summary;
 	return { kind: "approval", key: `a:${item.id}`, item, ...(subject ? { subject } : {}) };
+}
+
+/** The message with its delivery, and its receipt only while it is news: a turn that did something, or is over, shows that it was read. */
+function deliveredOf(
+	said: Sent,
+	input: TurnInput,
+	items: readonly Item[],
+	header: Header | undefined,
+	o: ViewOptions,
+): Sent {
+	const { receipt, ...sent } = deliveryOf(said, input, items);
+	const working = header?.state === "working" && !o.offline;
+	return receipt && working && !items.length && !sent.state ? { ...sent, receipt } : sent;
 }
 
 /** What the turn itself proves about its message: an answer or a call says it was read; a folder not trusted holds it. */
@@ -600,7 +634,11 @@ function liveOf(
 	const said = items.findLast((i) => !i.parent && i.kind !== "picture");
 	if (said?.kind === "message" && !said.settled) return { kind: "writing" };
 	if (turn?.stalledSince !== undefined)
-		return { kind: "silent", since: turn.stalledSince, ...(input.engine ? { engine: input.engine } : {}) };
+		return {
+			kind: "silent",
+			since: turn.stalledSince,
+			...(input.engine ? { engine: input.engine } : {}),
+		};
 	const by = input.engine ? { engine: input.engine } : {};
 	if (items.some((i) => i.kind === "reasoning" && !i.done))
 		return { kind: "thinking", since: turn?.at, ...by };
@@ -663,11 +701,8 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 				calls,
 			});
 	}
-	const sent = input.sent && { ...deliveryOf(input.sent, input, items) };
+	const sent = input.sent && deliveredOf(input.sent, input, items, header, o);
 	const unconfirmed = cut && sent?.state === "unknown";
-	// Only while it is news: a turn that did something, or is over, shows that it was read.
-	if (sent?.receipt && (!header || header.state !== "working" || sent.state || items.length || o.offline))
-		delete sent.receipt;
 	if (cut) blocks.push({ kind: "cut", key: "cut", ...(unconfirmed ? { unconfirmed } : {}) });
 	if (input.error) blocks.push({ kind: "error", key: "error", error: input.error });
 	if (input.trust && !input.trustBelow) blocks.push({ kind: "trust", key: "trust", trust: input.trust });

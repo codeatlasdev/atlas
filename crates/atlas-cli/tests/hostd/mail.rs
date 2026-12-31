@@ -652,6 +652,42 @@ async fn an_answer_to_the_person_is_delivered_then_read_and_never_expires() {
     assert_eq!(rig.mail(&reply).await["state"], "read");
 }
 
+/// `chat_tell` is another way to put words into a chat: refused to whom `chat_send` is.
+#[tokio::test]
+async fn words_for_a_chats_helper_are_refused_where_a_message_to_the_chat_is() {
+    let rig = Rig::new().await;
+    // An omp chat does everything without asking.
+    let open = json!({"agent": "omp", "cwd": rig.path("work")});
+    let chat = rig.c.call("chat_open", open).await.unwrap()["conversation"].clone();
+    let chat = chat.as_str().unwrap();
+
+    let unknown = HostClient::connect_dir(&rig.dir(), "agent:nobody")
+        .await
+        .unwrap();
+    let words = json!({"conversation": chat, "client_id": "t1", "helper": "Alpha", "text": "hi"});
+    let refused = unknown.call("chat_tell", words).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("cannot tell which agent"),
+        "{refused:#}"
+    );
+
+    let weaker = rig.agent("c").await;
+    rig.says(
+        "c",
+        json!({"event": "user_prompt_submit", "session_id": "c", "permission_mode": "default", "prompt": "go"}),
+    );
+    for verb in ["send", "tell"] {
+        let helper = if verb == "tell" { "Alpha " } else { "" };
+        let (_, out) = rig
+            .in_agent(
+                &weaker,
+                &format!("{BIN} chat {verb} {chat} {helper}hi --json"),
+            )
+            .await;
+        assert!(out.contains("more_power"), "{verb}: {out}");
+    }
+}
+
 /// A chat gets it through its own commands, once, even when hostd dies before handing it over; and a command its engine
 /// runs is that chat's.
 #[tokio::test]
@@ -750,6 +786,113 @@ fn find(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
             (e.file_name() == name).then_some(path)
         }
     })
+}
+
+/// A claude chat whose engine plays `recording`; the engine logs what it was sent to `in.log`.
+async fn chat_of(rig: &Rig, recording: &[&str]) -> String {
+    std::fs::write(rig.path("replay.mjs"), REPLAY).unwrap();
+    std::fs::write(rig.path("claude.jsonl"), recording.join("\n")).unwrap();
+    let node = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v node"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let at = rig.tmp.path().display();
+    script(
+        &rig.path("bin/claude"),
+        &format!(
+            "exec {} {at}/replay.mjs {at}/claude.jsonl {at} \"$@\"",
+            node.trim()
+        ),
+    );
+    let args = json!({"agent": "claude", "cwd": rig.path("work")});
+    let opened = rig.c.call("chat_open", args).await.unwrap();
+    opened["conversation"].as_str().unwrap().to_string()
+}
+
+fn given(rig: &Rig, words: &str) -> usize {
+    std::fs::read_to_string(rig.path("in.log"))
+        .unwrap_or_default()
+        .matches(words)
+        .count()
+}
+
+/// An engine that dies with a message in its hands: whether it took it is not known, and nothing says more.
+#[tokio::test]
+async fn a_send_with_no_known_result_is_never_said_delivered_nor_sent_twice() {
+    let rig = Rig::new().await;
+    let recording: Vec<&str> = APPROVAL.lines().take(2).collect();
+    let answered = APPROVAL.lines().nth(2).unwrap();
+    chat_of(&rig, &[recording[0], recording[1], answered, "!die"]).await;
+    let put = json!({"message": {"to": "work/claude", "text": "which port?"}});
+    let sent = rig.c.call("mail_put", put).await.unwrap()["id"].clone();
+    let sent = sent.as_str().unwrap();
+    until("not known", async || {
+        let m = rig.mail(sent).await;
+        assert_ne!(m["state"], "delivered", "{m}");
+        (m["why"] == "unknown").then_some(())
+    })
+    .await;
+    // Two more ticks of the delivery.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let m = rig.mail(sent).await;
+    assert_eq!(
+        (m["state"].as_str(), m["why"].as_str()),
+        (Some("waiting"), Some("unknown")),
+        "{m}"
+    );
+    assert_eq!(given(&rig, "which port?"), 1);
+}
+
+/// A message on its way to a chat that moves to a terminal waits for the chat to come back, and says so.
+#[tokio::test]
+async fn a_chat_in_a_terminal_gets_its_message_once_it_is_taken_back() {
+    let rig = Rig::new().await;
+    let lines: Vec<&str> = APPROVAL.lines().collect();
+    let result = lines
+        .iter()
+        .rfind(|l| l.contains("\"type\":\"result\""))
+        .unwrap();
+    let echo = lines
+        .iter()
+        .position(|l| l.starts_with("{\"type\":\"user\""))
+        .unwrap();
+    let mut turn = lines[..=echo].to_vec();
+    turn.extend(["!wait go", result]);
+    let chat = chat_of(&rig, &turn).await;
+    let go = json!({"conversation": chat, "client_id": "m1", "text": "go"});
+    rig.c.call("chat_send", go).await.unwrap();
+    let release = json!({"conversation": chat, "running": "wait"});
+    let other = connect_when_up_as(&rig.dir(), "desktop").await;
+    let moving = tokio::spawn(async move { other.call("chat_release", release).await });
+    // Once the move is asked for, the chat takes no words.
+    until("releasing", async || {
+        let probe = json!({"conversation": chat, "client_id": "m1", "text": "go"});
+        rig.c.call("chat_send", probe).await.is_err().then_some(())
+    })
+    .await;
+    let put = json!({"message": {"to": "work/claude", "text": "which port?"}});
+    let sent = rig.c.call("mail_put", put).await.unwrap()["id"].clone();
+    let sent = sent.as_str().unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(rig.mail(sent).await["state"], "waiting");
+    std::fs::write(rig.path("work/go"), "").unwrap();
+    std::fs::write(rig.path("go"), "").unwrap();
+    moving.await.unwrap().unwrap();
+    until("says the terminal has it", async || {
+        let m = rig.mail(sent).await;
+        assert_eq!(m["state"], "waiting", "{m}");
+        (m["why"] == "taken").then_some(())
+    })
+    .await;
+    assert_eq!(given(&rig, "which port?"), 0);
+    let back = json!({"conversation": chat});
+    rig.c.call("chat_open", back).await.unwrap();
+    rig.state(sent, "read").await;
+    assert_eq!(given(&rig, "which port?"), 1);
 }
 
 /// The whole road from an agent's shell: it sees the crewmate of this computer beside the agents, asks it by name and

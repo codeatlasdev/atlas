@@ -414,8 +414,12 @@ async fn send(hub: &Arc<Hub>, m: &Message, conversation: &str, client_id: String
         atlas_core::progress::Failure::Coded(c) => c.code.to_string(),
         atlas_core::progress::Failure::Text(_) => "chat.error".into(),
     };
-    // Busy or updating passes; the rest is said to the sender.
-    if code != "chat.busy" && code != "chat.upgrading" && (!steer || m.tries >= 3) {
+    // Busy, updating or moving to a terminal passes; the rest is said to the sender.
+    let passes = matches!(
+        code.as_str(),
+        "chat.busy" | "chat.upgrading" | "chat.released"
+    );
+    if !passes && (!steer || m.tries >= 3) {
         hub.mail
             .with(hub, |s| end(hub, s, &m.id, State::Refused, Some(&code)));
     } else {

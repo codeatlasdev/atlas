@@ -6,16 +6,16 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
-use super::adapter::{self, Adapter, AdapterRef, HelperWay};
+use super::adapter::{self, Adapter, AdapterRef};
 use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
 use super::pictures;
-use super::record::{self, Record, SendState, Tell, Unreadable};
+use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{
-    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, models, sessions, upload,
+    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, midway, models, sessions, upload,
 };
 use crate::server::Hub;
 use atlas_core::progress::Failure;
@@ -149,7 +149,7 @@ fn view(inner: &Inner) -> Value {
     v
 }
 
-fn check_message(client_id: &str, text: &str, images: usize) -> Result<(), Failure> {
+pub(super) fn check_message(client_id: &str, text: &str, images: usize) -> Result<(), Failure> {
     if client_id.is_empty() || (text.trim().is_empty() && images == 0) {
         return Err(fail(
             error::EMPTY,
@@ -217,12 +217,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             cwd,
             session_id,
             peek,
-        } => {
-            // Bringing a session in reads a whole file and writes the thread.
-            let (hub, origin) = (hub.clone(), origin.to_string());
-            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek, &origin))
-                .await
-        }
+        } => open_blocking(hub, conversation, agent, cwd, session_id, peek, origin).await,
         Cmd::ChatTrust {
             dir,
             agent,
@@ -246,18 +241,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             client_id,
             helper,
             text,
-        } => {
-            tell(
-                hub,
-                &conversation,
-                Tell {
-                    client_id,
-                    helper,
-                    text,
-                },
-            )
-            .await
-        }
+        } => midway::tell(hub, &conversation, [client_id, helper, text]).await,
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
         Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
         Cmd::ChatAside {
@@ -317,6 +301,20 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             delete,
         } => lifecycle::close(hub, &conversation, delete).await,
     }
+}
+
+/// [`open`] off the runtime: bringing a session in reads a whole file and writes the thread.
+async fn open_blocking(
+    hub: &Arc<Hub>,
+    conversation: Option<String>,
+    agent: Option<String>,
+    cwd: Option<PathBuf>,
+    session_id: Option<String>,
+    peek: bool,
+    origin: &str,
+) -> Answered {
+    let (hub, origin) = (hub.clone(), origin.to_string());
+    off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek, &origin)).await
 }
 
 fn open(
@@ -653,59 +651,6 @@ fn steer(
         inner.queue_changed(cx.hub);
         Ok(json!({"state": "accepted"}))
     })
-}
-
-/// How long the engine's word on a helper's message is waited for before it is only `accepted`; under the client's
-/// deadline.
-const TELL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-
-async fn tell(hub: &Arc<Hub>, conversation: &str, tell: Tell) -> Answered {
-    check_message(&tell.client_id, &tell.text, 0)?;
-    let id = tell.client_id.clone();
-    let chat = chat(hub, conversation)?;
-    let told = chat.with(hub, |inner, cx, out| {
-        released(inner)?;
-        // Said twice, taken once; a refused one may be said again.
-        if inner
-            .record
-            .state_of(&tell.client_id)
-            .is_none_or(|s| s == SendState::NotSent)
-        {
-            if inner.adapter.capabilities().helpers != HelperWay::Direct {
-                return Err(error::unsupported(&inner.record.agent, "tell a helper"));
-            }
-            if inner.engine.is_none() || !inner.background.contains(&tell.helper) {
-                return Err(error::helper_gone(conversation));
-            }
-            inner.tell(cx.hub, tell, out)?;
-        }
-        Ok(inner.told.clone())
-    })?;
-    let state = || {
-        let mut inner = chat.inner.lock();
-        if inner.engine.is_none() {
-            inner.drop_tells(hub);
-        }
-        inner.record.state_of(&id)
-    };
-    let answered = async {
-        loop {
-            let woken = told.notified();
-            tokio::pin!(woken);
-            // Before the look, so that an answer between the two is not missed.
-            woken.as_mut().enable();
-            let now = state();
-            if now != Some(SendState::Accepted) {
-                return now;
-            }
-            woken.await;
-        }
-    };
-    match tokio::time::timeout(TELL_WAIT, answered).await {
-        Ok(Some(SendState::NotSent)) => Err(error::helper_gone(conversation)),
-        Ok(Some(state)) => Ok(json!({"state": state.name()})),
-        _ => Ok(json!({"state": "accepted"})),
-    }
 }
 
 fn queue(hub: &Arc<Hub>, conversation: &str, op: QueueOp) -> Answered {

@@ -3,6 +3,7 @@
  * `chat_peek` pushes. Opening reads hostd's record only; nothing is polled and nothing is sent twice. Plain TypeScript:
  * `onchange` tells the view, and `call` is the host, so tests drive it with recorded wire shapes.
  */
+import { HelperWords } from "./helperWords.ts";
 import { applyPeek } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Attachment } from "#lib/chat/draft.ts";
@@ -73,12 +74,11 @@ export class Conversation extends ConversationThread {
 	asides: Aside[] = [];
 	turns: TurnData[] = [];
 
+	readonly helpers: HelperWords;
 	#outbox: Outbox;
 	#syncing: Raw[] | undefined;
 	/** Said into the running turn, and not in hostd's hands yet. */
 	#steering = new Map<string, string>();
-	/** The id of each helper message not settled yet, so the same words pressed again are never written twice. */
-	#telling = new Map<string, string>();
 	/** What the folder has to be trusted for, while a message waits on it. */
 	#trust: { digest: string; dir: string; card: NonNullable<TurnInput["trust"]> } | undefined;
 	#trusting = false;
@@ -102,6 +102,7 @@ export class Conversation extends ConversationThread {
 	) {
 		super(words);
 		this.#outbox = new Outbox(id, call, store, pause);
+		this.helpers = new HelperWords(this, this.#outbox, (e) => words.offline(e));
 	}
 
 	protected taken(id: string) {
@@ -641,36 +642,6 @@ export class Conversation extends ConversationThread {
 		} finally {
 			this.#publish();
 		}
-	}
-
-	/** Words for one helper that runs (`capabilities.helpers: direct`). Throws what hostd refused. */
-	async tell(helper: string, text: string): Promise<string> {
-		const key = `${helper}\n${text}`;
-		const client_id = this.#telling.get(key) ?? crypto.randomUUID();
-		this.#telling.set(key, client_id);
-		try {
-			const args = { conversation: this.id, client_id, helper, text };
-			const r = await this.#outbox.ask<{ state: string }>("chat_tell", args);
-			this.#telling.delete(key);
-			return r.state;
-		} catch (e) {
-			if (!this.words.offline(e)) this.#telling.delete(key);
-			throw e;
-		}
-	}
-
-	/** Words for the main agent to act on now: into the running answer where the engine can, else after it. */
-	async passOn(text: string): Promise<"given" | "queued" | "stuck"> {
-		if (this.capabilities.steer && this.running !== undefined) {
-			await this.steer(text);
-			return "given";
-		}
-		const queued = this.running !== undefined || this.queue.length > 0;
-		const id = crypto.randomUUID();
-		await this.send(text, [], id);
-		const held = this.#outbox.unsent.get(id);
-		if (held && held.state !== "taken") return "stuck";
-		return queued ? "queued" : "given";
 	}
 
 	async sendNow(q: Queued): Promise<void> {

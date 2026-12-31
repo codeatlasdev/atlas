@@ -27,6 +27,7 @@ mod journal;
 mod lifecycle;
 mod marks;
 mod menu;
+mod midway;
 mod models;
 mod omp;
 mod opencode;
@@ -52,6 +53,8 @@ mod tests_acp;
 mod tests_aside;
 #[cfg(all(test, unix))]
 mod tests_faults;
+#[cfg(all(test, unix))]
+mod tests_helpers;
 #[cfg(all(test, unix))]
 mod tests_marks;
 #[cfg(all(test, unix))]

@@ -358,39 +358,8 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             return Ok(sent);
         }
         let parent = checked(store, &put, &from)?;
-        let mut rows = directory::rows(hub, store, None);
-        // A chat nobody used in a day is not listed, and is still written to and answered by its name.
-        let named = put
-            .to
-            .as_deref()
-            .or(parent.as_ref().map(|q| q.from.name.as_str()));
-        if let Some(who) = named
-            && !rows.iter().any(|r| r.name == who)
-        {
-            rows.extend(directory::unlisted_chat(hub, store, who));
-        }
-        let (to, row) = match &sender {
-            // What it may not see it may not write to, and no refusal says it exists.
-            Sender::Crewmate(_, sees) => {
-                let seen: Vec<Row> = rows
-                    .iter()
-                    .filter(|r| sees.contains(&r.key))
-                    .cloned()
-                    .collect();
-                addressee(hub, store, &seen, &put, parent.as_ref())
-                    .map_err(|_| no_such_name(put.to.as_deref().unwrap_or_default()))?
-            }
-            // It opens a talk only with what it was told of; an answer goes back where its question came from.
-            Sender::Far(_, sees) if parent.is_none() => {
-                let seen: Vec<Row> = rows
-                    .iter()
-                    .filter(|r| sees.contains(&r.key))
-                    .cloned()
-                    .collect();
-                addressee(hub, store, &seen, &put, None)?
-            }
-            _ => addressee(hub, store, &rows, &put, parent.as_ref())?,
-        };
+        let rows = rows_with_named(hub, store, &put, parent.as_ref());
+        let (to, row) = seen_addressee(hub, store, &sender, &rows, &put, parent.as_ref())?;
         if to.is(&from) {
             return Err(refusal(
                 "own",
@@ -451,6 +420,44 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
         person_spoke(hub, put.to.as_deref(), now);
     }
     out
+}
+
+/// The directory, with the chat this message names when it was left out: one nobody used in a day is still written to
+/// and answered by its name.
+fn rows_with_named(hub: &Hub, store: &mut Store, put: &Put, parent: Option<&Message>) -> Vec<Row> {
+    let mut rows = directory::rows(hub, store, None);
+    let named = put.to.as_deref().or(parent.map(|q| q.from.name.as_str()));
+    if let Some(who) = named
+        && !rows.iter().any(|r| r.name == who)
+    {
+        rows.extend(directory::unlisted_chat(hub, store, who));
+    }
+    rows
+}
+
+/// [`addressee`], among what this sender may write to.
+fn seen_addressee(
+    hub: &Hub,
+    store: &mut Store,
+    sender: &Sender,
+    rows: &[Row],
+    put: &Put,
+    parent: Option<&Message>,
+) -> Result<(Party, Option<Row>), Failure> {
+    let only = |sees: &[String]| -> Vec<Row> {
+        rows.iter()
+            .filter(|r| sees.contains(&r.key))
+            .cloned()
+            .collect()
+    };
+    match sender {
+        // What it may not see it may not write to, and no refusal says it exists.
+        Sender::Crewmate(_, sees) => addressee(hub, store, &only(sees), put, parent)
+            .map_err(|_| no_such_name(put.to.as_deref().unwrap_or_default())),
+        // It opens a talk only with what it was told of; an answer goes back where its question came from.
+        Sender::Far(_, sees) if parent.is_none() => addressee(hub, store, &only(sees), put, None),
+        _ => addressee(hub, store, rows, put, parent),
+    }
 }
 
 /// Whether `m` is the one answer to a question: by the one it was asked of, to the one that asked. What each of the two

@@ -597,8 +597,8 @@
 			engine={label}
 			way={v(() => c.capabilities.helpers)}
 			{offline}
-			tell={(id, text) => c.tell(id, text)}
-			passOn={(text) => c.passOn(text)}
+			tell={(id, text) => c.helpers.tell(id, text)}
+			passOn={(text) => c.helpers.passOn(text)}
 			onopen={(id) => (opened = id)}
 			onback={() => (opened = undefined)}
 		/>

@@ -128,9 +128,15 @@ export async function launch(): Promise<Browser> {
 				};
 			};
 
+			let been = false;
 			return {
-				// The page is served from this machine: a load this long is a navigation WebKit dropped (`run.ts` asks again).
-				goto: (url) => answered("goto", view.navigate(url), 20_000),
+				async goto(url) {
+					// What the page before still loads fails as it is left, and no event tells it so: it is told here (`main.ts`).
+					if (been) await run("window.__left = true");
+					been = true;
+					// The page is served from this machine: a load this long is a navigation WebKit dropped (`run.ts` asks again).
+					await answered("goto", view.navigate(url), 20_000);
+				},
 				async waitForGlobal(name, timeoutMs) {
 					const deadline = Date.now() + timeoutMs;
 					while (!(await run<boolean>(`${JSON.stringify(name)} in window`))) {

@@ -1,7 +1,7 @@
 import { scene } from "../scene.ts";
 
 const NODE = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-const created = {
+export const created = {
 	invite: {
 		id: "i-1",
 		role: "operator",

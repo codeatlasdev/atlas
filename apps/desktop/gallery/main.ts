@@ -11,8 +11,10 @@ import { lines, STATES, transform, type State } from "./states.ts";
 
 // The runner hears the console only: an uncaught error is said there too, and every error with its stack.
 const said = console.error.bind(console);
-console.error = (...args: unknown[]) =>
+console.error = (...args: unknown[]) => {
+	if (window.__left) return;
 	said(args.map((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v))).join(" "));
+};
 addEventListener("error", (e) => console.error(e.error ?? e.message));
 addEventListener("unhandledrejection", (e) => {
 	console.error("Unhandled Promise Rejection:", e.reason);
@@ -172,6 +174,8 @@ if (query.has("fixtures")) {
 
 declare global {
 	interface Window {
+		/** The runner is going to another page: the downloads this one had open fail, which says nothing about it. */
+		__left?: boolean;
 		__fixtures(html: string, then?: string): Promise<ReturnType<typeof probe.layout>>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;

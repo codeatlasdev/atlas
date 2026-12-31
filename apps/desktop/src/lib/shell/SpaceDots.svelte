@@ -8,7 +8,7 @@
 	import AddTile from "#lib/shell/side/AddTile.svelte";
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
 	import { ChevronDown, ChevronLeft, ChevronRight } from "@lucide/svelte";
-	import { onMount, tick } from "svelte";
+	import { tick } from "svelte";
 	import { EDGE, revealAt } from "./dock.ts";
 	import { projectMenuItems } from "./projectMenu.ts";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
@@ -66,9 +66,12 @@
 		const i = named ? shell.spaceIds.indexOf(named.id) : -1;
 		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
 	});
-	/** The signs over the icons, loaded once the strip stands: the app opens without them. */
+	/** The signs over the icons, loaded once the strip stands and has one: the app opens without them. */
 	let live = $state.raw<typeof import("./Signs.svelte")>();
-	onMount(() => void import("./Signs.svelte").then((s) => (live = s)));
+	const some = $derived(shell.spaces.length > 0);
+	$effect(() => {
+		if (some) void import("./Signs.svelte").then((s) => (live = s));
+	});
 	/** What happens in a project, in words. */
 	const doing = (id: string) => live?.wordsOf(id) ?? [];
 	/** A project on another computer is never named as if it were here. */

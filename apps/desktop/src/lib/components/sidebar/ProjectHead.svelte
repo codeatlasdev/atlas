@@ -30,8 +30,7 @@
 	const open = $derived(!!sidebar.openRepos[r.id]);
 	/** The "+" inside the row is its own control: it never opens the project. */
 	const fromAdd = (e: Event) => e.target instanceof Element && !!e.target.closest(".add");
-	/** The `…` button: right-click on the row opens the same menu through it. */
-	let menuTrigger: HTMLButtonElement | undefined = $state();
+	let menu: RowMore | undefined = $state();
 
 	/** The open project's name is its page; another project is switched to, as always. */
 	const page = $derived(active && ws.view === "project");
@@ -56,7 +55,7 @@
 	aria-label={active ? r.name : m.sidebar_project_head_open({ name: r.name })}
 	oncontextmenu={(e) => {
 		e.preventDefault();
-		if (!fromMenu(e)) menuTrigger?.click();
+		if (!fromMenu(e)) menu?.openAt(e);
 	}}
 	onmouseenter={() => (sidebar.hovered = r.id)}
 	onmouseleave={() => sidebar.hovered === r.id && (sidebar.hovered = null)}
@@ -121,7 +120,7 @@
 			<Plus size={13} />
 		</button>
 	{/if}
-	<RowMore label={m.shell_project_header_project_menu()} class="hover-btn" bind:el={menuTrigger}>
+	<RowMore label={m.shell_project_header_project_menu()} class="hover-btn" bind:this={menu}>
 		{#snippet icon()}<Ellipsis size={13} />{/snippet}
 		<RowMenu p={r} {w} {onAgent} />
 	</RowMore>

@@ -233,6 +233,12 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "settings-capture",
 		rule: "way-out",
+		file: "LoadError.svelte",
+		reason: "the error fills the page; the Settings dialog around it has navigation to leave",
+	},
+	{
+		scene: "settings-capture",
+		rule: "way-out",
 		file: "",
 		reason:
 			"the page alone says why it is empty; the Settings dialog around it has the navigation and the close button",

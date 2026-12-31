@@ -247,13 +247,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{
-		scene: "crewmate",
-		rule: "dead-control",
-		file: "WorkspaceEmpty.svelte",
-		selector: "Add a server",
-		reason: "it opens the onboarding, which the app's layout mounts and this scene does not",
-	},
-	{
 		scene: "files",
 		rule: "crash",
 		file: "Explorer.svelte",

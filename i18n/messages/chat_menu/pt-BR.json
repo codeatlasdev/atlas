@@ -19,6 +19,7 @@
 			}
 		}
 	],
+	"chat_menu_changes_none": "Tudo já está com commit",
 	"chat_menu_commands": "Comandos",
 	"chat_menu_compact": "Resumir a conversa para liberar espaço",
 	"chat_menu_engine": "Comandos do {engine}",

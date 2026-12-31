@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "06cc7562c950d3dcfe68be10f629b66a14912b53"
+source_sha: "f4af12134e30dce56304d63a8a2731448120eaf3"
 translation: machine
 ---
 
@@ -190,7 +190,7 @@ O Mac gratuito do GitHub tem 3 núcleos, às vezes faz a versão esperar por uma
 
 O CircleCI não guarda **nenhum secret**: nem certificado da Apple, nem token, e a deploy key é só de leitura. O que ele pode fazer é compilar, então um CircleCI invadido poderia entregar outros binários, assim como um runner invadido do GitHub; a assinatura diz quem lançou o app, não onde ele foi compilado. Para compilar só no GitHub, pare de compilar o projeto no CircleCI (configurações do projeto): a próxima versão avisa e segue em frente.
 
-O plano gratuito tem 30.000 créditos de macOS por mês, 200 por minuto no `m4pro.medium`: 150 minutos. Ensaie com um branch chamado `ci/mac-build…`; nenhum outro push o inicia.
+Um build leva cerca de 8 minutos e 1.660 créditos (200 por minuto no `m4pro.medium`). O plano gratuito tem 30.000 por mês para a organização inteira, então os outros projetos dela gastam do mesmo total. Ensaie com um branch chamado `ci/mac-build…`; nenhum outro push o inicia.
 
 ```bash
 bun scripts/circleci-mac.ts <full sha> --out mac --minutes 0 --json    # is there a build of this commit? downloads it

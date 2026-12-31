@@ -6,6 +6,8 @@
 //                                                          ships. Symbol names stay, file:line moves to the .debug file
 //   bun scripts/symbols.ts verify-stripped <binary>...     exit 1 when a binary still carries debug info (ELF: .debug_*
 //                                                          sections; Mach-O: a __DWARF segment; PE: .debug_* sections)
+//   bun scripts/symbols.ts verify-dsym <binary>...         exit 1 unless <binary>.dSYM lies beside each binary and is of
+//                                                          that very build (macOS: the same Mach-O UUID)
 //   bun scripts/symbols.ts resolve <crash.toml> <symbols>  print one line per frame of a crash report:
 //                                                          <frame> <function> <file:line>
 //                                                          <symbols> is a directory of <build-id>.debug files (the
@@ -67,6 +69,23 @@ function verifyStripped(binaries: string[]): number {
   return bad;
 }
 
+const uuids = (path: string) => [...output(["dwarfdump", "--uuid", path]).matchAll(/^UUID: (\S+)/gm)].map((m) => m[1]).sort().join(" ");
+
+function verifyDsym(binaries: string[]): number {
+  let bad = 0;
+  for (const bin of binaries) {
+    if (!isFile(bin)) die(`not a file: ${bin}`);
+    const [built, symbols] = [uuids(bin), uuids(`${bin}.dSYM`)];
+    if (built && built === symbols) {
+      console.log(`symbols of ${bin}: ${symbols}`);
+      continue;
+    }
+    console.error(`symbols: ${bin}.dSYM ${symbols ? `is of the build ${symbols}, not ${built}` : "holds no symbols (missing, or a link to a directory that is not here)"}`);
+    bad = 1;
+  }
+  return bad;
+}
+
 function resolve(report: string, symbols: string) {
   if (!isFile(report)) die(`not a file: ${report}`);
   const text = readFileSync(report, "utf8");
@@ -105,7 +124,10 @@ if (command === "extract") {
 } else if (command === "verify-stripped") {
   if (args.length === 0) die("usage: symbols.ts verify-stripped <binary>...");
   process.exit(verifyStripped(args));
+} else if (command === "verify-dsym") {
+  if (args.length === 0) die("usage: symbols.ts verify-dsym <binary>...");
+  process.exit(verifyDsym(args));
 } else if (command === "resolve") {
   if (args.length !== 2) die("usage: symbols.ts resolve <crash.toml> <symbols dir | .debug file>");
   resolve(args[0]!, args[1]!);
-} else die("usage: symbols.ts extract|split <binary> <outdir> | verify-stripped <binary>... | resolve <crash.toml> <symbols>");
+} else die("usage: symbols.ts extract|split <binary> <outdir> | verify-stripped|verify-dsym <binary>... | resolve <crash.toml> <symbols>");

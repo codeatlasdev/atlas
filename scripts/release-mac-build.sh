@@ -35,9 +35,9 @@ for b in atlas atlas-desktop; do
   strip -S "$R/$b"
 done
 bun scripts/symbols.ts verify-stripped "$R/atlas" "$R/atlas-desktop"
-dwarfdump --uuid "$R/atlas" "$R/atlas-desktop"
-ls -ld "$R/atlas" "$R/atlas-desktop" "$R"/*.dSYM
+bun scripts/symbols.ts verify-dsym "$R/atlas" "$R/atlas-desktop"
 
 git rev-parse HEAD > "$R/COMMIT"
-(cd "$R" && tar czf "$OUT/atlas-macos-unsigned.tgz" COMMIT sbom.cdx.json atlas atlas-desktop ./*.dSYM)
+# -h: cargo leaves each .dSYM as a link into its build directory, and the archive must hold what it points at.
+(cd "$R" && tar czhf "$OUT/atlas-macos-unsigned.tgz" COMMIT sbom.cdx.json atlas atlas-desktop atlas.dSYM atlas-desktop.dSYM)
 ls -l "$OUT/atlas-macos-unsigned.tgz"

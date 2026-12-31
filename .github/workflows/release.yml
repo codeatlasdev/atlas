@@ -207,12 +207,14 @@ jobs:
         run: |
           R=target/aarch64-apple-darwin/release
           mkdir -p "$R" dist
+          rm -rf "$R/atlas.dSYM" "$R/atlas-desktop.dSYM" # links, when they were compiled here
           tar xzf mac/atlas-macos-unsigned.tgz -C "$R"
           if [ "$(cat "$R/COMMIT")" != "$(git rev-parse HEAD)" ]; then
             echo "::error::the macOS binaries were compiled from $(cat "$R/COMMIT"), this release is $(git rev-parse HEAD)"
             exit 1
           fi
           bun scripts/symbols.ts verify-stripped "$R/atlas" "$R/atlas-desktop"
+          bun scripts/symbols.ts verify-dsym "$R/atlas" "$R/atlas-desktop"
           for b in atlas atlas-desktop; do
             if [ "$(lipo -archs "$R/$b")" != arm64 ]; then echo "::error::$b is not arm64"; exit 1; fi
           done
@@ -384,15 +386,9 @@ jobs:
           cp target/aarch64-apple-darwin/release/atlas dist/
           chmod +x dist/atlas
           # The release's symbols: the .dSYM bundles, named by the build's UUID inside (`atlas version` prints it).
-          if ls -d target/aarch64-apple-darwin/release/*.dSYM >/dev/null 2>&1; then
-            (cd target/aarch64-apple-darwin/release && tar czf "$OLDPWD/dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" ./*.dSYM)
-            # From inside dist/: the .sha256 names the file, not dist/<file> (`shasum -c` runs next to the file).
-            (cd dist && shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz.sha256")
-            echo "symbols archive:"; tar tzf "dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" | head -8
-            ls -l dist/ "${BUNDLE:-target/aarch64-apple-darwin/release/bundle}"/dmg/*.dmg 2>/dev/null || true
-          else
-            echo "::warning::no .dSYM was produced: this release has no symbols for macOS"
-          fi
+          (cd target/aarch64-apple-darwin/release && tar czf "$OLDPWD/dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" atlas.dSYM atlas-desktop.dSYM)
+          # From inside dist/: the .sha256 names the file, not dist/<file> (`shasum -c` runs next to the file).
+          (cd dist && shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz.sha256")
           cd dist
           tar czf "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz" atlas
           shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz.sha256"

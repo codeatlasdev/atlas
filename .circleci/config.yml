@@ -6,7 +6,7 @@ version: 2.1
 # binaries are compiled"). Everything else is .github/workflows.
 #
 # It runs for a release tag, for the daily release's candidate and for a rehearsal (`ci/mac-build*`), never for another
-# push: the free plan has 30,000 credits a month for macOS, 200 a minute.
+# push: the organization has 30,000 free credits a month for all its projects, and a build takes about 1,660.
 
 jobs:
   macos-binaries:

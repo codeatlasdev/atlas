@@ -188,7 +188,7 @@ GitHub's free Mac has 3 cores, sometimes makes a release wait for a machine, and
 
 CircleCI holds **no secret**: no Apple certificate, no token, and a read-only deploy key. What it can do is compile, so a CircleCI that was itself broken into could hand over other binaries, as a broken GitHub runner could; the signature says who released the app, not where it was compiled. To compile on GitHub only, stop building the project in CircleCI (Project settings): the next release says so and goes on.
 
-The free plan has 30,000 macOS credits a month, 200 a minute on `m4pro.medium`: 150 minutes. Rehearse it with a branch named `ci/mac-build…`; no other push starts it.
+A build takes about 8 minutes and 1,660 credits (200 a minute on `m4pro.medium`). The free plan has 30,000 a month for the whole organization, so its other projects spend from the same pool. Rehearse it with a branch named `ci/mac-build…`; no other push starts it.
 
 ```bash
 bun scripts/circleci-mac.ts <full sha> --out mac --minutes 0 --json    # is there a build of this commit? downloads it

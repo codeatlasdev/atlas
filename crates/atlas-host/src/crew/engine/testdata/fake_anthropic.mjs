@@ -51,7 +51,9 @@ http
         };
         fs.appendFileSync(log, JSON.stringify(entry) + "\n");
       }
-      const call = agent ? calls[done] : undefined;
+      // A question beside the turn (`/btw`) carries the turn's tools and calls none: its answer is words of its own.
+      const beside = JSON.stringify(j.messages?.at(-1) ?? "").includes("BESIDE:");
+      const call = agent && !beside ? calls[done] : undefined;
       if (call && again) await new Promise((r) => setTimeout(r, retry));
       // A call that says when: `after_ms` makes the "model" take that long to ask for it.
       if (call?.after_ms) await new Promise((r) => setTimeout(r, call.after_ms));
@@ -66,7 +68,7 @@ http
         sse(res, "content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
       } else {
         sse(res, "content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } });
+        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: beside ? "answered beside" : "done" } });
       }
       sse(res, "content_block_stop", { index: 0 });
       sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: used ? used.output : 1 } });

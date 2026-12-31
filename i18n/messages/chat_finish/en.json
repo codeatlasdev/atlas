@@ -45,6 +45,7 @@
 	"chat_finish_no_diff": "The change could not be read",
 	"chat_finish_now": "The file now, compared with git",
 	"chat_finish_open_file": "Open file",
+	"chat_finish_output": "What the command printed",
 	"chat_finish_passed": "Passed",
 	"chat_finish_review": "Review changes",
 	"chat_finish_send_held": [

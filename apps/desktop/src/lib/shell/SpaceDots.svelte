@@ -86,12 +86,17 @@
 		[roving, shell.activeId].find((id) => id && shell.spaceIds.includes(id)) ?? shell.spaceIds[0],
 	);
 
+	/** The room at each end of the line, as `.spaces` has it. */
+	const PAD = 4;
 	let scroller: HTMLElement | undefined = $state();
 	let more = $state({ left: false, right: false });
 	let overflows = $state(false);
 
 	function measure(el: HTMLElement) {
-		const { scrollLeft, scrollWidth, clientWidth } = el;
+		const { scrollLeft, clientWidth } = el;
+		const last = el.lastElementChild as HTMLElement | null;
+		// Where the icons are laid out: one that is held is drawn elsewhere, and `scrollWidth` counts it there.
+		const scrollWidth = last ? last.offsetLeft + last.offsetWidth + PAD : 0;
 		more = edgesOf({ scrollLeft, scrollWidth, clientWidth, overflowX: "auto", own: false });
 		const next = scrollWidth - clientWidth > 1;
 		if (next === overflows) return;

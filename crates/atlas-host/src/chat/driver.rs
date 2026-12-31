@@ -300,6 +300,14 @@ pub(crate) fn notice(out: &mut Outs, code: &str, params: &[(&str, &str)]) {
     }));
 }
 
+/// What a command of the engine printed (`/usage`): shown as that, never as something the agent said.
+pub(crate) fn printed(out: &mut Outs, text: &str) {
+    let text = text.trim_matches('\n').trim_end();
+    if !text.is_empty() {
+        notice(out, "command_output", &[("text", cap(text))]);
+    }
+}
+
 /// One line naming what a call acts on.
 pub(crate) fn summary_of(input: &Value) -> Option<String> {
     let text = match input {

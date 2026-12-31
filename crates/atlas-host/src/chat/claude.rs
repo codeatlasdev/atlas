@@ -13,7 +13,7 @@ use super::adapter::{Adapter, Capabilities};
 use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, delta, kept, message, notice, num, pictures, summary_of, text,
+    Setting, Unsupported, delta, kept, message, notice, num, pictures, printed, summary_of, text,
     tool_ended, tool_started, write,
 };
 use super::menu;
@@ -52,6 +52,9 @@ pub(crate) struct Claude {
     /// Settings asked and not yet confirmed, by request id.
     setting: HashMap<String, (Setting, String)>,
     interrupted: bool,
+    /// What claude wrote itself, with no model: a command's output, or why the turn failed. The `result` says which.
+    #[serde(default)]
+    own: String,
     /// The side question being answered: the request that asks it, and its id.
     #[serde(default)]
     aside: Option<(String, String)>,
@@ -354,6 +357,9 @@ impl Claude {
 
     fn assistant(&mut self, v: &Value, out: &mut Outs) {
         let parent = v["parent_tool_use_id"].as_str();
+        if v["message"]["model"] == "<synthetic>" && parent.is_none() {
+            self.own = text(&v["message"]["content"][0]["text"]).into();
+        }
         for block in v["message"]["content"].as_array().into_iter().flatten() {
             if block["type"] != "tool_use" {
                 continue;
@@ -520,6 +526,10 @@ impl Claude {
                     cancelled,
                 )));
             }
+        }
+        let own = std::mem::take(&mut self.own);
+        if !stopped && v["is_error"] != true {
+            printed(out, &own);
         }
         out.push_back(Out::Turn(if stopped {
             Outcome::Stopped

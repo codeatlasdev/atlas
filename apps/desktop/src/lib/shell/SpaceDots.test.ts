@@ -69,13 +69,24 @@ function strip(projects, { idle = [], selected = null, width = 0, content = 0 } 
 	store.projects = projects;
 	store.selected = selected;
 	ws.doc.worktrees = idle.map((id) => ({ id, name: id, lastActivityAt: Date.now() - 30 * DAY }));
-	// happy-dom lays nothing out: the scroller's size is given.
-	const sizes = { clientWidth: width, scrollWidth: content };
+	// happy-dom lays nothing out: the scroller's size is given, and the last tab ends where the content does.
+	const sizes = {
+		clientWidth: () => width,
+		// An icon that is held grows what scrolls, as in a browser.
+		scrollWidth: (el) => content + (el.querySelector("[style*=translate]") ? 60 : 0),
+		offsetWidth: () => 48,
+		offsetLeft: (el) => (el.nextElementSibling ? 0 : content - 52),
+	};
 	const real = Object.fromEntries(
 		Object.keys(sizes).map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)]),
 	);
 	for (const [k, v] of Object.entries(sizes))
-		Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get: () => v });
+		Object.defineProperty(HTMLElement.prototype, k, {
+			configurable: true,
+			get() {
+				return v(this);
+			},
+		});
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(SpaceDots, { target }));
@@ -212,6 +223,19 @@ test("every scroll position with more on a side has a mark on that side, and no 
 			flushSync(() => scroller.dispatchEvent(new Event("scroll")));
 			expect({ at, left: mark("left"), right: mark("right") }).toEqual({ at, left: at > 1, right: at < 599 });
 		}
+	} finally {
+		t.done();
+	}
+});
+
+// Dropped anywhere, the last icon of a line that fits stayed faded behind an arrow that led nowhere.
+test("an icon held past the end of a line that fits does not make it look cut", () => {
+	const t = strip([project("a"), project("b"), project("c")], { selected: "a", width: 160, content: 160 });
+	try {
+		const scroller = t.target.querySelector<HTMLElement>("[role=tablist]")!;
+		t.tabs()[2]!.style.transform = "translateX(60px)";
+		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
+		expect(t.target.querySelector("button[data-more]")).toBeNull();
 	} finally {
 		t.done();
 	}

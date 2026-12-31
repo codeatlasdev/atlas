@@ -12,6 +12,7 @@
 	import AnswerRow from "./AnswerRow.svelte";
 	import { answerKeys, createKept } from "./answers.ts";
 	import ApprovalCard from "./ApprovalCard.svelte";
+	import CommandOutput from "./CommandOutput.svelte";
 	import CallRow from "./CallRow.svelte";
 	import ChildRow from "./ChildRow.svelte";
 	import ErrorNote from "./ErrorNote.svelte";
@@ -214,6 +215,8 @@
 			onpick={actions.pick && ((k) => actions.pick!(turn, k))}
 			onpickmany={actions.pickMany && ((keys) => actions.pickMany!(turn, keys))}
 		/>
+	{:else if b.kind === "notice" && b.item.code === "command_output"}
+		<CommandOutput text={b.item.params.text ?? ""} />
 	{:else if b.kind === "notice"}
 		<div class="notice">{noticeText(b.item.code, b.item.params)}</div>
 	{:else if b.kind === "plan"}

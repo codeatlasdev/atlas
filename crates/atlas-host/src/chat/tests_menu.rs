@@ -269,3 +269,51 @@ fn the_apps_fixture_is_what_hostd_answers() {
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(kept, real, "stale fixture: run with UPDATE_FIXTURES=1");
 }
+
+// `/usage` ran and the chat showed nothing: what omp 19.9.0 and claude 2.1.358 really print for a command of their own
+// (`testdata/printed.json`, recorded 2026-12-30) is shown, before the turn ends and as nobody's words.
+#[test]
+fn what_a_command_of_the_engine_prints_is_shown_and_is_not_a_message() {
+    let all: Value = serde_json::from_str(include_str!("testdata/printed.json")).unwrap();
+    for (agent, first) in [("claude", "Estimated cost:"), ("omp", "ai-memory | http")] {
+        let mut d = driver_of(agent);
+        let mut out = driver::Outs::new();
+        d.line(&json!({"type": "ready"}), &mut out);
+        d.prompt(&message("/usage"), &mut out);
+        out.clear();
+        for line in all[agent].as_array().unwrap() {
+            d.line(line, &mut out);
+        }
+        let events = json!(
+            out.iter()
+                .filter_map(|o| match o {
+                    Out::Event(e) => Some(json!(e)),
+                    Out::Turn(end) => Some(json!(format!("{end:?}"))),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(events[0]["code"], "command_output", "{agent}: {events}");
+        let text = events[0]["params"]["text"].as_str().unwrap();
+        assert!(text.starts_with(first), "{agent}: {text}");
+        assert_eq!(events[1], "Done", "{agent}: {events}");
+        assert!(!events.to_string().contains("\"message\""), "{events}");
+    }
+}
+
+// The same frame is how claude says why a turn failed: that is said once, as the failure.
+#[test]
+fn what_claude_writes_of_a_failure_is_not_shown_as_a_commands_output() {
+    let mut claude = driver_of("claude");
+    let mut out = driver::Outs::new();
+    let words = "API Error: 500";
+    let said = json!({"type": "assistant", "parent_tool_use_id": null, "message":
+        {"model": "<synthetic>", "content": [{"type": "text", "text": words}]}});
+    claude.line(&said, &mut out);
+    claude.line(
+        &json!({"type": "result", "is_error": true, "result": words}),
+        &mut out,
+    );
+    assert!(out.contains(&Out::Turn(driver::Outcome::Failed(words.into()))));
+    assert!(!out.iter().any(|o| matches!(o, Out::Event(_))), "{out:?}");
+}

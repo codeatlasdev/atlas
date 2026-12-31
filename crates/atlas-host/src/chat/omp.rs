@@ -12,8 +12,8 @@ use super::adapter::{Adapter, Capabilities};
 use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
-    tool_started, write,
+    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, printed, text,
+    tool_ended, tool_started, write,
 };
 use super::menu;
 use super::trust::Source;
@@ -623,6 +623,7 @@ impl Driver for Omp {
                 }));
                 self.command(out, json!({"type": "get_state"}));
             }
+            "command_output" => printed(out, text(&v["text"])),
             "auto_compaction_start" => notice(out, "compaction", &[]),
             "auto_retry_start" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: text(&v["errorMessage"]).into(),

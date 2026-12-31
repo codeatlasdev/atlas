@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::adapter::{Adapter, Capabilities};
+use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
     Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text, tool_ended,
@@ -39,6 +40,11 @@ pub(crate) struct Omp {
     prompt: Option<String>,
     steers: Vec<String>,
     setting: HashMap<String, (Setting, String)>,
+    /// The side question being answered: its id, and all of it while omp is not ready.
+    #[serde(default)]
+    aside: Option<String>,
+    #[serde(default)]
+    aside_waits: Option<Asked>,
 }
 
 pub(crate) struct OmpAdapter;
@@ -102,6 +108,7 @@ impl Adapter for OmpAdapter {
             effort: true,
             modes: true,
             terminal: true,
+            aside: true,
         }
     }
 
@@ -165,9 +172,36 @@ impl Omp {
         ] {
             self.command(out, frame);
         }
+        if let Some(asked) = self.aside_waits.take() {
+            self.btw(&asked, out);
+        }
         if let Some(m) = self.pending.take() {
             self.prompt(&m, out);
         }
+    }
+
+    fn btw(&mut self, asked: &Asked, out: &mut Outs) {
+        self.command(
+            out,
+            json!({"type": "btw", "question": asked.words(), "inject": false}),
+        );
+    }
+
+    fn aside_ends(&mut self, told: Told, out: &mut Outs) {
+        if let Some(id) = self.aside.take() {
+            out.push_back(Out::Aside(id, told));
+        }
+    }
+
+    /// One runs at a time, and only this driver asks: a record that ends is of the one asked.
+    fn btw_record(&mut self, record: &Value, out: &mut Outs) {
+        let told = match text(&record["status"]) {
+            "running" => return,
+            "complete" => Told::Done(text(&record["answer"]).into()),
+            "cancelled" => Told::Stopped,
+            _ => Told::Failed(text(&record["error"]).into()),
+        };
+        self.aside_ends(told, out);
     }
 
     fn chunk(&mut self, v: &Value, out: &mut Outs) {
@@ -220,6 +254,7 @@ impl Omp {
                     Out::Refused(client)
                 });
             }
+            "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
             "get_state" if ok => self.state(data, out),
             "get_available_models" if ok => {
                 self.options.models = data["models"]
@@ -563,6 +598,13 @@ impl Driver for Omp {
                 }
             }
             "tool_execution_end" => self.tool_end(v, out),
+            "btw_delta" => {
+                if let Some(id) = &self.aside {
+                    let more = Told::More(text(&v["delta"]).into());
+                    out.push_back(Out::Aside(id.clone(), more));
+                }
+            }
+            "btw_record" => self.btw_record(&v["record"], out),
             "available_commands_update" => {
                 self.options.list(menu::of_omp(&v["commands"]));
                 out.push_back(Out::Options);
@@ -628,6 +670,24 @@ impl Driver for Omp {
             return;
         }
         self.command(out, json!({"type": "abort"}));
+    }
+
+    fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
+        self.aside = Some(asked.id.clone());
+        if self.ready {
+            self.btw(asked, out);
+        } else {
+            self.aside_waits = Some(asked.clone());
+        }
+        Ok(())
+    }
+
+    fn aside_stop(&mut self, out: &mut Outs) {
+        if self.aside_waits.take().is_some() {
+            self.aside_ends(Told::Stopped, out);
+        } else if self.aside.is_some() {
+            self.command(out, json!({"type": "btw_cancel"}));
+        }
     }
 
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {

@@ -134,6 +134,8 @@ const QUICK: &[&str] = &[
     "computer_revoke",
     "computer_share_cancel",
     "chat_answer",
+    "chat_aside",
+    "chat_aside_stop",
     "chat_debug",
     "chat_draft",
     "chat_list",

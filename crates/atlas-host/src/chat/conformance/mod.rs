@@ -219,6 +219,8 @@ impl Player {
                 // hostd's part: the file and terminal requests are tested against hostd itself (`tests_acp`).
                 Out::Client(_) | Out::Shell { .. } => continue,
                 Out::Options | Out::Peek { .. } => continue,
+                // Of no turn (`tests_aside`).
+                Out::Aside(..) => continue,
                 Out::Turn(outcome) => {
                     self.played.turn_at.get_or_insert(self.played.lines);
                     json!({"turn": match outcome {

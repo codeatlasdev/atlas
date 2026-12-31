@@ -26,6 +26,8 @@ pub(crate) struct Capabilities {
     pub modes: bool,
     /// A terminal can carry on the same session, and what it did can be read back.
     pub terminal: bool,
+    /// A question is answered beside the turn, from the conversation and without entering it.
+    pub aside: bool,
 }
 
 pub(crate) trait Adapter: Send + Sync {

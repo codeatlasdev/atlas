@@ -1,6 +1,8 @@
 {
 	"cmd_chat_acp_version": "Este agente fala ACP versão {version}. O Atlas fala a versão 1",
 	"cmd_chat_answered": "Respondido.",
+	"cmd_chat_aside_no_answer": "A resposta não veio.",
+	"cmd_chat_aside_stopped": "A pergunta à parte foi parada.",
 	"cmd_chat_commands_none": "Este engine não informou nenhum comando.",
 	"cmd_chat_commands_outside": "O engine ainda não começou nesta pasta: os do projeto aparecem depois da primeira mensagem.",
 	"cmd_chat_commands_own": "Comandos",
@@ -8,6 +10,7 @@
 	"cmd_chat_commands_skills": "Skills",
 	"cmd_chat_deleted": "Chat excluído.",
 	"cmd_chat_err_agent_refused": "Só uma pessoa pode fazer isso. É recusado dentro da sessão de um agente.",
+	"cmd_chat_err_aside_failed": "A resposta não veio: {why}",
 	"cmd_chat_err_ask_gone": "Esse pedido não está mais aguardando.",
 	"cmd_chat_err_bad_answer": "Essa resposta não serve para o pedido.",
 	"cmd_chat_err_bad_choice": "--choose recebe pergunta=resposta.",

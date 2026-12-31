@@ -39,10 +39,21 @@ export interface Doing {
 	sessions: () => void;
 	terminal?: (() => void) | undefined;
 	stop: () => void;
+	/** Ask beside the turn; none: this engine cannot. */
+	aside?: ((question: string) => void) | undefined;
+	engine: string;
 }
 
 export function ownCommands(d: Doing): Own[] {
 	return [
+		{
+			name: "btw",
+			aliases: ["side"],
+			description: m.chat_menu_own_aside(),
+			hint: m.chat_menu_own_aside_hint(),
+			says: m.chat_aside_enter(),
+			...(d.aside ? { run: d.aside } : { off: m.chat_menu_own_aside_off({ engine: d.engine }) }),
+		},
 		{
 			name: "new",
 			aliases: ["clear"],

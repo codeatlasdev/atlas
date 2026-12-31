@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::aside::{Asked, Told};
 use super::menu::CommandInfo;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
@@ -134,6 +135,8 @@ pub(crate) enum Out {
     AskGone(String),
     /// [`Driver::options`] changed.
     Options,
+    /// What became of the side question with this id.
+    Aside(String, Told),
     Turn(Outcome),
 }
 
@@ -210,6 +213,12 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn interrupt(&mut self, out: &mut Outs);
+    /// Have a question answered beside the turn ([`super::aside`]): one at a time, each ended by an [`Out::Aside`].
+    fn aside(&mut self, _asked: &Asked, _out: &mut Outs) -> Result<(), Unsupported> {
+        Err(Unsupported)
+    }
+    /// Withdraw it: the [`Out::Aside`] that ends it says so.
+    fn aside_stop(&mut self, _out: &mut Outs) {}
     /// What was said before [`Out::NoResume`], for the message that still waits.
     fn carry(&mut self, _words: String) {}
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs);

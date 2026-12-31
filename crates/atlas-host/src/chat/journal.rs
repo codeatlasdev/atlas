@@ -21,6 +21,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::aside::Asked;
 use super::driver::{Answer, Message, Setting};
 
 /// The least room offered to one read of the engine.
@@ -42,6 +43,8 @@ pub(crate) enum Input {
         by: String,
     },
     Set(Setting, String),
+    Aside(Asked),
+    AsideStop,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

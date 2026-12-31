@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import menus from "#lib/__fixtures__/chat-commands.json";
-import { grouped, painted, rate, rowsFor, wordAt, written } from "./menu.ts";
+import { grouped, ownIn, painted, rate, rowsFor, wordAt, written } from "./menu.ts";
 
 /** What hostd answers for omp, and a skill of the project. */
 const commands = [
@@ -102,4 +102,25 @@ test("the box marks what will be taken as a command, a skill or a file, and says
 	expect(paint("/compact ").hint).toContain("[focus]");
 	expect(paint("/compact now").hint).toBeUndefined();
 	expect(paint("/compact").hint).toBeUndefined();
+});
+
+test("a command of Atlas that takes words is written for them to follow, and is whole with or without them", () => {
+	const asked = [];
+	const btw = {
+		name: "btw",
+		aliases: ["side"],
+		description: "On the side",
+		hint: "[question]",
+		run: (w) => asked.push(w),
+	};
+	const all = [...own, btw];
+	const [row] = rowsFor(wordAt("/bt", 3), { ...offer, own: all });
+	expect([row.label, row.put, row.run]).toEqual(["/btw", "/btw ", undefined]);
+	expect(painted("/btw ", commands, all, () => false).hint).toBe("[question]");
+	expect(ownIn("/btw why a\nfloat? ", all)).toEqual({ own: btw, words: "why a\nfloat?" });
+	expect(ownIn("/side", all)?.words).toBe("");
+	// Words after one that takes none are a message, as are words before it.
+	expect(ownIn("/new cart page", all)).toBeUndefined();
+	expect(ownIn("see /btw why?", all)).toBeUndefined();
+	expect(ownIn("/new ", all)?.own.name).toBe("new");
 });

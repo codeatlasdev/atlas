@@ -2,6 +2,8 @@
   "pt-BR": {
     "cmd_chat_acp_version": "0df16f086f58",
     "cmd_chat_answered": "abfa08095914",
+    "cmd_chat_aside_no_answer": "81797cc0ab26",
+    "cmd_chat_aside_stopped": "8a04a01058a8",
     "cmd_chat_commands_none": "a1aa0856f7e7",
     "cmd_chat_commands_outside": "34d209afd961",
     "cmd_chat_commands_own": "a771b9660dc8",
@@ -9,6 +11,7 @@
     "cmd_chat_commands_skills": "9ef553603568",
     "cmd_chat_deleted": "710a0266e961",
     "cmd_chat_err_agent_refused": "f0fe0353fc50",
+    "cmd_chat_err_aside_failed": "4f56ca654eb5",
     "cmd_chat_err_ask_gone": "ea5d04fb5b9b",
     "cmd_chat_err_bad_answer": "9e097dc0ca20",
     "cmd_chat_err_bad_choice": "fecea118e3d9",

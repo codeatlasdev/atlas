@@ -1,0 +1,19 @@
+{
+	"chat_aside_answers": "{engine} está respondendo, e o trabalho continua",
+	"chat_aside_asking": "Perguntando à parte: {question}",
+	"chat_aside_bring": "Levar para o chat",
+	"chat_aside_earlier": "Pergunta à parte anterior",
+	"chat_aside_enter": "Enter pergunta à parte",
+	"chat_aside_failed": "A resposta não veio",
+	"chat_aside_first": "Pergunte a {engine} sem atrapalhar o trabalho",
+	"chat_aside_later": "Pergunta à parte seguinte",
+	"chat_aside_more": "Pergunte mais sobre isso",
+	"chat_aside_new": "Nova pergunta à parte",
+	"chat_aside_note": "A conversa não vê isto",
+	"chat_aside_ready": "A resposta chegou: {question}",
+	"chat_aside_send": "Perguntar",
+	"chat_aside_stopped": "Parada",
+	"chat_aside_title": "Pergunta à parte",
+	"chat_aside_waits": "Espera a anterior terminar",
+	"chat_aside_words": "Perguntei à parte: {question}\n\nA resposta foi:\n\n{answer}"
+}

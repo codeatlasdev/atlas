@@ -33,6 +33,7 @@
 	import { pushHistory } from "./composer.ts";
 	import {
 		keepUsed,
+		ownIn,
 		painted,
 		rowsFor,
 		usedNames,
@@ -93,6 +94,7 @@
 		ondraft,
 		says,
 		busy,
+		onescape,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -148,6 +150,8 @@
 		says?: ((text: string, pictures: number) => string | undefined) | undefined;
 		/** What becomes of a message sent while it works, in the place's words, where it is not simply queued. */
 		busy?: string | undefined;
+		/** Closes what the place has open over the box; `false`: nothing is, and Escape stops the turn. */
+		onescape?: (() => boolean) | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -197,7 +201,9 @@
 	const ready = $derived(
 		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
 	);
-	const said = $derived(says?.(text, images.length));
+	/** Atlas's own command, written whole: it is done here and now, and nothing is sent. */
+	const mine = $derived(images.length ? undefined : ownIn(text, own));
+	const said = $derived(mine?.own.says ?? says?.(text, images.length));
 	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
 	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
@@ -257,10 +263,6 @@
 		look();
 	}
 
-	/** Atlas's own command of that name: it is done here and now, and nothing is sent. */
-	const ownOf = (words: string) =>
-		own.find((o) => [o.name, ...(o.aliases ?? [])].some((n) => `/${n}` === words.trim()));
-
 	function take(row: Row) {
 		if (!word || row.off) return;
 		if (row.run) {
@@ -274,9 +276,10 @@
 
 	async function send(queued = false) {
 		if (!ready) return;
-		const mine = images.length ? undefined : ownOf(text);
 		if (mine) {
-			if (mine.run) ((text = ""), mine.run());
+			const { own, words } = mine;
+			if (own.run) ((text = ""), own.run(words));
+			else if (own.off) toast.info(own.off);
 			return;
 		}
 		const deliver = steers && !queued ? onsteer! : onsend;
@@ -365,6 +368,8 @@
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
 			void send(primaryKey(e));
+		} else if (e.key === "Escape" && onescape?.()) {
+			e.preventDefault();
 		} else if (e.key === "Escape" && working && onstop) {
 			e.preventDefault();
 			onstop();

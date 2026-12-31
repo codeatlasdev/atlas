@@ -3,6 +3,8 @@
 	"cmd_chat_answered": {
 		"description": "`atlas chat` output: answered"
 	},
+	"cmd_chat_aside_no_answer": "`atlas chat aside`: a side question that got no answer and no reason",
+	"cmd_chat_aside_stopped": "`atlas chat aside`: somebody stopped the question before it was answered",
 	"cmd_chat_commands_none": "atlas chat commands: the list is empty.",
 	"cmd_chat_commands_outside": "atlas chat commands: note under a list that was read outside any project.",
 	"cmd_chat_commands_own": "atlas chat commands: heading over the engine's own commands.",
@@ -14,6 +16,7 @@
 	"cmd_chat_err_agent_refused": {
 		"description": "`atlas chat` output: err agent refused"
 	},
+	"cmd_chat_err_aside_failed": "`atlas chat aside` failed; {why} is what the agent's program said, in English",
 	"cmd_chat_err_ask_gone": {
 		"description": "`atlas chat` output: err ask gone"
 	},

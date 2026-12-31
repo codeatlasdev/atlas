@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::aside::Aside;
 use super::driver::Message;
 
 /// Past this the oldest half of the events is dropped.
@@ -101,6 +102,9 @@ pub(crate) struct Record {
     /// What the person has typed and not sent.
     #[serde(default)]
     pub draft: Option<Message>,
+    /// The questions asked beside the turn, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asides: Vec<Aside>,
     #[serde(default)]
     pub updated_ms: u64,
     /// What a later build of the same version wrote and this one does not know.

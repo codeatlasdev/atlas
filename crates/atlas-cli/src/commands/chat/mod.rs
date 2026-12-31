@@ -1,6 +1,7 @@
 //! `atlas chat`: everything the project chat of the app does, without the app, over hostd's `chat_*` commands.
 //! Non-interactive; `--json` is one object (`follow`: one object per line) and never translated.
 
+mod aside;
 mod export;
 mod fail;
 mod follow;
@@ -65,6 +66,16 @@ pub enum ChatCommand {
     Open(OpenArgs),
     /// Send a message; the same client id is never sent twice
     Send(SendArgs),
+    /// Ask beside the turn: the answer is printed, the work goes on and the conversation never sees it
+    Aside {
+        /// The chat
+        conversation: String,
+        /// The question; leave out to print the last ones asked
+        question: Option<String>,
+        /// Go on with this side question, by its id
+        #[arg(long, value_name = "ID", requires = "question")]
+        after: Option<String>,
+    },
     /// Print the events of a turn as they happen, until it ends
     Follow {
         /// The chat
@@ -562,6 +573,20 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
         }
         ChatCommand::Open(a) => open(&host, a, json).await?,
         ChatCommand::Send(a) => send(&host, a, json).await?,
+        ChatCommand::Aside {
+            conversation,
+            question,
+            after,
+        } => {
+            aside::aside(
+                &host,
+                &conversation,
+                question.as_deref(),
+                after.as_deref(),
+                json,
+            )
+            .await?;
+        }
         ChatCommand::Follow {
             conversation,
             turn,

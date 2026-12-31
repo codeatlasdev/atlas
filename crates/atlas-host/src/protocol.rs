@@ -86,7 +86,7 @@ pub const PROTO: u32 = 2;
 /// The capability a client asks for with `push_wants` to be pushed `crew_run` and `crew_attention` (#696), and the one
 /// `info.caps` lists on a crew server that has them.
 pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
-/// The capability a client asks for with `push_wants` to be pushed `chat_run` and `chat_text` of a project's own agents
+/// The capability a client asks for with `push_wants` to be pushed `chat_run`, `chat_text` and `chat_aside` of a project's own agents
 /// (`crate::chat`), and the one `info.caps` lists on a hostd that has the `chat_*` commands.
 pub const PUSH_CHAT: &str = "chat_run";
 /// The capability a client asks for with `push_wants` to be pushed `crew_text` chunks of a reply as it is written

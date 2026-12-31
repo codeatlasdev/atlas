@@ -27,9 +27,21 @@ export interface Own {
 	name: string;
 	aliases?: string[];
 	description: string;
+	/** It takes words after its name, and this is what they are. */
+	hint?: string | undefined;
+	/** What Enter does with it, said under the box. */
+	says?: string | undefined;
 	/** Undefined: it cannot be done now, for the reason in `off`. */
-	run?: (() => void) | undefined;
+	run?: ((words: string) => void) | undefined;
 	off?: string | undefined;
+}
+
+/** Atlas's own command that `text` is, whole, and the words given to it. */
+export function ownIn(text: string, own: readonly Own[]): { own: Own; words: string } | undefined {
+	const [, name, words = ""] = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/.exec(text) ?? [];
+	const mine = name && own.find((o) => o.name === name || o.aliases?.includes(name));
+	if (!mine || (words.trim() && !mine.hint)) return;
+	return { own: mine, words: words.trim() };
 }
 
 export type Section = "recent" | "atlas" | "command" | "skill" | "prompt" | "sub" | "file";
@@ -126,8 +138,10 @@ function commandsAt(word: Word, { commands, own }: Offer): Row[] {
 			label: `/${o.name}`,
 			detail: o.description,
 			aliases: o.aliases,
-			run: o.run,
+			hint: o.hint,
 			off: o.off,
+			// One that takes words is written, for them to follow.
+			...(o.hint ? { put: `/${o.name} ` } : { run: o.run && (() => o.run!("")) }),
 		})),
 		...commands.filter((c) => !mine.has(c.name)).map(ofEngine),
 	];
@@ -220,14 +234,16 @@ export function painted(
 	const runs: Run[] = [];
 	const add = (text: string, token?: boolean) => text && runs.push(token ? { text, token } : { text });
 	let done = 0;
-	let first: Command | undefined;
+	let first: Pick<Command, "hint"> | Own | undefined;
 	for (const hit of text.matchAll(/(?<=^|\s)([/@])(\S+)/g)) {
 		const opens = !text.slice(0, hit.index).trim();
 		const name = hit[2]!.replace(/[.,;!?)]+$/, "");
 		let known = hit[1] === "@" ? isFile(name) : false;
 		if (hit[1] === "/") {
-			const c = commands.find((c) => (opens || c.midway) && (c.name === name || c.aliases?.includes(name)));
-			known = !!c || (opens && own.some((o) => o.name === name || o.aliases?.includes(name)));
+			const c =
+				(opens && own.find((o) => o.name === name || o.aliases?.includes(name))) ||
+				commands.find((c) => (opens || c.midway) && (c.name === name || c.aliases?.includes(name)));
+			known = !!c;
 			if (opens) first = c;
 		}
 		if (!known) continue;

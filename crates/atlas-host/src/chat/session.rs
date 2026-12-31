@@ -73,6 +73,10 @@ pub(super) struct Inner {
     pub(super) warmed: bool,
     /// An input of the journal is applied again: it is not logged a second time.
     pub(super) redoing: bool,
+    /// A push of a side question's words is on its way.
+    pub(super) aside_due: bool,
+    /// The engine that was given the side question.
+    pub(super) aside_epoch: u64,
     pub(super) bins: Arc<Bins>,
 }
 
@@ -140,6 +144,8 @@ impl Chat {
             turns: 0,
             warmed: false,
             redoing: false,
+            aside_due: false,
+            aside_epoch: 0,
             steering: Vec::new(),
             background: Default::default(),
             shells: Default::default(),
@@ -165,6 +171,7 @@ impl Chat {
         let mut out = Outs::new();
         let result = f(&mut inner, &cx, &mut out);
         inner.drain(&cx, out);
+        inner.settle_asides(&cx);
         // What the person did is applied, the frames it made in the journal.
         if let Some(journal) = inner.journal() {
             journal.lock().done();
@@ -617,6 +624,7 @@ impl Inner {
                     let options = self.options_value();
                     self.say(cx.hub, "options", &[], map("options", options));
                 }
+                Out::Aside(id, told) => self.aside_told(cx, &id, told, &mut out),
                 Out::Turn(outcome) => self.finish(cx, outcome, &mut out),
             }
         }
@@ -941,7 +949,7 @@ impl Inner {
                     return;
                 }
                 // Work still in the background: look again later.
-                if inner.background.is_empty() {
+                if inner.background.is_empty() && !inner.asking() {
                     inner.warmed = false;
                     break inner.take_engine();
                 }

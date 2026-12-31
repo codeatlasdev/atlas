@@ -54,6 +54,14 @@ export const WAIVERS: Waiver[] = [
 		sometimes: true,
 	},
 	{
+		scene: "chat-aside",
+		rule: "moved",
+		file: "CallRow.svelte",
+		reason:
+			"the press that opens the panel gives it its room under the thread, once; the answer moves nothing",
+		sometimes: true,
+	},
+	{
 		scene: "chat-slash",
 		rule: "dead-control",
 		file: "WhereChoice.svelte",

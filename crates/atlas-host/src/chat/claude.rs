@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
+use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
     Setting, Unsupported, delta, kept, message, notice, num, pictures, summary_of, text,
@@ -50,6 +51,9 @@ pub(crate) struct Claude {
     /// Settings asked and not yet confirmed, by request id.
     setting: HashMap<String, (Setting, String)>,
     interrupted: bool,
+    /// The side question being answered: the request that asks it, and its id.
+    #[serde(default)]
+    aside: Option<(String, String)>,
 }
 
 pub(crate) struct ClaudeAdapter;
@@ -85,6 +89,7 @@ impl Adapter for ClaudeAdapter {
             effort: true,
             modes: true,
             terminal: true,
+            aside: true,
         }
     }
 
@@ -185,7 +190,9 @@ impl Claude {
         let id = text(&r["request_id"]);
         let ok = r["subtype"] == "success";
         let body = &r["response"];
-        if let Some(models) = body["models"].as_array() {
+        if let Some((_, aside)) = self.aside.take_if(|(request, _)| request == id) {
+            out.push_back(Out::Aside(aside, answered(ok, r)));
+        } else if let Some(models) = body["models"].as_array() {
             self.options.models = models
                 .iter()
                 .map(|m| ModelInfo {
@@ -635,6 +642,30 @@ impl Driver for Claude {
         self.control(out, json!({"subtype": "interrupt", "cancel_queued": true}));
     }
 
+    fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
+        let mut request = json!({"subtype": "side_question", "question": asked.question});
+        if !asked.before.is_empty() {
+            request["history"] = asked
+                .before
+                .iter()
+                .map(|(question, answer)| json!({"question": question, "response": answer}))
+                .collect();
+        }
+        let id = self.control(out, request);
+        self.aside = Some((id, asked.id.clone()));
+        Ok(())
+    }
+
+    fn aside_stop(&mut self, out: &mut Outs) {
+        if let Some((request, id)) = self.aside.take() {
+            write(
+                out,
+                json!({"type": "control_cancel_request", "request_id": request}),
+            );
+            out.push_back(Out::Aside(id, Told::Stopped));
+        }
+    }
+
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {
         let input = &ask.raw["input"];
         let allow = answer.allows(ask.question);
@@ -701,6 +732,18 @@ impl Driver for Claude {
     fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
         self.options.commands = commands;
     }
+}
+
+/// What became of a side question. Words claude itself wrote (`synthetic`: no login, no connection) answer nothing.
+fn answered(ok: bool, r: &Value) -> Told {
+    let body = &r["response"];
+    let said = body["response"].as_str().unwrap_or_default();
+    if ok && !said.is_empty() && body["synthetic"] != true {
+        return Told::Done(said.into());
+    }
+    let bare = said.strip_prefix('(').and_then(|s| s.strip_suffix(')'));
+    let why = r["error"].as_str().or(bare).unwrap_or(said);
+    Told::Failed(why.into())
 }
 
 /// An answer as claude reads it: the label, or several joined.

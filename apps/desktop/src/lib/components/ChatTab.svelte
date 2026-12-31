@@ -41,6 +41,7 @@
 		waitingElsewhere,
 	} from "#lib/projectChat/chats.svelte.ts";
 	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import Asides from "#lib/projectChat/Asides.svelte";
 	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
 	import { FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
@@ -330,6 +331,7 @@
 		else void toTerminal(tab);
 	}
 
+	let asides = $state<Asides>();
 	const menu = new ChatMenu();
 	$effect(() => {
 		// Another list: the engine said its own, another engine has the chat, or what it said outside a project came.
@@ -344,6 +346,8 @@
 			sessions: () => (picking = true),
 			terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 			stop: () => void c.stop(),
+			aside: v(() => c.capabilities.aside) ? (question) => asides?.ask(question) : undefined,
+			engine: label,
 		}),
 	);
 
@@ -518,6 +522,7 @@
 				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
 				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 			}}
+			{beside}
 			snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
 			composer={{
 				draftKey: c.id,
@@ -551,6 +556,7 @@
 				},
 				above: offersWhere || moving ? whereChoice : undefined,
 				onstop: () => void c.stop(),
+				onescape: () => asides?.escape() ?? false,
 				onqueue: (q) => void c.requeue(q),
 				onedit: (q) => c.takeQueued(q),
 				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
@@ -585,6 +591,18 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet beside()}
+	<Asides
+		bind:this={asides}
+		asides={v(() => c.asides)}
+		engine={label}
+		onask={(id, question, after) => c.ask(id, question, after)}
+		onstop={(id) => void c.stopAsking(id)}
+		onbring={(words) => chat?.write(words)}
+		onclose={() => chat?.focus()}
+	/>
+{/snippet}
 
 {#snippet recentList()}
 	<RecentSessions sessions={recent!} {from} onall={() => (picking = true)} />
@@ -667,7 +685,7 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 8px;
-		padding: 4px 10px;
+		padding: 4px 12px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		font-size: 12px;
 	}

@@ -13,6 +13,7 @@ mod acp;
 mod acp_frames;
 mod acp_host;
 mod adapter;
+mod aside;
 mod cards;
 mod claude;
 mod codex;
@@ -45,6 +46,8 @@ mod conformance;
 mod tests;
 #[cfg(all(test, unix))]
 mod tests_acp;
+#[cfg(all(test, unix))]
+mod tests_aside;
 #[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]
@@ -146,6 +149,22 @@ pub enum Cmd {
     },
     ChatStop {
         conversation: String,
+    },
+    /// Ask something beside the turn, where the engine can (`capabilities.aside`): it is answered from the conversation
+    /// and never enters it, and the turn, its queue and its cards go on. `id` is the client's own: the same one is asked
+    /// once. `after`: the side question it goes on with. Replies `{aside: {id, topic, question, answer, state:
+    /// waiting|running|done|failed|stopped, why?, asked_ms}}`; each change is pushed whole as `chat_aside`, and
+    /// `chat_open` says the last ones (`asides`).
+    ChatAside {
+        conversation: String,
+        id: String,
+        question: String,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    ChatAsideStop {
+        conversation: String,
+        id: String,
     },
     /// Answer the card `ask`.
     ChatAnswer {
@@ -312,21 +331,18 @@ impl Chats {
         self.idle.lock().unwrap_or(session::IDLE_ENGINE)
     }
 
-    /// Chats with a turn running: work in progress, so hostd is not idle.
+    /// Chats with a turn or a side question running: work in progress, so hostd is not idle.
     pub(crate) fn running(&self) -> usize {
         let chats: Vec<_> = self.open.lock().values().cloned().collect();
-        chats
-            .iter()
-            .filter(|c| c.inner.lock().record.running.is_some())
-            .count()
+        chats.iter().filter(|c| c.inner.lock().busy()).count()
     }
 
-    /// Whether a turn is running, without waiting on a stuck chat; `None`: it cannot be asked.
+    /// Whether a turn or a side question is running, without waiting on a stuck chat; `None`: it cannot be asked.
     #[cfg(unix)]
     pub(crate) fn try_running(&self, wait: std::time::Duration) -> Option<bool> {
         let chats: Vec<_> = self.open.try_lock_for(wait)?.values().cloned().collect();
         for c in chats {
-            if c.inner.try_lock_for(wait)?.record.running.is_some() {
+            if c.inner.try_lock_for(wait)?.busy() {
                 return Some(true);
             }
         }

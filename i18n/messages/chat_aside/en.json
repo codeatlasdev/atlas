@@ -1,0 +1,19 @@
+{
+	"chat_aside_answers": "{engine} is answering, and the work goes on",
+	"chat_aside_asking": "Asking on the side: {question}",
+	"chat_aside_bring": "Bring to the chat",
+	"chat_aside_earlier": "Earlier side question",
+	"chat_aside_enter": "Enter asks on the side",
+	"chat_aside_failed": "No answer came",
+	"chat_aside_first": "Ask {engine} without disturbing the work",
+	"chat_aside_later": "Later side question",
+	"chat_aside_more": "Ask more about it",
+	"chat_aside_new": "New side question",
+	"chat_aside_note": "The conversation does not see it",
+	"chat_aside_ready": "The answer is here: {question}",
+	"chat_aside_send": "Ask",
+	"chat_aside_stopped": "Stopped",
+	"chat_aside_title": "Side question",
+	"chat_aside_waits": "Waits for the one before it",
+	"chat_aside_words": "I asked on the side: {question}\n\nThe answer was:\n\n{answer}"
+}

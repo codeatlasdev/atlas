@@ -10,6 +10,7 @@ import type { Command } from "#lib/chat/menu.ts";
 import type { Queued } from "#lib/chat/queue.ts";
 import type { TurnInput } from "#lib/chat/view.ts";
 import { parsePeek } from "#lib/chat/wire.ts";
+import { placed, type Aside } from "./aside.ts";
 import { keepCopy, readCopy } from "./cache.ts";
 import {
 	Outbox,
@@ -45,6 +46,8 @@ interface View {
 	queue: { items: WireMessage[]; paused: boolean };
 	draft: WireMessage | null;
 	asks: Ask[];
+	/** An older hostd has none. */
+	asides?: Aside[];
 }
 
 /** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
@@ -66,6 +69,8 @@ export class Conversation extends ConversationThread {
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
 	draft: WireMessage | null = null;
+	/** The questions asked beside the turn. */
+	asides: Aside[] = [];
 	turns: TurnData[] = [];
 
 	#outbox: Outbox;
@@ -145,6 +150,7 @@ export class Conversation extends ConversationThread {
 		this.options = listed(v.options);
 		this.released = v.released;
 		this.draft = v.draft;
+		this.asides = v.asides ?? [];
 		this.applyQueue(v.queue);
 		this.asks.clear();
 		for (const ask of v.asks) this.asks.set(ask.id, ask);
@@ -184,6 +190,10 @@ export class Conversation extends ConversationThread {
 		const o = raw as Raw;
 		if (o?.conversation !== this.id) return;
 		if (this.#syncing) return void this.#syncing.push(o);
+		if (o.ev === "chat_aside") {
+			this.asides = placed(this.asides, o.aside as Aside);
+			return this.onchange();
+		}
 		if (o.ev === "chat_peek") {
 			const peek = parsePeek(o);
 			if (peek) this.thread = applyPeek(this.thread, peek);
@@ -556,6 +566,31 @@ export class Conversation extends ConversationThread {
 
 	async sendNow(q: Queued): Promise<void> {
 		await this.#do("chat_steer", { client_id: q.id });
+	}
+
+	/** Ask beside the turn. A refusal is told on the question itself: nothing of it is the conversation's. */
+	async ask(id: string, question: string, after?: string): Promise<Aside> {
+		const topic = this.asides.find((a) => a.id === after)?.topic ?? id;
+		const mine: Aside = { id, topic, question, answer: "", state: "waiting", asked_ms: Date.now() };
+		this.asides = placed(this.asides, mine);
+		this.onchange();
+		let kept: Aside;
+		try {
+			const args = { conversation: this.id, id, question, ...(after ? { after } : {}) };
+			kept = (await this.call<{ aside: Aside }>("chat_aside", args)).aside;
+			// A push may have said more by now.
+			const now = this.asides.find((a) => a.id === id);
+			if (now && now !== mine) return now;
+		} catch (e) {
+			kept = { ...mine, state: "failed", why: this.words.error(e) };
+		}
+		this.asides = placed(this.asides, kept);
+		this.onchange();
+		return kept;
+	}
+
+	async stopAsking(id: string): Promise<void> {
+		await this.#do("chat_aside_stop", { id });
 	}
 
 	async unpause(): Promise<void> {

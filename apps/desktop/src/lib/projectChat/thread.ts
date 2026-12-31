@@ -17,6 +17,8 @@ export interface Capabilities {
 	modes?: boolean;
 	images?: boolean;
 	terminal?: boolean;
+	/** A question is answered beside the turn. */
+	aside?: boolean;
 }
 
 export interface Options {

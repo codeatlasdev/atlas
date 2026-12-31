@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "39019605de0ac3020994a366f896963b4ab68eb3"
+source_sha: "24a0173804f251bbfe9012cbaa7796977b001505"
 translation: machine
 ---
 
@@ -692,6 +692,7 @@ atlas chat commands <chat>|<engine> [PALAVRA...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
+atlas chat aside <chat> [PERGUNTA] [--after ID]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
 atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
 atlas chat stop <chat> [--dry-run]
@@ -715,6 +716,10 @@ Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd`
 ### O que `/` inicia
 
 `atlas chat commands <chat>` lista o que o engine de um chat aceita depois de `/`: os comandos dele com seus argumentos e subcomandos, as skills que ele encontrou e os prompts dos servidores MCP. Quem responde é o engine, então uma skill que você adiciona aparece sem atualizar o Atlas. Um nome no lugar do chat (`claude`, `codex`, `omp`) lista o que aquele engine tem fora de qualquer projeto. Em `--json`, `run` é o que enviar quando não é `/nome` (`$bun` no codex, `/skill:bun` no omp), `midway: true` diz que também funciona no meio de uma mensagem, e `here: false` que o engine ainda não começou nesta pasta, então faltam os do projeto.
+
+### Perguntar à parte
+
+`atlas chat aside <chat> <pergunta>` pergunta algo ao engine do chat sem entrar no turno dele (o que o `/btw` faz no app) e imprime a resposta. O engine responde a partir da conversa como ela está; o turno, a fila e o que espera uma resposta continuam, e nem a pergunta nem a resposta entram na conversa ou são levadas para outro engine. Feita enquanto outra é respondida, ela espera a vez. `--after <id>` continua uma anterior, e sem pergunta são impressas as últimas 20 com os seus ids. O claude responde com a pergunta à parte dele, o omp com o `btw`, e o codex em um fork da thread que só lê e não é guardado; o opencode e os agentes ACP não têm isso, e recusam com `chat.unsupported`. Sem turno em andamento, o engine é iniciado para ela, com a mesma confiança que uma mensagem exige. Uma pergunta sem resposta sai com 8, uma parada com 9.
 
 ### Engines e o que cada um faz
 

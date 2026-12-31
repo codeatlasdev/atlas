@@ -14,7 +14,9 @@ use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
-use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, menu, models, sessions, upload};
+use super::{
+    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, models, sessions, upload,
+};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -132,6 +134,7 @@ fn view(inner: &Inner) -> Value {
     v["options"] = inner.options_value();
     v["queue"] = inner.queue_value();
     v["draft"] = json!(inner.record.draft);
+    v["asides"] = aside::view(inner);
     v["asks"] = inner
         .asks
         .iter()
@@ -177,6 +180,16 @@ fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
         inner.stop(cx, Some(origin), out);
         Ok(json!({ "stopping": running }))
     })
+}
+
+fn since(hub: &Arc<Hub>, conversation: &str, r#gen: u64, seq: u64) -> Answered {
+    Ok(chat(hub, conversation)?.inner.lock().feed.since(r#gen, seq))
+}
+
+fn frames(hub: &Arc<Hub>, conversation: &str) -> Answered {
+    let chat = chat(hub, conversation)?;
+    let frames = chat.inner.lock().frames.read();
+    Ok(json!({ "frames": frames }))
 }
 
 async fn listed(
@@ -230,6 +243,13 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
         } => steer(hub, &conversation, client_id, text, images),
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
         Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
+        Cmd::ChatAside {
+            conversation,
+            id,
+            question,
+            after,
+        } => aside::ask(hub, &conversation, id, &question, after.as_deref()),
+        Cmd::ChatAsideStop { conversation, id } => aside::stop(hub, &conversation, &id),
         Cmd::ChatAnswer {
             conversation,
             ask,
@@ -257,11 +277,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             r#gen,
             seq,
-        } => Ok(chat(hub, &conversation)?
-            .inner
-            .lock()
-            .feed
-            .since(r#gen, seq)),
+        } => since(hub, &conversation, r#gen, seq),
         Cmd::ChatPicture {
             conversation,
             hash,
@@ -274,11 +290,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             data,
             last,
         } => upload::put(hub, &conversation, &upload, seq, &data, last),
-        Cmd::ChatDebug { conversation } => {
-            let chat = chat(hub, &conversation)?;
-            let inner = chat.inner.lock();
-            Ok(json!({ "frames": inner.frames.read() }))
-        }
+        Cmd::ChatDebug { conversation } => frames(hub, &conversation),
         Cmd::ChatRelease {
             conversation,
             running,

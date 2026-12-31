@@ -122,7 +122,8 @@
 		stroke-opacity: 0.5;
 		stroke-dasharray: none;
 	}
-	.lane.idle {
+	/* Its name is read all the same. */
+	.lane.idle :is(.rail, .stop) {
 		opacity: 0.55;
 	}
 </style>

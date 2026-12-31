@@ -16,10 +16,13 @@
 
 	const logo = $derived(agentLogo(agent));
 	/** The root svg sized to its box: the kit's icon box sizes only a direct svg child, and SchemeAsset wraps the mark
-	 * in display:contents spans, so an unsized mark collapsed to 0x0 (codeatlasdev/ui#297). */
+	 * in display:contents spans, so an unsized mark collapsed to 0x0 (codeatlasdev/ui#297). Somebody's mark keeps its
+	 * colours, and the agent's name stands beside it: the contrast audit leaves it out. */
 	const fill = (svg: string | undefined) =>
 		svg?.replace(/<svg\b[^>]*>/, (tag) =>
-			tag.replace(/\s(width|height)="[^"]*"/g, "").replace(/^<svg/, '<svg width="100%" height="100%"'),
+			tag
+				.replace(/\s(width|height)="[^"]*"/g, "")
+				.replace(/^<svg/, '<svg width="100%" height="100%" data-contrast-decorative'),
 		);
 </script>
 

@@ -329,7 +329,6 @@
 	.keys {
 		flex: none;
 		font-variant-numeric: tabular-nums;
-		opacity: 0.7;
 	}
 	/* The line starts at the left, under its name, whatever it holds; a full one shrinks and leaves the "+" at its end. */
 	.row {

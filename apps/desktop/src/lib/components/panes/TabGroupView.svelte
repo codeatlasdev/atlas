@@ -42,6 +42,7 @@
 	import TabStrip from "./TabStrip.svelte";
 	import PaneNotice from "./PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import { shortBranch } from "#lib/components/sidebar/work.ts";
 	import { tabName } from "#lib/stores/tabName.ts";
 	import { takeFocus } from "#lib/dom/node.ts";
 
@@ -105,6 +106,8 @@
 		const at = ws.worktree(t.worktreeId);
 		return at && !at.isMain && !pinned(t) ? at.branch || at.name : undefined;
 	};
+	/** Another tab here has this name: the branch is said in words, as in the sidebar. */
+	const twin = (t: Tab) => tabs.some((o) => o.id !== t.id && label(o) === label(t));
 	const computerOf = (t: Tab) => ws.worktree(t.worktreeId)?.computer;
 	let dropZone = $state<"right" | "bottom" | "center" | null>(null);
 	let renaming = $state<string | null>(null);
@@ -260,7 +263,8 @@
 							/>
 						{:else if !pinned(t)}
 							<span class="label">{label(t)}</span>
-							{#if branch}<GitBranch size={10} class="copy" aria-label={branch} />{/if}
+							{#if branch && twin(t)}<small class="at">{shortBranch(branch)}</small>
+							{:else if branch}<GitBranch size={10} class="copy" aria-label={branch} />{/if}
 							{@const mark = docs.get(t.id)?.mark}
 							{#if mark}<span class="mark" role="img" aria-label={mark} title={mark}></span>{/if}
 							{#if (t.agent || t.pty) && computers.elsewhere(computerOf(t))}<Lazy
@@ -381,6 +385,15 @@
 {/if}
 
 <style>
+	.at {
+		flex: 0 8 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 10.5px;
+		color: var(--ca-text-secondary);
+	}
 	.tab :global(.copy) {
 		flex: none;
 		color: var(--ca-text-secondary);

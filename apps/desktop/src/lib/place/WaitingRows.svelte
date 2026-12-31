@@ -18,6 +18,7 @@
 	import { fmtElapsed } from "#lib/crew/chat/taskView.ts";
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { answerMeaning, attentionTitle, whoLine } from "#lib/crew/run/attentionText.ts";
+	import { heldCall } from "#lib/crew/run/heldCall.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { showTab, type OpenAgent } from "#lib/stores/openAgents.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -98,6 +99,8 @@
 			{@const mate = crew.allCrewmates.find(
 				(x) => x.hostKey === hostKey && x.crewmate.id === entry.crewmateId,
 			)?.crewmate}
+			{@const held = heldCall(entry, mate)}
+			{@const title = attentionTitle(entry, task, held)}
 			<li data-kind={entry.kind}>
 				<div class="item">
 					<button
@@ -108,13 +111,13 @@
 						<span class="face" aria-hidden="true">
 							<FaceMark seed={entry.crewmateId} look={mate?.look} state="needs_you" size={28} />
 						</span>
-						<span class="what">{attentionTitle(entry, task)}</span>
+						<span class="what">{title}</span>
 						<span class="means">
 							{[
 								entry.crewmateName,
 								projectOfMate(hostKey, entry.crewmateId),
-								// A question shown in full says what answering takes.
-								attentionTitle(entry, task) === attentionTitle(entry) ? answerMeaning(entry) : undefined,
+								// A question or a command shown in full says what answering takes.
+								title === attentionTitle(entry) ? answerMeaning(entry) : undefined,
 								whoLine(entry, sharedPeople(hostKey)?.people, everyone),
 								deliveriesText({ deliveries: entry.unreached }, entry.forMember),
 							]
@@ -130,6 +133,7 @@
 						<AttentionActions
 							{hostKey}
 							{entry}
+							{held}
 							onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
 						/>
 					</div>
@@ -203,6 +207,11 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* What is allowed here is read here, to its end. */
+	li[data-kind="approval"] .what {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.what {
 		grid-area: what;

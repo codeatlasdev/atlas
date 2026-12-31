@@ -6,11 +6,11 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
-use super::adapter::{self, Adapter, AdapterRef};
+use super::adapter::{self, Adapter, AdapterRef, HelperWay};
 use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
 use super::pictures;
-use super::record::{self, Record, SendState, Unreadable};
+use super::record::{self, Record, SendState, Tell, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
@@ -241,6 +241,23 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             text,
             images,
         } => steer(hub, &conversation, client_id, text, images),
+        Cmd::ChatTell {
+            conversation,
+            client_id,
+            helper,
+            text,
+        } => {
+            tell(
+                hub,
+                &conversation,
+                Tell {
+                    client_id,
+                    helper,
+                    text,
+                },
+            )
+            .await
+        }
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
         Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
         Cmd::ChatAside {
@@ -636,6 +653,59 @@ fn steer(
         inner.queue_changed(cx.hub);
         Ok(json!({"state": "accepted"}))
     })
+}
+
+/// How long the engine's word on a helper's message is waited for before it is only `accepted`; under the client's
+/// deadline.
+const TELL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn tell(hub: &Arc<Hub>, conversation: &str, tell: Tell) -> Answered {
+    check_message(&tell.client_id, &tell.text, 0)?;
+    let id = tell.client_id.clone();
+    let chat = chat(hub, conversation)?;
+    let told = chat.with(hub, |inner, cx, out| {
+        released(inner)?;
+        // Said twice, taken once; a refused one may be said again.
+        if inner
+            .record
+            .state_of(&tell.client_id)
+            .is_none_or(|s| s == SendState::NotSent)
+        {
+            if inner.adapter.capabilities().helpers != HelperWay::Direct {
+                return Err(error::unsupported(&inner.record.agent, "tell a helper"));
+            }
+            if inner.engine.is_none() || !inner.background.contains(&tell.helper) {
+                return Err(error::helper_gone(conversation));
+            }
+            inner.tell(cx.hub, tell, out)?;
+        }
+        Ok(inner.told.clone())
+    })?;
+    let state = || {
+        let mut inner = chat.inner.lock();
+        if inner.engine.is_none() {
+            inner.drop_tells(hub);
+        }
+        inner.record.state_of(&id)
+    };
+    let answered = async {
+        loop {
+            let woken = told.notified();
+            tokio::pin!(woken);
+            // Before the look, so that an answer between the two is not missed.
+            woken.as_mut().enable();
+            let now = state();
+            if now != Some(SendState::Accepted) {
+                return now;
+            }
+            woken.await;
+        }
+    };
+    match tokio::time::timeout(TELL_WAIT, answered).await {
+        Ok(Some(SendState::NotSent)) => Err(error::helper_gone(conversation)),
+        Ok(Some(state)) => Ok(json!({"state": state.name()})),
+        _ => Ok(json!({"state": "accepted"})),
+    }
 }
 
 fn queue(hub: &Arc<Hub>, conversation: &str, op: QueueOp) -> Answered {

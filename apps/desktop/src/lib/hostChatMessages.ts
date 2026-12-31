@@ -34,6 +34,8 @@ export function renderChat(code: string, s: (k: string) => string | undefined): 
 		}
 		case "chat.ask_gone":
 			return m.chat_wire_ask_gone();
+		case "chat.helper_gone":
+			return m.chat_helper_not_running();
 		case "chat.not_queued":
 			return m.chat_wire_not_queued();
 		case "chat.empty_message":

@@ -20,7 +20,7 @@ use super::servers;
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
 use crate::engine_events::codex_reset;
-use crate::engine_events::{FileDelta, FileOp, RunEvent};
+use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent, brief};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Codex {
@@ -57,6 +57,16 @@ pub(crate) struct Codex {
     talked: bool,
     #[serde(default)]
     side: Side,
+    /// The helpers codex said it has, by their thread: what of theirs is shown under them.
+    #[serde(default)]
+    helpers: HashMap<String, Helper>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Helper {
+    name: String,
+    brief: Option<String>,
+    state: ItemState,
 }
 
 /// The side question: codex has none of its own, so it is a turn of a thread that is forked for it, reads only and is
@@ -104,6 +114,7 @@ impl Adapter for CodexAdapter {
             modes: true,
             terminal: true,
             aside: true,
+            helpers: Default::default(),
         }
     }
 
@@ -512,8 +523,92 @@ impl Codex {
         }
     }
 
-    fn item_started(&mut self, item: &Value, out: &mut Outs) {
-        self.flush(false, out);
+    /// One event for each change of a helper; one that is over stays as it ended.
+    fn helper(&mut self, thread: &str, state: ItemState, result: Option<&str>, out: &mut Outs) {
+        let Some(h) = self.helpers.get_mut(thread) else {
+            return;
+        };
+        if h.state == state || (state == ItemState::Cancelled && h.state == ItemState::Done) {
+            return;
+        }
+        h.state = state;
+        out.push_back(Out::Event(RunEvent::Child {
+            id: thread.into(),
+            parent: None,
+            kind: ChildKind::Subagent,
+            name: h.name.clone(),
+            title: None,
+            brief: h.brief.clone(),
+            agent: None,
+            task: None,
+            state,
+            result: result.map(Into::into),
+        }));
+    }
+
+    fn hire(&mut self, thread: &str, name: &str, brief: Option<String>) {
+        self.helpers.entry(thread.into()).or_insert_with(|| Helper {
+            name: name.into(),
+            brief,
+            // Nothing was told yet: the first state is a change.
+            state: ItemState::Unknown,
+        });
+    }
+
+    /// `collabAgentToolCall` and `subAgentActivity`, the two items that say codex's helpers.
+    fn collab(&mut self, item: &Value, out: &mut Outs) {
+        if item["type"] == "subAgentActivity" {
+            let thread = text(&item["agentThreadId"]);
+            let path = text(&item["agentPath"]);
+            self.hire(thread, path.rsplit('/').next().unwrap_or(path), None);
+            let state = match text(&item["kind"]) {
+                "completed" => ItemState::Done,
+                "interrupted" => ItemState::Cancelled,
+                _ => ItemState::Running,
+            };
+            return self.helper(thread, state, None, out);
+        }
+        if item["tool"] == "spawnAgent" {
+            for thread in item["receiverThreadIds"].as_array().into_iter().flatten() {
+                let name = format!("helper {}", self.helpers.len() + 1);
+                let prompt = item["prompt"].as_str().and_then(brief);
+                self.hire(text(thread), &name, prompt);
+            }
+        }
+        for (thread, at) in item["agentsStates"].as_object().into_iter().flatten() {
+            let state = match text(&at["status"]) {
+                "pendingInit" | "running" => ItemState::Running,
+                "completed" => ItemState::Done,
+                "interrupted" | "shutdown" => ItemState::Cancelled,
+                _ => ItemState::Failed,
+            };
+            self.helper(thread, state, at["message"].as_str(), out);
+        }
+    }
+
+    /// What codex says of a helper's own thread: its calls and words go under it, and nothing else of it is the
+    /// conversation's (its turn ending least of all).
+    fn helper_line(&mut self, thread: &str, method: &str, item: &Value, out: &mut Outs) {
+        match method {
+            "item/started" => self.item_started(item, Some(thread), out),
+            "item/completed" if item["type"] == "agentMessage" => {
+                out.push_back(Out::Event(RunEvent::Message {
+                    id: text(&item["id"]).into(),
+                    text: text(&item["text"]).into(),
+                    truncated: false,
+                    last: false,
+                    parent: Some(thread.into()),
+                }));
+            }
+            "item/completed" => self.item_completed(item, Some(thread), out),
+            _ => {}
+        }
+    }
+
+    fn item_started(&mut self, item: &Value, parent: Option<&str>, out: &mut Outs) {
+        if parent.is_none() {
+            self.flush(false, out);
+        }
         let id = text(&item["id"]);
         let (tool, input) = match text(&item["type"]) {
             "commandExecution" => ("shell".into(), json!({"command": item["command"]})),
@@ -526,7 +621,7 @@ impl Codex {
                 item["arguments"].clone(),
             ),
             "webSearch" => ("web_search".into(), json!({"query": item["query"]})),
-            "reasoning" => {
+            "reasoning" if parent.is_none() => {
                 self.thinking.insert(id.into(), Instant::now());
                 out.push_back(Out::Event(RunEvent::Reasoning {
                     id: id.into(),
@@ -539,13 +634,14 @@ impl Codex {
             "contextCompaction" => return notice(out, "compaction", &[]),
             _ => return,
         };
-        tool_started(out, id, &tool, &input, None);
+        tool_started(out, id, &tool, &input, parent);
         self.calls.insert(id.into(), (tool, input, Instant::now()));
     }
 
-    fn item_completed(&mut self, item: &Value, out: &mut Outs) {
+    fn item_completed(&mut self, item: &Value, parent: Option<&str>, out: &mut Outs) {
         let id = text(&item["id"]);
         match text(&item["type"]) {
+            "collabAgentToolCall" | "subAgentActivity" => self.collab(item, out),
             "agentMessage" => {
                 self.flush(false, out);
                 let body = text(&item["text"]).to_string();
@@ -554,7 +650,7 @@ impl Codex {
                     None => self.held = Some((id.into(), body)),
                 }
             }
-            "reasoning" => out.push_back(Out::Event(RunEvent::Reasoning {
+            "reasoning" if parent.is_none() => out.push_back(Out::Event(RunEvent::Reasoning {
                 id: id.into(),
                 done: true,
                 ms: self
@@ -586,7 +682,7 @@ impl Codex {
                         duration_ms: item["durationMs"]
                             .as_u64()
                             .or(Some(at.elapsed().as_millis() as u64)),
-                        parent: None,
+                        parent,
                         files,
                         pictures: seen,
                     },
@@ -695,9 +791,15 @@ impl Driver for Codex {
         if p["threadId"].is_string() && p["threadId"].as_str() == self.side.thread.as_deref() {
             return self.side_line(method, p, out);
         }
+        if let Some(thread) = p["threadId"]
+            .as_str()
+            .filter(|t| self.helpers.contains_key(*t))
+        {
+            return self.helper_line(thread, method, &p["item"], out);
+        }
         match method {
-            "item/started" => self.item_started(&p["item"], out),
-            "item/completed" => self.item_completed(&p["item"], out),
+            "item/started" => self.item_started(&p["item"], None, out),
+            "item/completed" => self.item_completed(&p["item"], None, out),
             "item/agentMessage/delta" => out.push_back(Out::Delta {
                 id: text(&p["itemId"]).into(),
                 text: text(&p["delta"]).into(),

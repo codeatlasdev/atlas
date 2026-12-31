@@ -980,3 +980,49 @@ mod bypass;
 
 #[path = "tests_menu.rs"]
 mod menu;
+
+/// Shapes of codex-cli 0.179's `generate-json-schema` (`collabAgentToolCall`, `subAgentActivity`): no codex was run.
+#[test]
+fn codex_shows_its_helpers_and_keeps_their_work_out_of_the_conversation() {
+    let mut d = adapter::of(std::path::Path::new("/nobody"), "codex")
+        .unwrap()
+        .driver(PathBuf::from("/work"), None);
+    let mut out = driver::Outs::new();
+    let item = |thread: &str, item: Value| json!({"method": "item/completed", "params": {"threadId": thread, "item": item}});
+    for line in [
+        item(
+            "main",
+            json!({"type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "status": "completed",
+                   "prompt": "Look at the parser.", "senderThreadId": "main", "receiverThreadIds": ["sub1"],
+                   "agentsStates": {"sub1": {"status": "running"}}}),
+        ),
+        item(
+            "sub1",
+            json!({"type": "agentMessage", "id": "m1", "text": "Reading it."}),
+        ),
+        json!({"method": "turn/completed", "params": {"threadId": "sub1", "turn": {"status": "completed"}}}),
+        item(
+            "main",
+            json!({"type": "subAgentActivity", "id": "a1", "kind": "completed", "agentThreadId": "sub1",
+                   "agentPath": "/root/parser"}),
+        ),
+    ] {
+        d.line(&line, &mut out);
+    }
+    assert!(
+        !out.iter().any(|o| matches!(o, driver::Out::Turn(_))),
+        "a helper's turn is not the conversation's"
+    );
+    let told: Vec<Value> = events(&Vec::from(out))
+        .into_iter()
+        .map(|e| json!([e["type"], e["id"], e["state"], e["parent"], e["brief"]]))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            json!(["child", "sub1", "running", null, "Look at the parser."]),
+            json!(["message", "m1", null, "sub1", null]),
+            json!(["child", "sub1", "done", null, "Look at the parser."]),
+        ]
+    );
+}

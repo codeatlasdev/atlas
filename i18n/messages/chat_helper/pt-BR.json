@@ -1,4 +1,16 @@
 {
+	"chat_helper_ask": "Pedir ao {engine} para repassar",
+	"chat_helper_ask_about": "Vai para o {engine}, que decide o que repassar para {helper}.",
+	"chat_helper_given": "Entregue ao {engine} para repassar.",
+	"chat_helper_given_later": "O {engine} recebe isto quando a resposta atual terminar.",
+	"chat_helper_gone": "{helper} não está mais em execução. Seu texto continua aqui: envie de novo para pedir ao {engine} que repasse.",
+	"chat_helper_not_running": "Esse ajudante não está mais em execução.",
 	"chat_helper_others": "Ajudantes desta conversa",
-	"chat_helper_quiet": "Ele ainda não disse o que está fazendo. Os passos e o resultado aparecem aqui."
+	"chat_helper_pass_on": "Repasse isto ao seu ajudante {helper}:\n\n{words}",
+	"chat_helper_quiet": "Ele ainda não disse o que está fazendo. Os passos e o resultado aparecem aqui.",
+	"chat_helper_stuck": "Não foi enviado. Ficou na conversa, onde você pode tentar de novo.",
+	"chat_helper_to": "Mensagem para {helper}",
+	"chat_helper_to_about": "Vai direto para {helper}.",
+	"chat_helper_unconfirmed": "Enviado. Ainda não há confirmação de que {helper} recebeu.",
+	"chat_helper_words_only": "Um ajudante recebe só texto."
 }

@@ -11,6 +11,8 @@ import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
 import type { PressureEvent, PressureSettings } from "#lib/panel/pressure.ts";
 import { PressureNotice } from "#lib/panel/pressureNotice.ts";
+import { mail } from "#lib/mail/mail.svelte.ts";
+import type { AgentMail } from "#lib/mail/types.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { agentPlace } from "#lib/stores/agentWhere.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -65,12 +67,22 @@ interface Inbox {
 	read: boolean;
 	/** A chat's question or decision: what the body says in place of the last words. */
 	ask?: "asks" | "decision";
+	/** An agent's answer to the person: it opens the messages, not a tab. */
+	mail?: { id: string; from: string };
 }
+
+/** The answers the person was already told of, so each is told once, across restarts. */
+const NOTICED = "atlas.mail.noticed";
+const NOTICED_MAX = 200;
 
 /** Hooks are authoritative; the title fallback only applies after this much hook silence. */
 const HOOK_GRACE_MS = 5_000;
 const INBOX_MAX = 50;
-const ATTENTION: Record<string, true> = { done: true, waiting: true, blocked: true };
+const ATTENTION: Record<string, true> = {
+	done: true,
+	waiting: true,
+	blocked: true,
+};
 
 class Agents {
 	list = $state<AgentInfo[]>([]);
@@ -99,9 +111,15 @@ class Agents {
 		const s = await api.settings();
 		if (typeof s.defaultAgent === "string") this.defaultAgent = s.defaultAgent;
 		if (s.notifications && typeof s.notifications === "object")
-			this.notify = { ...this.notify, ...(s.notifications as Partial<PressureSettings>) };
+			this.notify = {
+				...this.notify,
+				...(s.notifications as Partial<PressureSettings>),
+			};
 		const win = getCurrentWindow();
 		this.focused = await win.isFocused();
+		// What arrived while the app was closed is told too, so the list is read now and not when a page wants it.
+		mail.onAnswer((x) => this.mailNotice(x));
+		void mail.load();
 		this.off.push(
 			await win.onFocusChanged(({ payload }) => {
 				this.focused = payload;
@@ -200,6 +218,37 @@ class Agents {
 		);
 	}
 
+	/** An agent answered the person: the bell and the banner, once; the entry is read when the message is. */
+	mailNotice(x: AgentMail) {
+		if (x.state === "read") {
+			const entry = this.inbox.find((n) => n.mail?.id === x.id);
+			if (entry) entry.read = true;
+			return;
+		}
+		if (x.state !== "waiting" && x.state !== "delivered") return;
+		const told: string[] = JSON.parse(localStorage.getItem(NOTICED) ?? "[]");
+		if (told.includes(x.id)) return;
+		localStorage.setItem(NOTICED, JSON.stringify([...told, x.id].slice(-NOTICED_MAX)));
+		const entry = {
+			id: uid(),
+			ts: Date.now(),
+			worktreeId: "",
+			tabId: "",
+			title: "",
+			mail: { id: x.id, from: x.from },
+			body: x.text.replace(/\s+/g, " ").trim().slice(0, 120),
+			read: false,
+		};
+		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
+		const tabVisible = ws.view === "agents" && mail.page === "messages";
+		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible }))
+			void invoke("agent_notify", {
+				title: m.mail_notice_title({ agent: x.from }),
+				body: entry.body,
+				sound: this.notify.sound,
+			}).catch(() => {});
+	}
+
 	/** OSC 9 / 777 from a terminal: inbox entry, unread dot and (when away) a system banner, like an agent finishing. */
 	private termNotice(e: { tab: string } & TermNotice) {
 		const tab = ws.tab(e.tab);
@@ -210,11 +259,23 @@ class Agents {
 		if (w && away) w.unread = true;
 		const { title, body } = noticeText(e, w?.name);
 		this.inbox = [
-			{ id: uid(), ts: Date.now(), worktreeId: tab.worktreeId, tabId: tab.id, title, body, read: false },
+			{
+				id: uid(),
+				ts: Date.now(),
+				worktreeId: tab.worktreeId,
+				tabId: tab.id,
+				title,
+				body,
+				read: false,
+			},
 			...this.inbox,
 		].slice(0, INBOX_MAX);
 		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible }))
-			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+			void invoke("agent_notify", {
+				title,
+				body,
+				sound: this.notify.sound,
+			}).catch(() => {});
 	}
 
 	/** Which worktree the agent of this tab works in now (#1439). */
@@ -291,7 +352,11 @@ class Agents {
 		const body = this.inboxBody(entry);
 		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
-			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+			void invoke("agent_notify", {
+				title,
+				body,
+				sound: this.notify.sound,
+			}).catch(() => {});
 	}
 
 	/** What a project chat is doing, where every list reads the state of an agent. */
@@ -336,7 +401,12 @@ class Agents {
 			read: false,
 		};
 		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
-		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible: visible }))
+		if (
+			shouldNotify(this.notify, {
+				windowFocused: this.focused,
+				tabVisible: visible,
+			})
+		)
 			void invoke("agent_notify", {
 				title: entry.title,
 				body: this.inboxBody(entry),
@@ -399,16 +469,17 @@ class Agents {
 		}
 		const tabId = uid();
 		try {
-			const cmd = await invoke<{ argv: string[]; env: Record<string, string>; label: string }>(
-				"agent_command",
-				{
-					agent,
-					tabId,
-					worktreeId,
-					prompt: opts.prompt ?? null,
-					resume: opts.resume ?? null,
-				},
-			);
+			const cmd = await invoke<{
+				argv: string[];
+				env: Record<string, string>;
+				label: string;
+			}>("agent_command", {
+				agent,
+				tabId,
+				worktreeId,
+				prompt: opts.prompt ?? null,
+				resume: opts.resume ?? null,
+			});
 			const t = await ws.newTerminal(worktreeId, {
 				tabId,
 				argv: cmd.argv,
@@ -473,7 +544,9 @@ class Agents {
 		const a = this.integrations.find((a) => a.id === id);
 		if (!a) return;
 		const r = await host
-			.exec("/", ["atlas", "setup", a.setup, "--apply"], { timeout_ms: 120_000 })
+			.exec("/", ["atlas", "setup", a.setup, "--apply"], {
+				timeout_ms: 120_000,
+			})
 			.catch((e) => {
 				toast.error(errText(e));
 				return null;

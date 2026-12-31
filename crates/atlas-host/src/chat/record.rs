@@ -39,6 +39,14 @@ pub(crate) enum SendState {
     Unknown,
 }
 
+/// The person's words for one helper.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Tell {
+    pub client_id: String,
+    pub helper: String,
+    pub text: String,
+}
+
 impl SendState {
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -81,6 +89,9 @@ pub(crate) struct Record {
     /// That message, until its turn ends: a crash before its line reached the thread must not lose the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sending: Option<Message>,
+    /// Words given to a helper that the engine has not answered for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tells: Vec<Tell>,
     /// The engine process, so a later hostd can end one that outlived this one.
     #[serde(default)]
     pub pid: Option<u32>,

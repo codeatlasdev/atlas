@@ -15,7 +15,7 @@
 	"onboarding_deck_agents_body": "Run Claude Code, Codex or omp in parallel, each in its own terminal, each on its own branch.",
 	"onboarding_deck_agents_title": "Agents that work side by side.",
 	"onboarding_deck_get_started": "Get started",
-	"onboarding_deck_intro_body": "One place for everything you run: your stack, your terminals and your coding agents.",
+	"onboarding_deck_intro_body": "One place for your projects: what runs in them, your terminals and your coding agents.",
 	"onboarding_deck_stack_body": "Atlas detects your stack, starts every service in order and shows you when each one is up. An atlas.yaml is optional: save one only when you want to tune it.",
 	"onboarding_deck_stack_title": "Open a folder and Atlas runs it.",
 	"onboarding_deck_step_of": "Step {step} of {total}",

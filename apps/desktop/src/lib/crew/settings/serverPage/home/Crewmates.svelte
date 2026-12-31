@@ -37,6 +37,8 @@
 	/** Offline is the server's state, said once at the top, not on every face. */
 	function doing(c: Crewmate): string {
 		if (!online) return "";
+		// The rows above say what it works on.
+		if (c.state === "working") return "";
 		const { presence, step } = crewPresence(hostKey, c);
 		return presenceLabel(presence, step);
 	}

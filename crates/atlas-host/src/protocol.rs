@@ -2543,6 +2543,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::chat::error::UNSUPPORTED,
     crate::chat::error::ASK_GONE,
     crate::chat::error::NOT_QUEUED,
+    crate::chat::error::HELPER_GONE,
     crate::chat::error::EMPTY,
     crate::chat::error::STORE,
     crate::chat::error::FORBIDDEN,

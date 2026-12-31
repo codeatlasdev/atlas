@@ -41,7 +41,8 @@ export function helperRun(turns: readonly TurnData[], id: string, by: string): H
 		return {
 			child,
 			beside: kids.filter((c) => startedBy(c) === startedBy(child)),
-			quiet: !items.length && !child.result,
+			// What the person said to it is not the helper being heard.
+			quiet: items.every((i) => i.kind === "said") && !child.result,
 			turn: {
 				input: {
 					id,

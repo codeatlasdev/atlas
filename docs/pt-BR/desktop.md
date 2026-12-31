@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "4663609634ed46d0071e2a4671b454dca3491716"
+source_sha: "c27b491edf5590fab036f662dec07ccb82ec7c08"
 translation: machine
 ---
 
@@ -51,7 +51,7 @@ A soltura se decide no instante em que os dedos saem (não depois de uma pausa),
 
 **Arquivos em um chat.** Solte arquivos de qualquer lugar em um chat de projeto, cole ou use o clipe de papel. Uma imagem vai junto com a mensagem; qualquer outro arquivo é vinculado da pasta onde está e aparece pelo nome, nunca pelo caminho (aponte para ver o caminho, clique para abrir). O que é solto fora de um chat continua abrindo no Atlas. Em um chat que roda em outro computador, e com um crewmate, só é possível enviar imagens. Uma imagem deste computador que um agente mostra é desenhada na resposta; uma da web é um link e não é carregada.
 
-**Ajudantes em um chat.** Quando um agente divide o trabalho, cada ajudante tem uma linha com a tarefa e o que faz agora. Clique para ver a tarefa inteira, os passos e o resultado; os outros ajudantes ficam no topo.
+**Ajudantes em um chat.** Quando um agente divide o trabalho, cada ajudante tem uma linha com a tarefa e o que faz agora. Clique para ver a tarefa inteira, os passos e o resultado; os outros ajudantes ficam no topo. A caixa embaixo escreve para aquele ajudante. No omp, enquanto o ajudante trabalha, o texto vai direto para ele e aparece na conversa dele. No Claude Code e no Codex, ou quando o ajudante já terminou, a caixa avisa que vai pedir ao agente principal para repassar: o texto é enviado como sua mensagem na conversa, e nada diz que o ajudante recebeu. Em um script: `atlas chat tell <chat> <ajudante> <texto>`.
 
 **Avisos.** Todo aviso aparece embaixo, à direita, também sobre um chat, onde fica acima da caixa de mensagem. Um aviso naquele canto tem o tamanho do que diz e mostra do que trata: o crewmate, o agente ou um pequeno desenho do que aconteceu. O Desfazer é um botão na mesma linha, com um traço que mostra o tempo que resta e para sob o ponteiro ou atrás de um diálogo; quando dá certo, o cartão avisa.
 

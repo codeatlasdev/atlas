@@ -19,6 +19,8 @@ export interface Capabilities {
 	terminal?: boolean;
 	/** A question is answered beside the turn. */
 	aside?: boolean;
+	/** How words reach a helper. An older hostd does not say: through the main agent. */
+	helpers?: "direct" | "relay";
 }
 
 export interface Options {
@@ -80,7 +82,11 @@ type Line = NonNullable<ReturnType<typeof parseLine>>;
 export const settled = (p: unknown) => p === "done" || p === "failed" || p === "cancelled";
 
 const pictureOf = (raw: unknown, turn: string): PictureRef | undefined => {
-	const e = parseLine({ turn, seq: 1, event: { ...(raw as Raw), type: "picture" } })?.event;
+	const e = parseLine({
+		turn,
+		seq: 1,
+		event: { ...(raw as Raw), type: "picture" },
+	})?.event;
 	return e?.type === "picture" ? e.picture : undefined;
 };
 
@@ -145,7 +151,10 @@ export abstract class ConversationThread {
 	/** The turns in the order they were first heard of. */
 	protected rows(): TurnData[] {
 		const by = new Map(this.thread.turns.map((t) => [t.id, t]));
-		return this.#order.map((id) => ({ input: this.inputs.get(id)!, turn: by.get(id) }));
+		return this.#order.map((id) => ({
+			input: this.inputs.get(id)!,
+			turn: by.get(id),
+		}));
 	}
 
 	protected get heard(): boolean {
@@ -163,15 +172,30 @@ export abstract class ConversationThread {
 		this.cursor.seq = line.seq;
 		this.lines.push(o);
 
-		const turn = line.turn;
 		const event = o.event as Raw;
 		if (event.type === "notice" && this.#notice(o, line)) return;
-		const prompt = o.prompt as { client_id: string; text: string; steer?: boolean } | undefined;
+		const prompt = o.prompt as
+			{ client_id: string; text: string; steer?: boolean; parent?: string } | undefined;
+		// Words said to a helper stand in the turn that started it, whichever turn runs now.
+		if (prompt?.parent) {
+			const by = this.thread.turns.find((t) =>
+				t.items.some((i) => i.kind === "child" && i.id === prompt.parent),
+			);
+			if (by) line.turn = by.id;
+		}
+		const turn = line.turn;
 		if (prompt) {
 			this.taken(prompt.client_id);
 			if (prompt.steer) {
 				const images = pictured(o.pictures, turn);
-				line.event = { type: "said", id: prompt.client_id, text: prompt.text, images };
+				const to = prompt.parent ? { parent: prompt.parent } : {};
+				line.event = {
+					type: "said",
+					id: prompt.client_id,
+					text: prompt.text,
+					images,
+					...to,
+				};
 			} else this.#prompt(turn, prompt, o.pictures, line.ts);
 			if (o.terminal) this.patch(turn, { terminal: true });
 		}
@@ -199,14 +223,20 @@ export abstract class ConversationThread {
 
 	/** `true`: the notice is about the conversation, not a line of a turn. */
 	#notice(o: Raw, line: Line): boolean {
-		const { code, params = {} } = o.event as { code: string; params?: Record<string, string> };
+		const { code, params = {} } = o.event as {
+			code: string;
+			params?: Record<string, string>;
+		};
 		if (code === "message") this.said(params.id!, params.state!);
 		else if (code === "queue") this.applyQueue(o.queue as Parameters<typeof this.applyQueue>[0]);
 		else if (code === "options") this.options = listed(o.options as Options);
 		else if (code === "session_restarted") this.patch(line.turn, { cut: true });
 		else if (code === "turn_failed")
 			this.patch(line.turn, {
-				error: { title: this.words.turnFailed(params.why, this.agent), detail: params.why ?? "" },
+				error: {
+					title: this.words.turnFailed(params.why, this.agent),
+					detail: params.why ?? "",
+				},
 			});
 		else {
 			if (code === "engine_switched") {
@@ -214,7 +244,10 @@ export abstract class ConversationThread {
 				line.event = {
 					type: "notice",
 					code: "engine_switched",
-					params: { engine: params.to!, ...(Number(params.dropped) > 0 ? { lost: params.dropped! } : {}) },
+					params: {
+						engine: params.to!,
+						...(Number(params.dropped) > 0 ? { lost: params.dropped! } : {}),
+					},
 				};
 			}
 			return false;
@@ -251,7 +284,10 @@ export abstract class ConversationThread {
 				? asked.flatMap((q) =>
 						answers[q.id] === undefined
 							? []
-							: { question: q.question, text: [answers[q.id]!].flat().join(", ") },
+							: {
+									question: q.question,
+									text: [answers[q.id]!].flat().join(", "),
+								},
 					)
 				: [];
 		if (card && said.length)
@@ -332,7 +368,10 @@ export abstract class ConversationThread {
 		const open = cards.find((c) => this.asks.has(c.id));
 		const ask = open?.question ?? cards.findLast((c) => c.question.answer)?.question;
 		const questions = cards.map((c) => c.question);
-		this.patch(turn, { ask, questions: questions.length ? questions : undefined });
+		this.patch(turn, {
+			ask,
+			questions: questions.length ? questions : undefined,
+		});
 	}
 
 	/** hostd's word on a message. `unknown` under a turn that already did something is not said: it was read. */

@@ -171,13 +171,17 @@ impl Inner {
     /// nobody knows: it is never written again.
     #[cfg(unix)]
     fn wait_for_echo(&mut self, cx: &Cx<'_>) {
-        let Some(running) = self.record.running.clone() else {
-            return;
-        };
-        let pending: Vec<String> = std::iter::once(running.clone())
-            .chain(self.steering.iter().cloned())
+        let running = self.record.running.clone();
+        let pending: Vec<String> = running
+            .iter()
+            .chain(&self.steering)
+            .chain(self.record.tells.iter().map(|t| &t.client_id))
             .filter(|id| self.record.state_of(id) == Some(SendState::Accepted))
+            .cloned()
             .collect();
+        if pending.is_empty() {
+            return;
+        }
         let chat = cx.chat.clone();
         let hub = cx.hub.clone();
         tokio::spawn(async move {
@@ -187,17 +191,22 @@ impl Inner {
                     .iter()
                     .filter(|id| inner.record.state_of(id) == Some(SendState::Accepted))
                     .collect();
-                if unheard.is_empty() || inner.record.running.as_ref() != Some(&running) {
+                if unheard.is_empty() || inner.record.running != running {
                     return;
                 }
                 for id in unheard {
                     // A steer that may be in the turn does not wait to be sent again.
                     inner.steering.retain(|s| s != id);
                     inner.record.queue.retain(|m| &m.client_id != id);
+                    inner.record.tells.retain(|t| &t.client_id != id);
                     inner.mark(cx.hub, id, SendState::Unknown);
                 }
+                inner.told.notify_waiters();
                 inner.queue_changed(cx.hub);
-                if inner.record.state_of(&running) == Some(SendState::Unknown) {
+                if running
+                    .as_ref()
+                    .is_some_and(|r| inner.record.state_of(r) == Some(SendState::Unknown))
+                {
                     if let Some(engine) = inner.take_engine() {
                         engine.kill();
                     }
@@ -332,6 +341,9 @@ impl Inner {
                     self.steering.push(sent.client_id);
                 }
             }
+            Input::Tell(tell) => {
+                let _ = self.driver.tell(&tell, &mut said);
+            }
             Input::Stop(_) => {
                 self.stopping = true;
                 let cancel = Answer {
@@ -387,6 +399,9 @@ impl Inner {
                 if self.driver.steer(&sent, &mut out).is_ok() {
                     self.steering.push(sent.client_id);
                 }
+            }
+            Input::Tell(tell) => {
+                let _ = self.driver.tell(&tell, &mut out);
             }
             Input::Stop(by) => {
                 self.stopping = false;

@@ -80,7 +80,8 @@
 	<Crewmates {hostKey} {mates} {online} recruits={!partial} groups={ownerOnly === null} />
 {/if}
 
-{#if !partial}<Links {hostKey} {online} />{/if}
+<!-- Asked of the server: without an answer every tile would say that it is not known. -->
+{#if !partial && online}<Links {hostKey} {online} />{/if}
 
 {#if online}
 	<section class="health" aria-labelledby="home-health">

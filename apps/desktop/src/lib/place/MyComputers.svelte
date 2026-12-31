@@ -163,7 +163,9 @@
 		const agentWords = open.length
 			? doing(open)
 			: [c?.agents ? m.computers_agents_working({ count: c.agents }) : m.computers_agents_none()];
-		const version = c?.atlas ?? updates.info?.app.version;
+		// The version of another computer matters when it is not this one's.
+		const ours = updates.info?.app.version;
+		const version = c && !c.here ? (c.atlas === ours ? undefined : c.atlas) : ours;
 		return [
 			...(c ? [osName(c.os)] : []),
 			...agentWords,
@@ -279,7 +281,7 @@
 		</div>
 	</Alert>
 {:else if computers.error}
-	<LoadError what="computers" error={computers.error} />
+	<LoadError what="computers" error={computers.error} onretry={load} />
 {/if}
 
 {#snippet who(open: OpenAgent[], mates: typeof crewHere)}

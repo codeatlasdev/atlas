@@ -40,8 +40,9 @@
 		}
 	}
 
-	function words(task: CrewmateTask | undefined): string {
-		if (!task) return m.crew_chat_header_working();
+	/** Until the task is read, the crewmate's name: the title of the list already says that it works. */
+	function words(task: CrewmateTask | undefined, name: string): string {
+		if (!task) return name;
 		return plainText(splitUi(splitReadOnly(splitUi(task.prompt).prompt).prompt).prompt).split("\n")[0];
 	}
 </script>
@@ -51,8 +52,8 @@
 		{@const task = tasks[c.running_task?.id ?? ""]}
 		<button class="work" onclick={() => void crewNav.openChat(hostKey, c.id, c.running_task?.id)}>
 			<FaceMark seed={c.id} look={c.look} state="working" size={28} />
-			<span class="what">{words(task)}</span>
-			<span class="who">{[c.name, projectOfMate(hostKey, c.id)].filter(Boolean).join(" · ")}</span>
+			<span class="what">{words(task, c.name)}</span>
+			<span class="who">{[task && c.name, projectOfMate(hostKey, c.id)].filter(Boolean).join(" · ")}</span>
 			<span class="age">
 				{online && task
 					? m.crew_server_page_home_for({

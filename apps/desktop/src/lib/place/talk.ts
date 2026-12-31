@@ -1,6 +1,6 @@
 /**
- * Owns: which directory entries and messages belong to a project page: what a crewmate of the project and the person,
- * or one of the person's agents of the project, said to each other. Pure.
+ * Owns: which directory entries and messages belong to a project page: what a crewmate of the project and the person or
+ * one of the person's agents of the project said to each other, and what the person and those agents did. Pure.
  */
 import type { AgentEntry, AgentMail, AgentName } from "#lib/mail/types.ts";
 import { pairs, type Pair } from "#lib/mail/view.ts";
@@ -58,7 +58,6 @@ export function projectTalk(
 		const entry = mateEntry(names, mate);
 		if (entry) theirs.set(entry.name, mate.name);
 	}
-	if (!theirs.size) return [];
 	const mine = (name: AgentName, tab: string | undefined) => {
 		const id = tab ?? names.find((n) => n.name === name)?.tab;
 		return tabs.some((t) => has(t, id));
@@ -71,7 +70,13 @@ export function projectTalk(
 			const agent = names.find((n) => n.name === x.to)?.engine ?? x.to.split("@")[0]!.split("/").pop()!;
 			if (mine(x.to, x.to_tab)) out.push({ pair, toMine: { who: from, agent } });
 			else if (x.to === "person") out.push({ pair });
-		} else if (theirs.has(x.to) && (x.from === "person" || mine(x.from, x.from_tab))) out.push({ pair });
+		} else if (theirs.has(x.to)) {
+			if (x.from === "person" || mine(x.from, x.from_tab)) out.push({ pair });
+		} else if (
+			(x.from === "person" && mine(x.to, x.to_tab)) ||
+			(x.to === "person" && mine(x.from, x.from_tab))
+		)
+			out.push({ pair });
 	}
 	return out.reverse();
 }

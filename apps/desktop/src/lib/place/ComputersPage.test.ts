@@ -141,7 +141,7 @@ test("a code this computer refuses to make says why in the dialog, with Retry", 
 		[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text).click();
 		await settle();
 	};
-	await press("Show a code for this computer");
+	await press("Connect from another computer");
 	const said = () => document.querySelector("[role=alert]")?.textContent ?? "";
 	expect(said()).toContain("person");
 	expect(document.body.textContent).not.toContain('"code"');
@@ -167,7 +167,7 @@ test("a terminal host older than the app gets a calm notice that restarts it, an
 	answers.host_restart = () => void restarts++;
 	const t = await render();
 	await settle();
-	expect(t.textContent).toContain("older than the app");
+	expect(t.textContent).toContain("still the old version");
 	expect(t.textContent).not.toContain("computer_list");
 	expect(t.querySelector(".ca-alert--error")).toBeNull();
 	const restart = () => [...t.querySelectorAll(".old-host button")];
@@ -190,7 +190,7 @@ test("a terminal host older than the app gets a calm notice that restarts it, an
 	for (const on of heard["host://reconnected"]) on({ payload: { host: "local" } });
 	await settle();
 	expect(t.textContent).toContain("build-box");
-	expect(t.textContent).not.toContain("older than the app");
+	expect(t.textContent).not.toContain("still the old version");
 	computers.list = [];
 	computers.ready = false;
 });

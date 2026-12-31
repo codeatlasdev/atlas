@@ -22,6 +22,7 @@
 	"project_chat_none": "There is no chat for this folder yet.",
 	"project_chat_offline": "The terminal host is not answering. This is the last conversation, read only.",
 	"project_chat_open_chat": "Open as chat",
+	"project_chat_open_failed": "Could not open this conversation. Nothing was lost.",
 	"project_chat_open_last": "Open last agent chat",
 	"project_chat_open_terminal": "Open in terminal",
 	"project_chat_opens_as": "{agent} opens as",

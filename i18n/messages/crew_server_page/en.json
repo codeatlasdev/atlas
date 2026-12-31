@@ -28,7 +28,7 @@
 	"crew_server_page_gone_hint": "It was removed from this computer. Add it again in Settings > Atlas Crew.",
 	"crew_server_page_gone_title": "This crew server is not in your list",
 	"crew_server_page_group_escalation": "Unanswered cards",
-	"crew_server_page_home_apps": "Apps (AG-UI)",
+	"crew_server_page_home_apps": "Apps",
 	"crew_server_page_home_crewmates": "Crewmates here",
 	"crew_server_page_home_for": "for {time}",
 	"crew_server_page_home_health": "Health",

@@ -38,6 +38,7 @@
 		"chat.unsupported",
 		"chat.ask_gone",
 		"chat.not_queued",
+		"chat.helper_gone",
 		"chat.empty_message",
 		"chat.store_failed",
 		"chat.forbidden",
@@ -911,6 +912,15 @@
 				"root": "/work/shop"
 			},
 			"code": "chat.not_queued",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.helper_gone",
 			"message": "a chat failed"
 		},
 		{

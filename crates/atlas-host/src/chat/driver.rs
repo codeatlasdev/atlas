@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::aside::{Asked, Told};
 use super::menu::CommandInfo;
+use super::record::Tell;
 use super::servers::Server;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
@@ -228,6 +229,10 @@ pub(crate) trait Driver: Send {
     }
     /// Add to the running turn.
     fn steer(&mut self, _message: &Message, _out: &mut Outs) -> Result<(), Unsupported> {
+        Err(Unsupported)
+    }
+    /// Give words to one helper: taken or refused is an [`Out::Read`] or [`Out::Refused`] of its client id.
+    fn tell(&mut self, _tell: &Tell, _out: &mut Outs) -> Result<(), Unsupported> {
         Err(Unsupported)
     }
     fn interrupt(&mut self, out: &mut Outs);

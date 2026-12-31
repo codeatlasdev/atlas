@@ -25,6 +25,7 @@
     "cmd_chat_err_engine_missing": "787c3dda20e7",
     "cmd_chat_err_folder_not_trusted": "53fd6bff70f1",
     "cmd_chat_err_forbidden": "31fe1db7c1e7",
+    "cmd_chat_err_helper_gone": "975a4d420881",
     "cmd_chat_err_hostd_down": "57ffce92a60b",
     "cmd_chat_err_hostd_old": "3e7ef6c556ac",
     "cmd_chat_err_message_removed": "0ff21a2f5d7b",

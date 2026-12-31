@@ -1,7 +1,7 @@
 {
 	"panel_machine_agent_blocked": "bloqueado",
 	"panel_machine_agent_done": "concluído",
-	"panel_machine_agent_idle": "ocioso",
+	"panel_machine_agent_idle": "livre",
 	"panel_machine_agent_waiting": "aguardando",
 	"panel_machine_agent_working": "trabalhando",
 	"panel_machine_cache_cleared": "Cache limpo · {size} liberados",

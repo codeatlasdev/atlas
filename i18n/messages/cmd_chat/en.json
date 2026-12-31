@@ -24,6 +24,7 @@
 	"cmd_chat_err_engine_missing": "{agent} is not installed here.",
 	"cmd_chat_err_folder_not_trusted": "You have not trusted {folder}. No engine was started. This folder would run:",
 	"cmd_chat_err_forbidden": "A crewmate cannot use the chats of your projects.",
+	"cmd_chat_err_helper_gone": "That helper is not running: ask the main agent to pass it on.",
 	"cmd_chat_err_hostd_down": "hostd is not running.",
 	"cmd_chat_err_hostd_old": "The running hostd has no chat. Update it.",
 	"cmd_chat_err_message_removed": "The message was removed from the queue before it was sent.",

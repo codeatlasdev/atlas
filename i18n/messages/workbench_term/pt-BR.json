@@ -55,7 +55,7 @@
 		}
 	],
 	"workbench_term_returned_label": "Terminais que voltaram",
-	"workbench_term_returned_lost": "O que os programas tinham na memória, um comando pela metade e conexões abertas não voltaram.",
+	"workbench_term_returned_lost": "O que estava rodando neles parou.",
 	"workbench_term_returned_resume": "Retomar {count}",
 	"workbench_term_returned_session": "continua a conversa do agente",
 	"workbench_term_returned_terminals": [

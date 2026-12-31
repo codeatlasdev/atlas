@@ -77,6 +77,8 @@ export class Conversation extends ConversationThread {
 	#syncing: Raw[] | undefined;
 	/** Said into the running turn, and not in hostd's hands yet. */
 	#steering = new Map<string, string>();
+	/** The id of each helper message not settled yet, so the same words pressed again are never written twice. */
+	#telling = new Map<string, string>();
 	/** What the folder has to be trusted for, while a message waits on it. */
 	#trust: { digest: string; dir: string; card: NonNullable<TurnInput["trust"]> } | undefined;
 	#trusting = false;
@@ -118,7 +120,11 @@ export class Conversation extends ConversationThread {
 			...this.queue.filter((q) => q.going),
 			...steering.map(([id, text]) => ({ id, text, going: "turn" as const })),
 			...this.queue.filter((q) => !q.going),
-			...sending.map(([id, u]) => ({ id, text: u.message.text, going: "host" as const })),
+			...sending.map(([id, u]) => ({
+				id,
+				text: u.message.text,
+				going: "host" as const,
+			})),
 		];
 	}
 
@@ -141,7 +147,10 @@ export class Conversation extends ConversationThread {
 		this.#syncing = [];
 		try {
 			// Just updated: hostd answers once the old one has let go.
-			const view = await this.#outbox.ask<View>("chat_open", { conversation: this.id, peek: !take });
+			const view = await this.#outbox.ask<View>("chat_open", {
+				conversation: this.id,
+				peek: !take,
+			});
 			this.offline = false;
 			this.error = undefined;
 			this.#view(view);
@@ -257,17 +266,27 @@ export class Conversation extends ConversationThread {
 		const card = this.#trust?.card;
 		for (const [id, held] of this.#outbox.unsent)
 			if (!this.inputs.has(id)) {
-				if (!held.hidden) this.turns.push({ input: this.#outbox.bubble(id, held, card), turn: undefined });
+				if (!held.hidden)
+					this.turns.push({
+						input: this.#outbox.bubble(id, held, card),
+						turn: undefined,
+					});
 			} else if (held.waiting && card) {
 				// A Retry refused for trust: the card stands on the turn that is already there.
 				const at = this.turns.findIndex((t) => t.input.id === id);
-				this.turns[at] = { ...this.turns[at]!, input: { ...this.turns[at]!.input, trust: card } };
+				this.turns[at] = {
+					...this.turns[at]!,
+					input: { ...this.turns[at]!.input, trust: card },
+				};
 			}
 		// One card says it: the newest message that waits carries it.
 		const lowest = this.turns.findLastIndex((t) => t.input.trust);
 		for (let i = 0; i < lowest; i++)
 			if (this.turns[i]!.input.trust)
-				this.turns[i] = { ...this.turns[i]!, input: { ...this.turns[i]!.input, trustBelow: true } };
+				this.turns[i] = {
+					...this.turns[i]!,
+					input: { ...this.turns[i]!.input, trustBelow: true },
+				};
 		this.onchange();
 	}
 
@@ -291,7 +310,11 @@ export class Conversation extends ConversationThread {
 
 	/** Send, or queue while a turn runs. `clientId`: the same message again, which hostd takes once. */
 	async send(text: string, images: Attachment[] = [], clientId = crypto.randomUUID()): Promise<void> {
-		await this.#send({ client_id: clientId, text, images: images.map(toImage) });
+		await this.#send({
+			client_id: clientId,
+			text,
+			images: images.map(toImage),
+		});
 	}
 
 	/** `false`: the folder has to be trusted first. */
@@ -319,11 +342,10 @@ export class Conversation extends ConversationThread {
 			await this.#outbox.unshelve(message);
 			if (this.released) await this.call("chat_open", { conversation: this.id });
 			this.released = false;
-			const r = await this.#outbox.withPictures<{ state: string; queued?: boolean }>(
-				"chat_send",
-				{ client_id: id, text: message.text },
-				message.images,
-			);
+			const r = await this.#outbox.withPictures<{
+				state: string;
+				queued?: boolean;
+			}>("chat_send", { client_id: id, text: message.text }, message.images);
 			this.error = undefined;
 			this.#outbox.uploaded(message.images);
 			// Its line may have arrived first; then hostd's copy is the one on screen.
@@ -395,7 +417,11 @@ export class Conversation extends ConversationThread {
 		this.#trusting = true;
 		try {
 			try {
-				await this.#outbox.ask("chat_trust", { dir: trust.dir, agent: this.agent, digest: trust.digest });
+				await this.#outbox.ask("chat_trust", {
+					dir: trust.dir,
+					agent: this.agent,
+					digest: trust.digest,
+				});
 			} catch (e) {
 				// What it would run changed since it was shown: the first send shows the new list.
 				if ((e as { code?: string }).code !== "chat.folder_not_trusted") {
@@ -421,7 +447,10 @@ export class Conversation extends ConversationThread {
 			(sent && {
 				client_id: turn,
 				text: sent.text,
-				images: (sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
+				images: (sent.images ?? []).map((p) => ({
+					mime: p.mime,
+					hash: p.hash!,
+				})),
 			});
 		if (!message) return;
 		if (this.unconfirmed.has(turn)) message = { ...message, client_id: crypto.randomUUID() };
@@ -437,7 +466,10 @@ export class Conversation extends ConversationThread {
 		if (!first) return;
 		const later = this.thread.turns.find((t) => t.id === turn)?.items.filter((i) => i.kind === "said") ?? [];
 		const all = [first, ...later];
-		const sent = { text: all.map((s) => s.text).join("\n\n"), images: all.flatMap((s) => s.images ?? []) };
+		const sent = {
+			text: all.map((s) => s.text).join("\n\n"),
+			images: all.flatMap((s) => s.images ?? []),
+		};
 		const images = await this.attachments(sent.images.map((p) => ({ mime: p.mime, hash: p.hash! }))).catch(
 			(e) => void this.#failed(e),
 		);
@@ -479,7 +511,11 @@ export class Conversation extends ConversationThread {
 	async reply(ask: string, answers: Record<string, string[]>): Promise<void> {
 		this.answers.set(ask, answers);
 		try {
-			await this.#outbox.ask("chat_answer", { conversation: this.id, ask, answer: { answers } });
+			await this.#outbox.ask("chat_answer", {
+				conversation: this.id,
+				ask,
+				answer: { answers },
+			});
 			this.error = undefined;
 		} catch (e) {
 			this.answers.delete(ask);
@@ -529,11 +565,15 @@ export class Conversation extends ConversationThread {
 		for (const [to, n] of next.entries()) {
 			const was = held.find((q) => q.id === n.id);
 			if (was && was.text !== n.text)
-				await this.#do("chat_queue", { op: { do: "edit", client_id: n.id, text: n.text } });
+				await this.#do("chat_queue", {
+					op: { do: "edit", client_id: n.id, text: n.text },
+				});
 			if (order[to] !== n.id) {
 				order.splice(order.indexOf(n.id), 1);
 				order.splice(to, 0, n.id);
-				await this.#do("chat_queue", { op: { do: "move", client_id: n.id, to } });
+				await this.#do("chat_queue", {
+					op: { do: "move", client_id: n.id, to },
+				});
 			}
 		}
 	}
@@ -542,7 +582,10 @@ export class Conversation extends ConversationThread {
 	async takeQueued(q: Queued): Promise<Attachment[]> {
 		const images = await this.attachments(this.queuedImages.get(q.id) ?? []);
 		try {
-			await this.#outbox.ask("chat_queue", { conversation: this.id, op: { do: "remove", client_id: q.id } });
+			await this.#outbox.ask("chat_queue", {
+				conversation: this.id,
+				op: { do: "remove", client_id: q.id },
+			});
 		} catch (e) {
 			this.#failed(e);
 			// hostd may have removed it: the words are kept here, under an id it will take again.
@@ -567,7 +610,10 @@ export class Conversation extends ConversationThread {
 		const out = [];
 		for (const [n, i] of images.entries()) {
 			const data = i.data ?? (await this.picture(i.hash!, false)).data;
-			if (!data) throw Object.assign(new Error("a picture is gone"), { code: "chat.picture_gone" });
+			if (!data)
+				throw Object.assign(new Error("a picture is gone"), {
+					code: "chat.picture_gone",
+				});
 			out.push(toAttachment({ mime: i.mime, data }, n));
 		}
 		return out;
@@ -575,7 +621,11 @@ export class Conversation extends ConversationThread {
 
 	/** New words into the running turn. The turn that ended meanwhile takes them as the next message. */
 	async steer(text: string, images: Attachment[] = []): Promise<void> {
-		const message = { client_id: crypto.randomUUID(), text, images: images.map(toImage) };
+		const message = {
+			client_id: crypto.randomUUID(),
+			text,
+			images: images.map(toImage),
+		};
 		this.#steering.set(message.client_id, text);
 		this.#publish();
 		try {
@@ -593,6 +643,36 @@ export class Conversation extends ConversationThread {
 		}
 	}
 
+	/** Words for one helper that runs (`capabilities.helpers: direct`). Throws what hostd refused. */
+	async tell(helper: string, text: string): Promise<string> {
+		const key = `${helper}\n${text}`;
+		const client_id = this.#telling.get(key) ?? crypto.randomUUID();
+		this.#telling.set(key, client_id);
+		try {
+			const args = { conversation: this.id, client_id, helper, text };
+			const r = await this.#outbox.ask<{ state: string }>("chat_tell", args);
+			this.#telling.delete(key);
+			return r.state;
+		} catch (e) {
+			if (!this.words.offline(e)) this.#telling.delete(key);
+			throw e;
+		}
+	}
+
+	/** Words for the main agent to act on now: into the running answer where the engine can, else after it. */
+	async passOn(text: string): Promise<"given" | "queued" | "stuck"> {
+		if (this.capabilities.steer && this.running !== undefined) {
+			await this.steer(text);
+			return "given";
+		}
+		const queued = this.running !== undefined || this.queue.length > 0;
+		const id = crypto.randomUUID();
+		await this.send(text, [], id);
+		const held = this.#outbox.unsent.get(id);
+		if (held && held.state !== "taken") return "stuck";
+		return queued ? "queued" : "given";
+	}
+
 	async sendNow(q: Queued): Promise<void> {
 		await this.#do("chat_steer", { client_id: q.id });
 	}
@@ -600,12 +680,24 @@ export class Conversation extends ConversationThread {
 	/** Ask beside the turn. A refusal is told on the question itself: nothing of it is the conversation's. */
 	async ask(id: string, question: string, after?: string): Promise<Aside> {
 		const topic = this.asides.find((a) => a.id === after)?.topic ?? id;
-		const mine: Aside = { id, topic, question, answer: "", state: "waiting", asked_ms: Date.now() };
+		const mine: Aside = {
+			id,
+			topic,
+			question,
+			answer: "",
+			state: "waiting",
+			asked_ms: Date.now(),
+		};
 		this.asides = placed(this.asides, mine);
 		this.onchange();
 		let kept: Aside;
 		try {
-			const args = { conversation: this.id, id, question, ...(after ? { after } : {}) };
+			const args = {
+				conversation: this.id,
+				id,
+				question,
+				...(after ? { after } : {}),
+			};
 			kept = (await this.call<{ aside: Aside }>("chat_aside", args)).aside;
 			// A push may have said more by now.
 			const now = this.asides.find((a) => a.id === id);
@@ -645,7 +737,11 @@ export class Conversation extends ConversationThread {
 			const refs = [];
 			for (const i of held) refs.push(await this.#outbox.upload(i));
 			if (turn !== this.#draftTurn) return;
-			await this.call("chat_draft", { conversation: this.id, text, images: refs });
+			await this.call("chat_draft", {
+				conversation: this.id,
+				text,
+				images: refs,
+			});
 		} catch {
 			// The app's own copy of the draft holds it.
 		}
@@ -659,7 +755,11 @@ export class Conversation extends ConversationThread {
 		const draft = this.draft;
 		if (!draft || !(await this.#outbox.holds(draft))) return draft;
 		this.draft = null;
-		await this.call("chat_draft", { conversation: this.id, text: "", images: [] }).catch(() => {});
+		await this.call("chat_draft", {
+			conversation: this.id,
+			text: "",
+			images: [],
+		}).catch(() => {});
 		return null;
 	}
 
@@ -675,7 +775,11 @@ export class Conversation extends ConversationThread {
 
 	/** Hand the session to a terminal. `running`: what happens to the turn that runs. */
 	async release(running?: "wait" | "stop"): Promise<{ argv: string[]; cwd: string; session_id?: string }> {
-		const r = await this.call<{ argv: string[]; cwd: string; session_id?: string }>("chat_release", {
+		const r = await this.call<{
+			argv: string[];
+			cwd: string;
+			session_id?: string;
+		}>("chat_release", {
 			conversation: this.id,
 			...(running ? { running } : {}),
 		});
@@ -684,7 +788,12 @@ export class Conversation extends ConversationThread {
 	}
 
 	#remember() {
-		keepCopy(this.store, { id: this.id, agent: this.agent, cwd: this.cwd, lines: this.lines });
+		keepCopy(this.store, {
+			id: this.id,
+			agent: this.agent,
+			cwd: this.cwd,
+			lines: this.lines,
+		});
 	}
 
 	#restore() {

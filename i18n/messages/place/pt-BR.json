@@ -77,8 +77,8 @@
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} sem nada",
-				"countPlural=*": "{count} sem nada"
+				"countPlural=one": "{count} vazia",
+				"countPlural=*": "{count} vazias"
 			}
 		}
 	],

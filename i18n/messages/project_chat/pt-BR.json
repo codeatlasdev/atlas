@@ -22,6 +22,7 @@
 	"project_chat_none": "Ainda não há chat desta pasta.",
 	"project_chat_offline": "O host de terminais não responde. Esta é a última conversa, somente leitura.",
 	"project_chat_open_chat": "Abrir como chat",
+	"project_chat_open_failed": "Não foi possível abrir esta conversa. Nada se perdeu.",
 	"project_chat_open_last": "Abrir o último chat com agente",
 	"project_chat_open_terminal": "Abrir no terminal",
 	"project_chat_opens_as": "{agent} abre como",
@@ -57,7 +58,7 @@
 	"project_chat_where_branch_hint": "nomeada pela sua mensagem",
 	"project_chat_where_creating": "Criando o worktree {name}. Sua mensagem vai para lá quando ele estiver pronto.",
 	"project_chat_where_here": "Nesta pasta",
-	"project_chat_where_new": "Novo worktree",
+	"project_chat_where_new": "Nova worktree",
 	"project_chat_where_on": "em {branch}",
 	"project_chat_working_choice": "O agente está trabalhando."
 }

@@ -45,6 +45,13 @@ pub(super) fn schema_send() -> Value {
     )
 }
 
+pub(super) fn schema_tell() -> Value {
+    schema(
+        &["conversation", "helper", "text"],
+        json!({"conversation": {"type": "string", "description": "the chat's id, from atlas_chat_list"},"helper": {"type": "string", "description": "the helper's id: that of its `child` event in atlas_chat_read"},"text": {"type": "string", "description": "the message"},"client_id": {"type": "string", "description": "your id for this message: the same one is never sent twice"}}),
+    )
+}
+
 pub(super) fn schema_queue() -> Value {
     schema(
         &["conversation"],
@@ -169,6 +176,21 @@ pub(super) async fn send(root: &Path, args: &Value, caller: &Caller) -> ToolResu
     }
     argv.extend(["--", conversation, text]);
     act(root, args, caller, "chat_send", &argv).await
+}
+
+pub(super) async fn tell(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
+    let conversation = required(args, "conversation")?;
+    let helper = required(args, "helper")?;
+    let text = required(args, "text")?;
+    // `-` is the command's "read the input", which here is closed.
+    if text == "-" {
+        return Err("'text' cannot be just '-'".into());
+    }
+    let id = opt_str(args, "client_id")?.map(|id| format!("--client-id={id}"));
+    let mut argv = vec!["tell"];
+    argv.extend(id.as_deref());
+    argv.extend(["--", conversation, helper, text]);
+    act(root, args, caller, "chat_tell", &argv).await
 }
 
 pub(super) async fn queue(root: &Path, args: &Value, caller: &Caller) -> ToolResult {

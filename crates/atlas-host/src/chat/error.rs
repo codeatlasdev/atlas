@@ -17,6 +17,7 @@ pub(crate) const RELEASE_CANCELLED: &str = "chat.release_cancelled";
 pub(crate) const UNSUPPORTED: &str = "chat.unsupported";
 pub(crate) const ASK_GONE: &str = "chat.ask_gone";
 pub(crate) const NOT_QUEUED: &str = "chat.not_queued";
+pub(crate) const HELPER_GONE: &str = "chat.helper_gone";
 pub(crate) const EMPTY: &str = "chat.empty_message";
 pub(crate) const STORE: &str = "chat.store_failed";
 pub(crate) const RECORD_NEWER: &str = "chat.record_newer";
@@ -71,6 +72,15 @@ pub(crate) fn unsupported(agent: &str, what: &str) -> Failure {
     )
 }
 
+pub(crate) fn helper_gone(conversation: &str) -> Failure {
+    fail(
+        HELPER_GONE,
+        json!({ "conversation": conversation }),
+        &format!("atlas chat send {conversation} <text>"),
+        "that helper is not running: ask the main agent to pass it on",
+    )
+}
+
 pub(crate) fn missing(agent: &str, why: &str) -> Failure {
     let install = atlas_core::agents::get(agent)
         .map(|a| a.install.as_str())
@@ -100,6 +110,7 @@ pub(crate) fn samples() -> Vec<Coded> {
         UNSUPPORTED,
         ASK_GONE,
         NOT_QUEUED,
+        HELPER_GONE,
         EMPTY,
         STORE,
         FORBIDDEN,

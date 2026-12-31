@@ -66,6 +66,18 @@ pub enum ChatCommand {
     Open(OpenArgs),
     /// Send a message; the same client id is never sent twice
     Send(SendArgs),
+    /// Say something to one running helper of a chat, where the engine can (omp)
+    Tell {
+        /// The chat
+        conversation: String,
+        /// The helper, by the id of its `child` event
+        helper: String,
+        /// The message; `-` reads it from the input
+        text: String,
+        /// Your id for this message; sent again, it is not sent twice (default: a new one, printed)
+        #[arg(long)]
+        client_id: Option<String>,
+    },
     /// Ask beside the turn: the answer is printed, the work goes on and the conversation never sees it
     Aside {
         /// The chat
@@ -573,6 +585,12 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
         }
         ChatCommand::Open(a) => open(&host, a, json).await?,
         ChatCommand::Send(a) => send(&host, a, json).await?,
+        ChatCommand::Tell {
+            conversation,
+            helper,
+            text,
+            client_id,
+        } => tell(&host, conversation, helper, text, client_id, json).await?,
         ChatCommand::Aside {
             conversation,
             question,
@@ -818,16 +836,45 @@ async fn open(host: &Host, a: OpenArgs, json: bool) -> Result<(), Fail> {
     Ok(())
 }
 
+/// `-`: the input is the message.
+fn message_text(text: String) -> Result<String, Fail> {
+    if text != "-" {
+        return Ok(text);
+    }
+    let mut text = String::new();
+    std::io::stdin()
+        .read_to_string(&mut text)
+        .map_err(|e| Fail::new("chat.failed", &e.to_string()))?;
+    Ok(text)
+}
+
+async fn tell(
+    host: &Host,
+    conversation: String,
+    helper: String,
+    text: String,
+    client_id: Option<String>,
+    json: bool,
+) -> Result<(), Fail> {
+    let text = message_text(text)?;
+    let client_id = client_id.unwrap_or_else(paths::new_id);
+    let args = json!({"conversation": conversation, "client_id": client_id, "helper": helper, "text": text});
+    let mut v = host
+        .call("chat_tell", args)
+        .await
+        .map_err(|f| f.arg("client_id", &client_id))?;
+    v["conversation"] = conversation.into();
+    v["helper"] = helper.into();
+    v["client_id"] = client_id.into();
+    print(json, &v, |v| {
+        let (id, state) = (str_of(v, "client_id"), str_of(v, "state"));
+        out(&t!("cmd_chat_sent", id = id, state = state));
+    });
+    Ok(())
+}
+
 async fn send(host: &Host, a: SendArgs, json: bool) -> Result<(), Fail> {
-    let text = if a.text == "-" {
-        let mut text = String::new();
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .map_err(|e| Fail::new("chat.failed", &e.to_string()))?;
-        text
-    } else {
-        a.text
-    };
+    let text = message_text(a.text)?;
     let images = pictures(host, &a.conversation, &a.images).await?;
     let client_id = a.client_id.unwrap_or_else(paths::new_id);
     let cmd = if a.now { "chat_steer" } else { "chat_send" };

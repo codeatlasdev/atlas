@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "94e67200f220a526f348c30e7f79e4f3c2f95d8c"
+source_sha: "e89d0b8c953d410976b3738cdd0068981b37a781"
 translation: machine
 ---
 
@@ -691,6 +691,7 @@ atlas chat sessions [PALAVRA...] [--cwd DIR]... [--limit N]
 atlas chat commands <chat>|<engine> [PALAVRA...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
+atlas chat tell <chat> <helper> <text|-> [--client-id ID]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
 atlas chat aside <chat> [PERGUNTA] [--after ID]
 atlas chat follow <chat> [--turn ID] [--since SEQ]

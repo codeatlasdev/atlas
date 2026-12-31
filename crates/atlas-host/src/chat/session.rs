@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
@@ -23,7 +23,7 @@ use super::marks;
 use super::menu;
 use super::models;
 use super::pictures;
-use super::record::{self, Log, Record, SendState};
+use super::record::{self, Log, Record, SendState, Tell};
 use super::upload;
 use crate::engine_events::{ItemState, RunEvent};
 use crate::server::Hub;
@@ -64,6 +64,8 @@ pub(super) struct Inner {
     /// Messages added to the running turn that the engine has not taken yet, by client id. Each stays in the queue
     /// until it is taken: on disk, and ours again if the turn ends without it.
     pub(super) steering: Vec<String>,
+    /// Who waits for the engine's word on a helper's message is woken.
+    pub(super) told: Arc<Notify>,
     /// Sub-agents and background work the engine says are still alive.
     pub(super) background: std::collections::HashSet<String>,
     /// The commands hostd runs for the engine (ACP).
@@ -148,6 +150,7 @@ impl Chat {
             aside_due: false,
             aside_epoch: 0,
             steering: Vec::new(),
+            told: Default::default(),
             background: Default::default(),
             shells: Default::default(),
             bins,
@@ -309,6 +312,7 @@ impl Inner {
 
     /// The running turn will never end: say so, and hold the queue for the person.
     pub(super) fn cut(&mut self, hub: &Hub) {
+        self.drop_tells(hub);
         let Some(running) = self.record.running.clone() else {
             return;
         };
@@ -605,6 +609,8 @@ impl Inner {
                         self.save(cx.hub);
                     }
                 }
+                Out::Read(client) if self.answered_tell(cx.hub, &client, true) => {}
+                Out::Refused(client) if self.answered_tell(cx.hub, &client, false) => {}
                 Out::Read(client) => {
                     self.record.resumable = true;
                     self.record.carry = None;
@@ -712,6 +718,66 @@ impl Inner {
         Ok(taken)
     }
 
+    /// Give words to the helper that runs. Kept before the engine gets them, so they are never given twice.
+    pub(super) fn tell(&mut self, hub: &Hub, tell: Tell, out: &mut Outs) -> Result<(), Failure> {
+        let before = (self.record.ledger.clone(), self.record.tells.clone());
+        self.record.mark(&tell.client_id, SendState::Accepted);
+        self.record.tells.push(tell.clone());
+        if !self.save(hub) {
+            (self.record.ledger, self.record.tells) = before;
+            return Err(error::store(&self.record.conversation));
+        }
+        self.log(Input::Tell(tell.clone()));
+        self.driver
+            .tell(&tell, out)
+            .map_err(|_| error::unsupported(&self.record.agent, "tell a helper"))
+    }
+
+    /// The engine took a helper's words, which then stand in the thread, or refused them. `false`: `id` is no such
+    /// message.
+    fn answered_tell(&mut self, hub: &Hub, id: &str, taken: bool) -> bool {
+        let Some(at) = self.record.tells.iter().position(|t| t.client_id == id) else {
+            return false;
+        };
+        let tell = self.record.tells.remove(at);
+        if taken {
+            let line = map(
+                "prompt",
+                json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper}),
+            );
+            let params = [("helper".to_string(), tell.helper)].into();
+            let told = RunEvent::Notice {
+                code: "told".into(),
+                params,
+            };
+            self.emit(hub, told, line);
+        }
+        self.mark(
+            hub,
+            id,
+            if taken {
+                SendState::Read
+            } else {
+                SendState::NotSent
+            },
+        );
+        self.save(hub);
+        self.told.notify_waiters();
+        true
+    }
+
+    /// Nobody will answer any more: what became of the words is not known.
+    pub(super) fn drop_tells(&mut self, hub: &Hub) {
+        if self.record.tells.is_empty() {
+            return;
+        }
+        for tell in std::mem::take(&mut self.record.tells) {
+            self.mark(hub, &tell.client_id, SendState::Unknown);
+        }
+        self.save(hub);
+        self.told.notify_waiters();
+    }
+
     /// The running turn has the message: it leaves the queue for the thread.
     pub(super) fn taken(&mut self, hub: &Hub, id: &str) {
         self.steering.retain(|i| i != id);
@@ -810,6 +876,7 @@ impl Inner {
         }
         self.background.clear();
         self.shells = Default::default();
+        self.drop_tells(cx.hub);
         if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation) {
             handoff::forget_process(&dir);
             if self.record.running.is_none() {
@@ -989,6 +1056,7 @@ impl Inner {
 
     /// Take the engine away to end it: nothing it says after this is heard.
     pub(super) fn take_engine(&mut self) -> Option<Engine> {
+        self.told.notify_waiters();
         self.background.clear();
         self.shells = Default::default();
         self.engine.take()

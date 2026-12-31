@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use atlas_host::client::HostClient;
 use atlas_host::paths;
-use atlas_i18n::t;
+use atlas_i18n::{t, t_in};
 use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -304,17 +304,39 @@ fn message_state(m: &Value) -> String {
         "expired" => t!("cmd_agent_msg_expired"),
         other => other.to_string(),
     };
-    let why = match m["why"].as_str() {
-        Some("permission") => t!("cmd_agent_why_permission"),
-        Some("draft") => t!("cmd_agent_why_draft"),
-        Some("busy") => t!("cmd_agent_why_busy"),
-        Some("ended") => t!("cmd_agent_why_ended"),
-        Some("limit") => t!("cmd_agent_why_limit"),
-        Some("repeat") => t!("cmd_agent_why_repeat"),
-        Some("quiet") => t!("cmd_agent_why_quiet"),
-        _ => return word,
-    };
-    format!("{word} ({why})")
+    match m["why"]
+        .as_str()
+        .and_then(|code| why_words(atlas_i18n::lang(), code))
+    {
+        // Not known is the state itself: "waiting" would say more than is known.
+        Some(why) if m["why"] == "unknown" => why,
+        Some(why) => format!("{word} ({why})"),
+        None => word,
+    }
+}
+
+/// What holds or stopped a message, in the language of `tag`; `None`: a code of a newer hostd.
+fn why_words(tag: &str, code: &str) -> Option<String> {
+    Some(match code {
+        "permission" => t_in!(tag, "cmd_agent_why_permission"),
+        "more_power" => t_in!(tag, "cmd_agent_why_more_power"),
+        "members" => t_in!(tag, "cmd_agent_why_members"),
+        "draft" => t_in!(tag, "cmd_agent_why_draft"),
+        "busy" => t_in!(tag, "cmd_agent_why_busy"),
+        "ended" => t_in!(tag, "cmd_agent_why_ended"),
+        "limit" => t_in!(tag, "cmd_agent_why_limit"),
+        "repeat" => t_in!(tag, "cmd_agent_why_repeat"),
+        "quiet" => t_in!(tag, "cmd_agent_why_quiet"),
+        "away" => t_in!(tag, "cmd_agent_why_away"),
+        "paused" => t_in!(tag, "cmd_agent_why_paused"),
+        "silent" => t_in!(tag, "cmd_agent_why_silent"),
+        "taken" => t_in!(tag, "cmd_agent_why_taken"),
+        "failed" => t_in!(tag, "cmd_agent_why_failed"),
+        "cancelled" => t_in!(tag, "cmd_agent_why_cancelled"),
+        "engine" => t_in!(tag, "cmd_agent_why_engine"),
+        "unknown" => t_in!(tag, "cmd_agent_why_unknown"),
+        _ => return None,
+    })
 }
 
 fn text_of<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -562,4 +584,28 @@ fn server_line(out: &Out, s: &Value) -> String {
         Some(_) => (Mark::Off, t!("cmd_agent_server_unreachable", server = name)),
     };
     out.line(mark, &line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::why_words;
+
+    // The list is hostd's own (`mail::wire::WHYS`), in the file its test writes.
+    #[test]
+    fn every_reason_hostd_sends_has_its_words_in_both_languages() {
+        let sent: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/lib/__fixtures__/agent-mail.json"
+        ))
+        .unwrap();
+        let whys = sent["whys"].as_array().expect("the codes");
+        assert!(!whys.is_empty());
+        for code in whys.iter().filter_map(serde_json::Value::as_str) {
+            let en = why_words("en", code);
+            let pt = why_words("pt-BR", code);
+            assert!(
+                en.is_some() && pt.is_some() && en != pt,
+                "{code}: {en:?} {pt:?}"
+            );
+        }
+    }
 }

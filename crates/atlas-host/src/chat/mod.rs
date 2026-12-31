@@ -149,6 +149,15 @@ pub enum Cmd {
         #[serde(default)]
         images: Vec<Image>,
     },
+    /// Say something to one helper of the chat, where the engine takes it (`capabilities.helpers: direct`) and the
+    /// helper runs (else `chat.helper_gone`). Replies `{state: read|accepted|unknown}`; the words are a line of the
+    /// thread, said to that helper (`prompt.parent`), once the engine took them. The same `client_id` is written once.
+    ChatTell {
+        conversation: String,
+        client_id: String,
+        helper: String,
+        text: String,
+    },
     ChatQueue {
         conversation: String,
         op: QueueOp,

@@ -1,12 +1,15 @@
 <!--
 	A helper's own run over the conversation that started it: the task it was given, its steps as they happen and its
-	result. The helpers beside it are one press away. Escape or Back returns to the conversation, which has not moved.
+	result. The helpers beside it are one press away. The box writes to it where the engine can (`direct`), else asks the main
+	agent to pass the words on, and says which. Escape or Back returns to the conversation, which has not moved.
 -->
 <script lang="ts">
 	import { ArrowLeft, Bot } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
+	import { errText } from "#lib/api.ts";
 	import { takeFocus } from "#lib/dom/node.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Composer from "./Composer.svelte";
 	import type { HelperRun } from "./helperRun.ts";
 	import Thread from "./Thread.svelte";
 	import { tickWhile } from "./tick.svelte.ts";
@@ -16,11 +19,26 @@
 	let {
 		run,
 		options,
+		conversation,
+		engine,
+		way = "relay",
+		offline = false,
+		tell,
+		passOn,
 		onopen,
 		onback,
 	}: {
 		run: HelperRun;
 		options: ViewOptions;
+		conversation: string;
+		/** The main agent's name. */
+		engine: string;
+		way?: "direct" | "relay" | undefined;
+		offline?: boolean;
+		/** To the helper itself; answers hostd's word on the message. */
+		tell: (helper: string, text: string) => Promise<string>;
+		/** To the main agent. */
+		passOn: (text: string) => Promise<"given" | "queued" | "stuck">;
 		onopen: (id: string) => void;
 		onback: () => void;
 	} = $props();
@@ -29,6 +47,38 @@
 	const alive = $derived(child.state === "running" || child.state === "waiting");
 	const clock = tickWhile(() => alive);
 	const elapsed = $derived((child.endedAt ?? clock.now) - child.startedAt);
+
+	/** By helper: it refused words, and what became of the last ones. */
+	let gone = $state<Record<string, boolean>>({});
+	let became = $state<Record<string, string>>({});
+	const direct = $derived(way === "direct" && alive && !gone[child.id]);
+
+	async function send(words: string) {
+		const { id, name, title } = child;
+		became[id] = "";
+		try {
+			if (direct) {
+				if ((await tell(id, words)) !== "read") became[id] = m.chat_helper_unconfirmed({ helper: name });
+				return;
+			}
+			const helper = title && title !== name ? `${name} (${title})` : name;
+			const quoted = words.replace(/^/gm, "> ");
+			const to = await passOn(m.chat_helper_pass_on({ helper, words: quoted }));
+			became[id] =
+				to === "given"
+					? m.chat_helper_given({ engine })
+					: to === "queued"
+						? m.chat_helper_given_later({ engine })
+						: m.chat_helper_stuck();
+		} catch (e) {
+			if ((e as { code?: string }).code === "chat.helper_gone") {
+				gone[id] = true;
+				became[id] = m.chat_helper_gone({ helper: name, engine });
+			} else became[id] = errText(e);
+			// The box takes the words back.
+			throw e;
+		}
+	}
 </script>
 
 <div
@@ -75,6 +125,24 @@
 		<Thread turns={[run.turn]} {options} actions={{ openChild: (c) => onopen(c.id) }} fromTop />
 	{/key}
 	{#if run.quiet && alive}<p>{m.chat_helper_quiet()}</p>{/if}
+	<footer>
+		<p>
+			{direct
+				? m.chat_helper_to_about({ helper: child.name })
+				: m.chat_helper_ask_about({ engine, helper: child.name })}
+		</p>
+		<p role="status">{became[child.id]}</p>
+		{#key child.id}
+			<Composer
+				draftKey={`${conversation}:helper:${child.id}`}
+				placeholder={direct ? m.chat_helper_to({ helper: child.name }) : m.chat_helper_ask({ engine })}
+				pictures={false}
+				nolinks={m.chat_helper_words_only()}
+				blocked={offline ? { title: m.project_chat_offline(), readOnly: true } : undefined}
+				onsend={send}
+			/>
+		{/key}
+	</footer>
 </div>
 
 <style>
@@ -175,6 +243,21 @@
 	}
 	.state[data-state="failed"] {
 		color: var(--ca-semantic-error);
+	}
+	footer {
+		flex: none;
+		width: 100%;
+		max-width: 776px;
+		margin: auto auto 0;
+		padding: 0 20px 10px;
+		box-sizing: border-box;
+	}
+	footer p {
+		margin: 0;
+		padding: 0 2px 6px;
+	}
+	footer p:empty {
+		display: none;
 	}
 	p {
 		width: 100%;

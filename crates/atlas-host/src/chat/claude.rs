@@ -94,6 +94,7 @@ impl Adapter for ClaudeAdapter {
             modes: true,
             terminal: true,
             aside: true,
+            helpers: Default::default(),
         }
     }
 

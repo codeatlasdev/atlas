@@ -55,7 +55,7 @@
 		}
 	],
 	"workbench_term_returned_label": "Terminals that came back",
-	"workbench_term_returned_lost": "What the programs held in memory, a command that was halfway and open connections did not come back.",
+	"workbench_term_returned_lost": "What was running in them stopped.",
 	"workbench_term_returned_resume": "Resume {count}",
 	"workbench_term_returned_session": "continues the agent's conversation",
 	"workbench_term_returned_terminals": [

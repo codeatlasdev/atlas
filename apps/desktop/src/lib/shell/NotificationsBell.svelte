@@ -1,5 +1,7 @@
 <script lang="ts">
 	/** The notifications bell every main-column header carries, at the start of its actions. */
+	import { m } from "#lib/i18n/m.ts";
+	import { mail } from "#lib/mail/mail.svelte.ts";
 	import InboxBell from "#lib/shell/InboxBell.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -10,6 +12,11 @@
 		const n = agents.inbox.find((x) => x.id === id);
 		if (!n) return;
 		n.read = true;
+		if (n.mail) {
+			mail.page = "messages";
+			ws.view = "agents";
+			return;
+		}
 		ws.view = "worktree";
 		store.selected = n.worktreeId;
 		ws.select(n.worktreeId);
@@ -20,7 +27,7 @@
 <InboxBell
 	items={agents.inbox.map((n) => ({
 		id: n.id,
-		title: n.title,
+		title: n.mail ? m.mail_notice_title({ agent: n.mail.from }) : n.title,
 		body: agents.inboxBody(n),
 		read: n.read,
 		time: new Date(n.ts).toLocaleTimeString(),

@@ -97,7 +97,7 @@ struct Conn {
 pub(crate) struct Mail {
     /// Loaded on first use: a successor reads what its predecessor wrote last.
     store: Mutex<Option<Store>>,
-    /// Messages that are waiting or delivered, so a hook with nothing to carry costs a load.
+    /// Messages to a session that are waiting or delivered, so a hook with nothing to carry costs a load.
     open: AtomicUsize,
     conns: Mutex<HashMap<u64, Conn>>,
     /// The permission mode each pane's hooks last reported.
@@ -162,7 +162,12 @@ impl Mail {
         let mut guard = self.store.lock();
         let store = guard.get_or_insert_with(|| Store::load(&hub.dir, now_ms()));
         let out = f(store);
-        let open = store.messages.values().filter(|m| m.open()).count();
+        // An answer that waits for the person needs no tick and no hook.
+        let open = store
+            .messages
+            .values()
+            .filter(|m| m.open() && m.to.key.is_some())
+            .count();
         self.open.store(open, Ordering::Release);
         out
     }
@@ -236,14 +241,19 @@ pub(crate) fn sample() -> Coded {
     )
 }
 
+/// What holds a waiting message that its receiver's row cannot say; `None`: nothing any more.
+fn hold(hub: &Hub, store: &mut Store, id: &str, why: Option<&str>) {
+    update(hub, store, id, |m| m.reason = why.map(str::to_string));
+}
+
 /// Change the message `id`, keep it and tell the clients.
 fn update(hub: &Hub, store: &mut Store, id: &str, change: impl FnOnce(&mut Message)) {
     let Some(mut m) = store.messages.get(id).cloned() else {
         return;
     };
-    let was = m.state;
+    let was = (m.state, m.reason.clone());
     change(&mut m);
-    let moved = was != m.state;
+    let moved = was != (m.state, m.reason.clone());
     if store.put(m.clone()).is_ok() && moved {
         push(hub, store, &m);
     }
@@ -479,6 +489,10 @@ fn state_of(hub: &Hub, caller: &Caller, id: &str, taking: bool) -> Result<Value,
         if taking && let Some(r) = &reply {
             take(hub, store, caller, r);
         }
+        // The person has this one on screen.
+        if taking && matches!(caller, Caller::Person) && m.to.is_person() {
+            read(hub, store, id);
+        }
         let rows = directory::rows(hub, store, None);
         let view = |m: &Message| AgentMail::of(m, &rows, store.quiet);
         // As they are after the take.
@@ -520,9 +534,12 @@ fn list(
             .collect();
         found.sort_by_key(|m| (m.sent_at, m.id.clone()));
         found.drain(..found.len().saturating_sub(LISTED));
-        if inbox {
-            for m in &found {
+        for m in &found {
+            if inbox {
                 take(hub, store, caller, m);
+            } else if matches!(caller, Caller::Person) && m.to.is_person() {
+                // It reached the app's list. Read is for when it is on screen.
+                delivered(hub, store, &m.id);
             }
         }
         let rows = directory::rows(hub, store, None);

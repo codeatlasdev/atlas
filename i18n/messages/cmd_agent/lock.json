@@ -49,13 +49,23 @@
     "cmd_agent_state_paused": "d2f88d9c865e",
     "cmd_agent_state_unknown": "9ab882a56fc3",
     "cmd_agent_state_working": "24e61fda7097",
+    "cmd_agent_why_away": "251169ca1cb2",
     "cmd_agent_why_busy": "ac5fc40b824d",
+    "cmd_agent_why_cancelled": "07e90ebfc697",
     "cmd_agent_why_draft": "de5d8ed19c71",
     "cmd_agent_why_ended": "1955df718ad3",
+    "cmd_agent_why_engine": "83e09c516644",
+    "cmd_agent_why_failed": "42e9b6eb94f9",
     "cmd_agent_why_limit": "2d54edf2acc8",
+    "cmd_agent_why_members": "840ae89c4971",
+    "cmd_agent_why_more_power": "b82476ceb624",
+    "cmd_agent_why_paused": "fddff0a28868",
     "cmd_agent_why_permission": "203217a8cd84",
     "cmd_agent_why_quiet": "1e6b0ab500c9",
     "cmd_agent_why_repeat": "67878c000ca6",
+    "cmd_agent_why_silent": "0cc058ed7428",
+    "cmd_agent_why_taken": "37c1dd74d386",
+    "cmd_agent_why_unknown": "cbced55c51ee",
     "cmd_agent_you": "2d65926cef09"
   }
 }

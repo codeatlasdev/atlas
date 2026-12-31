@@ -227,9 +227,13 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
 | Session ended | refused, with the command that resumes it | | |
 
+A question (`atlas agent ask`) can always be answered. The agent it was asked of replies once to the one that asked, even when that one may do more without asking; the answer is marked as data written by another agent, not orders. Everything else from an agent that asks before acting to one that does not is refused: a message, a question, a second reply.
+
+An answer to you is delivered when it reaches the app's list, read when it was on screen, and does not expire. Atlas notifies you once, and the notification opens the messages.
+
 A terminal agent is listed once its hooks report (`atlas setup claude-code|codex|omp --apply`). What `read` says is only what was seen: a turn used a tool or ended after it got the words, not that they were understood.
 
-Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Messages between computers are not available yet.
+Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Between computers, messages go only between your computer and a crew server: your agents and that server's crewmates of the same project, over SSH or a server you added as one of your computers, with a server new enough to take them and no other members in its crew. A server you only joined by invite has no such route, and agents of two of your own computers do not write to each other.
 
 ## Other agents
 

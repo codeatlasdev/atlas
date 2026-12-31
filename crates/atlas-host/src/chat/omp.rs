@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 mod helpers;
 
-use super::adapter::{Adapter, Capabilities};
+use super::adapter::{Adapter, Capabilities, HelperWay};
 use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
@@ -18,6 +18,7 @@ use super::driver::{
     tool_ended, tool_started, write,
 };
 use super::menu;
+use super::record::Tell;
 use super::trust::Source;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
@@ -43,6 +44,9 @@ pub(crate) struct Omp {
     /// The client id of the turn's prompt, and of steers not yet acknowledged.
     prompt: Option<String>,
     steers: Vec<String>,
+    /// Words given to a helper and not answered: omp's request id to the client id.
+    #[serde(default)]
+    tells: HashMap<String, String>,
     setting: HashMap<String, (Setting, String)>,
     /// The side question being answered: its id, and all of it while omp is not ready.
     #[serde(default)]
@@ -117,6 +121,7 @@ impl Adapter for OmpAdapter {
             modes: true,
             terminal: true,
             aside: true,
+            helpers: HelperWay::Direct,
         }
     }
 
@@ -261,6 +266,15 @@ impl Omp {
                 } else {
                     Out::Refused(client)
                 });
+            }
+            "steer_subagent" => {
+                if let Some(client) = self.tells.remove(id) {
+                    out.push_back(if ok {
+                        Out::Read(client)
+                    } else {
+                        Out::Refused(client)
+                    });
+                }
             }
             "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
             "get_state" if ok => self.state(data, out),
@@ -650,6 +664,15 @@ impl Driver for Omp {
             out,
             json!({"type": "steer", "message": words, "images": images(m)}),
         );
+        Ok(())
+    }
+
+    fn tell(&mut self, tell: &Tell, out: &mut Outs) -> Result<(), Unsupported> {
+        let id = self.command(
+            out,
+            json!({"type": "steer_subagent", "subagentId": tell.helper, "message": tell.text}),
+        );
+        self.tells.insert(id, tell.client_id.clone());
         Ok(())
     }
 

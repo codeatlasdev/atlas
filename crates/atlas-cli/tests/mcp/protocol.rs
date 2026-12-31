@@ -259,6 +259,7 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_crew_dry_run",
         "atlas_chat_list",
         "atlas_chat_send",
+        "atlas_chat_tell",
     ] {
         assert!(names.contains(&want), "missing tool {want}");
     }

@@ -146,18 +146,25 @@
 	"cmd_agent_state_working": {
 		"description": "`atlas agent` output: state working"
 	},
+	"cmd_agent_why_away": "Why a message waits",
 	"cmd_agent_why_busy": {
 		"description": "`atlas agent` output: why busy"
 	},
+	"cmd_agent_why_cancelled": "Why a message was not answered",
 	"cmd_agent_why_draft": {
 		"description": "`atlas agent` output: why draft"
 	},
 	"cmd_agent_why_ended": {
 		"description": "`atlas agent` output: why ended"
 	},
+	"cmd_agent_why_engine": "Why a message was not delivered",
+	"cmd_agent_why_failed": "Why a message was not answered",
 	"cmd_agent_why_limit": {
 		"description": "`atlas agent` output: why limit"
 	},
+	"cmd_agent_why_members": "Why a message was refused",
+	"cmd_agent_why_more_power": "Why a message to an agent was refused",
+	"cmd_agent_why_paused": "Why a message waits",
 	"cmd_agent_why_permission": {
 		"description": "`atlas agent` output: why permission"
 	},
@@ -167,6 +174,9 @@
 	"cmd_agent_why_repeat": {
 		"description": "`atlas agent` output: why repeat"
 	},
+	"cmd_agent_why_silent": "Why a message waits",
+	"cmd_agent_why_taken": "Why a message waits",
+	"cmd_agent_why_unknown": "State of a message whose send has no known result",
 	"cmd_agent_you": {
 		"description": "`atlas agent` output: you"
 	}

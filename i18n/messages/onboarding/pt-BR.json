@@ -15,7 +15,7 @@
 	"onboarding_deck_agents_body": "Rode o Claude Code, o Codex ou o omp em paralelo, cada um no próprio terminal e na própria branch.",
 	"onboarding_deck_agents_title": "Agentes que trabalham lado a lado.",
 	"onboarding_deck_get_started": "Começar",
-	"onboarding_deck_intro_body": "Um só lugar para tudo o que você executa: sua stack, seus terminais e seus agentes de código.",
+	"onboarding_deck_intro_body": "Um só lugar para seus projetos: o que roda neles, os terminais e os agentes de código.",
 	"onboarding_deck_stack_body": "O Atlas detecta sua stack, inicia cada serviço na ordem certa e mostra quando cada um está no ar. O atlas.yaml é opcional: salve um quando quiser ajustar algo.",
 	"onboarding_deck_stack_title": "Abra uma pasta e o Atlas a executa.",
 	"onboarding_deck_step_of": "Etapa {step} de {total}",

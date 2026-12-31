@@ -28,6 +28,18 @@ pub(crate) struct Capabilities {
     pub terminal: bool,
     /// A question is answered beside the turn, from the conversation and without entering it.
     pub aside: bool,
+    /// How the person's words reach one of its helpers.
+    pub helpers: HelperWay,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HelperWay {
+    /// `chat_tell` hands them to a helper that runs.
+    Direct,
+    /// Only through the main agent, as a message of the conversation.
+    #[default]
+    Relay,
 }
 
 pub(crate) trait Adapter: Send + Sync {

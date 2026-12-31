@@ -10,12 +10,16 @@ const calls = [];
 /** What is on disk, and the files the clipboard and the open panel name. */
 let disk = {};
 let copied = [];
+/** hostd cannot read the conversation. */
+let broken = false;
 let log = [];
 let options = {};
 /** What hostd says of its own parts. */
 let partsOff = [];
 let capabilities = {};
 let release;
+/** What hostd answers words for a helper with. */
+let told = () => ({ state: "read" });
 /** A folder with nothing to say, as git answers it. */
 const CLEAN = { branch: "main", upstream: null, ab: null, entries: [] };
 let status = CLEAN;
@@ -38,8 +42,13 @@ tauriMock("@tauri-apps/api/core", () => ({
 		const { cmd, args } = raw;
 		calls.push([cmd, args]);
 		if (cmd === "info") return { parts_off: partsOff };
+		if (cmd === "chat_open" && broken) throw { code: "chat.store", message: "disk: raw words of the host" };
 		if (cmd === "chat_open" && partsOff.length)
-			throw { code: "hostd.part_off", args: { part: "chat" }, message: "chat is off" };
+			throw {
+				code: "hostd.part_off",
+				args: { part: "chat" },
+				message: "chat is off",
+			};
 		if (cmd === "chat_open")
 			return {
 				agent: "claude",
@@ -56,16 +65,35 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 		if (cmd === "fs_read") {
 			const from = args.offset ?? 0;
-			return { data: btoa(disk[args.path].slice(from, from + args.max)), truncated: false };
+			return {
+				data: btoa(disk[args.path].slice(from, from + args.max)),
+				truncated: false,
+			};
 		}
+		if (cmd === "chat_tell") return told();
 		if (cmd === "chat_send") return { state: "accepted", queued: false };
 		if (cmd === "chat_picture_put") return args.last ? { hash: "h1" } : {};
 		if (cmd === "chat_since") return { gen: 1, events: log };
 		if (cmd === "chat_commands") return menus.claude;
 		if (cmd === "chat_aside")
-			return { aside: { ...args, topic: args.id, answer: "", state: "running", asked_ms: 1 } };
+			return {
+				aside: {
+					...args,
+					topic: args.id,
+					answer: "",
+					state: "running",
+					asked_ms: 1,
+				},
+			};
 		if (cmd === "chat_models")
-			return { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus Nine" }] } } };
+			return {
+				engines: {
+					claude: {
+						status: "ok",
+						models: [{ id: "opus", label: "Opus Nine" }],
+					},
+				},
+			};
 		return {};
 	},
 }));
@@ -114,6 +142,7 @@ afterEach(() => {
 	partsOff = [];
 	disk = {};
 	copied = [];
+	told = () => ({ state: "read" });
 });
 
 let n = 0;
@@ -122,7 +151,13 @@ async function open(events, shown = "go") {
 	log = events.map((e) => ({ ...e, conversation }));
 	target = document.createElement("div");
 	document.body.append(target);
-	const tab = { id: conversation, kind: "chat", agent: "claude", conversation, worktreeId: "w" };
+	const tab = {
+		id: conversation,
+		kind: "chat",
+		agent: "claude",
+		conversation,
+		worktreeId: "w",
+	};
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(() => target.textContent.includes(shown), "the turn");
 }
@@ -131,10 +166,33 @@ const button = (text) =>
 
 const helperTurn = [
 	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
-	line(2, "t", { type: "tool_started", call_id: "k", tool: "Task", summary: "look around" }),
-	line(3, "t", { type: "child", id: "k", kind: "subagent", name: "Explore", state: "running" }),
-	line(4, "t", { type: "tool_started", call_id: "r", tool: "Read", summary: "inside.ts", parent: "k" }),
-	line(5, "t", { type: "tool_ended", call_id: "r", tool: "Read", ok: true, parent: "k" }),
+	line(2, "t", {
+		type: "tool_started",
+		call_id: "k",
+		tool: "Task",
+		summary: "look around",
+	}),
+	line(3, "t", {
+		type: "child",
+		id: "k",
+		kind: "subagent",
+		name: "Explore",
+		state: "running",
+	}),
+	line(4, "t", {
+		type: "tool_started",
+		call_id: "r",
+		tool: "Read",
+		summary: "inside.ts",
+		parent: "k",
+	}),
+	line(5, "t", {
+		type: "tool_ended",
+		call_id: "r",
+		tool: "Read",
+		ok: true,
+		parent: "k",
+	}),
 ];
 
 test("a helper opens to its own calls, and Escape returns to the conversation", async () => {
@@ -185,7 +243,9 @@ test("F6: Cancel of After this turn tells hostd, and the release it stops is not
 	calls.length = 0;
 	button("Cancel").click();
 	await until(() => calls.some((c) => c[0] === "chat_open"), "hostd told");
-	expect(calls.find((c) => c[0] === "chat_open")[1]).toMatchObject({ peek: false });
+	expect(calls.find((c) => c[0] === "chat_open")[1]).toMatchObject({
+		peek: false,
+	});
 	release.reject({ code: "chat.release_cancelled", message: "cancelled" });
 	await Promise.resolve();
 	flushSync();
@@ -201,7 +261,11 @@ test("signed out under a failed turn is said by its card alone; the box keeps a 
 	options = { signed_in: false };
 	await open([
 		line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
-		line(2, "t", { type: "notice", code: "turn_failed", params: { why: "401 unauthorized" } }),
+		line(2, "t", {
+			type: "notice",
+			code: "turn_failed",
+			params: { why: "401 unauthorized" },
+		}),
 		line(3, "t", { type: "phase", phase: "failed" }),
 	]);
 	await until(() => signIns().length, "the way to sign in");
@@ -228,11 +292,22 @@ test("signed out before the first message is said by the box, which signs in", a
 });
 
 test("an empty chat says the mode and what is true of the folder; pressing a row writes and never sends", async () => {
-	status = { branch: "feat/x", upstream: "origin/feat/x", ab: "+2 -0", entries: [] };
+	status = {
+		branch: "feat/x",
+		upstream: "origin/feat/x",
+		ab: "+2 -0",
+		entries: [],
+	};
 	options = { modes: ["manual", "plan"] };
 	target = document.createElement("div");
 	document.body.append(target);
-	const tab = { id: "empty", kind: "chat", agent: "claude", conversation: "empty", worktreeId: "w" };
+	const tab = {
+		id: "empty",
+		kind: "chat",
+		agent: "claude",
+		conversation: "empty",
+		worktreeId: "w",
+	};
 	log = [];
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(() => target.textContent.includes("2 commits not pushed"), "the fact");
@@ -249,7 +324,13 @@ test("a chat that is off in the terminal host says so once", async () => {
 	partsOff = [{ part: "chat", code: "crash_loop" }];
 	target = document.createElement("div");
 	document.body.append(target);
-	const tab = { id: "off", kind: "chat", agent: "claude", conversation: "off", worktreeId: "w" };
+	const tab = {
+		id: "off",
+		kind: "chat",
+		agent: "claude",
+		conversation: "off",
+		worktreeId: "w",
+	};
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(
 		() => calls.some(([c]) => c === "chat_open") && /comes back by itself/.test(target.textContent),
@@ -268,7 +349,16 @@ test("a chat that is off in the terminal host says so once", async () => {
 test("the box knows the engine's commands, and Atlas's own word is done here and never sent", async () => {
 	const { ws } = await import("#lib/stores/workspace.svelte.ts");
 	const before = ws.doc.worktrees;
-	ws.doc.worktrees = [{ id: "w", repoId: "w", name: "shop", path: "/w", branch: "main", lastActivityAt: 0 }];
+	ws.doc.worktrees = [
+		{
+			id: "w",
+			repoId: "w",
+			name: "shop",
+			path: "/w",
+			branch: "main",
+			lastActivityAt: 0,
+		},
+	];
 	await open([
 		line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
 		line(2, "t", { type: "phase", phase: "done" }),
@@ -283,7 +373,10 @@ test("the box knows the engine's commands, and Atlas's own word is done here and
 	calls.length = 0;
 	press("Enter");
 	await until(() => calls.some((c) => c[0] === "chat_open"), "the new chat");
-	expect(calls.find((c) => c[0] === "chat_open")[1]).toEqual({ agent: "claude", cwd: "/w" });
+	expect(calls.find((c) => c[0] === "chat_open")[1]).toEqual({
+		agent: "claude",
+		cwd: "/w",
+	});
 	expect([calls.some((c) => c[0] === "chat_send"), box.value]).toEqual([false, ""]);
 	ws.doc.worktrees = before;
 });
@@ -330,7 +423,10 @@ const done = [
 ];
 function paste(box, text, files = []) {
 	const e = new Event("paste", { bubbles: true, cancelable: true });
-	e.clipboardData = { files, getData: (type) => (type === "text/plain" ? text : "") };
+	e.clipboardData = {
+		files,
+		getData: (type) => (type === "text/plain" ? text : ""),
+	};
 	box.dispatchEvent(e);
 	return e;
 }
@@ -382,4 +478,128 @@ test("a pasted path that is there is a chip; one that is not stays as words; a t
 	const table = paste(box, "1\t2", [new File([PNG], "image.png", { type: "image/png" })]);
 	expect(table.defaultPrevented).toBe(false);
 	expect(target.querySelector(".thumb")).toBeNull();
+});
+
+/** The helper's page of `helperTurn`, and its box. */
+function helperPage() {
+	target.querySelector("button.child").click();
+	flushSync();
+	const pane = target.querySelector('[role="dialog"]');
+	const box = pane.querySelector(".composer textarea");
+	return {
+		pane,
+		box,
+		write(text) {
+			box.focus();
+			box.value = text;
+			box.setSelectionRange(text.length, text.length);
+			box.dispatchEvent(new Event("input", { bubbles: true }));
+			flushSync();
+		},
+		press(key) {
+			box.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+			flushSync();
+		},
+	};
+}
+const messages = () => calls.filter((c) => ["chat_tell", "chat_send", "chat_steer"].includes(c[0]));
+
+test("words on a running helper's page go to that helper and stand in its thread, not in the conversation", async () => {
+	capabilities = { helpers: "direct", steer: true };
+	await open(helperTurn);
+	const { pane, box, write, press } = helperPage();
+	write("use the old parser");
+	press("Enter");
+	await until(() => messages().length, "the command");
+	const [[cmd, args]] = messages();
+	expect([cmd, args.helper, args.text]).toEqual(["chat_tell", "k", "use the old parser"]);
+	const conversation = `tab${n}`;
+	liveChat(conversation).conversation.push(
+		line(
+			6,
+			"t",
+			{ type: "notice", code: "told", params: { helper: "k" } },
+			{
+				conversation,
+				prompt: {
+					client_id: args.client_id,
+					text: args.text,
+					steer: true,
+					parent: "k",
+				},
+			},
+		),
+	);
+	flushSync();
+	await until(() => pane.querySelector(".sent .bubble")?.textContent === "use the old parser", "the words");
+	expect(pane.querySelector('.sent [data-receipt="joined"]')).not.toBeNull();
+	expect(box.value).toBe("");
+	press("Escape");
+	expect([...target.querySelectorAll(".sent .bubble")].map((b) => b.textContent)).toEqual(["go"]);
+});
+
+test("a helper that is over refuses: the words stay, and go through the main agent", async () => {
+	capabilities = { helpers: "direct", steer: true };
+	told = () => {
+		throw { code: "chat.helper_gone", message: "not running" };
+	};
+	await open(helperTurn);
+	const { pane, box, write, press } = helperPage();
+	write("stop at the tests");
+	press("Enter");
+	await until(
+		() => box.value === "stop at the tests" && box.placeholder.includes("pass this on"),
+		"the relay",
+	);
+	calls.length = 0;
+	press("Enter");
+	await until(() => messages().length, "the message");
+	const [[cmd, args]] = messages();
+	expect(cmd).toBe("chat_steer");
+	expect(args.text).toContain("Explore");
+	expect(args.text).toContain("> stop at the tests");
+	await until(
+		() => pane.querySelector('[role="status"]')?.textContent.includes("Given to Claude Code"),
+		"what became of it",
+	);
+});
+
+test("where the engine has no way to its helpers, or hostd does not say, the box asks the main agent", async () => {
+	await open(helperTurn);
+	const { pane, box, write, press } = helperPage();
+	expect(box.placeholder).toContain("Claude Code");
+	expect(box.placeholder).toContain("pass this on");
+	write("and the docs");
+	press("Enter");
+	await until(() => messages().length, "the message");
+	expect(messages().map((c) => c[0])).toEqual(["chat_send"]);
+	await until(
+		() => pane.querySelector('[role="status"]')?.textContent.includes("Claude Code gets this"),
+		"what became of it",
+	);
+});
+
+test("what is typed to a helper is still there after going back and opening it again", async () => {
+	await open(helperTurn);
+	const first = helperPage();
+	first.write("half a thought");
+	first.press("Escape");
+	expect(target.querySelector('[role="dialog"]')).toBeNull();
+	expect(helperPage().box.value).toBe("half a thought");
+	expect(boxOf().box.value).toBe("");
+});
+
+// Screen review 2026-12-31: the raw error, nothing to press, and a box that looked ready.
+test("a conversation that could not be opened says so, takes no message, and opens on Try again", async () => {
+	broken = true;
+	await open(done, "Could not open");
+	const { write, press } = boxOf();
+	write("hello");
+	press("Enter");
+	expect(sentTexts()).toEqual([]);
+	broken = false;
+	[...target.querySelectorAll(".composer .blocked button")].at(-1).click();
+	await until(() => !target.textContent.includes("Could not open"), "the conversation");
+	press("Enter");
+	await until(() => sentTexts().length, "the message");
 });

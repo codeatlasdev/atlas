@@ -223,6 +223,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_chat_tell",
+        description: "Say something to one running helper (subagent) of a project chat: {conversation, helper, client_id, state}. Only where the engine takes it (omp); else `chat.unsupported`, and a helper that ended is `chat.helper_gone`: send the words to the main agent with atlas_chat_send. The project's `agents: { chat }` policy may deny it.",
+        schema: super::chat::schema_tell,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_chat_queue",
         description: "The messages waiting for a chat's turn to end: {items, paused}. With `op` edit, move, remove or resume it changes them (`resume` starts the next one). Changing is under the project's `agents: { chat }` policy.",
         schema: super::chat::schema_queue,
@@ -615,6 +621,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_chat_read" => super::chat::read(args).await,
         "atlas_chat_models" => super::chat::models(args).await,
         "atlas_chat_send" => super::chat::send(root, args, caller).await,
+        "atlas_chat_tell" => super::chat::tell(root, args, caller).await,
         "atlas_chat_queue" => super::chat::queue(root, args, caller).await,
         "atlas_chat_stop" => super::chat::stop(root, args, caller).await,
         _ => wait_ready(root, args).await,
@@ -1436,6 +1443,7 @@ mod tests {
                 "atlas_chat_read",
                 "atlas_chat_models",
                 "atlas_chat_send",
+                "atlas_chat_tell",
                 "atlas_chat_queue",
                 "atlas_chat_stop",
                 "atlas_agents",

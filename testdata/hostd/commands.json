@@ -319,6 +319,15 @@
         "conversation"
       ]
     },
+    "chat_tell": {
+      "optional": [],
+      "required": [
+        "client_id",
+        "conversation",
+        "helper",
+        "text"
+      ]
+    },
     "chat_trust": {
       "optional": [
         "agent",

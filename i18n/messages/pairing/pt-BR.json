@@ -22,7 +22,7 @@
 	"pairing_seen_other_link": "Esse link não é de pareamento do Atlas.",
 	"pairing_seen_ssh": "SSH: o Atlas se instala em {target} e conecta.",
 	"pairing_seen_wrong_computer": "Esse link adiciona um computador seu. Use em Computadores e servidores, Adicionar.",
-	"pairing_seen_wrong_digits": "Um código de 6 dígitos não adiciona um computador. No outro, escolha Mostrar um código.",
+	"pairing_seen_wrong_digits": "Um código de 6 dígitos não adiciona um computador. No outro, escolha Conectar a partir de outro computador.",
 	"pairing_seen_wrong_invite": "Isso é um convite para um crew server. Use em Adicionar um crew server.",
 	"pairing_send_link": "Enviar um link"
 }

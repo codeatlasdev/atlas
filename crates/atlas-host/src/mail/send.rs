@@ -358,7 +358,17 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             return Ok(sent);
         }
         let parent = checked(store, &put, &from)?;
-        let rows = directory::rows(hub, store, None);
+        let mut rows = directory::rows(hub, store, None);
+        // A chat nobody used in a day is not listed, and is still written to and answered by its name.
+        let named = put
+            .to
+            .as_deref()
+            .or(parent.as_ref().map(|q| q.from.name.as_str()));
+        if let Some(who) = named
+            && !rows.iter().any(|r| r.name == who)
+        {
+            rows.extend(directory::unlisted_chat(hub, store, who));
+        }
         let (to, row) = match &sender {
             // What it may not see it may not write to, and no refusal says it exists.
             Sender::Crewmate(_, sees) => {
@@ -421,7 +431,8 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             || matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
                 r.crewmate.is_some() && me.level < r.level && (put.ask || parent.is_some())
             }));
-        let verdict = may_send(hub, store, &sender, row.as_ref(), &m, now);
+        let answer = answers(parent.as_ref(), &m);
+        let verdict = may_send(hub, store, &sender, row.as_ref(), &m, answer, now);
         if let Err(refused) = verdict {
             keep_refused(hub, store, &mut m, &refused, now);
             return Err(refused);
@@ -442,6 +453,18 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
     out
 }
 
+/// Whether `m` is the one answer to a question: by the one it was asked of, to the one that asked. What each of the two
+/// may do does not stop it; the reader is told it is data ([`super::deliver::envelope`]).
+fn answers(question: Option<&Message>, m: &Message) -> bool {
+    m.kind == Kind::Say
+        && question.is_some_and(|q| {
+            q.kind == Kind::Ask
+                && !matches!(q.state, State::Answered | State::Refused)
+                && q.to.is(&m.from)
+                && q.from.is(&m.to)
+        })
+}
+
 /// Whether this sender may write this message to this row now.
 fn may_send(
     hub: &Hub,
@@ -449,6 +472,7 @@ fn may_send(
     sender: &Sender,
     row: Option<&Row>,
     m: &Message,
+    answer: bool,
     now: u64,
 ) -> Result<(), Failure> {
     let me = match sender {
@@ -466,6 +490,7 @@ fn may_send(
     }
     if let (Some(me), Some(row)) = (me, row)
         && !m.read_only
+        && !answer
     {
         may_write(store, me, row)?;
     }

@@ -149,6 +149,7 @@ const QUICK: &[&str] = &[
     "chat_since",
     "chat_steer",
     "chat_stop",
+    "chat_tell",
     "chat_trust",
     "agent_approval_input",
     "agent_approve",

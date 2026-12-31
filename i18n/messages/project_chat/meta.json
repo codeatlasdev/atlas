@@ -22,6 +22,9 @@
 	"project_chat_none": "Toast",
 	"project_chat_offline": "Banner above the message box when hostd is away",
 	"project_chat_open_chat": "Button above an agent terminal: the same session as a chat",
+	"project_chat_open_failed": {
+		"description": "Over the message box when the first read of a conversation failed; beside Try again"
+	},
 	"project_chat_open_last": "Command name",
 	"project_chat_open_terminal": "Header button of a chat: the same session in a terminal",
 	"project_chat_opens_as": "Settings row title",

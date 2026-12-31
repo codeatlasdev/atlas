@@ -138,7 +138,7 @@
 	// What the crew did arrives above the worktrees: they are drawn once it is in, so they never jump.
 	let settled = $state(false);
 	$effect(() => {
-		if (first.done && !(mates.length && (crew.boardLoading || !mail.asked))) settled = true;
+		if (first.done && !(mates.length && crew.boardLoading) && !(writable && !mail.asked)) settled = true;
 	});
 
 	let nextOpen = $state(false);
@@ -194,12 +194,10 @@
 		mates.map((x) => ({ hostKey: x.hostKey, hostName: x.hostName, name: x.crewmate.name })),
 	);
 	const talkTabs = $derived(ws.doc.tabs.filter((t) => ws.worktree(t.worktreeId)?.repoId === project?.id));
+	/** Whether there is somebody here to write to, or to have written to: a crewmate, or an agent's tab. */
+	const writable = $derived(mates.length > 0 || talkTabs.some((t) => t.agent || t.conversation));
 	const messageAgent = (row: Row) =>
-		!mates.length
-			? undefined
-			: row.kind === "agent"
-				? () => (to = { tab: row.agent.tab, label: row.title })
-				: null;
+		row.kind === "agent" ? () => (to = { tab: row.agent.tab, label: row.title }) : null;
 
 	const here = $derived(upperFirst(m.common_os_your_computer()));
 	/** The computer a worktree is on, by its name; this one says so. */
@@ -483,7 +481,7 @@
 						</section>
 					{/if}
 					<!-- The messages are read after the page stands; the worktrees wait for them, so nothing is pushed. -->
-					{#if mates.length}
+					{#if writable}
 						<Lazy
 							load={() => import("#lib/place/ProjectTalk.svelte")}
 							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}

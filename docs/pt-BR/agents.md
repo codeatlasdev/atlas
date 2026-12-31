@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: 083d83056f8b3313e49d508752551046f5145db2
+source_sha: b6af804ee6ad751c8db786d593c2b10dc75924a0
 translation: machine
 ---
 
@@ -229,9 +229,13 @@ Documentação usada: [MCP](https://developers.openai.com/codex/mcp), [skills](h
 | Esperando uma permissão, ou com uma linha que você digitou e não enviou | espera; nada é digitado | | |
 | Sessão terminada | recusada, com o comando que a retoma | | |
 
+Uma pergunta (`atlas agent ask`) sempre pode ser respondida. O agente que recebeu a pergunta responde uma vez a quem perguntou, mesmo que quem perguntou possa fazer mais sem pedir permissão; a resposta é marcada como dado escrito por outro agente, não como ordem. Todo o resto que um agente que pede permissão envia a um que não pede é recusado: uma mensagem, uma pergunta, uma segunda resposta.
+
+Uma resposta para você é entregue quando chega à lista do app, lida quando apareceu na tela, e não expira. O Atlas avisa você uma vez, e o aviso abre as mensagens.
+
 Um agente de terminal entra na lista quando os hooks dele informam o estado (`atlas setup claude-code|codex|omp --apply`). `read` só diz o que foi visto: um turno usou uma ferramenta ou terminou depois de receber o texto, não que ele foi entendido.
 
-Limites: quem envia é provado pelo processo que chama (o terminal ou o chat dele). O Atlas protege contra agentes que usam os comandos dele; um programa do seu próprio usuário ainda pode editar arquivos em `~/.atlas`, e no macOS e no Windows um processo que se separa do terminal deixa de ser reconhecido como daquele agente. Mensagens entre computadores ainda não estão disponíveis.
+Limites: quem envia é provado pelo processo que chama (o terminal ou o chat dele). O Atlas protege contra agentes que usam os comandos dele; um programa do seu próprio usuário ainda pode editar arquivos em `~/.atlas`, e no macOS e no Windows um processo que se separa do terminal deixa de ser reconhecido como daquele agente. Entre computadores, as mensagens só vão entre o seu computador e um servidor de crew: os seus agentes e os crewmates desse servidor no mesmo projeto, por SSH ou por um servidor adicionado como um dos seus computadores, com um servidor novo o bastante para recebê-las e sem outros membros no crew. Um servidor em que você só entrou por convite não tem esse caminho, e agentes de dois computadores seus não escrevem um para o outro.
 
 ## Outros agentes
 

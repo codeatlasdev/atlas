@@ -144,7 +144,7 @@
 	"hostd_wire_trigger_skipped_cap": "Not started: the crewmate's queue is full.",
 	"hostd_wire_trigger_skipped_cooldown": "Not started: this automation ran a moment ago and is still in its cooldown. Try again later.",
 	"hostd_wire_trigger_skipped_rate": "Not started: this automation already ran as many times this hour as its limit allows.",
-	"hostd_wire_unknown_command": "The terminal host still running is older than the app and cannot do this until it restarts.",
+	"hostd_wire_unknown_command": "Atlas was updated, but its terminal host is still the old version and does not have this yet. Restart it to finish the update.",
 	"hostd_wire_unreachable": "Terminal host not reachable. Terminals cannot start or reconnect until it is back. Use Restart terminal host, or Report if it keeps happening.",
 	"hostd_wire_unreachable_why": "{@hostd_wire_unreachable} ({why})",
 	"hostd_wire_updating": "The terminal host is updating. Try again in a moment.",

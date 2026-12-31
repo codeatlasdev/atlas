@@ -279,30 +279,68 @@ fn chats(hub: &Hub, caller: Option<&Agent>) -> Vec<Seen> {
     crate::chat::known(hub, since)
         .into_iter()
         .filter(|c| !c.released)
-        .map(|c| {
-            let key = who::chat_key(&c.conversation);
-            let calling = caller.is_some_and(|a| a.key == key);
-            Seen {
-                level: level(&c.agent, c.mode.as_deref(), &[]),
-                key,
-                engine: c.agent,
-                cwd: c.cwd.to_string_lossy().into_owned(),
-                state: if c.running || calling {
-                    "working"
-                } else {
-                    "idle"
-                },
-                now: String::new(),
-                pane: None,
-                pty: None,
-                draft: false,
-                conversation: Some(c.conversation),
-                title: String::new(),
-                since: 0,
-                session: None,
-            }
-        })
+        .map(|c| seen_chat(c, caller))
         .collect()
+}
+
+fn seen_chat(c: crate::chat::Facts, caller: Option<&Agent>) -> Seen {
+    let key = who::chat_key(&c.conversation);
+    let calling = caller.is_some_and(|a| a.key == key);
+    Seen {
+        level: level(&c.agent, c.mode.as_deref(), &[]),
+        key,
+        engine: c.agent,
+        cwd: c.cwd.to_string_lossy().into_owned(),
+        state: if c.running || calling {
+            "working"
+        } else {
+            "idle"
+        },
+        now: String::new(),
+        pane: None,
+        pty: None,
+        draft: false,
+        conversation: Some(c.conversation),
+        title: String::new(),
+        since: 0,
+        session: None,
+    }
+}
+
+fn row_of(s: Seen, name: String, worktree: String) -> Row {
+    Row {
+        name,
+        key: s.key,
+        engine: s.engine,
+        worktree,
+        cwd: s.cwd,
+        state: s.state,
+        now: s.now,
+        level: s.level,
+        pane: s.pane,
+        pty: s.pty,
+        conversation: s.conversation,
+        draft: s.draft,
+        crewmate: None,
+        title: s.title,
+        since: s.since,
+        far: None,
+    }
+}
+
+/// The chat named `who` that [`rows`] left out for not being used in a day.
+pub(crate) fn unlisted_chat(hub: &Hub, store: &Store, who: &str) -> Option<Row> {
+    let conversation = store
+        .names
+        .iter()
+        .filter(|(_, n)| n.name == who && n.ended_day.is_none())
+        .find_map(|(k, _)| k.strip_prefix("chat:"))?;
+    let seen = seen_chat(
+        crate::chat::facts(hub, conversation, None).filter(|c| !c.released)?,
+        None,
+    );
+    let worktree = worktree_of(&seen.cwd);
+    Some(row_of(seen, who.to_string(), worktree))
 }
 
 /// End the names of sessions that are gone and forget those that ended before today.
@@ -363,30 +401,13 @@ pub(crate) fn rows(hub: &Hub, store: &mut Store, caller: Option<&Agent>) -> Vec<
             let worktree = worktree_of(&s.cwd);
             let (name, new) = name_of(store, &s.key, &worktree, &s.engine);
             changed |= new;
-            if let (Some(session), Some(n)) = (s.session, store.names.get_mut(&s.key))
+            if let (Some(session), Some(n)) = (s.session.clone(), store.names.get_mut(&s.key))
                 && n.session.as_ref() != Some(&session)
             {
                 n.session = Some(session);
                 changed = true;
             }
-            Row {
-                name,
-                key: s.key,
-                engine: s.engine,
-                worktree,
-                cwd: s.cwd,
-                state: s.state,
-                now: s.now,
-                level: s.level,
-                pane: s.pane,
-                pty: s.pty,
-                conversation: s.conversation,
-                draft: s.draft,
-                crewmate: None,
-                title: s.title,
-                since: s.since,
-                far: None,
-            }
+            row_of(s, name, worktree)
         })
         .collect();
     if changed {

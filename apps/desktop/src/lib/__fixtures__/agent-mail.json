@@ -83,5 +83,24 @@
       "worktree": "shop-cli",
       "you": false
     }
+  ],
+  "whys": [
+    "permission",
+    "more_power",
+    "members",
+    "draft",
+    "busy",
+    "ended",
+    "limit",
+    "repeat",
+    "quiet",
+    "away",
+    "paused",
+    "silent",
+    "taken",
+    "failed",
+    "cancelled",
+    "engine",
+    "unknown"
   ]
 }

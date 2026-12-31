@@ -125,21 +125,32 @@
 			...(c.options.effort ? { effort: c.options.effort } : {}),
 		})),
 	);
+	/** hostd runs without its chat, and refuses everything of it. */
+	const chatOff = $derived(hostHealth.off.some((o) => o.part === "chat"));
+	/** The first read failed: nothing can be sent into a conversation that is not known. */
+	const unopened = $derived(v(() => !!c.error && !c.synced) && !offline && !chatOff);
 	const blocked = $derived(
 		offline
 			? { title: m.project_chat_offline(), readOnly: true }
-			: leaving === "wait"
-				? { title: m.project_chat_waiting_turn(), readOnly: true }
-				: signedOut && wallOf(turns.at(-1)?.input.error?.detail) === "signed_out"
-					? // The card in the thread says it and holds the ways out.
-						{ title: m.chat_finish_sign_in_first(), held: true }
-					: signedOut
-						? {
-								title: m.chat_signed_out({ engine: label }),
-								action: m.project_chat_sign_in(),
-								onaction: () => engine && fix(engine),
-							}
-						: undefined,
+			: unopened
+				? {
+						title: m.project_chat_open_failed(),
+						held: true,
+						action: m.common_action_retry(),
+						onaction: () => void c.open(),
+					}
+				: leaving === "wait"
+					? { title: m.project_chat_waiting_turn(), readOnly: true }
+					: signedOut && wallOf(turns.at(-1)?.input.error?.detail) === "signed_out"
+						? // The card in the thread says it and holds the ways out.
+							{ title: m.chat_finish_sign_in_first(), held: true }
+						: signedOut
+							? {
+									title: m.chat_signed_out({ engine: label }),
+									action: m.project_chat_sign_in(),
+									onaction: () => engine && fix(engine),
+								}
+							: undefined,
 	);
 
 	// The kept copy of the last conversation does not wait for hostd.
@@ -266,6 +277,7 @@
 	const repo = $derived(ws.worktree(tab.worktreeId)?.repoId ?? "");
 	const offersWhere = $derived(
 		ready &&
+			!unopened &&
 			!turns.length &&
 			!ws.worktree(tab.worktreeId)?.hostId &&
 			store.projects.some((p) => p.id === repo && p.kind !== "folder"),
@@ -408,8 +420,6 @@
 		return () => removeEventListener("atlas:chat-terminal", onswitch);
 	});
 
-	/** hostd runs without its chat, and refuses everything of it. */
-	const chatOff = $derived(hostHealth.off.some((o) => o.part === "chat"));
 	// hostd, or its chat, went away and came back without this window hearing a reconnect.
 	let wasDown = false;
 	$effect(() => {
@@ -477,7 +487,14 @@
 		{/if}
 		<!-- With the chat off in hostd, the notice above says what every refusal would. -->
 		{#if v(() => c.error) && !offline && !chatOff}
-			<div class="error" role="alert">{v(() => c.error)}</div>
+			{#if unopened}
+				<details class="error">
+					<summary>{m.common_details()}</summary>
+					{v(() => c.error)}
+				</details>
+			{:else}
+				<div class="error" role="alert">{v(() => c.error)}</div>
+			{/if}
 		{/if}
 		{#if ready}
 			<Chat
@@ -576,6 +593,12 @@
 		<HelperView
 			run={helper}
 			options={{ keepOpen: true, offline, folder: c.cwd }}
+			conversation={c.id}
+			engine={label}
+			way={v(() => c.capabilities.helpers)}
+			{offline}
+			tell={(id, text) => c.tell(id, text)}
+			passOn={(text) => c.passOn(text)}
 			onopen={(id) => (opened = id)}
 			onback={() => (opened = undefined)}
 		/>

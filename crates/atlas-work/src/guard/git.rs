@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::checkouts::{foreign_checkout, of_git_directory};
 use super::files::{State, unresolved_verdict, write_block};
+use super::paths::rooted;
 use super::{Action, Ctx, Refusal, Verdict, protected, worktree};
 
 /// Git subcommands that change the files of the checkout they run in.
@@ -274,7 +275,7 @@ fn target(
     let mut chooses = |v: &str| {
         if v.contains(['$', '`']) {
             lost = Some(v.to_string());
-        } else if Path::new(v).is_absolute() || v.starts_with('~') {
+        } else if rooted(v) || v.starts_with('~') {
             lost = None;
         }
     };

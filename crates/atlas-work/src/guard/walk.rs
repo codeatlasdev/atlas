@@ -11,6 +11,7 @@ use super::files::{
 };
 use super::git::{self, MERGE_REFUSED};
 use super::inline::{self, Hooks, inline_flag, is_script, lang_of};
+use super::paths::rooted;
 use super::shell::{self, Segment};
 use super::{Action, Ctx, Lang, Verdict};
 
@@ -381,7 +382,7 @@ fn cd(ctx: &Ctx, args: &[String], state: &mut State) -> Verdict {
         state.lost = Some(target.to_string());
         return None;
     }
-    if Path::new(target).is_absolute() || target.starts_with('~') {
+    if rooted(target) || target.starts_with('~') {
         state.lost = None;
     }
     let abs = ctx.physical(target, &state.cwd);

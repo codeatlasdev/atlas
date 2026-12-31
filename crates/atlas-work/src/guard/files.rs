@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::checkouts::{delete_verdict, foreign, under_scratch};
+use super::paths::rooted;
 use super::shell::{self, Segment, close_paren};
 use super::{Action, Ctx, Verdict};
 
@@ -180,7 +181,7 @@ fn substitution(ctx: &Ctx, state: &State, inner: &str) -> Option<String> {
             }
             if args != ["rev-parse", "--show-toplevel"]
                 || dir.contains(['$', '`'])
-                || (state.lost.is_some() && !Path::new(dir).is_absolute())
+                || (state.lost.is_some() && !rooted(dir))
             {
                 return None;
             }
@@ -214,9 +215,7 @@ fn substitution(ctx: &Ctx, state: &State, inner: &str) -> Option<String> {
                 (None, None) => show(ctx.temp.join(name)),
                 (None, Some(t)) => t.to_string(),
             };
-            if path.contains(['$', '`'])
-                || (state.lost.is_some() && !Path::new(&path).is_absolute())
-            {
+            if path.contains(['$', '`']) || (state.lost.is_some() && !rooted(&path)) {
                 return None;
             }
             Some(show(ctx.physical(&path, &state.cwd)))
@@ -260,8 +259,7 @@ pub(super) fn expand(ctx: &Ctx, state: &State, word: &str) -> String {
 
 /// Can `path` not be told: something unknown in it, or relative to an unknown directory.
 pub(super) fn unresolved(state: &State, path: &str) -> bool {
-    path.contains(['$', '`'])
-        || (state.lost.is_some() && !Path::new(path).is_absolute() && !path.starts_with('~'))
+    path.contains(['$', '`']) || (state.lost.is_some() && !rooted(path) && !path.starts_with('~'))
 }
 
 pub(super) fn refers_to_loop(state: &State, word: &str) -> bool {
@@ -283,7 +281,7 @@ pub(super) fn under_temp(ctx: &Ctx, path: &str) -> bool {
         return false;
     }
     let dir = &path[..path[..at].rfind('/').map_or(0, |i| i + 1)];
-    Path::new(dir).is_absolute() && under_scratch(ctx, &ctx.physical(dir, &ctx.cwd))
+    rooted(dir) && under_scratch(ctx, &ctx.physical(dir, &ctx.cwd))
 }
 
 pub(super) fn unresolved_verdict(ctx: &Ctx, what: &str, target: &str) -> Verdict {

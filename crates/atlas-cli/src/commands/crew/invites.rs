@@ -9,7 +9,7 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::SshPort;
-use super::members::{ability_word, role_word};
+use super::members::{ability_word, projects_word, put_reach, role_word};
 use super::resources::script;
 use crate::commands::AtlasCommand;
 
@@ -26,6 +26,10 @@ pub struct InviteArgs {
     /// What they may do: `operator` starts and cancels tasks and answers cards, `viewer` only reads
     #[arg(long, default_value = "operator", value_parser = ["operator", "viewer"])]
     pub role: String,
+    /// Invite them to this project only (a group's name or id), with --role in it: they never see another one. Repeat it
+    /// for more; without it they see the whole server
+    #[arg(long = "project", value_name = "PROJECT")]
+    pub projects: Vec<String>,
     /// Their name: what the join sheet fills in as their display name
     #[arg(long)]
     pub name: Option<String>,
@@ -82,7 +86,8 @@ pub fn parse_expiry(text: &str) -> Result<u64, String> {
 
 /// The hostd command and arguments of `atlas crew invite`.
 pub fn create_call(a: &InviteArgs) -> (&'static str, Value) {
-    let mut v = json!({"role": a.role, "expires_in_s": a.expires});
+    let mut v = json!({"expires_in_s": a.expires});
+    put_reach(&mut v, &a.role, &a.projects);
     if let Some(n) = a.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         v["name"] = json!(n);
     }
@@ -126,6 +131,7 @@ fn words(v: &Value) -> String {
 pub fn created_lines(reply: &Value) -> Vec<String> {
     let inv = &reply["invite"];
     let role = role_word(inv["role"].as_str().unwrap_or_default());
+    let projects = projects_word(inv);
     let ttl = inv["expires_at"]
         .as_u64()
         .unwrap_or(0)
@@ -150,6 +156,12 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
         "  {} {head}",
         atlas_look::Out::stdout().mark(atlas_look::Mark::Done)
     )];
+    if let Some(p) = projects {
+        out.push(format!(
+            "  {}",
+            t!("cmd_crew_invite_projects", projects = p)
+        ));
+    }
     if let Some(code) = reply["short_code"].as_str() {
         out.push(format!("  {}", t!("cmd_crew_short_code", code = code)));
     }
@@ -177,6 +189,7 @@ pub fn created_lines(reply: &Value) -> Vec<String> {
     if !cannot.is_empty() {
         out.push(format!("  {}: {cannot}", t!("cmd_crew_members_cannot")));
     }
+    out.extend(super::members::shared_user_line(reply));
     out.push(t!("cmd_crew_invite_single_use"));
     out
 }
@@ -200,7 +213,8 @@ pub fn list_lines(reply: &Value) -> Vec<String> {
             format!(
                 "{}  {}  {}  {}  {}",
                 i["id"].as_str().unwrap_or_default(),
-                role_word(i["role"].as_str().unwrap_or_default()),
+                projects_word(i)
+                    .unwrap_or_else(|| role_word(i["role"].as_str().unwrap_or_default())),
                 i["name"].as_str().unwrap_or("-"),
                 t!("cmd_crew_invite_list_lasts", span = span(left)),
                 state
@@ -300,6 +314,7 @@ mod tests {
             ssh_target: "box".into(),
             ssh: SshPort { port: 22 },
             role: "operator".into(),
+            projects: vec![],
             name: Some(" Luan ".into()),
             note: Some("  ".into()),
             expires: 86_400,

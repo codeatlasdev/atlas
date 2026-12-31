@@ -106,6 +106,7 @@
 	"hostd_wire_member_forbidden": "Your role on this crew is {role}. To {ability} you need the {needs} role.",
 	"hostd_wire_member_not_found": "That member doesn't exist.",
 	"hostd_wire_member_owner_fixed": "A crew has one owner: the owner's role can't change and the owner can't be removed.",
+	"hostd_wire_member_projects": "This is not open to you: you are on this server for some of its projects only. Ask its owner.",
 	"hostd_wire_member_unknown": "This device belongs to a member this crew no longer has. Ask the owner to assign it again.",
 	"hostd_wire_older": "Terminal host {version} is older than Atlas {app_version}.",
 	"hostd_wire_older_features": "Terminal host {version} is older than Atlas {app_version}; {features} are off until it restarts.",

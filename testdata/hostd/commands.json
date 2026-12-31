@@ -1435,11 +1435,11 @@
       "optional": [
         "expires_in_s",
         "name",
-        "note"
-      ],
-      "required": [
+        "note",
+        "projects",
         "role"
-      ]
+      ],
+      "required": []
     },
     "invite_list": {
       "optional": [],
@@ -1639,11 +1639,12 @@
     },
     "member_add": {
       "optional": [
-        "github"
+        "github",
+        "projects",
+        "role"
       ],
       "required": [
-        "name",
-        "role"
+        "name"
       ]
     },
     "member_assign": {
@@ -1677,6 +1678,16 @@
         "notify"
       ],
       "required": []
+    },
+    "member_project_set": {
+      "optional": [
+        "dry_run",
+        "role"
+      ],
+      "required": [
+        "group",
+        "id"
+      ]
     },
     "member_remove": {
       "optional": [],

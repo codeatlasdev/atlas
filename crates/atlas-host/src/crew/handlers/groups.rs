@@ -151,7 +151,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
                 mission,
             },
         ),
-        HostCmd::GroupDelete { id } => delete(hub, &id),
+        HostCmd::GroupDelete { id } => delete(hub, &id, origin),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
         HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
         HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref(), origin),
@@ -289,7 +289,7 @@ fn update(
 }
 
 /// `GroupDelete`: refused while the group has members (`crew.group.not_empty`).
-fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
+fn delete(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
     let g = hub.crew.store.load_group(id).map_err(failure)?;
     // The group's directory, and the teams in it, go with it; a team's policy file is elsewhere and stays (team ids are
     // never reused: what is left binds nobody).
@@ -316,6 +316,7 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
         .audit
         .record(None, "group_deleted", json!({"id": g.id, "name": g.name}));
     hub.broadcast(events::group_changed(&g.id));
+    crate::crew::members::project_gone(hub, &g.id, origin);
     Ok(json!({}))
 }
 

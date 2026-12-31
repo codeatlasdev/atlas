@@ -28,7 +28,7 @@ use serde_json::json;
 
 use super::actor::Kind;
 use super::author::{Author, AuthorKind, device_of};
-use super::members::{Ability, OWNER, card_ability};
+use super::members::{Ability, Member, OWNER, card_ability, role_on};
 use super::notify::policy::Settings;
 use super::notify::{Body, Category, Report};
 use super::store::TaskState;
@@ -193,8 +193,24 @@ fn has_channel(hub: &Hub, who: &str) -> bool {
             .any(|t| person_of_node(hub, &t.node_id) == who)
 }
 
-fn exists(hub: &Hub, id: &str) -> bool {
-    hub.crew.members.get(id).is_some()
+/// Whether `id` is still somebody here who may hear about `crewmate_id` (a person of some projects: of theirs only).
+fn hears_of(hub: &Hub, id: &str, crewmate_id: &str) -> bool {
+    let who = hub.crew.members.get(id);
+    who.is_some_and(|m| role_on(hub, &m, crewmate_id).is_some())
+}
+
+/// Everybody who may hear about `crewmate_id`: the members of the whole server, the owner first, and the people of its project.
+pub(crate) fn hearers(hub: &Hub, crewmate_id: &str) -> Vec<Member> {
+    let members = &hub.crew.members;
+    let mut all = members.list();
+    all.extend(members.of_projects());
+    all.retain(|m| role_on(hub, m, crewmate_id).is_some());
+    all
+}
+
+/// Whether `who` may still be told `r`, which may have waited: a project taken away meanwhile takes its news with it.
+pub(crate) fn may_hear(hub: &Hub, who: &str, r: &Report) -> bool {
+    who == OWNER || hears_of(hub, who, &r.crewmate_id)
 }
 
 /// The member who made the task of `r`, `None` for a task nobody made (a schedule, a GitHub event, one from before members).
@@ -210,23 +226,22 @@ fn creator(hub: &Hub, r: &Report) -> Option<String> {
         .map(|a| a.id)
 }
 
-/// The member a name or an id says: `owner`, an id, or a name in any case, with or without a leading `@`.
-pub(crate) fn member_named(hub: &Hub, who: &str) -> Option<String> {
+/// Whom the agent of `crewmate_id` means by a name or an id, among those who may hear about it: `owner`, an id, or a name in
+/// any case, with or without a leading `@`.
+pub(crate) fn member_named(hub: &Hub, crewmate_id: &str, who: &str) -> Option<String> {
     let who = who.trim().trim_start_matches('@');
-    hub.crew
-        .members
-        .list()
+    hearers(hub, crewmate_id)
         .into_iter()
         .find(|m| m.id == who || m.name.eq_ignore_ascii_case(who))
         .map(|m| m.id)
 }
 
-/// The members `text` mentions with `@Name`: whole names, in any case, not the tail of an address (`a@luan.dev`).
-pub(crate) fn mentions(hub: &Hub, text: &str) -> Vec<String> {
+/// The people `text` of `crewmate_id` mentions with `@Name`, among those who may hear about it: whole names, in any case, not the tail of an address (`a@luan.dev`).
+fn mentions(hub: &Hub, crewmate_id: &str, text: &str) -> Vec<String> {
     let lower = text.to_lowercase();
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = vec![];
-    for m in hub.crew.members.list() {
+    for m in hearers(hub, crewmate_id) {
         let tag = format!("@{}", m.name.to_lowercase());
         let mut from = 0;
         while let Some(at) = lower[from..].find(&tag).map(|i| i + from) {
@@ -287,21 +302,21 @@ fn results(hub: &Hub, r: &Report) -> Vec<String> {
     push_unique(
         &mut to,
         creator(hub, r)
-            .filter(|id| exists(hub, id))
+            .filter(|id| hears_of(hub, id, &r.crewmate_id))
             .unwrap_or_else(|| OWNER.to_string()),
     );
     let (by_crewmate, by_task) = (
         format!("crewmate:{}", r.crewmate_id),
         format!("task:{}", r.task_id),
     );
-    for m in hub.crew.members.list() {
+    for m in hearers(hub, &r.crewmate_id) {
         if m.follows.iter().any(|f| *f == by_crewmate || *f == by_task) {
             push_unique(&mut to, m.id);
         }
     }
     if let Body::Outcome { result, error, .. } = &r.body {
         for text in [result, error].into_iter().flatten() {
-            for id in mentions(hub, text) {
+            for id in mentions(hub, &r.crewmate_id, text) {
                 push_unique(&mut to, id);
             }
         }
@@ -317,12 +332,9 @@ fn plan(hub: &Hub, settings: &Settings, r: &Report) -> Plan {
         Body::Card(action) => card_ability(Some(action), ""),
         _ => Ability::Settings,
     };
-    let eligible: Vec<String> = hub
-        .crew
-        .members
-        .list()
+    let eligible: Vec<String> = hearers(hub, &r.crewmate_id)
         .into_iter()
-        .filter(|m| m.role >= needed.min_role())
+        .filter(|m| role_on(hub, m, &r.crewmate_id).is_some_and(|r| r >= needed.min_role()))
         .map(|m| m.id)
         .collect();
     let can = |id: &String| eligible.contains(id);
@@ -490,12 +502,13 @@ pub(crate) fn settled(hub: &Hub, subject: &str, origin: &str, by: Option<&Answer
     }
 }
 
-/// Who answered the held call `req` first, for a tap that came second.
-pub(crate) fn approval_answered(hub: &Hub, req: &str) -> Option<Answered> {
+/// Who answered the held call `req` first, for a tap that came second. With `pane`, only when the call was that pane's:
+/// whoever may ask about one pane does not hear about another's by naming its call.
+pub(crate) fn approval_answered(hub: &Hub, pane: Option<&str>, req: &str) -> Option<Answered> {
     if !hub.crew.members.active() {
         return None;
     }
-    let (by, at) = hub.agents.settled_by(req)?;
+    let (by, at) = hub.agents.settled_by(pane, req)?;
     Some(answerer(hub, &by, at))
 }
 
@@ -546,7 +559,8 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
                 offers.remove(&subject);
                 continue;
             }
-            let gone = o.asked.iter().all(|id| !exists(hub, id));
+            let mate = &o.report.crewmate_id;
+            let gone = o.asked.iter().all(|id| !hears_of(hub, id, mate));
             if !gone && !(o.sequential && now >= o.next_at) {
                 continue;
             }
@@ -556,7 +570,7 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
                 while o.next < o.chain.len() {
                     let id = o.chain[o.next].clone();
                     o.next += 1;
-                    if exists(hub, &id) {
+                    if hears_of(hub, &id, mate) {
                         who = Some(id);
                         break;
                     }
@@ -583,6 +597,11 @@ pub(crate) fn sweep(hub: &Hub, server: &Settings, now: u64) {
 /// A member was removed: what waits for them moves on now, and their chats are not written to.
 pub(crate) fn member_removed(hub: &Hub, id: &str) {
     let _ = hub.crew.telegram.unlink_member(id);
+    audience_changed(hub);
+}
+
+/// Somebody hears of less than before: what waits for them alone goes on to the next person now.
+pub(crate) fn audience_changed(hub: &Hub) {
     let server = hub.crew.policy.notify_settings();
     sweep(hub, &server, super::notify::now());
 }

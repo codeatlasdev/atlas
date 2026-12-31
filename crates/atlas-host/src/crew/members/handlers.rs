@@ -6,10 +6,14 @@
 //! The People screen (#1314) adds what every member may do about themselves: `member_list` (the owner sees everyone's devices,
 //! a member the people and only their own devices), `member_leave` and `member_device_revoke` (their own devices only). Those
 //! three are decided here, by who the connection's origin is, because the ability table only knows roles.
+//!
+//! `member_add {projects}` and `member_project_set` make and change the people who are here for some projects only.
 
 use serde_json::{Value, json};
 
-use super::{Ability, Member, NOT_FOUND, OWNER, OWNER_FIXED, Role, abilities_view, roles_view};
+use super::{
+    Ability, Member, NOT_FOUND, OWNER, OWNER_FIXED, ProjectRole, Role, abilities_view, roles_view,
+};
 use crate::crew::actor::Actor;
 use crate::crew::now_s;
 use crate::crew::store::GithubUser;
@@ -29,7 +33,18 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
         HostCmd::MemberList {} => Ok(list(hub, origin)),
         HostCmd::MemberLeave {} => leave(hub, origin),
         HostCmd::MemberDeviceRevoke { node_id } => revoke_device(hub, &node_id, origin),
-        HostCmd::MemberAdd { name, role, github } => add(hub, name, &role, github, origin),
+        HostCmd::MemberAdd {
+            name,
+            role,
+            github,
+            projects,
+        } => add(hub, name, role.as_deref(), github, &projects, origin),
+        HostCmd::MemberProjectSet {
+            id,
+            group,
+            role,
+            dry_run,
+        } => project_set(hub, &id, &group, role.as_deref(), dry_run, origin),
         HostCmd::MemberSet {
             id,
             name,
@@ -73,6 +88,9 @@ fn view_of(hub: &Hub, all: &[Value], m: &Member, devices: bool) -> Value {
         .filter_map(|d| d["last_seen"].as_u64())
         .max();
     let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
+    if !m.projects.is_empty() {
+        v["projects"] = projects_view(hub, &m.projects);
+    }
     if devices {
         let live: Vec<Value> = all
             .iter()
@@ -102,6 +120,20 @@ fn view_of(hub: &Hub, all: &[Value], m: &Member, devices: bool) -> Value {
     // Needs you).
     v["channels"] = channels(hub, &m.id);
     v
+}
+
+/// Projects of a person as a client reads them: `[{group, name, role}]`; `name` is absent for a group that cannot be read.
+pub(super) fn projects_view(hub: &Hub, projects: &[ProjectRole]) -> Value {
+    projects
+        .iter()
+        .map(|p| {
+            let mut v = json!(p);
+            if let Ok(g) = hub.crew.store.load_group(&p.group) {
+                v["name"] = json!(g.name);
+            }
+            v
+        })
+        .collect()
 }
 
 /// How many Telegram chats and push phones tell `id` things.
@@ -191,26 +223,22 @@ fn prefs_set(
             Ok(seen)
         })
         .transpose()?;
-    let mut fields = vec![];
-    hub.crew.members.edit(|all| {
-        let m = all
-            .iter_mut()
-            .find(|m| m.id == id)
-            .ok_or_else(|| Failure::from(not_found(&id)))?;
+    let (before, after) = hub.crew.members.change(&id, |m| {
         if let Some(n) = notify {
-            if m.notify != n {
-                fields.push("notify");
-            }
             m.notify = n;
         }
         if let Some(f) = follows {
-            if m.follows != f {
-                fields.push("follows");
-            }
             m.follows = f;
         }
         Ok(())
     })?;
+    let mut fields = vec![];
+    if before.notify != after.notify {
+        fields.push("notify");
+    }
+    if before.follows != after.follows {
+        fields.push("follows");
+    }
     if !fields.is_empty() {
         audit(
             hub,
@@ -235,7 +263,8 @@ fn caller(hub: &Hub, origin: &str) -> String {
 /// only a placeholder a screen words in its own language). `active` is whether any member is on record; `me` is the id
 /// of whoever asked; `roles` and `abilities` are the one table hostd enforces, for whatever words "can" and "cannot".
 /// Everyone on the server is listed, with their role and when they were last active; the devices are the owner's to see,
-/// and a member sees their own. `former` names the people who were removed, so a record that still carries their id can say who it was.
+/// and a member sees their own. Somebody with `projects` is here for those only (`role` is then the highest of them).
+/// `former` names the people who were removed, so a record that still carries their id can say who it was.
 fn list(hub: &Hub, origin: &str) -> Value {
     let me = caller(hub, origin);
     let devices = hub.mobile.devices_view();
@@ -245,6 +274,7 @@ fn list(hub: &Hub, origin: &str) -> Value {
         .members
         .list()
         .iter()
+        .chain(&hub.crew.members.of_projects())
         .map(|m| {
             let mut v = view_of(hub, &devices, m, me == OWNER || m.id == me);
             if m.id == OWNER {
@@ -318,20 +348,55 @@ pub(super) fn role_of(role: &str) -> Result<Role, Failure> {
     }
 }
 
-/// Two members never share a GitHub account: a pull request would credit it twice.
-pub(super) fn github_free(all: &[Member], id: &str, g: &GithubUser) -> Result<(), Failure> {
-    if all
-        .iter()
-        .any(|m| m.id != id && m.github.as_ref().is_some_and(|o| o.id == g.id))
-    {
-        return Err(invalid_argument(
-            "github",
-            "taken",
-            format!("{} is already linked to another member", g.login),
-        )
-        .into());
+/// What a new person is here for: `role` on the whole server, or `projects` with a role in each, never both and never
+/// neither. The role that comes back with projects is the highest of them.
+pub(super) fn reach_given(
+    hub: &Hub,
+    role: Option<&str>,
+    projects: &[ProjectRole],
+) -> Result<(Role, Vec<ProjectRole>), Failure> {
+    let mut out: Vec<ProjectRole> = vec![];
+    match role {
+        Some(role) if projects.is_empty() => return Ok((role_of(role)?, out)),
+        None if !projects.is_empty() => {}
+        _ => {
+            return Err(invalid_argument(
+                "role",
+                "one_of",
+                "give a role on the whole server, or projects with a role in each",
+            )
+            .into());
+        }
     }
-    Ok(())
+    for p in projects {
+        let role = role_of(p.role.name())?;
+        let group = group_id(hub, &p.group)?;
+        if out.iter().any(|o| o.group == group) {
+            return Err(invalid_argument(
+                "projects",
+                "twice",
+                format!("{} is named twice", p.group),
+            )
+            .into());
+        }
+        out.push(ProjectRole { group, role });
+    }
+    let highest = out.iter().map(|p| p.role).max().unwrap_or(Role::Viewer);
+    Ok((highest, out))
+}
+
+/// The id of the group `who` says, by its id or its name (no two groups share one), or `crew.group.not_found`.
+fn group_id(hub: &Hub, who: &str) -> Result<String, Failure> {
+    let store = &hub.crew.store;
+    store
+        .load_group(who)
+        .ok()
+        .or_else(|| {
+            let mut all = store.list_groups().into_iter();
+            all.find(|g| g.name.eq_ignore_ascii_case(who.trim()))
+        })
+        .map(|g| g.id)
+        .ok_or_else(|| crate::crew::handlers::groups::not_found(who).into())
 }
 
 fn audit(hub: &Hub, kind: &str, mut fields: Value, origin: &str) {
@@ -342,12 +407,13 @@ fn audit(hub: &Hub, kind: &str, mut fields: Value, origin: &str) {
 fn add(
     hub: &Hub,
     name: String,
-    role: &str,
+    role: Option<&str>,
     github: Option<GithubUser>,
+    projects: &[ProjectRole],
     origin: &str,
 ) -> Result<Value, Failure> {
     let name = name_of(&name)?;
-    let role = role_of(role)?;
+    let (role, projects) = reach_given(hub, role, projects)?;
     if let Some(g) = &github {
         github_of(g)?;
     }
@@ -365,21 +431,131 @@ fn add(
         invited_by: Some(invited_by),
         notify: None,
         follows: vec![],
+        projects,
     };
-    hub.crew.members.edit(|all| {
-        if let Some(g) = &member.github {
-            github_free(all, &member.id, g)?;
+    hub.crew.members.add(member.clone())?;
+    let mut fields =
+        json!({"id": member.id, "name": member.name, "role": member.role, "github": member.github});
+    if !member.projects.is_empty() {
+        fields["projects"] = json!(member.projects);
+    }
+    audit(hub, "member_added", fields, origin);
+    let reply = json!({"member": view(hub, &member)});
+    Ok(super::reach::with_shared_user(hub, &member.projects, reply))
+}
+
+/// The devices of `m` hold what its role may at most, from now on.
+fn follow_role(hub: &Hub, m: &Member) -> Result<(), Failure> {
+    for d in hub.mobile.devices() {
+        if !d.revoked && d.member.as_deref() == Some(m.id.as_str()) {
+            hub.mobile
+                .assign(&d.node_id, Some(m.id.clone()), m.role.ceiling().to_vec())?;
         }
-        all.push(member.clone());
+    }
+    Ok(())
+}
+
+/// `member_project_set`: `id` gets `role` in the project `group`, or with no role is taken out of it. Taking the last one
+/// away removes the person. Only for somebody who is here for some projects: a member of the whole server is not narrowed
+/// by a command that reads as giving them something.
+fn project_set(
+    hub: &Hub,
+    id: &str,
+    group: &str,
+    role: Option<&str>,
+    dry_run: bool,
+    origin: &str,
+) -> Result<Value, Failure> {
+    let role = role.map(role_of).transpose()?;
+    let who = hub.crew.members.get(id).ok_or_else(|| not_found(id))?;
+    // By its id or its name; one that is gone is still taken away by the id on record.
+    let group = &group_id(hub, group).or_else(|e| match role {
+        None => Ok(group.to_string()),
+        Some(_) => Err(e),
+    })?;
+    if who.projects.is_empty() {
+        return Err(invalid_argument(
+            "id",
+            "whole_server",
+            format!(
+                "{} sees the whole server: to give them one project only, remove them and invite them to it",
+                who.name
+            ),
+        )
+        .into());
+    }
+    let had = who.role_in(group);
+    if role.is_none() && had.is_none() {
+        return Err(crate::crew::handlers::groups::not_found(group).into());
+    }
+    let last = role.is_none() && who.projects.len() == 1;
+    let given: Vec<ProjectRole> = role
+        .map(|role| ProjectRole {
+            group: group.clone(),
+            role,
+        })
+        .into_iter()
+        .collect();
+    if dry_run {
+        let reply = json!({"dry_run": true, "member": view(hub, &who), "group": group,
+                           "from": had, "to": role, "removes_member": last});
+        return Ok(super::reach::with_shared_user(hub, &given, reply));
+    }
+    if last {
+        let mut gone = remove(hub, id, origin, false)?;
+        gone["removes_member"] = json!(true);
+        return Ok(gone);
+    }
+    let (before, after) = hub.crew.members.change(id, |m| {
+        m.projects.retain(|p| p.group != *group);
+        m.projects.extend(given.iter().cloned());
+        if m.projects.is_empty() {
+            return Err("their last project was taken away meanwhile: try again".into());
+        }
         Ok(())
     })?;
-    audit(
-        hub,
-        "member_added",
-        json!({"id": member.id, "name": member.name, "role": member.role, "github": member.github}),
-        origin,
-    );
-    Ok(json!({"member": view(hub, &member)}))
+    if had != role {
+        follow_role(hub, &after)?;
+        audit(
+            hub,
+            "member_changed",
+            json!({"id": id, "fields": ["projects"],
+                   "from": {"projects": before.projects}, "to": {"projects": after.projects}}),
+            origin,
+        );
+        reread(hub, id);
+        crate::crew::routing::audience_changed(hub);
+    }
+    let reply = json!({"member": view(hub, &after)});
+    Ok(super::reach::with_shared_user(hub, &given, reply))
+}
+
+/// What the clients of `id` hold may be of a project that is not theirs any more, or miss one that is now: their
+/// connections are closed, and coming back they read everything again (no older cursor of `crew_sync` is good).
+fn reread(hub: &Hub, id: &str) {
+    hub.crew.sync.forget();
+    for d in hub.mobile.devices() {
+        if d.member.as_deref() == Some(id) {
+            hub.mobile.redial(&d.node_id);
+        }
+    }
+}
+
+/// The project `group` was deleted: nobody is in it any more, and who was here for it alone is off the server.
+pub(crate) fn project_gone(hub: &Hub, group: &str, origin: &str) {
+    for m in hub.crew.members.of_projects() {
+        if m.role_in(group).is_some()
+            && let Err(e) = project_set(hub, &m.id, group, None, false, origin)
+        {
+            // Not a hole: a group that is gone gives no role over anything.
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: {} is still on record for a deleted project: {}",
+                m.id,
+                String::from(e)
+            );
+        }
+    }
 }
 
 fn set(
@@ -398,21 +574,18 @@ fn set(
     if id == OWNER && role.is_some() {
         return Err(owner_fixed("role").into());
     }
-    let (before, after) = hub.crew.members.edit(|all| {
-        let at = match all.iter().position(|m| m.id == id) {
-            Some(at) => at,
-            // The owner is always a member; naming them or linking their GitHub account stores a record.
-            None if id == OWNER => {
-                all.push(Member::owner());
-                all.len() - 1
-            }
-            None => return Err(not_found(id).into()),
-        };
-        let before = all[at].clone();
-        if let Some(Some(g)) = &github {
-            github_free(all, id, g)?;
+    let (before, after) = hub.crew.members.change(id, |m| {
+        if role.is_some() && !m.projects.is_empty() {
+            return Err(invalid_argument(
+                "role",
+                "per_project",
+                format!(
+                    "{} has a role in each project: change it with member_project_set",
+                    m.name
+                ),
+            )
+            .into());
         }
-        let m = &mut all[at];
         if let Some(n) = name {
             m.name = n;
         }
@@ -422,7 +595,7 @@ fn set(
         if let Some(g) = github {
             m.github = g;
         }
-        Ok((before, m.clone()))
+        Ok(())
     })?;
     let mut fields = vec![];
     if before.name != after.name {
@@ -432,15 +605,7 @@ fn set(
         fields.push("role");
         // A role is what a device may reach: its scopes follow it at once (an older hostd, which does not know roles, then
         // still stops at them), and the next request of the device is decided by the new role.
-        for d in hub.mobile.devices() {
-            if !d.revoked && d.member.as_deref() == Some(id) {
-                hub.mobile.assign(
-                    &d.node_id,
-                    Some(id.to_string()),
-                    after.role.ceiling().to_vec(),
-                )?;
-            }
-        }
+        follow_role(hub, &after)?;
     }
     if before.github != after.github {
         fields.push("github");

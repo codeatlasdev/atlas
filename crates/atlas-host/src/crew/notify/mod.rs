@@ -608,6 +608,10 @@ pub(crate) fn start(hub: Weak<Hub>) {
 
 fn deliver(hub: &Hub, settings: &policy::Settings, who: &str, out: Vec<Out>, now: u64) {
     for o in out {
+        // Held until now, and no longer theirs to hear: its project was taken away meanwhile.
+        if !routing::may_hear(hub, who, &o.report) {
+            continue;
+        }
         for channel in settings.channels(o.report.category) {
             match channel {
                 policy::Channel::Telegram => telegram(hub, settings, who, &o),

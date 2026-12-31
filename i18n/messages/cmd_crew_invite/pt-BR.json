@@ -9,6 +9,7 @@
 	"cmd_crew_invite_list_state_pending": "pendente",
 	"cmd_crew_invite_made": "Convite {id} como {role}: vale uma vez, expira em {expires}",
 	"cmd_crew_invite_made_named": "Convite {id} para {name} como {role}: vale uma vez, expira em {expires}",
+	"cmd_crew_invite_projects": "Vê só: {projects}",
 	"cmd_crew_invite_server_id": "ID do servidor",
 	"cmd_crew_invite_single_use": "Compartilhe só com a pessoa convidada: quem tiver o link pode entrar até ele ser usado ou revogado."
 }

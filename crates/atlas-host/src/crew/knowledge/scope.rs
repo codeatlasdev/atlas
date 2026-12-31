@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::crew::store::groups::{normalize_repo_url, valid_id};
 use crate::crew::store::{CrewStore, Crewmate};
+use crate::server::Hub;
 
 /// What a scope is about. Also the key of the write policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -138,13 +139,17 @@ pub(crate) fn scopes_of(store: &CrewStore, crewmate: &Crewmate) -> Vec<Scope> {
     v
 }
 
-/// What a task may read: a task a stranger's text started reads its own scope only.
-pub(crate) fn readable_by(store: &CrewStore, crewmate: &Crewmate, tainted: bool) -> Vec<Scope> {
+/// What a task may read: a task a stranger's text started reads its own scope only, and a crewmate that somebody of some
+/// projects reaches does not read what the whole crew knows, which is of the other projects too.
+pub(crate) fn readable_by(hub: &Hub, crewmate: &Crewmate, tainted: bool) -> Vec<Scope> {
     if tainted {
-        vec![Scope::Crewmate(crewmate.id.clone())]
-    } else {
-        scopes_of(store, crewmate)
+        return vec![Scope::Crewmate(crewmate.id.clone())];
     }
+    let mut all = scopes_of(&hub.crew.store, crewmate);
+    if crate::crew::members::has_guests(hub, &crewmate.id) {
+        all.retain(|s| *s != Scope::Crew);
+    }
+    all
 }
 
 /// The scope an agent means by `name`: a kind (`team`, the caller's own) or a full key, which must be one of `allowed`.

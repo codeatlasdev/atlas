@@ -44,6 +44,9 @@
 	"cmd_crew_members_presence_none": "Nobody has a chat open right now.",
 	"cmd_crew_members_presence_phone": "phone",
 	"cmd_crew_members_presence_typing": "typing",
+	"cmd_crew_members_project_last": "It is their last project here: taking it away removes {id} from the server, devices included.",
+	"cmd_crew_members_project_out": "not in it",
+	"cmd_crew_members_project_would": "Would change their role in {project}: {from} → {to}.",
 	"cmd_crew_members_removed": [
 		{
 			"declarations": [
@@ -65,5 +68,6 @@
 	"cmd_crew_members_role_operator": "Operator",
 	"cmd_crew_members_role_owner": "Owner",
 	"cmd_crew_members_role_viewer": "Viewer",
-	"cmd_crew_members_saved": "Saved {name} ({id})."
+	"cmd_crew_members_saved": "Saved {name} ({id}).",
+	"cmd_crew_members_shared_user": "The crewmates of this server all run as one user, so an operator of one project can have a crewmate read the files of the others. On Linux, `atlas crew install` gives each crewmate its own user."
 }

@@ -23,11 +23,23 @@ export interface PersonDevice {
 	last_seen?: number;
 }
 
+/** One project (crew group) somebody is on the server for, with their role in it. */
+export interface PersonProject {
+	/** The group's id. */
+	group: string;
+	/** Absent when the server cannot read the group any more. */
+	name?: string;
+	role: RoleId;
+}
+
 export interface Person {
 	/** `owner`, or `m-` and eight hex digits. */
 	id: string;
 	name: string;
+	/** Of the whole server; for somebody with `projects`, the highest of them. */
 	role: RoleId;
+	/** They see these projects and nothing else of the server. Absent: the whole server. */
+	projects?: PersonProject[];
 	github?: { login: string; id: number };
 	/** Unix seconds; 0 for the owner. */
 	created_at: number;
@@ -90,6 +102,20 @@ function device(raw: unknown): PersonDevice | null {
 	};
 }
 
+/** `projects` of a person or an invite; `undefined` for somebody of the whole server. */
+export function parseProjects(raw: unknown): PersonProject[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const all = raw.flatMap((p): PersonProject[] =>
+		isObj(p) && typeof p.group === "string" && isRole(p.role)
+			? [{ group: p.group, role: p.role, ...(typeof p.name === "string" ? { name: p.name } : {}) }]
+			: [],
+	);
+	return dedupeBy(all, (p) => p.group);
+}
+
+/** What a project of a person is called: its name, else the id the server still holds. */
+export const projectLabel = (p: PersonProject): string => p.name ?? p.group.slice(0, 8);
+
 function person(raw: unknown): Person | null {
 	if (!isObj(raw) || typeof raw.id !== "string" || typeof raw.name !== "string" || !isRole(raw.role))
 		return null;
@@ -98,6 +124,7 @@ function person(raw: unknown): Person | null {
 		id: raw.id,
 		name: raw.name,
 		role: raw.role,
+		projects: parseProjects(raw.projects),
 		github:
 			isObj(gh) && typeof gh.login === "string" && typeof gh.id === "number"
 				? { login: gh.login, id: gh.id }

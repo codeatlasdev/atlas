@@ -309,6 +309,8 @@ mod presence;
 #[cfg(unix)]
 mod profiles;
 #[cfg(unix)]
+mod project_members;
+#[cfg(unix)]
 mod projects;
 #[cfg(unix)]
 mod prove_ui;

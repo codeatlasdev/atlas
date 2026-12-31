@@ -48,6 +48,27 @@ test("an owner who never gave a name is not called Owner: the message is in the 
 	expect(text).not.toContain("Owner");
 });
 
+// "See crewmates, tasks and the audit" is what a role sees of the whole server: somebody of one project sees that project,
+// never the audit, and is told that nothing else shows.
+test("an invite to a project says which, that nothing else is seen, and what the role adds", () => {
+	const c = created();
+	const text = inviteMessage(
+		{ ...c, invite: { ...c.invite, projects: [{ group: "g1", name: "AC", role: "operator" }] } },
+		"Ship",
+	);
+	expect(text).toContain("invites you to AC on Ship on Atlas as operator.");
+	expect(text).toContain("You see only AC here");
+	expect(text).toContain("You can start and cancel tasks");
+	expect(text).not.toContain("audit");
+	const two = [
+		{ group: "g1", name: "AC", role: "viewer" },
+		{ group: "g2", name: "Site", role: "viewer" },
+	];
+	expect(roleSentences("viewer", ["see"], [], two).can).toBe(
+		"You see only AC and Site here: its crewmates and their work, and nothing else of this server.",
+	);
+});
+
 test("the join sheet and the invite message say what People says: one wording, from the same function", () => {
 	const row = { role: "operator", can: ["see", "task", "answer"], cannot: ["secrets", "budgets"] };
 	const said = roleSentences(row.role, row.can, row.cannot);

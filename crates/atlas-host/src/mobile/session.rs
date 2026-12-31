@@ -135,10 +135,12 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         tokio::spawn(async move {
             while let Some(line) = pushes.recv().await {
                 let Some(dev) = m.device(&node) else { break };
-                // The scopes the owner gave the device, within what the role of its member may be pushed (a viewer's phone
-                // never hears a held call's input or a terminal, whatever its scopes say).
+                // The scopes the owner gave the device, within what its member may be pushed: what their role reaches (a
+                // viewer's phone never hears a held call's input or a terminal, whatever its scopes say) and, for somebody
+                // of some projects, those only.
                 let allowed = line_scope(&line).is_some_and(|s| {
-                    dev.scopes.contains(&s) && crate::crew::members::scope_allowed(&hub, &node, s)
+                    dev.scopes.contains(&s)
+                        && crate::crew::members::push_allowed(&hub, &node, s, &line)
                 });
                 if !allowed {
                     continue;
@@ -236,6 +238,12 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             }
         }
         match req.cmd {
+            // Answered here and not by `server::answer_for`, so its member is asked about here too.
+            HostCmd::PtyAttach { .. }
+                if let Err(f) = crate::crew::members::authorize(&hub, conn_id, &req.cmd) =>
+            {
+                let _ = tx.force(protocol::reply_failure(id, Err(f)));
+            }
             HostCmd::PtyAttach {
                 pty,
                 replay,

@@ -11,6 +11,9 @@
 //!   this feature rewrites those files and drops what it does not know, and it never looks here. The device's `member` is
 //!   the one new key of `devices.json`; to keep an older hostd (which ignores it) from handing a member the owner's reach,
 //!   assigning a device and changing a role set the device's scopes to the role's ceiling ([`Role::ceiling`]).
+//! - **Some projects only.** A person can be on the server for some of its projects (its groups), with a role in each
+//!   ([`Member::projects`]): they are kept in a file of their own ([`book`]), and [`reach`] decides, per command, per reply
+//!   and per push, that nothing of another project gets to them.
 //! - **Who did it.** [`Actor::of`](super::actor::Actor::of) names the member in every audit line that names a person.
 //!   A task made by a member records its `creator` (set once, kept by the task log) and the people whose words steered it
 //!   (`steered_by`): [`credit`] turns those into the `Co-authored-by` trailers of the commits the crewmate makes.
@@ -18,13 +21,15 @@
 //!
 //! Design: `docs/architecture/crew-autonomous-organizations/crew-members.md`.
 
+mod book;
 mod credit;
 mod handlers;
 pub(crate) mod invites;
+mod reach;
 mod roles;
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use atlas_core::progress::Coded;
 use parking_lot::Mutex;
@@ -32,10 +37,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub(crate) use credit::{answered, credit, made, note_missing, steer};
-pub(crate) use handlers::handle;
 pub(crate) use handlers::not_found;
 #[cfg(test)]
 pub(crate) use handlers::owner_fixed;
+pub(crate) use handlers::{handle, project_gone};
+pub(crate) use reach::{has_guests, role_on, same_people, whole_server};
 pub(crate) use roles::{Ability, Role, abilities_view, ability_of, card_ability, roles_view};
 
 use super::store::GithubUser;
@@ -44,7 +50,6 @@ use crate::server::Hub;
 
 /// Where the member records live, under the hostd dir.
 const DIR: &str = "members";
-const FILE: &str = "members.json";
 
 /// The id of the owner: always there, never stored unless the owner named themselves.
 pub const OWNER: &str = "owner";
@@ -75,6 +80,18 @@ pub struct Member {
     /// What they follow, besides what they made: `crewmate:<id>` or `task:<id>`. Their channels hear how those tasks end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub follows: Vec<String>,
+    /// The projects they are on the server for, with their role in each. Empty: the whole server. When it is not, `role` is
+    /// the highest of them, and only says what their devices may hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectRole>,
+}
+
+/// What a person may do in one project of the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectRole {
+    /// The group's id.
+    pub group: String,
+    pub role: Role,
 }
 
 impl Member {
@@ -89,7 +106,18 @@ impl Member {
             invited_by: None,
             notify: None,
             follows: vec![],
+            projects: vec![],
         }
+    }
+
+    /// Their role in the project `group`; `None` when it is not one of theirs. For somebody of the whole server it is the
+    /// one role they have.
+    pub(crate) fn role_in(&self, group: &str) -> Option<Role> {
+        if self.projects.is_empty() {
+            return Some(self.role);
+        }
+        let p = self.projects.iter().find(|p| p.group == group)?;
+        Some(p.role)
     }
 }
 
@@ -104,26 +132,9 @@ pub struct Former {
     pub removed_at: u64,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct File {
-    #[serde(default)]
-    members: Vec<Member>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    former: Vec<Former>,
-}
-
-#[derive(Default)]
-struct State {
-    members: Vec<Member>,
-    former: Vec<Former>,
-    /// Why the file could not be read: nothing is written over it until the owner has looked.
-    fault: Option<String>,
-}
-
 /// The member records of one server, held in memory (this process is their only writer) and kept on disk.
 pub(crate) struct Members {
-    path: PathBuf,
-    state: Mutex<State>,
+    books: Mutex<book::Books>,
     /// `(task, member)` pairs whose missing GitHub link the audit already said (`note_missing`).
     reported: Mutex<HashSet<(String, String)>>,
     /// The invites that make members without the owner at a computer (#1313).
@@ -132,31 +143,8 @@ pub(crate) struct Members {
 
 impl Members {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
-        let path = hostd_dir.join(DIR).join(FILE);
-        let mut state = State::default();
-        // tree-access: hostd's own members file under its state dir, never a crewmate's tree
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<File>(&text) {
-                Ok(f) => {
-                    state.members = f.members;
-                    state.former = f.former;
-                }
-                Err(e) => {
-                    // i18n-ignore: log
-                    eprintln!("atlas crew: {} is unreadable: {e}", path.display());
-                    state.fault = Some(e.to_string());
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read {}: {e}", path.display());
-                state.fault = Some(e.to_string());
-            }
-        }
         Self {
-            path,
-            state: Mutex::new(state),
+            books: Mutex::new(book::Books::read(hostd_dir)),
             reported: Mutex::new(HashSet::new()),
             invites: invites::Invites::new(hostd_dir),
         }
@@ -164,23 +152,18 @@ impl Members {
 
     /// Whether any member is on record: until then the server is the owner's alone and nothing about people is recorded.
     pub(crate) fn active(&self) -> bool {
-        !self.state.lock().members.is_empty()
+        let b = self.books.lock();
+        !b.whole.members.is_empty() || !b.projects.members.is_empty()
     }
 
     /// Whether the owner has a record: they have named themselves (or linked GitHub). Until then "Owner" is not a name.
     pub(crate) fn owner_named(&self) -> bool {
-        self.state.lock().members.iter().any(|m| m.id == OWNER)
+        self.books.lock().find(OWNER).is_some()
     }
 
     /// Member `id`: `owner` is always there.
     pub(crate) fn get(&self, id: &str) -> Option<Member> {
-        let found = self
-            .state
-            .lock()
-            .members
-            .iter()
-            .find(|m| m.id == id)
-            .cloned();
+        let found = self.books.lock().find(id).cloned();
         found.or_else(|| (id == OWNER).then(Member::owner))
     }
 
@@ -189,9 +172,10 @@ impl Members {
         self.get(id).map(|m| m.role)
     }
 
-    /// Every member, the owner first.
+    /// The members of the whole server, the owner first: whoever is told of everything. The people of some projects are
+    /// [`of_projects`](Self::of_projects).
     pub(crate) fn list(&self) -> Vec<Member> {
-        let mut all = self.state.lock().members.clone();
+        let mut all = self.books.lock().whole.members.clone();
         match all.iter().position(|m| m.id == OWNER) {
             Some(i) => all.swap(0, i),
             None => all.insert(0, Member::owner()),
@@ -199,81 +183,43 @@ impl Members {
         all
     }
 
+    /// The people who are on the server for some of its projects only.
+    pub(crate) fn of_projects(&self) -> Vec<Member> {
+        self.books.lock().projects.members.clone()
+    }
+
     /// People who were members and were removed, oldest first.
     pub(crate) fn former(&self) -> Vec<Former> {
-        self.state.lock().former.clone()
+        let b = self.books.lock();
+        let mut all = b.whole.former.clone();
+        all.extend_from_slice(&b.projects.former);
+        all.sort_by_key(|f| f.removed_at);
+        all
     }
 
-    /// Change the records with `f` and keep the result on disk, or change nothing: one writer at a time, and the copy in
-    /// memory moves only once the file holds the new list.
-    pub(crate) fn edit<R>(
+    /// Put `m` on record.
+    pub(crate) fn add(&self, m: Member) -> Result<(), Failure> {
+        self.books.lock().add(m)
+    }
+
+    /// Change the record of `id` with `f` and keep it on disk, or change nothing: `(before, after)`. One writer at a time,
+    /// and the copy in memory moves only once the file holds the change.
+    pub(crate) fn change(
         &self,
-        f: impl FnOnce(&mut Vec<Member>) -> Result<R, Failure>,
-    ) -> Result<R, Failure> {
-        let mut state = self.state.lock();
-        self.writable(&state)?;
-        let mut next = state.members.clone();
-        let out = f(&mut next)?;
-        let former = state.former.clone();
-        self.commit(&mut state, next, former)?;
-        Ok(out)
+        id: &str,
+        f: impl FnOnce(&mut Member) -> Result<(), Failure>,
+    ) -> Result<(Member, Member), Failure> {
+        self.books.lock().change(id, f)
     }
 
-    /// Take member `id` off the records and keep who they were (`Former`), in one write: a name that outlives the member.
+    /// Take member `id` off the records and keep who they were (`Former`).
     pub(crate) fn remove(&self, id: &str, at: u64) -> Result<Member, Failure> {
-        let mut state = self.state.lock();
-        self.writable(&state)?;
-        let mut next = state.members.clone();
-        let i = next
-            .iter()
-            .position(|m| m.id == id)
-            .ok_or_else(|| Failure::from(handlers::not_found(id)))?;
-        let gone = next.remove(i);
-        let mut former = state.former.clone();
-        former.retain(|f| f.id != gone.id);
-        former.push(Former {
-            id: gone.id.clone(),
-            name: gone.name.clone(),
-            role: gone.role,
-            removed_at: at,
-        });
-        self.commit(&mut state, next, former)?;
-        Ok(gone)
+        self.books.lock().remove(id, Some(at))
     }
 
-    /// A `members.json` that cannot be read is never written over: every change is refused naming the file.
-    fn writable(&self, state: &State) -> Result<(), Failure> {
-        if let Some(why) = &state.fault {
-            return Err(format!(
-                "{} cannot be read ({why}): fix or remove it before changing the members",
-                self.path.display()
-            )
-            .into());
-        }
-        Ok(())
-    }
-
-    /// Write `members` and `former` and, only then, make them the copy in memory.
-    fn commit(
-        &self,
-        state: &mut State,
-        members: Vec<Member>,
-        former: Vec<Former>,
-    ) -> Result<(), Failure> {
-        let text = serde_json::to_string_pretty(&File {
-            members: members.clone(),
-            former: former.clone(),
-        })
-        .map_err(|e| e.to_string())?;
-        if let Some(dir) = self.path.parent() {
-            // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
-            std::fs::create_dir_all(dir).map_err(|e| format!("members: {e}"))?;
-        }
-        crate::paths::write_private(&self.path, text.as_bytes())
-            .map_err(|e| format!("members: {e}"))?;
-        state.members = members;
-        state.former = former;
-        Ok(())
+    /// Take back an [`add`](Self::add) whose person never got in.
+    pub(crate) fn undo_add(&self, id: &str) -> Result<Member, Failure> {
+        self.books.lock().remove(id, None)
     }
 }
 
@@ -285,6 +231,8 @@ pub(crate) enum Standing {
     Member {
         role: Role,
     },
+    /// Somebody who is here for some projects only: what they may do is decided by [`reach`].
+    Projects(Box<Member>),
     /// A device whose member is no longer on record: refused everything until the owner assigns it again.
     Unknown(String),
 }
@@ -294,9 +242,10 @@ pub(crate) fn standing(hub: &Hub, origin: &str) -> Standing {
     let Some(id) = member_of(hub, origin) else {
         return Standing::Owner;
     };
-    match hub.crew.members.role_of(&id) {
-        Some(Role::Owner) if id == OWNER => Standing::Owner,
-        Some(role) => Standing::Member { role },
+    match hub.crew.members.get(&id) {
+        Some(m) if !m.projects.is_empty() => Standing::Projects(Box::new(m)),
+        Some(m) if m.role == Role::Owner && id == OWNER => Standing::Owner,
+        Some(m) => Standing::Member { role: m.role },
         None => Standing::Unknown(id),
     }
 }
@@ -344,29 +293,54 @@ pub(crate) fn unknown(id: &str) -> Coded {
     )
 }
 
+/// `role` is enough for `ability`, or the refusal.
+fn meets(role: Role, ability: Ability) -> Result<(), Failure> {
+    if role >= ability.min_role() {
+        return Ok(());
+    }
+    Err(forbidden(role, ability).into())
+}
+
 /// Whether the member behind `origin` may use `ability`: `Ok` for the owner (nothing changes for them). The one check a
 /// channel that is not a paired phone (a member's Telegram chat) makes for what it asks.
+///
+/// It names no project, so for a person of some projects it is only ever a second question, after [`authorize`] placed the
+/// request in one of theirs; a chat has no first one, and is refused.
 pub(crate) fn check_origin(hub: &Hub, origin: &str, ability: Ability) -> Result<(), Failure> {
-    match standing(hub, origin) {
+    check(standing(hub, origin), origin, ability)
+}
+
+fn check(who: Standing, origin: &str, ability: Ability) -> Result<(), Failure> {
+    match who {
         Standing::Owner => Ok(()),
-        Standing::Member { role } if role >= ability.min_role() => Ok(()),
-        Standing::Member { role } => Err(forbidden(role, ability).into()),
+        Standing::Member { role } => meets(role, ability),
+        Standing::Projects(m) if origin.starts_with("phone:") => meets(m.role, ability),
+        Standing::Projects(m) => Err(whole_server(m.role, ability).into()),
         Standing::Unknown(id) => Err(unknown(&id).into()),
     }
 }
 
 /// The one gate every request passes on a crew server: the ability `cmd` needs, against the role of the connection's
 /// member. Called before anything runs, per request, so a role lowered or a member removed applies to the next request.
-pub(crate) fn authorize(hub: &Hub, conn_id: u64, cmd: &HostCmd) -> Result<(), Failure> {
+///
+/// With the yes comes the cut the reply of a list needs, for somebody who is here for some projects only.
+pub(crate) fn authorize(
+    hub: &Hub,
+    conn_id: u64,
+    cmd: &HostCmd,
+) -> Result<Option<reach::Sieve>, Failure> {
     if !hub.hosts_crew() {
-        return Ok(());
+        return Ok(None);
     }
     // The origin is looked up only for a connection that can be a member's (a paired phone).
     let origin = hub.origin_of(conn_id);
     if !origin.starts_with("phone:") {
-        return Ok(());
+        return Ok(None);
     }
-    check_origin(hub, &origin, ability_of(cmd))
+    match standing(hub, &origin) {
+        Standing::Projects(who) => reach::allow(hub, &who, cmd),
+        who => check(who, &origin, ability_of(cmd)).map(|()| None),
+    }
 }
 
 /// What answering the card of a task needs on top of `answer` (`card_ability`): a secret, a budget, a guard's override.
@@ -392,13 +366,15 @@ pub(crate) fn check_approve(
     check_origin(hub, origin, Ability::Rails)
 }
 
-/// Whether a push that needs `scope` may reach the device `node`: the scopes the owner gave it and the ceiling of its role.
-pub(crate) fn scope_allowed(hub: &Hub, node: &str, scope: crate::mobile::Scope) -> bool {
+/// Whether the push `line`, which needs `scope`, may reach the device `node`: the ceiling of its member's role and, for a
+/// person of some projects, that it is about one of theirs.
+pub(crate) fn push_allowed(hub: &Hub, node: &str, scope: crate::mobile::Scope, line: &str) -> bool {
     let Some(id) = hub.mobile.member_of(node) else {
         return true;
     };
-    match hub.crew.members.role_of(&id) {
-        Some(role) => role.ceiling().contains(&scope),
+    match hub.crew.members.get(&id) {
+        Some(m) if m.projects.is_empty() => m.role.ceiling().contains(&scope),
+        Some(m) => reach::hears(hub, &m, scope, line),
         None => false,
     }
 }

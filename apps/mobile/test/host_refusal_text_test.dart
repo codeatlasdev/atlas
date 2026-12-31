@@ -109,6 +109,20 @@ void main() {
       },
     );
 
+    test('somebody of some projects is told that, never that they need a role', () {
+      final r = _refusal(
+        _wire('crew.member.forbidden', {'reach': 'projects'}),
+      );
+      expect(
+        hostRefusalText(_en, r, where: 'Studio'),
+        'This is not open to you: you are on this server for some of its projects only. Ask its owner.',
+      );
+      expect(
+        hostRefusalText(_pt, r, where: 'Studio'),
+        isNot(contains('papel')),
+      );
+    });
+
     test(
       'a device whose member is gone says the owner has to assign it again',
       () {

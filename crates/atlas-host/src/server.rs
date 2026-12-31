@@ -1495,7 +1495,7 @@ tokio::task_local! {
     pub(crate) static VIA: String;
 }
 
-/// [`answer`] and queue its reply line on `tx`. The whole input of a held call (`agent_approval_input`) is serialized straight into
+/// [`answer_for`] and queue its reply line on `tx`. The whole input of a held call (`agent_approval_input`) is serialized straight into
 /// its line, from the shared handle, with no copy of the value; the line is queued only if it fits under the connection's byte
 /// cap, else the read is refused (the client reads again when it reads), never forced into the memory of a client that stopped
 /// reading.
@@ -1506,7 +1506,7 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
         HostCmd::AgentTree { .. } | HostCmd::AgentHistory { .. } | HostCmd::AgentsOverview { .. }
     ) {
         let reply = match crate::crew::members::authorize(hub, conn_id, &cmd) {
-            Ok(()) => {
+            Ok(_) => {
                 let left = || tx.is_closed() || !hub.subscribers.lock().contains_key(&conn_id);
                 crate::agents::serve::answer(hub, cmd, conn_id, left).await
             }
@@ -1521,7 +1521,8 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
         return;
     }
     let HostCmd::AgentApprovalInput { pane, req } = &cmd else {
-        let _ = tx.force(protocol::reply_failure(id, answer(hub, cmd, conn_id).await));
+        let reply = answer_for(hub, cmd, conn_id).await;
+        let _ = tx.force(protocol::reply_failure(id, reply));
         return;
     };
     // The input of a call is read to answer it: what answering needs (`crew::members`).
@@ -1567,16 +1568,29 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
     }
 }
 
+/// The one answer of a command, whoever asks: what the member behind a paired device may do is decided before anything
+/// runs, and a list is cut to the projects of somebody who is here for some only (nothing for the owner's own clients).
+pub(crate) async fn answer_for(
+    hub: &Arc<Hub>,
+    cmd: HostCmd,
+    conn_id: u64,
+) -> Result<Value, atlas_core::progress::Failure> {
+    let cut = crate::crew::members::authorize(hub, conn_id, &cmd)?;
+    let reply = answer(hub, cmd, conn_id).await?;
+    match cut {
+        Some(c) => c.cut(hub, reply),
+        None => Ok(reply),
+    }
+}
+
 /// [`handle`] for every command, with the code of a failure that has one: the filesystem and `exec` (see
-/// `protocol::REPLY_CODES`). Every other failure is the text it always was.
-pub(crate) async fn answer(
+/// `protocol::REPLY_CODES`). Every other failure is the text it always was. Behind [`answer_for`], which decides who may.
+async fn answer(
     hub: &Arc<Hub>,
     cmd: HostCmd,
     conn_id: u64,
 ) -> Result<Value, atlas_core::progress::Failure> {
     use atlas_core::progress::Failure;
-    // What the member behind a paired device may do, before anything runs (nothing for the owner's own clients).
-    crate::crew::members::authorize(hub, conn_id, &cmd)?;
     // What a local agent or a crewmate may do with the crew here follows the power it has (`crew::approval::rights`).
     let mut cmd = cmd;
     crate::crew::approval::local_rights(hub, conn_id, &mut cmd).await?;
@@ -1650,12 +1664,12 @@ pub(crate) async fn answer(
                     )
                     .map(|()| (json!({}), req.clone()))
                     // Somebody was first: say who, so the client shows "Answered by Luan" instead of a missing request.
-                    .map_err(
-                        |e| match crate::crew::routing::approval_answered(hub, &req) {
+                    .map_err(|e| {
+                        match crate::crew::routing::approval_answered(hub, Some(&pane), &req) {
                             Some(a) => Failure::from(a.coded()),
                             None => Failure::from(e),
-                        },
-                    )
+                        }
+                    })
             };
             // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
             match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
@@ -1766,6 +1780,7 @@ pub(crate) async fn answer(
         | HostCmd::MemberPrefsSet { .. }
         | HostCmd::MemberAdd { .. }
         | HostCmd::MemberSet { .. }
+        | HostCmd::MemberProjectSet { .. }
         | HostCmd::MemberRemove { .. }
         | HostCmd::MemberAssign { .. }
         | HostCmd::MemberLeave {}
@@ -2303,6 +2318,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MemberPrefsSet { .. }
         | HostCmd::MemberAdd { .. }
         | HostCmd::MemberSet { .. }
+        | HostCmd::MemberProjectSet { .. }
         | HostCmd::MemberRemove { .. }
         | HostCmd::MemberAssign { .. }
         | HostCmd::CrewTelegramLink { .. }

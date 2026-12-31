@@ -13,6 +13,9 @@ use std::time::{Duration, SystemTime};
 use notify::{RecursiveMode, Watcher};
 use tokio::task::JoinHandle;
 
+#[cfg(test)]
+pub(crate) use super::file_look::TEST_FILE_REPLAY_CAP;
+use super::file_look::{SLACK, changed_since, replay_cap, untouched_since};
 use crate::crew::store::TriggerKind;
 use crate::server::Hub;
 
@@ -37,11 +40,6 @@ pub(crate) static TEST_FILE_BLIND: std::sync::atomic::AtomicBool =
 #[cfg(test)]
 pub(crate) static TEST_FILE_COALESCE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
-/// Test-only: the most entries a replay reads instead of [`REPLAY_MAX_ENTRIES`].
-#[cfg(test)]
-pub(crate) static TEST_FILE_REPLAY_CAP: parking_lot::Mutex<Option<usize>> =
-    parking_lot::Mutex::new(None);
 
 /// Test-only: per `crewmate:trigger` key, how many notify watchers have started watching (`.0`) and
 /// how many are alive now (`.1`). A change made before `.0` reaches a count is not seen by that
@@ -173,6 +171,8 @@ type Running = (Fingerprint, JoinHandle<()>, Arc<Pending>);
 /// change is kept whatever the glob: the new glob may match what the old one did not.
 struct Pending {
     events: parking_lot::Mutex<Vec<String>>,
+    /// When the trigger began to watch this folder.
+    began: SystemTime,
     /// The last moment every change under the path was either delivered or fired: the start of the first watcher,
     /// then each fire. A watcher restarted for an edit looks at what changed since (`replay`): the backend may have
     /// delivered the old watcher's last changes late, and its stream of the next one starts from "now".
@@ -192,9 +192,11 @@ struct Pending {
 
 impl Default for Pending {
     fn default() -> Self {
+        let began = SystemTime::now();
         Self {
             events: Default::default(),
-            synced: parking_lot::Mutex::new(SystemTime::now()),
+            began,
+            synced: parking_lot::Mutex::new(began),
             fired: Default::default(),
             // The product's window, never `debounce()`: a test's shorter window is a process-wide setting, and a late
             // report of a fired write comes later under load, not sooner because the window is short (#1080).
@@ -231,6 +233,8 @@ impl Pending {
         let now = SystemTime::now();
         *self.synced.lock() = now;
         let mut taken = std::mem::take(&mut *self.events.lock());
+        // macOS tells a new stream of what was written just before it, late: that was there when the trigger began.
+        taken.retain(|p| !untouched_since(Path::new(p), self.began - SLACK));
         let mut fired = self.fired.lock();
         fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < self.remember));
         taken.retain(|p| {
@@ -241,7 +245,13 @@ impl Pending {
                     .is_ok_and(|changed| changed <= *at)
             })
         });
-        fired.extend(taken.iter().map(|p| (p.clone(), now)));
+        for p in &taken {
+            // The backend also reports the folder a change is in, at times a window later: that is the same change.
+            if let Some(dir) = Path::new(p).parent() {
+                fired.insert(dir.to_string_lossy().into_owned(), now);
+            }
+            fired.insert(p.clone(), now);
+        }
         taken
     }
 
@@ -258,6 +268,12 @@ impl Pending {
             }
         }
         scan.truncated
+    }
+
+    /// Whether all there is names folders: something in them changed, and which file is not said yet.
+    fn only_folders(&self) -> bool {
+        // tree-access: a path under the one the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
+        self.events.lock().iter().all(|p| Path::new(p).is_dir())
     }
 
     /// The backend dropped events: a look under the path is due before the window fires.
@@ -284,70 +300,6 @@ impl Pending {
         {
             self.wake.notified().await;
         }
-    }
-}
-
-/// How far a file's change time may lag the clock `Pending::synced` reads.
-const SLACK: Duration = Duration::from_millis(50);
-
-/// The most entries one look under a path reads: a huge tree is not walked for a replay.
-const REPLAY_MAX_ENTRIES: usize = 20_000;
-
-fn replay_cap() -> usize {
-    #[cfg(test)]
-    if let Some(cap) = *TEST_FILE_REPLAY_CAP.lock() {
-        return cap;
-    }
-    REPLAY_MAX_ENTRIES
-}
-
-/// What a look under a path found.
-struct Scan {
-    /// The files whose change time is after the start, oldest first.
-    found: Vec<(SystemTime, String)>,
-    /// `Some(entries read)` when the look stopped at the cap.
-    truncated: Option<usize>,
-}
-
-/// The files under `root` (links are not followed) whose change time is after `since`, reading at most `cap` entries.
-fn changed_since(root: &Path, since: SystemTime, cap: usize) -> Scan {
-    let mut found: Vec<(SystemTime, String)> = vec![];
-    let mut dirs = vec![root.to_path_buf()];
-    let mut seen = 0usize;
-    while let Some(dir) = dirs.pop() {
-        // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in rd.flatten() {
-            seen += 1;
-            if seen > cap {
-                found.sort();
-                return Scan {
-                    found,
-                    truncated: Some(cap),
-                };
-            }
-            // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
-            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-                continue;
-            };
-            // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
-            let (is_dir, is_file) = (meta.is_dir(), meta.is_file());
-            if is_dir {
-                dirs.push(entry.path());
-            } else if is_file
-                && let Ok(m) = meta.modified()
-                && m > since
-            {
-                found.push((m, entry.path().to_string_lossy().to_string()));
-            }
-        }
-    }
-    found.sort();
-    Scan {
-        found,
-        truncated: None,
     }
 }
 
@@ -660,8 +612,8 @@ async fn notify_loop(
         while pending.quiet_for() < window && std::time::Instant::now() < end {
             tokio::time::sleep(window / 8).await;
         }
-        // The backend dropped events during the window: which files changed is read from the folder.
-        if pending.take_rescan() {
+        // The backend dropped events during the window, or named a folder only: which files changed is read from it.
+        if pending.take_rescan() || pending.only_folders() {
             replay_under(&hub_weak, &crewmate_id, &trigger_id, &pending, &root).await;
         }
         let seen = pending.take();
@@ -750,6 +702,56 @@ mod tests {
         std::fs::write(&file, "two").unwrap();
         pending.push(p.clone());
         assert_eq!(pending.take(), vec![p], "a write after the fire fires");
+    }
+
+    // The gate of 2026-12-30: a trigger created a moment after its folder's files were written fired for one of them. macOS
+    // tells a new stream of writes from just before it. A file moved in afterwards keeps its old times and is a change.
+    #[cfg(unix)]
+    #[test]
+    fn what_was_there_before_the_trigger_is_no_change_and_what_is_moved_in_is() {
+        let (dir, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for d in [&dir, &outside] {
+            std::fs::write(d.path().join("old.md"), "x").unwrap();
+        }
+        std::thread::sleep(SLACK * 2);
+        let pending = Pending::default();
+        let path = |name: &str| dir.path().join(name).display().to_string();
+        pending.push(path("old.md"));
+        assert!(pending.take().is_empty(), "written before the trigger");
+        std::fs::rename(outside.path().join("old.md"), dir.path().join("moved.md")).unwrap();
+        std::fs::write(dir.path().join("old.md"), "y").unwrap();
+        for name in ["moved.md", "old.md", "deleted.md"] {
+            pending.push(path(name));
+        }
+        assert_eq!(
+            pending.take(),
+            ["moved.md", "old.md", "deleted.md"].map(path)
+        );
+    }
+
+    // One write is one task, however the backend tells it: the file and then, a window later, the folder it is in; or the
+    // folder first. A folder that changed again since is a change.
+    #[test]
+    fn a_folder_reported_apart_from_its_file_is_the_same_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, file) = (dir.path(), dir.path().join("a.txt"));
+        let name = |p: &Path| p.display().to_string();
+        let pending = Pending::default();
+        std::fs::write(&file, "x").unwrap();
+        pending.push(name(&file));
+        assert_eq!(pending.take(), [name(&file)]);
+        pending.push(name(root));
+        assert!(pending.take().is_empty(), "the folder of what fired");
+
+        std::thread::sleep(Duration::from_millis(20));
+        let next = root.join("b.txt");
+        std::fs::write(&next, "y").unwrap();
+        pending.push(name(root));
+        assert!(pending.only_folders());
+        pending.replay(root);
+        assert!(pending.take().contains(&name(&next)), "the file it means");
+        pending.push(name(&next));
+        assert!(pending.take().is_empty(), "the file, reported last");
     }
 
     // #859: a restart's replay fires a file from its change time, and the backend then reports that same write as a

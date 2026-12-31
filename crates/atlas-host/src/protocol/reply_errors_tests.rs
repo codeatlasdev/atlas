@@ -169,6 +169,11 @@ async fn reply_errors_json_contract() {
             crate::crew::members::Role::Operator,
             crate::crew::members::Ability::Members,
         ),
+        // Somebody who is on the server for some of its projects.
+        crate::crew::members::whole_server(
+            crate::crew::members::Role::Operator,
+            crate::crew::members::Ability::Settings,
+        ),
         crate::crew::members::unknown("m-1a2b3c4d"),
         crate::crew::members::not_found("m-1a2b3c4d"),
         crate::crew::members::owner_fixed("role"),

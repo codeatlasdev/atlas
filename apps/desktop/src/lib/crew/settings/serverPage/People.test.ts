@@ -3,6 +3,7 @@ import "../../../../../test/setup.ts";
 import { afterEach, afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../../test/tauri.ts";
 import fixture from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
+import byProject from "../../../../../../../testdata/crew/member_list_projects.json" with { type: "json" };
 
 // The People section of a crew server's page (#1314) on the real section, rows and kit. Only the IPC is a fake: it answers
 // `member_list` with the real replies of hostd (written by its serializer) for the owner and for a member, and records every
@@ -47,6 +48,8 @@ await uiKit.useRealKit(
 	"Badge",
 	"Button",
 	"Dialog",
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
 	"EmptyState",
 	"Select",
 	"Skeleton",
@@ -61,6 +64,7 @@ const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: People } = await import("./People.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
+const { inviteFor } = await import("#lib/crew/invite/inviteFor.svelte.ts");
 
 let done: (() => void) | undefined;
 // The stub below must not outlive this file.
@@ -80,6 +84,7 @@ afterEach(() => {
 	calls.length = 0;
 	toasts.length = 0;
 	ask.current = null;
+	inviteFor.at = null;
 	list = fixture.as_owner;
 	caps = ["crew_members", "crew_people", "crew_invites"];
 	invites = [];
@@ -179,6 +184,79 @@ test("the owner changes a role after a confirmation that names what lowering it 
 		{ cmd: "member_set", args: { host: A, id: "m-aaaaaaaa", role: "viewer" } },
 	]);
 	expect(toasts).toContain("Ana is now viewer");
+});
+
+/** What a screen reader calls `el` when other elements name it: the kit's picker is its label and then its value. */
+const calledBy = (el: Element) =>
+	(el.getAttribute("aria-labelledby") ?? "")
+		.split(" ")
+		.map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+		.join(" ");
+
+/** Pick `option` in the picker named `label`. */
+async function pick(root: ParentNode, label: string, option: string) {
+	const at = [...root.querySelectorAll("[role=combobox], button[aria-haspopup=listbox]")].find((b) =>
+		calledBy(b).startsWith(label),
+	);
+	expect(at, `no picker named ${label}`).toBeDefined();
+	at.click();
+	await settle();
+	[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === option).click();
+	await settle();
+}
+
+test("somebody of some projects shows each with its role, no Telegram, and is changed project by project", async () => {
+	list = byProject.as_owner;
+	const t = await render();
+	const rica = rowOf(t, "Rica");
+	expect(rica.textContent).toContain("AC: Operator");
+	expect(rica.textContent).toContain("Cofre Azul: Viewer");
+	expect(button(rica, "Link Telegram")).toBeUndefined();
+	// Raising asks nothing; it is sent for that project and no other.
+	await pick(rica, "Role of Rica in Cofre Azul", "Cofre Azul: Operator");
+	expect(sent("member_project_set")).toEqual([
+		{
+			cmd: "member_project_set",
+			args: { host: A, id: "m-aaaaaaaa", group: "group-blue", role: "operator" },
+		},
+	]);
+	expect(toasts).toContain("Rica is now operator in Cofre Azul");
+	// Taking one out asks first; the last one says that the person leaves the server.
+	await pick(rowOf(t, "Rica"), "Role of Rica in AC", "Take out of AC");
+	expect((await confirm(false)).description).toContain("stop seeing AC");
+	await pick(rowOf(t, "Vera"), "Role of Vera in AC", "Take out of AC");
+	expect((await confirm(true)).description).toContain("they leave");
+	expect(sent("member_project_set")).toHaveLength(2);
+	expect(sent("member_project_set")[1].args).toEqual({
+		host: A,
+		id: "m-bbbbbbbb",
+		group: "group-ac",
+		role: null,
+	});
+});
+
+test("a person of one project reads their own project and the owner, with nothing to change", async () => {
+	list = byProject.as_person;
+	const t = await render();
+	expect(labels(t).slice(0, 2)).toEqual(["Vera", "Owner"]);
+	expect(rowOf(t, "Vera").textContent).toContain("AC: Viewer");
+	expect(rowOf(t, "Vera").querySelector("[role=combobox]")).toBeNull();
+	expect(document.body.textContent).not.toContain("Rica");
+	expect(document.body.textContent).not.toContain("Cofre Azul");
+});
+
+test("asked from a project, the invite opens on it; from this page, on the whole server", async () => {
+	caps = [...caps, "project_members"];
+	crew.servers = [{ ...crew.servers[0], groups: [{ id: "g-ac", name: "AC", projects: [] }] }];
+	inviteFor.at = { hostKey: A, id: "g-ac" };
+	await render();
+	const dialog = () => document.querySelector("[role=dialog]");
+	expect(dialog().textContent).toContain("Only AC");
+	expect(inviteFor.at).toBeNull();
+	button(dialog(), "Create invite").click();
+	await settle();
+	expect(sent("invite_create")[0].args).toMatchObject({ projects: [{ group: "g-ac", role: "operator" }] });
+	expect(sent("invite_create")[0].args).not.toHaveProperty("role");
 });
 
 test("declining the confirmation sends nothing", async () => {

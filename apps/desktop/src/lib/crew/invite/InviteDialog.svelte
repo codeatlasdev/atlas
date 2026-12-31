@@ -2,8 +2,10 @@
   "Invite someone" (#1313): the owner picks a role and a time, and gets a short code to read aloud, with the link, its QR
   code and a message to paste one step behind (a server without short codes shows those and the long code first). Owner only: hostd refuses anyone else with a coded reason, shown here with what to do. The token exists in this
   dialog only (hostd keeps a hash), so closing it forgets the link; the list of pending invites renews one on demand.
+  What the person sees is chosen here too: one project (a crew group) and nothing else, or the whole server.
 -->
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { discardGuard } from "#lib/discardGuard.ts";
 	import {
 		Alert,
@@ -22,6 +24,7 @@
 	import {
 		EXPIRY_SECONDS,
 		expiryLabel,
+		inviteTo,
 		ROLES,
 		roleSentences,
 		roleWord,
@@ -34,9 +37,12 @@
 	let {
 		open = $bindable(false),
 		server,
+		project = "",
 		onCreated,
 	}: {
 		open: boolean;
+		/** The crew group the dialog opens on (`""`: the whole server): what the person was looking at when they asked. */
+		project?: string;
 		/** The routing key of the crew server (`ssh:user@host`, `iroh:<node>`): what `hostCall` takes as `host`. */
 		server: string;
 		onCreated?: (c: Created) => void;
@@ -54,18 +60,52 @@
 		(v) => (open = v),
 	);
 
-	// A closed dialog forgets everything, the link included; an open one reads what the roles allow.
+	// A closed dialog forgets everything, the link included; an open one reads what the roles and the server allow.
 	$effect(() => {
-		if (open) void form.loadRoles();
-		else form.again();
+		if (!open) return form.again();
+		const at = project;
+		untrack(() => {
+			form.project = at;
+			void form.loadRoles();
+			void form.loadCaps();
+		});
 	});
+
+	const groups = $derived(entry?.groups ?? []);
+	const seen = $derived([
+		...groups.map((g) => ({ value: g.id, label: m.crew_invite_sees_project({ project: g.name }) })),
+		{ value: "", label: m.crew_invite_sees_all() },
+	]);
+	const chosen = $derived(groups.find((g) => g.id === form.project));
+	const asked = $derived(groups.find((g) => g.id === project));
+	/** Kept to a project by what hostd answers, but able to have a crewmate read the disk of the others. */
+	const sharedUser = $derived(
+		!!chosen && form.role === "operator" && !!entry?.crewmates.some((c) => c.hook_task_unbound),
+	);
 
 	const expiryOptions = $derived(EXPIRY_SECONDS.map((s) => ({ value: String(s), label: expiryLabel(s) })));
 	const row = $derived(form.roles.find((r) => r.role === form.role));
 	const said = $derived(
-		form.created ? roleSentences(form.created.invite.role, form.created.can, form.created.cannot) : null,
+		form.created
+			? roleSentences(
+					form.created.invite.role,
+					form.created.can,
+					form.created.cannot,
+					form.created.invite.projects,
+				)
+			: null,
 	);
-	const rowSaid = $derived(row ? roleSentences(row.role, row.can, row.cannot) : null);
+	const rowSaid = $derived(
+		row
+			? roleSentences(
+					row.role,
+					row.can,
+					row.cannot,
+					chosen && [{ group: chosen.id, name: chosen.name, role: form.role }],
+				)
+			: null,
+	);
+	const to = $derived(inviteTo(entry?.name ?? "", form.created?.invite.projects));
 </script>
 
 {#snippet qr(c: Created)}
@@ -115,7 +155,7 @@
 	bind:open={() => open, dismiss.set}
 	title={m.crew_invite_title()}
 	description={form.phase === "done"
-		? m.crew_invite_done_description({ server: entry?.name ?? "" })
+		? m.crew_invite_done_description({ server: to })
 		: m.crew_invite_description({ server: entry?.name ?? "" })}
 	size="md"
 >
@@ -187,6 +227,19 @@
 				void form.create();
 			}}
 		>
+			{#if groups.length && form.perProject !== false}
+				<Select
+					label={m.crew_invite_sees_label()}
+					value={form.project}
+					options={seen}
+					onchange={(v) => (form.project = v)}
+					disabled={form.busy}
+				/>
+			{:else if asked}
+				<Alert severity="info" title={m.crew_invite_sees_old_title({ project: asked.name })}>
+					{m.crew_invite_sees_old({ server: entry?.name ?? "" })}
+				</Alert>
+			{/if}
 			<SegmentedControl
 				aria-label={m.crew_invite_role_label()}
 				value={form.role}
@@ -197,6 +250,11 @@
 			<p class="role-hint" aria-live="polite">
 				{#if rowSaid}{rowSaid.can} {rowSaid.cannot}{:else}{m.crew_invite_role_loading()}{/if}
 			</p>
+			{#if sharedUser}
+				<Alert severity="warning" title={m.crew_invite_shared_user_title()}>
+					{m.crew_invite_shared_user({ server: entry?.name ?? "" })}
+				</Alert>
+			{/if}
 			<TextField
 				label={m.crew_invite_name_label()}
 				optional

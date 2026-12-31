@@ -17,7 +17,9 @@
 //! revoked or locked, with the owner's name so the sheet can say who to ask.
 //!
 //! Files: `<hostd dir>/members/invites.json` (0600), next to `members.json` and for the same reason (an older hostd never
-//! looks there). Ended invites stay 30 days so the sheet can still say what happened to a link.
+//! looks there), and `project-invites.json` for the ones to some projects only: a hostd from before those would drop what
+//! it does not know and let the person in to the whole server. Ended invites stay 30 days so the sheet can still say what
+//! happened to a link.
 
 use std::path::{Path, PathBuf};
 
@@ -27,8 +29,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::handlers::{github_of, name_of, role_of};
-use super::{Member, OWNER, Role, roles_view};
+use super::handlers::{github_of, name_of, projects_view, reach_given};
+use super::{Member, OWNER, ProjectRole, Role, roles_view};
 use crate::crew::actor::{Actor, Kind};
 use crate::crew::now_s;
 use crate::crew::store::GithubUser;
@@ -127,6 +129,9 @@ struct Record {
     expired_said: bool,
     #[serde(default)]
     locked_said: bool,
+    /// The projects the person will be here for; empty is the whole server. Says which file the record is in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    projects: Vec<ProjectRole>,
 }
 
 impl Record {
@@ -148,7 +153,7 @@ impl Record {
     }
 
     /// The invite as a client lists it. Never a token or a hash.
-    fn view(&self, now: u64) -> Value {
+    fn view(&self, hub: &Hub, now: u64) -> Value {
         let mut v = json!({
             "id": self.id,
             "role": self.role,
@@ -163,6 +168,9 @@ impl Record {
         if let Some(n) = &self.note {
             v["note"] = json!(n);
         }
+        if !self.projects.is_empty() {
+            v["projects"] = projects_view(hub, &self.projects);
+        }
         v
     }
 }
@@ -173,11 +181,14 @@ struct Inner {
     fault: Option<String>,
 }
 
-/// The invites of one server, held in memory (this process is their only writer) and kept on disk.
+/// The invites of one server, held in memory (this process is their only writer) and kept on disk, in two files.
 pub(crate) struct Invites {
-    path: PathBuf,
+    dir: PathBuf,
     inner: Mutex<Inner>,
 }
+
+/// The file of the invites to the whole server, and of those to some projects.
+const FILES: [(&str, bool); 2] = [("invites.json", false), ("project-invites.json", true)];
 
 #[derive(Default, Serialize, Deserialize)]
 struct File {
@@ -187,27 +198,28 @@ struct File {
 
 impl Invites {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
-        let path = hostd_dir.join(super::DIR).join("invites.json");
+        let dir = hostd_dir.join(super::DIR);
         let mut inner = Inner::default();
-        // tree-access: hostd's own invites file under its state dir, never a crewmate's tree
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<File>(&text) {
-                Ok(f) => inner.records = f.invites,
+        for (name, _) in FILES {
+            let path = dir.join(name);
+            // tree-access: hostd's own invites file under its state dir, never a crewmate's tree
+            let read = match std::fs::read_to_string(&path) {
+                Ok(text) => serde_json::from_str::<File>(&text).map_err(|e| e.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => Err(e.to_string()),
+            };
+            match read {
+                Ok(f) => inner.records.extend(f.invites),
                 Err(e) => {
+                    let why = format!("{} cannot be read ({e})", path.display());
                     // i18n-ignore: log
-                    eprintln!("atlas crew: {} is unreadable: {e}", path.display());
-                    inner.fault = Some(e.to_string());
+                    eprintln!("atlas crew: {why}");
+                    inner.fault = Some(why);
                 }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read {}: {e}", path.display());
-                inner.fault = Some(e.to_string());
             }
         }
         Self {
-            path,
+            dir,
             inner: Mutex::new(inner),
         }
     }
@@ -220,11 +232,7 @@ impl Invites {
     ) -> Result<R, Failure> {
         let mut inner = self.inner.lock();
         if let Some(why) = &inner.fault {
-            return Err(format!(
-                "{} cannot be read ({why}): fix or remove it before changing the invites",
-                self.path.display()
-            )
-            .into());
+            return Err(format!("{why}: fix or remove it before changing the invites").into());
         }
         let mut next = inner.records.clone();
         let out = f(&mut next);
@@ -235,16 +243,22 @@ impl Invites {
         }
         let now = now_s();
         next.retain(|r| r.gone_at() > now);
-        let text = serde_json::to_string_pretty(&File {
-            invites: next.clone(),
-        })
-        .map_err(|e| e.to_string())?;
-        if let Some(dir) = self.path.parent() {
-            // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
-            std::fs::create_dir_all(dir).map_err(|e| format!("invites: {e}"))?;
+        // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("invites: {e}"))?;
+        for (name, projects) in FILES {
+            let of = |all: &[Record]| -> Vec<Record> {
+                let mine = all.iter().filter(|r| r.projects.is_empty() != projects);
+                mine.cloned().collect()
+            };
+            let invites = of(&next);
+            if invites == of(&inner.records) {
+                continue;
+            }
+            let text =
+                serde_json::to_string_pretty(&File { invites }).map_err(|e| e.to_string())?;
+            crate::paths::write_private(&self.dir.join(name), text.as_bytes())
+                .map_err(|e| format!("invites: {e}"))?;
         }
-        crate::paths::write_private(&self.path, text.as_bytes())
-            .map_err(|e| format!("invites: {e}"))?;
         inner.records = next;
         out
     }
@@ -501,7 +515,11 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
             name,
             note,
             expires_in_s,
-        } => create(hub, &role, name, note, expires_in_s, origin).await,
+            projects,
+        } => {
+            let reach = reach_given(hub, role.as_deref(), &projects)?;
+            create(hub, reach, name, note, expires_in_s, origin).await
+        }
         HostCmd::InviteList {} => Ok(list(hub)),
         HostCmd::InviteRenew { id } => renew(hub, &id, origin).await,
         HostCmd::InviteRevoke { id } => revoke(hub, &id, origin),
@@ -520,7 +538,7 @@ fn list(hub: &Hub) -> Value {
         .filter(|r| matches!(r.state(now), State::Pending | State::Locked))
         .collect();
     pending.sort_by_key(|r| std::cmp::Reverse(r.created_at));
-    json!({"invites": pending.iter().map(|r| r.view(now)).collect::<Vec<_>>()})
+    json!({"invites": pending.iter().map(|r| r.view(hub, now)).collect::<Vec<_>>()})
 }
 
 /// The token's secret half, hashed with a fresh salt.
@@ -564,7 +582,7 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
     let (app, web) = links(&reach, token);
     let table = table_of(rec.role);
     let mut reply = json!({
-        "invite": rec.view(now_s()),
+        "invite": rec.view(hub, now_s()),
         "token": token,
         "code": grouped(token),
         "link": web,
@@ -575,7 +593,7 @@ async fn reply_with(hub: &Hub, rec: &Record, token: &str) -> Result<Value, Failu
         "owner": owner_view(hub),
     });
     hub.mobile.add_invite_code(&mut reply, &rec.id, token).await;
-    Ok(reply)
+    Ok(super::reach::with_shared_user(hub, &rec.projects, reply))
 }
 
 /// `{name, named}`: the owner's name, and whether they gave one (`named: false`: "Owner" is not a name).
@@ -585,13 +603,12 @@ fn owner_view(hub: &Hub) -> Value {
 
 async fn create(
     hub: &Hub,
-    role: &str,
+    (role, projects): (Role, Vec<ProjectRole>),
     name: Option<String>,
     note: Option<String>,
     expires_in_s: Option<u64>,
     origin: &str,
 ) -> Result<Value, Failure> {
-    let role = role_of(role)?;
     let name = name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
@@ -654,16 +671,17 @@ async fn create(
             member: None,
             expired_said: false,
             locked_said: false,
+            projects,
         };
         all.push(rec.clone());
         Ok((rec, s.token))
     })?;
-    audit(
-        hub,
-        "invite_created",
-        json!({"id": rec.id, "role": rec.role, "name": rec.name, "expires_at": rec.expires_at,
-               "actor": owner_actor(hub, origin)}),
-    );
+    let mut fields = json!({"id": rec.id, "role": rec.role, "name": rec.name, "expires_at": rec.expires_at,
+                            "actor": owner_actor(hub, origin)});
+    if !rec.projects.is_empty() {
+        fields["projects"] = json!(rec.projects);
+    }
+    audit(hub, "invite_created", fields);
     reply_with(hub, &rec, &token).await
 }
 
@@ -770,11 +788,21 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
     }
     let r = pending_of(hub, token)?;
     let table = table_of(r.role);
+    // The faces of what they are invited to: an invite to a project says nothing of the others.
+    let theirs = |id: &str| {
+        r.projects.is_empty()
+            || hub
+                .crew
+                .store
+                .group_of(id)
+                .is_some_and(|g| r.projects.iter().any(|p| p.group == g))
+    };
     let crewmates: Vec<Value> = hub
         .crew
         .store
         .list_crewmates()
         .into_iter()
+        .filter(|c| theirs(&c.id))
         .take(MAX_FACES)
         .map(|c| {
             json!({"id": c.id, "name": c.name,
@@ -782,7 +810,7 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
         })
         .collect();
     let by = hub.crew.members.get(&r.created_by);
-    Ok(json!({
+    let mut v = json!({
         "id": r.id,
         "role": r.role,
         "name": r.name,
@@ -795,7 +823,11 @@ pub(crate) fn preview(hub: &Hub, token: &str) -> Result<Value, Failure> {
         "cannot": table["cannot"],
         "crewmates": crewmates,
         "link_version": LINK_VERSION,
-    }))
+    });
+    if !r.projects.is_empty() {
+        v["projects"] = projects_view(hub, &r.projects);
+    }
+    Ok(v)
 }
 
 /// The id GitHub gives `login`, for the noreply address that credits them on a pull request.
@@ -856,6 +888,13 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         Some(login) => Some(resolve_github(login).await?),
         None => None,
     };
+    // A project deleted since the invite was made is not joined; with none left there is nothing to join, and an empty
+    // list would be the whole server.
+    let mut projects = rec.projects.clone();
+    projects.retain(|p| hub.crew.store.load_group(&p.group).is_ok());
+    if projects.is_empty() && !rec.projects.is_empty() {
+        return Err(ended_failure(hub, State::Revoked).into());
+    }
     let now = now_s();
     // Spent first: two redemptions at once cannot both pass this.
     hub.crew.members.invites.edit(|all| {
@@ -883,37 +922,25 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         invited_by: Some(rec.created_by.clone()),
         notify: None,
         follows: Vec::new(),
+        projects,
     };
     let device = j.device.trim();
-    let made = hub
-        .crew
-        .members
-        .edit(|all| {
-            if let Some(g) = &member.github {
-                super::handlers::github_free(all, &member.id, g)?;
-            }
-            all.push(member.clone());
-            Ok(())
-        })
-        .and_then(|()| {
-            hub.mobile
-                .enroll(
-                    node,
-                    if device.is_empty() { "Device" } else { device },
-                    j.kind,
-                    Some(id.clone()),
-                    member.role.ceiling().to_vec(),
-                )
-                .map_err(Failure::from)
-        });
+    let made = hub.crew.members.add(member.clone()).and_then(|()| {
+        hub.mobile
+            .enroll(
+                node,
+                if device.is_empty() { "Device" } else { device },
+                j.kind,
+                Some(id.clone()),
+                member.role.ceiling().to_vec(),
+            )
+            .map_err(Failure::from)
+    });
     let dev = match made {
         Ok(d) => d,
         Err(e) => {
             // Nothing was granted: the member goes, and the invite is as it was.
-            let _ = hub.crew.members.edit(|all| {
-                all.retain(|m| m.id != id);
-                Ok(())
-            });
+            let _ = hub.crew.members.undo_add(&id);
             let _ = hub.crew.members.invites.edit(|all| {
                 if let Some(r) = all.iter_mut().find(|r| r.id == rec.id) {
                     r.ended = None;
@@ -951,14 +978,18 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
     crate::crew::notify::member_joined(hub, &member);
     hub.broadcast(crate::crew::events::member_joined(&member));
     let table = table_of(member.role);
-    Ok(json!({
+    let mut v = json!({
         "device": dev,
         "member": {"id": member.id, "name": member.name, "role": member.role, "github": member.github},
         "note": rec.note,
         "owner": owner_view(hub),
         "can": table["can"],
         "cannot": table["cannot"],
-    }))
+    });
+    if !member.projects.is_empty() {
+        v["member"]["projects"] = projects_view(hub, &member.projects);
+    }
+    Ok(v)
 }
 
 #[cfg(test)]

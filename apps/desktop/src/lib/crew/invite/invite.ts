@@ -9,7 +9,8 @@ import {
 	canSentence as roleCan,
 	memberRole,
 } from "#lib/crew/people/roleText.ts";
-import { dateTime } from "#lib/i18n/fmt.ts";
+import { type PersonProject, projectLabel } from "#lib/crew/people/people.ts";
+import { dateTime, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
 /** Who can be invited: a crew has one owner. */
@@ -42,6 +43,8 @@ export const INSTALL_URL = "https://atlas.codeatlas.com.br/download/";
 export interface InviteRecord {
 	id: string;
 	role: InviteRole;
+	/** The projects it is for; absent: the whole server. */
+	projects?: PersonProject[];
 	name?: string;
 	note?: string;
 	created_at: number;
@@ -85,6 +88,7 @@ export interface PreviewCrewmate {
 export interface Preview {
 	id: string;
 	role: InviteRole;
+	projects?: PersonProject[];
 	name?: string | null;
 	note?: string | null;
 	expires_at: number;
@@ -126,17 +130,32 @@ export function roleWord(role: string): string {
 	return memberRole(role) ?? role;
 }
 
+/** The projects as one text: "AC", "AC and Site". */
+export const projectNames = (projects: readonly PersonProject[]): string =>
+	list(projects.map(projectLabel), "conjunction");
+
+/** Where an invite leads: the server, or "AC on north". */
+export const inviteTo = (server: string, projects: readonly PersonProject[] | undefined): string =>
+	projects?.length ? m.crew_invite_project_on({ projects: projectNames(projects), server }) : server;
+
 /**
  * "You can see crewmates, tasks and the audit, start and cancel tasks." and "You cannot …": what a role can and cannot do
  * as the People screen words it (`people/roleText.ts`, the one source), from the role table hostd sends with every reply
- * (`can`, `cannot`). `""` when the role has none of one kind.
+ * (`can`, `cannot`). `""` when the role has none of one kind. With `projects`, what they see is those and nothing else,
+ * whatever "see" means on the whole server.
  */
-export function roleSentences(role: string, can: readonly string[], cannot: readonly string[]) {
-	const row = { can: [...can], cannot: [...cannot] };
+export function roleSentences(
+	role: string,
+	can: readonly string[],
+	cannot: readonly string[],
+	projects?: readonly PersonProject[],
+) {
+	const only = projects?.length ? m.crew_invite_sees_only({ projects: projectNames(projects) }) : "";
+	const row = { can: can.filter((a) => !only || a !== "see"), cannot: [...cannot] };
 	const c = roleCan(row);
 	const n = roleCannot(row);
 	return {
-		can: c ? m.crew_invite_can_sentence({ list: c }) : "",
+		can: [only, c ? m.crew_invite_can_sentence({ list: c }) : ""].filter(Boolean).join(" "),
 		cannot: n ? m.crew_invite_cannot_sentence({ list: n }) : "",
 	};
 }
@@ -144,10 +163,10 @@ export function roleSentences(role: string, can: readonly string[], cannot: read
 /** What the owner sends along with the link: who invites, to which server, what the role allows, the link, where to get Atlas. */
 export function inviteMessage(c: Created, server: string): string {
 	const owner = c.owner.named ? c.owner.name : null;
-	const said = roleSentences(c.invite.role, c.can, c.cannot);
+	const said = roleSentences(c.invite.role, c.can, c.cannot, c.invite.projects);
 	const args = {
 		owner: owner ?? "",
-		server,
+		server: inviteTo(server, c.invite.projects),
 		role: roleWord(c.invite.role),
 		can: said.can,
 		cannot: said.cannot,

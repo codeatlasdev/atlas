@@ -57,13 +57,22 @@
 		const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 		crewOnboarding.openAt("connect");
 	}
-	/** A person is invited to a server today: with one, its People page; with none, adding one comes first. */
+	/**
+	 * A person is invited to this project where its crew is on a server (the invite opens on it, over the People page); with
+	 * no group for it, to a server; with no server, adding one comes first.
+	 */
 	async function person() {
-		const [{ crew }, { crewNav }] = await Promise.all([
+		const [{ crew }, { crewNav }, { crewOf }, { inviteFor }] = await Promise.all([
 			import("#lib/stores/crew.svelte.ts"),
 			import("#lib/crew/workspace/navigate.svelte.ts"),
+			import("#lib/place/origins.svelte.ts"),
+			import("#lib/crew/invite/inviteFor.svelte.ts"),
 		]);
-		if (crew.servers.some((h) => h.key !== "")) crewNav.openSettings({ section: "people" });
+		const group = crewOf(project).groups.find((g) => g.hostKey !== "");
+		if (group) {
+			inviteFor.at = group;
+			crewNav.openSettings({ hostKey: group.hostKey, section: "people" });
+		} else if (crew.servers.some((h) => h.key !== "")) crewNav.openSettings({ section: "people" });
 		else await computer();
 	}
 </script>

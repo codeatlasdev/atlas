@@ -91,10 +91,7 @@ fn start(hub: &Hub, keeper: &Path, id: &str, change: Change) -> u32 {
         Change::MemberRemoved => {
             hub.crew
                 .members
-                .edit(|m| {
-                    m.push(serde_json::from_value(json!({"id": "m-0a0a0a0a", "name": "Bo", "role": Role::Operator, "created_at": 1})).unwrap());
-                    Ok(())
-                })
+                .add(serde_json::from_value(json!({"id": "m-0a0a0a0a", "name": "Bo", "role": Role::Operator, "created_at": 1})).unwrap())
                 .unwrap();
             task.steered_by = vec!["m-0a0a0a0a".into()];
         }

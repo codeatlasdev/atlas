@@ -5,7 +5,7 @@
 	import { list, relative } from "#lib/i18n/fmt.ts";
 	import type { PeopleStore } from "#lib/crew/people/people.svelte.ts";
 	import { nameOf } from "#lib/crew/people/people.ts";
-	import type { InviteRecord } from "#lib/crew/invite/invite.ts";
+	import { type InviteRecord, projectNames } from "#lib/crew/invite/invite.ts";
 	import { roleLabel } from "#lib/crew/people/roleText.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -44,7 +44,17 @@
 		invite.name ? m.crew_people_invite_for({ name: invite.name }) : m.crew_people_invite_as({ role }),
 	);
 	const facts = $derived(
-		list([role, m.crew_people_invite_expires({ time: left }), m.crew_people_invite_by({ name: by })], "unit"),
+		list(
+			[
+				role,
+				...(invite.projects?.length
+					? [m.crew_people_only_projects({ projects: projectNames(invite.projects) })]
+					: []),
+				m.crew_people_invite_expires({ time: left }),
+				m.crew_people_invite_by({ name: by }),
+			],
+			"unit",
+		),
 	);
 </script>
 

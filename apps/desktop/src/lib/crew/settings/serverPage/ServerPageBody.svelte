@@ -36,6 +36,7 @@
 	import { SERVER_SECTIONS, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
 	import type { CrewPanel } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { hereForProjects, ofSomeProjects } from "#lib/crew/people/hereFor.ts";
 	import { ownerOnlyReason, readRole } from "#lib/crew/people/people.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
@@ -61,9 +62,14 @@
 	// What this person may change: the owner everything, anyone else the sections that are theirs. Read once the server answers
 	// (the People section reads it too, with the list).
 	const ownerOnly = $derived(ownerOnlyReason(hostKey, name));
+	// Somebody who is here for some projects of the server is shown what is theirs: the rest is refused to them, reading included.
+	let partial = $state(untrack(() => hereForProjects(hostKey)));
 	$effect(() => {
-		if (online) untrack(() => void readRole(hostKey));
+		if (online) untrack(() => void readRole(hostKey).then((p) => p && (partial = ofSomeProjects(p))));
 	});
+	const shown = $derived(
+		SERVER_SECTIONS.filter((id) => !partial || ["overview", "people", "notifications"].includes(id)),
+	);
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
 	const update =
@@ -87,13 +93,13 @@
 		devices: Smartphone,
 	};
 	const tabs = $derived(
-		SERVER_SECTIONS.map((id) => ({
+		shown.map((id) => ({
 			value: id,
 			label: category.pages.find((p) => p.id === id)!.label!,
 			icon: ICONS[id],
 		})),
 	);
-	const section = $derived(panel.section);
+	const section = $derived(shown.includes(panel.section) ? panel.section : "overview");
 	const page = $derived(category.pages.find((p) => p.id === section)!);
 
 	// ─── a server that does not answer ────────────────────────────────────────────────────────────────────────────
@@ -247,7 +253,10 @@
 					</Alert>
 				{/if}
 
-				<PageHead title={page.label!} description={page.description} />
+				<PageHead
+					title={page.label!}
+					description={partial && section === "notifications" ? undefined : page.description}
+				/>
 
 				{#key `${section}:${epoch}`}
 					{#if !readable}
@@ -268,7 +277,7 @@
 					{:else if section === "integrations"}
 						<Frozen frozen={!online} {ownerOnly}><Integrations {hostKey} name={server.name} /></Frozen>
 					{:else if section === "notifications"}
-						<Frozen frozen={!online} {ownerOnly}><Notifications {hostKey} /></Frozen>
+						<Notifications {hostKey} frozen={!online} {ownerOnly} {partial} />
 					{:else if section === "resources"}
 						<Frozen frozen={!online} {ownerOnly}><Resources {hostKey} name={server.name} /></Frozen>
 					{:else if section === "voice"}

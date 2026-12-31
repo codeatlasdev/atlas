@@ -437,6 +437,13 @@ impl Mobile {
         }
     }
 
+    /// Close the connections of a device that is still trusted: it dials again and reads everything anew.
+    pub(crate) fn redial(&self, node_id: &str) {
+        for c in self.live.lock().remove(node_id).unwrap_or_default() {
+            c.close(0u32.into(), b"changed");
+        }
+    }
+
     /// Takes effect at once, even when saving fails (the error is still returned): taking
     /// trust away must never wait on the disk.
     pub fn revoke(&self, node_id: &str) -> Result<(), String> {
@@ -943,6 +950,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
         // member could hand out the reach it has (#1254). Leaving and giving back a device of one's own only narrow (#1314):
         // hostd checks the device is the caller's.
+        // The one that gives a project a person, `member_project_set`, is refused with the rest that change who is in.
         C::MemberList {} | C::MemberLeave {} | C::MemberDeviceRevoke { .. } => Scope::Read,
         // Where a person has the chat open: it changes nothing but who sees whom.
         C::CrewPresenceSet { .. } | C::CrewPresence {} => Scope::Read,

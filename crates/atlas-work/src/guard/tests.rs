@@ -198,9 +198,11 @@ fn build(base: &Path, step: &Value) {
         // A junction needs no privilege; a link to a file that does not exist is Unix-only.
         #[cfg(windows)]
         if step["unix"].as_bool() != Some(true) {
+            // `mklink` takes what follows a `/` for a switch.
+            let native = |p: PathBuf| p.to_string_lossy().replace('/', "\\");
             let made = Command::new("cmd")
                 .args(["/C", "mklink", "/J"])
-                .args([link, to])
+                .args([native(link), native(to)])
                 .status()
                 .unwrap();
             assert!(made.success());

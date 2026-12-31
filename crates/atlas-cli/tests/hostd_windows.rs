@@ -86,11 +86,15 @@ async fn ptys_exec_fs_auth_and_cold_restore_over_the_named_pipe() {
             "agents",
             "agent_sessions",
             "term_return",
+            "term_agent_guard",
+            "short_code",
+            "computers",
             "push",
             "update",
             "push_wants",
             "approval_input_proof",
-            "chat_run"
+            "chat_run",
+            "agent_mail"
         ]),
         "no `upgrade` on Windows (no live handoff), the others on every OS"
     );

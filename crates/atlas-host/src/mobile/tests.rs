@@ -968,6 +968,15 @@ async fn agent_interrupt_sends_escape_only_while_the_agent_works() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(text.contains("033"), "{text:?}");
+    // The program sleeps on: `shutdown` alone answers before it is gone.
+    c.call("pty_kill", json!({"pty": pty})).await.unwrap();
+    for _ in 0..200 {
+        let info = c.call("pty_info", json!({"pty": pty})).await;
+        if info.is_err() || !info.unwrap()["exited"].is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     c.call("shutdown", json!({})).await.ok();
 }
 

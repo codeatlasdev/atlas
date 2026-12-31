@@ -194,7 +194,8 @@ pub fn exe(name: &str) -> String {
 /// The Atlas Desktop that `atlas desktop`/`atlas update` manage, when installed (symlinks count).
 /// macOS: `/Applications/Atlas.app`, then `~/Applications/Atlas.app`. Linux: the AppImage at
 /// [`linux_app`]. Windows: the per-user install at [`windows_app`]. A distro package's app is not
-/// one of these: see [`packaged_app`].
+/// one of these: see [`packaged_app`]. In an agent instance only its own HOME is looked at: the app in `/Applications`
+/// is the person's, and what is done to "the installed app" there (install, update, link, remove, open) must not reach it.
 pub fn installed_app() -> Option<PathBuf> {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
     app_candidates(&home)
@@ -204,8 +205,10 @@ pub fn installed_app() -> Option<PathBuf> {
 
 fn app_candidates(home: &Path) -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {
-        [PathBuf::from("/Applications"), home.join("Applications")]
+        let system = (!crate::agents::agent_instance_home(home)).then(|| "/Applications".into());
+        system
             .into_iter()
+            .chain([home.join("Applications")])
             .map(|d| d.join("Atlas.app"))
             .collect()
     } else if cfg!(windows) {
@@ -296,6 +299,15 @@ mod tests {
             // Never `/usr/bin/atlas-desktop`: `atlas update` must not overwrite a distro package's file.
             assert_eq!(found, [PathBuf::from("/home/u/.local/bin/atlas-desktop")]);
         }
+    }
+
+    /// Incident 2026-12-31: the menu sweep pressed "Reinstall app" in an agent instance, and the maintainer's own
+    /// `/Applications/Atlas.app` was replaced while he used it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_of_an_agent_instance_is_never_the_persons() {
+        let home = Path::new("/private/tmp/atlas-agent-sweep-1/home");
+        assert_eq!(app_candidates(home), [home.join("Applications/Atlas.app")]);
     }
 
     #[test]

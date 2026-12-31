@@ -328,7 +328,7 @@ async fn check_json(dir: &std::path::Path, bundled: &str) -> Result<()> {
         atlas_host::service::hostd::report(dir, &std::env::current_exe()?, pid.map(|p| p as u32));
     // Read from hostd's own record, so it is said when hostd is stuck or gone too.
     let care = atlas_host::care::read(dir).unwrap_or_default();
-    let mut keeper = atlas_host::service::keeper_report(dir, snap.is_some());
+    let mut keeper = atlas_host::service::keeper_report(dir, pid.map(|p| p as u32));
     keeper.missing = snap
         .as_ref()
         .and_then(|s| s.info["keeper_missing"].as_u64());

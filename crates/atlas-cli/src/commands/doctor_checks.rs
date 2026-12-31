@@ -487,7 +487,11 @@ impl Facts {
             care: atlas_host::care::read(&atlas_host::paths::base()),
             // Windows has no keeper by design, which is no fault to report.
             keeper: hostd_runs
-                .then(|| atlas_host::service::keeper_report(&atlas_host::paths::base(), true))
+                .then(|| {
+                    let dir = atlas_host::paths::base();
+                    let hostd = atlas_host::client::live_hostd_pid(&dir);
+                    atlas_host::service::keeper_report(&dir, hostd)
+                })
                 .and_then(|k| k.problem)
                 .filter(|p| *p != "unsupported"),
             install_dir,

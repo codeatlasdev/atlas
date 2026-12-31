@@ -445,15 +445,16 @@ pub struct KeeperReport {
     pub problem: Option<&'static str>,
 }
 
+/// `hostd`: the pid of the one that runs, whose keeper this is.
 #[cfg(unix)]
-pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
+pub fn keeper_report(dir: &std::path::Path, hostd: Option<u32>) -> KeeperReport {
     use crate::keeper::{self, Keeper};
     match Keeper::at(dir).hello() {
         Ok(h) => KeeperReport {
             running: true,
             pid: Some(h.pid),
             held: Some(h.held),
-            chats_survive: crate::keeper::same_identity(dir),
+            chats_survive: hostd.is_some_and(|h| keeper::same_identity_as(h, dir)),
             missing: None,
             problem: None,
         },
@@ -467,7 +468,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
                 missing: None,
                 problem: match pid {
                     Some(_) => Some("not_answering"),
-                    None => hostd.then_some("not_running"),
+                    None => hostd.map(|_| "not_running"),
                 },
             }
         }
@@ -475,7 +476,7 @@ pub fn keeper_report(dir: &std::path::Path, hostd: bool) -> KeeperReport {
 }
 
 #[cfg(windows)]
-pub fn keeper_report(_dir: &std::path::Path, _hostd: bool) -> KeeperReport {
+pub fn keeper_report(_dir: &std::path::Path, _hostd: Option<u32>) -> KeeperReport {
     KeeperReport {
         running: false,
         pid: None,

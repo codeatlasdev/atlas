@@ -562,24 +562,27 @@ pub fn ensure(dir: &Path, program: &Path) -> io::Result<Hello> {
     }
 }
 
-/// Whether the keeper of `dir` answers to the same app as this process. macOS gives what the person allowed Atlas
-/// to the processes its app is responsible for, and a keeper kept across an app update answers to a process that is
-/// gone: what it would start would lose those permissions.
+/// Whether the keeper of `dir` answers to the same app as this process, its hostd. macOS gives what the person allowed
+/// Atlas to the processes its app is responsible for, and a keeper kept across an app update answers to a process that
+/// is gone: what it would start would lose those permissions.
 pub fn same_identity(dir: &Path) -> bool {
+    same_identity_as(std::process::id(), dir)
+}
+
+/// [`same_identity`] for the hostd `hostd`, asked from any process.
+pub fn same_identity_as(hostd: u32, dir: &Path) -> bool {
     if fault("STALE").is_some() {
         return false;
     }
-    let over = atlas_core::sys::login_ended();
-    if !over && Keeper::at(dir).hello().is_ok_and(|k| k.login_ended) {
+    if !atlas_core::sys::login_ended() && Keeper::at(dir).hello().is_ok_and(|k| k.login_ended) {
         return false;
     }
-    let me = std::process::id();
     let responsible = atlas_core::sys::responsible_pid;
     pid(dir).is_none_or(|k| {
-        let (mine, its) = (responsible(me), responsible(k));
-        // Once a macOS login is over every process there answers for itself: no other keeper could be had, and there is
-        // no permission left to lose. In a login that goes on, one that answers for itself may be an older build's.
-        mine == its || (over && mine == Some(me) && its == Some(k))
+        let (ours, its) = (responsible(hostd), responsible(k));
+        // Somebody always answers for hostd (the app, the service's process, the terminal it was typed in). When it
+        // answers for itself that one is gone, and so does all it starts: a keeper in the same case allows no less.
+        ours == its || (ours == Some(hostd) && its == Some(k))
     })
 }
 

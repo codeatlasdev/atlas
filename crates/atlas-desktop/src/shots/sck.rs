@@ -62,11 +62,6 @@ pub fn permission_granted() -> bool {
     objc2_core_graphics::CGPreflightScreenCaptureAccess()
 }
 
-/// Shows the system prompt (once; macOS remembers the answer) and returns the current grant.
-pub fn request_permission() -> bool {
-    objc2_core_graphics::CGRequestScreenCaptureAccess()
-}
-
 /// The sentence for a failed ScreenCaptureKit call: a missing permission says how to fix it.
 pub fn explain(e: &str) -> String {
     if permission_granted() {

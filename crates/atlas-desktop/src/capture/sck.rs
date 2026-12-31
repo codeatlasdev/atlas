@@ -38,11 +38,6 @@ pub fn permission_granted() -> bool {
     objc2_core_graphics::CGPreflightScreenCaptureAccess()
 }
 
-/// Shows the system prompt once (macOS remembers the answer); returns the current grant.
-pub fn request_permission() -> bool {
-    objc2_core_graphics::CGRequestScreenCaptureAccess()
-}
-
 /// Seconds on the host clock the stream's presentation timestamps use (`CMClockGetHostTimeClock`).
 pub fn host_clock_seconds() -> f64 {
     // SAFETY: the host time clock is a process-wide singleton; CMClockGetTime is a plain getter.

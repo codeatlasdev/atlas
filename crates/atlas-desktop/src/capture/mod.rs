@@ -253,7 +253,7 @@ fn require_permission() -> Result<(), String> {
         return Ok(());
     }
     // Asks once (the system prompt); the grant takes effect after a relaunch, so fail with the how-to.
-    sck::request_permission();
+    crate::native_ui::request_screen_recording();
     Err("Screen Recording permission is missing. Grant it to Atlas (or to the terminal that launched it) in System Settings > Privacy & Security > Screen Recording, then restart. `capture_shot` with mode \"snapshot\" needs no permission.".into())
 }
 

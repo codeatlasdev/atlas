@@ -127,7 +127,7 @@ fn hide_hud(app: &AppHandle) {
 
 fn start_countdown(app: &AppHandle) -> Result<(), String> {
     if !sck::permission_granted() {
-        sck::request_permission();
+        crate::native_ui::request_screen_recording();
         return Err(sck::permission_text());
     }
     let shots = app.state::<Shots>();

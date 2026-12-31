@@ -5,6 +5,8 @@ import { transform, type State } from "./states.ts";
 
 export const LATE_MS = 500;
 export const REFUSED = "gallery: the backend refused";
+/** What a chat scene does with the person's words can be refused, as hostd can. */
+const WORDS = ["gallery:send", "gallery:deny", "gallery:reply"];
 
 export interface Call {
 	cmd: string;
@@ -53,8 +55,8 @@ export function installBackend(handlers: Record<string, unknown>, state: State, 
 				args,
 				destroys: cmd === "settings_patch" && shrinks(handlers.settings_get, args.patch),
 			});
-			// `gallery:` is a scene saying something happened outside itself (a command ran). What is sent can be refused.
-			if (cmd === "gallery:send" && fake.state === "reject") return Promise.reject(REFUSED);
+			if (WORDS.includes(cmd) && fake.state === "reject") return Promise.reject(REFUSED);
+			// `gallery:` is a scene saying something happened outside itself (a command ran).
 			if (cmd.startsWith("plugin:") || cmd.startsWith("gallery:")) return null;
 			if (fake.state === "never") return Promise.withResolvers<never>().promise;
 			// A native panel is closed by the person, never refused; the system browser opens what it is handed.

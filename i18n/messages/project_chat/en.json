@@ -43,7 +43,7 @@
 	"project_chat_sessions_hint": "Every session of every agent: go to one, or go on with it",
 	"project_chat_sessions_keys": "↵ opens · {beside} opens beside",
 	"project_chat_sessions_more": "Older ones are found by a word of theirs.",
-	"project_chat_sessions_none": "No sessions yet. What you ask an agent here shows up in this list.",
+	"project_chat_sessions_none": "No other sessions yet. What you ask an agent here shows up in this list.",
 	"project_chat_sessions_open": "Open now",
 	"project_chat_sessions_today": "Today",
 	"project_chat_sessions_unreadable": "Some chats cannot be read here: a newer Atlas wrote them, or their record is damaged.",

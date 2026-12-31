@@ -3,6 +3,7 @@ import { flushSync, mount } from "svelte";
 import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import { installBackend, type Fake } from "./backend.ts";
 import { keptStart } from "./kept.ts";
+import { ownStorage } from "./ownStorage.ts";
 import { movedByNotice } from "./notice.ts";
 import * as probe from "./probe.ts";
 import type { Scene } from "./scene.ts";
@@ -60,7 +61,8 @@ if (query.has("fixtures")) {
 		)
 		.join("");
 } else {
-	localStorage.clear();
+	// Pages judged at the same time share the browser's storage: one that starts empty would take away what another wrote.
+	Object.defineProperty(window, "localStorage", { value: ownStorage() });
 	// What draws on a loop in script (a crewmate's face) rests under reduced motion: a page left moving keeps a core busy.
 	const media = window.matchMedia.bind(window);
 	window.matchMedia = (q) =>

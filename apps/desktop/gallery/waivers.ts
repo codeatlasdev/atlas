@@ -62,6 +62,20 @@ export const WAIVERS: Waiver[] = [
 		sometimes: true,
 	},
 	{
+		scene: "chat-where",
+		rule: "untranslated",
+		file: "",
+		selector: "Add the coupon field to the cart and cover it with a test",
+		reason: "the person's own draft, drawn a second time behind the box for its marks",
+	},
+	{
+		scene: "chat-slash",
+		rule: "dead-control",
+		file: "AnswerRow.svelte",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		sometimes: true,
+	},
+	{
 		scene: "chat-slash",
 		rule: "dead-control",
 		file: "WhereChoice.svelte",

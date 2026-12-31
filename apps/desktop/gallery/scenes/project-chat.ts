@@ -102,6 +102,9 @@ export default scene({
 		},
 	},
 	backend: {
+		agent_mail: [],
+		agent_names: [],
+		agent_quiet: false,
 		...backend,
 		git_files: [],
 		git_status: status,

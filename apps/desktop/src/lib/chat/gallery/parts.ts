@@ -155,7 +155,7 @@ export const child = (id: string, name: string, kind: string, state: string, ext
 export const composer = (extra: Partial<Props["composer"]> = {}): Props["composer"] => ({
 	draftKey: "gallery",
 	name: "Rui",
-	onsend: said("send"),
+	onsend: (...args) => invoke("gallery:send", { args }),
 	onstop: said("stop"),
 	context: { used: 61_000, max: 200_000 },
 	models: { engines, selection, onselect: said("model"), onrefresh: said("refresh"), onfix: said("fix") },

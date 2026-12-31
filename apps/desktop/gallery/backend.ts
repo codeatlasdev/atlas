@@ -53,7 +53,8 @@ export function installBackend(handlers: Record<string, unknown>, state: State, 
 				args,
 				destroys: cmd === "settings_patch" && shrinks(handlers.settings_get, args.patch),
 			});
-			// `gallery:` is a scene saying something happened outside itself (a command ran).
+			// `gallery:` is a scene saying something happened outside itself (a command ran). What is sent can be refused.
+			if (cmd === "gallery:send" && fake.state === "reject") return Promise.reject(REFUSED);
 			if (cmd.startsWith("plugin:") || cmd.startsWith("gallery:")) return null;
 			if (fake.state === "never") return Promise.withResolvers<never>().promise;
 			// A native panel is closed by the person, never refused; the system browser opens what it is handed.

@@ -43,7 +43,7 @@
 	"project_chat_sessions_hint": "Todas as sessões de todos os agentes: vá até uma ou continue uma",
 	"project_chat_sessions_keys": "↵ abre · {beside} abre ao lado",
 	"project_chat_sessions_more": "As mais antigas você acha por uma palavra delas.",
-	"project_chat_sessions_none": "Nenhuma sessão ainda. O que você pedir a um agente aqui aparece nesta lista.",
+	"project_chat_sessions_none": "Nenhuma outra sessão ainda. O que você pedir a um agente aqui aparece nesta lista.",
 	"project_chat_sessions_open": "Abertas agora",
 	"project_chat_sessions_today": "Hoje",
 	"project_chat_sessions_unreadable": "Alguns chats não podem ser lidos aqui: um Atlas mais novo os escreveu, ou o registro deles está danificado.",

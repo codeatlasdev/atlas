@@ -30,9 +30,11 @@ export function inPlaceValues(entry: AttentionEntry, held?: PendingApproval): st
 	// A question to an end user: it is theirs to answer, not this list's.
 	if (entry.forEndUser) return [];
 	const { via, values = [] } = entry.answer;
-	if (via === "agent_approve")
-		return values.filter((v) => v === "deny" || (v === "allow" && saidCall(held).whole));
-	if (via === "crew_task_unblock") return values;
+	if (via === "agent_approve") {
+		const mine = saidCall(held).whole ? ["allow", "deny"] : ["deny"];
+		return mine.filter((v) => values.includes(v));
+	}
+	if (via === "crew_task_unblock") return [...new Set(values)];
 	if (via === "crewmate_action_answer") {
 		return IN_PLACE.filter((v) => values.includes(v));
 	}

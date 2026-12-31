@@ -18,6 +18,26 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "chat-files",
+		rule: "moved",
+		file: "FileChip.svelte",
+		reason:
+			"a picture on disk has no known size before it is read: at the end, the lines above it go up once",
+	},
+	{
+		scene: "chat-files",
+		rule: "untranslated",
+		file: "",
+		reason: "the person's own words and the name of their file",
+	},
+	{
+		scene: "chat-next-notices-crew",
+		rule: "moved",
+		file: "CornerNotice.svelte",
+		reason:
+			"a card already in the corner goes up once, when the message box that loads late appears under it",
+	},
+	{
 		scene: "crewmate",
 		rule: "untranslated",
 		file: "",
@@ -171,13 +191,6 @@ export const WAIVERS: Waiver[] = [
 		file: "",
 		reason:
 			"the first Escape leaves the marking and keeps the viewer, the next closes it (`live.test.ts` marks by keyboard)",
-	},
-	{
-		scene: "chat-next-notices-crew",
-		rule: "moved",
-		file: "CornerNotice.svelte",
-		reason:
-			"a card already in the corner goes to the chat's top once, when the chat that loads late appears under it",
 	},
 	{
 		scene: "notices",

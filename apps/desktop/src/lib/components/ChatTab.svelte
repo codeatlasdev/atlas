@@ -11,7 +11,6 @@
 	import HostNotice from "#lib/components/HostNotice.svelte";
 	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
-	import Thread from "#lib/chat/Thread.svelte";
 	import MailSlip from "#lib/mail/MailSlip.svelte";
 	import { mail } from "#lib/mail/mail.svelte.ts";
 	import { ofTab, pairs, placePairs, withMail, type Pair } from "#lib/mail/view.ts";
@@ -22,7 +21,11 @@
 	import type { ChildItem } from "#lib/chat/model.ts";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 	import type { Selection, Engine } from "#lib/chat/picker.ts";
-	import type { Phase, PictureRef } from "#lib/chat/wire.ts";
+	import { cutFiles, titleOf } from "#lib/chat/files.ts";
+	import { helperRun } from "#lib/chat/helperRun.ts";
+	import HelperView from "#lib/chat/HelperView.svelte";
+	import type { PictureRef } from "#lib/chat/wire.ts";
+	import { relativeTo } from "#lib/openPath.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
 	import { openPath } from "#lib/ctl.ts";
@@ -55,7 +58,6 @@
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { proposeName, typedNames } from "#lib/branchName.ts";
-	import { takeFocus } from "#lib/dom/node.ts";
 	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
 	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
 
@@ -107,7 +109,7 @@
 	const engine = $derived(engines.list.find((e) => e.id === agent));
 	/** What the conversation is about: its first words. The tab says it, with the engine as its logo. */
 	const about = $derived.by(() => {
-		const first = turns[0]?.input.sent?.text.trim().split("\n")[0];
+		const first = titleOf(turns[0]?.input.sent?.text ?? "");
 		if (!first) return undefined;
 		return first.length > 48 ? `${first.slice(0, 47).trimEnd()}…` : first;
 	});
@@ -279,13 +281,13 @@
 		groupId: tab.groupId,
 		instead: turns.length || written ? undefined : tab,
 	});
-	const proposed = $derived(branch ?? proposeName(written));
+	const proposed = $derived(branch ?? proposeName(cutFiles(written).text));
 	/** The worktree being created, and what was sent since: it goes there. */
 	let moving = $state<{ name: string; held: Held[] }>();
 
 	async function elsewhere(message: Held) {
 		if (moving) return void moving.held.push(message);
-		const name = proposed || proposeName(message.text) || "chat";
+		const name = proposed || proposeName(cutFiles(message.text).text) || "chat";
 		moving = { name, held: [message] };
 		const { held } = moving;
 		if (await moveToWorktree(tab, agent, name, held)) return;
@@ -382,26 +384,13 @@
 
 	/** The helper whose own run fills the pane; the conversation stays under it, where it was. */
 	let opened = $state<string>();
-	const helper = $derived.by(() => {
-		if (!opened) return;
-		for (const t of turns) {
-			const child = t.turn?.items.find((i) => i.kind === "child" && i.id === opened);
-			if (child?.kind !== "child") continue;
-			const items = t.turn!.items.filter((i) => i.parent === opened).map(({ parent: _, ...item }) => item);
-			const state = child.state === "done" || child.state === "failed" ? child.state : undefined;
-			const phase: Phase = child.state === "cancelled" ? "cancelled" : (state ?? "running");
-			const turn = { id: child.id, seq: 0, gen: 0, held: [], items, phase, startedAt: child.startedAt };
-			return {
-				child,
-				turns: [
-					{
-						input: { id: child.id },
-						turn: { ...turn, ...(child.endedAt ? { endedAt: child.endedAt } : {}) },
-					},
-				],
-			};
-		}
-	});
+	const helper = $derived(opened === undefined ? undefined : helperRun(turns, opened, label));
+
+	/** This computer's files are not those of a conversation that runs on another one; its own folder is read over there. */
+	const away = $derived(!!ws.worktree(tab.worktreeId)?.hostId);
+	const reads = (path: string) =>
+		!away || relativeTo(ws.worktree(tab.worktreeId)?.path ?? c.cwd, path) !== null;
+	const openAny = (path: string) => void openPath(path).catch((e) => toast.error(errText(e)));
 
 	/** No engine stops one helper alone: stopping it is stopping the turn, and that is said first. */
 	async function stopHelper(child: ChildItem) {
@@ -446,161 +435,150 @@
 {/snippet}
 
 <div class="project-chat">
-	<header>
-		<AgentLogo {agent} size={14} />
-		<span class="name">{about ?? label}</span>
-		<span class="grow"></span>
-		{#if v(() => c.capabilities.terminal)}
-			<Button
-				size="sm"
-				variant="ghost"
-				title={shortcutFor("atlas::ToggleChatTerminal")}
-				disabled={offline}
-				onclick={leave}
-			>
-				{#snippet leading()}<SquareTerminal size={13} />{/snippet}
-				{m.project_chat_open_terminal()}
-			</Button>
-		{/if}
-		<!-- Last: what the engine can do is known later, and nothing here moves when it is. -->
-		<SessionPicker {from} self={c.id} bind:open={picking} />
-	</header>
-	<HostNotice part="chat" />
-	{#if leaving}
-		<div class="choice" role="alertdialog" aria-label={m.project_chat_working_choice()}>
-			<span>{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}</span>
-			{#if leaving === "ask"}
-				<Button size="sm" onclick={() => void afterTurn()}>{m.project_chat_after_turn()}</Button>
+	<!-- Under the helper nothing takes focus or a press. -->
+	<div class="behind" inert={!!helper}>
+		<header>
+			<AgentLogo {agent} size={14} />
+			<span class="name">{about ?? label}</span>
+			<span class="grow"></span>
+			{#if v(() => c.capabilities.terminal)}
 				<Button
 					size="sm"
-					variant="outlined"
-					tone="neutral"
-					onclick={() => {
-						leaving = undefined;
-						void toTerminal(tab, "stop");
-					}}>{m.project_chat_stop_now()}</Button
+					variant="ghost"
+					title={shortcutFor("atlas::ToggleChatTerminal")}
+					disabled={offline}
+					onclick={leave}
 				>
+					{#snippet leading()}<SquareTerminal size={13} />{/snippet}
+					{m.project_chat_open_terminal()}
+				</Button>
 			{/if}
-			<Button size="sm" variant="ghost" onclick={stay}>{m.common_action_cancel()}</Button>
-		</div>
-	{/if}
-	<!-- With the chat off in hostd, the notice above says what every refusal would. -->
-	{#if v(() => c.error) && !offline && !chatOff}
-		<div class="error" role="alert">{v(() => c.error)}</div>
-	{/if}
-	{#if ready}
-		<Chat
-			bind:this={chat}
-			bind:transcript
-			turns={shownTurns}
-			options={{ offline, folder: c.cwd }}
-			empty={talk.length ? mailOnly : undefined}
-			project={{
-				name: ws.worktree(tab.worktreeId)?.name ?? label,
-				detail: ws.worktree(tab.worktreeId)?.branch,
-				facts: known ? facts : [],
-				quiet: known && !recent?.length,
-				recent: known && recent?.length ? recentList : undefined,
-				rules,
-			}}
-			files={{
-				root: ws.worktree(tab.worktreeId)?.path,
-				open: (path, line) => openFile(tab.worktreeId, path, line),
-			}}
-			place={live.place}
-			loadPicture={load}
-			readPicture={full}
-			onstopchild={(child) => void stopHelper(child)}
-			actions={{
-				openChild: (child) => (opened = child.id),
-				retry: (turn) => void c.retry(turn),
-				continue: () => void c.send(m.common_action_continue()),
-				terminal: v(() => c.capabilities.terminal) ? leave : undefined,
-				trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
-			}}
-			decisions={{
-				asks: v(() => [...c.asks.values()]),
-				cwd: v(() => c.cwd),
-				engine: label,
-				place: [ws.worktree(tab.worktreeId)?.name, ws.worktree(tab.worktreeId)?.branch]
-					.filter(Boolean)
-					.join(" · "),
-				allow: (req, always) => void c.allow(req, true, always),
-				deny: (req, reason, images) => c.deny(req, reason, images),
-				reply: (ask, answers) => c.reply(ask, answers),
-				dismiss: (ask) => void c.dismiss(ask),
-				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
-				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
-			}}
-			{beside}
-			snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
-			composer={{
-				draftKey: c.id,
-				working,
-				answering: !!question,
-				blocked,
-				queue: v(() => c.queue),
-				paused: v(() => c.paused),
-				stopped: turns.at(-1)?.turn?.phase === "cancelled",
-				files,
-				points: pointed.list(menu.servers, label),
-				onpoint: point,
-				commands: menu.commands,
-				own,
-				engine: label,
-				note: menu.partial ? m.chat_menu_not_here({ engine: label }) : undefined,
-				pictures: v(() => c.capabilities.images) !== false,
-				context: v(() => c.context),
-				models: engines.list.length
-					? {
-							engines: engines.list,
-							selection,
-							onselect: (next) => void choose(next),
-							onrefresh: () => void loadEngines(true),
-							onfix: (e) => void fix(e),
-						}
-					: undefined,
-				pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
-				onsend: send,
-				ondraft: (d) => {
-					written = d.text;
-					keep(d);
-				},
-				above: offersWhere || moving ? whereChoice : undefined,
-				onstop: () => void c.stop(),
-				onescape: () => asides?.escape() ?? false,
-				onqueue: (q) => void c.requeue(q),
-				onedit: (q) => c.takeQueued(q),
-				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
-				onsteer: v(() => c.capabilities.steer) ? (text, images) => c.steer(text, images) : undefined,
-				onresume: () => void c.unpause(),
-			}}
-		/>
-	{/if}
+			<!-- Last: what the engine can do is known later, and nothing here moves when it is. -->
+			<SessionPicker {from} self={c.id} bind:open={picking} />
+		</header>
+		<HostNotice part="chat" />
+		{#if leaving}
+			<div class="choice" role="alertdialog" aria-label={m.project_chat_working_choice()}>
+				<span>{leaving === "wait" ? m.project_chat_waiting_turn() : m.project_chat_working_choice()}</span>
+				{#if leaving === "ask"}
+					<Button size="sm" onclick={() => void afterTurn()}>{m.project_chat_after_turn()}</Button>
+					<Button
+						size="sm"
+						variant="outlined"
+						tone="neutral"
+						onclick={() => {
+							leaving = undefined;
+							void toTerminal(tab, "stop");
+						}}>{m.project_chat_stop_now()}</Button
+					>
+				{/if}
+				<Button size="sm" variant="ghost" onclick={stay}>{m.common_action_cancel()}</Button>
+			</div>
+		{/if}
+		<!-- With the chat off in hostd, the notice above says what every refusal would. -->
+		{#if v(() => c.error) && !offline && !chatOff}
+			<div class="error" role="alert">{v(() => c.error)}</div>
+		{/if}
+		{#if ready}
+			<Chat
+				bind:this={chat}
+				bind:transcript
+				turns={shownTurns}
+				options={{ offline, folder: c.cwd }}
+				empty={talk.length ? mailOnly : undefined}
+				project={{
+					name: ws.worktree(tab.worktreeId)?.name ?? label,
+					detail: ws.worktree(tab.worktreeId)?.branch,
+					facts: known ? facts : [],
+					quiet: known && !recent?.length,
+					recent: known && recent?.length ? recentList : undefined,
+					rules,
+				}}
+				files={{
+					root: ws.worktree(tab.worktreeId)?.path,
+					open: (path, line) => openFile(tab.worktreeId, path, line),
+					openAny,
+					reads,
+				}}
+				place={live.place}
+				loadPicture={load}
+				readPicture={full}
+				onstopchild={(child) => void stopHelper(child)}
+				actions={{
+					openChild: (child) => (opened = child.id),
+					retry: (turn) => void c.retry(turn),
+					continue: () => void c.send(m.common_action_continue()),
+					terminal: v(() => c.capabilities.terminal) ? leave : undefined,
+					trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
+				}}
+				decisions={{
+					asks: v(() => [...c.asks.values()]),
+					cwd: v(() => c.cwd),
+					engine: label,
+					place: [ws.worktree(tab.worktreeId)?.name, ws.worktree(tab.worktreeId)?.branch]
+						.filter(Boolean)
+						.join(" · "),
+					allow: (req, always) => void c.allow(req, true, always),
+					deny: (req, reason, images) => c.deny(req, reason, images),
+					reply: (ask, answers) => c.reply(ask, answers),
+					dismiss: (ask) => void c.dismiss(ask),
+					openFile: openAny,
+					next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
+				}}
+				{beside}
+				snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
+				composer={{
+					draftKey: c.id,
+					working,
+					answering: !!question,
+					blocked,
+					queue: v(() => c.queue),
+					paused: v(() => c.paused),
+					stopped: turns.at(-1)?.turn?.phase === "cancelled",
+					files,
+					points: pointed.list(menu.servers, label),
+					onpoint: point,
+					commands: menu.commands,
+					own,
+					engine: label,
+					note: menu.partial ? m.chat_menu_not_here({ engine: label }) : undefined,
+					pictures: v(() => c.capabilities.images) !== false,
+					nolinks: away ? m.chat_file_elsewhere() : undefined,
+					context: v(() => c.context),
+					models: engines.list.length
+						? {
+								engines: engines.list,
+								selection,
+								onselect: (next) => void choose(next),
+								onrefresh: () => void loadEngines(true),
+								onfix: (e) => void fix(e),
+							}
+						: undefined,
+					pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
+					onsend: send,
+					ondraft: (d) => {
+						written = d.text;
+						keep(d);
+					},
+					above: offersWhere || moving ? whereChoice : undefined,
+					onstop: () => void c.stop(),
+					onescape: () => asides?.escape() ?? false,
+					onqueue: (q) => void c.requeue(q),
+					onedit: (q) => c.takeQueued(q),
+					onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
+					onsteer: v(() => c.capabilities.steer) ? (text, images) => c.steer(text, images) : undefined,
+					onresume: () => void c.unpause(),
+				}}
+			/>
+		{/if}
+	</div>
 	{#if helper}
-		<div
-			class="helper"
-			role="dialog"
-			aria-modal="true"
-			aria-label={helper.child.name}
-			tabindex="-1"
-			{@attach takeFocus}
-			onkeydown={(e) => {
-				if (e.key !== "Escape") return;
-				e.stopPropagation();
-				opened = undefined;
-			}}
-		>
-			<header>
-				<Button size="sm" variant="ghost" onclick={() => (opened = undefined)}
-					>{m.common_action_back()}</Button
-				>
-				<span class="name">{helper.child.name}</span>
-				<span>{helper.child.title ?? ""}</span>
-			</header>
-			<Thread turns={helper.turns} options={{ keepOpen: true, offline, folder: c.cwd }} />
-			{#if helper.child.result}<p class="ca-selectable">{helper.child.result}</p>{/if}
-		</div>
+		<HelperView
+			run={helper}
+			options={{ keepOpen: true, offline, folder: c.cwd }}
+			onopen={(id) => (opened = id)}
+			onback={() => (opened = undefined)}
+		/>
 	{/if}
 </div>
 
@@ -673,6 +651,9 @@
 		padding: 10px 20px;
 		box-sizing: border-box;
 	}
+	.behind {
+		display: contents;
+	}
 	.project-chat {
 		flex: 1;
 		display: flex;
@@ -680,16 +661,6 @@
 		min-height: 0;
 		min-width: 0;
 		position: relative;
-	}
-	.helper {
-		position: absolute;
-		inset: 0;
-		z-index: 1;
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-		background: var(--ca-surface-base);
-		overflow: auto;
 	}
 	header,
 	.choice {
@@ -719,10 +690,5 @@
 		font-size: 12px;
 		color: var(--ca-text-primary);
 		background: color-mix(in oklab, var(--ca-semantic-error) 10%, transparent);
-	}
-	p {
-		margin: 0;
-		font-size: 13px;
-		overflow-wrap: anywhere;
 	}
 </style>

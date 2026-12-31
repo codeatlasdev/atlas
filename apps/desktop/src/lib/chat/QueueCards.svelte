@@ -3,6 +3,8 @@
 	import { ArrowDown, ArrowUp, Pencil, Trash2 } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { m } from "#lib/i18n/m.ts";
+	import FileChip from "./FileChip.svelte";
+	import { chips, cutFiles } from "./files.ts";
 	import type { Queued } from "./queue.ts";
 	import { moved } from "./queue.ts";
 
@@ -42,8 +44,10 @@
 	</div>
 	<ol>
 		{#each queue as q, i (q.id)}
+			{@const said = cutFiles(q.text)}
 			<li>
-				<span class="text ca-selectable">{q.text}</span>
+				<span class="text ca-selectable">{said.text}</span>
+				{#each chips(said.files) as file (file.path)}<FileChip {...file} />{/each}
 				{#if onsendnow && !paused}
 					<Button size="sm" variant="ghost" tone="neutral" onclick={() => onsendnow(q)}
 						>{m.chat_send_now()}</Button

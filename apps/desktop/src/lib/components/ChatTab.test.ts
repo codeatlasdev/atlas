@@ -7,6 +7,9 @@ import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
 
 const calls = [];
+/** What is on disk, and the files the clipboard and the open panel name. */
+let disk = {};
+let copied = [];
 let log = [];
 let options = {};
 /** What hostd says of its own parts. */
@@ -30,6 +33,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name, raw = {}) => {
 		if (name === "git_status") return status;
 		if (name === "agent_mail" || name === "agent_names") return [];
+		if (name === "clipboard_files" || name === "pick_files") return copied;
 		if (name !== "host_call") return {};
 		const { cmd, args } = raw;
 		calls.push([cmd, args]);
@@ -46,6 +50,16 @@ tauriMock("@tauri-apps/api/core", () => ({
 				asks: [],
 			};
 		if (cmd === "chat_release") return (release = Promise.withResolvers()).promise;
+		if (cmd === "fs_stat") {
+			if (!(args.path in disk)) throw { code: "fs.not_found", message: "no" };
+			return { kind: "file", size: disk[args.path].length, mtime: 1 };
+		}
+		if (cmd === "fs_read") {
+			const from = args.offset ?? 0;
+			return { data: btoa(disk[args.path].slice(from, from + args.max)), truncated: false };
+		}
+		if (cmd === "chat_send") return { state: "accepted", queued: false };
+		if (cmd === "chat_picture_put") return args.last ? { hash: "h1" } : {};
 		if (cmd === "chat_since") return { gen: 1, events: log };
 		if (cmd === "chat_commands") return menus.claude;
 		if (cmd === "chat_aside")
@@ -98,6 +112,8 @@ afterEach(() => {
 	capabilities = {};
 	options = {};
 	partsOff = [];
+	disk = {};
+	copied = [];
 });
 
 let n = 0;
@@ -303,4 +319,67 @@ test("where the engine cannot answer on the side, /btw says so and keeps the wor
 		"/btw why?",
 		false,
 	]);
+});
+
+const SHOT = "/Users/ana/Downloads/CleanShot 2026-12-31 at 18.38.30@2x.png";
+const PNG = "\x89PNG\r\n\x1a\nrest";
+const sentTexts = () => calls.filter(([cmd]) => cmd === "chat_send").map(([, a]) => [a.text, a.images]);
+const done = [
+	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+	line(2, "t", { type: "phase", phase: "done" }),
+];
+function paste(box, text, files = []) {
+	const e = new Event("paste", { bubbles: true, cancelable: true });
+	e.clipboardData = { files, getData: (type) => (type === "text/plain" ? text : "") };
+	box.dispatchEvent(e);
+	return e;
+}
+
+// Reported 2026-12-31: a picture copied in Finder came with its path written in the box.
+test("a picture copied in the file manager is a picture, with no path in the words", async () => {
+	disk = { [SHOT]: PNG };
+	copied = [SHOT];
+	await open(done);
+	const { box, press } = boxOf();
+	const e = paste(box, SHOT.split("/").at(-1), [
+		new File([PNG], SHOT.split("/").at(-1), { type: "image/png" }),
+	]);
+	expect(e.defaultPrevented).toBe(true);
+	await until(() => target.querySelector(".thumb img"), "the picture");
+	expect(box.value).toBe("");
+	press("Enter");
+	await until(() => sentTexts().length, "the message");
+	expect(sentTexts()).toEqual([["", [{ mime: "image/png", hash: "h1" }]]]);
+	expect(target.textContent).not.toContain("/Users/ana");
+});
+
+test("any other file is linked from its folder: a chip here, its whole path for the engine", async () => {
+	disk = { "/Users/ana/Doc umentos/plano.pdf": "%PDF" };
+	copied = ["/Users/ana/Doc umentos/plano.pdf"];
+	await open(done);
+	const { box, write, press } = boxOf();
+	target.querySelector('[aria-label="Attach files"]').click();
+	await until(() => target.querySelector(".composer .file"), "the chip");
+	expect(target.querySelector(".composer .file").textContent.trim()).toBe("plano.pdf");
+	write("read this");
+	press("Enter");
+	await until(() => sentTexts().length, "the message");
+	expect(sentTexts()[0][0]).toBe('read this\n\n@"/Users/ana/Doc umentos/plano.pdf"');
+	await until(() => target.querySelector(".sent .file"), "the chip of what was sent");
+	expect([...target.querySelectorAll(".sent .bubble")].at(-1).textContent).toBe("read this");
+	expect(box.value).toBe("");
+});
+
+test("a pasted path that is there is a chip; one that is not stays as words; a table's own picture is not taken", async () => {
+	disk = { "/tmp/a.log": "x" };
+	await open(done);
+	const { box } = boxOf();
+	paste(box, "/tmp/a.log");
+	await until(() => target.querySelector(".composer .file"), "the chip");
+	expect(box.value).toBe("");
+	paste(box, "/tmp/gone.log");
+	await until(() => box.value === "/tmp/gone.log", "the words");
+	const table = paste(box, "1\t2", [new File([PNG], "image.png", { type: "image/png" })]);
+	expect(table.defaultPrevented).toBe(false);
+	expect(target.querySelector(".thumb")).toBeNull();
 });

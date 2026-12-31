@@ -224,7 +224,7 @@
 		color: var(--ca-text-primary);
 	}
 	.find {
-		top: calc(var(--corner-room, 0px) + 6px);
+		top: 6px;
 		right: 16px;
 		gap: 2px;
 		max-width: calc(100% - 32px);

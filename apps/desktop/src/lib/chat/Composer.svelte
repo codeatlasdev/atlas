@@ -4,29 +4,9 @@
 	queues for after), else Enter queues; the line under the box says which before the key is pressed. Stop and Escape
 	stop. A signed-out engine or a read-only conversation is said above the box, with the way out, before anything is sent.
 -->
-<script lang="ts" module>
-	import type { Attachment as Held } from "./draft.ts";
-
-	const asDataUrls = (files: File[]): Promise<Held[]> =>
-		Promise.all(
-			files
-				.filter((file) => file.type.startsWith("image/"))
-				.map(
-					(file) =>
-						new Promise<Held>((done, failed) => {
-							const reader = new FileReader();
-							reader.onload = () =>
-								done({ id: crypto.randomUUID(), name: file.name, url: reader.result as string });
-							reader.onerror = () => failed(reader.error);
-							reader.readAsDataURL(file);
-						}),
-				),
-		);
-</script>
-
 <script lang="ts">
-	import { ArrowUp, ImagePlus, Square, X } from "@lucide/svelte";
-	import { Button } from "@codeatlasdev/ui";
+	import { ArrowUp, Paperclip, Square, X } from "@lucide/svelte";
+	import { Button, Dialog } from "@codeatlasdev/ui";
 	import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import ComposerMenu from "./ComposerMenu.svelte";
@@ -45,12 +25,17 @@
 		type Point,
 		type Row,
 	} from "./menu.ts";
+	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { hydrateDraft, loadDraft, saveDraft, type Attachment, type Draft } from "./draft.ts";
+	import FileChip from "./FileChip.svelte";
+	import { chips, cutFiles, pastedPaths, withFiles } from "./files.ts";
 	import type { Queued } from "./queue.ts";
+	import { asDataUrls } from "./asPictures.ts";
+	import { clipboardFiles, exists, pickFiles, pictureAt } from "./reach.ts";
 	import QueueCards from "./QueueCards.svelte";
 
 	export interface Blocked {
@@ -95,6 +80,8 @@
 		onkey,
 		oninput,
 		accept = asDataUrls,
+		nolinks,
+		onfile,
 		ondraft,
 		says,
 		busy,
@@ -152,6 +139,10 @@
 		oninput?: ((text: string) => void) | undefined;
 		/** What of the picked, pasted or dropped files to attach: the place validates and limits. */
 		accept?: ((files: File[], held: Attachment[]) => Promise<Attachment[]>) | undefined;
+		/** Why a file of this computer that is no picture cannot be sent from here. Absent: it is linked where it is. */
+		nolinks?: string | undefined;
+		/** Opens a linked file. */
+		onfile?: ((path: string) => void) | undefined;
 		/** The draft, whenever it changes: a place that keeps it elsewhere. */
 		ondraft?: ((draft: Draft) => void) | undefined;
 		/** What Enter does with what is written now, when it is not the usual: the button and the line under say it. */
@@ -165,12 +156,19 @@
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
 	// still in storage until the box's own effect runs.
 	const key = $derived(draftKey);
-	const held = $derived(loadDraft(key));
+	const held = $derived.by(() => {
+		const draft = loadDraft(key);
+		return { ...draft, ...cutFiles(draft.text) };
+	});
 	let text = $derived(held.text);
 	let images = $derived(held.images);
+	/** The files linked, by their whole path: chips here, lines after the words on the wire. */
+	let linked = $derived(held.files);
+	const whole = $derived(withFiles(text, linked));
+	/** The picture open large. */
+	let seeing = $state<Attachment>();
 	let box = $state<HTMLTextAreaElement>();
 	let behind = $state<HTMLElement>();
-	let picker = $state<HTMLInputElement>();
 	let dismissed = $state("");
 	let history: string[] = [];
 	let recalled = -1;
@@ -211,11 +209,14 @@
 	const paths = $derived(new Set(files));
 	const paint = $derived(painted(text, commands, own, (name) => paths.has(name) || isPoint(name, points)));
 	const ready = $derived(
-		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
+		!blocked?.readOnly &&
+			!blocked?.held &&
+			!loading &&
+			(text.trim() !== "" || images.length > 0 || linked.length > 0),
 	);
 	/** Atlas's own command, written whole: it is done here and now, and nothing is sent. */
-	const mine = $derived(images.length ? undefined : ownIn(text, own));
-	const said = $derived(mine?.own.says ?? says?.(text, images.length));
+	const mine = $derived(images.length || linked.length ? undefined : ownIn(text, own));
+	const said = $derived(mine?.own.says ?? says?.(whole, images.length));
 	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
 	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
@@ -242,7 +243,7 @@
 	});
 
 	$effect(() => {
-		const draft = { text, images };
+		const draft = { text: whole, images };
 		saveDraft(draftKey, draft);
 		// The place keeps the bytes: it is told once they are here.
 		if (!loading) ondraft?.(draft);
@@ -254,15 +255,18 @@
 		incoming.map((p) => (there.some((h) => h.id === p.id) ? { ...p, id: crypto.randomUUID() } : p));
 
 	/** Words and pictures that come back to the conversation `of`: ahead of what is written there, replacing nothing. */
-	function giveBack(of: string, words: string, pictures: Attachment[]) {
+	function giveBack(of: string, message: string, pictures: Attachment[]) {
+		const back = cutFiles(message);
 		if (!gone && of === key) {
 			images = [...distinct(pictures, images), ...images];
-			text = joined(words, text);
+			linked = [...new Set([...back.files, ...linked])];
+			text = joined(back.text, text);
 			return;
 		}
 		const draft = loadDraft(of);
+		const there = cutFiles(draft.text);
 		saveDraft(of, {
-			text: joined(words, draft.text),
+			text: withFiles(joined(back.text, there.text), [...new Set([...back.files, ...there.files])]),
 			images: [...distinct(pictures, draft.images), ...draft.images],
 		});
 	}
@@ -295,10 +299,10 @@
 			return;
 		}
 		const deliver = steers && !queued ? onsteer! : onsend;
-		const [of, sent, pictures] = [key, text.trim(), images];
+		const [of, sent, pictures] = [key, withFiles(text.trim(), linked), images];
 		history = pushHistory(history, sent);
 		recalled = -1;
-		((text = ""), (images = []));
+		((text = ""), (images = []), (linked = []));
 		try {
 			await deliver(sent, pictures);
 		} catch {
@@ -307,16 +311,77 @@
 		}
 	}
 
-	/** Pictures dropped, pasted, picked or taken from the conversation. */
+	/** Pictures dropped, pasted or taken from the conversation. */
 	export async function attach(list: Iterable<File> | null | undefined) {
 		const picked = [...(list ?? [])];
 		if (!picked.length) return;
 		if (!takesPictures) return void toast.error(m.chat_no_pictures());
+		// Bytes with no path: there is nothing to link.
+		if (accept === asDataUrls && !picked.some((f) => f.type.startsWith("image/")))
+			return void toast.error(m.chat_file_only_pictures());
 		const of = key;
 		const added = await accept(picked, images);
 		if (!added.length) return;
 		if (!gone && of === key) images = [...images, ...added];
 		else giveBack(of, "", added);
+	}
+
+	/**
+	 * Files by their path, from any folder: a picture goes with the message, anything else is linked where it is.
+	 * `there`: the path is one of the conversation's own computer.
+	 */
+	export async function link(paths: readonly string[], there = false) {
+		const of = key;
+		const read = await Promise.all(
+			paths.map(async (path) => ({ path, picture: takesPictures ? await pictureAt(path) : undefined })),
+		);
+		await attach(read.flatMap((r) => r.picture ?? []));
+		const others = read.filter((r) => !r.picture).map((r) => r.path);
+		if (!others.length) return;
+		if (nolinks && !there) return void toast.error(nolinks);
+		if (!gone && of === key) linked = [...new Set([...linked, ...others])];
+		else giveBack(of, withFiles("", others), []);
+	}
+
+	async function choose() {
+		try {
+			await link(await pickFiles());
+		} catch (e) {
+			toast.error(errText(e));
+		}
+		box?.focus();
+	}
+
+	/** Written as if typed, so that undo takes it back. */
+	function insert(words: string) {
+		box?.focus();
+		if (document.execCommand?.("insertText", false, words)) return;
+		const [from, to] = [box?.selectionStart ?? text.length, box?.selectionEnd ?? text.length];
+		void put(text.slice(0, from) + words + text.slice(to), from + words.length);
+	}
+
+	function onpaste(e: ClipboardEvent) {
+		const files = [...(e.clipboardData?.files ?? [])];
+		const words = e.clipboardData?.getData("text/plain") ?? "";
+		if (files.length) {
+			// A spreadsheet or a document adds a picture of the words: the words are what was copied. A file manager
+			// adds the files' names or paths, which are never wanted as words.
+			if (words.trim() && !files.some((f) => f.name && words.includes(f.name))) return;
+			e.preventDefault();
+			void clipboardFiles().then((paths) => (paths.length ? link(paths) : attach(files)));
+			return;
+		}
+		const paths = nolinks ? [] : pastedPaths(words);
+		if (!paths.length) return;
+		e.preventDefault();
+		void Promise.all(paths.map(exists)).then((there) => (there.every(Boolean) ? link(paths) : insert(words)));
+	}
+
+	/** A message sent before, as it was: its files are chips again. */
+	function recall(message: string) {
+		const back = cutFiles(message);
+		linked = back.files;
+		void put(back.text);
 	}
 
 	/** The box's words and where the cursor is, for dictation. */
@@ -387,10 +452,10 @@
 			onstop();
 		} else if (e.key === "ArrowUp" && (text === "" || recalled >= 0) && recalled + 1 < history.length) {
 			e.preventDefault();
-			void put(history[++recalled]!);
+			recall(history[++recalled]!);
 		} else if (e.key === "ArrowDown" && recalled >= 0) {
 			e.preventDefault();
-			void put(--recalled < 0 ? "" : history[recalled]!);
+			recall(--recalled < 0 ? "" : history[recalled]!);
 		}
 	}
 </script>
@@ -429,18 +494,32 @@
 				onpick={take}
 			/>
 		{/if}
-		{#if images.length}
+		{#if images.length || linked.length}
 			<div class="images">
 				{#each images as image (image.id)}
 					<span class="thumb">
-						<img src={image.url || undefined} alt={image.name} />
 						<button
 							type="button"
+							class="see"
+							aria-label={m.chat_file_preview({ name: image.name })}
+							title={image.name}
+							onclick={() => (seeing = image)}><img src={image.url || undefined} alt={image.name} /></button
+						>
+						<button
+							type="button"
+							class="off"
 							aria-label={m.chat_remove_image()}
 							title={m.chat_remove_image()}
 							onclick={() => (images = images.filter((x) => x.id !== image.id))}><X size={11} /></button
 						>
 					</span>
+				{/each}
+				{#each chips(linked) as file (file.path)}
+					<FileChip
+						{...file}
+						onopen={onfile}
+						onremove={() => (linked = linked.filter((path) => path !== file.path))}
+					/>
 				{/each}
 			</div>
 		{/if}
@@ -472,29 +551,16 @@
 					look();
 					oninput?.(box!.value);
 				}}
-				onpaste={(e) => attach(e.clipboardData?.files)}
-				ondrop={(e) => {
-					if (!e.dataTransfer?.files.length) return;
-					e.preventDefault();
-					attach(e.dataTransfer.files);
-				}}></textarea>
+				{onpaste}></textarea>
 		</div>
 		<div class="bar">
-			{#if takesPictures}
-				<input
-					bind:this={picker}
-					type="file"
-					accept="image/*"
-					multiple
-					hidden
-					onchange={(e) => attach(e.currentTarget.files)}
-				/>
+			{#if takesPictures || !nolinks}
 				<button
 					type="button"
 					class="round"
-					aria-label={m.chat_attach()}
-					title={m.chat_attach()}
-					onclick={() => picker?.click()}><ImagePlus size={15} /></button
+					aria-label={nolinks ? m.chat_attach() : m.chat_file_attach()}
+					title={nolinks ? m.chat_attach() : m.chat_file_attach()}
+					onclick={() => void choose()}><Paperclip size={15} /></button
 				>
 			{/if}
 			{#if models}<ModelPicker {...models} bind:this={modelPicker} />{/if}
@@ -531,6 +597,15 @@
 				: m.chat_send_hint())}
 	</div>
 </div>
+{#if seeing}
+	<Dialog
+		bind:open={() => true, (open) => !open && ((seeing = undefined), box?.focus())}
+		title={seeing.name}
+		size="lg"
+	>
+		<img class="large" src={seeing.url} alt={seeing.name} />
+	</Dialog>
+{/if}
 
 <style>
 	.composer {
@@ -649,20 +724,39 @@
 	.images {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
-		padding: 0 4px;
+		align-items: flex-end;
+		gap: 8px;
+		max-height: 168px;
+		overflow-y: auto;
+		padding: 4px 6px 4px 4px;
+	}
+	.large {
+		display: block;
+		max-width: 100%;
+		max-height: 70vh;
+		margin: 0 auto;
+		object-fit: contain;
+	}
+	.thumb .see {
+		display: block;
+		padding: 0;
+		border: 0;
+		border-radius: 10px;
+		background: none;
+		cursor: zoom-in;
 	}
 	.thumb {
 		position: relative;
 	}
 	.thumb img {
 		display: block;
-		width: 56px;
-		height: 56px;
+		width: 64px;
+		height: 64px;
 		object-fit: cover;
 		border-radius: 10px;
+		box-shadow: 0 0 0 0.5px var(--ca-outline-subtle);
 	}
-	.thumb button {
+	.thumb .off {
 		position: absolute;
 		top: -4px;
 		right: -4px;

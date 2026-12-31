@@ -377,6 +377,7 @@
 			pills,
 			above,
 			accept: (files, held) => chat.accept(files, held),
+			nolinks: m.chat_file_only_pictures(),
 			onkey: (e) => mic.keys(e),
 			ondraft: (draft) => {
 				untrack(() => chat.dictation.draftChanged(draft.text));

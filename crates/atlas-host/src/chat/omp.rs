@@ -8,6 +8,8 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+mod helpers;
+
 use super::adapter::{Adapter, Capabilities};
 use super::aside::{Asked, Told};
 use super::driver::{
@@ -17,7 +19,7 @@ use super::driver::{
 };
 use super::menu;
 use super::trust::Source;
-use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
+use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
 /// The most bytes a chunked frame is reassembled to (omp's own limit).
 const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -32,6 +34,8 @@ pub(crate) struct Omp {
     calls: HashMap<String, (String, Value, Instant)>,
     #[serde(skip)]
     thinking: Option<(String, Instant)>,
+    #[serde(default)]
+    helpers: helpers::Helpers,
     /// The chunked frame being received: its id, the next index, the bytes so far.
     #[serde(skip)]
     chunk: Option<(String, u64, Vec<u8>)>,
@@ -485,27 +489,6 @@ impl Omp {
             raw: v.clone(),
         })));
     }
-
-    fn subagent(v: &Value, out: &mut Outs) {
-        let p = &v["payload"];
-        let state = match text(&p["status"]) {
-            "started" => ItemState::Running,
-            "completed" => ItemState::Done,
-            "aborted" => ItemState::Cancelled,
-            _ => ItemState::Failed,
-        };
-        out.push_back(Out::Event(RunEvent::Child {
-            id: text(&p["id"]).into(),
-            parent: p["parentToolCallId"].as_str().map(Into::into),
-            kind: ChildKind::Subagent,
-            name: text(&p["id"]).into(),
-            title: p["description"].as_str().map(Into::into),
-            agent: p["agent"].as_str().map(Into::into),
-            task: None,
-            state,
-            result: None,
-        }));
-    }
 }
 
 fn labels(options: &Value, details: &Value) -> Value {
@@ -614,7 +597,8 @@ impl Driver for Omp {
                 out.push_back(Out::Options);
             }
             "extension_ui_request" => self.dialog(v, out),
-            "subagent_lifecycle" => Self::subagent(v, out),
+            "subagent_lifecycle" => self.helpers.lifecycle(&v["payload"], out),
+            "subagent_progress" => self.helpers.progress(&v["payload"], out),
             "prompt_result" => {
                 out.push_back(Out::Turn(match text(&v["status"]) {
                     "completed" => Outcome::Done,

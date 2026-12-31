@@ -425,11 +425,14 @@ function visible(el: Element, rect: DOMRect) {
 	return { left, top, right, bottom };
 }
 
-/** A place that makes room for notices (`data-corner-room`: the chat) has no card of the corner over what it shows. */
+/**
+ * A place that makes room for notices (`data-corner-room`: the chat) has no card of the corner over what it shows; one
+ * that leaves by itself may lie on the conversation, never on the message box.
+ */
 function underNotice(add: (f: LayoutFinding) => void) {
 	const cards = [...document.querySelectorAll("[data-corner-card] > *")]
 		.filter(shown)
-		.map((c) => [c, c.getBoundingClientRect()] as const);
+		.map((c) => [c, c.getBoundingClientRect(), (c as HTMLElement).dataset.kind === "toast"] as const);
 	if (!cards.length) return;
 	for (const room of document.querySelectorAll("[data-corner-room]")) {
 		const drawn: [Element, DOMRect[]][] = [];
@@ -437,11 +440,14 @@ function underNotice(add: (f: LayoutFinding) => void) {
 			if (shown(node.parentElement!)) drawn.push([node.parentElement!, textRects(node)]);
 		for (const el of room.querySelectorAll(CONTROLS))
 			if (shown(el)) drawn.push([el, [el.getBoundingClientRect()]]);
-		for (const [el, rects] of drawn)
+		for (const [el, rects] of drawn) {
+			// A menu in the top layer is painted over the cards.
+			if (el.closest(":popover-open")) continue;
 			for (const rect of rects) {
 				const a = visible(el, rect);
 				const over = cards.find(
-					([, b]) =>
+					([, b, leaves]) =>
+						!(leaves && el.closest("[data-corner-scroll]")) &&
 						Math.min(a.right, b.right) - Math.max(a.left, b.left) > SLACK &&
 						Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > SLACK,
 				);
@@ -453,6 +459,7 @@ function underNotice(add: (f: LayoutFinding) => void) {
 						detail: `covered by the notice ${name(over[0])}`,
 					});
 			}
+		}
 	}
 }
 

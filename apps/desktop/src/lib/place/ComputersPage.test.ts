@@ -13,7 +13,14 @@ tauriMock("@tauri-apps/api/core", () => ({
 		return cmd === "computers_list" || cmd === "computer_access" || cmd === "ssh_config_hosts" ? [] : {};
 	},
 }));
-tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+/** What the shell tells the page, by event. */
+const heard: Record<string, ((e: { payload: unknown }) => void)[]> = {};
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async (event, on) => {
+		(heard[event] ??= []).push(on);
+		return () => {};
+	},
+}));
 const uiKit = await import("../../../test/uiKit.ts");
 await uiKit.useRealKit(
 	"DropdownMenu",
@@ -31,6 +38,9 @@ const { default: ComputersPage } = await import("./ComputersPage.svelte");
 const { page: shared } = await import("./MyComputers.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+const { computers } = await import("#lib/computers/computers.svelte.ts");
+const { hostPrompt, hostState } = await import("#lib/stores/hostStatus.svelte.ts");
+const { default: wire } = await import("#lib/__fixtures__/hostd-wire.json");
 const realSettings = crewNav.openSettings.bind(crewNav);
 
 const A = "ssh:atlas-crew@north";
@@ -139,6 +149,50 @@ test("a code this computer refuses to make says why in the dialog, with Retry", 
 	await press("Retry");
 	expect(asked).toBe(2);
 	expect(page.isConnected).toBe(true);
+});
+
+// Windows, app alpha.34 on a running alpha.33 host: the list was a red box with serde's refusal of `computer_list`.
+test("a terminal host older than the app gets a calm notice that restarts it, and the computers come back", async () => {
+	const refusal = wire.rejections.find((r) => r.code === "hostd.unknown_command");
+	let current = false;
+	let restarts = 0;
+	const me = { id: "me", name: "Mac", here: true, os: "macos", engines: [], agents: 0 };
+	const box = { ...me, id: "box", name: "build-box", here: false, os: "linux", link: "connected" };
+	const listed = () => {
+		if (!current) throw refusal;
+		return [me, box];
+	};
+	answers.computers_list = listed;
+	answers.computer_access = () => (current ? [] : listed());
+	answers.host_restart = () => void restarts++;
+	const t = await render();
+	await settle();
+	expect(t.textContent).toContain("older than the app");
+	expect(t.textContent).not.toContain("computer_list");
+	expect(t.querySelector(".ca-alert--error")).toBeNull();
+	const restart = () => [...t.querySelectorAll(".old-host button")];
+	expect(restart().map((b) => b.textContent.trim())).toEqual(["Restart"]);
+
+	// With terminals running the restart is asked first, in the existing prompt.
+	hostState.ptys = [{ id: "p1", title: "zsh", cwd: "/", argv: [] }];
+	flushSync();
+	restart()[0].click();
+	expect([hostPrompt.open, restarts]).toEqual([true, 0]);
+	hostPrompt.open = false;
+
+	hostState.ptys = [];
+	flushSync();
+	restart()[0].click();
+	await settle();
+	expect(restarts).toBe(1);
+
+	current = true;
+	for (const on of heard["host://reconnected"]) on({ payload: { host: "local" } });
+	await settle();
+	expect(t.textContent).toContain("build-box");
+	expect(t.textContent).not.toContain("older than the app");
+	computers.list = [];
+	computers.ready = false;
 });
 
 test("a server that already runs Atlas is added by its address, under its host name", async () => {

@@ -111,7 +111,8 @@ fn said_in(log: &str) -> Vec<(bool, String)> {
             if let Some(t) = v["prompt"]["text"].as_str() {
                 return Some((true, t.to_string()));
             }
-            (v["event"]["type"] == "message")
+            // A helper's words are not the agent's.
+            (v["event"]["type"] == "message" && v["event"]["parent"].is_null())
                 .then(|| Some((false, v["event"]["text"].as_str()?.to_string())))?
         })
         .collect()
@@ -253,7 +254,8 @@ impl Feed {
         mut extra: Map<String, Value>,
     ) -> std::io::Result<()> {
         // The text of a message before the event that ends it.
-        if matches!(event, RunEvent::Message { .. }) {
+        // A helper's message ends nothing of the agent's.
+        if matches!(event, RunEvent::Message { parent: None, .. }) {
             self.close(hub);
         }
         if self.skip > 0 {

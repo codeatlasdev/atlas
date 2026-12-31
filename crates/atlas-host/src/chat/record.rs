@@ -112,10 +112,21 @@ pub(crate) struct Record {
     pub extra: Map<String, Value>,
 }
 
-/// The first line that says something, cut to what a list shows.
+/// The first line that says something, cut to what a list shows. A linked file alone on its line (`@/path`,
+/// `@"/a path"`, as the desktop writes one) is said by its name.
 pub(super) fn title_of(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    Some(line.chars().take(80).collect())
+    let file = line.strip_prefix("@\"").and_then(|l| l.strip_suffix('"'));
+    let file = file.or_else(|| {
+        line.strip_prefix('@')
+            .filter(|l| !l.contains(char::is_whitespace))
+    });
+    let windows = |f: &str| f.as_bytes().get(1) == Some(&b':');
+    let name = file
+        .filter(|f| f.starts_with(['/', '\\']) || windows(f))
+        .and_then(|f| f.rsplit(['/', '\\']).next())
+        .filter(|name| !name.is_empty());
+    Some(name.unwrap_or(line).chars().take(80).collect())
 }
 
 impl Record {
@@ -408,6 +419,24 @@ impl Log {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_never_is_the_path_of_a_linked_file() {
+        let title = |t: &str| title_of(t).unwrap();
+        assert_eq!(
+            title("\n@\"/Users/ana/Doc umentos/plano final.pdf\"\n@/a/b.ts"),
+            "plano final.pdf"
+        );
+        assert_eq!(title("@C:\\Users\\ana\\x.md"), "x.md");
+        for words in [
+            "@src/cart.ts",
+            "@/etc/hosts is wrong",
+            "@session:a-12345678",
+            "Fix it",
+        ] {
+            assert_eq!(title(words), words);
+        }
+    }
 
     /// Run alone in a process of its own: the limit is the process's.
     #[test]

@@ -132,6 +132,7 @@
     "hostd_wire_trigger_skipped_cap": "9dfc68f3cbac",
     "hostd_wire_trigger_skipped_cooldown": "1db4af7e4da9",
     "hostd_wire_trigger_skipped_rate": "0a137077eddb",
+    "hostd_wire_unknown_command": "05f1e8d2e2dc",
     "hostd_wire_unreachable": "9264a1f169c5",
     "hostd_wire_unreachable_why": "c594517dd16f",
     "hostd_wire_updating": "9c4ba96542bf",

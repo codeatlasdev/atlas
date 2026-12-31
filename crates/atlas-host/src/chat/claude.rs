@@ -20,7 +20,7 @@ use super::menu;
 use super::servers::{self, State};
 use super::trust::{self, Source};
 use crate::engine_events::usage_reset;
-use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
+use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent, brief};
 
 const MODES: [&str; 6] = [MANUAL, "acceptEdits", "plan", "auto", "dontAsk", BYPASS];
 
@@ -591,6 +591,7 @@ fn subagent(id: &str, parent: Option<&str>, input: &Value, state: ItemState) -> 
         kind: ChildKind::Subagent,
         name: input["subagent_type"].as_str().unwrap_or("agent").into(),
         title: input["description"].as_str().map(Into::into),
+        brief: input["prompt"].as_str().and_then(brief),
         agent: Some("claude".into()),
         task: None,
         state,
@@ -609,6 +610,7 @@ fn background(out: &mut Outs, v: &Value, state: ItemState) {
             .unwrap_or_default()
             .into(),
         title: None,
+        brief: None,
         agent: None,
         task: None,
         state,

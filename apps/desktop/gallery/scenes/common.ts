@@ -36,6 +36,8 @@ export const backend = {
 	live_resync: null,
 	// A native panel the person closed.
 	pick_path: null,
+	pick_files: [],
+	clipboard_files: [],
 	open_url: null,
 	swipe_native: false,
 	// The zoom commands read the level when they are registered.

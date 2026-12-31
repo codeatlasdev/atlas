@@ -85,6 +85,8 @@ export type Event =
 			kind: ChildKind;
 			name: string;
 			title?: string;
+			/** The whole task it was given. */
+			brief?: string;
 			agent?: string;
 			/** A delegation: whose task it is, to open its own run. */
 			task?: { crewmate: string; task: string };
@@ -215,6 +217,7 @@ function childEvent(e: Raw): Event {
 		kind: one(e.kind, ["subagent", "delegation", "background"], "subagent"),
 		name: str(e.name),
 		...some("title", str(e.title)),
+		...some("brief", str(e.brief)),
 		...some("agent", str(e.agent)),
 		...some("task", task ? { crewmate: str(task.crewmate_id), task: str(task.task_id) } : undefined),
 		state: one(e.state, ["running", "waiting", "done", "failed", "cancelled", "unknown"], "unknown"),

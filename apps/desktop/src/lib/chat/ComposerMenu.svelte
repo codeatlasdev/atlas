@@ -7,6 +7,7 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { highlight } from "#lib/fuzzy.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { overBox } from "#lib/shell/cornerClear.ts";
 	import { fileIcon } from "#lib/icons.ts";
 	import { grouped, type Row, type Section, type Word } from "./menu.ts";
 
@@ -83,6 +84,7 @@
 	class:short={word.of !== undefined}
 	role="presentation"
 	onpointerdown={(e) => e.preventDefault()}
+	{@attach overBox}
 >
 	<div {id} class="rows" role="listbox" aria-label={m.chat_suggestions()} bind:this={list}>
 		{#each groups as group (group.section ?? "found")}

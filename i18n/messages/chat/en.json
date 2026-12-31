@@ -58,9 +58,6 @@
 		}
 	],
 	"chat_fast": "Fast",
-	"chat_file_added": "new",
-	"chat_file_deleted": "deleted",
-	"chat_file_renamed": "renamed",
 	"chat_files": [
 		{
 			"declarations": [

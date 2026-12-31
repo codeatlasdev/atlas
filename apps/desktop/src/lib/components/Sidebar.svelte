@@ -13,6 +13,7 @@
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
 	import { IDE, named, register } from "#lib/keymap.svelte.ts";
+	import { filesDragged } from "#lib/shell/fileDrop.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
@@ -107,6 +108,7 @@
 	onMount(() => {
 		const off = getCurrentWebview().onDragDropEvent((e) => {
 			const d = e.payload;
+			if (filesDragged(d, window.devicePixelRatio)) return void (dropping = false);
 			if (d.type === "leave") dropping = false;
 			if (d.type !== "over" && d.type !== "enter" && d.type !== "drop") return;
 			const rect = asideEl?.getBoundingClientRect();

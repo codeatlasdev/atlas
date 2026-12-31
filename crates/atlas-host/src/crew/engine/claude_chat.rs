@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{ToolEvent, ToolSink, tool_result_text};
-use crate::engine_events::{ChildKind, ItemState};
+use crate::engine_events::{ChildKind, ItemState, brief};
 
 /// The tools that start a sub-agent.
 const AGENT_TOOLS: [&str; 2] = ["Task", "Agent"];
@@ -16,6 +16,7 @@ struct Sub {
     parent: Option<String>,
     name: String,
     title: Option<String>,
+    brief: Option<String>,
     agent: Option<String>,
     kind: ChildKind,
 }
@@ -28,6 +29,7 @@ impl Sub {
             kind: self.kind,
             name: &self.name,
             title: self.title.as_deref(),
+            brief: self.brief.as_deref(),
             agent: self.agent.as_deref(),
             state,
             result,
@@ -130,6 +132,7 @@ impl Chat {
                 parent: parent.map(str::to_string),
                 name: agent.clone().unwrap_or_else(|| "agent".to_string()),
                 title: input["description"].as_str().map(str::to_string),
+                brief: input["prompt"].as_str().and_then(brief),
                 agent,
                 kind: if input["run_in_background"] == true {
                     ChildKind::Background

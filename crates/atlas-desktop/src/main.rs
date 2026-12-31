@@ -30,6 +30,7 @@ mod browser_keys_mac;
 #[cfg(windows)]
 mod browser_keys_win;
 mod capture;
+mod clipboard_files;
 mod clipboard_scope;
 mod cmds;
 mod commit_msg;
@@ -237,6 +238,8 @@ macro_rules! handlers {
             cmds::reveal,
             cmds::reveal_path,
             native_ui::pick_path,
+            native_ui::pick_files,
+            clipboard_files::clipboard_files,
             native_ui::save_path,
             native_ui::save_file,
             cmds::theme_unpack,

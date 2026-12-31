@@ -1,0 +1,13 @@
+{
+	"chat_file_added": "new",
+	"chat_file_attach": "Attach files",
+	"chat_file_deleted": "deleted",
+	"chat_file_drop": "Drop to attach",
+	"chat_file_drop_hint": "Pictures go in the message. Other files are linked from where they are.",
+	"chat_file_elsewhere": "This conversation runs on another computer, which cannot open files of this one. Pictures can be sent.",
+	"chat_file_only_pictures": "Only pictures can be sent here.",
+	"chat_file_open": "Open {name}",
+	"chat_file_preview": "See {name}",
+	"chat_file_remove": "Remove {name}",
+	"chat_file_renamed": "renamed"
+}

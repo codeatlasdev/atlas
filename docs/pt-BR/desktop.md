@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "dfdfc6cf2d0ebc134d65ebd01b83767cd614183f"
+source_sha: "4663609634ed46d0071e2a4671b454dca3491716"
 translation: machine
 ---
 
@@ -49,7 +49,11 @@ A soltura se decide no instante em que os dedos saem (não depois de uma pausa),
 
 **O tour.** Depois do primeiro projeto, um tour guiado destaca a barra lateral, os espaços, o breadcrumb do cabeçalho, o painel do projeto, um card de serviço, o botão da barra lateral direita e a paleta de busca. →/Enter avança, ← volta, ⎋ pula. Passos cuja parte da tela não está visível são ignorados. Rode o tour de novo com ⌘⇧P → _Fazer o tour_ ou em Configurações → _Ajuda e primeiros passos_.
 
-**Avisos.** Um aviso naquele canto tem o tamanho do que diz e mostra do que trata: o crewmate, o agente ou um pequeno desenho do que aconteceu. O Desfazer é um botão na mesma linha, com um traço que mostra o tempo que resta e para sob o ponteiro ou atrás de um diálogo; quando dá certo, o cartão avisa.
+**Arquivos em um chat.** Solte arquivos de qualquer lugar em um chat de projeto, cole ou use o clipe de papel. Uma imagem vai junto com a mensagem; qualquer outro arquivo é vinculado da pasta onde está e aparece pelo nome, nunca pelo caminho (aponte para ver o caminho, clique para abrir). O que é solto fora de um chat continua abrindo no Atlas. Em um chat que roda em outro computador, e com um crewmate, só é possível enviar imagens. Uma imagem deste computador que um agente mostra é desenhada na resposta; uma da web é um link e não é carregada.
+
+**Ajudantes em um chat.** Quando um agente divide o trabalho, cada ajudante tem uma linha com a tarefa e o que faz agora. Clique para ver a tarefa inteira, os passos e o resultado; os outros ajudantes ficam no topo.
+
+**Avisos.** Todo aviso aparece embaixo, à direita, também sobre um chat, onde fica acima da caixa de mensagem. Um aviso naquele canto tem o tamanho do que diz e mostra do que trata: o crewmate, o agente ou um pequeno desenho do que aconteceu. O Desfazer é um botão na mesma linha, com um traço que mostra o tempo que resta e para sob o ponteiro ou atrás de um diálogo; quando dá certo, o cartão avisa.
 
 **Checklist de primeiros passos.** Um card pequeno no canto inferior direito acompanha seis primeiros passos: adicionar um projeto, iniciar a stack, abrir um terminal (⌘T), executar um agente (⌘⇧A), experimentar a paleta de comandos (⌘⇧P) e pesquisar um arquivo (⌘P). Os itens se marcam sozinhos quando você faz a coisa, do jeito que fizer. Recolha o card pelo cabeçalho (ou com Esc) e dispense-o com ✕ (ele também sai sozinho quando você termina). O canto é uma coluna compartilhada com toasts e sugestões: erros e toasts vêm primeiro (o mais novo junto ao canto, no máximo três, o resto sob **+N mais**), o checklist se recolhe até o cabeçalho enquanto um deles aparece e abre de novo depois (se estava aberto), e uma sugestão (ativar os hooks de um agente, usar o seu tema do Ghostty, "Atualizado para…") espera o canto sossegar, uma por vez. Numa janela estreita, a coluna vira uma folha inferior de largura total. _Mostrar checklist de primeiros passos_ no ⌘⇧P, ou Configurações → _Ajuda e primeiros passos_, traz o card de volta; _Recomeçar_ reinicia o tour e o checklist.
 

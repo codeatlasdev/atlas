@@ -131,6 +131,7 @@
 	"hostd_wire_trigger_skipped_cap": "Error (code crew.trigger.skipped, reason cap): Run now while the crewmate's queue holds its maximum of waiting tasks. i18n-allow dnt:crewmate",
 	"hostd_wire_trigger_skipped_cooldown": "Error (code crew.trigger.skipped, reason cooldown): Run now inside the automation's cooldown.",
 	"hostd_wire_trigger_skipped_rate": "Error (code crew.trigger.skipped, reason rate): Run now over the automation's hourly limit.",
+	"hostd_wire_unknown_command": "A command refused because the terminal host (this computer's or a server's) is older than the app",
 	"hostd_wire_unreachable": "The local terminal host (hostd) does not answer (code hostd.unreachable). Shown in the one toast that folds every failed call, which has a Restart terminal host button and a Report button next to it.",
 	"hostd_wire_unreachable_why": "hostd_wire_unreachable plus the last error of the connect loop, redacted and in English, in parentheses ({why}).",
 	"hostd_wire_updating": "Error (code hostd.updating): a terminal was asked for while the running terminal host was being replaced. Nothing was started.",

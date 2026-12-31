@@ -4,6 +4,9 @@
 -->
 <script lang="ts">
 	import { m } from "#lib/i18n/m.ts";
+	import FileChip from "./FileChip.svelte";
+	import { chips, cutFiles } from "./files.ts";
+	import { useFiles } from "./paths.ts";
 	import { box } from "./pictures.ts";
 	import PictureView from "./PictureView.svelte";
 	import type { Sent } from "./view.ts";
@@ -22,7 +25,11 @@
 		onedit?: (() => void) | undefined;
 	} = $props();
 
-	const long = $derived(sent.text.length > 600 || sent.text.split("\n").length > 8);
+	const files = useFiles();
+	const said = $derived(cutFiles(sent.text));
+	const long = $derived(said.text.length > 600 || said.text.split("\n").length > 8);
+	/** One picture is looked at; several are told apart. */
+	const room = $derived<[number, number]>(sent.images?.length === 1 ? [340, 240] : [180, 135]);
 </script>
 
 <div class="sent">
@@ -30,12 +37,19 @@
 	{#if sent.images?.length}
 		<div class="images">
 			{#each sent.images as picture, i (`${i}:${picture.hash}`)}
-				<PictureView {picture} {...box(picture, 160, 120)} />
+				<PictureView {picture} {...box(picture, ...room)} />
 			{/each}
 		</div>
 	{/if}
-	{#if sent.text}
-		<div class="bubble ca-selectable" class:clipped={long && !open}>{sent.text}</div>
+	{#if said.files.length}
+		<div class="images">
+			{#each chips(said.files) as file (file.path)}
+				<FileChip {...file} onopen={files?.openAny} />
+			{/each}
+		</div>
+	{/if}
+	{#if said.text}
+		<div class="bubble ca-selectable" class:clipped={long && !open}>{said.text}</div>
 	{/if}
 	{#if long}
 		<button type="button" class="link" aria-expanded={open} onclick={ontoggle}

@@ -14,6 +14,9 @@ export interface WireImage {
 	mime: string;
 	data?: string;
 	hash?: string;
+	/** For the bubble while it is on its way: never sent. */
+	width?: number;
+	height?: number;
 }
 
 export interface WireMessage {
@@ -44,7 +47,8 @@ export const toAttachment = (i: { mime: string; data?: string }, n: number): Att
 
 export const toImage = (a: Attachment) => {
 	const [head = "", data = ""] = a.url.split(",", 2);
-	return { mime: head.slice(5).split(";")[0]!, data };
+	const { width, height } = a;
+	return { mime: head.slice(5).split(";")[0]!, data, ...(width && height ? { width, height } : {}) };
 };
 
 /** hostd takes a picture in pieces of this many bytes: a request line is at most 1 MiB. */
@@ -119,6 +123,7 @@ export class Outbox {
 		const images = message.images?.map((i, n) => ({
 			hash: i.hash ?? `local:${id}:${n}`,
 			mime: i.mime,
+			...(i.width && i.height ? { width: i.width, height: i.height } : {}),
 			bytes: Math.floor(((i.data?.length ?? 0) * 3) / 4),
 			origin: "person",
 		}));

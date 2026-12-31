@@ -9,7 +9,8 @@
 	import { replyClicks } from "#lib/crew/chat/replyClicks.ts";
 	import { safeBlocks } from "./blocks.ts";
 	import { revealed, STEP_MS } from "./pace.ts";
-	import { linkPaths, useFiles } from "./paths.ts";
+	import { drawImages, linkOutside, linkPaths, useFiles } from "./paths.ts";
+	import { exists, pictureUrl } from "./reach.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
@@ -39,7 +40,10 @@
 
 	$effect(() => {
 		void blocks;
-		if (!streaming && files && root) linkPaths(root, files);
+		if (streaming || !files || !root) return;
+		linkPaths(root, files);
+		void linkOutside(root, files, exists);
+		void drawImages(root, files, pictureUrl);
 	});
 </script>
 
@@ -167,6 +171,23 @@
 	.md-result :global(.table-block:hover .table-copy),
 	.md-result :global(.table-copy:focus-visible) {
 		opacity: 1;
+	}
+	.md-result :global(.reply-image) {
+		display: block;
+		max-width: 100%;
+		margin: 4px 0;
+		padding: 0;
+		overflow: hidden;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 10px;
+		background: var(--ca-surface-sunken);
+		cursor: default;
+	}
+	.md-result :global(.reply-image img) {
+		display: block;
+		max-width: 100%;
+		max-height: 360px;
+		object-fit: contain;
 	}
 	.md-result :global(a[data-path]) {
 		text-decoration: underline;

@@ -12,6 +12,8 @@ pub(crate) use plan::{PlanItem, from_call, from_omp};
 
 /// The longest final reply an event carries, in characters.
 pub(crate) const MAX_TEXT: usize = 2000;
+/// The longest assignment of a sub-agent an event carries, in characters.
+pub(crate) const MAX_BRIEF: usize = 4000;
 /// The longest summary kept.
 pub(crate) const MAX_SUMMARY: usize = 200;
 
@@ -119,6 +121,9 @@ pub(crate) enum RunEvent {
         name: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+        /// The whole assignment the sub-agent was given, at most [`MAX_BRIEF`] characters.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        brief: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         agent: Option<String>,
         /// The child's own run, when it has one to open (`crew_run_since`).
@@ -245,6 +250,12 @@ pub(crate) fn doing(tool: &str, input: &Value) -> (Option<&'static str>, Option<
         Some(verb),
         object.map(|o| serde_json::json!({ "query": o })),
     )
+}
+
+/// The assignment of a sub-agent as its event carries it: bounded, `None` when blank.
+pub(crate) fn brief(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(MAX_BRIEF).collect())
 }
 
 /// One line, bounded.

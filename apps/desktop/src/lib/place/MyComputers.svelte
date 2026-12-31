@@ -45,7 +45,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, type Snippet } from "svelte";
+	import { onMount, untrack, type Snippet } from "svelte";
 	import { hostCall } from "#lib/host.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
@@ -81,6 +81,7 @@
 	import ComputerMark from "#lib/computers/ComputerMark.svelte";
 	import { fail, load, rename, retry } from "#lib/computers/actions.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { hostState, openHostPrompt, restartHost } from "#lib/stores/hostStatus.svelte.ts";
 	import { computerOf } from "#lib/computers/runOn.ts";
 	import {
 		ADD_STEPS,
@@ -109,7 +110,6 @@
 	onMount(() => {
 		hearProgress();
 		void load();
-		void loadAccess();
 		void hostCall<{ hostname: string }>("info")
 			.then((r) => (hostname = r.hostname.replace(/\.local$/, "")))
 			.catch(() => {});
@@ -119,6 +119,11 @@
 		);
 		const off = listen("computers://changed", () => void loadAccess());
 		return () => void off.then((u) => u());
+	});
+
+	// On arrival, and again once a host that was older than the app is replaced.
+	$effect(() => {
+		if (!computers.hostOld) void untrack(loadAccess);
 	});
 
 	async function loadAccess() {
@@ -257,7 +262,23 @@
 	}
 </script>
 
-{#if computers.error}
+{#if computers.hostOld}
+	{@const busy = hostState.status === "restarting" || hostState.status === "upgrading"}
+	<Alert severity="info" role="status" class="old-host">
+		{m.hostd_wire_unknown_command()}
+		<div class="again">
+			<Button
+				size="sm"
+				variant="outlined"
+				disabled={busy}
+				onclick={() => (hostState.ptys.length ? openHostPrompt() : void restartHost())}
+			>
+				{#snippet leading()}{#if busy}<Spinner size={12} />{/if}{/snippet}
+				{hostState.ptys.length ? m.settings_host_action_restart_confirm() : m.settings_host_action_restart()}
+			</Button>
+		</div>
+	</Alert>
+{:else if computers.error}
 	<LoadError what="computers" error={computers.error} />
 {/if}
 

@@ -351,7 +351,7 @@
 <style>
 	.viewer {
 		position: absolute;
-		inset: var(--corner-room, 0px) 0 0;
+		inset: 0;
 		z-index: 20;
 		display: flex;
 		flex-direction: column;

@@ -1,0 +1,13 @@
+{
+	"chat_file_added": "Tag of a created file i18n-distinct: a file, not a count of messages",
+	"chat_file_attach": "Button of the message box that opens the file panel",
+	"chat_file_deleted": "Tag of a deleted file",
+	"chat_file_drop": "Over the conversation while files are dragged over it",
+	"chat_file_drop_hint": "Under \"Drop to attach\"",
+	"chat_file_elsewhere": "A file was attached to a conversation of another computer",
+	"chat_file_only_pictures": "A file that is no picture was given to a crewmate message",
+	"chat_file_open": "A file a message points at; {name} is the file name",
+	"chat_file_preview": "Opens a picture of the message box large",
+	"chat_file_remove": "Takes a file or picture out of the message box",
+	"chat_file_renamed": "Tag of a renamed file"
+}

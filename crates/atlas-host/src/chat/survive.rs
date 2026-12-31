@@ -283,7 +283,7 @@ impl Inner {
         for next in said {
             match next {
                 Out::Event(RunEvent::Child { id, state, .. }) => self.child(&id, state),
-                Out::Event(RunEvent::Message { .. }) | Out::Turn(_) => {
+                Out::Event(RunEvent::Message { parent: None, .. }) | Out::Turn(_) => {
                     if matches!(next, Out::Turn(_)) {
                         self.asks.clear();
                     }

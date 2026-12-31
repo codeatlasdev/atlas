@@ -188,6 +188,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const host = s("host");
 			return host === undefined ? undefined : m.hostd_wire_remote_connecting({ host });
 		}
+		case "hostd.unknown_command":
+			return m.hostd_wire_unknown_command();
 		case "hostd.upgraded":
 			return m.hostd_wire_upgraded();
 		case "hostd.events_dropped":

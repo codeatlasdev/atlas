@@ -69,6 +69,7 @@
 		place,
 		transcript = $bindable(),
 		announces = false,
+		fromTop = false,
 		onplan,
 	}: {
 		turns: readonly TurnData[];
@@ -81,6 +82,8 @@
 		transcript?: ReturnType<typeof Transcript> | undefined;
 		/** Says the end of a turn and its answer to a screen reader, for a place that does not itself. */
 		announces?: boolean | undefined;
+		/** A short thread starts at the top: nothing is written under it. */
+		fromTop?: boolean | undefined;
 		/** Whether the newest turn's plan is on screen. */
 		onplan?: ((seen: boolean) => void) | undefined;
 	} = $props();
@@ -135,7 +138,7 @@
 	}
 </script>
 
-<Transcript bind:this={transcript} items={rows} {place} keep={kept}>
+<Transcript bind:this={transcript} items={rows} {place} {fromTop} keep={kept}>
 	{#snippet row(r)}
 		{@render drawn(r)}
 	{/snippet}

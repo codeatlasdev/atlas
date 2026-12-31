@@ -2,7 +2,7 @@
 import { dateTime, formatNumber, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { stageWords } from "./stageWords.ts";
-import type { ToolItem } from "./model.ts";
+import type { ChildItem, ToolItem } from "./model.ts";
 import { categoryOf, toolName, type Category } from "./tools.ts";
 import type { Count, Header, Live } from "./view.ts";
 
@@ -71,6 +71,23 @@ export function callText(
 			return running ? m.chat_searching({ subject: summary }) : m.chat_searched({ subject: summary });
 		case "web":
 			return running ? m.chat_browsing({ subject: summary }) : m.chat_browsed({ subject: summary });
+	}
+}
+
+export function childState(state: ChildItem["state"]): string {
+	switch (state) {
+		case "running":
+			return m.chat_working();
+		case "waiting":
+			return m.chat_state_waiting();
+		case "done":
+			return m.chat_state_done();
+		case "failed":
+			return m.chat_failed();
+		case "cancelled":
+			return m.chat_stopped();
+		case "unknown":
+			return m.chat_call_unknown();
 	}
 }
 

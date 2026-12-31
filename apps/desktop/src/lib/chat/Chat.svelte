@@ -3,12 +3,15 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
+	import { Paperclip } from "@lucide/svelte";
 	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { makeRoomForCorner } from "#lib/shell/cornerClear.ts";
+	import { takesFiles } from "#lib/shell/fileDrop.ts";
+	import { PATH_TYPE } from "#lib/shell/pathDrag.ts";
 	import type { Attachment } from "./draft.ts";
 	import { provideFiles } from "./paths.ts";
 	import { conversationPictures } from "./pictures.ts";
@@ -73,8 +76,18 @@
 		empty?: Snippet | undefined;
 		/** What waits for the person, drawn above the box instead of in the thread. */
 		decisions?: Decisions | undefined;
-		/** How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. */
-		files?: { root: string | undefined; open: (path: string, line?: number) => void } | undefined;
+		/**
+		 * How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. `openAny` opens a
+		 * whole path; `reads`: whether this app can look at it (it is not another computer's).
+		 */
+		files?:
+			| {
+					root: string | undefined;
+					open: (path: string, line?: number) => void;
+					openAny?: ((path: string) => void) | undefined;
+					reads?: ((path: string) => boolean) | undefined;
+			  }
+			| undefined;
 		/** What the place opens under the thread, that is of no turn. */
 		beside?: Snippet | undefined;
 	} = $props();
@@ -90,7 +103,35 @@
 			list: () => composer.files ?? [],
 			root: () => files?.root,
 			open: (path, line) => files?.open(path, line),
+			openAny: (path) => files?.openAny?.(path),
+			reads: (path) => files?.reads?.(path) ?? false,
 		});
+
+	/** Files are held over the conversation: anywhere on it is the message box. */
+	let over = $state(false);
+	const takes = () => !composer.blocked?.readOnly && viewing === undefined;
+	const taker = takesFiles({
+		takes,
+		over: (on) => (over = on),
+		drop: (paths) => void box?.link(paths).then(() => box?.focus()),
+	});
+	/** A file of the app's own explorer, which is a drag of the page. */
+	const ofPage = (e: DragEvent) => takes() && !!e.dataTransfer?.types.includes(PATH_TYPE);
+	function ondragover(e: DragEvent) {
+		if (!ofPage(e)) return;
+		e.preventDefault();
+		over = true;
+	}
+	function ondragleave(e: DragEvent) {
+		if (!root?.contains(e.relatedTarget as Node | null)) over = false;
+	}
+	function ondrop(e: DragEvent) {
+		if (!ofPage(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		over = false;
+		void box?.link([e.dataTransfer!.getData(PATH_TYPE)], true).then(() => box?.focus());
+	}
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -193,7 +234,19 @@
 	style:--chat-accent={accent}
 	data-chat
 	tabindex="-1"
+	role="presentation"
+	{ondragover}
+	{ondragleave}
+	{ondrop}
+	{@attach taker}
 >
+	{#if over}
+		<div class="drop" role="status">
+			<Paperclip size={22} aria-hidden="true" />
+			<b>{m.chat_file_drop()}</b>
+			<span>{composer.nolinks ?? m.chat_file_drop_hint()}</span>
+		</div>
+	{/if}
 	{#if turns.length}
 		<ChatTools
 			{root}
@@ -222,7 +275,7 @@
 				onplan={(seen) => (planSeen = seen)}
 			/>
 		{/if}
-		<div class="dock">
+		<div class="dock" data-corner-floor>
 			{@render beside?.()}
 			{#if view}
 				<Strips
@@ -237,6 +290,7 @@
 			<Composer
 				bind:this={box}
 				{...composer}
+				onfile={files?.openAny}
 				onsend={send}
 				onsendnow={composer.onsendnow &&
 					((q) => {
@@ -284,8 +338,33 @@
 		min-height: 0;
 		background: var(--ca-surface-base);
 		outline: none;
-		/* The corner's cards stand in a band of their own over the conversation, away from what is written and pressed. */
-		padding-top: var(--corner-room, 0px);
+	}
+	/* Over everything and pressed through: what is under the pointer stays the conversation. */
+	.drop {
+		position: absolute;
+		inset: 8px;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 20px;
+		border: 1.5px dashed var(--chat-accent);
+		border-radius: 14px;
+		background: color-mix(in oklab, var(--chat-accent) 10%, var(--ca-surface-base) 82%);
+		text-align: center;
+		font-size: 13px;
+		color: var(--ca-text-secondary);
+		pointer-events: none;
+	}
+	.drop b {
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
+	.drop :global(svg) {
+		color: var(--chat-accent);
 	}
 	.behind {
 		display: contents;
@@ -301,7 +380,8 @@
 		gap: 6px;
 		width: 100%;
 		max-width: 776px;
-		margin: 0 auto;
+		/* The corner's cards stand in a band of their own over the box, away from what is written and pressed. */
+		margin: var(--corner-room, 0px) auto 0;
 		padding: 6px 20px 10px;
 		box-sizing: border-box;
 	}

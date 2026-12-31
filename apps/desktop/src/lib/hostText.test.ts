@@ -2,7 +2,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { classify } from "#lib/errors/diagnostics.ts";
 import { hostReason, parseHostState } from "#lib/hostStatus.ts";
-import { hostRejection, hostText, isHostFailure, loadHostMessages, parseWire } from "#lib/hostText.ts";
+import {
+	hostRejection,
+	hostText,
+	isHostFailure,
+	loadHostMessages,
+	parseWire,
+	unknownCommand,
+} from "#lib/hostText.ts";
 import { HostError, render } from "#lib/hostMessages.ts";
 import { lspReasonText } from "#lib/lsp/reasonText.ts";
 import { inLocale } from "../../test/locale.ts";
@@ -72,6 +79,15 @@ describe("every code the Rust side declares has a message", () => {
 			}
 		},
 	);
+
+	// Old-host replies reach the page as a code; a path that drops the code still carries serde's words.
+	test("the refused command is read from the code, and from serde's words where there is no code", async () => {
+		const coded = await hostRejection(wire.rejections.find((r) => r.code === "hostd.unknown_command"));
+		expect(unknownCommand(coded)).toBe("computer_list");
+		expect(unknownCommand("bad request: unknown variant `lsp_status`, expected `info`")).toBe("lsp_status");
+		expect(unknownCommand(new Error("connection refused"))).toBe("");
+		expect(unknownCommand(await hostRejection({ code: "hostd.busy", message: "busy" }))).toBe("");
+	});
 
 	test("a code this build does not know shows the English of the wire", () => {
 		expect(hostText({ code: "hostd.from_the_future", args: {}, message: "English" })).toBe("English");

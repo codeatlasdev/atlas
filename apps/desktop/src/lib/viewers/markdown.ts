@@ -116,18 +116,33 @@ const NETWORK_TEXT = {
 	image: ({ text: alt }: Tokens.Image) => esc(alt),
 	// The label is the rendered inline tokens (raw HTML inside it is escaped by `html`), never the label's source text.
 	link(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, { href, tokens }: Tokens.Link) {
-		const label = this.parser.parseInline(tokens);
+		// A picture in a link is only its words: a link holds no other.
+		const label = this.parser.parseInline(tokens).replace(/<\/?a\b[^>]*>/g, "");
 		return /^(https?:|mailto:)/i.test(href) ? `<a href="${esc(href)}">${label}</a>` : label;
 	},
 };
 
 /**
+ * A picture in a reply. One of the web is a link, never fetched: loading it would tell its server who reads. One on disk
+ * is named by `data-image`, for a place that can read the file to draw (`chat/paths.ts`).
+ */
+function replyImage({ href, text: alt }: Tokens.Image): string {
+	if (/^https?:/i.test(href)) return `<a href="${esc(href)}">${esc(alt || href)}</a>`;
+	const name = esc(alt || href.split(/[\\/]/).at(-1)!);
+	return /^(?!file:)[a-z][a-z0-9+.-]+:/i.test(href) ? name : `<span data-image="${esc(href)}">${name}</span>`;
+}
+
+/**
  * What a crewmate wrote, as HTML for the chat. It is text an agent produced (from issues, web pages, webhooks), so it is
- * untrusted: raw HTML shows as text, images are dropped and only http(s) and mailto links work (`NETWORK_TEXT`). Each code
+ * untrusted: raw HTML shows as text, no image is loaded (`replyImage`) and only http(s) and mailto links work (`NETWORK_TEXT`). Each code
  * block carries a copy button; `onReplyClick` (crew/chat/replyClicks.ts) handles it and opens the links in the browser.
  */
 export function renderReply(text: string): string {
-	const marked = new Marked({ async: false, gfm: true, renderer: { ...NETWORK_TEXT, code: replyCode } });
+	const marked = new Marked({
+		async: false,
+		gfm: true,
+		renderer: { ...NETWORK_TEXT, image: replyImage, code: replyCode },
+	});
 	// Raw HTML is text and code is escaped, so every `<table>` here is one the renderer made.
 	const table = `<div class="table-block">${button("table-copy", m.chat_answer_table_copy(), COPY_ICON)}<table>`;
 	return (marked.parse(text) as string).replaceAll("<table>", table).replaceAll("</table>", "</table></div>");

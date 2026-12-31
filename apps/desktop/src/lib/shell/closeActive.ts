@@ -59,7 +59,7 @@ export async function closeEditors() {
 	if (ws.view !== "worktree") return;
 	await requestClose(
 		ws
-			.tabsOf(ws.selected!.id)
+			.tabsIn(ws.selected!.id)
 			.filter((t) => t.kind === "editor")
 			.map((t) => t.id),
 	);

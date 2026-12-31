@@ -1,10 +1,12 @@
 <script lang="ts">
 	/**
 	 * Settings > Atlas Crew: what belongs to THIS computer (the dictation key, the
-	 * sounds, the celebrations, the tour). Nothing here writes to a server: the crew servers are on the Computers page, and each server's own settings are a page of the
+	 * sounds, the celebrations, and the Crew's help: what is new and the tour, found here with no server). Nothing here writes to a server: the crew servers are on the Computers page, and each server's own settings are a page of the
 	 * Crew workspace. The dialog already titles the page "Atlas Crew": there is no second title here.
 	 */
 	import { Button, Select, Switch } from "@codeatlasdev/ui";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
+	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import SoundRow from "#lib/crew/settings/SoundRow.svelte";
@@ -25,7 +27,7 @@
 	}
 </script>
 
-<Group title={m.settings_registry_crew_group_crew_servers()}>
+<Group title={m.crew_workspace_sidebar_footer_servers()}>
 	<Row id="crew-servers" label={m.place_computers_title()} description={m.computers_tab_description()}>
 		<Button size="sm" onclick={openComputers}>{m.common_action_open()}</Button>
 	</Row>
@@ -89,7 +91,15 @@
 	<SoundRow />
 </Group>
 
-<Group title={m.settings_agents_crew_onboarding()}>
+<Group title={m.crew_workspace_sidebar_footer_help()}>
+	<Row
+		id="crew-whats-new"
+		label={m.crew_workspace_sidebar_footer_whats_new()}
+		description={m.settings_agents_crew_whats_new_description()}
+	>
+		{#if whatsNew.unseen}<span class="news-dot" aria-hidden="true"></span>{/if}
+		<Button size="sm" variant="ghost" onclick={() => void whatsNew.open()}>{m.common_action_open()}</Button>
+	</Row>
 	<Row
 		id="crew-onboarding"
 		label={m.settings_agents_crew_replay_onboarding()}
@@ -107,8 +117,16 @@
 		</Button>
 	</Row>
 </Group>
+<!-- The page of What's new in the Crew: its code is fetched the first time it is opened. -->
+<LazyOpen when={whatsNew.pageOpen} load={() => import("#lib/crew/CrewNews.svelte")} />
 
 <style>
+	.news-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--ca-brand-main);
+	}
 	.key-select {
 		width: 200px;
 	}

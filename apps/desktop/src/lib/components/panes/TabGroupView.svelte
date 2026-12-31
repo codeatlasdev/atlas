@@ -10,6 +10,7 @@
 		Zap,
 		FileText,
 		FileDiff,
+		GitBranch,
 		GitPullRequest,
 		Globe,
 	} from "@lucide/svelte";
@@ -41,7 +42,8 @@
 	import TabStrip from "./TabStrip.svelte";
 	import PaneNotice from "./PaneNotice.svelte";
 	import { m } from "#lib/i18n/m.ts";
-	import { tabLabel } from "#lib/stores/tabLabel.ts";
+	import { shortBranch } from "#lib/components/sidebar/work.ts";
+	import { tabName } from "#lib/stores/tabName.ts";
 	import { takeFocus } from "#lib/dom/node.ts";
 
 	let { groupId }: { groupId: string } = $props();
@@ -84,11 +86,29 @@
 		}, 40);
 		return () => clearTimeout(h);
 	});
-	let w = $derived(ws.worktree(g?.worktreeId));
-	// A linked worktree is its own project (its path, its services, its ports), as the header has it.
-	let project = $derived(
-		store.projects.find((p) => p.id === w?.id) ?? store.projects.find((p) => p.id === w?.repoId),
+	/** The copy of the project the tab in front runs in; the Panel is of the one looked at. */
+	let w = $derived(
+		ws.worktree(active && !pinned(active) ? active.worktreeId : (space.worktree?.id ?? g?.worktreeId)),
 	);
+	// A linked worktree is its own project (its path, its services, its ports), as the header has it.
+	const projectAt = (worktreeId: string | undefined) => {
+		const at = ws.worktree(worktreeId);
+		return store.projects.find((p) => p.id === at?.id) ?? store.projects.find((p) => p.id === at?.repoId);
+	};
+	let panelLast: string | undefined;
+	/** What the Panel shows changes only while it is in front: hidden, it is not built again for every copy visited. */
+	let panelOf = $derived.by(() => {
+		if (pinned(active) || !panelLast) panelLast = w?.id;
+		return projectAt(panelLast);
+	});
+	/** The branch of a tab that runs in a linked worktree: two files with one name are told apart. */
+	const branchOf = (t: Tab) => {
+		const at = ws.worktree(t.worktreeId);
+		return at && !at.isMain && !pinned(t) ? at.branch || at.name : undefined;
+	};
+	/** Another tab here has this name: the branch is said in words, as in the sidebar. */
+	const twin = (t: Tab) => tabs.some((o) => o.id !== t.id && label(o) === label(t));
+	const computerOf = (t: Tab) => ws.worktree(t.worktreeId)?.computer;
 	let dropZone = $state<"right" | "bottom" | "center" | null>(null);
 	let renaming = $state<string | null>(null);
 	let groupEl = $state<HTMLElement | null>(null);
@@ -104,7 +124,7 @@
 		browser: Globe,
 	} as const;
 
-	const label = (t: Tab) => tabLabel(t, t.pty ? ws.titles[t.pty] : "");
+	const label = tabName;
 	const closeKey = $derived(shortcutFor("pane::CloseActiveItem"));
 
 	/** Right-click on a tab: the actions of its ✕, double click and of the tab menu, on that tab. */
@@ -198,6 +218,7 @@
 			{#snippet tabList()}
 				{#each tabs as t (t.id)}
 					{@const Icon = ICONS[t.kind as keyof typeof ICONS] ?? SquareTerminal}
+					{@const branch = branchOf(t)}
 					<div
 						class="tab"
 						data-tab-id={t.id}
@@ -207,7 +228,9 @@
 						tabindex="0"
 						aria-selected={t.id === g.activeTab}
 						aria-label={pinned(t) ? m.workbench_tab_always_open({ label: label(t) }) : undefined}
-						title={pinned(t) ? m.workbench_tab_always_open({ label: label(t) }) : undefined}
+						title={pinned(t)
+							? m.workbench_tab_always_open({ label: label(t) })
+							: branch && `${label(t)} · ${branch}`}
 						draggable={!pinned(t)}
 						ondragstart={(e) => e.dataTransfer?.setData("atlas/tab", t.id)}
 						onclick={() => ws.activate(t.id)}
@@ -240,11 +263,13 @@
 							/>
 						{:else if !pinned(t)}
 							<span class="label">{label(t)}</span>
+							{#if branch && twin(t)}<small class="at">{shortBranch(branch)}</small>
+							{:else if branch}<GitBranch size={10} class="copy" aria-label={branch} />{/if}
 							{@const mark = docs.get(t.id)?.mark}
 							{#if mark}<span class="mark" role="img" aria-label={mark} title={mark}></span>{/if}
-							{#if (t.agent || t.pty) && computers.elsewhere(w?.computer)}<Lazy
+							{#if (t.agent || t.pty) && computers.elsewhere(computerOf(t))}<Lazy
 									load={() => import("#lib/computers/ComputerTag.svelte")}
-									props={{ id: w?.computer }}
+									props={{ id: computerOf(t) }}
 								/>{/if}
 						{/if}
 						{#if !pinned(t)}
@@ -261,7 +286,7 @@
 				{/each}
 			{/snippet}
 			{#snippet actions()}
-				<NewTabMenu {groupId} />
+				<NewTabMenu {groupId} worktreeId={w?.id} />
 				{#each quick.for(w?.repoId) as q (q.id)}
 					<button class="quick" title={q.command} onclick={() => w && quick.run(q, w.id, groupId)}>
 						{#if q.kind === "prompt"}<Bot size={12} />{:else}<Zap size={12} />{/if}
@@ -330,18 +355,23 @@
 									load={() => import("#lib/components/PrTab.svelte")}
 									props={{ worktreeId: t.worktreeId, focused: focused && t.id === g.activeTab }}
 								/>
-							{:else if project && t.kind === "services"}
-								<Lazy
-									load={() => import("#lib/panel/Panel.svelte")}
-									props={{ project, visible: t.id === g.activeTab && space.live }}
-								/>
-							{:else if project && t.kind === "logs"}
+							{:else if panelOf && t.kind === "services"}
+								{#key panelOf.id}
+									<Lazy
+										load={() => import("#lib/panel/Panel.svelte")}
+										props={{ project: panelOf, visible: t.id === g.activeTab && space.live }}
+									/>
+								{/key}
+							{:else if projectAt(t.worktreeId) && t.kind === "logs"}
 								<Lazy
 									load={() => import("#lib/components/Logs.svelte")}
-									props={{ project, worktreeId: t.worktreeId }}
+									props={{ project: projectAt(t.worktreeId)!, worktreeId: t.worktreeId }}
 								/>
-							{:else if project && t.kind === "config"}
-								<Lazy load={() => import("#lib/components/Config.svelte")} props={{ project, tabId: t.id }} />
+							{:else if projectAt(t.worktreeId) && t.kind === "config"}
+								<Lazy
+									load={() => import("#lib/components/Config.svelte")}
+									props={{ project: projectAt(t.worktreeId)!, tabId: t.id }}
+								/>
 							{:else}
 								<PaneNotice>{m.workbench_nothing_to_show()}</PaneNotice>
 							{/if}
@@ -355,6 +385,19 @@
 {/if}
 
 <style>
+	.at {
+		flex: 0 8 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 10.5px;
+		color: var(--ca-text-secondary);
+	}
+	.tab :global(.copy) {
+		flex: none;
+		color: var(--ca-text-secondary);
+	}
 	.mark {
 		width: 7px;
 		height: 7px;

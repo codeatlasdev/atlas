@@ -205,7 +205,7 @@ class Agents {
 		const tab = ws.tab(e.tab);
 		if (!tab) return;
 		const w = ws.worktree(tab.worktreeId);
-		const tabVisible = ws.doc.selected === tab.worktreeId && ws.group(tab.groupId)?.activeTab === tab.id;
+		const tabVisible = ws.onScreen(tab);
 		const away = !this.focused || !tabVisible;
 		if (w && away) w.unread = true;
 		const { title, body } = noticeText(e, w?.name);
@@ -271,7 +271,7 @@ class Agents {
 		const w = ws.worktree(worktreeId);
 		if (w) w.lastActivityAt = Date.now();
 		if (fromTitle || prev !== "working" || !ATTENTION[st.state]) return;
-		const away = !this.focused || ws.doc.selected !== worktreeId;
+		const away = !this.focused || !(tab ? ws.onScreen(tab) : ws.doc.selected === worktreeId);
 		if (w && away) w.unread = true;
 		const cue = agentSound(st.state);
 		if (cue) sound.play(cue);
@@ -318,8 +318,7 @@ class Agents {
 	chatNotice(tab: Tab, agent: string, kind: "finished" | "asks" | "decision", said: string) {
 		const w = ws.worktree(tab.worktreeId);
 		if (!w) return;
-		const visible =
-			ws.view === "worktree" && ws.doc.selected === w.id && ws.group(tab.groupId)?.activeTab === tab.id;
+		const visible = ws.onScreen(tab);
 		if (this.focused && visible) return;
 		w.unread = true;
 		const state = kind === "finished" ? ("done" as const) : ("needs_you" as const);
@@ -379,7 +378,15 @@ class Agents {
 	async launch(
 		worktreeId: string,
 		agent = this.defaultAgent,
-		opts: { prompt?: string; resume?: string; groupId?: string; chat?: boolean; ask?: boolean } = {},
+		opts: {
+			prompt?: string;
+			resume?: string;
+			groupId?: string;
+			chat?: boolean;
+			ask?: boolean;
+			/** False: its tab waits behind the one in front. */
+			front?: boolean;
+		} = {},
 	) {
 		if (
 			opts.chat !== false &&
@@ -409,6 +416,7 @@ class Agents {
 				label: cmd.label,
 				agent,
 				groupId: opts.groupId,
+				front: opts.front,
 			});
 			// Hooks that arrive without this tab's env (Codex) are matched by agent + cwd.
 			const w = ws.worktree(worktreeId);
@@ -447,7 +455,7 @@ class Agents {
 
 	/** Agent tabs of a worktree, most recently active first. */
 	tabsIn(worktreeId: string): Tab[] {
-		const recent = ws.doc.recentTabs[worktreeId] ?? [];
+		const recent = ws.mru(worktreeId);
 		return ws
 			.tabsOf(worktreeId)
 			.filter((t) => t.agent && t.pty)

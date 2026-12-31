@@ -6,6 +6,7 @@ import "../../../../test/setup.ts";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import said from "../../../../../../testdata/hostd/pty_returned.json";
 import { tauriMock } from "../../../../test/tauri.ts";
+import { until } from "../../../../test/until.ts";
 
 const calls = [];
 let listed = said.lost;
@@ -101,8 +102,7 @@ test("one line per worktree, the command in full, and one action that runs only 
 	expect(calls).toEqual([]);
 
 	[...one.target.querySelectorAll("button")].find((b) => b.textContent.includes("Resume")).click();
-	await Bun.sleep(0);
-	await Bun.sleep(0);
+	await until(() => calls.length === 2, "both terminals to be answered for");
 	expect(calls).toEqual([
 		["pty_resume", "p1"],
 		["pty_resume", "p2", "dismiss"],

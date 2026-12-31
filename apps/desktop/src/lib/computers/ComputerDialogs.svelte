@@ -1,8 +1,8 @@
-<!-- What can be asked from anywhere: somebody wants in, or the project is to be added on another computer. -->
+<!-- What can be asked from anywhere: somebody wants in, or a project is to be added somewhere else. -->
 <script lang="ts">
-	import AddThere from "./AddThere.svelte";
+	import AddProject from "./AddProject.svelte";
 	import ComputerRequest from "./ComputerRequest.svelte";
 </script>
 
 <ComputerRequest />
-<AddThere />
+<AddProject />

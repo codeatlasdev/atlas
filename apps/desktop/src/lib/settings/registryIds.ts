@@ -471,7 +471,7 @@ export const IDS = [
 						items: [{ id: "crew-celebrations" }],
 					},
 					{
-						items: [{ id: "crew-onboarding" }],
+						items: [{ id: "crew-whats-new" }, { id: "crew-onboarding" }],
 					},
 				],
 			},
@@ -486,7 +486,11 @@ export const IDS = [
 		pages: [
 			{
 				id: "overview",
-				files: ["crew/settings/serverPage/Overview.svelte", "crew/settings/ServerRow.svelte"],
+				files: [
+					"crew/settings/serverPage/Overview.svelte",
+					"crew/settings/serverPage/PauseButton.svelte",
+					"crew/settings/ServerRow.svelte",
+				],
 				groups: [
 					{ items: [{ id: "crew-server-version" }, { id: "crew-paused" }] },
 					{ items: [{ id: "crew-remove" }] },

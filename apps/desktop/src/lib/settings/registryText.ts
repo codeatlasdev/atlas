@@ -191,11 +191,11 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"integrations#2#0": () => m.computers_yours(),
 	"integrations#3#0": () => m.settings_registry_integrations_group_pairing(),
 	"integrations#3#1": () => m.settings_registry_integrations_group_devices(),
-	"crew#0#0": () => m.settings_registry_crew_group_crew_servers(),
+	"crew#0#0": () => m.crew_workspace_sidebar_footer_servers(),
 	"crew#0#1": () => m.settings_registry_crew_group_github(),
 	"crew#0#2": () => m.crew_voice_settings_title(),
 	"crew#0#3": () => m.crew_settings_celebrations_title(),
-	"crew#0#4": () => m.settings_agents_crew_onboarding(),
+	"crew#0#4": () => m.crew_workspace_sidebar_footer_help(),
 	"crew-server#0#0": () => m.settings_registry_crew_server_group_status(),
 	"crew-server#0#1": () => m.settings_registry_crew_server_group_danger(),
 	"crew-server#1#0": () => m.crew_people_members(),
@@ -936,6 +936,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		description: m.settings_registry_crew_celebrations_description,
 		keywords:
 			"celebrate celebration confetti hat hop animation face done comemorar comemoração confete chapéu animação rosto",
+	},
+	"crew-whats-new": {
+		label: m.crew_workspace_sidebar_footer_whats_new,
+		description: m.settings_agents_crew_whats_new_description,
+		keywords: "news changelog release novidades versão help ajuda",
 	},
 	"crew-onboarding": {
 		label: m.settings_agents_crew_replay_onboarding,

@@ -34,9 +34,44 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "sidebar-team",
 		rule: "moved",
-		file: "AgentRow.svelte",
+		file: "WorkItem.svelte",
 		reason:
 			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "project-team",
+		rule: "offscreen",
+		file: "RowMore.svelte",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		sometimes: true,
+	},
+	{
+		scene: "project-crew-closed",
+		rule: "offscreen",
+		file: "RowMore.svelte",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		sometimes: true,
+	},
+	{
+		scene: "project-crew-off",
+		rule: "offscreen",
+		file: "RowMore.svelte",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		sometimes: true,
+	},
+	{
+		scene: "project-crew-sees",
+		rule: "offscreen",
+		file: "RowMore.svelte",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		sometimes: true,
+	},
+	{
+		scene: "project-talk",
+		rule: "offscreen",
+		file: "RowMore.svelte",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		sometimes: true,
 	},
 	{
 		scene: "jump",
@@ -161,6 +196,13 @@ export const WAIVERS: Waiver[] = [
 		rule: "crash",
 		file: "AgentSettings.svelte",
 		reason: "`agent_list` has one row per id (`agent::registry::customs` drops a repeated one, with tests)",
+	},
+	{
+		scene: "settings-agents",
+		rule: "dead-control",
+		file: "AgentSettings.svelte",
+		selector: "Add command",
+		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{
 		scene: "machine",

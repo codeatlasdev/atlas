@@ -4,22 +4,10 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // The servers of the "Computers and servers" page with several of them (#1319), on the real page and the real kit menu.
-// What `member_list` answers, by server (hostd tells each person their own role): empty when a test does not set one.
-const roleOf: Record<string, string> = {};
 /** What a test makes a command of the shell answer. */
 const answers: Record<string, () => unknown> = {};
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (cmd, a) => {
-		if (cmd === "host_call" && a.cmd === "member_list" && roleOf[a.args.host]) {
-			return {
-				active: true,
-				me: "m-me",
-				members: [
-					{ id: "owner", name: "Boss", role: "owner", devices: [] },
-					{ id: "m-me", name: "Me", role: roleOf[a.args.host], devices: [] },
-				],
-			};
-		}
+	invoke: async (cmd) => {
 		if (answers[cmd]) return answers[cmd]();
 		// The lists of the computers section of the page.
 		return cmd === "computers_list" || cmd === "computer_access" || cmd === "ssh_config_hosts" ? [] : {};
@@ -44,7 +32,6 @@ const { page: shared } = await import("./MyComputers.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const realSettings = crewNav.openSettings.bind(crewNav);
-const { forgetRoles } = await import("#lib/crew/people/people.svelte.ts");
 
 const A = "ssh:atlas-crew@north";
 const B = "ssh:atlas-crew@south";
@@ -57,8 +44,6 @@ const item = (text) =>
 let done;
 let opened: string[];
 beforeEach(() => {
-	forgetRoles();
-	for (const k of Object.keys(roleOf)) delete roleOf[k];
 	for (const k of Object.keys(answers)) delete answers[k];
 	Object.assign(shared, { codeOpen: false, share: null, refused: "" });
 	opened = [];
@@ -81,21 +66,55 @@ async function render() {
 }
 
 const card = (t, key) => t.querySelector(`[data-server="${key}"]`);
+const buttons = (el) => [...el.querySelectorAll("button")].map((b) => b.textContent.trim());
 const openCard = (t, key) =>
-	[...card(t, key).querySelectorAll("button")].find((b) => b.textContent.trim() === "Open").click();
-const openMore = async (t) => {
-	t.querySelector(".more").click();
-	await settle();
-};
+	[...card(t, key).querySelectorAll("button")].find((b) => b.textContent.trim() === "Open server").click();
 
-test("one server: its row names it and opens its page; the page's menu has one New group and the plain Pause all", async () => {
+test("a server's card names it, and the card and its button open its page", async () => {
 	const t = await render();
 	expect(card(t, A).textContent).toContain("north");
 	openCard(t, A);
-	expect(opened).toEqual([A]);
-	await openMore(t);
-	expect(items().filter((x) => x.startsWith("New group"))).toHaveLength(1);
-	expect(items()).toContain("Pause all");
+	card(t, A).querySelector(".name").click();
+	expect(opened).toEqual([A, A]);
+	// Nothing about this machine was saved: no menu, and the page has no "…" of its own.
+	expect(card(t, A).querySelector(".machine-more")).toBeNull();
+	expect(t.querySelector("header .more")).toBeNull();
+});
+
+// Owner: one machine showed twice, as a server card and as an SSH row.
+test("a saved SSH host that is a server is that card, with the test in its menu; other hosts are listed apart", async () => {
+	answers.settings_get = () => ({ sshHosts: [{ alias: "atlas-crew@north" }, { alias: "prod" }] });
+	answers.ssh_test = () => ({ home: "/root", arch: "arm64", os: "linux", atlas: "1.5.0" });
+	const t = await render();
+	await settle();
+	const rows = [...t.querySelectorAll("[data-setting=ssh-hosts] .label")].map((e) => e.textContent);
+	expect(rows).toEqual(["prod"]);
+	card(t, A).querySelector(".machine-more").click();
+	await settle();
+	expect(items()).toEqual(["Test connection", "Add as computer", "Remove saved SSH host"]);
+	item("Test connection").click();
+	await settle();
+	expect(card(t, A).querySelector("[role=status]").textContent).toContain("linux arm64");
+});
+
+test("a card says who works there now, and nothing about that when the server does not answer", async () => {
+	const mate = (id, name, state) => ({ id, name, state });
+	const crewmates = [mate("z", "Zoro", "working"), mate("n", "Nami", "needs_you")];
+	crew.servers = [
+		...crew.servers.slice(0, 1),
+		srv(A, "atlas-crew@north", { crewmates }),
+		srv(B, "atlas-crew@south", { crewmates, ok: false, conn: "unreachable", paused: true }),
+	];
+	const t = await render();
+	expect(card(t, A).textContent).toContain("Waiting for you: Nami");
+	expect(card(t, A).textContent).toContain("Working now: Zoro");
+	expect(card(t, B).textContent).not.toContain("Working now");
+	expect(card(t, B).textContent).toContain("Can't reach");
+	expect(card(t, B).textContent).toContain("Paused");
+	expect(buttons(card(t, B))).toContain("Retry");
+	expect(buttons(card(t, A))).not.toContain("Retry");
+	openCard(t, B);
+	expect(opened).toEqual([B]);
 });
 
 // Real app, 2026-12-30: the refusal was raw JSON in a notice, over a dialog that waited for ever.
@@ -120,104 +139,6 @@ test("a code this computer refuses to make says why in the dialog, with Retry", 
 	await press("Retry");
 	expect(asked).toBe(2);
 	expect(page.isConnected).toBe(true);
-});
-
-test("two servers: a row each with its own page, one New group, Pause all servers (2), then the rest", async () => {
-	crew.servers = [...crew.servers, srv(B, "atlas-crew@south")];
-	const t = await render();
-	expect(card(t, B).querySelector(".state.online")).not.toBeNull();
-	await openMore(t);
-	const at = (prefix) => items().findIndex((x) => x.startsWith(prefix));
-	expect(at("New group")).toBeLessThan(at("Pause all servers (2)"));
-	expect(at("Pause all servers (2)")).toBeLessThan(at("Integrations"));
-	expect(at("Integrations")).toBeLessThan(at("What's new"));
-	expect(at("What's new")).toBeLessThan(at("Help"));
-	expect(items().filter((x) => x.startsWith("New group"))).toHaveLength(1);
-	openCard(t, B);
-	expect(opened).toEqual([B]);
-});
-
-test("a server that does not answer says so, keeps Retry and still opens; a pause shows on its row", async () => {
-	crew.servers = [
-		...crew.servers,
-		srv(B, "atlas-crew@south", { ok: false, conn: "unreachable", paused: true }),
-	];
-	const t = await render();
-	expect(card(t, B).textContent).toContain("Can't reach");
-	expect(card(t, B).textContent).toContain("Paused");
-	expect([...card(t, B).querySelectorAll("button")].map((b) => b.textContent.trim())).toContain("Retry");
-	expect([...card(t, A).querySelectorAll("button")].map((b) => b.textContent.trim())).not.toContain("Retry");
-	openCard(t, B);
-	expect(opened).toEqual([B]);
-});
-
-test("a server joined with a code has its row and opens its page like the ssh ones", async () => {
-	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	crew.servers = [...crew.servers, srv(IROH, "Ship")];
-	const t = await render();
-	openCard(t, IROH);
-	expect(opened).toEqual([IROH]);
-	await openMore(t);
-	expect(items().filter((x) => x.startsWith("Pause all servers (2)"))).toHaveLength(1);
-});
-
-// Reported on #1364: on a server this computer only joined, Pause all looked as available as on its own.
-test("Pause all says it needs a server this person may pause, and is off when there is none", async () => {
-	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	crew.servers = [
-		{ key: "", name: "This computer", crewmates: [], ok: true },
-		srv(IROH, "Ship", { device: { scopes: ["read"] } }),
-	];
-	const t = await render();
-	t.querySelector(".more").click();
-	await settle();
-	const pause = item("Pause all");
-	expect(
-		pause.getAttribute("aria-disabled") === "true" ||
-			pause.disabled === true ||
-			pause.hasAttribute("data-disabled"),
-	).toBe(true);
-	expect(pause.textContent).toContain("Only an owner can pause");
-});
-
-// Reported on #1364: an operator who holds `act` on a joined server saw Pause all on, until the page of that server was
-// opened (the role was read only there); hostd then refused, after the other servers had paused.
-test("Pause all is off for an operator on the only server from the first menu, without opening its page", async () => {
-	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	roleOf[IROH] = "operator";
-	crew.servers = [
-		{ key: "", name: "This computer", crewmates: [], ok: true },
-		srv(IROH, "Ship", { device: { scopes: ["read", "act"] } }),
-	];
-	const t = await render();
-	await settle();
-	t.querySelector(".more").click();
-	await settle();
-	const pause = item("Pause all");
-	expect(
-		pause.getAttribute("aria-disabled") === "true" ||
-			pause.disabled === true ||
-			pause.hasAttribute("data-disabled"),
-	).toBe(true);
-	expect(pause.textContent).toContain("Only an owner can pause");
-});
-
-test("Pause all keeps the owner's server when another one only lets this person in as an operator", async () => {
-	const OWN = "iroh:aa2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	const JOINED = "iroh:bb2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
-	roleOf[OWN] = "owner";
-	roleOf[JOINED] = "operator";
-	const act = { device: { scopes: ["read", "act"] } };
-	crew.servers = [
-		{ key: "", name: "This computer", crewmates: [], ok: true },
-		srv(OWN, "Mine", act),
-		srv(JOINED, "Theirs", act),
-	];
-	const t = await render();
-	await settle();
-	t.querySelector(".more").click();
-	await settle();
-	expect(items().filter((x) => x.startsWith("Pause all servers (1)"))).toHaveLength(1);
 });
 
 test("a server that already runs Atlas is added by its address, under its host name", async () => {

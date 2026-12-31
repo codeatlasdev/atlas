@@ -71,7 +71,7 @@ beforeEach(() => {
 	files = {};
 	writes = [];
 	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, bottomGroup: {}, closed: {} });
-	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
 	ws.select("w");
 });
 afterEach(async () => {

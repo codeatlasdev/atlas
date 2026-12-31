@@ -57,11 +57,9 @@ test("no --space-* custom property is written on `.app` or `.content`; the chrom
 	expect(open("nav-chip nav-chip-next")).toContain("style:--space-accent=");
 });
 
-test("the edge peek's glass and the selected worktree row carry --space-accent themselves", () => {
+test("the edge peek's glass carries --space-accent itself", () => {
 	const peek = readFileSync(join(src, "lib/shell/EdgePeek.svelte"), "utf8");
-	const row = readFileSync(join(src, "lib/components/sidebar/WorktreeRow.svelte"), "utf8");
 	expect(peek).toMatch(/class="peek-glass"[^>]*style:--space-accent=/s);
-	expect(row).toContain("style:--space-accent=");
 });
 
 test("every layer declares all four vars itself (the only source for the readers above)", () => {

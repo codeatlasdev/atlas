@@ -5,7 +5,9 @@
 //! is kept). Then it is mended, never dropping a tab:
 //! - two worktrees or groups with one id are one (later fields win, a group's tabs are the union);
 //! - an identical tab listed twice is one; a different tab under a taken id gets `id~2`;
-//! - every tab is in exactly one group of its worktree, in that group's `order`, once;
+//! - the worktrees of one project share one window: panes, layout and history are kept under the main checkout's id
+//!   ([`one_window`] joins what an older app saved per worktree; that app takes them apart again, losing no tab);
+//! - every tab is in exactly one group of its window, in that group's `order`, once;
 //! - a layout keeps only well-formed nodes, each group once; a group with tabs that lost its place gives them to the
 //!   first pane, and a layout with nothing left is removed (it is created again on selection).
 
@@ -262,6 +264,9 @@ fn repair(doc: &mut Value) -> Result<Vec<Fix>, Unusable> {
     if let Some(l) = list_of(doc, "recentWorktrees") {
         dedupe(l, by_value, "duplicate_entry", &mut fixes, same);
     }
+    let homes = homes(doc);
+    one_window(doc, &homes, &mut fixes);
+    // After the join: two windows of one project may both remember a tab.
     for (key, id) in [
         ("recentTabs", by_value as fn(&Value) -> String),
         ("urlHistory", by_value),
@@ -277,12 +282,135 @@ fn repair(doc: &mut Value) -> Result<Vec<Fix>, Unusable> {
             dedupe(l, id, "duplicate_entry", &mut fixes, same);
         }
     }
-    place_tabs(doc, &mut fixes);
+    place_tabs(doc, &homes, &mut fixes);
     Ok(fixes)
 }
 
+/// The window of each worktree: its project's main checkout (`homeOf` of `stores/windows.ts`).
+fn homes(doc: &Obj) -> HashMap<String, String> {
+    doc.get("worktrees")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|w| {
+            let id = by_id(w);
+            let repo = str_of(w, "repoId").filter(|r| !r.is_empty());
+            let home = repo.unwrap_or(&id).to_string();
+            (id, home)
+        })
+        .collect()
+}
+
+fn home_of<'a>(homes: &'a HashMap<String, String>, id: &'a str) -> &'a str {
+    homes.get(id).map_or(id, String::as_str)
+}
+
+/// Join the windows an older app kept per worktree. The one used last keeps its panes; the tabs of the others lose
+/// theirs here and [`place_tabs`] puts them at the end of its first pane.
+fn one_window(doc: &mut Obj, homes: &HashMap<String, String>, fixes: &mut Vec<Fix>) {
+    const PER_WINDOW: [&str; 5] = [
+        "layouts",
+        "focusedGroup",
+        "bottomGroup",
+        "recentTabs",
+        "closed",
+    ];
+    let recent = strings(doc.get("recentWorktrees"));
+    let mut olds: Vec<String> = PER_WINDOW
+        .iter()
+        .filter_map(|key| doc.get(*key).and_then(Value::as_object))
+        .flat_map(|map| map.keys().cloned())
+        .chain(
+            doc.get("groups")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|g| str_of(g, "worktreeId").map(str::to_string)),
+        )
+        .collect();
+    // The one used last first; what was never selected keeps the order of its name.
+    olds.sort_by_cached_key(|id| {
+        let at = recent.iter().position(|r| r == id);
+        (at.unwrap_or(usize::MAX), id.clone())
+    });
+    olds.dedup();
+    let mut windows: Vec<(String, Vec<String>)> = Vec::new();
+    for id in olds {
+        let home = home_of(homes, &id);
+        match windows.iter_mut().find(|(h, _)| h == home) {
+            Some((_, ids)) => ids.push(id),
+            None => windows.push((home.to_string(), vec![id])),
+        }
+    }
+    for (home, ids) in windows {
+        if ids == [home.clone()] {
+            continue;
+        }
+        fixes.push(Fix::new("one_window", home.clone()));
+        // The panes of the first that has a layout; a window with none keeps only its history.
+        let base = ids
+            .iter()
+            .find(|id| doc.get("layouts").is_some_and(|l| l.get(*id).is_some()))
+            .unwrap_or(&ids[0])
+            .clone();
+        for key in ["layouts", "focusedGroup", "bottomGroup"] {
+            let Some(map) = doc.get_mut(key).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let kept = map.remove(&base);
+            for id in &ids {
+                map.remove(id);
+            }
+            if let Some(kept) = kept {
+                map.insert(home.clone(), kept);
+            }
+        }
+        join_lists(doc, "recentTabs", &home, ids.iter(), |_, tab| tab);
+        // Newest last there.
+        join_lists(doc, "closed", &home, ids.iter().rev(), |id, mut tab| {
+            if let Some(tab) = tab.as_object_mut()
+                && !tab.contains_key("worktreeId")
+            {
+                tab.insert("worktreeId".into(), json!(id));
+            }
+            tab
+        });
+        if let Some(groups) = list_of(doc, "groups") {
+            groups.retain_mut(|g| {
+                let of = str_of(g, "worktreeId").unwrap_or_default().to_string();
+                if of == base {
+                    g["worktreeId"] = json!(home);
+                }
+                of == base || !ids.contains(&of)
+            });
+        }
+    }
+}
+
+/// `doc[key]` of `ids`, one after the other, under `home`.
+fn join_lists<'a>(
+    doc: &mut Obj,
+    key: &str,
+    home: &str,
+    ids: impl Iterator<Item = &'a String>,
+    each: impl Fn(&str, Value) -> Value,
+) {
+    let Some(map) = doc.get_mut(key).and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut all = Vec::new();
+    for id in ids {
+        if let Some(Value::Array(list)) = map.remove(id) {
+            all.extend(list.into_iter().map(|v| each(id, v)));
+        }
+    }
+    if !all.is_empty() {
+        map.insert(home.to_string(), Value::Array(all));
+    }
+}
+
 /// Every tab in exactly one group that is on screen, listed once in that group's `order`.
-fn place_tabs(doc: &mut Obj, fixes: &mut Vec<Fix>) {
+fn place_tabs(doc: &mut Obj, homes: &HashMap<String, String>, fixes: &mut Vec<Fix>) {
     let mut groups: Vec<Value> = match doc.get_mut("groups").map(Value::take) {
         Some(Value::Array(a)) => a,
         _ => Vec::new(),
@@ -331,11 +459,11 @@ fn place_tabs(doc: &mut Obj, fixes: &mut Vec<Fix>) {
         }
     }
 
-    // Where each tab goes: its own group when that one is on screen, else the worktree's first pane.
+    // Where each tab goes: its own group when that one is on screen, else the first pane of its window.
     let mut home: HashMap<String, String> = HashMap::new();
     let mut tabs_of: HashMap<String, Vec<String>> = HashMap::new();
     for tab in list_of(doc, "tabs").into_iter().flatten() {
-        let worktree = str_of(tab, "worktreeId").unwrap_or_default().to_string();
+        let worktree = home_of(homes, str_of(tab, "worktreeId").unwrap_or_default()).to_string();
         let id = by_id(tab);
         let own = str_of(tab, "groupId").unwrap_or_default().to_string();
         let ours = worktree_of.get(&own) == Some(&worktree);
@@ -483,6 +611,98 @@ mod tests {
             [],
             "a second pass changes nothing"
         );
+    }
+
+    // Every worktree had a window of its own: a conversation was "inside" one, out of sight from the others.
+    #[test]
+    fn the_windows_of_a_projects_worktrees_become_one_without_losing_a_tab() {
+        let tab = |id: &str, at: &str, group: &str| json!({"id": id, "worktreeId": at, "groupId": group, "kind": "chat", "label": id});
+        let group = |id: &str, at: &str, order: &[&str]| json!({"id": id, "worktreeId": at, "activeTab": order[0], "order": order});
+        let leaf = |g: &str| json!({"type": "leaf", "group": g});
+        let split = json!({"type": "split", "dir": "h", "ratio": 0.4, "first": leaf("g-a1"), "second": leaf("g-a2")});
+        let mut doc = json!({
+            "version": 1,
+            "worktrees": [
+                {"id": "shop", "repoId": "shop"}, {"id": "wt-a", "repoId": "shop"}, {"id": "wt-b", "repoId": "shop"},
+                {"id": "blog", "repoId": "blog"},
+            ],
+            "tabs": [
+                tab("panel", "shop", "g-m"), tab("main", "shop", "g-m"), tab("a1", "wt-a", "g-a1"),
+                tab("a2", "wt-a", "g-a2"), tab("b", "wt-b", "g-b"), tab("post", "blog", "g-blog"),
+            ],
+            "groups": [
+                group("g-m", "shop", &["panel", "main"]), group("g-a1", "wt-a", &["a1"]),
+                group("g-a2", "wt-a", &["a2"]), group("g-b", "wt-b", &["b"]), group("g-blog", "blog", &["post"]),
+            ],
+            "layouts": {"shop": leaf("g-m"), "wt-a": split, "wt-b": leaf("g-b"), "blog": leaf("g-blog")},
+            "focusedGroup": {"shop": "g-m", "wt-a": "g-a2", "wt-b": "g-b", "blog": "g-blog"},
+            "recentWorktrees": ["wt-a", "blog", "shop"],
+            "recentTabs": {"shop": ["main"], "wt-a": ["a2", "a1"], "wt-b": ["b"]},
+            "closed": {"shop": [{"kind": "editor", "path": "x"}], "wt-a": [{"kind": "editor", "path": "y"}]},
+        });
+        assert!(!repair(&mut doc).unwrap().is_empty());
+        assert_eq!(
+            doc["layouts"],
+            json!({"shop": split, "blog": leaf("g-blog")})
+        );
+        assert_eq!(
+            doc["groups"],
+            json!([
+                {"id": "g-a1", "worktreeId": "shop", "activeTab": "a1", "order": ["a1", "panel", "main", "b"]},
+                {"id": "g-a2", "worktreeId": "shop", "activeTab": "a2", "order": ["a2"]},
+                {"id": "g-blog", "worktreeId": "blog", "activeTab": "post", "order": ["post"]},
+            ])
+        );
+        assert_eq!(
+            doc["focusedGroup"],
+            json!({"shop": "g-a2", "blog": "g-blog"})
+        );
+        assert_eq!(
+            doc["recentTabs"],
+            json!({"shop": ["a2", "a1", "main", "b"]})
+        );
+        assert_eq!(
+            doc["closed"]["shop"],
+            json!([
+                {"kind": "editor", "path": "x", "worktreeId": "shop"},
+                {"kind": "editor", "path": "y", "worktreeId": "wt-a"},
+            ])
+        );
+        let at: Vec<_> = doc["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["worktreeId"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            at,
+            ["shop", "shop", "wt-a", "wt-a", "wt-b", "blog"],
+            "a tab still says where it runs"
+        );
+        assert_eq!(
+            repair(&mut doc).unwrap(),
+            [],
+            "a second pass changes nothing"
+        );
+    }
+
+    // New app, then an older one, then the new one: the older one notes a tab under its worktree too. Listed twice, the
+    // Ctrl+Tab list could not be drawn.
+    #[test]
+    fn a_tab_two_windows_remember_is_remembered_once() {
+        let tab = |id: &str, at: &str| json!({"id": id, "worktreeId": at, "groupId": "g", "kind": "editor", "label": id});
+        let mut doc = json!({
+            "version": 1,
+            "worktrees": [{"id": "shop", "repoId": "shop"}, {"id": "fix", "repoId": "shop"}],
+            "tabs": [tab("a", "fix"), tab("main", "shop")],
+            "groups": [{"id": "g", "worktreeId": "shop", "activeTab": "a", "order": ["main", "a"]}],
+            "layouts": {"shop": {"type": "leaf", "group": "g"}},
+            "recentWorktrees": ["fix", "shop"],
+            "recentTabs": {"shop": ["a", "main"], "fix": ["a"]},
+        });
+        repair(&mut doc).unwrap();
+        assert_eq!(doc["recentTabs"], json!({"shop": ["a", "main"]}));
+        assert_eq!(repair(&mut doc).unwrap(), []);
     }
 
     #[test]

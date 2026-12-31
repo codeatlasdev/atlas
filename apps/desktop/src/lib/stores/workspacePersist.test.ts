@@ -89,7 +89,7 @@ test("a valid document is used as it is", async () => {
 	const saved = {
 		...emptyDoc(),
 		selected: "w1",
-		worktrees: [{ id: "w1", repoId: "r", path: "/p", name: "p", isMain: true }],
+		worktrees: [{ id: "w1", repoId: "w1", path: "/p", name: "p", isMain: true }],
 	};
 	const ws = await boot(load(saved));
 	expect(ws.doc).toEqual(saved);

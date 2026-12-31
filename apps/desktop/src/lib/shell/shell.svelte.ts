@@ -157,7 +157,8 @@ class Shell {
 		const target = this.#arriving;
 		if (target) {
 			this.#arriving = null;
-			if (target.worktreeId === v.worktreeId) return;
+			// The tab may run in another copy now: it is still where the step went.
+			if (target.worktreeId === v.worktreeId || (target.tabId && target.tabId === v.tabId)) return;
 		}
 		this.history = visit(this.history, v);
 	}

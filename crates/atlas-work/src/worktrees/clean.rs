@@ -50,6 +50,7 @@ pub async fn merged_head(gh: Run<'_>, branch: &str) -> Option<String> {
 /// Why auto clean up must keep this worktree (`"dirty"`, `"secrets"`, `"unpushed"`), or `None` when removing it
 /// loses nothing. Gitignored `.env*` files count as work: `git worktree remove` deletes ignored files silently.
 /// `pushed` is the head sha of a merged PR: commits up to it are on GitHub even if the remote branch is gone.
+/// Commits the main checkout has too are not this worktree's work, pushed or not.
 /// Anything git cannot answer (an unknown tip) counts as unpushed.
 pub async fn keep_reason(
     run: Run<'_>,
@@ -87,11 +88,24 @@ pub async fn keep_reason(
     }
     let mut args = vec!["rev-list", "--count", "HEAD", "--not", "--remotes"];
     args.extend(pushed);
-    let o = git(run, &args).await?;
-    if o.code != Some(0) || o.stdout.trim() != "0" {
-        return Ok(Some("unpushed"));
+    if none(&git(run, &args).await?) {
+        return Ok(None);
     }
-    Ok(None)
+    // In the main checkout itself that comparison would be with itself, and always empty.
+    let dirs = ok(run, &["rev-parse", "--git-dir", "--git-common-dir"]).await?;
+    let mut dirs = dirs.lines();
+    if dirs.next() != dirs.next() {
+        args.push("main-worktree/HEAD");
+        if none(&git(run, &args).await?) {
+            return Ok(None);
+        }
+    }
+    Ok(Some("unpushed"))
+}
+
+/// `rev-list --count` answered, and found no commit.
+fn none(o: &Out) -> bool {
+    o.code == Some(0) && o.stdout.trim() == "0"
 }
 
 /// Where a new worktree's branch comes from.
@@ -367,6 +381,30 @@ mod tests {
         } else {
             wt.canonicalize().unwrap()
         }
+    }
+
+    // A copy just made in a repository with no remote, or from a `main` that is ahead of it, said "unpushed commits" with
+    // none of its own, and the button that removes the empty ones never offered it.
+    #[test]
+    fn commits_the_main_checkout_has_too_are_not_work_of_the_copy() {
+        let r = Repo::new();
+        let wt = linked(&r, "copy", None);
+        let run = runner(wt.clone());
+        assert_eq!(block(keep_reason(&run, None)), Ok(None), "no commit yet");
+
+        r.git(&["commit", "-q", "--allow-empty", "-m", "main goes on"]);
+        assert_eq!(
+            block(keep_reason(&run, None)),
+            Ok(None),
+            "behind the main checkout"
+        );
+
+        sh(&wt, &["commit", "-q", "--allow-empty", "-m", "of the copy"]);
+        assert_eq!(block(keep_reason(&run, None)), Ok(Some("unpushed")));
+
+        // Another copy on the same commit does not make it safe: each would be called empty because of the other.
+        r.git(&["branch", "twin", "copy"]);
+        assert_eq!(block(keep_reason(&run, None)), Ok(Some("unpushed")));
     }
 
     // Both creators (hostd and the desktop) add through `add`: each way a branch can come is locked from the start.

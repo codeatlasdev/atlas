@@ -28,6 +28,8 @@
 	import Integrations from "#lib/crew/settings/serverPage/Integrations.svelte";
 	import Knowledge from "#lib/crew/settings/serverPage/Knowledge.svelte";
 	import Notifications from "#lib/crew/settings/serverPage/Notifications.svelte";
+	import HeaderMenu from "#lib/crew/settings/serverPage/HeaderMenu.svelte";
+	import PauseButton from "#lib/crew/settings/serverPage/PauseButton.svelte";
 	import Overview from "#lib/crew/settings/serverPage/Overview.svelte";
 	import People from "#lib/crew/settings/serverPage/People.svelte";
 	import Permissions from "#lib/crew/settings/serverPage/Permissions.svelte";
@@ -130,6 +132,8 @@
 	// follows the id for a few seconds, so what the person arrives at is the row that stays, not the one that went.
 	const REVEAL_FOR_MS = 4000;
 	let paneEl = $state<HTMLElement>();
+	/** The whole page: a row a link names may be in the header. */
+	let pageEl = $state<HTMLElement>();
 	let revealing: { off: () => void } | undefined;
 	const stopRevealing = () => revealing?.off();
 	// The kit's content keeps its place between tabs: another section starts at its top.
@@ -156,7 +160,7 @@
 			},
 		};
 		const reveal = () => {
-			const row = paneEl?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
+			const row = pageEl?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
 			if (!row || shown.has(row)) return;
 			shown.add(row);
 			row.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -169,9 +173,9 @@
 			if (gone) return;
 			reveal();
 			crewNav.revealed();
-			if (!paneEl) return;
+			if (!pageEl) return;
 			watcher = new MutationObserver(reveal);
-			watcher.observe(paneEl, { childList: true, subtree: true });
+			watcher.observe(pageEl, { childList: true, subtree: true });
 			stop = setTimeout(() => watcher?.disconnect(), REVEAL_FOR_MS);
 		})();
 	});
@@ -183,7 +187,12 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="server-page" aria-label={m.crew_server_page_label({ name })} onkeydown={keydown}>
+<section
+	class="server-page"
+	bind:this={pageEl}
+	aria-label={m.crew_server_page_label({ name })}
+	onkeydown={keydown}
+>
 	<header class="bar">
 		<Button size="sm" variant="ghost" onclick={() => crewNav.closePanel()}>
 			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
@@ -208,18 +217,22 @@
 				{#if server.paused}· {m.crew_workspace_sidebar_footer_paused()}{/if}
 			</p>
 		</div>
-		{#if servers.length > 1}
-			<div class="switcher">
-				<Select
-					size="sm"
-					label={m.crew_server_page_switch()}
-					hideLabel
-					value={hostKey}
-					options={servers.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
-					onchange={(v) => crewNav.openSettings({ hostKey: v, section })}
-				/>
-			</div>
-		{/if}
+		<div class="actions">
+			<PauseButton {hostKey} />
+			{#if servers.length > 1}
+				<div class="switcher">
+					<Select
+						size="sm"
+						label={m.crew_server_page_switch()}
+						hideLabel
+						value={hostKey}
+						options={servers.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
+						onchange={(v) => crewNav.openSettings({ hostKey: v, section })}
+					/>
+				</div>
+			{/if}
+			<HeaderMenu />
+		</div>
 	</div>
 
 	<!-- Not `embedded`: the kit then keeps the nav in place and scrolls the content itself (#1525). -->
@@ -253,9 +266,12 @@
 					</Alert>
 				{/if}
 
+				<!-- The Overview shows what it is; a sentence over it would only push it down. -->
 				<PageHead
 					title={page.label!}
-					description={partial && section === "notifications" ? undefined : page.description}
+					description={section === "overview" || (partial && section === "notifications")
+						? undefined
+						: page.description}
 				/>
 
 				{#key `${section}:${epoch}`}
@@ -267,7 +283,7 @@
 							{#snippet art()}<Art scene="server-unread" />{/snippet}
 						</EmptyState>
 					{:else if section === "overview"}
-						<Overview {hostKey} name={server.name} {update} {ownerOnly} />
+						<Overview {hostKey} name={server.name} {update} {ownerOnly} {partial} />
 					{:else if section === "people"}
 						<Frozen frozen={!online}><People {hostKey} name={server.name} /></Frozen>
 					{:else if section === "permissions"}
@@ -336,13 +352,22 @@
 	.head {
 		flex: none;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: 16px;
+		gap: 10px 16px;
 		padding: 4px 28px 14px;
 	}
 	.ident {
+		flex: 1 1 200px;
 		min-width: 0;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
 	}
 	h1 {
 		margin: 0;

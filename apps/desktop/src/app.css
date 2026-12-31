@@ -411,6 +411,11 @@ html.ground-holes .space-wash {
 	}
 }
 
+/* A menu is as tall as its lines, up to the window (the kit caps it at 32rem, which is 416px at our 13px root and hid
+   the last line of the longer ones). */
+.ca-dropdown-content {
+	--ca-menu-max: 100vh;
+}
 /* These Lucide drawings sit high in their box: down to the middle of the menu item's letters (#1531). */
 .ca-dropdown-item :is(.lucide-folder-plus, .lucide-folder-input, .lucide-star) {
 	translate: 0 0.5px;

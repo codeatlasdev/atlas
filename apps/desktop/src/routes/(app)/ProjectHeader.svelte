@@ -73,7 +73,7 @@
 
 	/** A chat is on screen: the pill is the project's services, not that conversation, and says so. */
 	let chatShown = $derived(
-		ws.doc.groups.some((g) => g.worktreeId === p.id && ws.tab(g.activeTab)?.kind === "chat"),
+		ws.doc.groups.some((g) => g.worktreeId === ws.home(p.id) && ws.tab(g.activeTab)?.kind === "chat"),
 	);
 
 	/** Write the detected config as atlas.yaml; the project then reloads as file-backed. */

@@ -1,5 +1,6 @@
 /** What the scenes of the project share: the person's project with agents running, alone or with a crew of its own. */
-import { bootCrew, crewBackend, mate, NOW, task } from "./crew.ts";
+import { docks } from "#lib/stores/docks.svelte.ts";
+import { bootCrew, crewBackend, HOST, mate, NOW, task } from "./crew.ts";
 import { crowdBackend, crowded } from "./crowd.ts";
 
 /** What a press that starts an agent or opens a crewmate's chat asks of the host. */
@@ -111,6 +112,8 @@ export const alone = {
 export const withTeam = {
 	backend: team,
 	setup: async () => {
+		// What the app remembers of last time, so the server's tile has its place before the crew is read.
+		docks.stripServers = [{ key: HOST, name: "harbor" }];
 		await crowded("project");
 		await bootCrew();
 	},

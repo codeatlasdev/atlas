@@ -265,10 +265,13 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	async terminal_create(a) {
 		const w = findWorktree(str(a, "worktree"));
 		const agent = str(a, "agent");
+		// Who runs this may be an agent: the person typing in another copy of the project keeps the pane and the keys.
+		const front = !live().ws.behind(w.id);
 		const t = agent
-			? await live().agents.launch(w.id, agent, { prompt: str(a, "prompt") })
+			? await live().agents.launch(w.id, agent, { prompt: str(a, "prompt"), front })
 			: await live().ws.newTerminal(w.id, {
 					argv: Array.isArray(a.argv) ? (a.argv as string[]) : [],
+					front,
 				});
 		if (!t) throw new Error("could not start the terminal");
 		return termJson(t);
@@ -388,7 +391,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const existing = str(a, "tab") ? browserTab(a) : undefined;
 		if (existing) {
 			await invoke("browser_navigate", { tab: existing.id, url });
-			live().ws.activate(existing.id);
+			if (!live().ws.behind(existing.worktreeId)) live().ws.activate(existing.id);
 			return { tab: existing.id, url };
 		}
 		const w = findWorktree(str(a, "worktree") ?? live().ws.doc.selected ?? undefined);
@@ -403,7 +406,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 
 	async browser_snapshot(a) {
 		const t = browserTab(a);
-		live().ws.activate(t.id);
+		if (!live().ws.behind(t.worktreeId)) live().ws.activate(t.id);
 		return grab(t, "snapshot()");
 	},
 

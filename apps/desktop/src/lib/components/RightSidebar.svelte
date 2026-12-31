@@ -22,6 +22,7 @@
 	import { runCommand, shortcutFor } from "#lib/keymap.svelte.ts";
 	import { revealLabel } from "#lib/keys.ts";
 	import { docks, peek, toggleDock } from "#lib/stores/docks.svelte.ts";
+	import { goTab } from "#lib/shell/navigate.ts";
 	import { liveAgents, portRows, STATE_LABEL } from "#lib/shell/rightPanel.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -48,7 +49,7 @@
 	}
 
 	let tab = $state<"agents" | "ports">("agents");
-	let scope = $state<Scope>("workspace");
+	let scope = $state<Scope>("project");
 	let query = $state("");
 	let sessions = $state.raw<Session[]>([]);
 	let open = $state<string | null>(null);
@@ -80,7 +81,7 @@
 		try {
 			const found = await listSessions({ cwds: roots, query, limit: 400 });
 			if (mine !== askedSessions) return;
-			// What is open in a terminal of this worktree is above, under its own heading.
+			// What is open in a terminal is above, under its own heading.
 			sessions = found.sessions.filter((s) => s.session_id && !live.some((a) => a.tabId === s.open?.pane));
 			sessionsError = "";
 		} catch (e) {
@@ -171,7 +172,11 @@
 	const when = (ts: number) => (void clk.now, ago(ts));
 	const resumeCommandOf = (s: Session) => resumeCommand(s.agent, s.session_id!);
 
-	let live = $derived(w ? liveAgents(ws.doc.tabs, agents.status, w.id) : []);
+	let live = $derived.by(() => {
+		if (!w) return [];
+		const tabs = { workspace: () => ws.tabsOf(w.id), project: () => ws.tabsIn(w.id), all: () => ws.doc.tabs };
+		return liveAgents(tabs[scope](), agents.status);
+	});
 	let rows = $derived(
 		w ? portRows(ports ?? [], store.configs[w.id]?.services ?? [], store.live[w.id]?.services ?? []) : [],
 	);
@@ -227,7 +232,7 @@
 			{#if live.length}
 				<h3 class="head">{m.sidebar_right_running_here()}</h3>
 				{#each live as a (a.tabId)}
-					<button class="row live" data-live-agent={a.tabId} onclick={() => ws.activate(a.tabId)}>
+					<button class="row live" data-live-agent={a.tabId} onclick={() => goTab(a.tabId, false)}>
 						<span class="l1">
 							<AgentGlyph state={a.state} />
 							<span class="agent"><AgentLogo agent={a.agent} size={10} />{a.agent}</span>

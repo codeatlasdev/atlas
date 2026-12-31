@@ -1,0 +1,38 @@
+<script lang="ts">
+	/** The menu of one conversation or terminal: itself, and the copy it runs in. */
+	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
+	import { revealLabel } from "#lib/keys.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { requestClose } from "#lib/shell/closeTab.ts";
+	import { promptDialog } from "#lib/stores/ask.svelte.ts";
+	import { store } from "#lib/stores/projects.svelte.ts";
+	import type { OpenRow } from "#lib/stores/openAgents.ts";
+	import { newChat, newTerminal, openEditor, reveal, toggleStack } from "./copyActions.ts";
+
+	let { a }: { a: OpenRow } = $props();
+
+	const p = $derived(store.projects.find((x) => x.id === a.at));
+
+	async function rename() {
+		const name = await promptDialog(m.workbench_new_tab_menu_rename_tab(), {
+			value: a.name,
+			confirmLabel: m.common_action_rename(),
+		});
+		if (!name) return;
+		a.tab.label = name;
+		a.tab.customLabel = true;
+	}
+</script>
+
+<DropdownMenuItem onclick={rename}>{m.common_action_rename()}</DropdownMenuItem>
+<DropdownMenuItem onclick={() => void newChat(a.at, p?.host)}>{m.project_chat_new()}</DropdownMenuItem>
+<DropdownMenuItem onclick={() => newTerminal(a.at)}>{m.sidebar_row_menu_new_terminal()}</DropdownMenuItem>
+<DropdownMenuItem onclick={() => openEditor(a.at)}>{m.sidebar_row_menu_open_in_editor()}</DropdownMenuItem>
+<DropdownMenuItem onclick={() => reveal(a.at)}>{revealLabel()}</DropdownMenuItem>
+{#if p?.parent}
+	<DropdownMenuItem onclick={() => toggleStack(p)}>
+		{p.running ? m.shell_commands_stop_stack() : m.shell_commands_start_stack()}
+	</DropdownMenuItem>
+{/if}
+<DropdownMenuSeparator />
+<DropdownMenuItem onclick={() => void requestClose([a.tab.id])}>{m.common_action_close()}</DropdownMenuItem>

@@ -10,7 +10,7 @@
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { agentStateLabel } from "#lib/agentState.ts";
 	import { agents, type AgentState } from "#lib/stores/agents.svelte.ts";
-	import { plain } from "#lib/stores/openAgents.ts";
+	import { plain } from "#lib/stores/tabName.ts";
 	import { errText } from "#lib/api.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
 	import { useNow } from "#lib/clock.svelte.ts";

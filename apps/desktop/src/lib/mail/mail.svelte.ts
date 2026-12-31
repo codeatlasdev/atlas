@@ -15,6 +15,8 @@ class Mail {
 	quiet = $state(false);
 	error = $state<string | null>(null);
 	ready = $state(false);
+	/** The first read has ended, well or not. */
+	asked = $state(false);
 	/** The side of the agents view on show; the notice over a terminal opens the messages. */
 	page = $state<"activity" | "messages">("activity");
 	#listening = false;
@@ -52,6 +54,8 @@ class Mail {
 			this.ready = true;
 		} catch (e) {
 			this.error = errText(e);
+		} finally {
+			this.asked = true;
 		}
 	}
 

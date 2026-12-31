@@ -172,7 +172,7 @@ test("a root that cannot be listed says why and can be tried again", async () =>
 test("renaming from the tree retargets the open tabs, also those under a renamed folder", async () => {
 	const { ws } = await import("#lib/stores/workspace.svelte.ts");
 	const worktrees = ws.doc.worktrees;
-	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
 	const renamed = [];
 	host.fsRename = async (from, to) => void renamed.push([from, to]);
 	try {

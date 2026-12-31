@@ -36,6 +36,8 @@ export function tabAt(order: string[], n: number): string | undefined {
 
 /** Enough of a closed tab to reopen it (terminals restart with their argv and cwd). */
 export interface ClosedTab {
+	/** The copy of the project it ran in; absent in what older versions saved (the main checkout). */
+	worktreeId?: string;
 	kind: string;
 	label: string;
 	customLabel?: boolean;
@@ -68,10 +70,24 @@ const REOPENABLE: Record<string, true> = {
 
 export function snapshot(t: Omit<ClosedTab, "index"> & { typed?: true }, index: number): ClosedTab | null {
 	if (!(t.kind in REOPENABLE)) return null;
-	const { kind, label, customLabel, path, url, argv, env, cwd, prNumber, conversation } = t;
+	const { worktreeId, kind, label, customLabel, path, url, argv, env, cwd, prNumber, conversation } = t;
 	// What comes back is the terminal; the agent somebody typed in it does not.
 	const agent = t.typed ? undefined : t.agent;
-	return { kind, label, customLabel, path, url, argv, env, cwd, agent, prNumber, conversation, index };
+	return {
+		worktreeId,
+		kind,
+		label,
+		customLabel,
+		path,
+		url,
+		argv,
+		env,
+		cwd,
+		agent,
+		prNumber,
+		conversation,
+		index,
+	};
 }
 
 /** `stack` with `c` on top, capped at `CLOSED_MAX`. */

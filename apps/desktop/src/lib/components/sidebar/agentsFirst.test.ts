@@ -27,7 +27,6 @@ afterAll(() => {
 	stopNativeSwipe();
 	[ws.doc.worktrees, ws.doc.tabs, store.projects, store.loaded, store.selected, ws.view] = saved;
 	delete agents.status.typed;
-	sidebar.openRest = {};
 });
 
 const project = (id, more = {}) => ({
@@ -41,24 +40,21 @@ const project = (id, more = {}) => ({
 const worktree = (id) => ({
 	id,
 	repoId: "atlas",
-	path: `/${id}`,
+	path: `/trees/${id}`,
 	name: id,
 	isMain: id === "atlas",
-	branch: id,
+	branch: id === "atlas" ? "main" : `feat/${id}`,
 });
 let el;
 let app;
 beforeEach(() => {
-	ws.view = "worktree";
 	ws.view = "worktree";
 	const ids = Array.from({ length: 60 }, (_, i) => `wt-${i + 1}`);
 	store.projects = [project("atlas"), ...ids.map((id) => project(id, { parent: "atlas", branch: id }))];
 	store.loaded = true;
 	store.selected = "atlas";
 	ws.doc.worktrees = ["atlas", ...ids].map(worktree);
-	ws.doc.tabs = [
-		{ id: "typed", worktreeId: "wt-41", kind: "terminal", label: "Terminal", pty: "p", createdAt: 1 },
-	];
+	ws.doc.tabs = [];
 	el = document.createElement("div");
 	document.body.append(el);
 	app = flushSync(() => mount(Sidebar, { target: el }));
@@ -67,62 +63,61 @@ afterEach(() => {
 	unmount(app);
 	el.remove();
 	sidebar.filter = "";
-	sidebar.openRest = {};
+	delete agents.status.typed;
 });
-const typed = (more = {}) =>
-	flushSync(() =>
-		agents.apply("typed", {
-			agent: "omp",
-			state: "working",
-			state_started_at: 5,
-			title: "Fix the button",
-			...more,
-		}),
+const open = (...tabs) =>
+	flushSync(() => {
+		ws.doc.tabs = tabs.map((t) => ({ kind: "terminal", label: "Terminal", createdAt: 1, ...t }));
+	});
+const agent = () => {
+	open(
+		{ id: "typed", worktreeId: "wt-41", pty: "p", agent: "omp" },
+		{ id: "sh", worktreeId: "wt-7", pty: "q" },
 	);
-const rows = () =>
-	[...el.querySelectorAll("nav .nested")].map((r) => r.textContent.replace(/\s+/g, " ").trim());
-const find = (text) => [...el.querySelectorAll("nav button")].find((b) => b.textContent.includes(text));
+	flushSync(() =>
+		agents.apply("typed", { agent: "omp", state: "working", state_started_at: 5, title: "Fix the button" }),
+	);
+};
+const rows = () => [...el.querySelectorAll("nav .work .go")];
+const names = () => rows().map((r) => r.querySelector(".name").textContent);
 
-test("an agent typed in any worktree is the project's first line, and one click opens its terminal", () => {
-	expect(rows().some((r) => r.includes("Fix the button"))).toBe(false);
-	typed();
-	expect(rows()[0]).toContain("Fix the button");
+test("a project lists its conversations and terminals, whichever copy they run in, and no worktree", () => {
+	expect(rows()).toHaveLength(0);
+	expect(el.querySelector("nav").textContent).toContain("Start the first conversation");
+	agent();
+	expect(names()).toEqual(["Fix the button", "Terminal"]);
+	expect(el.querySelector("nav").textContent).not.toContain("wt-59");
+});
+
+test("a press on a row in a worktree brings its tab to the front", () => {
+	agent();
 	const went = [];
 	const activate = ws.activate;
 	ws.view = "agents";
 	ws.activate = (id) => void went.push(id);
 	try {
-		find("Fix the button").click();
+		rows()[1].click();
 		flushSync();
 	} finally {
 		ws.activate = activate;
 	}
-	// Selecting the worktree opens its last tab first; the agent's is the one that stays.
-	expect(went.at(-1)).toBe("typed");
-	expect([ws.view, store.selected]).toEqual(["worktree", "wt-41"]);
-	typed({ state: "idle", ended: true });
-	expect(rows().some((r) => r.includes("Fix the button"))).toBe(false);
+	expect(went.at(-1)).toBe("sh");
+	expect([ws.view, store.selected]).toEqual(["worktree", "wt-7"]);
 });
 
-test("the worktrees nobody uses are one line with their number, which opens them", () => {
-	typed();
-	// The agent, the main checkout and the line for the others: the agent's own worktree is not said twice.
-	expect(rows()).toHaveLength(3);
-	const more = find("60 more worktrees");
-	expect(more.getAttribute("aria-expanded")).toBe("false");
-	flushSync(() => more.click());
-	expect(rows()).toHaveLength(63);
-	flushSync(() => more.click());
-	// A terminal without an agent is in use too, and only its worktree can say so.
-	typed({ state: "idle", ended: true });
-	expect(rows()).toHaveLength(3);
-	expect(rows()[1]).toContain("wt-41");
+test("the filter finds a row by its name, its branch and its folder", () => {
+	agent();
+	for (const [text, found] of [
+		["the button", ["Fix the button"]],
+		["feat/wt-7", ["Terminal"]],
+		["/trees/wt-41", ["Fix the button"]],
+	]) {
+		flushSync(() => (sidebar.filter = text));
+		expect(names()).toEqual(found);
+	}
 });
 
-test("a filter looks in all of them, and finds an agent by its name", () => {
-	typed();
-	flushSync(() => (sidebar.filter = "wt-59"));
-	expect(rows().some((r) => r.includes("wt-59"))).toBe(true);
-	flushSync(() => (sidebar.filter = "the button"));
-	expect(rows()[0]).toContain("Fix the button");
+test("two rows of one name say their branch", () => {
+	open({ id: "a", worktreeId: "wt-1", pty: "p" }, { id: "b", worktreeId: "wt-2", pty: "q" });
+	expect(rows().map((r) => r.querySelector(".at").textContent)).toEqual(["wt-1", "wt-2"]);
 });

@@ -31,6 +31,8 @@ interface DockState {
 	sidebar: boolean;
 	/** The project icons at the bottom of that sidebar are folded away (`SpaceDots`). */
 	spacesCollapsed: boolean;
+	/** The crew servers of last time: their tiles keep their places until the crew is read, so nothing moves. */
+	stripServers: { key: string; name: string }[];
 }
 
 const defaults: DockState = {
@@ -45,6 +47,7 @@ const defaults: DockState = {
 	centered: false,
 	sidebar: true,
 	spacesCollapsed: false,
+	stripServers: [],
 };
 
 function load(): DockState {

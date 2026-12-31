@@ -90,7 +90,7 @@ test("closing every tab of a split leaves the other panes working", async () => 
 		bottomGroup: {},
 		closed: {},
 	});
-	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/tmp/w", name: "w", isMain: true }];
 	ws.select("w");
 	app = mount(PaneTreeHarness, { target, props: { id: "w" } });
 	await settle();
@@ -145,7 +145,7 @@ test("right-click on a tab offers that tab's actions, and Close closes it", asyn
 		bottomGroup: {},
 		closed: {},
 	});
-	ws.doc.worktrees = [{ id: "m", repoId: "r", path: "/tmp/m", name: "m", isMain: true }];
+	ws.doc.worktrees = [{ id: "m", repoId: "m", path: "/tmp/m", name: "m", isMain: true }];
 	ws.select("m");
 	const first = ws.openTab("m", {
 		kind: "editor",

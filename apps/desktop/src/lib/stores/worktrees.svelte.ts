@@ -42,8 +42,9 @@ class Worktrees {
 	/** Mirror registry entries into the workspace model. */
 	sync(projects: ProjectView[]) {
 		const ids = new Set(projects.map((p) => p.id));
+		const back = projects.filter((p) => ws.doc.gone[p.id]).map((p) => p.id);
+		if (back.length) unstash(ws.doc, back);
 		for (const p of projects) {
-			if (ws.doc.gone[p.id]) unstash(ws.doc, p.id);
 			const prev = ws.worktree(p.id);
 			ws.upsertWorktree({
 				id: p.id,
@@ -66,13 +67,12 @@ class Worktrees {
 				plain: p.kind === "folder",
 			});
 			// "Use as project" (or a folder gaining a `.git`) turns a plain folder into a project: it gets its Panel now.
-			if (prev?.plain && p.kind !== "folder" && ws.doc.layouts[p.id]) ws.ensurePanel(p.id);
+			if (prev?.plain && p.kind !== "folder" && ws.doc.layouts[ws.home(p.id)]) ws.ensurePanel(p.id);
 		}
-		for (const w of [...ws.doc.worktrees])
-			if (!ids.has(w.id)) {
-				stash(ws.doc, w.id);
-				ws.removeWorktree(w.id);
-			}
+		const left = ws.doc.worktrees.filter((w) => !ids.has(w.id)).map((w) => w.id);
+		if (!left.length) return;
+		stash(ws.doc, left);
+		for (const id of left) ws.removeWorktree(id);
 	}
 
 	/** Register `repoId`'s worktrees made outside Atlas (`git worktree add`, an agent mid-session). */

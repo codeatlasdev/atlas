@@ -104,9 +104,12 @@ test("Force is what takes the ones with work, and never the locked one", async (
 test("the row says it is being deleted until the removal ends, and cannot be asked twice", async () => {
 	const gate = Promise.withResolvers();
 	slow = gate.promise;
-	const { default: WorktreeRow } = await import("./WorktreeRow.svelte");
+	const { default: WorktreeLine } = await import("../../place/WorktreeLine.svelte");
 	await deleteAll(["clean"]);
-	const row = mount(WorktreeRow, { target: document.body, props: { p: store.projects[1] } });
+	const row = mount(WorktreeLine, {
+		target: document.body,
+		props: { p: store.projects[1], open: [], kept: null, onhover: () => {} },
+	});
 	flushSync();
 	const busy = () => document.querySelector(`[aria-label="${m.sidebar_worktree_row_deleting()}"]`);
 	expect(busy()).toBeNull();

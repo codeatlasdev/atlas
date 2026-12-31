@@ -9,6 +9,7 @@ export function projectsMock(overrides: Record<string, (...args: never[]) => unk
 	const stub = async () => {};
 	return {
 		addProject: stub,
+		addFromDisk: stub,
 		addFolder: stub,
 		showDiscover: stub,
 		addPaths: stub,

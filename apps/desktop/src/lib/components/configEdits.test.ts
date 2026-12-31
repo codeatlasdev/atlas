@@ -42,7 +42,7 @@ beforeAll(() => (EditorView.prototype.focus = () => {}));
 afterAll(() => (EditorView.prototype.focus = realFocus));
 
 test("unsaved atlas.yaml edits survive the component and closing the tab asks first", async () => {
-	ws.doc.worktrees = [{ id: "w", repoId: "r", path: "/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w", repoId: "w", path: "/w", name: "w", isMain: true }];
 	ws.select("w");
 	const tab = ws.openTab("w", { kind: "config", label: "Config" }, leaves(ws.doc.layouts.w)[0]);
 	const show = async () => {

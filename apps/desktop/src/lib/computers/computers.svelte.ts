@@ -13,8 +13,10 @@ class Computers {
 	requests = $state<AccessRequest[]>([]);
 	/** What was chosen before, per project. */
 	remembered = $state<Remembered>();
-	/** The question "add the project on that computer": which computer, and the project it is a copy of. */
-	addThere = $state<{ computer: string; from: string | undefined } | null>(null);
+	/**
+	 * The one "Add project" dialog: where the project is (not said: it asks), and the project it is a copy of.
+	 */
+	addThere = $state<{ computer?: string; from: string | undefined } | null>(null);
 
 	/** The others: with none there is nothing to say about where things are. */
 	get several() {

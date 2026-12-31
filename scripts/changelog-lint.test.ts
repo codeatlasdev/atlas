@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AREAS } from "./changelog-areas.ts";
-import { changelogProblems } from "./changelog-lint.ts";
+import { changelogProblems, commandProblems } from "./changelog-lint.ts";
 import { readNotes } from "./changes.ts";
 
 describe("changelogProblems", () => {
@@ -10,6 +10,20 @@ describe("changelogProblems", () => {
       "- **A.** ([#437](https://github.com/o/r/issues/443)), ([#12](https://github.com/o/r/pull/12))",
     ].join("\n");
     expect(changelogProblems(text)).toEqual([{ line: 2, message: "link labelled #437 points to #443" }]);
+  });
+
+  // The notes of 1.5.0-alpha.34 told people to run `atlas check` and `atlas land`, which answer "There is no command".
+  test("a note that names a command of `atlas work` without `work` is flagged with the right one", () => {
+    const said = commandProblems("**`atlas check` and more.** Run `atlas land --dry-run` or `atlas affected`.");
+    expect(said.map((p) => p.message)).toEqual([
+      "there is no `atlas check`: write `atlas work check`",
+      "there is no `atlas land`: write `atlas work land`",
+      "there is no `atlas affected`: write `atlas work affected`",
+    ]);
+  });
+
+  test("real commands, words of earlier releases and a command that is said to be gone pass", () => {
+    expect(commandProblems("`atlas work check`, `atlas machine queue status`, `atlas wt new`, `atlas dev lab`, `atlas`, `atlas --help`; `atlas self-update` is gone")).toEqual([]);
   });
 
   describe("areas", () => {

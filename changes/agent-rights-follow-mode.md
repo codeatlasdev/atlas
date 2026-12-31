@@ -2,4 +2,5 @@
 section: Changed
 areas: crew, cli
 ---
-What an agent may do with your crewmates now follows the permission mode it runs in.
+**Your agents may do with your crewmates what they may do themselves.** An agent in Bypass acts as you. In any other mode it sees your crewmates and gives them work, and changing a mode, rules, secrets, automations or budgets stays yours.
+Try: Ask an agent in Bypass to give a task to one of your crewmates.

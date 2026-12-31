@@ -125,10 +125,8 @@
 </DropdownMenu>
 
 <style>
-	/* As tall as the window leaves room for (the kit caps it by `--ca-available-height`); when it still scrolls, the
-	   scrollbar stays on screen instead of macOS's hidden overlay one. */
+	/* When the window has no room for all of it, the scrollbar stays on screen instead of macOS's hidden overlay one. */
 	:global(.ca-dropdown-content.newtab-menu) {
-		--ca-menu-max: 100vh;
 		scrollbar-width: auto;
 	}
 	:global(.newtab-menu::-webkit-scrollbar) {

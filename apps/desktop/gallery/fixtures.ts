@@ -22,6 +22,8 @@ const two = (margin: number) =>
 	`<div style="display:flex;font:13px/20px sans-serif"><button style="width:40px;flex:none;position:relative;left:${margin}px">one</button><button>two</button></div>`;
 const layer = (left: number) =>
 	`<div class="ca-floating" data-state="open" style="position:fixed;top:10px;left:${left}px;width:200px;height:20px"></div>`;
+const menu = (height: number) =>
+	`<div class="ca-floating" role="menu" data-state="open" style="position:fixed;top:10px;left:10px;width:200px;height:${height}px;overflow-y:auto"><div role="menuitem" style="height:100px"></div></div>`;
 const TOAST = '<p role="status" style="position:fixed;bottom:8px;left:8px">saved</p>';
 /** Arrives once the dialog is open, in `into`. */
 const later = (into: "body" | "dialog") => `<template data-into="${into}">${TOAST}</template>`;
@@ -56,6 +58,8 @@ export const FIXTURES: Fixture[] = [
 		fault: box("white-space:nowrap;overflow:hidden"),
 		clean: box("white-space:nowrap;overflow:auto"),
 	},
+	// A menu whose last lines are hidden though the window has room for all of them.
+	{ rule: "cut", fault: menu(80), clean: menu(100) },
 	{ rule: "off-line", fault: row(1.5), clean: row(0) },
 	// Beside a name over a second line, the icon is on the middle of the two.
 	{ rule: "off-line", fault: row(8.5), clean: twoLines },

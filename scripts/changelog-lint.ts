@@ -3,13 +3,14 @@
 //   bun scripts/changelog-lint.ts [path/to/CHANGELOG.md] [--json]
 //
 // Exit 1: an entry written under [Unreleased] (the release writes CHANGELOG.md; a change has its own file), a note that
-// cannot be read, a bad `Try:` line, or a `#N` link that points elsewhere. A change to product code with no note is said
+// cannot be read, a bad `Try:` line, a command that does not exist, or a `#N` link that points elsewhere. A change to product code with no note is said
 // and does not fail: a refactor has nothing to tell.
 
 import { dirname, join } from "node:path";
 import { joinNotes, NOTES_DIR, readNotes } from "./changes.ts";
 import { newsProblems } from "./crew-news-data.ts";
 import { resolveBase } from "./lib/base.ts";
+import tree from "../testdata/cli-tree.json";
 
 export type Problem = { line: number; message: string };
 
@@ -22,6 +23,17 @@ function linkProblems(text: string): Problem[] {
 		[...line.matchAll(/\[#(\d+)\]\(https:\/\/github\.com\/[^)\s]+\/(?:issues|pull)\/(\d+)\)/g)]
 			.filter((m) => m[1] !== m[2])
 			.map((m) => ({ line: i + 1, message: `link labelled #${m[1]} points to #${m[2]}` })),
+	);
+}
+
+/** Commands of `atlas work` named without `work`. An older word still runs, and one that is gone may be named to say so. */
+export function commandProblems(text: string): Problem[] {
+	const top = new Set(tree.map((c) => c.name));
+	const work = new Set(tree.find((c) => c.name === "work")!.subcommands.map((c) => c.name));
+	return text.split("\n").flatMap((line, i) =>
+		[...line.matchAll(/`atlas ([a-z][a-z-]*)/g)]
+			.filter(([, word]) => !top.has(word!) && work.has(word!))
+			.map(([, word]) => ({ line: i + 1, message: `there is no \`atlas ${word}\`: write \`atlas work ${word}\`` })),
 	);
 }
 
@@ -66,7 +78,7 @@ if (import.meta.main) {
 			const note = joined.sources.get(p.line);
 			return { file: note ? join(root, note) : path, line: note ? 1 : p.line, message: p.message };
 		}),
-		...notes.flatMap((n) => linkProblems(n.body).map((p) => ({ file: join(root, n.file), line: p.line + 4, message: p.message }))),
+		...notes.flatMap((n) => [...linkProblems(n.body), ...commandProblems(n.body)].map((p) => ({ file: join(root, n.file), line: p.line + 4, message: p.message }))),
 	];
 	const base = resolveBase(root);
 	const warning = base ? missingNote(base.touched) : null;

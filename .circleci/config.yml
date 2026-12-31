@@ -1,0 +1,57 @@
+version: 2.1
+
+# CircleCI does one thing for Atlas: it compiles the macOS binaries of a release on an M4 Pro (GitHub's free Mac has 3 cores
+# and is sometimes not there at all). No secret lives here: release.yml downloads the unsigned binaries, signs, notarizes,
+# packs and publishes them, and compiles them itself when this job delivers nothing (docs/release.md, "Where the macOS
+# binaries are compiled"). Everything else is .github/workflows.
+#
+# It runs for a release tag, for the daily release's candidate and for a rehearsal (`ci/mac-build*`), never for another
+# push: the organization has 30,000 free credits a month for all its projects, and a build takes about 1,660.
+
+jobs:
+  macos-binaries:
+    macos:
+      # The Xcode of GitHub's macos-latest (17F113): the SDK a binary is linked with changes how the app looks.
+      xcode: "26.6"
+    resource_class: m4pro.medium
+    steps:
+      # Publishing the daily release's draft creates its tag, on a commit that was compiled as a candidate.
+      - run:
+          name: A published release is not compiled again
+          command: |
+            if [ -n "${CIRCLE_TAG:-}" ] && curl -fsS -o /dev/null "https://api.github.com/repos/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME/releases/tags/$CIRCLE_TAG"; then
+              echo "$CIRCLE_TAG is already published"
+              circleci-agent step halt
+            fi
+      - checkout
+      - run:
+          name: Rust and Bun, the versions the repository pins
+          command: |
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo 'export PATH="$HOME/.cargo/bin:$HOME/bun-darwin-aarch64:$PATH"' >> "$BASH_ENV"
+            source "$BASH_ENV"
+            curl -fsSL -o "$HOME/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$(cat .bun-version)/bun-darwin-aarch64.zip"
+            unzip -q "$HOME/bun.zip" -d "$HOME"
+            rustup toolchain install
+            rustup target add aarch64-apple-darwin
+            rustc --version
+            bun --version
+            xcodebuild -version
+      - run:
+          name: Compile
+          command: scripts/release-mac-build.sh out
+          no_output_timeout: 20m
+      - store_artifacts:
+          path: out
+
+workflows:
+  macos-release:
+    jobs:
+      - macos-binaries:
+          filters:
+            tags:
+              only: /^v\d+\..*/
+            branches:
+              only:
+                - /^release-candidate\/.*/
+                - /^ci\/mac-build.*/

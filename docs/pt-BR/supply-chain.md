@@ -1,7 +1,7 @@
 ---
 title: "Cadeia de suprimentos e proveniência"
 source: supply-chain.md
-source_sha: "6f8cca0ae57ca6fb7322d59f9cdae7cccab6a123"
+source_sha: "89360306ba934b15f4719273a6ff4b6fc13e4ae4"
 translation: machine
 ---
 
@@ -21,21 +21,21 @@ Esta página é a versão honesta de "quanto você pode confiar em um download d
 | CI com privilégio mínimo | Todo workflow define `permissions: contents: read`; o job `Plan` soma `actions: read` e `pull-requests: read`, o job agregador `CI` não tem nenhuma, e só o job `publish` do `release.yml` sobe o nível (`contents: write`). Todo checkout usa `persist-credentials: false`. Pull requests de forks rodam com um token somente leitura e sem secrets; texto não confiável (o título do pull request) chega aos scripts só por `env`. | `.github/workflows/*.yml` |
 | Proveniência das contribuições | Todo commit precisa de um `Signed-off-by` ([DCO](https://developercertificate.org/)), conferido pelo job `Signed-off-by`. | `.github/workflows/pr.yml`, `scripts/check-dco.ts` |
 | Integridade das versões | Cada arquivo de uma versão tem um `.sha256`, e o `manifest.json` lista o checksum de todos os arquivos. O `atlas update`, o `atlas app` e o instalador verificam o checksum antes de instalar qualquer coisa. | [Instalação](installation.md) |
-| SBOM | O job da versão anexa um SBOM CycloneDX da árvore de dependências da CLI (`atlas-<version>-sbom.cdx.json`) quando o `cargo-cyclonedx` está disponível, e avisa em voz alta quando não está, então uma versão pode sair sem um. | `release.yml` |
+| SBOM | Toda versão traz um SBOM CycloneDX da árvore de dependências da CLI (`atlas-<version>-sbom.cdx.json`), feito com um `cargo-cyclonedx` fixado por sha256; sem ele o build do macOS falha. | `release.yml` |
 | Assinatura de código | macOS: a CLI, o `Atlas.app` e o dmg são assinados com **Developer ID** (hardened runtime, timestamp seguro) e notarizados quando os secrets de assinatura estão configurados, ou ad-hoc (`codesign --sign -`) caso contrário. | `release.yml` |
-| Build hospedado | As versões são geradas em runners hospedados do GitHub a partir da tag; sem secret de longa duração: o job de publicação usa o `GITHUB_TOKEN` da execução. | [Publicar uma versão](release.md) |
+| Build hospedado | As versões são geradas em runners hospedados do GitHub a partir da tag, exceto os binários do macOS, que o CircleCI compila sem nenhum secret e o GitHub assina ([como](release.md#onde-os-binários-do-macos-são-compilados)); sem secret de longa duração: o job de publicação usa o `GITHUB_TOKEN` da execução. | [Publicar uma versão](release.md) |
 | Superfície de rede | O Atlas não faz nenhuma requisição de rede além de verificações e downloads de atualização no GitHub; não há telemetria. O **Atlas Crew** (quando instalado) também chama `push.codeatlas.com.br` para notificações push (só o tipo do evento) e, quando configurado, `api.telegram.org` para a ponte do Telegram. Os dois podem ser desligados: `ATLAS_PUSH_RELAY=off` e deixar o Telegram sem configuração (Configurações → Atlas Crew; `crew_telegram_set`). | [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md) |
 
 ## O que deliberadamente não é afirmado
 
-- **Nenhum nível SLSA.** O Atlas compila em runners hospedados do GitHub a partir da tag e o job `attest` registra uma attestation do GitHub para os assets publicados, mas não afirma nenhum nível SLSA acima do nível 1 de build.
+- **Nenhum nível SLSA.** O Atlas compila em runners hospedados (os do GitHub, e os do CircleCI para os binários do macOS) a partir da tag e o job `attest` registra uma attestation do GitHub para os assets publicados, mas não afirma nenhum nível SLSA acima do nível 1 de build.
 - **A attestation é do que o `publish` reuniu, não do que cada job de build produziu.** O job `attest` roda depois dos jobs de build, sobre o `SHA256SUMS` que o `publish` calculou a partir dos artefatos deles, então prova "esta execução do workflow publicou estes bytes", não "estes bytes foram compilados a partir deste commit". Atestar a saída de cada job de build provaria mais; isso não é feito.
 - **A assinatura Developer ID precisa dos secrets.** Um build sem eles (um fork, ou antes de serem configurados) recebe assinatura ad-hoc, e o Gatekeeper pode pedir confirmação na primeira abertura de um app baixado; um build assinado ainda precisa de uma verificação online para um binário de CLI solto, que não pode receber o ticket de notarização anexado (stapling). O instalador e o `atlas update` baixam com `curl`, que é o caminho que funciona sem aviso.
 - **Não é reproduzível bit a bit.** A assinatura de código e o bundle do macOS embutem timestamps; nada aqui promete que dois builds sejam idênticos byte a byte.
-- **O arquivo de checksums assinado é obrigatório a partir da primeira versão assinada, não antes.** Até lá, `signed_since` fica sem valor e os clientes verificam só o `.sha256` ([docs/release.md](release.md#assinatura-de-versões)). O SBOM é feito no melhor esforço, veja a tabela acima.
+- **O arquivo de checksums assinado é obrigatório a partir da primeira versão assinada, não antes.** Até lá, `signed_since` fica sem valor e os clientes verificam só o `.sha256` ([docs/release.md](release.md#assinatura-de-versões)).
 - **Sem auditoria de terceiros.** As dependências passam pelo `cargo deny`, não são revisadas linha a linha.
 
-Proveniência em uma frase: *compilado em runners hospedados do GitHub a partir da tag, assinado com Developer ID e notarizado no macOS (ad-hoc sem os secrets), com checksum, atestado pelo GitHub e (a partir da primeira versão assinada) com o `SHA256SUMS` assinado offline por um mantenedor.*
+Proveniência em uma frase: *compilado em runners hospedados do GitHub a partir da tag (os binários do macOS, no CircleCI), assinado com Developer ID e notarizado no macOS (ad-hoc sem os secrets), com checksum, atestado pelo GitHub e (a partir da primeira versão assinada) com o `SHA256SUMS` assinado offline por um mantenedor.*
 
 ## Acréscimo à lista de verificação da versão
 
@@ -150,7 +150,7 @@ Feito no `release.yml` (a participação no Apple Developer Program e o certific
 
 ### 11. SBOM
 
-A versão já anexa um SBOM CycloneDX quando a ferramenta instala. Para torná-lo uma garantia, faça a ausência do `cargo-cyclonedx` falhar a versão em vez de apenas avisar. O `cargo-auditable` é uma alternativa que embute a lista de dependências no binário para que o `cargo audit bin` possa varrer um `atlas` instalado; ele não está ligado.
+Feito: toda versão traz um, e o build do macOS falha sem ele. O `cargo-auditable` é uma alternativa que embute a lista de dependências no binário para que o `cargo audit bin` possa varrer um `atlas` instalado; ele não está ligado.
 
 ### 12. Arquivos de comunidade no nível da organização
 

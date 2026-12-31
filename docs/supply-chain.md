@@ -19,21 +19,21 @@ This page is the honest version of "how much can you trust an Atlas download". I
 | Least privilege CI | Every workflow sets `permissions: contents: read`; the `Plan` job adds `actions: read` and `pull-requests: read`, the `CI` aggregate job has none, and only the `publish` job of `release.yml` raises it (`contents: write`). Every checkout uses `persist-credentials: false`. Pull requests from forks run with a read-only token and no secrets; untrusted text (the pull request title) reaches scripts only through `env`. | `.github/workflows/*.yml` |
 | Contribution provenance | Every commit needs a `Signed-off-by` ([DCO](https://developercertificate.org/)), checked by the `Signed-off-by` job. | `.github/workflows/pr.yml`, `scripts/check-dco.ts` |
 | Release integrity | Each release asset has a `.sha256` and `manifest.json` lists the checksum of every file. `atlas update`, `atlas app` and the installer verify the checksum before installing anything. | [Installation](installation.md) |
-| SBOM | The release job attaches a CycloneDX SBOM of the CLI's dependency tree (`atlas-<version>-sbom.cdx.json`) when `cargo-cyclonedx` is available, and warns loudly when it is not, so a release can ship without one. | `release.yml` |
+| SBOM | Every release carries a CycloneDX SBOM of the CLI's dependency tree (`atlas-<version>-sbom.cdx.json`), made with a `cargo-cyclonedx` pinned by sha256; without it the macOS build fails. | `release.yml` |
 | Code signing | macOS: the CLI, `Atlas.app` and the dmg are **Developer ID** signed (hardened runtime, secure timestamp) and notarized when the signing secrets are configured, ad-hoc (`codesign --sign -`) otherwise. | `release.yml` |
-| Hosted build | Releases are built on GitHub-hosted runners from the tag; no long-lived secret: the publish job uses the run's `GITHUB_TOKEN`. | [Releasing](release.md) |
+| Hosted build | Releases are built on GitHub-hosted runners from the tag, except the macOS binaries, which CircleCI compiles without any secret and GitHub signs ([how](release.md#where-the-macos-binaries-are-compiled)); no long-lived secret: the publish job uses the run's `GITHUB_TOKEN`. | [Releasing](release.md) |
 | Network surface | Atlas makes no network request other than update checks and downloads from GitHub; there is no telemetry. **Atlas Crew** (when installed) additionally calls `push.codeatlas.com.br` for push notifications (event kind only) and, when configured, `api.telegram.org` for the Telegram bridge. Both can be disabled: `ATLAS_PUSH_RELAY=off` and leaving Telegram unset (Settings → Atlas Crew; `crew_telegram_set`). | [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md) |
 
 ## What is deliberately not claimed
 
-- **No SLSA level.** Atlas builds on GitHub-hosted runners from the tag and the `attest` job records a GitHub attestation for the published assets, but claims no SLSA level above build level 1.
+- **No SLSA level.** Atlas builds on hosted runners (GitHub's, and CircleCI's for the macOS binaries) from the tag and the `attest` job records a GitHub attestation for the published assets, but claims no SLSA level above build level 1.
 - **The attestation is of what `publish` collected, not of what each build job produced.** The `attest` job runs after the build jobs, over the `SHA256SUMS` that `publish` computed from their artifacts, so it proves "this workflow run published these bytes", not "these bytes were built from this commit". Attesting each build job's own output would prove more; it is not done.
 - **Developer ID signing needs the secrets.** A build without them (a fork, or before they are configured) is ad-hoc signed and Gatekeeper may ask for confirmation on first open of a downloaded app; a signed build still needs one online check for a bare CLI binary, which cannot be stapled. The installer and `atlas update` fetch with `curl`, which is the path that works without a prompt.
 - **Not reproducible bit for bit.** Code signing and the macOS bundle embed timestamps; nothing here promises two builds are byte identical.
-- **The signed checksum file is enforced from the first signed release, not before.** Until then `signed_since` is unset and clients check the `.sha256` only ([docs/release.md](release.md#release-signing)). The SBOM is best effort, see the table above.
+- **The signed checksum file is enforced from the first signed release, not before.** Until then `signed_since` is unset and clients check the `.sha256` only ([docs/release.md](release.md#release-signing)).
 - **No third-party audit.** Dependencies are screened by `cargo deny`, not reviewed line by line.
 
-Provenance in one sentence: *built on GitHub-hosted runners from the tag, Developer ID signed and notarized on macOS (ad-hoc without the secrets), checksummed, attested by GitHub, and (from the first signed release) `SHA256SUMS` signed offline by a maintainer.*
+Provenance in one sentence: *built on GitHub-hosted runners from the tag (the macOS binaries compiled on CircleCI), Developer ID signed and notarized on macOS (ad-hoc without the secrets), checksummed, attested by GitHub, and (from the first signed release) `SHA256SUMS` signed offline by a maintainer.*
 
 ## Release checklist addition
 
@@ -148,7 +148,7 @@ Done in `release.yml` (the Apple Developer Program membership and the Developer 
 
 ### 11. SBOM
 
-The release already attaches a CycloneDX SBOM when the tool installs. To make it a guarantee, make a missing `cargo-cyclonedx` fail the release instead of warning. `cargo-auditable` is an alternative that embeds the dependency list in the binary so `cargo audit bin` can scan an installed `atlas`; it is not wired in.
+Done: every release carries one, and the macOS build fails without it. `cargo-auditable` is an alternative that embeds the dependency list in the binary so `cargo audit bin` can scan an installed `atlas`; it is not wired in.
 
 ### 12. Organization-level community files
 

@@ -37,6 +37,9 @@ env:
   # A build-only run names its files after a throwaway valid prerelease version (the Arch package version is
   # rendered from it) and builds the dispatched commit; a release builds the tag.
   TAG: ${{ inputs.build_only && format('v0.0.0-alpha.{0}', github.run_number) || inputs.tag || github.ref_name }}
+  # Compiled in the job, unlike the tools of scripts/release-tools.ts: the binary its project publishes is linked with musl
+  # and unpacks the Windows SDK 9 to 14 minutes slower (two runs of 2026-12-31).
+  CARGO_XWIN_VERSION: "0.25.0"
   REF: ${{ inputs.build_only && github.sha || inputs.commit || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
 concurrency:
@@ -53,6 +56,7 @@ jobs:
       actions: read
     outputs:
       published: ${{ steps.published.outputs.published }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       # The script comes from the workflow's own ref (main on a dispatch): an older tag may predate it.
       # The whole history: ci-passed.ts compares the tagged commit with its parent (a version bump needs no new run).
@@ -81,6 +85,14 @@ jobs:
           echo "::error::dispatch with tag=vX.Y.Z to publish, or build_only=true to build without publishing"
           exit 1
 
+      - name: The commit that is built
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUILT: ${{ inputs.build_only && github.sha || inputs.commit || inputs.tag || github.ref_name }}
+        run: echo "sha=$(gh api "repos/$REPO/commits/$BUILT" --jq .sha)" >> "$GITHUB_OUTPUT"
+
       - name: Install Bun
         if: ${{ !inputs.build_only }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -93,8 +105,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          COMMIT: ${{ inputs.commit }}
-        run: bun scripts/ci-passed.ts "$REPO" "$(gh api "repos/$REPO/commits/${COMMIT:-$TAG}" --jq .sha)" "$TAG"
+          COMMIT: ${{ steps.commit.outputs.sha }}
+        run: bun scripts/ci-passed.ts "$REPO" "$COMMIT" "$TAG"
 
       # The Crew's "What's new" page is built from the Crew headlines of this version's CHANGELOG.md section: each one a person
       # can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog. `bun run release` checks the
@@ -112,10 +124,58 @@ jobs:
         if: ${{ !inputs.build_only }}
         run: bun scripts/crew-news.ts check "$TAG" --root tagged
 
-  build:
-    name: Build (aarch64-apple-darwin)
+  # CircleCI compiles the macOS binaries from the same push, on an M4 Pro and without a secret (.circleci/config.yml).
+  # This job waits for them on a Linux runner, so no Mac is held meanwhile. Whatever goes wrong there (no machine, no
+  # credits, an outage, a failed build) only means that `build` compiles them itself: it never fails a release.
+  mac-binaries:
+    name: macOS binaries from CircleCI
     needs: gate
     if: ${{ needs.gate.outputs.published != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    outputs:
+      ready: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      # The script comes from the workflow's own ref, like the gate's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Wait for them
+        id: wait
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          if why=$(bun scripts/circleci-mac.ts "$SHA" --out mac); then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "$why"
+          else
+            echo "::notice title=The macOS binaries are compiled on GitHub's Mac::$why"
+          fi
+
+      # Its name ends in .tgz on purpose: `publish` collects every *.tar.gz, and these are not signed.
+      - name: Hand them to the build job
+        id: upload
+        if: ${{ steps.wait.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-unsigned
+          path: mac/atlas-macos-unsigned.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  # Signs, notarizes and packs the macOS binaries: the only job that reads the Apple secrets.
+  build:
+    name: Build (aarch64-apple-darwin)
+    needs: [gate, mac-binaries]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.published != 'true' }}
     # macos-14 was retired by GitHub ("The configuration 'macos-14-arm64-us-default' is not supported", 2026-11-12:
     # the job was cancelled in 1 s and nothing was published). Same Apple-silicon image family as CI.
     runs-on: macos-latest
@@ -128,32 +188,41 @@ jobs:
 
       - uses: ./.github/actions/release-toolchain
 
-      - name: Build
-        run: |
-          # The debug info goes to a .dSYM next to each binary (archived in Package), not into the shipped file (#318).
-          export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
-          cargo build --release --locked --target aarch64-apple-darwin -p atlas-cli
-
-      # CycloneDX SBOM of the CLI's dependency tree (the shipped binary). Skipped, loudly, when the tool is missing.
-      - name: SBOM
-        run: |
-          ATLAS_VERSION=${TAG#v}
-          mkdir -p dist
-          if command -v cargo-cyclonedx >/dev/null || cargo install cargo-cyclonedx --locked; then
-            cargo cyclonedx --manifest-path crates/atlas-cli/Cargo.toml --format json \
-              --target aarch64-apple-darwin --override-filename atlas-cli-sbom
-            # cargo-cyclonedx writes one file per workspace member; keep the CLI's, drop the rest.
-            mv crates/atlas-cli/atlas-cli-sbom.json "dist/atlas-${ATLAS_VERSION}-sbom.cdx.json"
-            rm -f crates/*/atlas-cli-sbom.json
-          else
-            echo "::warning::cargo-cyclonedx is not available: this release has no SBOM"
-          fi
-
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
           no-cache: true
+
+      - name: Take the binaries CircleCI compiled
+        if: ${{ needs.mac-binaries.outputs.ready == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-unsigned
+          path: mac/
+
+      - name: Compile them here
+        if: ${{ needs.mac-binaries.outputs.ready != 'true' }}
+        run: scripts/release-mac-build.sh mac
+
+      # Wherever they were compiled: the commit they name is the one checked out here, and they are stripped (#318).
+      - name: Unpack and check
+        run: |
+          R=target/aarch64-apple-darwin/release
+          mkdir -p "$R" dist
+          rm -rf "$R/atlas.dSYM" "$R/atlas-desktop.dSYM" # links, when they were compiled here
+          tar xzf mac/atlas-macos-unsigned.tgz -C "$R"
+          if [ "$(cat "$R/COMMIT")" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::the macOS binaries were compiled from $(cat "$R/COMMIT"), this release is $(git rev-parse HEAD)"
+            exit 1
+          fi
+          bun scripts/symbols.ts verify-stripped "$R/atlas" "$R/atlas-desktop"
+          bun scripts/symbols.ts verify-dsym "$R/atlas" "$R/atlas-desktop"
+          for b in atlas atlas-desktop; do
+            if [ "$(lipo -archs "$R/$b")" != arm64 ]; then echo "::error::$b is not arm64"; exit 1; fi
+          done
+          mv "$R/sbom.cdx.json" "dist/atlas-${TAG#v}-sbom.cdx.json"
+          bun scripts/release-tools.ts cargo-tauri
 
       # Developer ID signing and notarization (docs/release.md, "macOS signing and notarization"). On when all six
       # secrets exist (MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGNING_IDENTITY, APPLE_API_KEY_ID,
@@ -214,35 +283,12 @@ jobs:
           printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/notary.p8"
           echo "developer-id=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build desktop app
-        run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
-          (cd apps/desktop && bun install --frozen-lockfile)
-          export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
-          (cd crates/atlas-desktop && cargo tauri build --target aarch64-apple-darwin --no-bundle --ci)
-
-      # The shipped binaries carry no debug info (#318): the .dSYMs rustc wrote next to them are the symbols (archived in
-      # Package). Taken out BEFORE the app bundle is packed, so the .app, the .dmg and the CLI tarball all hold the
-      # stripped copy. `strip -S` keeps the symbol names and the Mach-O UUID the .dSYM is matched by.
-      - name: Strip binaries and check
-        run: |
-          R=target/aarch64-apple-darwin/release
-          for b in atlas atlas-desktop; do
-            echo "before: $(wc -c < "$R/$b") bytes $R/$b"
-            strip -S "$R/$b"
-          done
-          ls -ld "$R"/*.dSYM || true
-          bun scripts/symbols.ts verify-stripped "$R/atlas" "$R/atlas-desktop"
-          dwarfdump --uuid "$R/atlas" "$R/atlas-desktop" || true
-          ls -l "$R/atlas" "$R/atlas-desktop"
-
       # With the Developer ID on, Tauri signs Atlas.app (hardened runtime, crates/atlas-desktop/Entitlements.plist) and the
       # dmg with APPLE_SIGNING_IDENTITY, then notarizes and staples the app (APPLE_API_KEY / APPLE_API_ISSUER /
       # APPLE_API_KEY_PATH). The variables are exported only then: Tauri reads an empty APPLE_SIGNING_IDENTITY as an
       # identity named "", which would break the ad-hoc build. Tauri 2.11's codesign call has no --timestamp and codesign
       # adds none by default (measured: no `Timestamp=` in `codesign -dvv`), but notarization refuses a signature without
       # a secure timestamp; a `codesign` first on PATH that adds the flag makes Tauri's signatures notarizable.
-      # Signing happens in this step, on the binaries Strip already took the debug info from.
       # The app carries the CLI of the same build (Contents/MacOS/atlas), so a person who only drags the .dmg has one.
       # It is signed first, on its own (Entitlements-cli.plist), and the app's signature seals it: the tarball and the
       # app hold the same bytes.
@@ -343,15 +389,9 @@ jobs:
           cp target/aarch64-apple-darwin/release/atlas dist/
           chmod +x dist/atlas
           # The release's symbols: the .dSYM bundles, named by the build's UUID inside (`atlas version` prints it).
-          if ls -d target/aarch64-apple-darwin/release/*.dSYM >/dev/null 2>&1; then
-            (cd target/aarch64-apple-darwin/release && tar czf "$OLDPWD/dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" ./*.dSYM)
-            # From inside dist/: the .sha256 names the file, not dist/<file> (`shasum -c` runs next to the file).
-            (cd dist && shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz.sha256")
-            echo "symbols archive:"; tar tzf "dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" | head -8
-            ls -l dist/ "${BUNDLE:-target/aarch64-apple-darwin/release/bundle}"/dmg/*.dmg 2>/dev/null || true
-          else
-            echo "::warning::no .dSYM was produced: this release has no symbols for macOS"
-          fi
+          (cd target/aarch64-apple-darwin/release && tar czf "$OLDPWD/dist/atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" atlas.dSYM atlas-desktop.dSYM)
+          # From inside dist/: the .sha256 names the file, not dist/<file> (`shasum -c` runs next to the file).
+          (cd dist && shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin-symbols.tar.gz.sha256")
           cd dist
           tar czf "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz" atlas
           shasum -a 256 "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz" > "atlas-${ATLAS_VERSION}-aarch64-apple-darwin.tar.gz.sha256"
@@ -413,7 +453,7 @@ jobs:
       # compiles nothing).
       - name: Build desktop app
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
+          bun scripts/release-tools.ts cargo-tauri
           (cd apps/desktop && bun install --frozen-lockfile)
           (cd crates/atlas-desktop && cargo tauri build --ci --no-bundle)
 
@@ -573,13 +613,13 @@ jobs:
 
       - name: Build CLI
         run: |
-          command -v cargo-xwin >/dev/null || cargo install cargo-xwin --locked
+          cargo install cargo-xwin --version "$CARGO_XWIN_VERSION" --locked
           cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p atlas-cli
 
       # Only the app binary here (--no-bundle): the NSIS installer is packed later, from the signed files.
       - name: Build desktop app
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
+          bun scripts/release-tools.ts cargo-tauri
           (cd apps/desktop && bun install --frozen-lockfile)
           (cd crates/atlas-desktop && cargo tauri build --ci --runner cargo-xwin \
             --target x86_64-pc-windows-msvc --no-bundle)
@@ -721,7 +761,7 @@ jobs:
       # --config adds the CLI next to the app only here, so a plain `cargo build` never needs it.
       - name: Bundle installer
         run: |
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
+          bun scripts/release-tools.ts cargo-tauri
           (cd crates/atlas-desktop && cargo tauri bundle --ci \
             --target x86_64-pc-windows-msvc --bundles nsis \
             --config '{"bundle":{"resources":{"../../target/x86_64-pc-windows-msvc/release/atlas.exe":"atlas.exe"}}}')
@@ -804,7 +844,7 @@ jobs:
 
       - name: Build Atlas-Setup
         run: |
-          command -v cargo-xwin >/dev/null || cargo install cargo-xwin --locked
+          cargo install cargo-xwin --version "$CARGO_XWIN_VERSION" --locked
           T=x86_64-pc-windows-msvc
           NSIS="$(ls "$PWD"/payload/*-setup.exe)"
           ATLAS_SETUP_PAYLOAD="$NSIS" cargo xwin build --release --locked --target "$T" -p atlas-setup
@@ -1180,6 +1220,8 @@ jobs:
   verify-macos:
     name: Verify macOS
     needs: build
+    # Explicit: without an `if`, a mac-binaries job that timed out would skip this one too, although `build` went on.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:

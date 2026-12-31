@@ -4,6 +4,10 @@ run-name: Deploy CLI release ${{ github.ref_name }}
 # Releases `atlas-deploy` alone (crates/atlas-deploy, its own version): pushed tag `deploy-vX.Y.Z`, or by hand on any
 # ref (the draft then gets the tag of the crate's version when it is published). Static musl binaries for Linux x64 and
 # arm64, their checksums and attestation, as a draft. It never becomes "Latest": that is Atlas's own release.
+#
+# To release: raise the version in crates/atlas-deploy/Cargo.toml, `gh workflow run deploy-release.yml --ref main`, try the
+# draft, then `gh release edit deploy-vX.Y.Z --draft=false --latest=false`. Publishing creates the tag, which starts this
+# workflow again: `new` sees the release and builds nothing.
 on:
   push:
     tags: ["deploy-v*"]
@@ -20,8 +24,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  new:
+    name: Is it published already
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ] && [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft 2> /dev/null)" = false ]; then
+            echo "::notice::$TAG is already published: nothing to build"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.target }})
+    needs: new
+    if: ${{ needs.new.outputs.build == 'true' }}
     strategy:
       matrix:
         include:

@@ -26,14 +26,7 @@ import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { notPassed, pageKey, recordPass } from "./resume.ts";
 import { isKept } from "./typed.ts";
-import {
-	destructive,
-	judgeFrames,
-	NARROW,
-	STATES,
-	WIDE,
-	type State,
-} from "./states.ts";
+import { destructive, judgeFrames, NARROW, STATES, WIDE, type State } from "./states.ts";
 import { serve } from "./site.ts";
 import { SITE } from "./vite.config.ts";
 import { applyWaivers, verdict } from "./waivers.ts";
@@ -70,9 +63,7 @@ const app = join(import.meta.dirname, "..");
 const repo = join(app, "../..");
 const out = join(app, "ui-out");
 /** Pages at once, over all scenes. Each can hold a core: three leave a desk machine usable, CI's Mac has three in all. */
-const PARALLEL =
-	Number(process.env.GALLERY_PARALLEL) ||
-	Math.max(1, Math.min(3, availableParallelism() - 1));
+const PARALLEL = Number(process.env.GALLERY_PARALLEL) || Math.max(1, Math.min(3, availableParallelism() - 1));
 /** Pages of its own a state gets before a browser that does not answer is a failure. */
 const ATTEMPTS = 3;
 const MARKER = "gallery-marker-";
@@ -120,19 +111,12 @@ class Run {
 		/** What the `happy` page of this scene read, in English. */
 		private english: Set<string>,
 	) {
-		page.onError((text) =>
-			this.logging.push(text.then((t) => void this.errors.push(t))),
-		);
+		page.onError((text) => this.logging.push(text.then((t) => void this.errors.push(t))));
 	}
 
 	private url = () => `${this.base}?scene=${this.scene}&state=${this.state}`;
 
-	async add(
-		rule: Finding["rule"],
-		selector: string,
-		source: string,
-		detail: string,
-	) {
+	async add(rule: Finding["rule"], selector: string, source: string, detail: string) {
 		const key = `${rule}|${selector}|${source}|${rule === "text-lost" ? detail : ""}`;
 		if (this.reported.has(key)) return;
 		this.reported.add(key);
@@ -143,9 +127,7 @@ class Run {
 			() => "",
 		);
 		const file =
-			source && !source.startsWith("apps/")
-				? `apps/desktop/${source.replace(/^\.\.\//, "")}`
-				: source;
+			source && !source.startsWith("apps/") ? `apps/desktop/${source.replace(/^\.\.\//, "")}` : source;
 		this.findings.push({
 			scene: this.scene,
 			state: this.state,
@@ -158,10 +140,7 @@ class Run {
 	}
 
 	/** A press (click, focus, right click) and then an answer from the page, within `PRESS_MS`. */
-	private async answered<R>(
-		target: Target,
-		press: () => Promise<R>,
-	): Promise<R> {
+	private async answered<R>(target: Target, press: () => Promise<R>): Promise<R> {
 		const late = Promise.withResolvers<never>();
 		const timer = setTimeout(() => late.reject(new Frozen(target)), PRESS_MS);
 		const answer = async () => {
@@ -191,14 +170,9 @@ class Run {
 
 	/** Rule 1: no error card, no console error. */
 	async healthy(after: string) {
-		const crashes = await this.page.evaluate(() =>
-			window.__gallery.crashes.splice(0),
-		);
+		const crashes = await this.page.evaluate(() => window.__gallery.crashes.splice(0));
 		// Said after every step: a press may be the first to call a command.
-		for (const c of await this.page.evaluate(
-			() => window.__gallery.fake.unmocked,
-		))
-			this.unmocked.add(c);
+		for (const c of await this.page.evaluate(() => window.__gallery.fake.unmocked)) this.unmocked.add(c);
 		await Promise.all(this.logging.splice(0));
 		// The app's own list of notices that are not errors; WebKit echoes an uncaught one with no text at all.
 		const errors = await this.page.evaluate(
@@ -210,11 +184,8 @@ class Run {
 			["console", errors],
 		] as const)
 			for (const text of list) {
-				const at = text.match(
-					/(src\/[\w./()-]+\.(?:svelte|ts))(?:\?[^:]*)?:(\d+)/,
-				);
-				const message =
-					rule === "crash" ? text.split("\n")[0] : text.trim().slice(0, 300);
+				const at = text.match(/(src\/[\w./()-]+\.(?:svelte|ts))(?:\?[^:]*)?:(\d+)/);
+				const message = rule === "crash" ? text.split("\n")[0] : text.trim().slice(0, 300);
 				await this.add(rule, after, at ? `${at[1]}:${at[2]}` : "", message);
 			}
 		return !crashes.length;
@@ -227,20 +198,14 @@ class Run {
 	}
 
 	private press = async (i: number, list: "controls" | "fields") =>
-		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [
-			i,
-			list,
-		] as const))!;
+		(await this.page.element(([i, list]) => window.__gallery[list]()[i], [i, list] as const))!;
 
 	async run() {
 		// Not `fresh`: the frames of this first load are judged with their motion.
 		await open(this.page, this.url());
-		if (process.env.GALLERY_PICTURES)
-			await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
+		if (process.env.GALLERY_PICTURES) await this.page.screenshot(join(out, this.scene, `${this.state}.png`));
 		// One shift moves everything under it: the first of each kind speaks for all.
-		const jumps = judgeFrames(
-			await this.page.evaluate(() => window.__gallery.frames),
-		);
+		const jumps = judgeFrames(await this.page.evaluate(() => window.__gallery.frames));
 		await this.page.evaluate(() => {
 			window.__gallery.stopFrames();
 			window.__gallery.still();
@@ -250,15 +215,12 @@ class Run {
 			if (!all.length) continue;
 			const [f] = all;
 			const source = f.anchor?.match(/ (\S+:\d+)$/)?.[1] ?? "";
-			const selector =
-				f.anchor?.slice(0, f.anchor.length - source.length).trim() ?? "scene";
+			const selector = f.anchor?.slice(0, f.anchor.length - source.length).trim() ?? "scene";
 			const more = all.length > 1 ? ` (and ${all.length - 1} more)` : "";
 			await this.add(rule, selector, source, f.detail + more);
 		}
 		if (!(await this.healthy("on load"))) return;
-		for (const f of await this.page.evaluate(() =>
-			window.__gallery.cardStrips(),
-		))
+		for (const f of await this.page.evaluate(() => window.__gallery.cardStrips()))
 			await this.add("empty-strip", f.selector, f.source, f.detail);
 		await this.translated();
 		await this.wayOut();
@@ -266,23 +228,17 @@ class Run {
 		if (this.state === "happy") await this.typed();
 		if (["happy", "pt-BR", "narrow"].includes(this.state)) {
 			await this.fresh();
-			for (const f of await this.page.evaluate(() =>
-				window.__gallery.movedByNotice(),
-			))
+			for (const f of await this.page.evaluate(() => window.__gallery.movedByNotice()))
 				await this.add("moved-by-notice", f.selector, "", f.detail);
 			// The narrow state has Reduce motion on.
 			await this.fresh();
-			for (const f of await this.page.evaluate(() =>
-				window.__gallery.keptStart(),
-			))
+			for (const f of await this.page.evaluate(() => window.__gallery.keptStart()))
 				await this.add("answer-start", f.selector, "", f.detail);
 		}
 		// What a control does depends on there being data, none, or a refusal, and on whether it fits. Words and
 		// timing change none of that.
-		if (["happy", "empty", "reject", "narrow"].includes(this.state))
-			await this.controls();
-		if (["happy", "long", "pt-BR", "pseudo", "narrow"].includes(this.state))
-			await this.layout();
+		if (["happy", "empty", "reject", "narrow"].includes(this.state)) await this.controls();
+		if (["happy", "long", "pt-BR", "pseudo", "narrow"].includes(this.state)) await this.layout();
 	}
 
 	private async judgeLayout() {
@@ -299,9 +255,7 @@ class Run {
 		// Layers are opened in the languages a person reads long words in: pt-BR (wide and narrow), the 45 letter word
 		// and the pseudo-locale. English is judged as drawn.
 		if (this.state === "happy") return;
-		const total = await this.page.evaluate(
-			() => window.__gallery.controls().length,
-		);
+		const total = await this.page.evaluate(() => window.__gallery.controls().length);
 		// A plain button may open a dialog: pressed once, in the narrow window.
 		const press = this.state === "narrow";
 		let dirty = false;
@@ -311,9 +265,7 @@ class Run {
 			window.__gallery.controls().map((e) => {
 				const d = window.__gallery.describe(e);
 				// One per third of the window: a menu that fits from the top row may not fit from a middle one.
-				const band = Math.floor(
-					(3 * e.getBoundingClientRect().y) / innerHeight,
-				);
+				const band = Math.floor((3 * e.getBoundingClientRect().y) / innerHeight);
 				return `${e.tagName} ${e.className} ${d.source} ${band}`;
 			}),
 		);
@@ -325,9 +277,7 @@ class Run {
 				tried.add(`${how} ${kinds[i]}`);
 				const element = await this.press(i, "controls");
 				if (!element) continue;
-				const target = await element.evaluate((e) =>
-					window.__gallery.describe(e as Element),
-				);
+				const target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 				const [opens, disabled, tip] = await element.evaluate((e) => [
 					e.hasAttribute("aria-haspopup") || e.hasAttribute("aria-expanded"),
 					e.matches(":disabled, [aria-disabled='true']"),
@@ -337,19 +287,14 @@ class Run {
 				if (how === "focus" && !tip) continue;
 				if (how === "press" && (disabled || !(press || opens))) continue;
 				const before = await count();
-				const page = await this.page.evaluate(() =>
-					window.__gallery.signature(),
-				);
+				const page = await this.page.evaluate(() => window.__gallery.signature());
 				// No focus before a right click: the pointer leaves the row for the menu, and what shows only on hover is
-				// gone again, which is when a menu hanging from it lands outside the window.
+				// gone again, which is when a menu hanging from it lands outside the window. A pointer is always inside it.
 				if (how === "focus")
-					await this.answered(target, () =>
-						element.evaluate((e) => (e as HTMLElement).focus()),
-					);
+					await this.answered(target, () => element.evaluate((e) => (e as HTMLElement).focus()));
 				else if (how === "context") {
 					const taken = await this.answered(target, () =>
 						element.evaluate((e) => {
-							// A pointer is always inside the window.
 							e.scrollIntoView({ block: "nearest", inline: "nearest" });
 							const r = e.getBoundingClientRect();
 							return !e.dispatchEvent(
@@ -379,8 +324,7 @@ class Run {
 				await settle();
 				dirty =
 					(await count()) !== before ||
-					(await this.page.evaluate(() => window.__gallery.signature())) !==
-						page;
+					(await this.page.evaluate(() => window.__gallery.signature())) !== page;
 			}
 	}
 
@@ -393,16 +337,8 @@ class Run {
 		}));
 		for (const text of phrases)
 			if (this.state === "happy") this.english.add(text);
-			else if (
-				this.english.has(text) &&
-				text.match(/\p{L}{2,}/gu)!.some((word) => !given.includes(word))
-			)
-				await this.add(
-					"untranslated",
-					text,
-					"",
-					"the pt-BR page shows the English words",
-				);
+			else if (this.english.has(text) && text.match(/\p{L}{2,}/gu)!.some((word) => !given.includes(word)))
+				await this.add("untranslated", text, "", "the pt-BR page shows the English words");
 	}
 
 	/** Rule 2: an overlay closes, or asks; a refused screen still has something to press. */
@@ -410,61 +346,35 @@ class Run {
 		const { dialogs, overlay, usable } = await this.page.evaluate(() => ({
 			dialogs: window.__gallery.dialogs(),
 			overlay: window.__gallery.overlay,
-			usable: window.__gallery
-				.controls()
-				.some((e) => !window.__gallery.describe(e).disabled),
+			usable: window.__gallery.controls().some((e) => !window.__gallery.describe(e).disabled),
 		}));
 		if (!overlay) {
 			if (this.state === "reject" && !usable)
-				await this.add(
-					"way-out",
-					"scene",
-					"",
-					"nothing to retry or leave with after a refused answer",
-				);
+				await this.add("way-out", "scene", "", "nothing to retry or leave with after a refused answer");
 			return;
 		}
 		if (!dialogs) return;
 		await this.page.press("Escape");
 		await this.page.evaluate(() => window.__gallery.settle());
-		if (
-			(await this.page.evaluate(() => window.__gallery.dialogs())) === dialogs
-		)
-			await this.add(
-				"way-out",
-				"dialog",
-				"",
-				"Escape neither closes it nor asks",
-			);
+		if ((await this.page.evaluate(() => window.__gallery.dialogs())) === dialogs)
+			await this.add("way-out", "dialog", "", "Escape neither closes it nor asks");
 		await this.healthy("after Escape");
 		await this.fresh();
 	}
 
 	/** Rule 3: typed words survive leaving, coming back and a refused submit. */
 	private async typed() {
-		for (const after of [
-			"leaving and coming back",
-			"a project refresh",
-			"a refused submit",
-		]) {
+		for (const after of ["leaving and coming back", "a project refresh", "a refused submit"]) {
 			await this.fresh();
-			const count = await this.page.evaluate(
-				() => window.__gallery.fields().length,
-			);
+			const count = await this.page.evaluate(() => window.__gallery.fields().length);
 			if (!count) return;
 			const typed: { text: string; target: Target }[] = [];
 			for (let i = 0; i < count; i++) {
 				const field = await this.press(i, "fields");
-				const target = await field.evaluate((e) =>
-					window.__gallery.describe(e as Element),
-				);
+				const target = await field.evaluate((e) => window.__gallery.describe(e as Element));
 				// A field that holds a number rightly refuses words: type another number.
-				const current = await field.evaluate(
-					(e) => (e as HTMLInputElement).value,
-				);
-				const text = /^\d+$/.test(current)
-					? String(Number(current) + 1)
-					: MARKER + i;
+				const current = await field.evaluate((e) => (e as HTMLInputElement).value);
+				const text = /^\d+$/.test(current) ? String(Number(current) + 1) : MARKER + i;
 				const off = () =>
 					this.page.evaluate(() =>
 						window.__gallery
@@ -481,20 +391,14 @@ class Run {
 					const still = new Set((await off()).map((d) => d.selector));
 					for (const d of inside)
 						if (!still.has(d.selector))
-							await this.add(
-								"needs-blur",
-								d.selector,
-								d.source,
-								`stays off until "${target.name}" is left`,
-							);
+							await this.add("needs-blur", d.selector, d.source, `stays off until "${target.name}" is left`);
 				}
 				typed.push({ text, target });
 			}
 			await this.page.evaluate(() => window.__gallery.settle());
 			const overlay = await this.page.evaluate(() => window.__gallery.overlay);
 			if (after === "a project refresh") {
-				if (!(await this.page.evaluate(() => window.__gallery.refresh())))
-					continue;
+				if (!(await this.page.evaluate(() => window.__gallery.refresh()))) continue;
 				await this.page.evaluate(() => window.__gallery.settle());
 			} else if (after === "a refused submit") {
 				const before = await this.page.evaluate(() => {
@@ -503,49 +407,32 @@ class Run {
 				});
 				await (await this.press(0, "fields")).press("Enter");
 				await this.page.evaluate(() => window.__gallery.settle());
-				const sent = await this.page.evaluate(
-					(n) => window.__gallery.fake.calls.length > n,
-					before,
-				);
+				const sent = await this.page.evaluate((n) => window.__gallery.fake.calls.length > n, before);
 				// Not a form: nothing was submitted, so there is nothing to refuse.
 				if (!sent) return;
 			} else if (overlay) {
-				const dialogs = await this.page.evaluate(() =>
-					window.__gallery.dialogs(),
-				);
+				const dialogs = await this.page.evaluate(() => window.__gallery.dialogs());
 				await this.page.press("Escape");
 				await this.page.evaluate(() => window.__gallery.settle());
 				// A question before leaving is the words surviving: answer "no" and they must still be there.
-				if (
-					(await this.page.evaluate(() => window.__gallery.dialogs())) > dialogs
-				) {
+				if ((await this.page.evaluate(() => window.__gallery.dialogs())) > dialogs) {
 					await this.page.press("Escape");
 					await this.page.evaluate(() => window.__gallery.settle());
 				}
 			} else {
 				// Leaving is a click elsewhere: the field loses focus. (`Bun.WebView` types a Tab into it instead.)
-				await this.page.evaluate(() =>
-					(document.activeElement as HTMLElement | null)?.blur(),
-				);
+				await this.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 				await this.page.evaluate(() => window.__gallery.settle());
 				await this.page.evaluate(() => window.__gallery.remount());
 				await this.page.evaluate(() => window.__gallery.settle());
 			}
-			if (
-				overlay &&
-				!(await this.page.evaluate(() => window.__gallery.dialogs()))
-			) {
+			if (overlay && !(await this.page.evaluate(() => window.__gallery.dialogs()))) {
 				await this.page.evaluate(() => window.__gallery.open());
 				await this.page.evaluate(() => window.__gallery.settle());
 			}
 			for (const { text, target } of typed)
 				if (!(await isKept(this.page, text, after === "a refused submit")))
-					await this.add(
-						"text-lost",
-						target.selector,
-						target.source,
-						`typed text is gone after ${after}`,
-					);
+					await this.add("text-lost", target.selector, target.source, `typed text is gone after ${after}`);
 			await this.healthy(`after ${after}`);
 		}
 	}
@@ -555,10 +442,7 @@ class Run {
 		const boxes = await this.page.evaluate(() =>
 			window.__gallery.controls().flatMap((e, i) => {
 				const d = window.__gallery.describe(e);
-				return d.check &&
-					!d.disabled &&
-					!(e as HTMLInputElement).checked &&
-					e.ariaChecked !== "true"
+				return d.check && !d.disabled && !(e as HTMLInputElement).checked && e.ariaChecked !== "true"
 					? [i]
 					: [];
 			}),
@@ -567,10 +451,7 @@ class Run {
 		const names: string[] = [];
 		for (const b of boxes) {
 			const box = await this.press(b, "controls");
-			names.push(
-				(await box.evaluate((e) => window.__gallery.describe(e as Element)))
-					.name,
-			);
+			names.push((await box.evaluate((e) => window.__gallery.describe(e as Element))).name);
 			await box.click(2000);
 		}
 		await this.page.evaluate(() => window.__gallery.settle());
@@ -584,19 +465,13 @@ class Run {
 		after: {
 			dialogs: number;
 			undo: boolean;
-			calls: {
-				cmd: string;
-				args?: Record<string, unknown>;
-				destroys?: boolean;
-			}[];
+			calls: { cmd: string; args?: Record<string, unknown>; destroys?: boolean }[];
 		},
 		row: unknown,
 		ticked: string[],
 	) {
 		if (ticked.length && after.dialogs > dialogsBefore) {
-			const asked = await this.page.evaluate(() =>
-				window.__gallery.dialogText(),
-			);
+			const asked = await this.page.evaluate(() => window.__gallery.dialogText());
 			const missing = ticked.filter((n) => n && !asked.includes(n));
 			if (missing.length)
 				await this.add(
@@ -607,12 +482,7 @@ class Run {
 				);
 		}
 		if (row && ticked.length && after.dialogs < dialogsBefore)
-			await this.add(
-				"ticks-lost",
-				target.selector,
-				target.source,
-				"one row's button closed the ticked list",
-			);
+			await this.add("ticks-lost", target.selector, target.source, "one row's button closed the ticked list");
 		if (!after.undo && after.dialogs <= dialogsBefore)
 			for (const call of after.calls)
 				if (call.destroys || destructive(call.cmd, call.args))
@@ -631,25 +501,18 @@ class Run {
 	/** Rules 4 and 5: every control does something, and none destroys without a question or an Undo. */
 	private async controls() {
 		await this.fresh();
-		const count = await this.page.evaluate(
-			() => window.__gallery.controls().length,
-		);
+		const count = await this.page.evaluate(() => window.__gallery.controls().length);
 		let dirty = false;
 		for (let i = 0; i < count; i++) {
 			if (dirty) await this.fresh();
 			dirty = false;
 			let element = await this.press(i, "controls");
 			if (!element) continue;
-			let target = await element.evaluate((e) =>
-				window.__gallery.describe(e as Element),
-			);
+			let target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 			const key = `${target.selector}|${target.source}`;
-			if (target.chosen || (this.state === "narrow" && this.pressed.has(key)))
-				continue;
+			if (target.chosen || (this.state === "narrow" && this.pressed.has(key))) continue;
 			// What acts on a selection is off until ticked, and a row's button must keep the others' ticks.
-			const row = await element.evaluate((e) =>
-				window.__gallery.rowAction(e as Element),
-			);
+			const row = await element.evaluate((e) => window.__gallery.rowAction(e as Element));
 			let ticked: string[] = [];
 			if (target.disabled || row) {
 				const names = await this.tickAll();
@@ -658,9 +521,7 @@ class Run {
 				if (names) {
 					dirty = true;
 					element = await this.press(i, "controls");
-					target = await element.evaluate((e) =>
-						window.__gallery.describe(e as Element),
-					);
+					target = await element.evaluate((e) => window.__gallery.describe(e as Element));
 				}
 				if (target.disabled) continue;
 			}
@@ -674,10 +535,7 @@ class Run {
 				await this.answered(target, () => element.click(2000));
 			} catch (e) {
 				if (e instanceof Frozen) throw e;
-				await this.dead(
-					target,
-					`cannot be pressed: ${String(e).split("\n")[0]}`,
-				);
+				await this.dead(target, `cannot be pressed: ${String(e).split("\n")[0]}`);
 				dirty = true;
 				continue;
 			}
@@ -695,9 +553,7 @@ class Run {
 					};
 				}, before.calls);
 			const still = (now: Awaited<ReturnType<typeof read>>) =>
-				!now.calls.length &&
-				now.page === before.page &&
-				now.toast === before.toast;
+				!now.calls.length && now.page === before.page && now.toast === before.toast;
 			let after = await read();
 			// A lazy part may be on its way on a busy machine: nothing is called dead before a second of quiet.
 			if (still(after)) {
@@ -705,11 +561,7 @@ class Run {
 				after = await read();
 			}
 			await this.judge(target, before.dialogs, after, row, ticked);
-			if (still(after))
-				await this.dead(
-					target,
-					"pressing it changes nothing and calls nothing",
-				);
+			if (still(after)) await this.dead(target, "pressing it changes nothing and calls nothing");
 			else {
 				dirty = true;
 				this.pressed.add(key);
@@ -740,10 +592,7 @@ function limiter(size: number) {
 }
 
 /** The rules on their fixtures (`fixtures.ts`): what went wrong, if anything, and whether this is a Retina screen. */
-async function selfTest(
-	browser: Browser,
-	base: string,
-): Promise<{ failed: string[]; retina: boolean }> {
+async function selfTest(browser: Browser, base: string): Promise<{ failed: string[]; retina: boolean }> {
 	const tab = await browser.open(WIDE);
 	await tab.goto(`${base}?fixtures`);
 	await tab.waitForGlobal("__fixtures", 60_000);
@@ -756,10 +605,10 @@ async function selfTest(
 			// Each pair on a page of its own: the order things arrive in is part of the fixture.
 			await tab.goto(`${base}?fixtures`);
 			await tab.waitForGlobal("__fixtures", 60_000);
-			const found = await tab.evaluate(
-				([html, then]) => window.__fixtures(html, then),
-				[html, then ?? ""] as const,
-			);
+			const found = await tab.evaluate(([html, then]) => window.__fixtures(html, then), [
+				html,
+				then ?? "",
+			] as const);
 			const rules = [...new Set(found.map((f) => f.rule))].join();
 			if (rules !== want)
 				failed.push(
@@ -804,13 +653,9 @@ async function runScene(
 				} catch (e) {
 					const why = String(e).split("\n")[0];
 					silent = attempt < ATTEMPTS && /did not (answer|appear)/.test(why);
-					if (silent)
-						console.error(`${scene} · ${state}: ${why}; asking again`);
+					if (silent) console.error(`${scene} · ${state}: ${why}; asking again`);
 					else if (e instanceof Frozen) run!.frozen(e.target);
-					else
-						failed.push(
-							`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`,
-						);
+					else failed.push(`${scene} · ${state}: ${why} ${run?.errors.join(" ").slice(0, 300) ?? ""}`);
 				}
 				// A dead browser has nothing to close, and its failure is already said.
 				await tab?.close().catch(() => {});
@@ -819,8 +664,7 @@ async function runScene(
 				for (const c of run?.unmocked ?? []) unmocked.add(c);
 				break;
 			}
-			if (process.env.GALLERY_TIMES)
-				console.error(`${scene} ${state} ${Date.now() - at} ms`);
+			if (process.env.GALLERY_TIMES) console.error(`${scene} ${state} ${Date.now() - at} ms`);
 		});
 	// `happy` first: the other states skip what it already pressed.
 	await one("happy");
@@ -828,9 +672,7 @@ async function runScene(
 	findings.sort(
 		(a, b) =>
 			STATES.indexOf(a.state) - STATES.indexOf(b.state) ||
-			`${a.rule}${a.source}${a.selector}`.localeCompare(
-				`${b.rule}${b.source}${b.selector}`,
-			),
+			`${a.rule}${a.source}${a.selector}`.localeCompare(`${b.rule}${b.source}${b.selector}`),
 	);
 	// The same element in another language is the same fault: the first state speaks, and names the others.
 	const seen = new Map<string, Finding>();
@@ -844,34 +686,25 @@ async function runScene(
 		return !first;
 	});
 	for (const c of unmocked)
-		failed.push(
-			`${scene}: no answer for the command ${c}; add it to the scene's backend`,
-		);
+		failed.push(`${scene}: no answer for the command ${c}; add it to the scene's backend`);
 	return { findings: once, failed };
 }
 
 /** The scenes this run is for: the named ones, the ones the change touches, one shard of them. */
-function pickScenes(
-	positionals: string[],
-	values: { changed?: boolean; shard?: string },
-): string[] {
+function pickScenes(positionals: string[], values: { changed?: boolean; shard?: string }): string[] {
 	const all = readdirSync(join(import.meta.dirname, "scenes"))
 		.filter((f) => f !== "common.ts" && f.endsWith(".ts"))
 		.map((f) => f.slice(0, -3))
 		.sort();
 	const unknown = positionals.filter((p) => !all.includes(p));
-	if (unknown.length)
-		throw new Error(
-			`no such scene: ${unknown.join(", ")} (there are: ${all.join(", ")})`,
-		);
+	if (unknown.length) throw new Error(`no such scene: ${unknown.join(", ")} (there are: ${all.join(", ")})`);
 	let scenes = positionals.length ? positionals : all;
 	// In CI the merge's first parent, locally where the branch left `origin/main`; no base (main) means everything.
 	const base = values.changed ? resolveBase(repo) : undefined;
 	if (base) scenes = changedScenes(app, repo, scenes, base.touched);
 	if (values.shard) {
 		const [i, n] = values.shard.split("/").map(Number);
-		if (!(i >= 1 && i <= n))
-			throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
+		if (!(i >= 1 && i <= n)) throw new Error(`--shard wants i/n, like 1/3, not ${values.shard}`);
 		scenes = scenes.filter((_, at) => at % n === i - 1);
 	}
 	return scenes;
@@ -893,9 +726,7 @@ async function main() {
 	const scenes = pickScenes(positionals, values);
 	if (values["dry-run"]) {
 		console.log(
-			values.json
-				? JSON.stringify({ scenes, states: STATES })
-				: scenes.join("\n") || "no scene to run",
+			values.json ? JSON.stringify({ scenes, states: STATES }) : scenes.join("\n") || "no scene to run",
 		);
 		return 0;
 	}
@@ -937,25 +768,15 @@ async function main() {
 			await close();
 		}
 	}
-	const { open, waived } = applyWaivers(
-		findings,
-		scenes,
-		{ waive: !values["no-waivers"], retina },
-		failed,
-	);
+	const { open, waived } = applyWaivers(findings, scenes, { waive: !values["no-waivers"], retina }, failed);
 	const status = failed.length ? 2 : open.length ? 1 : 0;
 	const seconds = Math.round((Date.now() - started) / 1000);
 	const report = { status, seconds, scenes, findings: open, waived, failed };
-	writeFileSync(
-		join(out, "report.json"),
-		`${JSON.stringify(report, null, "\t")}\n`,
-	);
+	writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, "\t")}\n`);
 	if (values.json) console.log(JSON.stringify(report));
 	else {
 		for (const f of open)
-			console.log(
-				`${f.scene} · ${f.state} · ${f.rule}  ${f.selector}  ${f.source}\n    ${f.detail}`,
-			);
+			console.log(`${f.scene} · ${f.state} · ${f.rule}  ${f.selector}  ${f.source}\n    ${f.detail}`);
 		for (const f of failed) console.log(`could not run: ${f}`);
 		console.log(
 			`${open.length} finding(s), ${waived.length} waived; report and pictures in apps/desktop/ui-out`,
@@ -966,9 +787,7 @@ async function main() {
 
 process.exit(
 	await main().catch((e) => {
-		console.error(
-			`ui:check could not run: ${e instanceof Error ? e.message : e}`,
-		);
+		console.error(`ui:check could not run: ${e instanceof Error ? e.message : e}`);
 		return 2;
 	}),
 );

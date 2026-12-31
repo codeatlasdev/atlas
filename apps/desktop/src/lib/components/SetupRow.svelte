@@ -204,8 +204,6 @@
 		flex: none;
 	}
 	.cmd {
-		/* The code font sits higher in its line than the words beside it. */
-		translate: 0 1px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
 		overflow: hidden;

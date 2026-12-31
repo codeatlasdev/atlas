@@ -8,7 +8,8 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	/** `inset`: a section of the page, with the room the page leaves around it. */
-	let { part, inset, ...props }: { part: Component<any>; inset?: boolean; [prop: string]: unknown } = $props();
+	let { part, inset, ...props }: { part: Component<any>; inset?: boolean; [prop: string]: unknown } =
+		$props();
 	const Part = $derived(part);
 	const shown = $derived(
 		[

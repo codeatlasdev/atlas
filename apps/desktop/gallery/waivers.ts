@@ -29,8 +29,7 @@ export const WAIVERS: Waiver[] = [
 		scene: "code-invite",
 		rule: "moved",
 		file: "InviteDialog.svelte",
-		reason:
-			"the dialog grows from the form into the invite that the press asked for",
+		reason: "the dialog grows from the form into the invite that the press asked for",
 	},
 	{
 		scene: "sidebar-team",
@@ -43,40 +42,35 @@ export const WAIVERS: Waiver[] = [
 		scene: "project-team",
 		rule: "offscreen",
 		file: "RowMore.svelte",
-		reason:
-			"the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
 		sometimes: true,
 	},
 	{
 		scene: "project-crew-closed",
 		rule: "offscreen",
 		file: "RowMore.svelte",
-		reason:
-			"the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
 		sometimes: true,
 	},
 	{
 		scene: "project-crew-off",
 		rule: "offscreen",
 		file: "RowMore.svelte",
-		reason:
-			"the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
 		sometimes: true,
 	},
 	{
 		scene: "project-crew-sees",
 		rule: "offscreen",
 		file: "RowMore.svelte",
-		reason:
-			"the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
 		sometimes: true,
 	},
 	{
 		scene: "project-talk",
 		rule: "offscreen",
 		file: "RowMore.svelte",
-		reason:
-			"the run presses a worktree's menu button while it is below the window, which a person cannot do",
+		reason: "the run presses a worktree's menu button while it is below the window, which a person cannot do",
 		sometimes: true,
 	},
 	{
@@ -107,63 +101,55 @@ export const WAIVERS: Waiver[] = [
 		rule: "untranslated",
 		file: "",
 		selector: "Add the coupon field to the cart and cover it with a test",
-		reason:
-			"the person's own draft, drawn a second time behind the box for its marks",
+		reason: "the person's own draft, drawn a second time behind the box for its marks",
 	},
 	{
 		scene: "chat-slash",
 		rule: "dead-control",
 		file: "AnswerRow.svelte",
-		reason:
-			"the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "chat-slash",
 		rule: "dead-control",
 		file: "WhereChoice.svelte",
-		reason:
-			"the open list stands over what is above the box until the word is taken or Escape is pressed",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "chat-slash-find",
 		rule: "dead-control",
 		file: "WhereChoice.svelte",
-		reason:
-			"the open list stands over what is above the box until the word is taken or Escape is pressed",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "chat-mention",
 		rule: "dead-control",
 		file: "WhereChoice.svelte",
-		reason:
-			"the open list stands over what is above the box until the word is taken or Escape is pressed",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "chat-mention",
 		rule: "dead-control",
 		file: "AnswerRow.svelte",
-		reason:
-			"the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "chat-point",
 		rule: "dead-control",
 		file: "AnswerRow.svelte",
-		reason:
-			"the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
 		sometimes: true,
 	},
 	{
 		scene: "ship-card",
 		rule: "way-out",
 		file: "",
-		reason:
-			"the card stands alone: in the app the changes around it say what git refused and hold the retry",
+		reason: "the card stands alone: in the app the changes around it say what git refused and hold the retry",
 	},
 	{
 		scene: "new-tab-menu",
@@ -177,8 +163,7 @@ export const WAIVERS: Waiver[] = [
 		rule: "dead-control",
 		file: "CaptureViewer.svelte",
 		selector: 'button ""',
-		reason:
-			"the backdrop is pressed beside the picture; the runner presses its middle, where the picture is",
+		reason: "the backdrop is pressed beside the picture; the runner presses its middle, where the picture is",
 	},
 	{
 		scene: "chat-next-mark",
@@ -198,45 +183,39 @@ export const WAIVERS: Waiver[] = [
 		scene: "notices",
 		rule: "way-out",
 		file: "",
-		reason:
-			"the cards stand alone: there is no refused screen behind them to retry or leave",
+		reason: "the cards stand alone: there is no refused screen behind them to retry or leave",
 	},
 	{
 		scene: "changes",
 		rule: "crash",
 		file: "DiffView.svelte",
-		reason:
-			"`git_diff` answers one entry per path (`git_review::merge_by_path` and its tests)",
+		reason: "`git_diff` answers one entry per path (`git_review::merge_by_path` and its tests)",
 	},
 	{
 		scene: "settings-agents",
 		rule: "crash",
 		file: "AgentSettings.svelte",
-		reason:
-			"`agent_list` has one row per id (`agent::registry::customs` drops a repeated one, with tests)",
+		reason: "`agent_list` has one row per id (`agent::registry::customs` drops a repeated one, with tests)",
 	},
 	{
 		scene: "settings-agents",
 		rule: "dead-control",
 		file: "AgentSettings.svelte",
 		selector: "Add command",
-		reason:
-			"in the refused state the refusal's own notice sits over the bottom corner until it is closed",
+		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{
 		scene: "machine",
 		rule: "crash",
 		file: "MachineDrawerBody.svelte",
-		reason:
-			"every list of `machine_report` is unique by construction (map keys and ids, `cmds::machine`)",
+		reason: "every list of `machine_report` is unique by construction (map keys and ids, `cmds::machine`)",
 	},
 	{
 		scene: "checklist",
 		rule: "dead-control",
 		file: "Checklist.svelte",
 		selector: "Add a project",
-		reason:
-			'"Add a project" runs a command the sidebar registers, and this scene does not mount it',
+		reason: '"Add a project" runs a command the sidebar registers, and this scene does not mount it',
 	},
 	{
 		scene: "checklist",
@@ -249,8 +228,7 @@ export const WAIVERS: Waiver[] = [
 		scene: "settings-shell",
 		rule: "crash",
 		file: "ShellLinks.svelte",
-		reason:
-			"`shell_info` lists a fixed set of tools (`shell_env::info`), so none repeats",
+		reason: "`shell_info` lists a fixed set of tools (`shell_env::info`), so none repeats",
 	},
 	{
 		scene: "settings-capture",
@@ -275,16 +253,14 @@ export const WAIVERS: Waiver[] = [
 		scene: "file-compose",
 		rule: "dead-control",
 		file: "ComposeView.svelte",
-		reason:
-			"the empty state also empties the project list, so there is no worktree to run compose in",
+		reason: "the empty state also empties the project list, so there is no worktree to run compose in",
 	},
 	{
 		scene: "crew-recruit",
 		rule: "dead-control",
 		file: "RecruitPanel.svelte",
 		selector: "Something else",
-		reason:
-			'"Something else" puts the focus in the answer box, which already has it when the question opens',
+		reason: '"Something else" puts the focus in the answer box, which already has it when the question opens',
 	},
 	{
 		scene: "crew-recruit",
@@ -314,8 +290,7 @@ export const WAIVERS: Waiver[] = [
 		rule: "dead-control",
 		file: "SetupRow.svelte",
 		selector: "Run now",
-		reason:
-			"in the refused state the refusal's own notice sits over the bottom corner until it is closed",
+		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{
 		scene: "files",
@@ -354,15 +329,8 @@ export function applyWaivers(
 	});
 	if (waive)
 		for (const w of WAIVERS)
-			if (
-				scenes.includes(w.scene) &&
-				!used.has(w) &&
-				!w.sometimes &&
-				(retina || w.rule !== "off-line")
-			)
-				failed.push(
-					`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`,
-				);
+			if (scenes.includes(w.scene) && !used.has(w) && !w.sometimes && (retina || w.rule !== "off-line"))
+				failed.push(`waiver ${w.scene}/${w.rule}/${w.file} matches nothing: delete it (gallery/waivers.ts)`);
 	return { open, waived };
 }
 

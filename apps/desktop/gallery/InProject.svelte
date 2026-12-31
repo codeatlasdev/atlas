@@ -7,7 +7,8 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
-	let { part, ...props }: { part: Component<any>; [prop: string]: unknown } = $props();
+	/** `inset`: a section of the page, with the room the page leaves around it. */
+	let { part, inset, ...props }: { part: Component<any>; inset?: boolean; [prop: string]: unknown } = $props();
 	const Part = $derived(part);
 	const shown = $derived(
 		[
@@ -20,7 +21,9 @@
 	);
 </script>
 
-<Part {...props} />
+<div style:padding={inset ? "16px 24px 32px" : undefined} style:display={inset ? undefined : "contents"}>
+	<Part {...props} />
+</div>
 <!-- The app keeps it mounted beside every page: the worktrees section asks through it. -->
 <DeleteDialog />
 <p hidden data-shown={shown}></p>

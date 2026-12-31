@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { ChevronLeft, ChevronRight, GitBranch } from "@lucide/svelte";
+	import { goProject } from "#lib/place/go.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -20,10 +21,6 @@
 	const tabTitle = $derived(tab ? tabName(tab) : "");
 	const spaceName = $derived(shell.active?.name ?? "");
 
-	/** The project's window as it was left. */
-	function toSpace() {
-		if (shell.active) shell.switchTo(shell.active.id);
-	}
 	/** "Back to Logs" / "Forward to shop › Terminal": says where the arrow goes. */
 	function where(delta: 1 | -1): string {
 		const bare = delta < 0 ? m.common_action_back() : m.shell_chrome_crumbs_forward();
@@ -60,7 +57,7 @@
 			</Tip>
 		</span>{/if}
 	{#if shell.active}
-		<button class="seg space" title={spaceName} onclick={toSpace} style:--c={shell.accent(shell.active.id)}>
+		<button class="seg space" title={spaceName} onclick={goProject} style:--c={shell.accent(shell.active.id)}>
 			<ProjectIcon id={shell.active.id} size={16} /><span class="label">{spaceName}</span>
 		</button>
 	{/if}

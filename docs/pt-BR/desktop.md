@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "d8a57a1d2bbaba039b6dd7d675a6cec74afa46ce"
+source_sha: "dfdfc6cf2d0ebc134d65ebd01b83767cd614183f"
 translation: machine
 ---
 
@@ -227,7 +227,7 @@ O WebKitGTK no Wayland nunca informa que uma janela sem foco, ou em outra área 
 
 Os projetos (checkouts principais) ficam em `~/.atlas/desktop/projects.json`. Adicione-os pelo bloco **+** no fim dos ícones de projeto (**Adicionar projeto…**), pela opção de procurar projetos do mesmo bloco (varre `~/Projetos`, `~/Projects`, `~/code`, `~/dev`) ou com a varredura da primeira execução.
 
-Cada projeto lista as suas **worktrees do git** na página dele (clique no nome do projeto), em **Worktrees (N)**: branch, o que há nela (conversa, alterações sem commit, commits sem push, pull request, stack no ar) e último uso. Primeiro as que têm algo; as outras vêm depois, recolhidas quando são mais de 4, com **Remover as que não têm nada**, que diz quais são e pergunta uma vez. Um clique na linha mostra os arquivos e o git dela; o menu inicia ou para a stack, abre no editor, mostra no gerenciador de arquivos, fixa, renomeia, arquiva, exclui e abre um chat nela. **Nova worktree** (⌘N, ou `+` no projeto) pede um nome (em branco = aleatório), um agente e um primeiro prompt opcional; uma URL de PR ou de issue do GitHub serve como nome. Avançado: nome da branch e ref base. Então o Atlas:
+Cada projeto lista as suas **worktrees do git** na página dele (clique no nome do projeto, na barra lateral ou no cabeçalho), em **Worktrees (N)**: branch, o que há nela (conversa, alterações sem commit, commits sem push, pull request, stack no ar) e último uso. Primeiro as que têm algo; as outras vêm depois, recolhidas quando são mais de 4, com **Remover as que não têm nada**, que diz quais são e pergunta uma vez. Um clique na linha mostra os arquivos e o git dela; o menu inicia ou para a stack, abre no editor, mostra no gerenciador de arquivos, fixa, renomeia, arquiva, exclui e abre um chat nela. **Nova worktree** (⌘N, ou `+` no projeto) pede um nome (em branco = aleatório), um agente e um primeiro prompt opcional; uma URL de PR ou de issue do GitHub serve como nome. Avançado: nome da branch e ref base. Então o Atlas:
 
 1. cria `~/.atlas/worktrees/<repo>/<name>` na branch `<git user>/<name>` a partir de `origin/<default>` (`git worktree add`), registra a base (`branch.<b>.base`) e define `push.autoSetupRemote`; A pasta é a mesma para o app, o `atlas work new`, o celular e o `wt:new` deste repositório; um segundo repositório com o mesmo nome de pasta ganha `<repo>-<id>` (checkouts locais), um nome ocupado ganha `-2` e um volume com menos de 1 GB livre é recusado;
 2. aplica `worktree.shared`, **semeia** os diretórios pesados (`node_modules`, `target`) a partir do checkout principal por clone copy-on-write, para que a instalação e o build sejam incrementais (`worktree.seed`; ignorado, nunca copiado, onde o sistema de arquivos não sabe clonar), e roda o `worktree.setup` do `atlas.yaml` num terminal "Setup" ([configuração](configuration.md#worktree));

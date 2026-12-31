@@ -13,7 +13,11 @@ import { lines, STATES, transform, type State } from "./states.ts";
 const said = console.error.bind(console);
 console.error = (...args: unknown[]) => {
 	if (window.__left) return;
-	said(args.map((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v))).join(" "));
+	said(
+		args
+			.map((v) => (v instanceof Error ? `${v.message}\n${v.stack}` : String(v)))
+			.join(" "),
+	);
 };
 addEventListener("error", (e) => console.error(e.error ?? e.message));
 addEventListener("unhandledrejection", (e) => {
@@ -51,7 +55,9 @@ if (query.has("fixtures")) {
 			piece.hidePopover();
 			piece.showPopover();
 		}
-		for (const t of document.querySelectorAll<HTMLTemplateElement>("template[data-into]"))
+		for (const t of document.querySelectorAll<HTMLTemplateElement>(
+			"template[data-into]",
+		))
 			document.querySelector(t.dataset.into!)!.append(t.content);
 		return probe.layout();
 	};
@@ -59,7 +65,10 @@ if (query.has("fixtures")) {
 	document.body.innerHTML = Object.keys(scenes)
 		.map((f) => f.slice("./scenes/".length, -".ts".length))
 		.flatMap((s) =>
-			STATES.map((t) => `<a style="display:block" href="?scene=${s}&state=${t}">${s} · ${t}</a>`),
+			STATES.map(
+				(t) =>
+					`<a style="display:block" href="?scene=${s}&state=${t}">${s} · ${t}</a>`,
+			),
 		)
 		.join("");
 } else {
@@ -69,11 +78,18 @@ if (query.has("fixtures")) {
 	const media = window.matchMedia.bind(window);
 	window.matchMedia = (q) =>
 		q.includes("prefers-reduced-motion")
-			? Object.defineProperty(media(q), "matches", { value: !q.includes("no-preference") })
+			? Object.defineProperty(media(q), "matches", {
+					value: !q.includes("no-preference"),
+				})
 			: media(q);
 	// The fake answers the module graph's first calls too, so it is there before any app module loads.
 	const handlers: Record<string, unknown> = {};
-	const locale = state === "pseudo" ? "en-XA" : state === "pt-BR" || state === "narrow" ? "pt-BR" : "en";
+	const locale =
+		state === "pseudo"
+			? "en-XA"
+			: state === "pt-BR" || state === "narrow"
+				? "pt-BR"
+				: "en";
 	const fake = installBackend(handlers, state, locale);
 	const { default: scene } = await load();
 	Object.assign(handlers, scene.backend);
@@ -86,13 +102,17 @@ if (query.has("fixtures")) {
 				})
 			: (scene.props ?? {});
 
-	const [{ bootLocale, followLocale }, { isBenign }, { default: Host }, { default: view }] =
-		await Promise.all([
-			import("#lib/i18n/locale.svelte.ts"),
-			import("#lib/errors/report.ts"),
-			import("./Host.svelte"),
-			scene.component(),
-		]);
+	const [
+		{ bootLocale, followLocale },
+		{ isBenign },
+		{ default: Host },
+		{ default: view },
+	] = await Promise.all([
+		import("#lib/i18n/locale.svelte.ts"),
+		import("#lib/errors/report.ts"),
+		import("./Host.svelte"),
+		scene.component(),
+	]);
 	const { openExternalLinks } = await import("#lib/nativeUi.ts");
 	openExternalLinks(document);
 	followLocale(setKitLocale);
@@ -110,12 +130,24 @@ if (query.has("fixtures")) {
 	document.addEventListener(
 		"click",
 		(e) => {
-			if (!(e.target instanceof HTMLInputElement) || e.target.type !== "file") return;
+			if (!(e.target instanceof HTMLInputElement) || e.target.type !== "file")
+				return;
 			e.preventDefault();
 			fake.calls.push({ cmd: "picker:files", args: {} });
 		},
 		true,
 	);
+	// Never the clipboard of the machine that runs this: WebKit refuses it to a window nobody sees, and it is its owner's.
+	const copied = async () =>
+		void fake.calls.push({ cmd: "clipboard:write", args: {} });
+	Object.defineProperty(navigator, "clipboard", {
+		value: {
+			writeText: copied,
+			write: copied,
+			readText: async () => "",
+			read: async () => [],
+		},
+	});
 	// CI's Macs have it on and a desk's usually does not: one state has it everywhere, so both see the same.
 	if (state === "narrow") probe.reduceMotion();
 	const host = mount(Host, {
@@ -129,7 +161,10 @@ if (query.has("fixtures")) {
 				Object.entries(given).map(([k, v]) => [
 					k,
 					k.startsWith("on") && typeof v === "function"
-						? (...args: unknown[]) => (fake.calls.push({ cmd: `prop:${k}`, args: {} }), v(...args))
+						? (...args: unknown[]) => (
+								fake.calls.push({ cmd: `prop:${k}`, args: {} }),
+								v(...args)
+							)
 						: v,
 				]),
 			),
@@ -137,9 +172,15 @@ if (query.has("fixtures")) {
 			oncrash: (e: unknown) => {
 				// A frame around a page (`PageGate`) is not to blame for what the page throws.
 				const blamed = (given.page ?? view) as object;
-				const mark = Object.getOwnPropertySymbols(blamed).find((s) => s.description === "filename");
-				const file = mark ? String((blamed as Record<symbol, unknown>)[mark]) : "";
-				crashes.push(`${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n${file}:1`);
+				const mark = Object.getOwnPropertySymbols(blamed).find(
+					(s) => s.description === "filename",
+				);
+				const file = mark
+					? String((blamed as Record<symbol, unknown>)[mark])
+					: "";
+				crashes.push(
+					`${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n${file}:1`,
+				);
 			},
 		},
 	});
@@ -176,7 +217,10 @@ declare global {
 	interface Window {
 		/** The runner is going to another page: the downloads this one had open fail, which says nothing about it. */
 		__left?: boolean;
-		__fixtures(html: string, then?: string): Promise<ReturnType<typeof probe.layout>>;
+		__fixtures(
+			html: string,
+			then?: string,
+		): Promise<ReturnType<typeof probe.layout>>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;
 			crashes: string[];

@@ -59,7 +59,7 @@
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { openAgents, pastSessions, showAgent } from "#lib/stores/openAgents.ts";
+	import { openAgents, pastSessions, showTab } from "#lib/stores/openAgents.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -133,6 +133,12 @@
 	const waiting = $derived(waitingAgents.length + waitingCrew.length);
 	const idle = $derived(!rows.working.length && !waiting);
 	const first = useFirstRead(() => !anyCrew || !project || originRead(project));
+
+	// What the crew did arrives above the worktrees: they are drawn once it is in, so they never jump.
+	let settled = $state(false);
+	$effect(() => {
+		if (first.done && !(mates.length && crew.boardLoading)) settled = true;
+	});
 
 	let nextOpen = $state(false);
 	let doneOpen = $state(false);
@@ -208,10 +214,10 @@
 	}
 
 	function open(row: Row) {
-		if (row.kind === "agent") return showAgent(row.agent.tab);
+		if (row.kind === "agent") return showTab(row.agent.tab);
 		if (row.kind === "crew") return void crewNav.openChat(row.mate.hostKey, row.mate.crewmate.id, row.taskId);
 		const t = ws.tab(row.entry.tabId);
-		if (t) return showAgent(t);
+		if (t) return showTab(t);
 		if (ws.worktree(row.entry.worktreeId)) toWorkbench(row.entry.worktreeId);
 	}
 
@@ -480,6 +486,9 @@
 								{/each}
 							{/if}
 						</section>
+					{/if}
+					{#if settled && store.projects.some((p) => p.parent === project.id)}
+						<Lazy load={() => import("#lib/place/ProjectWorktrees.svelte")} props={{ project }} />
 					{/if}
 				{/if}
 			</div>

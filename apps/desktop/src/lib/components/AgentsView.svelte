@@ -10,7 +10,7 @@
 	import AgentGlyph from "#lib/components/AgentGlyph.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import type { AgentState } from "#lib/stores/agents.svelte.ts";
-	import { openAgents, pastSessions, plain, showAgent } from "#lib/stores/openAgents.ts";
+	import { openAgents, pastSessions, plain, showTab } from "#lib/stores/openAgents.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -46,7 +46,7 @@
 	/** The tab of a session that is over is closed: the worktree it was about still opens. */
 	function openPlace(e: { tabId: string; worktreeId: string }) {
 		const t = ws.tab(e.tabId);
-		if (t) return showAgent(t);
+		if (t) return showTab(t);
 		if (!ws.worktree(e.worktreeId)) return;
 		ws.view = "worktree";
 		store.selected = e.worktreeId;
@@ -168,7 +168,7 @@
 				<section>
 					<h2>{col.title} <span>{items.length}</span></h2>
 					{#each items as a (a.tab.id)}
-						<button class="line" onclick={() => showAgent(a.tab)}>
+						<button class="line" onclick={() => showTab(a.tab)}>
 							<AgentGlyph state={a.state} />
 							<AgentLogo agent={a.agent} size={16} />
 							<span class="who"><b>{a.name}</b><small>{where(a.at, a.branch, a.unsure)}</small></span>

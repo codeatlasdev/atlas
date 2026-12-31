@@ -107,18 +107,24 @@ test("what is open is shown where it is, and nothing is started", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("a session of another folder goes on there, and one whose folder is gone goes on here", async () => {
+test("a session of another copy of the project takes the empty chat's place and runs in its own folder", async () => {
 	const instead = empty();
 	await goSession(session({ cwd: "/w/shop/apps/web" }), { worktreeId: "cart", instead });
-	expect(ws.selected.id).toBe("shop");
 	expect(opened()[0].cwd).toBe("/w/shop");
-	// The chat that was left stays: nothing took its place.
-	expect(chats()).toContain("empty");
+	expect(chats()).toEqual(["new"]);
+	expect(ws.selected.id).toBe("shop");
 	ws.select("cart");
 	opens = () => ({ conversation: "again" });
-	await goSession(session({ cwd: `${HOME}/deleted`, folder_gone: true }), { worktreeId: "cart", instead });
+	await goSession(session({ cwd: `${HOME}/deleted`, folder_gone: true }), { worktreeId: "cart" });
 	expect(opened()[1].cwd).toBe(`${HOME}/cart`);
 	expect(ws.focusedTab("cart").conversation).toBe("again");
+});
+
+test("a session of another project goes on there, and the empty chat stays where it was", async () => {
+	const instead = empty();
+	await goSession(session({ cwd: "/w/blog" }), { worktreeId: "cart", instead });
+	expect(ws.selected.id).toBe("blog");
+	expect(chats()).toEqual(["empty", "new"]);
 });
 
 test("one that something else is writing in is asked about first, and a refusal opens nothing", async () => {

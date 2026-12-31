@@ -18,7 +18,7 @@
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
-	import { isShown, openAgents } from "#lib/stores/openAgents.ts";
+	import { openAgents, openWork } from "#lib/stores/openAgents.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -26,9 +26,7 @@
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
-	import AgentRow from "./sidebar/AgentRow.svelte";
-	import { computers } from "#lib/computers/computers.svelte.ts";
-	import WorktreeRow from "./sidebar/WorktreeRow.svelte";
+	import WorkList from "./sidebar/WorkList.svelte";
 	import { droppedOn } from "./sidebar/addProject.ts";
 	import LooseFiles from "./sidebar/LooseFiles.svelte";
 	import { dropAction } from "#lib/openPath.ts";
@@ -43,7 +41,7 @@
 		removeProject,
 		showDiscover,
 	} from "./sidebar/projects.ts";
-	import { foldUnused, placeOf, stepLabel } from "./sidebar/model.ts";
+	import { placeOf, stepLabel } from "./sidebar/model.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -54,78 +52,35 @@
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
 		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
+	const open = $derived(openAgents());
+	const work = $derived(openWork(open));
+	/** A project's rows that pass the filter. */
+	const rowsOf = (repoId: string) => work.filter((a) => a.repoId === repoId && sidebar.matchesRow(a));
+	const repoShown = (r: ProjectView) => sidebar.matchesProject(r) || rowsOf(r.id).length > 0;
 	let rest = $derived(
 		repos
-			.filter((r) => r.id !== shell.activeId && (!filtering || sidebar.repoMatches(r)))
+			.filter((r) => r.id !== shell.activeId && (!filtering || repoShown(r)))
 			.map((r) => ({ r, place: placeOf(r, lastActive(r), Date.now()) })),
 	);
 	let others = $derived(rest.filter((x) => x.place === "live").map((x) => x.r));
 	let unused = $derived(rest.filter((x) => x.place === "unused").map((x) => x.r));
-	/** Projects and worktrees whose folder is not there; the open project stays where it is. */
-	let gone = $derived(
-		store.sorted.filter((p) => p.missing && p.id !== shell.activeId && sidebar.matches(p, ws.worktree(p.id))),
-	);
-	let activeKids = $derived(activeRepo ? sidebar.visibleKids(activeRepo.id) : []);
+	/** Projects whose folder is not there; the open one stays where it is, and its worktrees are in its page. */
+	let gone = $derived(repos.filter((p) => p.missing && p.id !== shell.activeId && sidebar.matchesProject(p)));
 	/** "Other projects" is collapsed by default; a filter opens it so matches are never hidden. */
 	let allOpen = $state(false);
 
 	let listOpen = $derived(allOpen || filtering);
-	const open = $derived(openAgents());
 	const needing = $derived(open.filter((a) => a.state === "blocked" || a.state === "waiting").length);
 	const working = $derived(open.filter((a) => a.state === "working").length);
 	const waiting = $derived(needing + crewWaiting.count);
-	const agentShown = $derived(open.some((a) => isShown(a.tab)));
-	/** Agents pass the filter by their own name or by the worktree they work in. */
-	const agentsOf = (repoId: string) =>
-		open.filter(
-			(a) =>
-				a.repoId === repoId &&
-				(!filtering ||
-					a.name.toLowerCase().includes(sidebar.filter.trim().toLowerCase()) ||
-					store.projects.some((p) => p.id === a.at && sidebar.matches(p, ws.worktree(p.id)))),
-		);
-	const byPlace = (list: ReturnType<typeof openAgents>) => {
-		const places = new Map<string, typeof list>([["", []]]);
-		for (const a of list) {
-			const at = store.projects.find((p) => p.id === a.at);
-			const host = computers.elsewhere(at?.computer)?.name ?? at?.host?.replace(/^ssh:/, "") ?? "";
-			places.set(host, [...(places.get(host) ?? []), a]);
-		}
-		return [...places];
-	};
-	/** Worktrees with something of the person's in them: a terminal, an open file, a page. An agent has a line of its own. */
-	const inUse = $derived(
-		new Set(
-			ws.doc.tabs
-				.filter((t) => !t.agent && (t.pty || t.kind === "editor" || t.kind === "browser"))
-				.map((t) => t.worktreeId),
-		),
-	);
-	const used = (p: ProjectView) =>
-		!p.parent ||
-		p.pinned ||
-		p.running ||
-		store.selected === p.id ||
-		!!ws.worktree(p.id)?.unread ||
-		inUse.has(p.id);
-	let hasArchived = $derived(ws.doc.worktrees.some((w) => w.archived));
-	/** Any row survives the filter (drives the "no match" hint). */
-	let visible = $derived(repos.some(sidebar.repoMatches));
+	/** Any project survives the filter (drives the "no match" hint). */
+	let visible = $derived(repos.some(repoShown));
 
 	let refreshing = $state(false);
 	async function refresh() {
 		refreshing = true;
 		await refreshProjects();
 		refreshing = false;
-	}
-
-	function onkeydown(e: KeyboardEvent) {
-		if (!(primaryKey(e) && e.shiftKey && e.key === "Backspace")) return;
-		const sel = Object.keys(sidebar.multi).filter((k) => sidebar.multi[k]);
-		const ids = sel.length ? sel : sidebar.hovered ? [sidebar.hovered] : [];
-		if (!ids.length) return;
-		e.preventDefault();
-		sidebar.askDelete(ids);
 	}
 
 	// Neighbour availability bounds the native swipe: re-push the zones when the spaces change.
@@ -205,12 +160,10 @@
 	);
 </script>
 
-<svelte:window {onkeydown} />
-
 <aside class="sidebar" class:dropping data-tour="sidebar" bind:this={asideEl} use:swipe={spaceSwipe()}>
 	<SideTop
 		bind:filter={sidebar.filter}
-		placeholder={m.sidebar_filter_worktrees()}
+		placeholder={m.sidebar_filter_work()}
 		jumpLabel={m.shell_commands_jump()}
 		onjump={() => onJump?.()}
 	>
@@ -278,6 +231,7 @@
 		</SidePlaces>
 		<LooseFiles />
 		{#if activeRepo}
+			{@const rows = rowsOf(activeRepo.id)}
 			<ProjectHead r={activeRepo} active {onAgent} />
 			<Lazy
 				load={() => import("#lib/place/ProjectPeople.svelte")}
@@ -288,7 +242,7 @@
 						style:height="{peopleRoom(activeRepo.id)}px"
 					></div>{/snippet}
 			</Lazy>
-			{#if !activeRepo.missing && (agentsOf(activeRepo.id).length || activeKids.length)}
+			{#if !activeRepo.missing && (rows.length || !filtering)}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -296,8 +250,8 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
+				<WorkList {rows} repoId={activeRepo.id} empty={store.loaded && !filtering} />
 			{/if}
-			{@render inside(activeRepo.id, activeRepo.missing ? [] : [activeRepo, ...activeKids])}
 			{@render creating(activeRepo.id)}
 		{/if}
 		{#if others.length}
@@ -322,13 +276,7 @@
 			{#if sidebar.openGroups.gone || filtering}
 				<p class="hint">{m.sidebar_group_gone_note()}</p>
 				<button class="clear" onclick={removeAllMissing}>{m.sidebar_group_gone_action()}</button>
-				{#each gone as p (p.id)}
-					{#if p.parent}<WorktreeRow {p} {onAgent} />{:else}<ProjectHead
-							r={p}
-							active={false}
-							{onAgent}
-						/>{/if}
-				{/each}
+				{#each gone as p (p.id)}<ProjectHead r={p} active={false} {onAgent} />{/each}
 			{/if}
 		{/if}
 		<Lazy load={() => import("#lib/place/SidebarCrew.svelte")} props={{ filter: sidebar.filter }} />
@@ -346,46 +294,23 @@
 			<p class="hint">{m.sidebar_no_match({ filter: sidebar.filter.trim() })}</p>
 		{/if}
 	</nav>
-	{#if hasArchived}
-		<div class="archived">
-			<!-- Only with archived worktrees: the box keeps the control's height while it loads. -->
-			<Lazy load={() => import("./sidebar/ShowArchived.svelte")} props={{}}>
-				{#snippet pending()}<div class="archived-pending"></div>{/snippet}
-			</Lazy>
-		</div>
-	{/if}
 	<SidebarFooter />
 </aside>
 
+<!-- Closed, another project still shows what waits for the person or works; open, everything in it. -->
 {#snippet project(r: ProjectView)}
+	{@const open = !!sidebar.openRepos[r.id] || filtering}
 	<ProjectHead {r} active={false} {onAgent} />
-	{@render inside(r.id, sidebar.openRepos[r.id] || filtering ? sidebar.visibleKids(r.id) : [])}
-	{@render creating(r.id)}
-{/snippet}
-
-<!-- Who works in the project comes first, wherever its tab is; then the worktrees in use; the rest is one line. -->
-{#snippet inside(repoId: string, rows: ProjectView[])}
-	{@const { shown, folded } = filtering ? { shown: rows, folded: [] } : foldUnused(rows, used)}
-	<!-- By where they run: this computer first, then each SSH host under its name. -->
-	{#each byPlace(agentsOf(repoId)) as [host, list] (host)}
-		{#if host}<span class="side-title place">{host}</span>{/if}
-		{#each list as a (a.tab.id)}<AgentRow {a} />{/each}
-	{/each}
-	{#each shown as p (p.id)}<WorktreeRow {p} {onAgent} {agentShown} />{/each}
-	{#if folded.length}
-		{@const all = !!sidebar.openRest[repoId]}
-		<button
-			class="item nested side-row rest"
-			aria-expanded={all}
-			onclick={() => (sidebar.openRest[repoId] = !all)}
-		>
-			<span class="glyph"><ChevronRight size={11} class="chev {all ? 'open' : ''}" /></span>
-			{m.sidebar_more_worktrees({ count: folded.length })}
-		</button>
-		{#if all}
-			{#each folded as p (p.id)}<WorktreeRow {p} {onAgent} {agentShown} />{/each}
-		{/if}
+	{#if !r.missing}
+		<WorkList
+			rows={open
+				? rowsOf(r.id)
+				: rowsOf(r.id).filter((a) => a.state === "blocked" || a.state === "waiting" || a.state === "working")}
+			repoId={r.id}
+			empty={open && !filtering}
+		/>
 	{/if}
+	{@render creating(r.id)}
 {/snippet}
 
 {#snippet group(key: "unused" | "gone", label: string, count: number)}
@@ -467,14 +392,7 @@
 		color: var(--ca-text-primary);
 		text-decoration: underline;
 	}
-	.archived {
-		padding: 6px 18px;
-	}
-	.archived-pending {
-		height: var(--ca-space-7);
-	}
-
-	/* Row base shared by the "creating" placeholders and the worktree rows (their hover and selection: side.css). */
+	/* The rows of worktrees being created. */
 	.list :global(.item) {
 		position: relative;
 		display: flex;
@@ -492,36 +410,9 @@
 	.item.creating {
 		color: var(--ca-text-secondary);
 	}
-	.place {
-		margin-left: 30px;
-		padding-block: 4px 2px;
-	}
 	/* The list under the project never gives its room up. */
 	.people-room {
 		flex: none;
-	}
-	.rest {
-		border: 0;
-		background: none;
-		font-family: inherit;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-		text-align: left;
-	}
-	.rest .glyph {
-		position: relative;
-		top: 0.75px;
-	}
-	.rest :global(.chev) {
-		transition: transform var(--dur-fast) var(--ease);
-	}
-	.rest :global(.chev.open) {
-		transform: rotate(90deg);
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.rest :global(.chev) {
-			transition: none;
-		}
 	}
 	/* The name takes its width first; chips beside it give way before it does. */
 	.list :global(.name) {
@@ -540,10 +431,6 @@
 		font-size: 11px;
 		font-weight: 700;
 	}
-	/* On the project's colour the faint one is lost. */
-	.list :global([data-on] .glyph) {
-		color: var(--ca-text-secondary);
-	}
 	.list :global(.branch) {
 		margin-left: 6px;
 		font-size: 10.5px;
@@ -555,8 +442,6 @@
 		font-variant-numeric: tabular-nums;
 		color: var(--ca-text-secondary);
 	}
-	/* `PR #12 · merged`, `ssh:long-host-name`, `+2`: a tag never pushes the name out of the row. It keeps its content up
-	   to a cap and then truncates with an ellipsis. */
 	.list :global(.chip) {
 		flex: 0 8 auto;
 		min-width: 3em;

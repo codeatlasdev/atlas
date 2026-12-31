@@ -4,7 +4,7 @@ import fixture from "#lib/__fixtures__/computers-scene.json";
 import { m } from "#lib/i18n/m.ts";
 import { cannotStart, runOn, type Remembered } from "./runOn.ts";
 import type { Computer } from "./types.ts";
-import { addFailure, BLIP_MS, hostsNotAdded, shownLink, stateView } from "./view.ts";
+import { addFailure, BLIP_MS, otherHosts, shownLink, stateView } from "./view.ts";
 
 const computers = fixture as Computer[];
 const byId = (id: string) => computers.find((c) => c.id === id)!;
@@ -86,8 +86,14 @@ test("another repository with the same name is not the project", () => {
 	expect(r.chosen?.suggestion).toBeUndefined();
 });
 
-test("a saved SSH host is listed until a computer was added by it", () => {
-	expect(hostsNotAdded(["prod", "deploy@prod"], computers)).toEqual(["prod"]);
+// Owner: one machine showed twice, as a server card and as an SSH row.
+test("a saved SSH host is listed apart only while it is no computer and no server", () => {
+	expect(otherHosts(["prod", "deploy@prod"], computers, [])).toEqual(["prod"]);
+	const servers = ["ssh:atlas-crew@router", "iroh:abc", ""];
+	expect(otherHosts(["router", "atlas-crew@router", "deploy@router", "abc"], [], servers)).toEqual([
+		"deploy@router",
+		"abc",
+	]);
 });
 
 test("a refused add says what to do, or keeps what the shell said", () => {

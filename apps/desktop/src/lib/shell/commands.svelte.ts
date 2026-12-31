@@ -392,7 +392,7 @@ function closeCommands(): Command[] {
 			on: PROJECTS,
 			label: () => m.shell_commands_reopen_closed_tab(),
 			run: () => void ws.reopenClosed(ws.selected!.id),
-			when: () => !!ws.selected && !!ws.doc.closed[ws.selected.id]?.length,
+			when: () => !!ws.selected && ws.closedIn(ws.selected.id).length > 0,
 		},
 	]);
 }

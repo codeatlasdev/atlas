@@ -11,7 +11,6 @@
 	"place_computer_off": "computer off",
 	"place_computer_off_since": "since {time}, computer off",
 	"place_computers_connect_ready": "Connect a server that already runs Atlas",
-	"place_computers_more": "More for every server",
 	"place_computers_title": "Computers and servers",
 	"place_done_title": "Done today",
 	"place_first_crewmate": "Create the first one",
@@ -62,5 +61,24 @@
 	"place_this_computer": "This computer",
 	"place_told_your": "{who} told your {agent}",
 	"place_work": "Terminals and chats",
-	"place_working_title": "Working now"
+	"place_working_title": "Working now",
+	"place_worktree_archived": "Archived",
+	"place_worktree_stack": "Stack running",
+	"place_worktrees_empty": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} with nothing in it",
+				"countPlural=*": "{count} with nothing in them"
+			}
+		}
+	],
+	"place_worktrees_remove_empty": "Remove the ones with nothing in them",
+	"place_worktrees_title": "Worktrees"
 }

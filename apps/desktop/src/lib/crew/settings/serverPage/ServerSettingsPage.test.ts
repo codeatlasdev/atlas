@@ -54,6 +54,21 @@ tauriMock("@tauri-apps/api/core", () => ({
 				isolated: false,
 			};
 		if (a.cmd === "crew_plan_usage") return structuredClone(plan);
+		if (a.cmd === "crewmate_tasks") {
+			const where = host === A ? "north" : "south";
+			return {
+				tasks: [
+					{
+						id: "t-run",
+						ts: Date.now() / 1000 - 300,
+						source: "desktop",
+						prompt: `Fix the ${where} cart`,
+						state: "running",
+					},
+				],
+			};
+		}
+		if (a.cmd === "crew_telegram_status") return { configured: host === A, chats: host === A ? 1 : 0 };
 		return {};
 	},
 }));
@@ -72,6 +87,8 @@ await uiKit.useRealKit(
 	"Checkbox",
 	"TextField",
 	"Collapsible",
+	"Tooltip",
+	"DropdownMenu",
 );
 const kit = await import("@codeatlasdev/ui");
 const toasts: string[] = [];
@@ -158,6 +175,11 @@ async function pick(root: ParentNode, trigger: Element, option: string) {
 	await settle();
 }
 const rows = (t: ParentNode) => [...t.querySelectorAll("[data-setting]")].map((r) => r.dataset.setting);
+/** The header's Pause or Resume: what it says, whether it is off, and what its tooltip reads. */
+const pauseButton = (t: ParentNode) =>
+	t.querySelector('[data-setting="crew-paused"] button') as HTMLButtonElement;
+const pauseTip = (t: ParentNode) =>
+	t.querySelector(`#${CSS.escape(pauseButton(t).getAttribute("aria-describedby")!)}`)!.textContent;
 const nav = (t: ParentNode) => [...t.querySelectorAll('[role="tab"]')].map((b) => b.textContent.trim());
 
 test("the page is one server: its name is the one title, and the nav has the sections of the registry in order", async () => {
@@ -191,7 +213,7 @@ test("somebody of one project has their own sections, and their quiet hours are 
 	const mark = calls.length;
 	crewNav.openSettings({ hostKey: A, section: "notifications" });
 	await settle();
-	expect(rows(t)).toEqual(["crew-quiet-hours"]);
+	expect(rows(t.querySelector(".pane"))).toEqual(["crew-quiet-hours"]);
 	expect(t.querySelector("fieldset:disabled")).toBeNull();
 	expect(t.textContent).not.toContain("Only the owner");
 	expect(calls.slice(mark).map((c) => c.cmd)).toEqual(["member_prefs"]);
@@ -313,24 +335,28 @@ test("a deep link to a row that is still loading flashes the row that replaces i
 	expect(loaded.classList.contains("flash")).toBe(true);
 });
 
-test("Overview's pause acts on this server only and says so; a paused server offers Resume this server", async () => {
-	const t = await render();
-	const row = t.querySelector('[data-setting="crew-paused"]');
-	expect(row.textContent).toContain("on this server");
-	expect(row.textContent).not.toContain("Pause all");
-	const button = row.querySelector("button");
-	expect(button.textContent.trim()).toBe("Pause this server");
-	button.click();
+test("the header's pause acts on this server only and says what it does; a paused server offers Resume", async () => {
+	const t = await render({ hostKey: B });
+	expect(pauseButton(t).textContent.trim()).toBe("Pause this server");
+	expect(pauseTip(t)).toContain("on this server");
+	pauseButton(t).click();
 	await settle();
-	const pauses = calls.filter((c) => c.cmd === "crew_pause");
-	expect(pauses.map((c) => c.host)).toEqual([A]);
+	expect(calls.filter((c) => c.cmd === "crew_pause").map((c) => c.host)).toEqual([B]);
 
-	const i = crew.servers.findIndex((h) => h.key === A);
-	crew.servers[i] = { ...crew.servers[i], paused: true };
+	const i = crew.servers.findIndex((h) => h.key === B);
+	crew.servers[i] = { ...crew.servers[i], ok: true, conn: "ok", paused: true };
 	await settle();
-	expect(t.querySelector('[data-setting="crew-paused"] button').textContent.trim()).toBe(
-		"Resume this server",
-	);
+	expect(pauseButton(t).textContent.trim()).toBe("Resume this server");
+	pauseButton(t).click();
+	await settle();
+	expect(calls.filter((c) => c.cmd === "crew_resume").map((c) => c.host)).toEqual([B]);
+});
+
+test("a search for pause lands on the header's button", async () => {
+	const t = await render({ item: "crew-paused" });
+	await new Promise((r) => setTimeout(r, 40));
+	expect(t.querySelector('[data-setting="crew-paused"]').classList.contains("flash")).toBe(true);
+	expect(crewNav.panel.item).toBeUndefined();
 });
 
 test("an Operator sees every owner-only control, off, each saying who can change it; the pages of the owner are not hidden", async () => {
@@ -365,7 +391,8 @@ test("the same Permissions page for the owner has its controls on and no reason"
 test("an Operator's Overview keeps Remove from this computer, and Devices points at People for their own devices", async () => {
 	memberList = people.as_member;
 	let t = await render();
-	expect(t.querySelector('[data-setting="crew-paused"] button').closest("fieldset").disabled).toBe(true);
+	expect(pauseButton(t).disabled).toBe(true);
+	expect(pauseTip(t)).toBe("Only the owner of north can change this.");
 	expect(t.querySelector('[data-setting="crew-remove"] button').disabled).toBe(false);
 	done?.();
 	document.body.innerHTML = "";
@@ -414,9 +441,8 @@ test("a joined server is in the switcher; its ssh-only rows say they are the own
 	expect(version.textContent).toContain("owner");
 	expect(version.textContent).toContain("Ship");
 	expect(version.querySelector("button")).toBeNull();
-	const pause = t.querySelector('[data-setting="crew-paused"]');
-	expect(pause.textContent).toContain("making changes");
-	expect(pause.querySelector("button").disabled).toBe(true);
+	expect(pauseButton(t).disabled).toBe(true);
+	expect(pauseTip(t)).toContain("making changes");
 
 	// Resources and Devices: browsers, toolchains and pairing are over ssh or the owner's.
 	crewNav.openSettings({ hostKey: IROH, section: "resources" });
@@ -434,8 +460,7 @@ test("a joined server is in the switcher; its ssh-only rows say they are the own
 test("a joined server whose device may act can pause", async () => {
 	crew.servers = [...crew.servers, server(IROH, "Ship", { device: { scopes: ["read", "act"] } })];
 	const t = await render({ hostKey: IROH });
-	const button = t.querySelector('[data-setting="crew-paused"] button');
-	expect(button.disabled).toBe(false);
+	expect(pauseButton(t).disabled).toBe(false);
 });
 
 // #1267: the group was written, imported and never drawn: the page is where it has to be.
@@ -512,9 +537,98 @@ test("the content of a section scrolls by itself, with the nav outside of what s
 	try {
 		const t = await render({ section: "permissions" });
 		const page = t.querySelector(".server-page")!;
-		expect(await scrollsWithin(t.querySelector("[data-setting]")!, page, kitCss)).toBe(true);
+		expect(await scrollsWithin(t.querySelector(".pane [data-setting]")!, page, kitCss)).toBe(true);
 		expect(await scrollsWithin(t.querySelector('[role="tab"]')!, page, kitCss)).toBe(false);
 	} finally {
 		unload();
 	}
+});
+
+const mate = (id: string, name: string, over = {}) => ({
+	id,
+	name,
+	role: "Review",
+	agent: "omp",
+	approval: "ask",
+	state: "idle",
+	status: "active",
+	queued: 0,
+	...over,
+});
+const working = { state: "working", running_task: { id: "t-run" } };
+const question = (who: string, name: string) => ({
+	readAt: Date.now(),
+	entries: [
+		{
+			id: `q-${who}`,
+			kind: "question",
+			crewmateId: who,
+			crewmateName: name,
+			taskId: "t-ask",
+			since: Date.now(),
+			ageS: 30,
+			answer: { via: "crewmate_answer", input: "text" },
+		},
+	],
+});
+
+test("Overview says what waits, who works on what, who lives there and what is connected; a press opens it", async () => {
+	crew.servers[1] = { ...crew.servers[1], crewmates: [mate("c1", "Nami", working), mate("c2", "Zoro")] };
+	crew.attention = { [A]: question("c2", "Zoro") };
+	const t = await render();
+	expect(t.querySelector('li[data-kind="question"]').textContent).toContain("Zoro");
+	const work = [...t.querySelectorAll(".work")];
+	expect(work).toHaveLength(1);
+	expect(work[0].textContent).toContain("Fix the north cart");
+	expect(work[0].textContent).toContain("for 5m");
+	expect([...t.querySelectorAll(".mate .name")].map((n) => n.textContent)).toEqual(["Nami", "Zoro"]);
+	expect(t.querySelector('[data-link="crew-telegram"]').textContent).toContain("Connected");
+	expect(t.querySelector('[data-link="crew-agui"]').textContent).toContain("Not connected");
+	t.querySelector('[data-link="crew-telegram"]').click();
+	expect(crewNav.panel.section).toBe("integrations");
+});
+
+test("switching server changes who waits, who works, the task and the integrations", async () => {
+	crew.servers[1] = { ...crew.servers[1], crewmates: [mate("c1", "Nami", working)] };
+	crew.servers[2] = { ...crew.servers[2], crewmates: [mate("c1", "Robin", working)] };
+	crew.attention = { [A]: question("c1", "Nami") };
+	const t = await render();
+	expect(t.textContent).toContain("Fix the north cart");
+	crewNav.openSettings({ hostKey: B });
+	await settle();
+	await settle();
+	expect(t.querySelector('li[data-kind="question"]')).toBeNull();
+	expect(t.querySelector(".work").textContent).toContain("Fix the south cart");
+	expect(t.textContent).not.toContain("north cart");
+	expect([...t.querySelectorAll(".mate .name")].map((n) => n.textContent)).toEqual(["Robin"]);
+	expect(t.querySelector('[data-link="crew-telegram"]').textContent).toContain("Not connected");
+});
+
+test("a server that does not answer says so once, at the top, and keeps the crewmates it read", async () => {
+	crew.servers[1] = { ...crew.servers[1], ok: false, conn: "unreachable", crewmates: [mate("c1", "Nami")] };
+	const t = await render();
+	expect(t.querySelectorAll('[data-testid="crew-server"]')).toHaveLength(1);
+	expect(t.querySelector('[data-testid="crew-server"]').dataset.state).toBe("offline");
+	expect(t.querySelector(".mate .name").textContent).toBe("Nami");
+	expect(t.querySelector(".mate .meta").textContent).not.toContain("Offline");
+	expect(pauseButton(t).disabled).toBe(true);
+	expect(pauseTip(t)).toBe("north is not answering");
+});
+
+test("a server being updated says so on top, with what was last read under it", async () => {
+	crew.servers[1] = {
+		...crew.servers[1],
+		ok: false,
+		conn: "updating",
+		crewmates: [mate("c1", "Nami", working)],
+	};
+	const t = await render();
+	const top = t.querySelector('[data-testid="crew-server"]');
+	expect(top.dataset.state).toBe("updating");
+	expect(t.querySelector(".head").textContent).toContain("Updating");
+	expect(
+		top.compareDocumentPosition(t.querySelector(".work")) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(t.querySelector(".mate .name").textContent).toBe("Nami");
+	expect(pauseTip(t)).toBe("Updating north");
 });

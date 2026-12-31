@@ -2,6 +2,9 @@
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
+// A tab of another copy of the project got the focus: that copy is the one looked at, in both.
+ws.onLook = (id) => (store.selected = id);
+
 /**
  * Keep the workspace on the sidebar's selection. With none yet (the app just opened) the worktree saved in the
  * workspace comes back, else the first project: picking the first one straight away lost the saved place, and switching

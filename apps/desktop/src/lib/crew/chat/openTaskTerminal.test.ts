@@ -37,7 +37,7 @@ const pty = (extra = {}) => ({
 });
 
 beforeEach(() => {
-	ws.doc.worktrees = [{ id: "w1", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
+	ws.doc.worktrees = [{ id: "w1", repoId: "w1", path: "/tmp/w", name: "w", isMain: true }];
 	ws.doc.tabs = [];
 	ws.doc.groups = [];
 	ws.doc.layouts = {};

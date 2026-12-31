@@ -57,7 +57,7 @@
 	"errors_panel_reload_window": "Reload window",
 	"errors_panel_report_anyway": "Report as a new issue",
 	"errors_panel_report_issue": "Report issue",
-	"errors_panel_reset_layout": "Reset this worktree's layout",
+	"errors_panel_reset_layout": "Reset this project's layout",
 	"errors_panel_searching": "Looking for an existing report…",
 	"errors_route_hint": "Your terminals and services keep running in the background. Reload to get back to work. If it comes back, use Ask AI to fix it or file an issue with everything already filled in.",
 	"errors_route_no_screen_at": "No screen at {path}",

@@ -12,7 +12,6 @@
     "place_computer_off": "27e222059ba5",
     "place_computer_off_since": "ae460a3ee64b",
     "place_computers_connect_ready": "7e20b16a421c",
-    "place_computers_more": "422ba4e623b5",
     "place_computers_title": "5949cb7d27cb",
     "place_done_title": "6ebf6e35952e",
     "place_first_crewmate": "e2328f59c810",
@@ -49,6 +48,11 @@
     "place_this_computer": "737bbd28ad69",
     "place_told_your": "8fa3fc03cb93",
     "place_work": "e9485b8875a3",
-    "place_working_title": "1528fc233c86"
+    "place_working_title": "1528fc233c86",
+    "place_worktree_archived": "8541102da5d2",
+    "place_worktree_stack": "4d84ff5d8e45",
+    "place_worktrees_empty": "302eb360a2b9",
+    "place_worktrees_remove_empty": "c8995bffc520",
+    "place_worktrees_title": "7df2711ec722"
   }
 }

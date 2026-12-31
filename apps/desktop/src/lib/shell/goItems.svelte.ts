@@ -39,7 +39,7 @@ const waitingFirst = (a: PaletteItem, b: PaletteItem) =>
 export function goItems(): PaletteItem[] {
 	const agentsByTab = new Map(openAgents().map((a) => [a.tab.id, a]));
 	// The tab looked at last comes first among equals.
-	const recent = recentWorktrees().flatMap((w) => ws.doc.recentTabs[w.id] ?? []);
+	const recent = [...new Set(recentWorktrees().map((w) => ws.home(w.id)))].flatMap((id) => ws.mru(id));
 	const age = (id: string) => {
 		const i = recent.indexOf(id);
 		return i < 0 ? recent.length : i;

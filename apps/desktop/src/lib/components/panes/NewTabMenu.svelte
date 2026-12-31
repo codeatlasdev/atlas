@@ -21,10 +21,16 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 
-	let { groupId }: { groupId: string } = $props();
+	let {
+		groupId,
+		worktreeId,
+	}: {
+		groupId: string;
+		/** The copy of the project a new tab runs in, unless another one is chosen: that of the tab in front. */
+		worktreeId: string | undefined;
+	} = $props();
 
-	const g = $derived(ws.group(groupId));
-	const w = $derived(ws.worktree(g?.worktreeId));
+	const w = $derived(ws.worktree(worktreeId));
 	const project = $derived(store.projects.find((p) => p.id === w?.repoId));
 	/** One agent, the default: another one is chosen in Settings, or inside the chat. */
 	const agent = $derived(agents.first());
@@ -34,7 +40,8 @@
 
 	function start(agent: string) {
 		if (!target) return;
-		if (target === w?.id) return void agents.launch(target, agent, { groupId, chat: false });
+		if (w && ws.home(target) === ws.home(w.id))
+			return void agents.launch(target, agent, { groupId, chat: false });
 		store.selected = target;
 		ws.select(target);
 		void agents.launch(target, agent, { chat: false });
@@ -43,7 +50,7 @@
 		if (!w) return;
 		const { startIn } = await import("#lib/computers/startIn.ts");
 		const there = await startIn(w.id);
-		if (there) await ws.newTerminal(there, there === w.id ? { groupId } : {});
+		if (there) await ws.newTerminal(there, ws.home(there) === ws.home(w.id) ? { groupId } : {});
 	}
 	const newTabKey = $derived(shortcutFor("workspace::NewTerminal"));
 

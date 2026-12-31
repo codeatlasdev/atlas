@@ -105,6 +105,10 @@ export const crowdBackend = {
 		pty_create: {},
 	}),
 	computers_list: [],
+	// Some copies hold work, most hold nothing: what the project's page tells apart.
+	worktree_risk: ({ id }: { id: string }) => ({
+		kept: id === "wt2" || id === "wt9" ? "dirty" : id === "wt3" ? "unpushed" : null,
+	}),
 	agent_mail: [],
 	agent_names: [],
 	agent_quiet: false,
@@ -122,6 +126,10 @@ export async function crowded(view: "worktree" | "agents" | "project" | "waiting
 		Object.assign(ws.openTab(worktreeId, rest), { createdAt });
 		agents.status[tab.id] = st as never;
 	}
+	// A plain terminal, in a copy of its own: it is a row like the others.
+	ws.openTab("wt9", { id: "shell", kind: "terminal", label: "Terminal", pty: "p-shell" });
+	// Each copy was last used at its own time.
+	ws.doc.worktrees.forEach((w, i) => (w.lastActivityAt = now - i * 3_600_000));
 	const past = ["done", "working", "idle"].map((state, i) => ({
 		ts: now - (i + 2) * 5e6,
 		worktreeId: `wt${i + 20}`,

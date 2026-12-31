@@ -52,14 +52,13 @@ export const STATE_LABEL: Record<AgentState, string> = {
 
 const ORDER: AgentState[] = ["blocked", "waiting", "working", "done", "idle"];
 
-/** The agent terminals of `worktreeId`, those that need the user first, then by how long they have been in that state. */
+/** The agent terminals among `tabs`, those that need the user first, then by how long they have been in that state. */
 export function liveAgents(
 	tabs: readonly AgentTab[],
 	status: Record<string, AgentStatusLite | undefined>,
-	worktreeId: string,
 ): LiveAgent[] {
 	return tabs
-		.filter((t) => t.worktreeId === worktreeId && t.agent && t.pty)
+		.filter((t) => t.agent && t.pty)
 		.map((t): LiveAgent => {
 			const st = status[t.id];
 			const text = (st?.last_message ?? st?.prompt ?? "").replace(/\s+/g, " ").trim();

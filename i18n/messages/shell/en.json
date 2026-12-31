@@ -5,7 +5,7 @@
 	"shell_layout_palette_branches": "Switch branch or create one",
 	"shell_layout_palette_commands": "Run a command",
 	"shell_layout_palette_files": "Go to file",
-	"shell_layout_palette_jump": "Jump to worktree, terminal or command",
+	"shell_layout_palette_jump": "Jump to a chat, terminal, project or command",
 	"shell_layout_palette_symbols": "Go to symbol in file",
 	"shell_layout_sidebar_hint": "The workspace to the right still works.",
 	"shell_layout_sidebar_label": "Sidebar",

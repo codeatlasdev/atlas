@@ -522,7 +522,7 @@
 		justify-content: center;
 		gap: 8px;
 	}
-	.actions:empty {
+	.actions:not(:has(button)) {
 		display: none;
 	}
 	.logbox {
@@ -553,6 +553,23 @@
 		font: 11px/1.45 var(--ca-font-mono, monospace);
 		white-space: pre-wrap;
 		user-select: text;
+	}
+	/* Up to date is a line of health, not a picture: the header already says the version. Asked about, the same line. */
+	.hero:is([data-state="current"], [data-state="checking"]) {
+		align-items: flex-start;
+		gap: 10px;
+		padding: 14px 16px;
+		text-align: left;
+	}
+	.hero:is([data-state="current"], [data-state="checking"]) h2 {
+		font-size: 13px;
+	}
+	.hero:is([data-state="current"], [data-state="checking"]) .said p {
+		margin: 2px 0 0;
+		font-size: 12px;
+	}
+	.hero:is([data-state="current"], [data-state="checking"]) .link {
+		display: none;
 	}
 	@container (max-width: 380px) {
 		figure {

@@ -32,7 +32,7 @@
 	"shell_commands_group_recent_worktrees": "Recent worktrees",
 	"shell_commands_group_symbols": "Symbols",
 	"shell_commands_help": "Help: keyboard shortcuts",
-	"shell_commands_jump": "Jump to worktree or terminal",
+	"shell_commands_jump": "Jump to a chat, terminal or project",
 	"shell_commands_keyboard_shortcuts": "Keyboard shortcuts",
 	"shell_commands_logs": "Logs",
 	"shell_commands_loss_can_undo": "You can undo for {seconds} seconds.",

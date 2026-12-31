@@ -3,7 +3,6 @@
     "crew_nav_archived": "1ae885d42327",
     "crew_nav_confirm_delete_working": "12cc1c89a365",
     "crew_nav_confirm_group_pause": "5540abd9f311",
-    "crew_nav_confirm_pause_all": "df3b5e25e103",
     "crew_nav_confirm_pause_working": "836e12c3fa91",
     "crew_nav_delete_failed": "6a5afdbad146",
     "crew_nav_header_open_profile": "7a501447dafe",
@@ -24,15 +23,9 @@
     "crew_nav_notify_task_failed": "4c59164899f8",
     "crew_nav_notify_wants_tool": "b035b2282616",
     "crew_nav_notify_wants_tool_unknown": "52cbc33ed516",
-    "crew_nav_pause_all_failed": "ed0d120a32bb",
-    "crew_nav_pause_all_ok": "e93f14e3fd40",
-    "crew_nav_pause_all_partial": "91d6e6c79443",
     "crew_nav_presence_failed": "a4364c1ff069",
     "crew_nav_presence_needs_you_count": "a52adc6b9179",
     "crew_nav_presence_queued": "d3102b1679ff",
-    "crew_nav_presence_stale": "19ba15263a51",
-    "crew_nav_resume_all_failed": "34d6b4685c5b",
-    "crew_nav_resume_all_ok": "8de8f06d3481",
-    "crew_nav_resume_all_partial": "b0ac189b23d3"
+    "crew_nav_presence_stale": "19ba15263a51"
   }
 }

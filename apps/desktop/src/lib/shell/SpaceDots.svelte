@@ -5,10 +5,12 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { edgesOf } from "#lib/shell/scrollable.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import ServerFace from "#lib/shell/side/ServerFace.svelte";
 	import AddTile from "#lib/shell/side/AddTile.svelte";
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
+	import { DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
 	import { ChevronDown, ChevronLeft, ChevronRight } from "@lucide/svelte";
-	import { onMount, tick } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import { EDGE, revealAt } from "./dock.ts";
 	import { projectMenuItems } from "./projectMenu.ts";
 	import { addProject, showDiscover } from "#lib/components/sidebar/projects.ts";
@@ -16,17 +18,18 @@
 	import { computers } from "#lib/computers/computers.svelte.ts";
 
 	/**
-	 * Arc's space strip: one icon per project in use (`shell.spaces`) at the bottom of the sidebar, on one line that
-	 * scrolls sideways, with the open one kept in view. The line above it names the pointed or open project in full,
-	 * so nothing floats over a neighbour, and pressing it folds the strip away (remembered). Click to switch; ⌃1…⌃9
+	 * Arc's space strip: one icon per project in use (`shell.spaces`) at the bottom of the sidebar, then, after a hairline,
+	 * one per crew server (`side/servers.svelte.ts`; it opens the server's page and takes no number and no swipe), on one
+	 * line that scrolls sideways, with the open one kept in view. The line above it is its heading and folds the
+	 * strip away (remembered); folded, it names what is open. A tile's tooltip has its full name. Click to switch; ⌃1…⌃9
 	 * and ⌥⌘←/→ do the same. Right-click opens the project's menu (icon, pin, reveal, remove): the
 	 * strip stays reachable with the sidebar collapsed, so Remove from Atlas lives here too (#98).
 	 *
 	 * Each icon says what happens in its project (`Signs.svelte`, after the app opened): the ring is its agents, the dot its
-	 * services, and the line above has it in words. The pinned ones come first; a drag, ⌥⇧←/→ or the menu puts an icon elsewhere (`arrange.ts`).
+	 * services, and its tooltip has it in words. The pinned ones come first; a drag, ⌥⇧←/→ or the menu puts an icon elsewhere (`arrange.ts`).
 	 *
-	 * The "+" tile offers "Add project…" and "Find projects": it ends the line, outside the scroller, so it never has to be scrolled to; folded,
-	 * it stays beside the name line.
+	 * The "New" tile offers "Add project…" and "Find projects": it ends the line, outside the scroller, so it never has to
+	 * be scrolled to; folded, its small form stays beside that line.
 	 *
 	 * A side with more has a soft edge and a small arrow over it (press: one page), wherever the icons happen to fall.
 	 *
@@ -42,49 +45,63 @@
 		pointerMenu?.openAt(x, y);
 	}
 
-	function openAddMenu(e: MouseEvent) {
-		adding = false;
-		const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		void openMenu(
-			[
-				{ label: m.shell_home_no_project_add_project(), run: () => void addProject() },
-				{ label: m.sidebar_discover_dialog_find_projects(), run: () => void showDiscover() },
-			],
-			at.left,
-			at.top,
-		);
-	}
-
-	let pointed = $state<string | null>(null);
-	/** The "+" tile is pointed or focused: the name line says what it does. */
-	let adding = $state(false);
 	/** The tab the arrows are on; the only one in the Tab order. */
 	let roving = $state<string | null>(null);
 	const open = $derived(!docks.spacesCollapsed);
-	const named = $derived(shell.spaces.find((s) => s.id === pointed) ?? shell.active);
-	const namedKeys = $derived.by(() => {
-		const i = named ? shell.spaceIds.indexOf(named.id) : -1;
-		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
-	});
-	/** The signs over the icons, loaded once the strip stands: the app opens without them. */
+	const loadServers = () => import("./side/servers.svelte.ts");
+	/** The signs over the icons and the servers, loaded once the strip stands: the app opens without them. */
 	let live = $state.raw<typeof import("./Signs.svelte")>();
-	onMount(() => void import("./Signs.svelte").then((s) => (live = s)));
+	let remote = $state.raw<typeof import("./side/servers.svelte.ts")>();
+	onMount(() => {
+		void import("./Signs.svelte").then((s) => (live = s));
+		void loadServers().then((s) => (remote = s));
+	});
+	const known = $derived(remote?.serversKnown() ? remote.serverTiles() : undefined);
+	const servers = $derived<import("./side/servers.svelte.ts").ServerTile[]>(
+		known ??
+			docks.stripServers.map((s) => ({
+				...s,
+				away: false,
+				paused: false,
+				doing: { waiting: 0, working: 0, unread: false, services: "off" },
+				words: [],
+			})),
+	);
+	$effect(() => {
+		if (!known) return;
+		const keep = known.map(({ key, name }) => ({ key, name }));
+		untrack(() => {
+			if (JSON.stringify(keep) !== JSON.stringify(docks.stripServers)) docks.stripServers = keep;
+		});
+	});
+	const onPage = $derived(remote?.openServerKey() ?? null);
+	/** What the folded line names, no tile being there to do it: the server whose page is open, else the open project. */
+	const server = $derived(servers.find((s) => s.key === onPage));
+	const named = $derived(server ? undefined : shell.active);
+	const keysOf = (id: string) => {
+		const i = shell.spaceIds.indexOf(id);
+		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
+	};
+	const empty = $derived(!shell.spaces.length && !servers.length);
 	/** What happens in a project, in words. */
 	const doing = (id: string) => live?.wordsOf(id) ?? [];
 	/** A project on another computer is never named as if it were here. */
 	const called = (s: { name: string; computer?: string }) =>
 		[s.name, computers.elsewhere(s.computer)?.name].filter(Boolean).join(" · ");
 	const title = $derived(
-		adding
-			? m.shell_home_no_project_add_project()
-			: named
-				? [called(named), ...doing(named.id)].join(" · ")
-				: m.shell_chrome_space_dots_projects(),
+		open || (!server && !named)
+			? m.shell_chrome_space_dots_projects()
+			: server
+				? [server.name, ...server.words].join(" · ")
+				: [called(named!), ...doing(named!.id)].join(" · "),
 	);
-	const titleKeys = $derived(adding ? liveShortcut("atlas::AddProject") : namedKeys);
-	const inTabOrder = $derived(
-		[roving, shell.activeId].find((id) => id && shell.spaceIds.includes(id)) ?? shell.spaceIds[0],
-	);
+	const titleKeys = $derived(!open && named ? keysOf(named.id) : undefined);
+	/** A tile's tooltip: its full name, what happens there and its keys. */
+	const tip = (words: string[], keys?: string) => [words.join(" · "), keys].filter(Boolean).join(" ");
+	const inTabOrder = $derived.by(() => {
+		const all = [...shell.spaceIds, ...servers.map((s) => s.key)];
+		return [roving, onPage, shell.activeId].find((id) => id && all.includes(id)) ?? all[0];
+	});
 
 	/** The room at each end of the line, as `.spaces` has it. */
 	const PAD = 4;
@@ -113,7 +130,7 @@
 	const activeTab = (el: HTMLElement) => el.querySelector<HTMLElement>("[aria-selected='true']");
 
 	$effect(() => {
-		void [shell.activeId, shell.spaces];
+		void [shell.activeId, shell.spaces, onPage, servers.length];
 		if (scroller) reveal(scroller, activeTab(scroller));
 	});
 
@@ -164,7 +181,8 @@
 		if (i < 0 || to === undefined) return;
 		e.preventDefault();
 		if (e.altKey) {
-			void arrange().then((a) => a.moveByKey(el, i, to));
+			// Only projects change places; they come first, so their index is the same.
+			if (i < shell.spaces.length) void arrange().then((a) => a.moveByKey(el, i, to));
 			return;
 		}
 		const tab = tabs[Math.max(0, Math.min(tabs.length - 1, to))]!;
@@ -174,23 +192,26 @@
 </script>
 
 {#snippet add(small: boolean)}
-	<!-- The line above names it on hover and focus, so no tooltip over it. -->
-	<AddTile
-		{small}
-		text={!shell.spaces.length}
-		title={undefined}
-		label={m.shell_home_no_project_add_project()}
-		aria-haspopup="menu"
-		onclick={openAddMenu}
-		onpointerenter={() => (adding = true)}
-		onpointerleave={() => (adding = false)}
-		onfocus={() => (adding = true)}
-		onblur={() => (adding = false)}
-	/>
+	<DropdownMenu align="start">
+		{#snippet triggerChild(props)}
+			<AddTile
+				{...props}
+				{small}
+				word={empty ? m.shell_home_no_project_add_project() : m.shell_chrome_space_dots_new()}
+				label={m.shell_home_no_project_add_project()}
+			/>
+		{/snippet}
+		<DropdownMenuItem onclick={() => void addProject()}
+			>{m.shell_home_no_project_add_project()}</DropdownMenuItem
+		>
+		<DropdownMenuItem onclick={() => void showDiscover()}>
+			{m.sidebar_discover_dialog_find_projects()}
+		</DropdownMenuItem>
+	</DropdownMenu>
 {/snippet}
 
 <div class="dock" data-tour="spaces">
-	{#if !shell.spaces.length}
+	{#if empty}
 		<div class="row empty">{@render add(false)}</div>
 	{:else}
 		<div class="bar">
@@ -201,7 +222,13 @@
 				onclick={() => (docks.spacesCollapsed = open)}
 			>
 				{#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
-				{#if named && !open && !adding}<ProjectIcon id={named.id} size={14} />{/if}
+				{#if !open}
+					{#if server}
+						<ServerFace id={server.key} size={14} />
+					{:else if named}
+						<ProjectIcon id={named.id} size={14} />
+					{/if}
+				{/if}
 				<span class="title">{title}</span>
 				{#if titleKeys}<span class="keys">{titleKeys}</span>{/if}
 			</button>
@@ -217,17 +244,19 @@
 						class:more-right={more.right}
 						role="tablist"
 						tabindex="-1"
-						aria-label={m.shell_chrome_space_dots_projects()}
+						aria-label={servers.length
+							? m.shell_chrome_space_dots_projects_servers()
+							: m.shell_chrome_space_dots_projects()}
 						use:strip
 						{onkeydown}
 						onpointerenter={() => void arrange()}
 						onscroll={(e) => measure(e.currentTarget)}
 						onfocusout={(e) => {
-							if (!e.currentTarget.contains(e.relatedTarget as Node | null)) roving = pointed = null;
+							if (!e.currentTarget.contains(e.relatedTarget as Node | null)) roving = null;
 						}}
 					>
 						{#each shell.spaces as s, i (s.id)}
-							{@const on = s.id === shell.activeId}
+							{@const on = s.id === shell.activeId && !onPage}
 							<button
 								class="space"
 								class:on
@@ -236,6 +265,7 @@
 								tabindex={s.id === inTabOrder ? 0 : -1}
 								aria-selected={on}
 								aria-label={[called(s), ...doing(s.id)].join(", ")}
+								title={tip([called(s), ...doing(s.id)], keysOf(s.id))}
 								onclick={() => shell.switchTo(s.id)}
 								onpointerdown={(e) => onpointerdown(e, s.id)}
 								ondragstart={(e) => e.preventDefault()}
@@ -243,14 +273,45 @@
 									e.preventDefault();
 									void openMenu(projectMenuItems(s, shell.spaces), e.clientX, e.clientY);
 								}}
-								onpointerenter={() => (pointed = s.id)}
-								onpointerleave={() => (pointed = null)}
-								onfocus={() => (roving = pointed = s.id)}
+								onfocus={() => (roving = s.id)}
 							>
 								<span class="face" aria-hidden="true">
 									<ProjectIcon id={s.id} size={22} />
 									{#if live}<live.default id={s.id} size={22} all />{/if}
 									{#if computers.elsewhere(s.computer)}<i class="there"></i>{/if}
+								</span>
+								<span class="name">{s.name}</span>
+							</button>
+						{/each}
+						{#each servers as s, i (s.key)}
+							{@const on = s.key === onPage}
+							<button
+								class="space"
+								class:on
+								class:away={s.away}
+								class:rest={!i && shell.spaces.length > 0}
+								role="tab"
+								data-server={s.key}
+								tabindex={s.key === inTabOrder ? 0 : -1}
+								aria-selected={on}
+								aria-label={[s.name, ...s.words].join(", ")}
+								title={tip([s.name, ...s.words])}
+								onclick={() => void loadServers().then((r) => r.openServer(s.key))}
+								oncontextmenu={(e) => {
+									e.preventDefault();
+									const [x, y] = [e.clientX, e.clientY];
+									void loadServers()
+										.then((r) => r.serverMenu(s.key))
+										.then((items) => openMenu(items, x, y));
+								}}
+								onfocus={() => (roving = s.key)}
+							>
+								<span class="face" aria-hidden="true">
+									<ServerFace id={s.key} />
+									{#if live && (s.doing.waiting || s.doing.working)}
+										<live.default of={s.doing} size={22} all />
+									{/if}
+									{#if s.away}<i class="mark">!</i>{:else if s.paused}<i class="mark paused"></i>{/if}
 								</span>
 								<span class="name">{s.name}</span>
 							</button>
@@ -339,6 +400,10 @@
 	/* No project yet: the "+" and its words are all there is. */
 	.row.empty {
 		justify-content: center;
+	}
+	/* Level with the tiles inside the scroller, which has this room around them. */
+	.row > :global(.side-add) {
+		margin-block: 3px;
 	}
 	.line {
 		position: relative;
@@ -431,6 +496,37 @@
 	.space:is(:hover, :focus-visible, .on, :has(:global(.signs))) .face {
 		opacity: 1;
 	}
+	/* Does not answer: dimmed, with a sign. */
+	.space.away .face {
+		opacity: 1;
+	}
+	.space.away .face :global(.server-face) {
+		opacity: 0.45;
+	}
+	.mark {
+		position: absolute;
+		right: -4px;
+		bottom: -3px;
+		display: grid;
+		place-items: center;
+		box-sizing: border-box;
+		width: 11px;
+		height: 11px;
+		border: 1.5px solid var(--ca-surface-base);
+		border-radius: 50%;
+		background: var(--ca-semantic-error);
+		color: var(--ca-surface-base);
+		font: 800 8px/1 var(--mono);
+	}
+	.mark.paused {
+		background: linear-gradient(
+			90deg,
+			var(--ca-text-primary) 0 35%,
+			var(--ca-surface-base) 35% 65%,
+			var(--ca-text-primary) 65%
+		);
+		border-radius: 3px;
+	}
 	/* The open one: its own plate, so the ring is free to say what happens. */
 	.space.on {
 		background: var(--ca-vibrancy-fill);
@@ -439,7 +535,7 @@
 		color: var(--ca-text-primary);
 		font-weight: 600;
 	}
-	/* After the pinned ones. */
+	/* After the pinned ones, and the servers after the projects. */
 	.space.rest {
 		margin-left: 9px;
 	}

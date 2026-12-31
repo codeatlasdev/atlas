@@ -8,6 +8,12 @@ import { tabLabel } from "./tabLabel.ts";
 import type { FeedEntry } from "./workspaceTypes.ts";
 import { ws, type Tab } from "./workspace.svelte.ts";
 
+/** A conversation or a terminal that is open; `agent` and `state` are null for a plain terminal. */
+export interface OpenRow extends Pick<OpenAgent, "tab" | "name" | "at" | "repoId" | "branch" | "since"> {
+	agent: string | null;
+	state: AgentState | null;
+}
+
 export interface OpenAgent {
 	tab: Tab;
 	agent: string;
@@ -80,6 +86,29 @@ export function openAgents(): OpenAgent[] {
 	});
 }
 
+/** Every agent and every plain terminal, once each. A watched crewmate's terminal is the crewmate's, not one of these. */
+export function openWork(open: OpenAgent[] = openAgents()): OpenRow[] {
+	const plain = ws.doc.tabs.flatMap((tab): OpenRow[] => {
+		if (tab.agent || tab.watch || tab.kind !== "terminal") return [];
+		const w = ws.worktree(tab.worktreeId);
+		if (!w) return [];
+		const own = sessionName((tab.pty && ws.titles[tab.pty]) || "");
+		return [
+			{
+				tab,
+				agent: null,
+				state: null,
+				name: tabLabel(tab, onlyFolder(own, w.path) ? "" : own),
+				at: w.id,
+				repoId: w.repoId,
+				branch: w.branch || null,
+				since: tab.createdAt,
+			},
+		];
+	});
+	return [...open, ...plain];
+}
+
 /**
  * What is over: each session of the history that no open agent continues, once, with the last thing heard of it. A
  * session taken up in another tab is the same one.
@@ -99,8 +128,8 @@ export function pastSessions(feed: FeedEntry[], open: OpenAgent[]): FeedEntry[] 
 	});
 }
 
-/** Go to the agent: its tab, wherever it is. */
-export function showAgent(tab: Tab) {
+/** Bring a tab to the front, whichever copy it runs in. */
+export function showTab(tab: Tab) {
 	ws.view = "worktree";
 	store.selected = tab.worktreeId;
 	ws.select(tab.worktreeId);

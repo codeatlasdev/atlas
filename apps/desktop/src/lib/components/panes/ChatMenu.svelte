@@ -1,4 +1,4 @@
-<!-- The chats of the "+" menu: a new one, whose agent is changed inside it, and the last sessions of this folder. -->
+<!-- The chats of the "+" menu: a new one, whose agent is changed inside it, and the last sessions of the project. -->
 <script lang="ts">
 	import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubTrigger } from "@codeatlasdev/ui";
 	import { History, MessageCircle } from "@lucide/svelte";
@@ -6,7 +6,14 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { setOpenAs } from "#lib/projectChat/chats.svelte.ts";
-	import { goSession, keyOf, listSessions, usable, type Session } from "#lib/projectChat/sessions.ts";
+	import {
+		foldersOf,
+		goSession,
+		keyOf,
+		listSessions,
+		usable,
+		type Session,
+	} from "#lib/projectChat/sessions.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -18,16 +25,16 @@
 	}: {
 		worktreeId: string;
 		groupId: string;
-		/** Where a new chat starts, when it is not this folder (`Run on`). */
+		/** Where a new chat starts, when it is not this copy (`Run on`). */
 		target?: string | undefined;
 		problem?: boolean;
 	} = $props();
 
 	let past = $state.raw<Session[]>([]);
 	$effect(() => {
-		const path = ws.worktree(worktreeId)?.path;
-		if (path)
-			void listSessions({ cwds: [path], limit: 10 }).then(
+		const cwds = foldersOf(worktreeId, "project");
+		if (cwds.length)
+			void listSessions({ cwds, limit: 10 }).then(
 				(r) => (past = r.sessions.filter(usable).slice(0, 5)),
 				() => {},
 			);
@@ -38,8 +45,9 @@
 	function start(agent: string) {
 		const at = target ?? worktreeId;
 		void setOpenAs(agent, "chat");
-		if (at !== worktreeId) ws.select(at);
-		void agents.launch(at, agent, { groupId: at === worktreeId ? groupId : undefined, chat: true });
+		const here = ws.home(at) === ws.home(worktreeId);
+		if (!here) ws.select(at);
+		void agents.launch(at, agent, { groupId: here ? groupId : undefined, chat: true });
 	}
 </script>
 

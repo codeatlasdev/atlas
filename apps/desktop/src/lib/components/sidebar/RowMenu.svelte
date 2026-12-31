@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** The "…" menu of a project head or worktree row. */
+	/** The "…" menu of a project, or of a worktree line in its page. */
 	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { revealLabel } from "#lib/keys.ts";
@@ -9,17 +9,12 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws, type Worktree } from "#lib/stores/workspace.svelte.ts";
 	import { sidebar } from "./state.svelte.ts";
+	import { newChat, newTerminal, openEditor, reveal, toggleStack } from "./copyActions.ts";
 	import type { ProjectView } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { p, w, onAgent }: { p: ProjectView; w: Worktree | undefined; onAgent?: (worktreeId: string) => void } =
 		$props();
-
-	function openTerminal(id: string) {
-		store.selected = id;
-		ws.select(id);
-		void ws.newTerminal(id);
-	}
 
 	async function rename(id: string) {
 		const w = ws.worktree(id);
@@ -30,10 +25,6 @@
 				confirmLabel: m.common_action_rename(),
 			}));
 		if (w && v) w.name = v;
-	}
-
-	function toggleStack() {
-		store.run(`stack:${p.id}`, () => (p.running ? api.stop(p.id) : api.start(p.id)));
 	}
 
 	function createCrewmateForProject() {
@@ -49,15 +40,19 @@
 		{m.shell_home_missing_project_locate()}
 	</DropdownMenuItem>
 {:else}
-	<DropdownMenuItem onclick={() => openTerminal(p.id)}>{m.sidebar_row_menu_new_terminal()}</DropdownMenuItem>
-	<DropdownMenuItem onclick={() => onAgent?.(p.id)}>{m.tray_page_new_agent()}</DropdownMenuItem>
-	<DropdownMenuItem onclick={toggleStack}>
+	<DropdownMenuItem onclick={() => newTerminal(p.id)}>{m.sidebar_row_menu_new_terminal()}</DropdownMenuItem>
+	{#if p.parent}
+		<DropdownMenuItem onclick={() => void newChat(p.id, p.host)}>{m.project_chat_new()}</DropdownMenuItem>
+	{:else}
+		<DropdownMenuItem onclick={() => onAgent?.(p.id)}>{m.tray_page_new_agent()}</DropdownMenuItem>
+	{/if}
+	<DropdownMenuItem onclick={() => toggleStack(p)}>
 		{p.running ? m.shell_commands_stop_stack() : m.shell_commands_start_stack()}
 	</DropdownMenuItem>
-	<DropdownMenuItem onclick={() => store.run("ed", () => api.openEditor(p.id))}>
+	<DropdownMenuItem onclick={() => openEditor(p.id)}>
 		{m.sidebar_row_menu_open_in_editor()}
 	</DropdownMenuItem>
-	<DropdownMenuItem onclick={() => store.run("reveal", () => api.reveal(p.id))}>
+	<DropdownMenuItem onclick={() => reveal(p.id)}>
 		{revealLabel()}
 	</DropdownMenuItem>
 	<DropdownMenuItem onclick={createCrewmateForProject}>

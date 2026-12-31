@@ -111,13 +111,21 @@ export function rowHint(c: Computer, now: number): string | undefined {
 
 export const engineName = (id: string): string => builtinAgent(id)?.label ?? id;
 
-/**
- * The computers list with what the person had before: an SSH host they saved that no computer was added by stays
- * listed, as it was.
- */
-export function hostsNotAdded(saved: readonly string[], computers: readonly Computer[]): string[] {
+/** Whether `address` (an alias or `user@host`) is where the server of `key` is reached over SSH. */
+export function isAddressOf(key: string, address: string): boolean {
+	if (!key.startsWith("ssh:")) return false;
+	const at = key.slice(4);
+	return address === at || address === at.slice(at.indexOf("@") + 1);
+}
+
+/** Saved SSH hosts that are no computer and no server of the person: the rest are the card of that machine. */
+export function otherHosts(
+	saved: readonly string[],
+	computers: readonly Computer[],
+	servers: readonly string[],
+): string[] {
 	const added = new Set(computers.map((c) => c.ssh));
-	return saved.filter((alias) => !added.has(alias));
+	return saved.filter((alias) => !added.has(alias) && !servers.some((key) => isAddressOf(key, alias)));
 }
 
 /** What `computer_add` refused with: a coded sentence of the catalog, else the message as it came. */

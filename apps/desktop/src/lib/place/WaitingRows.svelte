@@ -19,7 +19,7 @@
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { answerMeaning, attentionTitle, whoLine } from "#lib/crew/run/attentionText.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-	import { showAgent, type OpenAgent } from "#lib/stores/openAgents.ts";
+	import { showTab, type OpenAgent } from "#lib/stores/openAgents.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -78,7 +78,7 @@
 		{#if a}
 			<li data-kind="agent">
 				<div class="item">
-					<button class="entry" onclick={() => showAgent(a.tab)}>
+					<button class="entry" onclick={() => showTab(a.tab)}>
 						<span class="face agent" aria-hidden="true"><AgentLogo agent={a.agent} size={18} /></span>
 						<span class="what">{a.name}</span>
 						<span class="means">{[project(a.repoId), there(a.at), a.said].filter(Boolean).join(" · ")}</span>
@@ -88,7 +88,7 @@
 						<ChevronRight class="go" size={16} aria-hidden="true" />
 					</button>
 					<div class="act">
-						<Button size="sm" onclick={() => showAgent(a.tab)}>{m.place_answer()}</Button>
+						<Button size="sm" onclick={() => showTab(a.tab)}>{m.place_answer()}</Button>
 					</div>
 				</div>
 			</li>

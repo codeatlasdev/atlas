@@ -2,23 +2,19 @@
 
 import { store } from "#lib/stores/projects.svelte.ts";
 import { worktrees } from "#lib/stores/worktrees.svelte.ts";
-import { ws, type Worktree } from "#lib/stores/workspace.svelte.ts";
+import { ws } from "#lib/stores/workspace.svelte.ts";
+import type { OpenRow } from "#lib/stores/openAgents.ts";
 import { childrenOf, matches } from "./model.ts";
 import type { ProjectView } from "#lib/api.ts";
 
 class SidebarState {
 	filter = $state("");
-	showArchived = $state(false);
-	hovered = $state<string | null>(null);
-	/** ⌘-clicked rows, for bulk delete. */
+	/** ⌘-clicked worktree lines of the project's page, for bulk delete. */
 	multi = $state<Record<string, boolean>>({});
-	/** Repos whose worktree list is expanded (other projects are collapsed by default). */
+	/** Other projects that show everything open in them; closed, only what waits or works. */
 	openRepos = $state<Record<string, boolean>>({});
 	deleteIds = $state<string[]>([]);
 	deleteForce = $state(false);
-
-	/** Repos whose worktrees nobody uses are listed too, under their count. */
-	openRest = $state<Record<string, boolean>>({});
 
 	/** The "Not used lately" and "Not found" groups, collapsed by default. */
 	openGroups = $state<Record<"unused" | "gone", boolean>>({ unused: false, gone: false });
@@ -26,12 +22,14 @@ class SidebarState {
 	/** Children of a repo that are on disk, pinned first, unfiltered (gone ones sit in their own group). */
 	kids = (repoId: string) => childrenOf(store.sorted, repoId).filter((p) => !p.missing);
 
-	matches = (p: ProjectView, w: Worktree | undefined) => matches(p, w, this.filter, this.showArchived);
+	/** A project passes by its own name or folder; its rows pass by their own words. */
+	matchesProject = (p: ProjectView) => matches(this.filter, p.name, p.root, p.branch);
 
-	/** Linked worktrees of a repo that pass the filter; a repo with none shows no children at all. */
-	visibleKids = (repoId: string) => this.kids(repoId).filter((p) => this.matches(p, ws.worktree(p.id)));
-
-	repoMatches = (r: ProjectView) => [r, ...this.kids(r.id)].some((p) => this.matches(p, ws.worktree(p.id)));
+	/** Rows pass by name, branch, worktree name and folder. */
+	matchesRow = (r: OpenRow) => {
+		const w = ws.worktree(r.at);
+		return matches(this.filter, r.name, r.branch, w?.name, w?.path);
+	};
 
 	askDelete(ids: string[]) {
 		this.deleteIds = ids.filter(

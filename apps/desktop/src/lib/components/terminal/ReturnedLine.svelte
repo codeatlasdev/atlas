@@ -12,7 +12,7 @@
 
 	let { worktreeId }: { worktreeId: string } = $props();
 
-	const all = $derived(returnedIn(ws.tabsOf(worktreeId), ws.ptys));
+	const all = $derived(returnedIn(ws.tabsIn(worktreeId), ws.ptys));
 	const can = $derived(all.filter((r) => r.how !== "none"));
 	let busy = $state(false);
 

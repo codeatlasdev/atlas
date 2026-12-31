@@ -18,7 +18,6 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { resolveBase } from "../../../scripts/lib/base.ts";
-import { build, preview } from "vite";
 import { launch, type Browser, type Tab } from "./browser.ts";
 import { changedScenes } from "./changed.ts";
 import { FIXTURES } from "./fixtures.ts";
@@ -28,6 +27,7 @@ import type { Target } from "./probe.ts";
 import { notPassed, pageKey, recordPass } from "./resume.ts";
 import { isKept } from "./typed.ts";
 import { destructive, judgeFrames, NARROW, STATES, WIDE, type State } from "./states.ts";
+import { serve } from "./site.ts";
 import { SITE } from "./vite.config.ts";
 import { applyWaivers, verdict } from "./waivers.ts";
 
@@ -730,19 +730,16 @@ async function main() {
 		return 0;
 	}
 
-	if (!values.resume) rmSync(out, { recursive: true, force: true });
+	// The pictures of other scenes stay: another run in this checkout may be writing them.
+	if (!values.resume && !positionals.length && !values.shard && !values.changed)
+		rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const findings: Finding[] = [];
 	const failed: string[] = [];
 	let retina = true;
 	const started = Date.now();
 	if (scenes.length) {
-		const configFile = join(import.meta.dirname, "vite.config.ts");
-		// Svelte's runtime picks its checks (and the source line of every element) from the build's environment.
-		process.env.NODE_ENV = "development";
-		await build({ configFile, mode: "development" });
-		const server = await preview({ configFile, mode: "development", preview: { port: 0 } });
-		const base = `${server.resolvedUrls!.local[0]}gallery/`;
+		const { base, close } = await serve();
 		const browser = await launch();
 		try {
 			const self = await selfTest(browser, base);
@@ -767,7 +764,7 @@ async function main() {
 			}
 		} finally {
 			await browser.close();
-			await server.close();
+			await close();
 		}
 	}
 	const { open, waived } = applyWaivers(findings, scenes, { waive: !values["no-waivers"], retina }, failed);

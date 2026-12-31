@@ -58,7 +58,7 @@ const { errors } = await import("#lib/errors/errors.svelte.ts");
 errors.hostGraceMs = 0;
 
 const W = "w1";
-ws.doc.worktrees.push({ id: W, repoId: "r", path: "/tmp/w", name: "w", isMain: true });
+ws.doc.worktrees.push({ id: W, repoId: W, path: "/tmp/w", name: "w", isMain: true });
 
 function fresh() {
 	ws.doc.tabs = [];
@@ -296,7 +296,7 @@ async function up() {
 	await ws.syncPtys();
 	ws.titles = {};
 	ws.exited = {};
-	ws.upsertWorktree({ id: W, repoId: "r", path: "/tmp/w", name: "w", isMain: true });
+	ws.upsertWorktree({ id: W, repoId: W, path: "/tmp/w", name: "w", isMain: true });
 	fresh();
 }
 
@@ -419,7 +419,7 @@ test("watching a crewmate's terminal opens a tab on its pty, shows it again inst
 // #1439: an agent that moved to another worktree is followed by taking its tab there, terminal and all.
 test("a tab moves to another worktree with its terminal and that worktree is selected", () => {
 	fresh();
-	ws.doc.worktrees.push({ id: "w2", repoId: "r", path: "/tmp/w2", name: "w2", isMain: false });
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
 	const t = ws.openTab(W, { kind: "terminal", label: "omp", agent: "omp", pty: "p9", cwd: "/tmp/w" });
 	const before = killed.length;
 	ws.moveTabToWorktree(t.id, "w2");
@@ -428,15 +428,98 @@ test("a tab moves to another worktree with its terminal and that worktree is sel
 	expect(ws.doc.selected).toBe("w2");
 	expect(ws.focusedTab("w2").id).toBe(t.id);
 	expect(ws.tabsOf(W).map((x) => x.id)).not.toContain(t.id);
-	expect(ws.focusedGroup(W).order).not.toContain(t.id);
 	expect(killed.length).toBe(before);
+	ws.doc.worktrees.pop();
+});
+
+// His pictures of 2026-12-31: a chat was "inside a worktree", and looking at another worktree hid it.
+test("the worktrees of a project share its tabs: looking at one brings its last tab in front, or the Panel", () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
+	ws.doc.worktrees.push({ id: "w3", repoId: W, path: "/tmp/w3", name: "w3", isMain: false });
+	const chat = ws.openTab(W, { kind: "chat", label: "main chat" });
+	const a = ws.openTab("w2", { kind: "editor", label: "a", path: "a.ts" });
+	const b = ws.openTab("w2", { kind: "editor", label: "b", path: "b.ts" });
+	expect(ws.focusedGroup(W).order.slice(1)).toEqual([chat.id, a.id, b.id]);
+	ws.activate(a.id);
+	ws.select(W);
+	expect(ws.focusedTab(W).id).toBe(chat.id);
+	ws.select("w2");
+	expect(ws.focusedTab(W).id).toBe(a.id);
+	ws.select("w3");
+	expect(ws.focusedTab(W).kind).toBe("services");
+	expect(ws.doc.selected).toBe("w3");
+	expect(ws.tabsIn("w3")).toHaveLength(4);
+	ws.doc.worktrees.length -= 2;
+});
+
+test("a click on a tab makes its worktree the one looked at; the Panel changes nothing", () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
+	const looked = [];
+	ws.onLook = (id) => looked.push(id);
+	const main = ws.openTab(W, { kind: "editor", label: "a", path: "a.ts" });
+	const other = ws.openTab("w2", { kind: "editor", label: "a", path: "a.ts" });
+	expect([ws.doc.selected, looked]).toEqual(["w2", ["w2"]]);
+	ws.activate(ws.tabsIn(W).find((t) => t.kind === "services").id);
+	expect(ws.doc.selected).toBe("w2");
+	ws.activate(main.id);
+	expect(ws.doc.selected).toBe(W);
+	ws.activate(other.id);
+	ws.closeTab(other.id);
+	expect([ws.focusedTab(W).id, ws.doc.selected]).toEqual([main.id, W]);
+	ws.onLook = undefined;
+	ws.doc.worktrees.pop();
+});
+
+// A finished agent notified a person who was looking at it: its pane was beside one of another worktree.
+test("two worktrees side by side are both on screen, a tab behind another is not, and looking at a tab reads its news", () => {
+	fresh();
+	ws.view = "worktree";
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false, unread: true });
+	const left = ws.openTab(W, { kind: "terminal", label: "omp" });
+	const right = ws.openTab("w2", { kind: "terminal", label: "claude" });
+	expect([left, right].map((t) => ws.onScreen(ws.tab(t.id)))).toEqual([false, true]);
+	expect(ws.worktree("w2").unread).toBe(false);
+	ws.split(ws.focusedGroup(W).id, "h", right.id);
+	ws.activate(left.id);
+	expect([left, right].map((t) => ws.onScreen(ws.tab(t.id)))).toEqual([true, true]);
+	ws.view = "crew";
+	expect(ws.onScreen(ws.tab(left.id))).toBe(false);
+	ws.view = "worktree";
+	ws.doc.worktrees.pop();
+});
+
+test("removing a worktree takes only its tabs out of the project, and shows what is left", async () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
+	const main = ws.openTab(W, { kind: "editor", label: "a", path: "a.ts" });
+	const mine = ws.openTab(W, { kind: "editor", label: "closed", path: "closed.ts" });
+	ws.closeTab(mine.id);
+	const dropped = ws.openTab("w2", { kind: "editor", label: "gone", path: "gone.ts" });
+	ws.closeTab(dropped.id);
+	ws.openTab("w2", { kind: "editor", label: "b", path: "b.ts" });
+	ws.removeWorktree("w2");
+	expect(order()).toEqual(["services", "editor"]);
+	expect([ws.focusedTab(W).id, ws.doc.selected]).toEqual([main.id, W]);
+	expect((await ws.reopenClosed(W)).path).toBe("closed.ts");
+	expect(await ws.reopenClosed(W)).toBeUndefined();
+});
+
+test("a closed tab comes back in the worktree it ran in", async () => {
+	fresh();
+	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
+	const t = ws.openTab("w2", { kind: "editor", label: "b", path: "b.ts" });
+	ws.closeTab(t.id);
+	ws.select(W);
+	expect((await ws.reopenClosed(W)).worktreeId).toBe("w2");
 	ws.doc.worktrees.pop();
 });
 
 // Incident (#1439, Linux sweep): `state_unsafe_mutation`. The command list asks for the focused editor inside a
 // `$derived`; for a worktree with no layout yet the store created one (a write) while answering.
 test("asking what is focused in a worktree with no layout changes nothing", () => {
-	ws.doc.worktrees.push({ id: "unopened", repoId: "r", path: "/tmp/u", name: "u" });
+	ws.doc.worktrees.push({ id: "unopened", repoId: "unopened", path: "/tmp/u", name: "u" });
 	const before = [ws.doc.groups.length, Object.keys(ws.doc.layouts).length];
 	expect(ws.focusedGroup("unopened")).toBeUndefined();
 	expect(ws.focusedTab("unopened")).toBeUndefined();

@@ -50,6 +50,8 @@
 	"computers_add_way_ssh": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_add_where_away": "Add project dialog: why a computer cannot be chosen",
+	"computers_add_where_description": "Add project dialog, first step",
 	"computers_added": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -172,6 +174,12 @@
 		"description": "Computers: settings, Run on and away notices"
 	},
 	"computers_run_unread": "Toast when the chosen computer cannot be read",
+	"computers_server_also": "Server card: the same machine was added as a computer",
+	"computers_server_forget_computer": "Menu of a server card: stop using that machine as a computer",
+	"computers_server_idle": "Server card: the server answers and no crewmate works",
+	"computers_server_open": "Button of a server card",
+	"computers_server_waiting": "Server card: which crewmates need the person",
+	"computers_server_working": "Server card: which crewmates work right now",
 	"computers_share_copied": {
 		"description": "Computers: settings, Run on and away notices"
 	},
@@ -205,6 +213,7 @@
 	"computers_ssh_description": {
 		"description": "Computers: settings, Run on and away notices"
 	},
+	"computers_ssh_remove": "Menu entry of a machine or saved host",
 	"computers_ssh_title": {
 		"description": "Computers: settings, Run on and away notices"
 	},

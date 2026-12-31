@@ -52,6 +52,7 @@ test("the servers are on the Computers page: one line leads there, and nothing h
 		"crew-dictation-key",
 		"crew-celebrations",
 		"crew-sounds",
+		"crew-whats-new",
 		"crew-onboarding",
 	]);
 	expect(t.textContent).not.toContain("north");

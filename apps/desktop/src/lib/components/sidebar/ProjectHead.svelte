@@ -24,7 +24,6 @@
 
 	const live = $derived(store.live[r.id]);
 	const twin = $derived(twinHint(r, store.projects));
-	const kids = $derived(sidebar.kids(r.id));
 	const w = $derived(ws.worktree(r.id));
 	const up = $derived(live?.services.filter((s) => s.state === "running").length ?? 0);
 	const open = $derived(!!sidebar.openRepos[r.id]);
@@ -58,18 +57,16 @@
 		e.preventDefault();
 		if (!fromMenu(e)) menuTrigger?.click();
 	}}
-	onmouseenter={() => (sidebar.hovered = r.id)}
-	onmouseleave={() => sidebar.hovered === r.id && (sidebar.hovered = null)}
 	onclick={(e) => fromMenu(e) || fromAdd(e) || activate()}
 	onkeydown={(e) =>
 		e.key === "Enter" && !fromMenu(e) && !fromAdd(e) && e.target === e.currentTarget && activate()}
 >
-	{#if !active && kids.length}
+	{#if !active && !r.missing}
 		<button
 			class="twist"
 			aria-label={open
-				? m.sidebar_project_head_hide_worktrees({ name: r.name })
-				: m.sidebar_project_head_show_worktrees({ name: r.name })}
+				? m.sidebar_project_head_hide_work({ name: r.name })
+				: m.sidebar_project_head_show_work({ name: r.name })}
 			aria-expanded={open}
 			onclick={(e) => {
 				e.stopPropagation();
@@ -104,9 +101,6 @@
 	{#if r.pinned}<Pin size={10} class="pin" />{/if}
 	<span class="meta">
 		{#if r.running}<span class="count">{up}/{live?.services.length || r.services_total}</span>{/if}
-		{#if !active && kids.length}<span class="count">
-				{m.sidebar_project_head_worktrees({ count: kids.length + 1 })}
-			</span>{/if}
 	</span>
 	{#if !active && !r.missing && r.kind !== "folder"}
 		<button

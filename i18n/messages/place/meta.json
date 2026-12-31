@@ -11,7 +11,6 @@
 	"place_computer_off": "Project page: under a crewmate whose computer does not answer",
 	"place_computer_off_since": "Project page: under a crewmate whose computer stopped answering at that time",
 	"place_computers_connect_ready": "Computers page, Add menu and dialog title: add a server by SSH address without installing",
-	"place_computers_more": "Accessible name of the menu of the Computers and servers page",
 	"place_computers_title": "Sidebar row, page title and command: everything that runs Atlas",
 	"place_done_title": "Project page: folded list of what ended today",
 	"place_first_crewmate": "Sidebar row under Crewmates when there is no crewmate yet",
@@ -48,5 +47,10 @@
 	"place_this_computer": "Computers and servers: title of this computer's section",
 	"place_told_your": "Project page: heading of a message a crewmate sent to one of my agents",
 	"place_work": "Sidebar section of the open project: the person's own terminals, chats and agents",
-	"place_working_title": "Project page: heading of the list of work going on"
+	"place_working_title": "Project page: heading of the list of work going on",
+	"place_worktree_archived": "Mark on an archived worktree line. i18n-distinct: agrees with worktree (feminine)",
+	"place_worktree_stack": "Mark on a worktree line whose services are up",
+	"place_worktrees_empty": "Line above the worktrees that have nothing in them. i18n-allow pt-zero: ProjectWorktrees.svelte shows it only above 0",
+	"place_worktrees_remove_empty": "Button that opens the delete dialog for the empty worktrees",
+	"place_worktrees_title": "Title of the section of the project's page that lists its worktrees, followed by their number"
 }

@@ -61,7 +61,8 @@ const EDGE = 24;
 
 /** Follow the pointer that went down on `tab`, one of the tabs of `line`; `drop` gets the place it was left at. */
 export function dragTab(down: PointerEvent, tab: HTMLElement, line: HTMLElement, drop: (to: number) => void) {
-	const tabs = [...line.querySelectorAll<HTMLElement>("[role=tab]")];
+	// The servers after them keep their places.
+	const tabs = [...line.querySelectorAll<HTMLElement>("[role=tab]:not([data-server])")];
 	const from = tabs.indexOf(tab);
 	if (from < 0 || tabs.length < 2) return;
 	const middles = tabs.map((t) => t.offsetLeft + t.offsetWidth / 2);

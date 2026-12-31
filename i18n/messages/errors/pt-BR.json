@@ -57,7 +57,7 @@
 	"errors_panel_reload_window": "Recarregar a janela",
 	"errors_panel_report_anyway": "Reportar como nova issue",
 	"errors_panel_report_issue": "Reportar issue",
-	"errors_panel_reset_layout": "Redefinir o layout desta worktree",
+	"errors_panel_reset_layout": "Redefinir o layout deste projeto",
 	"errors_panel_searching": "Procurando um relato existente…",
 	"errors_route_hint": "Seus terminais e serviços continuam rodando em segundo plano. Recarregue para voltar ao trabalho. Se o erro voltar, use Perguntar à IA para corrigi-lo ou abra uma issue com tudo já preenchido.",
 	"errors_route_no_screen_at": "Não há tela em {path}",

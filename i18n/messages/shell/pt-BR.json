@@ -5,7 +5,7 @@
 	"shell_layout_palette_branches": "Trocar de branch ou criar uma",
 	"shell_layout_palette_commands": "Executar um comando",
 	"shell_layout_palette_files": "Ir para o arquivo",
-	"shell_layout_palette_jump": "Ir para worktree, terminal ou comando",
+	"shell_layout_palette_jump": "Ir para uma conversa, um terminal, um projeto ou um comando",
 	"shell_layout_palette_symbols": "Ir para o símbolo no arquivo",
 	"shell_layout_sidebar_hint": "O espaço de trabalho à direita continua funcionando.",
 	"shell_layout_sidebar_label": "Barra lateral",

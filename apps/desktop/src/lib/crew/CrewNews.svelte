@@ -10,6 +10,7 @@
 	import { canShow, lineIn, type NewsRelease } from "#lib/crew/news.ts";
 	import { showMe } from "#lib/crew/newsShow.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateOf } from "#lib/updates.ts";
 	import { renderNote } from "#lib/viewers/markdown.ts";
@@ -28,6 +29,8 @@
 
 	function go(id: string) {
 		whatsNew.close();
+		// Opened from Settings, which would cover what is shown.
+		updates.open = false;
 		showMe(id);
 	}
 

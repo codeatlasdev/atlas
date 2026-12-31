@@ -48,7 +48,7 @@ test("with three agents installed, the menu has one chat and one agent terminal,
 	agents.defaultAgent = "codex";
 	const launched = [];
 	agents.launch = async (worktree, agent, opts) => void launched.push([worktree, agent, opts.chat]);
-	app = flushSync(() => mount(NewTabMenu, { target, props: { groupId: "g" } }));
+	app = flushSync(() => mount(NewTabMenu, { target, props: { groupId: "g", worktreeId: "w" } }));
 	const press = async (name) => {
 		target.querySelector("[aria-haspopup=menu]").click();
 		flushSync();

@@ -120,7 +120,7 @@ export async function goSession(s: Session, from: From): Promise<void> {
 	const conversation =
 		s.conversation ?? (await chatOf(worktreeId, s.agent, { session: s.session_id ?? undefined }));
 	if (!conversation) return;
-	const here = worktreeId === from.worktreeId;
+	const here = ws.home(worktreeId) === ws.home(from.worktreeId);
 	if (!here) goWorktree(worktreeId);
 	showChat(worktreeId, s.agent, conversation, here ? from.groupId : undefined);
 	if (from.instead && here) ws.closeTab(from.instead.id);

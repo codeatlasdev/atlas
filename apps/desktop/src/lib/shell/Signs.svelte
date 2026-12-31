@@ -1,5 +1,5 @@
 <!--
-	What happens in a project, drawn over its icon (`doing.ts`). The ring is its agents: an arc that turns while one works, a
+	What happens in a project (or a crew server), drawn over its icon (`doing.ts`). The ring is its agents: an arc that turns while one works, a
 	whole ring when one waits for the person or has ended. With `all`, also how many wait and the state of its services, each
 	with a shape of its own.
 -->
@@ -8,11 +8,12 @@
 </script>
 
 <script lang="ts">
-	import { ringOf } from "./doing.ts";
+	import { ringOf, type Doing } from "./doing.ts";
 	import { now } from "./doing.svelte.ts";
 
-	let { id, size, all = false }: { id: string; size: number; all?: boolean } = $props();
-	const doing = $derived(now.doing.get(id));
+	/** `of`: what happens in something that is no project (a crew server). */
+	let { id, of, size, all = false }: { id?: string; of?: Doing; size: number; all?: boolean } = $props();
+	const doing = $derived(of ?? (id === undefined ? undefined : now.doing.get(id)));
 	const ring = $derived(ringOf(doing));
 </script>
 

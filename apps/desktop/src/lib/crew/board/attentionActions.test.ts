@@ -26,13 +26,41 @@ const recorder = () => {
 // What hostd lists as answerable (`crew_attention`'s `answer`) decides which buttons a row gets: a button for an
 // answer that widens what the crewmate may do without showing it (override a refusal, raise a budget) must not exist.
 describe("which answers a row gives in place", () => {
-	test("a held call is allowed or denied", () => {
-		const e = entry({
-			kind: "approval",
-			answer: { via: "agent_approve", req: "r1", values: ["allow", "deny"] },
-		});
-		expect(inPlaceValues(e)).toEqual(["allow", "deny"]);
-		expect(needsReview(e)).toBe(false);
+	// A row said "Wants to run Bash" and offered Allow (#1537): people allowed what they could not read.
+	const held = (tool_name, tool_input, over = {}) => ({
+		req: "r1",
+		tool_name,
+		tool_input,
+		pane_key: "crew:c1:t1",
+		...over,
+	});
+	const call = entry({
+		kind: "approval",
+		tool: "Bash",
+		answer: { via: "agent_approve", req: "r1", values: ["allow", "deny"] },
+	});
+
+	test("a call is allowed from the list only when its row shows all of what will run", () => {
+		const push = held("Bash", { command: "git push origin main", description: "Push" });
+		expect(inPlaceValues(call, push)).toEqual(["allow", "deny"]);
+		expect(needsReview(call, push)).toBe(false);
+	});
+
+	test("a call the row cannot show whole is denied there, or read in the chat", () => {
+		for (const pa of [
+			// The list came before the crewmate it is about.
+			undefined,
+			held("Bash", { command: "git status\nrm -rf ~/work" }),
+			held("Bash", { command: `echo ${"x".repeat(400)}` }),
+			// Something beside the command changes how it runs.
+			held("Bash", { command: "ls", dangerouslyDisableSandbox: true }),
+			held("Bash", null, { tool_input_omitted: { bytes: 90_000, sha256: "ab" } }),
+			held("Edit", { file_path: "src/cart.ts", old_string: "a", new_string: "b" }),
+			held("mcp__stripe__refund", { charge: "ch_1" }),
+		]) {
+			expect(inPlaceValues(call, pa)).toEqual(["deny"]);
+			expect(needsReview(call, pa)).toBe(true);
+		}
 	});
 
 	test("a failed task is only dismissed (answering it is sending another task)", () => {
@@ -84,6 +112,23 @@ describe("the commands an answer sends", () => {
 		});
 		expect(taskPane("c1", "t1")).toBe("crew:c1:t1");
 		expect(typeof calls[0].args.command_id).toBe("string");
+	});
+
+	test("an answer is bound to the call the row showed", async () => {
+		const { calls, run } = recorder();
+		const e = entry({
+			kind: "approval",
+			answer: { via: "agent_approve", req: "r3", values: ["allow", "deny"] },
+		});
+		const pa = {
+			req: "r3",
+			tool_name: "Bash",
+			tool_input: { command: "ls" },
+			pane_key: "crew:c1:t1",
+			action_hash: "h1",
+		};
+		await answerEntry("", e, "allow", run, pa);
+		expect(calls[0].args.action_hash).toBe("h1");
 	});
 
 	test("deny sends allow false; the local server sends no host", async () => {

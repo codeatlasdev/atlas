@@ -20,6 +20,7 @@
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
 	import { actionLabel, elapsed, finishedLabel } from "#lib/crew/board/boardText.ts";
 	import { attentionTitle } from "#lib/crew/run/attentionText.ts";
+	import { heldCall } from "#lib/crew/run/heldCall.ts";
 	import type { BoardCard, ColumnId } from "#lib/crew/board.ts";
 	import { type DelegationLookup, delegatedByLine, waitingForLine } from "#lib/crew/delegation.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -42,6 +43,7 @@
 		entry?: AttentionEntry;
 	} = $props();
 
+	const held = $derived(entry && heldCall(entry, card.crewmate));
 	/** Where a delegated task comes from, and what a task that delegated waits for (#694). */
 	const delegatedBy = $derived(delegatedByLine(card.task, lookup));
 	const waitingFor = $derived(waitingForLine(card.task, lookup));
@@ -148,14 +150,16 @@
 		{/if}
 
 		{#if column === "needs_you"}
-			<span class="card-action">{entry ? attentionTitle(entry, card.task) : actionLabel(card)}</span>
+			<span class="card-action" class:whole={!!held}>
+				{entry ? attentionTitle(entry, card.task, held) : actionLabel(card)}
+			</span>
 		{/if}
 	</button>
 
 	{#if canCancel || canRetry || entry}
 		<div class="actions">
 			{#if entry}
-				<AttentionActions hostKey={card.hostKey} {entry} {onopen} />
+				<AttentionActions hostKey={card.hostKey} {entry} {held} {onopen} />
 			{/if}
 			{#if canCancel}
 				<Button
@@ -353,5 +357,10 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* What is allowed here is read here, to its end. */
+	.card-action.whole {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 </style>

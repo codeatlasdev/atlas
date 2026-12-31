@@ -6,6 +6,7 @@
 	 */
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
+	import type { PendingApproval } from "#lib/crew.ts";
 	import type { AttentionEntry } from "#lib/crew/attention.ts";
 	import {
 		answerEntry,
@@ -22,23 +23,26 @@
 	let {
 		hostKey,
 		entry,
+		held,
 		onopen,
 	}: {
 		hostKey: string;
 		entry: AttentionEntry;
+		/** The call the entry waits for, as the row beside these answers says it. */
+		held?: PendingApproval;
 		/** Show the entry in its chat: for what the list cannot answer, and for a call hostd wants read first. */
 		onopen: () => void;
 	} = $props();
 
-	const values = $derived(inPlaceValues(entry));
-	const review = $derived(needsReview(entry));
+	const values = $derived(inPlaceValues(entry, held));
+	const review = $derived(needsReview(entry, held));
 	let busy = $state<string | null>(null);
 
 	async function answer(value: string) {
 		if (busy) return;
 		busy = value;
 		try {
-			await answerEntry(hostKey, entry, value);
+			await answerEntry(hostKey, entry, value, undefined, held);
 			await crew.loadAttention(hostKey);
 		} catch (e) {
 			// A call with a large input is read in the chat before it can be allowed: go there, say so.

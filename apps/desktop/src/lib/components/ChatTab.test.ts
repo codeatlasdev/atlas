@@ -60,6 +60,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 const ChatTab = (await import("./ChatTab.svelte")).default;
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { hostHealth } = await import("#lib/hostHealth.svelte.ts");
+const { liveChat } = await import("#lib/projectChat/chats.svelte.ts");
 
 let mounted;
 let target;
@@ -80,9 +81,17 @@ const boxOf = () => {
 		},
 	};
 };
+/** A conversation outlives its tab, and asks hostd again while its turn runs: in one process, during the next file. */
+function endTurn(conversation) {
+	const c = liveChat(conversation).conversation;
+	for (let i = 0; i < 9 && c.running !== undefined; i++)
+		c.push(line(c.cursor.seq + 1, c.running, { type: "phase", phase: "done" }, { conversation }));
+	expect(c.running).toBeUndefined();
+}
 afterEach(() => {
 	if (mounted) unmount(mounted);
 	mounted = undefined;
+	endTurn(`tab${n}`);
 	target.remove();
 	calls.length = 0;
 	localStorage.clear();

@@ -21,7 +21,6 @@
 	import { ghosttyOffer } from "#lib/shell/themeCommands.svelte.ts";
 	import Onboarding from "#lib/onboarding/Onboarding.svelte";
 	import LeftDock from "#lib/shell/LeftDock.svelte";
-	import TabSwitcher from "#lib/shell/TabSwitcher.svelte";
 	import WindowControls from "#lib/shell/WindowControls.svelte";
 	import { commandItems, fileItems, palettes, symbolItems } from "#lib/shell/palettes.svelte.ts";
 	import { branchPicker, branchItems, createBranchItems } from "#lib/stores/branch.svelte.ts";
@@ -31,7 +30,7 @@
 	import { historySwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
-	import { cancelSwitcher } from "#lib/shell/switcher.svelte.ts";
+	import { cancelSwitcher, switcher } from "#lib/shell/switcher.svelte.ts";
 	import { onKeydown, onKeydownCapture, onKeyup } from "#lib/shell/windowKeys.ts";
 	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { hostPrompt } from "#lib/stores/hostStatus.svelte.ts";
@@ -150,7 +149,7 @@
 />
 <!-- Here, not in a space: the memory warning opens it from the Crew and from any other view (#1525). -->
 <MachineDrawer />
-<TabSwitcher />
+<LazyOpen when={!!switcher.s} load={() => import("#lib/shell/TabSwitcher.svelte")} />
 <CornerStack />
 <ErrorToasts />
 <LazyOpen when={crashPending} load={() => import("#lib/errors/CrashCard.svelte")} />

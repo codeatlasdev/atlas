@@ -6,7 +6,9 @@ import { tauriMock } from "../../../test/tauri.ts";
 // What waits, on the real stores: the question itself, the project, oldest first whoever asks.
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../test/uiKit.ts")).installUiKit();
+const uiKit = await import("../../../test/uiKit.ts");
+await uiKit.installUiKit();
+await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: WaitingRows } = await import("./WaitingRows.svelte");
@@ -69,4 +71,56 @@ test("a crewmate's row reads its question and its project, and the oldest comes 
 	unmount(app);
 	target.remove();
 	[store.projects, crew.servers, crew.attention, crew.boardTasks] = before;
+});
+
+test("a held call says its command, and Allow is there only when all of it is", () => {
+	const call = (req, command) => ({
+		req,
+		tool_name: "Bash",
+		tool_input: { command },
+		pane_key: `crew:c1:${req}`,
+	});
+	const nami = {
+		id: "c1",
+		name: "Nami",
+		role: "",
+		agent: "omp",
+		approval: "ask",
+		state: "needs_you",
+		status: "active",
+		queued: 0,
+		pending_approvals: [call("r1", "git push origin main"), call("r2", "bun test\nrm -rf dist")],
+	};
+	const before = [crew.servers, crew.boardTasks];
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [nami] }];
+	const entry = (req, ago) => ({
+		id: `approval:${req}`,
+		kind: "approval",
+		tool: "Bash",
+		crewmateId: "c1",
+		crewmateName: "Nami",
+		taskId: req,
+		since: Date.now() - ago,
+		ageS: ago / 1000,
+		answer: { via: "agent_approve", req, values: ["allow", "deny"] },
+	});
+	const target = document.createElement("div");
+	document.body.append(target);
+	const entries = [entry("r1", 9000), entry("r2", 5000)].map((e) => ({
+		hostKey: "ssh:box",
+		entry: e,
+		readAt: Date.now(),
+	}));
+	const app = flushSync(() => mount(WaitingRows, { target, props: { agents: [], entries } }));
+	const rows = [...target.querySelectorAll("li")].map((li) => ({
+		what: li.querySelector(".what").textContent,
+		buttons: [...li.querySelectorAll(".act button")].map((b) => b.textContent.trim()),
+	}));
+	expect(rows).toEqual([
+		{ what: "Wants to run git push origin main", buttons: ["Allow", "Deny"] },
+		{ what: "Wants to run bun test…", buttons: ["Deny", "Review"] },
+	]);
+	unmount(app);
+	target.remove();
+	[crew.servers, crew.boardTasks] = before;
 });

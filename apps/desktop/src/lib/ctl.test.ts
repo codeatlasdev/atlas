@@ -10,11 +10,23 @@ import plans from "./__fixtures__/open-plans.json";
 // decision comes from the backend's REAL `path_locate` reply (fixture written by `cmds/projects.rs` tests), and the
 // fake `api` records what the page asks the registry to do.
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts and the mocks must exist before these load.
-tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+const replies: Record<string, unknown>[] = [];
+const heard: Record<string, (e: { payload: unknown }) => Promise<void>> = {};
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd, args) => {
+		if (cmd === "ctl_reply") replies.push(args);
+		return cmd.endsWith("_pending") ? [] : null;
+	},
+}));
+tauriMock("@tauri-apps/api/event", () => ({
+	listen: async (name, on) => {
+		heard[name] = on;
+		return () => delete heard[name];
+	},
+}));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../test/uiKit.ts")).installUiKit();
-const { openPath, openLooseInFolder } = await import("./ctl.ts");
+const { openPath, openLooseInFolder, startCtl } = await import("./ctl.ts");
 const { loose } = await import("#lib/stores/loose.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 
@@ -60,6 +72,18 @@ beforeEach(() => {
 });
 afterEach(() => delete window.__atlasCtlStores);
 
+// What each command does is loaded on the first request: that request must be answered too, and so must a wrong one.
+test("the first request of the control socket is answered, and an unknown one says so", async () => {
+	located["/w/repo"] = { standalone: false, root: "/w/repo" };
+	const stop = await startCtl();
+	await heard["ctl://request"]({ payload: { id: 1, cmd: "project_open", args: { path: "/w/repo" } } });
+	await heard["ctl://request"]({ payload: { id: 2, cmd: "no_such", args: {} } });
+	expect(replies).toEqual([
+		{ id: 1, ok: true, value: { id: "p0", root: "/w/repo" } },
+		{ id: 2, ok: false, value: "unknown command no_such" },
+	]);
+	stop();
+});
 test("a loose Markdown file opens in the light editor and registers no project", async () => {
 	const file = "/Users/m/Downloads/notes.md";
 	located[file] = { ...plans.loose, root: "/Users/m/Downloads" };

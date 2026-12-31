@@ -4,7 +4,6 @@
 	import Explorer from "#lib/components/Explorer.svelte";
 	import PaneTree from "#lib/components/panes/PaneTree.svelte";
 	import TabGroupView from "#lib/components/panes/TabGroupView.svelte";
-	import Welcome from "#lib/components/Welcome.svelte";
 	import SearchDock from "#lib/search/SearchDock.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import RightDock from "#lib/shell/RightDock.svelte";
@@ -86,7 +85,7 @@
 				{/if}
 				<div class="tree" class:centered={docks.centered && !docks.zoomed}>
 					{#if empty}
-						<Welcome worktreeId={wt.id} />
+						<Lazy load={() => import("#lib/components/Welcome.svelte")} props={{ worktreeId: wt.id }} />
 					{:else if docks.zoomed}
 						<TabGroupView groupId={ws.focusedGroup(home)!.id} />
 					{:else}

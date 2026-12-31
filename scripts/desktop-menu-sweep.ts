@@ -586,6 +586,10 @@ const RESTORE = () => `const i = window.__TAURI_INTERNALS__.invoke;
 	await i("settings_patch", { patch });
 	localStorage.clear();
 	for (const [key, value] of ${saved.storage}) localStorage.setItem(key, value);
+	// Pinned or moved by the item before this one: a project that is first has no "Move left".
+	const all = await i("projects_list");
+	const others = ${JSON.stringify([basename(other), basename(project)])}.flatMap((n) => all.filter((p) => p.root.endsWith(n)).map((p) => p.id));
+	await i("projects_arrange", { pinned: [], others });
 	return true`;
 
 /**

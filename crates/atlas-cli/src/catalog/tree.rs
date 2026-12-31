@@ -155,8 +155,12 @@ mod tests {
             };
             nodes.as_array().into_iter().flatten().map(slim).collect()
         }
-        let tree = json_tree(crate::Cli::command());
-        let want = serde_json::to_string(&names(&tree["commands"])).unwrap() + "\n";
+        // Help shows these two only on Linux; the file is the same on every system.
+        let cli = crate::Cli::command().mut_subcommand("app", |app| {
+            app.mut_arg("appimage", |a| a.hide(false))
+                .mut_arg("yes", |a| a.hide(false))
+        });
+        let want = serde_json::to_string(&names(&json_tree(cli)["commands"])).unwrap() + "\n";
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cli-tree.json");
         if std::env::var_os("UPDATE_FIXTURES").is_some() {

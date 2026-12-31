@@ -192,8 +192,10 @@ fn a_swap_replaces_an_atlas_prev_that_is_still_executing_without_writing_into_it
             .success(),
         "codesign the copy of sleep"
     );
-    // A second name for the same inode: what the running process holds, and what must stay as it was.
-    let held = sim.path("lib/atlas-crew/held");
+    // A second name for the same inode: what the running process holds, and what must stay as it was. Still `sleep`:
+    // where coreutils is one binary, it picks the program by the name it was started with.
+    let held = sim.path("lib/atlas-crew/held/sleep");
+    std::fs::create_dir(held.parent().unwrap()).unwrap();
     std::fs::hard_link(&prev, &held).unwrap();
     let before = std::fs::read(&held).unwrap();
     let mut running = Reaper(

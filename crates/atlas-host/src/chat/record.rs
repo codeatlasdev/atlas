@@ -178,6 +178,16 @@ pub(crate) enum Unreadable {
     Damaged(String),
 }
 
+impl Unreadable {
+    /// The code a client says it by.
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::Newer(_) => super::error::RECORD_NEWER,
+            _ => super::error::RECORD_UNREADABLE,
+        }
+    }
+}
+
 pub(crate) fn read(hostd: &Path, conversation: &str) -> Result<Record, Unreadable> {
     let path = dir(hostd, conversation)
         .ok_or(Unreadable::Absent)?

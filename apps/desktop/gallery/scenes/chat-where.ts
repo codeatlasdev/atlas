@@ -43,7 +43,7 @@ export default scene({
 			chat_since: { gen: 1, seq: 0, events: [] },
 			chat_models: { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
 			chat_draft: {},
-			chat_list: { chats: [] },
+			chat_sessions: { sessions: [], more: false },
 			chat_send: { state: "accepted", queued: false },
 			chat_release: { session_id: null, argv: ["claude"], cwd: "/projects/shop" },
 			exec: { code: 1, stdout: "", stderr: "" },

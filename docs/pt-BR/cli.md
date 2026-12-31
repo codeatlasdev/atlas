@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "38ff7530304f51faa9fe66df96cd4c34cd03104d"
+source_sha: "c17948231ba75d951c287166c51710b818e6baad"
 translation: machine
 ---
 
@@ -687,6 +687,7 @@ Terminais do Atlas Desktop. Com o app aberto, passa pelo app (hosts SSH, estado 
 
 ```text
 atlas chat list [--cwd DIR]
+atlas chat sessions [PALAVRA...] [--cwd DIR]... [--limit N]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
@@ -703,6 +704,12 @@ atlas chat trust [DIR] [--agent A] [--digest D]
 ```
 
 Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd` (em execução; `atlas hostd --reconcile` quando ele é mais antigo que o comando). Nada faz perguntas: todo comando termina ou falha sozinho.
+
+### Todas as conversas, de todos os engines
+
+`atlas chat sessions` lista aquilo a que você pode voltar neste computador, seja qual for o engine e onde quer que tenha rodado: os chats do Atlas e as sessões que `omp`, `claude` e `codex` guardam, inclusive de um terminal fora do Atlas (`opencode` e agentes ACP: as que começaram no Atlas). O que está aberto agora vem primeiro, depois as mais recentes. Os ajudantes de um agente, as tarefas de um crewmate e uma sessão em que nada foi dito não são conversas suas, então ficam de fora. O `chat_sessions` do `atlas hostd` responde o mesmo a todo cliente.
+
+`atlas chat open --agent <engine> --session <id>` continua uma delas num chat, na pasta em que ela começou. Quando essa pasta não existe mais (uma worktree apagada), ela continua em `--cwd` como uma sessão nova que recebe o texto da conversa. Uma sessão que está num terminal do Atlas é recusada até o agente de lá ser encerrado; `outside: true` em `--json` diz que outra coisa escreveu nela há menos de um minuto.
 
 ### Engines e o que cada um faz
 

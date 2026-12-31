@@ -3,6 +3,7 @@
 	place knows to be true (a failed service, what git says, the last conversation). Never an invented suggestion.
 -->
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { ShieldCheck } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -29,6 +30,8 @@
 					name: string;
 					detail?: string | undefined;
 					facts?: Fact[];
+					/** The last conversations, to go on with one instead. */
+					recent?: Snippet | undefined;
 					/** Nothing true to show: say once what the box takes. */
 					quiet?: boolean;
 					/** The permission mode and what it means, before the first message. */
@@ -64,17 +67,18 @@
 		<h2>{title}</h2>
 		{#if detail}<p>{detail}</p>{/if}
 	</div>
-	{#if project?.facts?.length}
-		<StartFacts facts={project.facts} />
-	{:else if project?.quiet}
-		<p class="hint">{m.chat_start_hint()}</p>
-	{/if}
 	{#if project?.rules}
 		<p class="rules">
 			<ShieldCheck size={13} aria-hidden="true" />
 			<span><b>{project.rules.name}.</b> {project.rules.meaning}</span>
 		</p>
 	{/if}
+	{#if project?.facts?.length}
+		<StartFacts facts={project.facts} />
+	{:else if project?.quiet}
+		<p class="hint">{m.chat_start_hint()}</p>
+	{/if}
+	{@render project?.recent?.()}
 	{#if starters.length}
 		<ul>
 			{#each starters as starter (starter.id)}
@@ -94,13 +98,18 @@
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		justify-content: safe center;
 		align-items: center;
 		gap: 20px;
 		min-height: 0;
 		overflow-y: auto;
 		padding: 20px;
 		text-align: center;
+	}
+	/* From a fixed height down, not centred: what is known later comes under the title and moves nothing. */
+	.start::before {
+		content: "";
+		flex: none;
+		height: 16%;
 	}
 	.head {
 		display: flex;

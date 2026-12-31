@@ -32,21 +32,20 @@
 	import {
 		engineCommands,
 		engines,
-		listChats,
 		liveChat,
 		loadEngines,
 		nextWaiting,
 		pictures,
 		releaseChat,
-		showChat,
 		toTerminal,
 		waitingElsewhere,
-		type ChatSummary,
 	} from "#lib/projectChat/chats.svelte.ts";
-	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
-	import { chatWords, FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
+	import { FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
+	import RecentSessions from "#lib/projectChat/RecentSessions.svelte";
+	import SessionPicker from "#lib/projectChat/SessionPicker.svelte";
+	import { listSessions, foldersOf, usable, type From, type Session } from "#lib/projectChat/sessions.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { toast } from "@codeatlasdev/ui";
 	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
@@ -157,12 +156,7 @@
 			ready = true;
 			if (c.turns.length || gone) return;
 			folder = new FolderFacts(tab.worktreeId);
-			if (c.cwd)
-				void listChats(c.cwd).then(
-					(all) => (past = all.find((p) => p.conversation !== c.id && !p.unreadable) ?? null),
-					() => (past = null),
-				);
-			else past = null;
+			recent = await lastSessions().catch(() => []);
 		});
 		void loadEngines();
 	});
@@ -171,8 +165,18 @@
 		if (!working) void worktreeFiles(tab.worktreeId).then((f) => (files = f));
 	});
 
-	/** The last other conversation of this folder; `undefined` while hostd is asked. */
-	let past = $state<ChatSummary | null>();
+	const RECENT = 4;
+	/** The last other sessions of this folder, or of the project when it has none; `undefined` while hostd is asked. */
+	let recent = $state.raw<Session[]>();
+	async function lastSessions() {
+		for (const scope of ["workspace", "project"] as const) {
+			const { sessions } = await listSessions({ cwds: foldersOf(tab.worktreeId, scope), limit: RECENT + 1 });
+			const others = sessions.filter((s) => usable(s) && s.conversation !== c.id);
+			if (others.length) return others.slice(0, RECENT);
+		}
+		return [];
+	}
+	let picking = $state(false);
 	/** What the folder says, watched only for a conversation with no messages. */
 	let folder = $state<FolderFacts>();
 	let gone = false;
@@ -185,15 +189,6 @@
 		folder?.stop();
 		folder = undefined;
 	});
-	function lastChat(p: ChatSummary) {
-		const engine = builtinAgent(p.agent)?.label ?? p.agent;
-		return {
-			words: chatWords(p.conversation, engine),
-			when: ago(p.updated_ms / 1000),
-			engine,
-			open: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
-		};
-	}
 	const facts = $derived(
 		folder && !turns.length
 			? factsOf(
@@ -202,13 +197,14 @@
 						status: folder.status,
 						numstat: folder.numstat,
 						pr: folder.pr,
-						past: past ? lastChat(past) : undefined,
 					},
 					// In the box, to be read and sent by the person.
 					(text) => chat?.write(text),
 				)
 			: [],
 	);
+	/** The folder and the sessions both answered: they are shown in one go, so neither pushes the other down. */
+	const known = $derived(!!folder?.settled && !!recent);
 	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
 	const rules = $derived.by(() => {
 		const meaning = modeNow && modeMeaning(modeNow);
@@ -274,6 +270,12 @@
 	/** The branch name the person wrote; until then it follows the message. */
 	let branch = $state(untrack(() => typedNames.get(c.id)));
 	let written = $state(untrack(() => loadDraft(c.id).text));
+	/** An empty chat gives its place to the session that is picked. */
+	const from = $derived<From>({
+		worktreeId: tab.worktreeId,
+		groupId: tab.groupId,
+		instead: turns.length || written ? undefined : tab,
+	});
 	const proposed = $derived(branch ?? proposeName(written));
 	/** The worktree being created, and what was sent since: it goes there. */
 	let moving = $state<{ name: string; held: Held[] }>();
@@ -428,6 +430,8 @@
 				{m.project_chat_open_terminal()}
 			</Button>
 		{/if}
+		<!-- Last: what the engine can do is known later, and nothing here moves when it is. -->
+		<SessionPicker {from} self={c.id} bind:open={picking} />
 	</header>
 	<HostNotice part="chat" />
 	{#if leaving}
@@ -462,8 +466,9 @@
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
-				facts,
-				quiet: !!folder?.settled && past !== undefined,
+				facts: known ? facts : [],
+				quiet: known && !recent?.length,
+				recent: known && recent?.length ? recentList : undefined,
 				rules,
 			}}
 			files={{
@@ -559,6 +564,10 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet recentList()}
+	<RecentSessions sessions={recent!} {from} onall={() => (picking = true)} />
+{/snippet}
 
 {#snippet whereChoice()}
 	<WhereChoice

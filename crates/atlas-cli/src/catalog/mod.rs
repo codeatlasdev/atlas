@@ -53,6 +53,7 @@ const READS: &[&str] = &[
     "chat follow",
     "chat list",
     "chat models",
+    "chat sessions",
     "config check",
     "config explain",
     "config schema",

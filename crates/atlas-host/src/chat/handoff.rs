@@ -73,6 +73,13 @@ pub(crate) fn session_lost(home: &Path, agent: &str, session_id: &str) -> bool {
     )
 }
 
+/// Whether the session began in a folder that is gone: its engine finds it from there only, so not from `cwd`.
+pub(crate) fn session_moved(home: &Path, agent: &str, session_id: &str, cwd: &Path) -> bool {
+    session_file(home, agent, session_id)
+        .and_then(|f| super::sessions::head(&f))
+        .is_some_and(|h| h.cwd != cwd && h.cwd.is_absolute() && !h.cwd.is_dir())
+}
+
 /// [`session_lost`] with the environment the engines get.
 pub(super) fn lost_in<'a>(
     home: &Path,

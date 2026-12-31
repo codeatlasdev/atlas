@@ -11,6 +11,7 @@
 	"chat_notice_option_failed": "Line in the thread when a model or effort could not be set; why is the coding engine's own words. i18n-allow dnt:engine",
 	"chat_notice_retry_fallback": "Line in the thread; from and to are model names",
 	"chat_notice_session_lost": "Line in the thread i18n-allow dnt:engine",
+	"chat_notice_session_moved": "Notice in a chat that goes on from an older session whose folder (a worktree) was deleted: the engine gets the text, not its own session.",
 	"chat_notice_session_restarted": "Line in the thread",
 	"chat_notice_sign_in": "Line in the thread when an ACP agent is not signed in; how is a command, methods are the agent's names"
 }

@@ -14,7 +14,7 @@ use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
-use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, upload};
+use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, sessions, upload};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -171,9 +171,21 @@ pub(super) fn released(inner: &Inner) -> Result<(), Failure> {
     Ok(())
 }
 
+async fn listed(
+    hub: &Arc<Hub>,
+    cwds: Vec<PathBuf>,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> Answered {
+    let hub = hub.clone();
+    // It reads the heads of thousands of files the first time.
+    off_runtime(move || Ok(sessions::list(&hub, &cwds, query.as_deref(), limit))).await
+}
+
 pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
     match cmd {
         Cmd::ChatList { cwd } => Ok(lifecycle::list(hub, cwd)),
+        Cmd::ChatSessions { cwds, query, limit } => listed(hub, cwds, query, limit).await,
         Cmd::ChatOpen {
             conversation,
             agent,
@@ -305,15 +317,6 @@ fn create(
 ) -> Result<String, Failure> {
     let agent = agent.unwrap_or_default();
     let adapter = adapter_of(hub, &agent)?;
-    let cwd = cwd.unwrap_or_default();
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err(fail(
-            error::BAD_FOLDER,
-            json!({ "cwd": cwd }),
-            "atlas chat open --agent <agent> --cwd <folder>",
-            "the folder of a chat must exist",
-        ));
-    }
     // It ends up in a command line.
     if session_id.as_ref().is_some_and(|s| {
         s.is_empty()
@@ -327,6 +330,22 @@ fn create(
             json!({}),
             "atlas chat open --agent <agent> --cwd <folder>",
             "that is no session id",
+        ));
+    }
+    // Where the session began is where its engine finds it again, whatever folder the client is in.
+    let began = session_id
+        .as_deref()
+        .and_then(|id| handoff::session_file(&home(hub), &agent, id))
+        .and_then(|file| sessions::head(&file))
+        .map(|head| head.cwd)
+        .filter(|cwd| cwd.is_absolute() && cwd.is_dir());
+    let cwd = began.or(cwd).unwrap_or_default();
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return Err(fail(
+            error::BAD_FOLDER,
+            json!({ "cwd": cwd }),
+            "atlas chat open --agent <agent> --cwd <folder>",
+            "the folder of a chat must exist",
         ));
     }
     if let Some(session) = &session_id

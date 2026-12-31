@@ -143,6 +143,7 @@ const QUICK: &[&str] = &[
     "chat_picture_put",
     "chat_queue",
     "chat_send",
+    "chat_sessions",
     "chat_since",
     "chat_steer",
     "chat_stop",

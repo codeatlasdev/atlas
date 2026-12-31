@@ -16,7 +16,8 @@ const chat = (conversation: string, id: string, hours: number) => ({
 	conversation,
 	agent: id,
 	session_id: null,
-	running: false,
+	title: id === "omp" ? "Fix the cart total" : "Migrate the invoices table",
+	cwd: "/projects/shop",
 	updated_ms: Date.now() - hours * 3_600_000,
 });
 
@@ -48,7 +49,7 @@ export default scene({
 			pty_info: { argv: ["/bin/zsh"], fg: null, cwd_now: null },
 			fs_list: { entries: [] },
 			chat_open: { conversation: "c3", agent: "omp", turns: [], seq: 0 },
-			chat_list: { chats: [chat("c1", "omp", 2), chat("c2", "claude", 26)] },
+			chat_sessions: { sessions: [chat("c1", "omp", 2), chat("c2", "claude", 26)], more: false },
 		}),
 	},
 	setup: async () => {

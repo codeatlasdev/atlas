@@ -252,6 +252,14 @@
         "text"
       ]
     },
+    "chat_sessions": {
+      "optional": [
+        "cwds",
+        "limit",
+        "query"
+      ],
+      "required": []
+    },
     "chat_since": {
       "optional": [
         "gen",

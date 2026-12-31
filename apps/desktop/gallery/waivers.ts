@@ -45,11 +45,13 @@ export const WAIVERS: Waiver[] = [
 		reason: "a search palette opens empty every time",
 	},
 	{
-		scene: "chat-where",
-		rule: "moved",
-		file: "Start.svelte",
+		scene: "chat-start",
+		rule: "dead-control",
+		file: "RecentSessions.svelte",
+		selector: "Which currency for the invoice?",
 		reason:
-			"the centred start of an empty chat moves once when the folder's facts arrive after the box, as before this choice",
+			"a chat of Atlas opens in a tab of its own (`lib/projectChat/sessions.test.ts`), which the panes mount and this scene does not",
+		sometimes: true,
 	},
 	{
 		scene: "ship-card",

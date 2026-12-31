@@ -11,7 +11,7 @@ use super::commands::{chat, summary};
 use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
-use super::{error, handoff, journal, record, upload};
+use super::{handoff, journal, record, upload};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -64,17 +64,9 @@ pub(super) fn list(hub: &Hub, cwd: Option<PathBuf>) -> Value {
     chats.sort_by_key(|r| std::cmp::Reverse(r.updated_ms));
     let mut chats: Vec<Value> = chats.iter().map(summary).collect();
     // Their folder is not known: they are there whatever folder is asked about.
-    chats.extend(
-        record::unreadable(&hub.dir)
-            .into_iter()
-            .map(|(conversation, why)| {
-                let code = match why {
-                    Unreadable::Newer(_) => error::RECORD_NEWER,
-                    _ => error::RECORD_UNREADABLE,
-                };
-                json!({"conversation": conversation, "unreadable": code})
-            }),
-    );
+    chats.extend(record::unreadable(&hub.dir).into_iter().map(
+        |(conversation, why)| json!({"conversation": conversation, "unreadable": why.code()}),
+    ));
     json!({ "chats": chats })
 }
 

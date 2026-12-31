@@ -410,8 +410,8 @@ impl Inner {
         sent
     }
 
-    /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash)
-    /// would refuse every message: start another, carrying the conversation.
+    /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash), or
+    /// has for a folder that is gone, would refuse every message: start another, carrying the conversation.
     pub(super) fn forget_lost_session(&mut self, hub: &Hub) {
         if self.engine.is_some() || !self.record.resumable {
             return;
@@ -419,16 +419,25 @@ impl Inner {
         let Some(session) = &self.record.session_id else {
             return;
         };
-        if !handoff::session_lost(&commands::home(hub), &self.record.agent, session) {
+        let Some(why) = self.unusable(hub, session) else {
             return;
-        }
+        };
         // A new id: what the thread read of the lost one says nothing about this one's history.
         self.record.session_id = self.adapter.mints_session().then(uuid);
         self.record.resumable = false;
         self.record.imported = 0;
         let words = self.feed.words();
         self.record.carry = (!words.is_empty()).then(|| commands::carried(&words).0);
-        self.say(hub, "session_lost", &[], Map::new());
+        self.say(hub, why, &[], Map::new());
+    }
+
+    /// Why the engine cannot go on with `session`, as the notice that says so.
+    fn unusable(&self, hub: &Hub, session: &str) -> Option<&'static str> {
+        let (home, agent) = (commands::home(hub), &self.record.agent);
+        if handoff::session_lost(&home, agent, session) {
+            return Some("session_lost");
+        }
+        handoff::session_moved(&home, agent, session, &self.record.cwd).then_some("session_moved")
     }
 
     /// The person is writing: the engine starts now, so the message does not wait for it. It is given nothing, and it
@@ -447,8 +456,7 @@ impl Inner {
                 .is_none()
             || commands::may_start(cx.hub, self).is_err()
             // The message starts another session and says so.
-            || (self.record.resumable
-                && handoff::session_lost(&commands::home(cx.hub), &self.record.agent, session))
+            || (self.record.resumable && self.unusable(cx.hub, session).is_some())
         {
             return;
         }

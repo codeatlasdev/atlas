@@ -25,7 +25,7 @@ export default scene({
 				command_count: 0,
 			},
 			fs_list: { entries: [] },
-			chat_list: { chats: [] },
+			chat_sessions: { sessions: [], more: false },
 		}),
 	},
 	// A terminal with a program in it: closing its tab would kill that.

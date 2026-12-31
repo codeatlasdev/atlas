@@ -32,6 +32,7 @@ mod plan;
 mod record;
 mod request;
 mod session;
+mod sessions;
 mod survive;
 mod terminal;
 mod trust;
@@ -69,6 +70,20 @@ pub enum Cmd {
         #[serde(default)]
         cwd: Option<PathBuf>,
     },
+    /// The conversations a person can go back to on this computer, of every engine, wherever they ran: Atlas's chats and
+    /// the sessions the engines keep, what is open first, then the newest. `cwds`: only what began in or under one of
+    /// them; `query`: every word of it is in the title, the first message, the folder or the engine's name. Replies
+    /// `{sessions: [{agent, session_id, title, cwd, updated_ms, conversation?, file?, open?: {in: chat|terminal, state,
+    /// pane?}, outside?, folder_gone?}], more}`. `chat_open {agent, cwd, session_id}` goes on with one that has no
+    /// `conversation`.
+    ChatSessions {
+        #[serde(default)]
+        cwds: Vec<PathBuf>,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     /// The person's yes to what a folder would run, or with `dry_run` only the list. `digest` is the list that was
     /// shown: another one refuses. A person's act: not a crewmate's, not a phone's.
     ChatTrust {
@@ -81,7 +96,7 @@ pub enum Cmd {
         dry_run: bool,
     },
     /// A chat: a new one of `agent` in `cwd`, the one of `conversation`, or the one of the engine session
-    /// `session_id`. No engine is started.
+    /// `session_id`, which goes on in the folder it began in (in `cwd` when that one is gone). No engine is started.
     ChatOpen {
         #[serde(default)]
         conversation: Option<String>,
@@ -232,6 +247,8 @@ pub enum QueueOp {
 #[derive(Default)]
 pub(crate) struct Chats {
     open: Mutex<HashMap<String, Arc<session::Chat>>>,
+    /// What the engines' session files were found to say (`chat_sessions`).
+    sessions: Mutex<sessions::Index>,
     /// Where the engine programs are, for a test with fakes (else the login shell's `PATH`).
     bins: Mutex<Option<Arc<session::Bins>>>,
     /// The person's home, for a test.

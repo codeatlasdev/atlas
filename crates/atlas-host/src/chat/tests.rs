@@ -969,6 +969,8 @@ async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can
 
 #[path = "tests_store.rs"]
 mod store;
+#[path = "tests_sessions.rs"]
+mod tests_sessions;
 
 #[path = "tests_bypass.rs"]
 mod bypass;

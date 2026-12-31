@@ -7,7 +7,8 @@ import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (cmd, args) => (cmd === "host_call" && args.cmd === "chat_list" ? { chats: [] } : null),
+	invoke: async (cmd, args) =>
+		cmd === "host_call" && args.cmd === "chat_sessions" ? { sessions: [] } : null,
 	Channel: class {},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, emit: async () => {} }));

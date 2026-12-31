@@ -42,6 +42,17 @@ pub enum ChatCommand {
         #[arg(long)]
         cwd: Option<PathBuf>,
     },
+    /// The conversations you can go back to, of every engine, wherever they ran: what is open first, then the newest
+    Sessions {
+        /// Only those with all these words in the title, the first message, the folder or the engine
+        words: Vec<String>,
+        /// Only what began in this folder or under it (repeat for more)
+        #[arg(long)]
+        cwd: Vec<PathBuf>,
+        /// How many (at most 500)
+        #[arg(long, value_name = "N", default_value_t = 30)]
+        limit: usize,
+    },
     /// Show a chat, start a new one, or hand it to a terminal
     Open(OpenArgs),
     /// Send a message; the same client id is never sent twice
@@ -449,6 +460,49 @@ fn chat_lines(chats: &[Value]) {
     }
 }
 
+fn session_row(out: Out, s: &Value) -> [String; 5] {
+    let (mark, state) = match (s["open"]["in"].as_str(), str_of(&s["open"], "state")) {
+        (Some(_), "waiting" | "blocked") => (Mark::Needs, t!("cmd_chat_session_waits")),
+        (Some("chat"), _) | (Some(_), "working") => (Mark::Live, t!("cmd_chat_running")),
+        (Some(_), _) => (Mark::Live, t!("cmd_chat_in_terminal")),
+        (None, _) => (
+            Mark::Off,
+            crate::commands::say::ago(s["updated_ms"].as_u64().unwrap_or(0) / 1000),
+        ),
+    };
+    let id = s["session_id"]
+        .as_str()
+        .unwrap_or(str_of(s, "conversation"));
+    let mut folder = atlas_look::tilde(Path::new(str_of(s, "cwd")));
+    if s["folder_gone"] == true {
+        folder = format!("{folder} ({})", t!("cmd_chat_session_folder_gone"));
+    }
+    let title: String = str_of(s, "title").chars().take(60).collect();
+    [
+        format!("{} {}", out.mark(mark), out.strong(str_of(s, "agent"))),
+        title,
+        state,
+        out.dim(id),
+        folder,
+    ]
+}
+
+fn session_lines(v: &Value) {
+    let all = v["sessions"].as_array().map_or(&[][..], Vec::as_slice);
+    if all.is_empty() {
+        return out(&t!("cmd_chat_sessions_none"));
+    }
+    let look = Out::stdout();
+    let rows: Vec<_> = all.iter().map(|s| session_row(look, s)).collect();
+    for line in look.columns(2, &rows) {
+        out(&line);
+    }
+    if v["more"] == true {
+        out(&t!("cmd_chat_sessions_more"));
+    }
+    out(&t!("cmd_chat_sessions_next"));
+}
+
 fn queue_lines(queue: &Value) {
     let items = queue["items"].as_array().map_or(&[][..], Vec::as_slice);
     if items.is_empty() {
@@ -527,6 +581,15 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
                 }
                 chat_lines(chats);
             });
+        }
+        ChatCommand::Sessions { words, cwd, limit } => {
+            let cwds: Vec<_> = cwd
+                .into_iter()
+                .map(|c| if host.there { c } else { absolute(&c) })
+                .collect();
+            let args = json!({"cwds": cwds, "query": words.join(" "), "limit": limit});
+            let v = host.call("chat_sessions", args).await?;
+            print(json, &v, |v| session_lines(v));
         }
         ChatCommand::Open(a) => open(&host, a, json).await?,
         ChatCommand::Send(a) => send(&host, a, json).await?,

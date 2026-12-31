@@ -319,6 +319,7 @@ pub async fn worktrees_import(
                 host: repo.host.clone(),
                 identity: None,
                 project: false,
+                order: None,
             });
             added += 1;
         }

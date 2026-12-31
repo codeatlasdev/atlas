@@ -5,7 +5,8 @@
 	import { revealLabel } from "#lib/keys.ts";
 	import { store, type Live } from "#lib/stores/projects.svelte.ts";
 	import Kpi from "./Kpi.svelte";
-	import { hasNamedUrls, portsLabel } from "./overview.ts";
+	import { hasNamedUrls } from "./namedUrls.ts";
+	import { portsLabel } from "./overview.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	/** The panel's "Details": the numbers, then where the project lives (branch, ports, runner, folder). */

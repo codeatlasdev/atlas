@@ -229,8 +229,14 @@ class Store {
 		toast.error(text);
 	}
 
+	/** The pinned ones first, each part in the person's own order; what they never moved comes after, by name. */
 	sorted = $derived(
-		[...this.projects].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)),
+		[...this.projects].sort(
+			(a, b) =>
+				Number(b.pinned) - Number(a.pinned) ||
+				(a.order ?? 1e9) - (b.order ?? 1e9) ||
+				a.name.localeCompare(b.name),
+		),
 	);
 	current = $derived(this.projects.find((p) => p.id === this.selected) ?? null);
 	/** Local projects and worktrees whose folder (or atlas.yaml) is gone. */

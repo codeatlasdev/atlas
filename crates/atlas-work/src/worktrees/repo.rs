@@ -299,6 +299,7 @@ pub fn register(base: &Path, root: &Path) -> Result<Entry, String> {
             host: None,
             identity: None,
             project: false,
+            order: None,
         };
         entries.push(entry.clone());
         Ok(entry)

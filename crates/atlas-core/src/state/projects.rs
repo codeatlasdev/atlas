@@ -71,6 +71,7 @@ fn mend_fields(e: &mut Map<String, Value>, fixes: &mut Vec<Fix>) {
             "added" => !v.is_string(),
             "parent" | "branch" | "host" => !(v.is_string() || v.is_null()),
             "port_offset" => v.as_u64().is_none_or(|n| n > u64::from(u16::MAX)),
+            "order" => !v.is_null() && v.as_u64().is_none_or(|n| n > u64::from(u32::MAX)),
             _ => false,
         })
         .map(|(k, _)| k.clone())

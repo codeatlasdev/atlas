@@ -504,6 +504,7 @@ fn reconcile(
                     host: e.host.clone(),
                     identity: None,
                     project: false,
+                    order: None,
                 });
                 id
             });

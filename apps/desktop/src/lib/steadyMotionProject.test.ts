@@ -41,6 +41,9 @@ const { store } = await import("#lib/stores/projects.svelte.ts");
 const { default: ProjectHeader } = await import("../routes/(app)/ProjectHeader.svelte");
 const { default: ProjectHead } = await import("./components/sidebar/ProjectHead.svelte");
 const { default: SpaceDots } = await import("./shell/SpaceDots.svelte");
+const { agents } = await import("#lib/stores/agents.svelte.ts");
+const { ws } = await import("#lib/stores/workspace.svelte.ts");
+const { until } = await import("../../test/until.ts");
 
 const src = (p: string) => new URL(p, import.meta.url).pathname;
 let done: (() => void)[] = [];
@@ -97,9 +100,37 @@ test("a healthy project's row in the sidebar is still, a starting one pulses for
 	expect(pulse.every((l) => l.seconds * l.count >= 2 && l.seconds * l.count <= 15)).toBe(true);
 });
 
-test("the space strip does not breathe for a running stack", async () => {
+const STRIP = ["./shell/SpaceDots.svelte", "./shell/Signs.svelte"];
+
+test("the space strip says that a stack runs, and is still", async () => {
 	store.projects = [up(["running"], "a"), up(["running"], "b")];
-	const t = await render(SpaceDots, {}, ["./shell/SpaceDots.svelte"]);
-	expect(t.querySelector(".space.up")).not.toBeNull();
+	const t = await render(SpaceDots, {}, STRIP);
+	await until(() => t.querySelectorAll(".stack.ok").length === 2, "both stacks up");
 	expect(infiniteAnimations(t)).toEqual([]);
 });
+
+test.each(["linux", "other"])(
+	"the ring of an agent at work turns, and on Linux rests as an arc (%s)",
+	async (os) => {
+		const before = ws.doc.worktrees;
+		store.projects = [up([], "a")];
+		ws.doc.worktrees = [{ id: "a", repoId: "a", name: "a", path: "/projects/a", branch: "main" }];
+		ws.doc.tabs = [{ id: "t", worktreeId: "a", kind: "chat", agent: "omp", label: "omp", createdAt: 1 }];
+		agents.status.t = { state: "working" };
+		const html = document.documentElement;
+		html.classList.toggle("linux", os === "linux");
+		done.push(() => {
+			html.classList.remove("linux");
+			ws.doc.worktrees = before;
+			ws.doc.tabs = [];
+			delete agents.status.t;
+		});
+		const t = await render(SpaceDots, {}, STRIP);
+		await until(() => t.querySelector(".ring.working"), "the ring of work");
+		const { seconds, count } = loops(t).find((l) => l.name.endsWith("turn"));
+		if (os === "linux") expect(seconds * count >= 2 && seconds * count <= 15).toBe(true);
+		else expect(count).toBe(Infinity);
+		// In words too, for who does not see the ring.
+		expect(t.querySelector("[role=tab]").getAttribute("aria-label")).toBe("a, 1 working, services up");
+	},
+);

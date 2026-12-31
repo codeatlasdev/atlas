@@ -422,6 +422,7 @@ pub(super) async fn prepare(
             host: None,
             identity: None,
             project: false,
+            order: None,
         };
         entries.push(entry.clone());
         Ok(entry)

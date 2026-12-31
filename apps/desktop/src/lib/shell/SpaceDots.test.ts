@@ -292,3 +292,35 @@ test("the name line says what the + tile does while it is pointed or focused", (
 		t.done();
 	}
 });
+
+const { api } = await import("#lib/api.ts");
+
+test("⌥⇧ and an arrow moves the icon that has the focus, and the focus goes with it", async () => {
+	const t = strip([project("a"), project("b"), project("c")], { selected: "a" });
+	const kept = [];
+	const real = api.arrange;
+	api.arrange = async (...order) => void kept.push(order);
+	try {
+		t.tabs()[0]!.focus();
+		const key = { key: "ArrowRight", altKey: true, shiftKey: true, bubbles: true, cancelable: true };
+		document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", key));
+		await until(() => t.names().join() === "b,a,c", "a after b");
+		await until(() => document.activeElement === t.tabs()[1], "the focus on a");
+		expect(kept).toEqual([[[], ["b", "a", "c"]]]);
+	} finally {
+		api.arrange = real;
+		t.done();
+	}
+});
+
+test("a right-click on an icon offers to pin and to move it where there is a place", async () => {
+	const t = strip([project("a"), project("b")], { selected: "a" });
+	try {
+		const at = { clientX: 5, clientY: 5, bubbles: true, cancelable: true };
+		t.tabs()[0]!.dispatchEvent(new MouseEvent("contextmenu", at));
+		await until(() => entry("Move right"), "the menu");
+		expect([!!entry("Pin to top"), !!entry("Move left")]).toEqual([true, false]);
+	} finally {
+		t.done();
+	}
+});

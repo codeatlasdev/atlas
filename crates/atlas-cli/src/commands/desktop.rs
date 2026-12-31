@@ -137,14 +137,24 @@ impl AtlasCommand for DesktopArgs {
         if self.dev {
             return dev();
         }
+        let in_instance =
+            dirs::home_dir().is_some_and(|h| atlas_core::agents::agent_instance_home(&h));
         #[cfg(target_os = "macos")]
-        recover_interrupted_swap();
+        if !in_instance {
+            recover_interrupted_swap();
+        }
         let installed = installed_app();
         if self.status {
             return status(installed.as_deref());
         }
         if self.sync {
             return sync(installed.as_deref()).await;
+        }
+        if in_instance {
+            // i18n-ignore: developer message, only ever seen inside an agent instance
+            bail!(
+                "this is an agent instance: it installs and opens no Atlas Desktop on this computer"
+            );
         }
         // Linux: a distro package's app is opened as is; its package manager updates it.
         if installed.is_none()

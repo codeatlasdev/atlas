@@ -477,6 +477,8 @@ pub async fn releases_between(from: String, to: String) -> Result<Vec<ReleaseNot
 /// Run an atlas CLI subcommand, streaming each output line as `updates://log`.
 /// Only one install runs at a time in this process; the CLI's own lock covers other processes.
 async fn stream(app: &AppHandle, args: &[&str]) -> Result<(), String> {
+    // What it installs is the person's: the CLI refuses too, but the one found here may be older than that.
+    crate::native_ui::launch("atlas", &args.join(" "))?;
     let _guard = InstallGuard::take()?;
     let mut child = tokio::process::Command::new(atlas_bin()?)
         .no_window()

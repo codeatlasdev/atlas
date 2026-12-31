@@ -237,6 +237,10 @@ fn link_desktop(workspace: &Path, build: bool) -> Result<()> {
         );
     }
 
+    if dirs::home_dir().is_some_and(|h| atlas_core::agents::agent_instance_home(&h)) {
+        // i18n-ignore: developer message, only ever seen inside an agent instance
+        bail!("this is an agent instance: it links no Atlas Desktop on this computer");
+    }
     let target = desktop::installed_app().unwrap_or_else(desktop::default_location);
     // Set when a real install was moved to the backup, so a failed link can put it back.
     let mut moved_to_backup = None;

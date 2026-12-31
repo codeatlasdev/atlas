@@ -34,6 +34,24 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// Incident 2026-12-31: a button pressed in an agent instance replaced the person's own app. `--from` names nothing, so
+/// even a CLI without the refusal has nothing to install.
+#[test]
+fn an_agent_instance_installs_and_opens_no_app() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("atlas-agent-t/home");
+    std::fs::create_dir_all(&home).unwrap();
+    let missing = tmp.path().join("no-such.app");
+    let out = atlas(
+        &home,
+        "en",
+        &["desktop", "--no-open", "--from", missing.to_str().unwrap()],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("agent instance"), "{stderr}");
+}
+
 /// `atlas desktop --status` ends with the CLI's own version row in the language, whether or not an app is installed
 /// on the machine running the test.
 #[test]

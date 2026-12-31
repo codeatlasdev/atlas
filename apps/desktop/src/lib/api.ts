@@ -55,6 +55,8 @@ export interface ProjectView {
 	root: string;
 	name: string;
 	pinned: boolean;
+	/** Its place in the person's own order; none until they moved a project. */
+	order?: number | null;
 	running: boolean;
 	mode: string | null;
 	services_total: number;
@@ -254,6 +256,8 @@ export const api = {
 	resync: (id: string) => invoke<void>("live_resync", { id }),
 	remove: (id: string) => invoke<void>("projects_remove", { id }),
 	pin: (id: string, pinned: boolean) => invoke<void>("projects_pin", { id, pinned }),
+	/** The person's own order of the projects: the pinned ones, then the others. */
+	arrange: (pinned: string[], others: string[]) => invoke<void>("projects_arrange", { pinned, others }),
 	/** `null` (or an empty identity) goes back to the automatic icon and color. */
 	setIdentity: (id: string, identity: Identity | null) =>
 		invoke<void>("projects_set_identity", { id, identity }),

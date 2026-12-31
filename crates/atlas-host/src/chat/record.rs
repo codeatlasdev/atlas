@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::aside::Aside;
 use super::driver::Message;
 
 /// Past this the oldest half of the events is dropped.
@@ -101,6 +102,9 @@ pub(crate) struct Record {
     /// What the person has typed and not sent.
     #[serde(default)]
     pub draft: Option<Message>,
+    /// The questions asked beside the turn, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asides: Vec<Aside>,
     #[serde(default)]
     pub updated_ms: u64,
     /// What a later build of the same version wrote and this one does not know.
@@ -176,6 +180,16 @@ pub(crate) enum Unreadable {
     /// Written by a build with a later [`VERSION`].
     Newer(u64),
     Damaged(String),
+}
+
+impl Unreadable {
+    /// The code a client says it by.
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::Newer(_) => super::error::RECORD_NEWER,
+            _ => super::error::RECORD_UNREADABLE,
+        }
+    }
 }
 
 pub(crate) fn read(hostd: &Path, conversation: &str) -> Result<Record, Unreadable> {

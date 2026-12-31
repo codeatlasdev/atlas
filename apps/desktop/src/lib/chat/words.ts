@@ -158,6 +158,7 @@ export function noticeText(code: string, params: Record<string, string>): string
 		return m.chat_notice_retry_fallback({ from: params.from ?? "?", to: params.to ?? "?" });
 	if (code === "session_restarted") return m.chat_notice_session_restarted();
 	if (code === "session_lost") return m.chat_notice_session_lost();
+	if (code === "session_moved") return m.chat_notice_session_moved();
 	if (code === "dialog_cancelled") return m.chat_notice_dialog_cancelled({ dialog: params.method ?? "" });
 	if (code === "option_failed") return m.chat_notice_option_failed({ why: params.why ?? "" });
 	if (code === "engine_exited") return m.chat_notice_engine_exited({ why: params.why ?? "" });

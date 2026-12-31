@@ -13,6 +13,7 @@ mod acp;
 mod acp_frames;
 mod acp_host;
 mod adapter;
+mod aside;
 mod cards;
 mod claude;
 mod codex;
@@ -24,6 +25,8 @@ mod feed;
 mod handoff;
 mod journal;
 mod lifecycle;
+mod marks;
+mod menu;
 mod models;
 mod omp;
 mod opencode;
@@ -31,7 +34,9 @@ pub(crate) mod pictures;
 mod plan;
 mod record;
 mod request;
+mod servers;
 mod session;
+mod sessions;
 mod survive;
 mod terminal;
 mod trust;
@@ -44,7 +49,11 @@ mod tests;
 #[cfg(all(test, unix))]
 mod tests_acp;
 #[cfg(all(test, unix))]
+mod tests_aside;
+#[cfg(all(test, unix))]
 mod tests_faults;
+#[cfg(all(test, unix))]
+mod tests_marks;
 #[cfg(all(test, unix))]
 mod tests_real;
 
@@ -69,6 +78,32 @@ pub enum Cmd {
         #[serde(default)]
         cwd: Option<PathBuf>,
     },
+    /// The conversations a person can go back to on this computer, of every engine, wherever they ran: Atlas's chats and
+    /// the sessions the engines keep, what is open first, then the newest. `cwds`: only what began in or under one of
+    /// them; `query`: every word of it is in the title, the first message, the folder or the engine's name. Replies
+    /// `{sessions: [{agent, session_id, title, cwd, updated_ms, conversation?, file?, open?: {in: chat|terminal, state,
+    /// pane?}, outside?, folder_gone?, mark?}], more}`. `chat_open {agent, cwd, session_id}` goes on with one that has no
+    /// `conversation`.
+    ChatSessions {
+        #[serde(default)]
+        cwds: Vec<PathBuf>,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// What `/` offers: the commands, skills and MCP prompts of the engine, asked of it and never known by hostd, in one
+    /// shape. Of a chat, or of an `agent` before there is one. Replies `{agent, here, commands: [{name, kind:
+    /// command|skill|prompt, description?, hint?, aliases?, subs?: [{name, description?, hint?}], from?, run?, midway?}],
+    /// servers: [{name, state?: on|starting|sign_in|failed|off, why?, tools?}]}` (its MCP servers, for `@mcp:<name>`);
+    /// `run` is what is sent for it when that is not `/name`; `here` false: the engine has not started in this folder,
+    /// so the folder's own are missing. `options.menu` of a chat is another one when the list changed.
+    ChatCommands {
+        #[serde(default)]
+        conversation: Option<String>,
+        #[serde(default)]
+        agent: Option<String>,
+    },
     /// The person's yes to what a folder would run, or with `dry_run` only the list. `digest` is the list that was
     /// shown: another one refuses. A person's act: not a crewmate's, not a phone's.
     ChatTrust {
@@ -81,7 +116,7 @@ pub enum Cmd {
         dry_run: bool,
     },
     /// A chat: a new one of `agent` in `cwd`, the one of `conversation`, or the one of the engine session
-    /// `session_id`. No engine is started.
+    /// `session_id`, which goes on in the folder it began in (in `cwd` when that one is gone). No engine is started.
     ChatOpen {
         #[serde(default)]
         conversation: Option<String>,
@@ -96,7 +131,8 @@ pub enum Cmd {
         peek: bool,
     },
     /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
-    /// queued.
+    /// queued. What the text marks with `@` is told to the engine with it: `@changes`, `@mcp:<server>`, and another
+    /// conversation by the `mark` that `chat_sessions` gives it.
     ChatSend {
         conversation: String,
         client_id: String,
@@ -119,6 +155,22 @@ pub enum Cmd {
     },
     ChatStop {
         conversation: String,
+    },
+    /// Ask something beside the turn, where the engine can (`capabilities.aside`): it is answered from the conversation
+    /// and never enters it, and the turn, its queue and its cards go on. `id` is the client's own: the same one is asked
+    /// once. `after`: the side question it goes on with. Replies `{aside: {id, topic, question, answer, state:
+    /// waiting|running|done|failed|stopped, why?, asked_ms}}`; each change is pushed whole as `chat_aside`, and
+    /// `chat_open` says the last ones (`asides`).
+    ChatAside {
+        conversation: String,
+        id: String,
+        question: String,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    ChatAsideStop {
+        conversation: String,
+        id: String,
     },
     /// Answer the card `ask`.
     ChatAnswer {
@@ -232,6 +284,8 @@ pub enum QueueOp {
 #[derive(Default)]
 pub(crate) struct Chats {
     open: Mutex<HashMap<String, Arc<session::Chat>>>,
+    /// What the engines' session files were found to say (`chat_sessions`).
+    sessions: Mutex<sessions::Index>,
     /// Where the engine programs are, for a test with fakes (else the login shell's `PATH`).
     bins: Mutex<Option<Arc<session::Bins>>>,
     /// The person's home, for a test.
@@ -283,21 +337,18 @@ impl Chats {
         self.idle.lock().unwrap_or(session::IDLE_ENGINE)
     }
 
-    /// Chats with a turn running: work in progress, so hostd is not idle.
+    /// Chats with a turn or a side question running: work in progress, so hostd is not idle.
     pub(crate) fn running(&self) -> usize {
         let chats: Vec<_> = self.open.lock().values().cloned().collect();
-        chats
-            .iter()
-            .filter(|c| c.inner.lock().record.running.is_some())
-            .count()
+        chats.iter().filter(|c| c.inner.lock().busy()).count()
     }
 
-    /// Whether a turn is running, without waiting on a stuck chat; `None`: it cannot be asked.
+    /// Whether a turn or a side question is running, without waiting on a stuck chat; `None`: it cannot be asked.
     #[cfg(unix)]
     pub(crate) fn try_running(&self, wait: std::time::Duration) -> Option<bool> {
         let chats: Vec<_> = self.open.try_lock_for(wait)?.values().cloned().collect();
         for c in chats {
-            if c.inner.try_lock_for(wait)?.record.running.is_some() {
+            if c.inner.try_lock_for(wait)?.busy() {
                 return Some(true);
             }
         }

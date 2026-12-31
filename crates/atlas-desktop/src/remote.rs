@@ -429,6 +429,7 @@ pub async fn projects_add_remote(
             host: Some(host),
             identity: None,
             project: false,
+            order: None,
         });
         Ok(true)
     })?;

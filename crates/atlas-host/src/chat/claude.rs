@@ -10,11 +10,14 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::adapter::{Adapter, Capabilities};
+use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, commands, delta, kept, message, notice, num, pictures, summary_of, text,
+    Setting, Unsupported, delta, kept, message, notice, num, pictures, printed, summary_of, text,
     tool_ended, tool_started, write,
 };
+use super::menu;
+use super::servers::{self, State};
 use super::trust::{self, Source};
 use crate::engine_events::usage_reset;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
@@ -49,6 +52,12 @@ pub(crate) struct Claude {
     /// Settings asked and not yet confirmed, by request id.
     setting: HashMap<String, (Setting, String)>,
     interrupted: bool,
+    /// What claude wrote itself, with no model: a command's output, or why the turn failed. The `result` says which.
+    #[serde(default)]
+    own: String,
+    /// The side question being answered: the request that asks it, and its id.
+    #[serde(default)]
+    aside: Option<(String, String)>,
 }
 
 pub(crate) struct ClaudeAdapter;
@@ -84,6 +93,7 @@ impl Adapter for ClaudeAdapter {
             effort: true,
             modes: true,
             terminal: true,
+            aside: true,
         }
     }
 
@@ -162,7 +172,13 @@ impl Claude {
 
     fn user(&mut self, out: &mut Outs, m: &Message, priority: Option<&str>) -> String {
         let uuid = uuid_of(&m.client_id);
-        let mut content = vec![json!({"type": "text", "text": m.text})];
+        let words = menu::spoken(&m.text, &self.options.commands);
+        let mut content = vec![json!({"type": "text", "text": words})];
+        content.extend(
+            m.about
+                .iter()
+                .map(|about| json!({"type": "text", "text": about})),
+        );
         content.extend(m.images.iter().map(|i| {
             json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.data}})
         }));
@@ -183,7 +199,9 @@ impl Claude {
         let id = text(&r["request_id"]);
         let ok = r["subtype"] == "success";
         let body = &r["response"];
-        if let Some(models) = body["models"].as_array() {
+        if let Some((_, aside)) = self.aside.take_if(|(request, _)| request == id) {
+            out.push_back(Out::Aside(aside, answered(ok, r)));
+        } else if let Some(models) = body["models"].as_array() {
             self.options.models = models
                 .iter()
                 .map(|m| ModelInfo {
@@ -193,7 +211,7 @@ impl Claude {
                     efforts: strings(&m["supportedEffortLevels"]),
                 })
                 .collect();
-            self.options.commands = commands(&body["commands"]);
+            self.options.list(menu::of_claude(&body["commands"]));
             self.options.mode = body["current_permission_mode"].as_str().map(Into::into);
             let account = &body["account"];
             let none = |k: &str| account[k].as_str().is_none_or(|v| v == "none");
@@ -201,6 +219,8 @@ impl Claude {
                 self.options.signed_in = Some(!account["email"].is_null());
             }
             out.push_back(Out::Options);
+        } else if body["mcpServers"].is_array() {
+            self.servers(&body["mcpServers"], out);
         } else if let Some(max) = body["maxTokens"].as_u64() {
             out.push_back(Out::Event(RunEvent::Context {
                 used: num(&body["totalTokens"]),
@@ -220,10 +240,19 @@ impl Claude {
         }
     }
 
+    fn servers(&mut self, list: &Value, out: &mut Outs) {
+        let now = servers::of_claude(list, &self.options.servers);
+        if !now.is_empty() && now != self.options.servers {
+            self.options.servers = now;
+            out.push_back(Out::Options);
+        }
+    }
+
     fn system(&mut self, v: &Value, out: &mut Outs) {
         match text(&v["subtype"]) {
             "init" => {
                 out.push_back(Out::Session(text(&v["session_id"]).into()));
+                self.servers(&v["mcp_servers"], out);
                 if self.options.model.is_none() {
                     self.options.model = v["model"].as_str().map(Into::into);
                     out.push_back(Out::Options);
@@ -237,6 +266,10 @@ impl Claude {
                 }
             }
             "compact_boundary" => notice(out, "compaction", &[]),
+            "commands_changed" => {
+                self.options.list(menu::of_claude(&v["commands"]));
+                out.push_back(Out::Options);
+            }
             "api_retry" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: if v["usage_limit"].is_object() {
                     "usage_limit".into()
@@ -324,6 +357,9 @@ impl Claude {
 
     fn assistant(&mut self, v: &Value, out: &mut Outs) {
         let parent = v["parent_tool_use_id"].as_str();
+        if v["message"]["model"] == "<synthetic>" && parent.is_none() {
+            self.own = text(&v["message"]["content"][0]["text"]).into();
+        }
         for block in v["message"]["content"].as_array().into_iter().flatten() {
             if block["type"] != "tool_use" {
                 continue;
@@ -491,6 +527,10 @@ impl Claude {
                 )));
             }
         }
+        let own = std::mem::take(&mut self.own);
+        if !stopped && v["is_error"] != true {
+            printed(out, &own);
+        }
         out.push_back(Out::Turn(if stopped {
             Outcome::Stopped
         } else if v["is_error"] == true {
@@ -579,6 +619,7 @@ fn background(out: &mut Outs, v: &Value, state: ItemState) {
 impl Driver for Claude {
     fn hello(&mut self, out: &mut Outs) {
         self.control(out, json!({"subtype": "initialize", "hooks": null}));
+        self.control(out, json!({"subtype": "mcp_status"}));
     }
 
     fn line(&mut self, v: &Value, out: &mut Outs) {
@@ -627,6 +668,30 @@ impl Driver for Claude {
             );
         }
         self.control(out, json!({"subtype": "interrupt", "cancel_queued": true}));
+    }
+
+    fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
+        let mut request = json!({"subtype": "side_question", "question": asked.question});
+        if !asked.before.is_empty() {
+            request["history"] = asked
+                .before
+                .iter()
+                .map(|(question, answer)| json!({"question": question, "response": answer}))
+                .collect();
+        }
+        let id = self.control(out, request);
+        self.aside = Some((id, asked.id.clone()));
+        Ok(())
+    }
+
+    fn aside_stop(&mut self, out: &mut Outs) {
+        if let Some((request, id)) = self.aside.take() {
+            write(
+                out,
+                json!({"type": "control_cancel_request", "request_id": request}),
+            );
+            out.push_back(Out::Aside(id, Told::Stopped));
+        }
     }
 
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {
@@ -686,11 +751,34 @@ impl Driver for Claude {
         Ok(())
     }
 
+    fn look_again(&mut self, out: &mut Outs) {
+        let starting = |s: &servers::Server| s.state == Some(State::Starting);
+        if self.options.servers.iter().any(starting) {
+            self.control(out, json!({"subtype": "mcp_status"}));
+        }
+    }
+
     kept!();
 
     fn options(&self) -> &Options {
         &self.options
     }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
+    }
+}
+
+/// What became of a side question. Words claude itself wrote (`synthetic`: no login, no connection) answer nothing.
+fn answered(ok: bool, r: &Value) -> Told {
+    let body = &r["response"];
+    let said = body["response"].as_str().unwrap_or_default();
+    if ok && !said.is_empty() && body["synthetic"] != true {
+        return Told::Done(said.into());
+    }
+    let bare = said.strip_prefix('(').and_then(|s| s.strip_suffix(')'));
+    let why = r["error"].as_str().or(bare).unwrap_or(said);
+    Told::Failed(why.into())
 }
 
 /// An answer as claude reads it: the label, or several joined.

@@ -318,6 +318,16 @@ fn classify_user(t: &str) -> Value {
     json!({"kind": "user", "text": t})
 }
 
+/// What a person typed, as a name of one line: `None` for what a program put in the user's place (an engine's context, a
+/// hook's notice, another agent's message).
+pub(crate) fn typed(t: &str) -> Option<String> {
+    let t = t.trim();
+    if t.starts_with('<') || t.starts_with("# AGENTS.md") || classify_user(t)["kind"] != "user" {
+        return None;
+    }
+    prompt_title(t)
+}
+
 /// A session title taken from the first prompt: one line, cut short.
 fn prompt_title(t: &str) -> Option<String> {
     let line = t.lines().map(str::trim).find(|l| !l.is_empty())?;
@@ -364,7 +374,7 @@ pub(super) fn push_advisor(v: &Value, out: &mut Timeline) {
 }
 
 /// A title without the leading icon glyphs omp puts in it (private-use code points).
-pub(super) fn clean_title(t: &str) -> Option<String> {
+pub(crate) fn clean_title(t: &str) -> Option<String> {
     let t = t
         .trim_start_matches(|c: char| {
             c.is_whitespace() || ('\u{e000}'..='\u{f8ff}').contains(&c) || c >= '\u{f0000}'

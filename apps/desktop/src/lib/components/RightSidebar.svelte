@@ -29,22 +29,18 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { openPort } from "#lib/openPort.ts";
+	import {
+		foldersOf,
+		goSession,
+		keyOf,
+		listSessions,
+		type Scope,
+		type Session,
+	} from "#lib/projectChat/sessions.ts";
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import Art from "#lib/art/Art.svelte";
 
-	interface Session {
-		agent: string;
-		id: string;
-		/** Value for the agent's resume flag (omp: file, claude/codex: id). */
-		resume: string;
-		file: string;
-		cwd: string;
-		title: string | null;
-		first_prompt: string | null;
-		mtime: number;
-		size: number;
-	}
 	interface Port {
 		port: number;
 		pid: number;
@@ -52,9 +48,9 @@
 	}
 
 	let tab = $state<"agents" | "ports">("agents");
-	let scope = $state<"workspace" | "project" | "all">("workspace");
+	let scope = $state<Scope>("workspace");
 	let query = $state("");
-	let sessions = $state<Session[]>([]);
+	let sessions = $state.raw<Session[]>([]);
 	let open = $state<string | null>(null);
 	/** Null until the ports of this worktree have been read once. */
 	let ports = $state<Port[] | null>(null);
@@ -66,12 +62,6 @@
 	const space = useSpace();
 	let w = $derived(space.worktree);
 
-	function cwds(): string[] {
-		if (!w || scope === "all") return [];
-		if (scope === "workspace") return [w.path];
-		return store.projects.filter((p) => p.id === w.repoId || p.parent === w.repoId).map((p) => p.root);
-	}
-
 	// Whose lists are on screen: a reload of the same one keeps it, another worktree or scope starts empty.
 	let sessionsOf = "";
 	let portsOf = "";
@@ -79,7 +69,7 @@
 
 	async function loadSessions() {
 		const mine = ++askedSessions;
-		const roots = cwds();
+		const roots = w ? foldersOf(w.id, scope) : [];
 		const of = JSON.stringify([scope, roots]);
 		if (of !== sessionsOf) {
 			sessionsOf = of;
@@ -88,9 +78,10 @@
 		}
 		loading = true;
 		try {
-			const found = await invoke<Session[]>("agent_sessions", { cwds: roots, query: query || null });
+			const found = await listSessions({ cwds: roots, query, limit: 400 });
 			if (mine !== askedSessions) return;
-			sessions = found;
+			// What is open in a terminal of this worktree is above, under its own heading.
+			sessions = found.sessions.filter((s) => s.session_id && !live.some((a) => a.tabId === s.open?.pane));
 			sessionsError = "";
 		} catch (e) {
 			if (mine === askedSessions) sessionsError = errText(e);
@@ -162,13 +153,13 @@
 	}
 	$effect(() => () => clearTimeout(typing));
 
-	function resume(s: Session, chat = false) {
+	function resume(s: Session) {
 		const target = store.projects.find((p) => p.root === s.cwd)?.id ?? w?.id;
 		if (!target) return;
 		ws.view = "worktree";
 		store.selected = target;
 		ws.select(target);
-		void agents.launch(target, s.agent, { resume: chat ? s.id : s.resume, chat });
+		void agents.launch(target, s.agent, { resume: s.session_id! });
 	}
 
 	const openAt = (port: number, external = false) => w && openPort(w, port, external);
@@ -178,7 +169,7 @@
 	const clk = useNow(30_000);
 	const age = (ms: number | null) => (void clk.now, ms ? ago(ms / 1000) : "");
 	const when = (ts: number) => (void clk.now, ago(ts));
-	const resumeCommandOf = (s: Session) => resumeCommand(s.agent, s.resume);
+	const resumeCommandOf = (s: Session) => resumeCommand(s.agent, s.session_id!);
 
 	let live = $derived(w ? liveAgents(ws.doc.tabs, agents.status, w.id) : []);
 	let rows = $derived(
@@ -248,24 +239,24 @@
 				{/each}
 				{#if sessions.length}<h3 class="head">{m.sidebar_right_history()}</h3>{/if}
 			{/if}
-			{#each sessions as s (s.file)}
+			{#each sessions as s (keyOf(s))}
 				<button
 					class="row"
-					class:open={open === s.file}
-					onclick={() => (open = open === s.file ? null : s.file)}
+					class:open={open === keyOf(s)}
+					onclick={() => (open = open === keyOf(s) ? null : keyOf(s))}
 				>
 					<span class="agent"><AgentLogo agent={s.agent} size={10} />{s.agent}</span>
-					<span class="title">{s.title ?? s.first_prompt ?? s.id}</span>
-					<span class="dim">{when(s.mtime)}</span>
+					<span class="title">{s.title ?? s.session_id}</span>
+					<span class="dim">{when(s.updated_ms / 1000)}</span>
 				</button>
-				{#if open === s.file}
+				{#if open === keyOf(s)}
 					<div class="detail">
 						<div class="dim mono">{s.cwd}</div>
-						{#if s.first_prompt}<p>{s.first_prompt}</p>{/if}
+						{#if s.prompt}<p>{s.prompt}</p>{/if}
 						<div class="acts">
 							<button onclick={() => resume(s)}><Play size={12} /> {m.sidebar_right_resume()}</button>
 							{#if agents.list.some((a) => a.id === s.agent && a.chat)}<button
-									onclick={() => resume(s, true)}
+									onclick={() => w && void goSession(s, { worktreeId: w.id })}
 								>
 									<Play size={12} />
 									{m.sidebar_right_resume_in_native_chat()}
@@ -280,10 +271,12 @@
 								<Copy size={12} />
 								{m.sidebar_right_copy_command()}
 							</button>
-							<button onclick={() => api.revealPath(s.file).catch((e) => toast.error(errText(e)))}>
-								<FolderSearch size={12} />
-								{revealLabel()}
-							</button>
+							{#if s.file}{@const file = s.file}<button
+									onclick={() => api.revealPath(file).catch((e) => toast.error(errText(e)))}
+								>
+									<FolderSearch size={12} />
+									{revealLabel()}
+								</button>{/if}
 						</div>
 					</div>
 				{/if}

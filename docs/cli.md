@@ -685,9 +685,12 @@ Terminals of Atlas Desktop. With the app open it routes through the app (SSH hos
 
 ```text
 atlas chat list [--cwd DIR]
+atlas chat sessions [WORD...] [--cwd DIR]... [--limit N]
+atlas chat commands <chat>|<engine> [WORD...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
+atlas chat aside <chat> [QUESTION] [--after ID]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
 atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
 atlas chat stop <chat> [--dry-run]
@@ -701,6 +704,31 @@ atlas chat trust [DIR] [--agent A] [--digest D]
 ```
 
 The chats of your projects' own coding agents, without the app, through `atlas hostd` (running; `atlas hostd --reconcile` when it is older than the command). Nothing asks a question: every command finishes or fails by itself.
+
+### Every conversation, of every engine
+
+`atlas chat sessions` lists what you can go back to on this computer, whatever engine it is of and wherever it ran: the chats of Atlas, and the sessions `omp`, `claude` and `codex` keep themselves, a terminal outside Atlas included (`opencode` and ACP agents: the ones that began in Atlas). What is open now comes first, then the newest. An agent's helpers, a crewmate's tasks and a session nothing was said in are not conversations of yours, so they are left out. `chat_sessions` of `atlas hostd` answers the same to every client.
+
+`atlas chat open --agent <engine> --session <id>` goes on with one in a chat, in the folder it began in. When that folder is gone (a deleted worktree), it goes on in `--cwd` as a new session that is given the text of the conversation. A session that a terminal of Atlas has is refused until the agent there is quit; `outside: true` in `--json` says that something else wrote in it less than a minute ago.
+
+### What `/` starts
+
+`atlas chat commands <chat>` lists what the engine of a chat takes after `/`: its commands with their arguments and sub-commands, the skills it found and the prompts of its MCP servers. The engine is asked, so a skill you add is there without an update of Atlas. A name in place of the chat (`claude`, `codex`, `omp`) lists what that engine has outside any project. In `--json`, `run` is what to send when it is not `/name` (`$bun` in codex, `/skill:bun` in omp), `midway: true` says that it also works in the middle of a message, and `here: false` that the engine has not started in this folder yet, so the project's own are missing.
+
+### Point at something with `@`
+
+A message may name things with `@`, from the app or from `atlas chat send`, whatever the engine:
+
+- `@src/cart.ts`: a file of the folder, `@.logs/web.log` among them. The engine reads it by itself.
+- `@changes`: what is not committed in the folder.
+- `@session:<name>-<id>`: another conversation of this computer. The `mark` of each row of `atlas chat sessions --json` is this. The engine is given its newest words (up to 24 KB, at most three conversations in a message), and is told when the beginning is left out.
+- `@mcp:<server>`: an MCP server of the engine, by the name `atlas chat commands <chat>` lists it with, beside how it stands where the engine says so (claude and codex do; for omp the names come from its files).
+
+The text stays as you wrote it in the conversation; what the marks stand for goes to the engine after it.
+
+### Ask on the side
+
+`atlas chat aside <chat> <question>` asks the chat's engine something beside its turn (what `/btw` does in the app) and prints the answer. The engine answers from the conversation as it stands; the turn, the queue and what waits for an answer go on, and neither the question nor its answer enters the conversation or is carried to another engine. Asked while another one is being answered, it waits for it. `--after <id>` goes on with an earlier one, and without a question the last 20 are printed with their ids. claude answers it with its own side question, omp with its `btw`, and codex in a fork of the thread that only reads and is not kept; opencode and ACP agents have none, and refuse with `chat.unsupported`. With no turn running the engine is started for it, under the same trust as a message. A question that got no answer exits with 8, a stopped one with 9.
 
 ### Engines and what each can do
 

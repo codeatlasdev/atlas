@@ -8,6 +8,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::aside::{Asked, Told};
+use super::menu::CommandInfo;
+use super::servers::Server;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
 
@@ -33,6 +36,20 @@ pub struct Message {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
+    /// What the engine is told of the text's `@` marks (`marks::about`). Found when the engine is given the message, and
+    /// kept with it: found again later it could be another, and a journal played again must say the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+impl Message {
+    /// The words for an engine that takes one text; `said`: the person's, as this engine is told them.
+    pub(crate) fn with_about(&self, said: &str) -> String {
+        match &self.about {
+            Some(about) => format!("{said}\n\n{about}"),
+            None => said.into(),
+        }
+    }
 }
 
 /// How a person answers a card.
@@ -133,6 +150,8 @@ pub(crate) enum Out {
     AskGone(String),
     /// [`Driver::options`] changed.
     Options,
+    /// What became of the side question with this id.
+    Aside(String, Told),
     Turn(Outcome),
 }
 
@@ -148,29 +167,6 @@ pub(crate) struct ModelInfo {
     pub efforts: Vec<String>,
 }
 
-/// A `/` command the engine says it takes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub(crate) struct CommandInfo {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-/// The engine's `commands` list, as claude and omp both write it.
-pub(crate) fn commands(list: &Value) -> Vec<CommandInfo> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| {
-            Some(CommandInfo {
-                name: c["name"].as_str()?.into(),
-                description: c["description"].as_str().map(Into::into),
-            })
-        })
-        .collect()
-}
-
 /// Only what the engine reports: an empty list means the client shows no pill.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -180,12 +176,25 @@ pub(crate) struct Options {
     pub modes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandInfo>,
+    /// The engine said `commands` in this folder; else they are what it last said outside any project.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
+    /// Its MCP servers, where the engine says them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<Server>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
     /// `Some(false)`: the engine says nobody is signed in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signed_in: Option<bool>,
+}
+
+impl Options {
+    pub(crate) fn list(&mut self, commands: Vec<CommandInfo>) {
+        self.commands = commands;
+        self.listed = true;
+    }
 }
 
 /// The mode in which no action waits for the person: hostd says yes to every permission the engine asks for
@@ -222,6 +231,12 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn interrupt(&mut self, out: &mut Outs);
+    /// Have a question answered beside the turn ([`super::aside`]): one at a time, each ended by an [`Out::Aside`].
+    fn aside(&mut self, _asked: &Asked, _out: &mut Outs) -> Result<(), Unsupported> {
+        Err(Unsupported)
+    }
+    /// Withdraw it: the [`Out::Aside`] that ends it says so.
+    fn aside_stop(&mut self, _out: &mut Outs) {}
     /// What was said before [`Out::NoResume`], for the message that still waits.
     fn carry(&mut self, _words: String) {}
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs);
@@ -229,6 +244,10 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn options(&self) -> &Options;
+    /// The commands known before the engine says its own.
+    fn expect(&mut self, _commands: Vec<CommandInfo>) {}
+    /// Somebody looks at the list: ask again what was still starting when it was last said.
+    fn look_again(&mut self, _out: &mut Outs) {}
     /// What it holds between turns, for the journal of an engine that outlives hostd.
     fn snapshot(&self) -> Value;
     /// A new driver of the same chat goes on from [`Driver::snapshot`].
@@ -279,6 +298,14 @@ pub(crate) fn notice(out: &mut Outs, code: &str, params: &[(&str, &str)]) {
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect(),
     }));
+}
+
+/// What a command of the engine printed (`/usage`): shown as that, never as something the agent said.
+pub(crate) fn printed(out: &mut Outs, text: &str) {
+    let text = text.trim_matches('\n').trim_end();
+    if !text.is_empty() {
+        notice(out, "command_output", &[("text", cap(text))]);
+    }
 }
 
 /// One line naming what a call acts on.

@@ -128,9 +128,10 @@ impl Inner {
         ) else {
             return false;
         };
-        self.driver = driver_for(self.adapter.as_ref(), &self.record);
+        self.driver = driver_for(self.adapter.as_ref(), &self.record, Vec::new());
         self.driver.restore(state);
-        self.epoch = epoch;
+        self.rewind_aside();
+        (self.epoch, self.aside_epoch) = (epoch, epoch);
         self.engine = Some(engine);
         let (prompted, started) = self.replay(cx, &journal, steps);
         self.feed.restore_live(cx.hub);
@@ -304,6 +305,7 @@ impl Inner {
                 Out::Read(client) | Out::Refused(client) => {
                     self.steering.retain(|id| *id != client);
                 }
+                Out::Aside(id, told) => self.restore_aside(&id, &told),
                 _ => {}
             }
         }
@@ -352,6 +354,12 @@ impl Inner {
             Input::Set(what, value) => {
                 let _ = self.driver.set(what, &value, &mut said);
             }
+            Input::Aside(asked) => {
+                self.given_aside(&asked.id);
+                let _ = self.driver.aside(&asked, &mut said);
+            }
+            Input::AsideStop => self.driver.aside_stop(&mut said),
+            Input::Look => self.driver.look_again(&mut said),
         }
     }
 
@@ -390,6 +398,12 @@ impl Inner {
             Input::Set(what, value) => {
                 let _ = self.driver.set(what, &value, &mut out);
             }
+            Input::Aside(asked) => {
+                self.given_aside(&asked.id);
+                let _ = self.driver.aside(&asked, &mut out);
+            }
+            Input::AsideStop => self.driver.aside_stop(&mut out),
+            Input::Look => self.driver.look_again(&mut out),
         }
         self.drain(cx, out);
         self.redoing = false;
@@ -421,6 +435,7 @@ impl Inner {
                 let _ = self.driver.turn_args(&sent);
             }
         }
+        self.next_aside(cx, out);
         if self.record.running.is_none() {
             if !self.record.paused && !self.record.queue.is_empty() {
                 self.next(cx, out);

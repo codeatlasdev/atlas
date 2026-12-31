@@ -29,7 +29,22 @@
 	import { Button } from "@codeatlasdev/ui";
 	import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
-	import { atHits, completeAt, pushHistory, slashHits } from "./composer.ts";
+	import ComposerMenu from "./ComposerMenu.svelte";
+	import { pushHistory } from "./composer.ts";
+	import {
+		isPoint,
+		keepUsed,
+		ownIn,
+		painted,
+		rowsFor,
+		usedNames,
+		wordAt,
+		written,
+		type Command,
+		type Own,
+		type Point,
+		type Row,
+	} from "./menu.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import ContextRing from "./ContextRing.svelte";
@@ -58,7 +73,12 @@
 		paused = false,
 		stopped = false,
 		commands = [],
+		own: placed = [],
+		engine,
+		note,
 		files = [],
+		points = [],
+		onpoint,
 		context,
 		models,
 		pills,
@@ -70,7 +90,7 @@
 		onsendnow,
 		onsteer,
 		onresume,
-		placeholder: own,
+		placeholder: words,
 		above,
 		onkey,
 		oninput,
@@ -78,6 +98,7 @@
 		ondraft,
 		says,
 		busy,
+		onescape,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -90,8 +111,19 @@
 		queue?: Queued[];
 		paused?: boolean;
 		stopped?: boolean | undefined;
-		commands?: { name: string; description?: string }[];
+		/** What the engine starts with `/`. */
+		commands?: Command[];
+		/** What Atlas itself does with `/`, whatever the engine. */
+		own?: Own[];
+		/** Whose commands they are, by name. */
+		engine?: string | undefined;
+		/** What the list of commands still lacks, said at its end. */
+		note?: string | undefined;
 		files?: string[];
+		/** What else `@` points at. */
+		points?: Point[];
+		/** `@` was typed: what it lists is about to be read. */
+		onpoint?: (() => void) | undefined;
 		context?: { used: number; max: number } | undefined;
 		/** The engine and model picker, when the place has a list to show. */
 		models?: ComponentProps<typeof ModelPicker> | undefined;
@@ -126,6 +158,8 @@
 		says?: ((text: string, pictures: number) => string | undefined) | undefined;
 		/** What becomes of a message sent while it works, in the place's words, where it is not simply queued. */
 		busy?: string | undefined;
+		/** Closes what the place has open over the box; `false`: nothing is, and Escape stops the turn. */
+		onescape?: (() => boolean) | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -135,8 +169,8 @@
 	let text = $derived(held.text);
 	let images = $derived(held.images);
 	let box = $state<HTMLTextAreaElement>();
+	let behind = $state<HTMLElement>();
 	let picker = $state<HTMLInputElement>();
-	let at = $state(0);
 	let dismissed = $state("");
 	let history: string[] = [];
 	let recalled = -1;
@@ -146,25 +180,46 @@
 	/** A stored draft names its pictures before their bytes are read back. */
 	const loading = $derived(images.some((i) => !i.url));
 
-	const hits = $derived.by(() => {
-		if (text === dismissed) return [];
-		const slash = slashHits(text, commands).map((c) => ({
-			label: `/${c.name}`,
-			hint: c.description,
-			next: `/${c.name} `,
-		}));
-		return slash.length
-			? slash
-			: atHits(text, files).map((f) => ({ label: f, hint: "", next: completeAt(text, f) }));
+	let modelPicker = $state<ModelPicker>();
+	/** The place's own commands, and the box's where the place has any: a crewmate is written to in words only. */
+	const own = $derived<Own[]>([
+		...placed,
+		...(models && (placed.length || commands.length)
+			? [{ name: "model", description: m.chat_menu_own_model(), run: () => modelPicker?.show() }]
+			: []),
+	]);
+	/** Where the cursor is, and whether the box has the keys: the list is for the word being written. */
+	let cursor = $state(0);
+	let writing = $state(false);
+	/** The commands taken lately, for the top of the list. */
+	let used = $state.raw(usedNames());
+	const look = () => (cursor = box?.selectionStart ?? text.length);
+	const word = $derived(
+		writing && text !== dismissed ? wordAt(text, Math.min(cursor, text.length)) : undefined,
+	);
+	const rows = $derived(word ? rowsFor(word, { commands, own, files, points, used }) : []);
+	/** A name nothing answers to is said, and sent as it was written; after a command's argument there is nothing to say. */
+	const listed = $derived(
+		!!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
+	);
+	const pointing = $derived(word?.mark === "@");
+	$effect(() => {
+		if (pointing) untrack(() => onpoint?.());
 	});
+	/** The first row again for every other word. */
+	let at = $derived.by(() => (void [word?.from, word?.query], 0));
+	const paths = $derived(new Set(files));
+	const paint = $derived(painted(text, commands, own, (name) => paths.has(name) || isPoint(name, points)));
 	const ready = $derived(
 		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
 	);
-	const said = $derived(says?.(text, images.length));
+	/** Atlas's own command, written whole: it is done here and now, and nothing is sent. */
+	const mine = $derived(images.length ? undefined : ownIn(text, own));
+	const said = $derived(mine?.own.says ?? says?.(text, images.length));
 	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
 	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
-		own ??
+		words ??
 			(answering
 				? m.chat_placeholder_answer()
 				: working
@@ -212,15 +267,33 @@
 		});
 	}
 
-	async function put(value: string) {
+	async function put(value: string, to = value.length) {
 		text = value;
 		await tick();
 		box?.focus();
-		box?.setSelectionRange(value.length, value.length);
+		box?.setSelectionRange(to, to);
+		look();
+	}
+
+	function take(row: Row) {
+		if (!word || row.off) return;
+		if (row.run) {
+			void put(text.slice(0, word.from) + text.slice(word.to), word.from);
+			return row.run();
+		}
+		if (word.mark === "/" && row.section !== "sub") used = keepUsed(row.label.slice(1));
+		const next = written(text, word, row.put!);
+		void put(next.text, next.cursor);
 	}
 
 	async function send(queued = false) {
 		if (!ready) return;
+		if (mine) {
+			const { own, words } = mine;
+			if (own.run) ((text = ""), own.run(words));
+			else if (own.off) toast.info(own.off);
+			return;
+		}
 		const deliver = steers && !queued ? onsteer! : onsend;
 		const [of, sent, pictures] = [key, text.trim(), images];
 		history = pushHistory(history, sent);
@@ -253,12 +326,7 @@
 		end: box?.selectionEnd ?? text.length,
 		pictures: images.length,
 	});
-	export async function write(value: string, cursor = value.length) {
-		text = value;
-		await tick();
-		box?.focus();
-		box?.setSelectionRange(cursor, cursor);
-	}
+	export const write = (value: string, cursor = value.length) => put(value, cursor);
 	/** A message sent before, back in the box ahead of what is being written. */
 	export function prepend(before: string, pictures: Attachment[] = []) {
 		giveBack(key, before, pictures);
@@ -283,31 +351,37 @@
 		if (!gone && of === key) void put(text);
 	}
 
+	/** A key of the open list; false: it is the box's. */
+	function menuKey(e: KeyboardEvent): boolean {
+		const row = rows[at];
+		const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+		if (e.key === "Escape") return (dismissed = text) !== "";
+		if (!row || e.metaKey || e.ctrlKey || e.altKey) return false;
+		if (step) {
+			const to = at + step;
+			// One step goes round; a page stops at the ends.
+			at =
+				Math.abs(step) === 1 ? (to + rows.length) % rows.length : Math.max(0, Math.min(rows.length - 1, to));
+			return true;
+		}
+		if (e.key !== "Tab" && (e.key !== "Enter" || e.shiftKey)) return false;
+		// Written whole, and it needs nothing more: Enter sends it.
+		const whole = word?.mark === "/" && row.label === `/${word.query}` && !row.run && !row.off;
+		if (e.key === "Enter" && whole && !/^<(?!optional)/.test(row.hint ?? "")) return false;
+		take(row);
+		return true;
+	}
+
 	function onkeydown(e: KeyboardEvent) {
 		// WebKit says the Enter that confirms an input method's word only by its key code.
 		if (e.isComposing || e.keyCode === 229) return;
 		if (onkey?.(e)) return e.preventDefault();
-		if (hits.length) {
-			if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-				e.preventDefault();
-				at = (at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length;
-				return;
-			}
-			if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-				e.preventDefault();
-				void put(hits[Math.min(at, hits.length - 1)]!.next);
-				at = 0;
-				return;
-			}
-			if (e.key === "Escape") {
-				e.preventDefault();
-				dismissed = text;
-				return;
-			}
-		}
+		if (listed && menuKey(e)) return e.preventDefault();
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
 			void send(primaryKey(e));
+		} else if (e.key === "Escape" && onescape?.()) {
+			e.preventDefault();
 		} else if (e.key === "Escape" && working && onstop) {
 			e.preventDefault();
 			onstop();
@@ -342,24 +416,19 @@
 		</div>
 	{/if}
 	{@render above?.()}
-	{#if hits.length}
-		<ul id={listId} class="hits" role="listbox" aria-label={m.chat_suggestions()}>
-			{#each hits as hit, i (hit.label)}
-				<li role="presentation">
-					<button
-						type="button"
-						role="option"
-						id="{listId}-{i}"
-						aria-selected={i === at}
-						onclick={() => void put(hit.next)}
-					>
-						<span class="label">{hit.label}</span>{#if hit.hint}<span class="hint">{hit.hint}</span>{/if}
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
 	<div class="atlas-field box">
+		{#if listed && word}
+			<ComposerMenu
+				id={listId}
+				{word}
+				{rows}
+				{at}
+				{engine}
+				note={word.opens ? note : undefined}
+				onat={(i) => (at = i)}
+				onpick={take}
+			/>
+		{/if}
 		{#if images.length}
 			<div class="images">
 				{#each images as image (image.id)}
@@ -375,27 +444,41 @@
 				{/each}
 			</div>
 		{/if}
-		<textarea
-			bind:this={box}
-			bind:value={text}
-			rows="1"
-			{placeholder}
-			aria-label={placeholder}
-			aria-autocomplete="list"
-			aria-controls={hits.length ? listId : undefined}
-			aria-activedescendant={hits.length ? `${listId}-${Math.min(at, hits.length - 1)}` : undefined}
-			{onkeydown}
-			oninput={() => {
-				// Edited, it is a draft again and not a message recalled.
-				recalled = -1;
-				oninput?.(box!.value);
-			}}
-			onpaste={(e) => attach(e.clipboardData?.files)}
-			ondrop={(e) => {
-				if (!e.dataTransfer?.files.length) return;
-				e.preventDefault();
-				attach(e.dataTransfer.files);
-			}}></textarea>
+		<div class="write">
+			<!-- Behind the letters: a mark on what the engine will take as a command, a skill or a file. -->
+			<div class="paint" aria-hidden="true" bind:this={behind}>
+				{#each paint.runs as run, i (i)}{#if run.token}<mark>{run.text}</mark
+						>{:else}{run.text}{/if}{/each}{#if paint.hint}<span class="hint">{paint.hint}</span>{/if}
+			</div>
+			<textarea
+				bind:this={box}
+				bind:value={text}
+				rows="1"
+				{placeholder}
+				aria-label={placeholder}
+				aria-autocomplete="list"
+				aria-controls={listed ? listId : undefined}
+				aria-activedescendant={rows.length ? `${listId}-${at}` : undefined}
+				{onkeydown}
+				onkeyup={look}
+				onclick={look}
+				onfocus={() => (look(), (writing = true))}
+				onblur={() => (writing = false)}
+				onscroll={() => behind && (behind.scrollTop = box!.scrollTop)}
+				oninput={() => {
+					// Edited, it is a draft again and not a message recalled.
+					recalled = -1;
+					writing = true;
+					look();
+					oninput?.(box!.value);
+				}}
+				onpaste={(e) => attach(e.clipboardData?.files)}
+				ondrop={(e) => {
+					if (!e.dataTransfer?.files.length) return;
+					e.preventDefault();
+					attach(e.dataTransfer.files);
+				}}></textarea>
+		</div>
 		<div class="bar">
 			{#if takesPictures}
 				<input
@@ -414,7 +497,7 @@
 					onclick={() => picker?.click()}><ImagePlus size={15} /></button
 				>
 			{/if}
-			{#if models}<ModelPicker {...models} />{/if}
+			{#if models}<ModelPicker {...models} bind:this={modelPicker} />{/if}
 			{@render pills?.()}
 			<!-- Together at the right, also on a line of their own in a narrow pane. -->
 			<div class="end">
@@ -458,24 +541,54 @@
 		min-width: 0;
 	}
 	.box {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
 		padding: 8px 8px 6px;
 		border-radius: var(--ca-radius-xl);
 	}
+	.write {
+		position: relative;
+		display: flex;
+	}
+	/* One over the other, letter by letter: the same font, room and breaks. */
+	.paint,
 	textarea {
-		field-sizing: content;
 		width: 100%;
+		min-width: 0;
 		max-height: 200px;
+		box-sizing: border-box;
 		padding: 2px 8px;
+		font: inherit;
+		font-size: 14px;
+		line-height: 1.5;
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+	}
+	.paint {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		color: transparent;
+		pointer-events: none;
+	}
+	.paint mark {
+		border-radius: 4px;
+		background: color-mix(in oklab, var(--chat-accent, var(--ca-brand-main)) 20%, transparent);
+		color: transparent;
+		box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--chat-accent, var(--ca-brand-main)) 20%, transparent);
+	}
+	.paint .hint {
+		color: var(--ca-text-secondary);
+	}
+	textarea {
+		position: relative;
+		field-sizing: content;
 		border: 0;
 		outline: none;
 		resize: none;
 		background: none;
-		font: inherit;
-		font-size: 14px;
-		line-height: 1.5;
 		color: var(--ca-text-primary);
 	}
 	.bar {
@@ -532,46 +645,6 @@
 		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
 		background: color-mix(in oklab, var(--ca-semantic-warning) 8%, var(--ca-surface-raised));
 		font-size: 13px;
-	}
-	.hits {
-		max-height: 200px;
-		overflow-y: auto;
-		margin: 0;
-		padding: 4px;
-		list-style: none;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 12px;
-		background: var(--ca-surface-raised);
-	}
-	.hits button {
-		display: flex;
-		gap: 10px;
-		align-items: baseline;
-		width: 100%;
-		min-width: 0;
-		padding: 4px 8px;
-		border: 0;
-		border-radius: 8px;
-		background: none;
-		font: inherit;
-		font-size: 13px;
-		text-align: left;
-		color: var(--ca-text-primary);
-		cursor: default;
-	}
-	.hits button[aria-selected="true"] {
-		background: var(--ca-vibrancy-fill);
-	}
-	.label {
-		font-family: var(--mono);
-		overflow-wrap: anywhere;
-	}
-	.hint {
-		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		color: var(--ca-text-secondary);
 	}
 	.images {
 		display: flex;

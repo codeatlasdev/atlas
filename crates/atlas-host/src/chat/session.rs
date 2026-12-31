@@ -13,14 +13,15 @@ use tokio::sync::watch;
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
 use super::commands;
-use super::driver::{
-    Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
-};
+use super::driver::{Answer, Ask, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid};
 use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
 use super::handoff;
 use super::journal::{self, Input};
+use super::marks;
+use super::menu;
+use super::models;
 use super::pictures;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
@@ -73,15 +74,26 @@ pub(super) struct Inner {
     pub(super) warmed: bool,
     /// An input of the journal is applied again: it is not logged a second time.
     pub(super) redoing: bool,
+    /// A push of a side question's words is on its way.
+    pub(super) aside_due: bool,
+    /// The engine that was given the side question.
+    pub(super) aside_epoch: u64,
     pub(super) bins: Arc<Bins>,
 }
 
-pub(super) fn driver_for(adapter: &dyn Adapter, record: &Record) -> Box<dyn Driver> {
+/// `known`: the commands to offer until the engine says its own.
+pub(super) fn driver_for(
+    adapter: &dyn Adapter,
+    record: &Record,
+    known: Vec<menu::CommandInfo>,
+) -> Box<dyn Driver> {
     let session = record
         .resumable
         .then(|| record.session_id.clone())
         .flatten();
-    adapter.driver(record.cwd.clone(), session)
+    let mut driver = adapter.driver(record.cwd.clone(), session);
+    driver.expect(known);
+    driver
 }
 
 /// The values of the environment a debug view must not show.
@@ -118,7 +130,11 @@ impl Chat {
             feed: Feed::open(record.conversation.clone(), &dir),
             frames: Log::frames(&dir),
             releasing: false,
-            driver: driver_for(adapter.as_ref(), &record),
+            driver: driver_for(
+                adapter.as_ref(),
+                &record,
+                models::commands(&hub.dir, &record.agent),
+            ),
             adapter,
             record,
             engine: None,
@@ -129,6 +145,8 @@ impl Chat {
             turns: 0,
             warmed: false,
             redoing: false,
+            aside_due: false,
+            aside_epoch: 0,
             steering: Vec::new(),
             background: Default::default(),
             shells: Default::default(),
@@ -154,6 +172,7 @@ impl Chat {
         let mut out = Outs::new();
         let result = f(&mut inner, &cx, &mut out);
         inner.drain(&cx, out);
+        inner.settle_asides(&cx);
         // What the person did is applied, the frames it made in the journal.
         if let Some(journal) = inner.journal() {
             journal.lock().done();
@@ -274,28 +293,6 @@ impl Inner {
         saved
     }
 
-    pub(super) fn options_value(&self) -> Value {
-        let mut options = serde_json::to_value(self.driver.options()).unwrap_or_default();
-        // What the person chose, for a chat whose engine has not started.
-        for (key, chosen) in [
-            ("model", &self.record.model),
-            ("effort", &self.record.effort),
-            ("mode", &self.record.mode),
-        ] {
-            if options[key].is_null()
-                && let Some(value) = chosen
-            {
-                options[key] = value.clone().into();
-            }
-        }
-        options["modes"] = self.modes().into();
-        // hostd's own yes, not a mode of the engine: that one is in the mode that asks, or in a plan it began.
-        if self.bypasses() && options["mode"] != "plan" {
-            options["mode"] = BYPASS.into();
-        }
-        options
-    }
-
     /// Start the turn of the first message that waits.
     pub(super) fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
         let next = self.record.queue.remove(0);
@@ -363,10 +360,11 @@ impl Inner {
     pub(super) fn start_turn(
         &mut self,
         cx: &Cx<'_>,
-        message: Message,
+        mut message: Message,
         out: &mut Outs,
     ) -> Result<(), Failure> {
         upload::present(cx.hub, self, &message)?;
+        message.about = marks::about(cx.hub, &message.text);
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
         self.turns += 1;
@@ -410,8 +408,8 @@ impl Inner {
         sent
     }
 
-    /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash)
-    /// would refuse every message: start another, carrying the conversation.
+    /// A session to resume whose file the engine no longer has (removed with age, or never written before a crash), or
+    /// has for a folder that is gone, would refuse every message: start another, carrying the conversation.
     pub(super) fn forget_lost_session(&mut self, hub: &Hub) {
         if self.engine.is_some() || !self.record.resumable {
             return;
@@ -419,16 +417,25 @@ impl Inner {
         let Some(session) = &self.record.session_id else {
             return;
         };
-        if !handoff::session_lost(&commands::home(hub), &self.record.agent, session) {
+        let Some(why) = self.unusable(hub, session) else {
             return;
-        }
+        };
         // A new id: what the thread read of the lost one says nothing about this one's history.
         self.record.session_id = self.adapter.mints_session().then(uuid);
         self.record.resumable = false;
         self.record.imported = 0;
         let words = self.feed.words();
         self.record.carry = (!words.is_empty()).then(|| commands::carried(&words).0);
-        self.say(hub, "session_lost", &[], Map::new());
+        self.say(hub, why, &[], Map::new());
+    }
+
+    /// Why the engine cannot go on with `session`, as the notice that says so.
+    fn unusable(&self, hub: &Hub, session: &str) -> Option<&'static str> {
+        let (home, agent) = (commands::home(hub), &self.record.agent);
+        if handoff::session_lost(&home, agent, session) {
+            return Some("session_lost");
+        }
+        handoff::session_moved(&home, agent, session, &self.record.cwd).then_some("session_moved")
     }
 
     /// The person is writing: the engine starts now, so the message does not wait for it. It is given nothing, and it
@@ -447,8 +454,7 @@ impl Inner {
                 .is_none()
             || commands::may_start(cx.hub, self).is_err()
             // The message starts another session and says so.
-            || (self.record.resumable
-                && handoff::session_lost(&commands::home(cx.hub), &self.record.agent, session))
+            || (self.record.resumable && self.unusable(cx.hub, session).is_some())
         {
             return;
         }
@@ -483,7 +489,8 @@ impl Inner {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(args) = self.adapter.args(&session, self.record.resumable) {
-                self.driver = driver_for(self.adapter.as_ref(), &self.record);
+                let known = self.options().commands.clone();
+                self.driver = driver_for(self.adapter.as_ref(), &self.record, known);
                 self.spawn(cx, &args, true)?;
                 self.log(Input::Start(self.choices()));
                 let mut set = Outs::new();
@@ -619,6 +626,7 @@ impl Inner {
                     let options = self.options_value();
                     self.say(cx.hub, "options", &[], map("options", options));
                 }
+                Out::Aside(id, told) => self.aside_told(cx, &id, told, &mut out),
                 Out::Turn(outcome) => self.finish(cx, outcome, &mut out),
             }
         }
@@ -690,6 +698,10 @@ impl Inner {
         if !self.save(hub) {
             return Err(error::store(&self.record.conversation));
         }
+        let message = Message {
+            about: marks::about(hub, &message.text),
+            ..message
+        };
         self.log(Input::Steer(message.clone()));
         let sent = self.loaded(hub, message);
         let taken = self.driver.steer(&sent, out).is_ok();
@@ -943,7 +955,7 @@ impl Inner {
                     return;
                 }
                 // Work still in the background: look again later.
-                if inner.background.is_empty() {
+                if inner.background.is_empty() && !inner.asking() {
                     inner.warmed = false;
                     break inner.take_engine();
                 }
@@ -968,8 +980,9 @@ impl Inner {
     }
 
     /// Go on with another engine: the next message starts a session of it.
-    pub(super) fn change_engine(&mut self, adapter: AdapterRef) {
-        self.driver = driver_for(adapter.as_ref(), &self.record);
+    pub(super) fn change_engine(&mut self, hub: &Hub, adapter: AdapterRef) {
+        let known = models::commands(&hub.dir, &self.record.agent);
+        self.driver = driver_for(adapter.as_ref(), &self.record, known);
         self.adapter = adapter;
     }
 

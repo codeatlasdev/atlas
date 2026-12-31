@@ -218,7 +218,7 @@ function chatCommands(): Command[] {
 			id: "atlas::OpenLastChat",
 			on: PROJECTS,
 			label: () => m.project_chat_open_last(),
-			run: () => void import("#lib/projectChat/chats.svelte.ts").then((c) => c.openLast(ws.selected!.id)),
+			run: () => void import("#lib/projectChat/sessions.ts").then((c) => c.openLast(ws.selected!.id)),
 			when: hasLocalWt,
 		},
 		{

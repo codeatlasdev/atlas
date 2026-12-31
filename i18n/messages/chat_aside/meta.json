@@ -1,0 +1,19 @@
+{
+	"chat_aside_answers": "State of a side question while the agent answers it",
+	"chat_aside_asking": "Line over the message box while a side question is answered and its panel is closed",
+	"chat_aside_bring": "Button under an answer of the side: puts question and answer in the message box, for the agent to read",
+	"chat_aside_earlier": "Label of the button that shows the side question before this one",
+	"chat_aside_enter": "Line under the message box while /btw and a question are written",
+	"chat_aside_failed": "State of a side question that got no answer and no reason",
+	"chat_aside_first": "Placeholder of the field of a new side question",
+	"chat_aside_later": "Label of the button that shows the side question after this one",
+	"chat_aside_more": "Placeholder of the field that goes on with a side question",
+	"chat_aside_new": "Label of the button that starts another side question",
+	"chat_aside_note": "Beside the title of the side question panel: neither the question nor the answer enters the conversation",
+	"chat_aside_ready": "Line over the message box when a side question was answered or failed with its panel closed; a press opens it",
+	"chat_aside_send": "Label of the button that asks the side question",
+	"chat_aside_stopped": "State of a side question the person stopped",
+	"chat_aside_title": "Title of the panel where the person asks the agent something without it entering the conversation",
+	"chat_aside_waits": "State of a side question while another one is being answered",
+	"chat_aside_words": "What is written in the message box when an answer of the side is brought to the chat; the agent reads it"
+}

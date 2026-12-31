@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use super::adapter::{self, AdapterRef};
 use super::driver::{Out, Outs};
 use super::engine::{Engine, News};
+use super::menu::CommandInfo;
 use super::session::Bins;
 use super::{error, feed, record};
 use crate::protocol::PUSH_CHAT;
@@ -30,6 +31,15 @@ fn cached(hostd: &Path) -> BTreeMap<String, Value> {
     std::fs::read(cache_file(hostd))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// The commands `agent` said when it was last asked, outside any project.
+pub(crate) fn commands(hostd: &Path, agent: &str) -> Vec<CommandInfo> {
+    let said = cached(hostd)
+        .remove(agent)
+        .map(|mut c| c["commands"].take());
+    said.and_then(|list| serde_json::from_value(list).ok())
         .unwrap_or_default()
 }
 
@@ -79,6 +89,7 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
     for adapter in adapter::ALL.iter() {
         if let Some(entry) = cache.get_mut(adapter.agent()) {
             entry["capabilities"] = json!(adapter.capabilities());
+            drop_commands(entry);
         }
     }
     // An ACP agent says its models in a session, and a probe makes none: listed as it is, nothing is started.
@@ -98,6 +109,13 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
         cache.insert(agent.into(), entry);
     }
     json!({ "engines": cache })
+}
+
+/// A hundred of them in a list of models: whoever wants them asks `chat_commands`.
+fn drop_commands(engine: &mut Value) {
+    if let Some(e) = engine.as_object_mut() {
+        e.remove("commands");
+    }
 }
 
 /// Ask `adapter`'s engine again, unless it is being asked. Its answer is cached and pushed when it comes, whatever the
@@ -128,6 +146,7 @@ fn refresh(hub: &Arc<Hub>, adapter: AdapterRef, program: PathBuf) {
             probing.remove(&key);
         }
         value["capabilities"] = json!(adapter.capabilities());
+        drop_commands(&mut value);
         let line = json!({"ev": "chat_models", "agent": agent, "engine": value});
         hub.broadcast_cap(PUSH_CHAT, line.to_string());
     });

@@ -34,13 +34,14 @@ export default scene({
 			// What choosing the crewmate's row opens reads.
 			crewmate_tasks: { tasks: [] },
 			crew_run_since: { events: [], more: false },
-			chat_list: {
-				chats: [
+			chat_sessions: {
+				more: false,
+				sessions: [
 					{
 						conversation: "old",
 						agent: "claude",
+						session_id: "s-old",
 						cwd: "/projects/shop",
-						running: false,
 						updated_ms: 1,
 						title: "Migrate the invoices table",
 					},

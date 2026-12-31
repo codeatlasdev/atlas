@@ -288,6 +288,7 @@ pub(super) async fn create<R: tauri::Runtime>(
             host: repo.host.clone(),
             identity: None,
             project: false,
+            order: None,
         };
         entries.retain(|e| e.id != entry.id);
         entries.push(entry.clone());

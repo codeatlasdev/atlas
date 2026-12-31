@@ -218,6 +218,7 @@ mod tests {
             host: None,
             identity: None,
             project: false,
+            order: None,
         };
         assert_eq!(free_offset(&[], "r"), 100);
         assert_eq!(

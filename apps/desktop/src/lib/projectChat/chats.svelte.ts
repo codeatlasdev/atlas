@@ -190,36 +190,10 @@ export async function asChat(
 	});
 }
 
-export interface ChatSummary {
-	conversation: string;
-	/** hostd cannot read this record (`chat.record_newer`, `chat.record_unreadable`): it is left as it is. */
-	unreadable?: string;
-	agent: string;
-	session_id: string | null;
-	/** The folder it works in. */
-	cwd?: string;
-	/** The first line of its first message. */
-	title?: string;
-	running: boolean;
-	updated_ms: number;
-}
-
-export const listChats = async (cwd: string) =>
-	(await hostCall<{ chats?: ChatSummary[] }>("chat_list", { cwd })).chats ?? [];
-
 /** A new chat of the default agent, or of the first installed one that has a chat. */
 export async function openNew(worktreeId: string): Promise<void> {
 	const agent = agents.first(true);
 	if (agent) await agents.launch(worktreeId, agent.id, { chat: true });
-}
-
-/** The newest conversation of the worktree's folder that can be read. */
-export async function openLast(worktreeId: string): Promise<void> {
-	const path = ws.worktree(worktreeId)?.path;
-	if (!path) return;
-	const last = (await listChats(path)).find((c) => !c.unreadable);
-	if (last) showChat(worktreeId, last.agent, last.conversation);
-	else toast.info(m.project_chat_none());
 }
 
 /** Show a conversation as a tab of the worktree: the one that already shows it, else a new one. */
@@ -237,20 +211,35 @@ export function showChat(worktreeId: string, agent: string, conversation: string
 	);
 }
 
-/** A conversation of `agent` in the worktree: new, or the one of the engine session `session`. */
-export async function openChat(
+/** The conversation of `agent` in the worktree: a new one, or the one of the engine session `session`. Why not is said. */
+export async function chatOf(
 	worktreeId: string,
 	agent: string,
-	opts: { session?: string; prompt?: string; groupId?: string; draft?: () => Draft } = {},
-): Promise<Tab | undefined> {
+	{ session }: { session?: string | undefined } = {},
+): Promise<string | undefined> {
 	const w = ws.worktree(worktreeId);
 	if (!w) return;
 	try {
 		const { conversation } = await hostCall<{ conversation: string }>("chat_open", {
 			agent,
 			cwd: w.path,
-			...(opts.session ? { session_id: opts.session, peek: false } : {}),
+			...(session ? { session_id: session, peek: false } : {}),
 		});
+		return conversation;
+	} catch (e) {
+		ws.fail(e);
+	}
+}
+
+/** Show that conversation, with a draft or a first message. */
+export async function openChat(
+	worktreeId: string,
+	agent: string,
+	opts: { session?: string; prompt?: string; groupId?: string; draft?: () => Draft } = {},
+): Promise<Tab | undefined> {
+	const conversation = await chatOf(worktreeId, agent, { session: opts.session });
+	if (!conversation) return;
+	try {
 		// Before the tab shows: its box reads the draft when it appears.
 		if (opts.draft) saveDraft(conversation, opts.draft());
 		const tab = showChat(worktreeId, agent, conversation, opts.groupId);
@@ -380,7 +369,6 @@ interface WireEngine {
 	models?: { id: string; label: string; resolved?: string; efforts?: string[] }[];
 	efforts?: string[];
 	version?: string;
-	commands?: { name: string; description?: string }[];
 }
 
 const EFFORTS: Record<string, () => string> = {
@@ -419,15 +407,7 @@ export function toEngines(wire: Record<string, WireEngine>): Engine[] {
 
 /** The model lists as hostd last cached them; they show while a new answer is on its way. */
 export const engines = $state<{ list: Engine[] }>({ list: [] });
-/** Each engine's `/` commands as its probe heard them: what a chat lists before its engine has started. */
-export const engineCommands = $state<Record<string, { name: string; description?: string }[]>>({});
-
-function commandsOf(agent: string, engine: WireEngine) {
-	if (engine.commands) engineCommands[agent] = dedupeBy(engine.commands, (c) => c.name);
-}
-
 function heard(agent: string, engine: WireEngine) {
-	commandsOf(agent, engine);
 	const next = toEngines({ [agent]: engine })[0]!;
 	const at = engines.list.findIndex((e) => e.id === agent);
 	if (at < 0) engines.list.push(next);
@@ -441,7 +421,6 @@ export async function loadEngines(refresh = false): Promise<void> {
 		() => null,
 	);
 	if (!r) return;
-	for (const [agent, engine] of Object.entries(r.engines)) commandsOf(agent, engine);
 	engines.list = toEngines(r.engines);
 	// A probe that failed, or a sign-in done since, is asked again rather than shown as it was.
 	if (!refresh && Object.values(r.engines).some((e) => e.status === "failed" || e.status === "signed_out"))

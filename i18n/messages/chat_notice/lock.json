@@ -12,6 +12,7 @@
     "chat_notice_option_failed": "9714d607c012",
     "chat_notice_retry_fallback": "b2db9fdafe03",
     "chat_notice_session_lost": "6adb00273c7e",
+    "chat_notice_session_moved": "5f7347e81f6f",
     "chat_notice_session_restarted": "797afe918cd0",
     "chat_notice_sign_in": "5f154e615002"
   }

@@ -69,13 +69,24 @@ function strip(projects, { idle = [], selected = null, width = 0, content = 0 } 
 	store.projects = projects;
 	store.selected = selected;
 	ws.doc.worktrees = idle.map((id) => ({ id, name: id, lastActivityAt: Date.now() - 30 * DAY }));
-	// happy-dom lays nothing out: the scroller's size is given.
-	const sizes = { clientWidth: width, scrollWidth: content };
+	// happy-dom lays nothing out: the scroller's size is given, and the last tab ends where the content does.
+	const sizes = {
+		clientWidth: () => width,
+		// An icon that is held grows what scrolls, as in a browser.
+		scrollWidth: (el) => content + (el.querySelector("[style*=translate]") ? 60 : 0),
+		offsetWidth: () => 48,
+		offsetLeft: (el) => (el.nextElementSibling ? 0 : content - 52),
+	};
 	const real = Object.fromEntries(
 		Object.keys(sizes).map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)]),
 	);
 	for (const [k, v] of Object.entries(sizes))
-		Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get: () => v });
+		Object.defineProperty(HTMLElement.prototype, k, {
+			configurable: true,
+			get() {
+				return v(this);
+			},
+		});
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(SpaceDots, { target }));
@@ -217,6 +228,19 @@ test("every scroll position with more on a side has a mark on that side, and no 
 	}
 });
 
+// Dropped anywhere, the last icon of a line that fits stayed faded behind an arrow that led nowhere.
+test("an icon held past the end of a line that fits does not make it look cut", () => {
+	const t = strip([project("a"), project("b"), project("c")], { selected: "a", width: 160, content: 160 });
+	try {
+		const scroller = t.target.querySelector<HTMLElement>("[role=tablist]")!;
+		t.tabs()[2]!.style.transform = "translateX(60px)";
+		flushSync(() => scroller.dispatchEvent(new Event("scroll")));
+		expect(t.target.querySelector("button[data-more]")).toBeNull();
+	} finally {
+		t.done();
+	}
+});
+
 test("pressing a mark moves one page that way", () => {
 	const t = strip([project("a"), project("b")], { selected: "a", width: 200, content: 800 });
 	const press = (side) => flushSync(() => t.target.querySelector(`button[data-more="${side}"]`).click());
@@ -288,6 +312,38 @@ test("the name line says what the + tile does while it is pointed or focused", (
 		expect(head()).not.toContain("Add project");
 		flushSync(() => addTile(t)[0].focus());
 		expect(head()).toContain("Add project");
+	} finally {
+		t.done();
+	}
+});
+
+const { api } = await import("#lib/api.ts");
+
+test("⌥⇧ and an arrow moves the icon that has the focus, and the focus goes with it", async () => {
+	const t = strip([project("a"), project("b"), project("c")], { selected: "a" });
+	const kept = [];
+	const real = api.arrange;
+	api.arrange = async (...order) => void kept.push(order);
+	try {
+		t.tabs()[0]!.focus();
+		const key = { key: "ArrowRight", altKey: true, shiftKey: true, bubbles: true, cancelable: true };
+		document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", key));
+		await until(() => t.names().join() === "b,a,c", "a after b");
+		await until(() => document.activeElement === t.tabs()[1], "the focus on a");
+		expect(kept).toEqual([[[], ["b", "a", "c"]]]);
+	} finally {
+		api.arrange = real;
+		t.done();
+	}
+});
+
+test("a right-click on an icon offers to pin and to move it where there is a place", async () => {
+	const t = strip([project("a"), project("b")], { selected: "a" });
+	try {
+		const at = { clientX: 5, clientY: 5, bubbles: true, cancelable: true };
+		t.tabs()[0]!.dispatchEvent(new MouseEvent("contextmenu", at));
+		await until(() => entry("Move right"), "the menu");
+		expect([!!entry("Pin to top"), !!entry("Move left")]).toEqual([true, false]);
 	} finally {
 		t.done();
 	}

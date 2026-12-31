@@ -26,6 +26,8 @@ pub(crate) struct Capabilities {
     pub modes: bool,
     /// A terminal can carry on the same session, and what it did can be read back.
     pub terminal: bool,
+    /// A question is answered beside the turn, from the conversation and without entering it.
+    pub aside: bool,
 }
 
 pub(crate) trait Adapter: Send + Sync {
@@ -61,6 +63,10 @@ pub(crate) trait Adapter: Send + Sync {
     /// What this engine loads from the folder it runs in: hostd starts it only once the person trusts that.
     fn loads(&self) -> &'static [Source] {
         &[]
+    }
+    /// The `mcpServers` file under the person's home, for an engine that does not say its servers itself.
+    fn servers_file(&self) -> Option<&'static str> {
+        None
     }
     /// The engine's own record says the person trusted one of `folders`. Read only.
     fn trusts(&self, _home: &Path, _folders: &[PathBuf]) -> bool {

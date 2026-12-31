@@ -490,10 +490,6 @@ export const STATES: Record<string, () => Props> = {
 					"src/cart/total.ts": { added: 6, removed: 18 },
 					"README.md": { added: 2, removed: 0 },
 				},
-				get past() {
-					const when = ago(Date.now() / 1000 - 86_400);
-					return { words: "Coupon at checkout", when, engine: "Claude Code", open: said("past") };
-				},
 			}),
 			composer: composer({ name: undefined }),
 		}),

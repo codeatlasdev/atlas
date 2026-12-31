@@ -11,6 +11,7 @@
 	"chat_notice_option_failed": "O motor recusou um ajuste: {why}",
 	"chat_notice_retry_fallback": "Trocou de {from} para {to}",
 	"chat_notice_session_lost": "O engine não tinha mais a sessão: uma nova foi iniciada com a conversa",
+	"chat_notice_session_moved": "A pasta desta sessão não existe mais: uma nova começou aqui, com a conversa",
 	"chat_notice_session_restarted": "A sessão reiniciou",
 	"chat_notice_sign_in": "Entre primeiro: execute {how}. O agente oferece: {methods}"
 }

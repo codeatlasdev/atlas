@@ -13,7 +13,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import RowMenu from "./RowMenu.svelte";
-	import { hasNamedUrls } from "#lib/panel/overview.ts";
+	import { hasNamedUrls } from "#lib/panel/namedUrls.ts";
 	import { prChip, strongest, branchHint } from "./model.ts";
 	import { sidebar } from "./state.svelte.ts";
 	import "#lib/shell/side/side.css";

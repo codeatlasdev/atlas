@@ -8,7 +8,7 @@ import { until } from "../../../test/until.ts";
 let hostChats = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) =>
-		cmd === "host_call" && args.cmd === "chat_list" ? { chats: hostChats } : null,
+		cmd === "host_call" && args.cmd === "chat_sessions" ? { sessions: hostChats, more: false } : null,
 	Channel: class {},
 }));
 tauriMock("@tauri-apps/api/window", () => ({
@@ -116,13 +116,33 @@ test("what waits for the person is first, then what is working, also when anothe
 	expect(rows.slice(0, 3)).toEqual(["the slow one to fix, waiting", "fix the header while working", "fix"]);
 });
 
+// Also one that began in a terminal: it is no chat yet, and Enter goes on with it in one.
+test("a session no tab shows is found by what was asked, whatever engine ran it", async () => {
+	hostChats = [
+		{
+			agent: "codex",
+			session_id: "s1",
+			cwd: "/w/payments",
+			updated_ms: 1,
+			title: "Migrate the invoices table",
+		},
+	];
+	await go.refresh();
+	expect(go.goItems().map((i) => i.label)).toEqual(["Migrate the invoices table"]);
+	// Open in a terminal that has a tab, it is that tab.
+	const tab = ws.openTab("payments", { kind: "terminal", label: "codex" });
+	hostChats = [{ ...hostChats[0], open: { in: "terminal", pane: tab.id, state: "working" } }];
+	await go.refresh();
+	expect(go.goItems()).toHaveLength(1);
+});
+
 test("a chat whose tab was closed is still found, by what was asked", async () => {
 	hostChats = [
 		{
 			conversation: "old",
 			agent: "claude",
 			cwd: "/w/payments",
-			running: false,
+			session_id: "s-old",
 			updated_ms: 1,
 			title: "Migrate the invoices table",
 		},
@@ -130,7 +150,7 @@ test("a chat whose tab was closed is still found, by what was asked", async () =
 	await go.refresh();
 	await until(() => go.goItems().length, "hostd's list");
 	jumpTo("invoices");
-	expect(ws.focusedTab("payments").conversation).toBe("old");
+	await until(() => ws.focusedTab("payments")?.conversation === "old", "its chat");
 });
 
 // One palette: the crew is in the same list, and one that needs the person stands with what waits.

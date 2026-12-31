@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::common::*;
 
 mod frames;
+mod writes;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Engine {
@@ -201,7 +202,7 @@ impl Rig {
             Engine::Codex => self
                 .frames()
                 .iter()
-                .filter(|v| v["method"] == "turn/start")
+                .filter(|v| v["method"] == "turn/start" || v["method"] == "review/start")
                 .count(),
             // The message is in the arguments of the turn's own process.
             Engine::Opencode => std::fs::read_to_string(self.path("argv.log"))
@@ -610,61 +611,6 @@ async fn kill_9_at_random_bytes_of_opencode_loses_and_doubles_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn kill_9_at_random_bytes_of_claude_loses_and_doubles_nothing() {
     random_kills(Engine::Claude).await;
-}
-
-/// The two sides of the moment between a write to an engine and its record. The word is in no other frame
-/// (omp's "negotiate_protocol" holds a "go").
-async fn die_at_the_write(e: Engine, when: &str) {
-    const WORD: &str = "quokka";
-    let mut rig = Rig::new();
-    let (script, text) = stream(e, 4, &[], &[]);
-    rig.script(&script);
-    let c = rig.start_dying(&format!("{when}:{WORD}")).await;
-    let chat = open(&rig, &c, e).await;
-    // hostd dies while it takes the message: the reply may or may not arrive.
-    let _ = c
-        .call(
-            "chat_send",
-            json!({"conversation": chat, "client_id": "m1", "text": WORD}),
-        )
-        .await;
-    wait_for("hostd to die", || {
-        atlas_host::client::live_hostd_pid(&rig.hostd()).is_none()
-    })
-    .await;
-    rig.kill();
-    let c = rig.start().await;
-    if when == "after" {
-        let t = done(&c, &chat).await;
-        assert_once(&t, &text);
-        assert_eq!(rig.prompts(e), 1, "{e:?}: written once, not again");
-    } else {
-        let what = format!("{e:?}: the turn given up");
-        let t = until(&c, &chat, &what, |l| l["event"]["phase"] == "failed").await;
-        assert!(
-            t.iter().any(|l| l["event"]["params"]["state"] == "unknown"),
-            "{e:?}: {t:#?}"
-        );
-        assert_eq!(
-            rig.prompts(e),
-            0,
-            "{e:?}: nobody knows, so nothing is written"
-        );
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_written_and_not_recorded_is_not_written_again() {
-    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
-        die_at_the_write(e, "after").await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_nobody_knows_was_written_is_given_back_as_unknown() {
-    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
-        die_at_the_write(e, "before").await;
-    }
 }
 
 fn hello() -> String {

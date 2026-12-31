@@ -64,8 +64,8 @@ impl Fail {
             | "chat.too_many"
             | "chat.no_rule"
             | "chat.upgrading" => 7,
-            "chat.not_sent" | "chat.turn_failed" => 8,
-            "chat.turn_stopped" | "chat.message_removed" => 9,
+            "chat.not_sent" | "chat.turn_failed" | "chat.aside_failed" => 8,
+            "chat.turn_stopped" | "chat.message_removed" | "chat.aside_stopped" => 9,
             _ => 1,
         }
     }
@@ -135,6 +135,8 @@ impl Fail {
             "chat.not_sent" => t!("cmd_chat_err_not_sent", id = self.get("client_id")),
             "chat.turn_failed" => t!("cmd_chat_err_turn_failed"),
             "chat.turn_stopped" => t!("cmd_chat_err_turn_stopped"),
+            "chat.aside_failed" => t!("cmd_chat_err_aside_failed", why = self.message.as_str()),
+            "chat.aside_stopped" => t!("cmd_chat_aside_stopped"),
             "chat.message_removed" => t!("cmd_chat_err_message_removed"),
             "chat.no_rule" => t!("cmd_chat_err_no_rule"),
             "chat.picture_gone" => t!("cmd_chat_err_picture_gone"),

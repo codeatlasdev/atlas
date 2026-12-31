@@ -1,9 +1,11 @@
 //! `atlas chat`: everything the project chat of the app does, without the app, over hostd's `chat_*` commands.
 //! Non-interactive; `--json` is one object (`follow`: one object per line) and never translated.
 
+mod aside;
 mod export;
 mod fail;
 mod follow;
+mod lists;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -42,10 +44,38 @@ pub enum ChatCommand {
         #[arg(long)]
         cwd: Option<PathBuf>,
     },
+    /// The conversations you can go back to, of every engine, wherever they ran: what is open first, then the newest
+    Sessions {
+        /// Only those with all these words in the title, the first message, the folder or the engine
+        words: Vec<String>,
+        /// Only what began in this folder or under it (repeat for more)
+        #[arg(long)]
+        cwd: Vec<PathBuf>,
+        /// How many (at most 500)
+        #[arg(long, value_name = "N", default_value_t = 30)]
+        limit: usize,
+    },
+    /// What `/` starts in a chat: the engine's commands, skills and MCP prompts, asked of the engine
+    Commands {
+        /// The chat, or an engine (claude, codex, omp) for what it has outside any project
+        of: String,
+        /// Only those with all these words in the name or the description
+        words: Vec<String>,
+    },
     /// Show a chat, start a new one, or hand it to a terminal
     Open(OpenArgs),
     /// Send a message; the same client id is never sent twice
     Send(SendArgs),
+    /// Ask beside the turn: the answer is printed, the work goes on and the conversation never sees it
+    Aside {
+        /// The chat
+        conversation: String,
+        /// The question; leave out to print the last ones asked
+        question: Option<String>,
+        /// Go on with this side question, by its id
+        #[arg(long, value_name = "ID", requires = "question")]
+        after: Option<String>,
+    },
     /// Print the events of a turn as they happen, until it ends
     Follow {
         /// The chat
@@ -528,8 +558,35 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
                 chat_lines(chats);
             });
         }
+        ChatCommand::Sessions { words, cwd, limit } => {
+            let cwds: Vec<_> = cwd
+                .into_iter()
+                .map(|c| if host.there { c } else { absolute(&c) })
+                .collect();
+            let args = json!({"cwds": cwds, "query": words.join(" "), "limit": limit});
+            let v = host.call("chat_sessions", args).await?;
+            print(json, &v, lists::sessions);
+        }
+        ChatCommand::Commands { of, words } => {
+            let v = lists::menu(&host, &of, &words).await?;
+            print(json, &v, lists::commands);
+        }
         ChatCommand::Open(a) => open(&host, a, json).await?,
         ChatCommand::Send(a) => send(&host, a, json).await?,
+        ChatCommand::Aside {
+            conversation,
+            question,
+            after,
+        } => {
+            aside::aside(
+                &host,
+                &conversation,
+                question.as_deref(),
+                after.as_deref(),
+                json,
+            )
+            .await?;
+        }
         ChatCommand::Follow {
             conversation,
             turn,

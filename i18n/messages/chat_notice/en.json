@@ -11,6 +11,7 @@
 	"chat_notice_option_failed": "The engine refused a setting: {why}",
 	"chat_notice_retry_fallback": "Switched from {from} to {to}",
 	"chat_notice_session_lost": "The engine no longer had the session: a new one was started with the conversation",
+	"chat_notice_session_moved": "The folder of this session is gone: a new one was started here with the conversation",
 	"chat_notice_session_restarted": "The session restarted",
 	"chat_notice_sign_in": "Sign in first: run {how}. The agent offers: {methods}"
 }

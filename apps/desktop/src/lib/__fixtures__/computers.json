@@ -84,6 +84,7 @@
 			"missing": null,
 			"mode": null,
 			"name": "shop",
+			"order": null,
 			"parent": null,
 			"pinned": false,
 			"port_offset": 0,

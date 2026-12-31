@@ -45,11 +45,52 @@ export const WAIVERS: Waiver[] = [
 		reason: "a search palette opens empty every time",
 	},
 	{
-		scene: "chat-where",
-		rule: "moved",
-		file: "Start.svelte",
+		scene: "chat-start",
+		rule: "dead-control",
+		file: "RecentSessions.svelte",
+		selector: "Which currency for the invoice?",
 		reason:
-			"the centred start of an empty chat moves once when the folder's facts arrive after the box, as before this choice",
+			"a chat of Atlas opens in a tab of its own (`lib/projectChat/sessions.test.ts`), which the panes mount and this scene does not",
+		sometimes: true,
+	},
+	{
+		scene: "chat-aside",
+		rule: "moved",
+		file: "CallRow.svelte",
+		reason:
+			"the press that opens the panel gives it its room under the thread, once; the answer moves nothing",
+		sometimes: true,
+	},
+	{
+		scene: "chat-slash",
+		rule: "dead-control",
+		file: "WhereChoice.svelte",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
+	},
+	{
+		scene: "chat-slash-find",
+		rule: "dead-control",
+		file: "WhereChoice.svelte",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
+	},
+	{
+		scene: "chat-mention",
+		rule: "dead-control",
+		file: "WhereChoice.svelte",
+		reason: "the open list stands over what is above the box until the word is taken or Escape is pressed",
+	},
+	{
+		scene: "chat-mention",
+		rule: "dead-control",
+		file: "AnswerRow.svelte",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
+		sometimes: true,
+	},
+	{
+		scene: "chat-point",
+		rule: "dead-control",
+		file: "AnswerRow.svelte",
+		reason: "the open list stands over the end of the thread until the word is taken or Escape is pressed",
 	},
 	{
 		scene: "ship-card",

@@ -1,12 +1,12 @@
-<!-- The chats of the "+" menu: a new one, whose agent is changed inside it, and the last ones of this folder. -->
+<!-- The chats of the "+" menu: a new one, whose agent is changed inside it, and the last sessions of this folder. -->
 <script lang="ts">
 	import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubTrigger } from "@codeatlasdev/ui";
 	import { History, MessageCircle } from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
-	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
-	import { listChats, setOpenAs, showChat, type ChatSummary } from "#lib/projectChat/chats.svelte.ts";
+	import { setOpenAs } from "#lib/projectChat/chats.svelte.ts";
+	import { goSession, keyOf, listSessions, usable, type Session } from "#lib/projectChat/sessions.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -23,12 +23,12 @@
 		problem?: boolean;
 	} = $props();
 
-	let past = $state<ChatSummary[]>([]);
+	let past = $state.raw<Session[]>([]);
 	$effect(() => {
 		const path = ws.worktree(worktreeId)?.path;
 		if (path)
-			void listChats(path).then(
-				(all) => (past = all.slice(0, 5)),
+			void listSessions({ cwds: [path], limit: 10 }).then(
+				(r) => (past = r.sessions.filter(usable).slice(0, 5)),
 				() => {},
 			);
 	});
@@ -58,24 +58,22 @@
 				{m.project_chat_recent()}
 			</DropdownMenuSubTrigger>
 		{/snippet}
-		{#each past as c (c.conversation)}
-			{#if c.unreadable}
-				<DropdownMenuItem disabled>
-					{c.unreadable === "chat.record_newer"
-						? m.chat_wire_record_newer()
-						: m.chat_wire_record_unreadable()}
-				</DropdownMenuItem>
-			{:else}
-				<DropdownMenuItem brandIcon onclick={() => showChat(worktreeId, c.agent, c.conversation, groupId)}>
-					{#snippet icon()}<AgentLogo agent={c.agent} bare />{/snippet}
-					{m.project_chat_past({ time: ago(c.updated_ms / 1000) })}
-				</DropdownMenuItem>
-			{/if}
+		{#each past as s (keyOf(s))}
+			<DropdownMenuItem brandIcon onclick={() => void goSession(s, { worktreeId, groupId })}>
+				{#snippet icon()}<AgentLogo agent={s.agent} bare />{/snippet}
+				<span class="title">{s.title ?? s.agent}</span>
+			</DropdownMenuItem>
 		{/each}
 	</DropdownMenuSub>
 {/if}
 
 <style>
+	.title {
+		max-width: 260px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
 	.kbd {
 		margin-left: auto;
 		color: var(--ca-text-secondary);

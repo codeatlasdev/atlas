@@ -25,6 +25,8 @@ pub struct ProjectView {
     root: String,
     name: String,
     pinned: bool,
+    /// Its place in the person's own order; none until they moved a project.
+    order: Option<u32>,
     running: bool,
     mode: Option<String>,
     services_total: usize,
@@ -229,6 +231,7 @@ fn view(e: &Entry, known: Option<&registry::Known>) -> ProjectView {
         root: e.root.clone(),
         name,
         pinned: e.pinned,
+        order: e.order,
         running: d.running,
         mode: d.mode,
         services_total: d.services_total,
@@ -379,6 +382,7 @@ fn register(entries: &mut Vec<Entry>, picked: &Path) -> Result<(Entry, bool), St
         host: None,
         identity: None,
         project: false,
+        order: None,
     };
     entries.push(entry.clone());
     Ok((entry, true))
@@ -599,6 +603,21 @@ pub fn projects_pin(app: AppHandle, id: String, pinned: bool) -> Result<(), Stri
         e.pinned = pinned;
         Ok(())
     })
+}
+
+/// Put the projects in the person's own order: `pinned`, each pinned, then `others`.
+#[tauri::command]
+pub fn projects_arrange(
+    app: AppHandle,
+    pinned: Vec<String>,
+    others: Vec<String>,
+) -> Result<(), String> {
+    registry::edit(|entries| {
+        registry::arrange(entries, &pinned, &others);
+        Ok(())
+    })?;
+    notify_changed(&app);
+    Ok(())
 }
 
 /// Set (or, with `None`/an empty identity, clear) the icon and color of a project.
@@ -966,6 +985,7 @@ pub(crate) mod tests {
             host: None,
             identity: None,
             project: false,
+            order: None,
         }
     }
 

@@ -46,6 +46,7 @@
 		empty,
 		decisions,
 		files,
+		beside,
 	}: Pick<
 		ComponentProps<typeof Thread>,
 		"turns" | "options" | "actions" | "snippets" | "answeredBy" | "place"
@@ -74,6 +75,8 @@
 		decisions?: Decisions | undefined;
 		/** How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. */
 		files?: { root: string | undefined; open: (path: string, line?: number) => void } | undefined;
+		/** What the place opens under the thread, that is of no turn. */
+		beside?: Snippet | undefined;
 	} = $props();
 
 	let dock = $state<ReturnType<typeof Dock>>();
@@ -152,6 +155,7 @@
 
 	/** Puts a message back in the box, ahead of what is written there: for "Edit" and "Not now". */
 	export const write = (text: string, images?: Attachment[]) => box?.prepend(text, images);
+	export const focus = () => box?.focus();
 
 	let root = $state<HTMLDivElement>();
 	/** An answered card is gone, and the focus that was on it: it goes where the person writes next. */
@@ -219,6 +223,7 @@
 			/>
 		{/if}
 		<div class="dock">
+			{@render beside?.()}
 			{#if view}
 				<Strips
 					running={view.running}

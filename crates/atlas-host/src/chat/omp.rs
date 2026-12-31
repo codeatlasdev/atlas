@@ -9,11 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::adapter::{Adapter, Capabilities};
+use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, commands, delta, diff_counts, kept, message, notice, num, pictures, text,
+    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, printed, text,
     tool_ended, tool_started, write,
 };
+use super::menu;
 use super::trust::Source;
 use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
 
@@ -38,6 +40,11 @@ pub(crate) struct Omp {
     prompt: Option<String>,
     steers: Vec<String>,
     setting: HashMap<String, (Setting, String)>,
+    /// The side question being answered: its id, and all of it while omp is not ready.
+    #[serde(default)]
+    aside: Option<String>,
+    #[serde(default)]
+    aside_waits: Option<Asked>,
 }
 
 pub(crate) struct OmpAdapter;
@@ -87,6 +94,10 @@ impl Adapter for OmpAdapter {
         "omp"
     }
 
+    fn servers_file(&self) -> Option<&'static str> {
+        Some(".omp/agent/mcp.json")
+    }
+
     fn starts_outside(&self) -> bool {
         true
     }
@@ -101,6 +112,7 @@ impl Adapter for OmpAdapter {
             effort: true,
             modes: true,
             terminal: true,
+            aside: true,
         }
     }
 
@@ -164,9 +176,36 @@ impl Omp {
         ] {
             self.command(out, frame);
         }
+        if let Some(asked) = self.aside_waits.take() {
+            self.btw(&asked, out);
+        }
         if let Some(m) = self.pending.take() {
             self.prompt(&m, out);
         }
+    }
+
+    fn btw(&mut self, asked: &Asked, out: &mut Outs) {
+        self.command(
+            out,
+            json!({"type": "btw", "question": asked.words(), "inject": false}),
+        );
+    }
+
+    fn aside_ends(&mut self, told: Told, out: &mut Outs) {
+        if let Some(id) = self.aside.take() {
+            out.push_back(Out::Aside(id, told));
+        }
+    }
+
+    /// One runs at a time, and only this driver asks: a record that ends is of the one asked.
+    fn btw_record(&mut self, record: &Value, out: &mut Outs) {
+        let told = match text(&record["status"]) {
+            "running" => return,
+            "complete" => Told::Done(text(&record["answer"]).into()),
+            "cancelled" => Told::Stopped,
+            _ => Told::Failed(text(&record["error"]).into()),
+        };
+        self.aside_ends(told, out);
     }
 
     fn chunk(&mut self, v: &Value, out: &mut Outs) {
@@ -219,6 +258,7 @@ impl Omp {
                     Out::Refused(client)
                 });
             }
+            "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
             "get_state" if ok => self.state(data, out),
             "get_available_models" if ok => {
                 self.options.models = data["models"]
@@ -562,8 +602,15 @@ impl Driver for Omp {
                 }
             }
             "tool_execution_end" => self.tool_end(v, out),
+            "btw_delta" => {
+                if let Some(id) = &self.aside {
+                    let more = Told::More(text(&v["delta"]).into());
+                    out.push_back(Out::Aside(id.clone(), more));
+                }
+            }
+            "btw_record" => self.btw_record(&v["record"], out),
             "available_commands_update" => {
-                self.options.commands = commands(&v["commands"]);
+                self.options.list(menu::of_omp(&v["commands"]));
                 out.push_back(Out::Options);
             }
             "extension_ui_request" => self.dialog(v, out),
@@ -576,6 +623,7 @@ impl Driver for Omp {
                 }));
                 self.command(out, json!({"type": "get_state"}));
             }
+            "command_output" => printed(out, text(&v["text"])),
             "auto_compaction_start" => notice(out, "compaction", &[]),
             "auto_retry_start" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: text(&v["errorMessage"]).into(),
@@ -604,17 +652,19 @@ impl Driver for Omp {
             return;
         }
         self.prompt = Some(m.client_id.clone());
+        let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
         self.command(
             out,
-            json!({"type": "prompt", "message": m.text, "images": images(m)}),
+            json!({"type": "prompt", "message": words, "images": images(m)}),
         );
     }
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         self.steers.push(m.client_id.clone());
+        let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
         self.command(
             out,
-            json!({"type": "steer", "message": m.text, "images": images(m)}),
+            json!({"type": "steer", "message": words, "images": images(m)}),
         );
         Ok(())
     }
@@ -625,6 +675,24 @@ impl Driver for Omp {
             return;
         }
         self.command(out, json!({"type": "abort"}));
+    }
+
+    fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
+        self.aside = Some(asked.id.clone());
+        if self.ready {
+            self.btw(asked, out);
+        } else {
+            self.aside_waits = Some(asked.clone());
+        }
+        Ok(())
+    }
+
+    fn aside_stop(&mut self, out: &mut Outs) {
+        if self.aside_waits.take().is_some() {
+            self.aside_ends(Told::Stopped, out);
+        } else if self.aside.is_some() {
+            self.command(out, json!({"type": "btw_cancel"}));
+        }
     }
 
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {
@@ -650,5 +718,9 @@ impl Driver for Omp {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
     }
 }

@@ -3,12 +3,20 @@
 	"cmd_chat_answered": {
 		"description": "`atlas chat` output: answered"
 	},
+	"cmd_chat_aside_no_answer": "`atlas chat aside`: a side question that got no answer and no reason",
+	"cmd_chat_aside_stopped": "`atlas chat aside`: somebody stopped the question before it was answered",
+	"cmd_chat_commands_none": "atlas chat commands: the list is empty.",
+	"cmd_chat_commands_outside": "atlas chat commands: note under a list that was read outside any project.",
+	"cmd_chat_commands_own": "atlas chat commands: heading over the engine's own commands.",
+	"cmd_chat_commands_prompts": "atlas chat commands: heading over the prompts of the MCP servers.",
+	"cmd_chat_commands_skills": "atlas chat commands: heading over the skills the engine found.",
 	"cmd_chat_deleted": {
 		"description": "`atlas chat` output: deleted"
 	},
 	"cmd_chat_err_agent_refused": {
 		"description": "`atlas chat` output: err agent refused"
 	},
+	"cmd_chat_err_aside_failed": "`atlas chat aside` failed; {why} is what the agent's program said, in English",
 	"cmd_chat_err_ask_gone": {
 		"description": "`atlas chat` output: err ask gone"
 	},
@@ -162,6 +170,16 @@
 	"cmd_chat_sent": {
 		"description": "`atlas chat` output: sent"
 	},
+	"cmd_chat_server_failed": "`atlas chat commands`: an MCP server that failed; {why} is what the agent's program said, in English",
+	"cmd_chat_server_off": "`atlas chat commands`: an MCP server the person turned off",
+	"cmd_chat_server_sign_in": "`atlas chat commands`: an MCP server that waits for the person to sign in",
+	"cmd_chat_server_starting": "`atlas chat commands`: state of an MCP server",
+	"cmd_chat_servers": "`atlas chat commands`: heading over the MCP servers of the agent",
+	"cmd_chat_session_folder_gone": "Beside the folder of an old conversation in atlas chat sessions, in parentheses: the folder was deleted.",
+	"cmd_chat_session_waits": "State of a conversation in atlas chat sessions: the agent waits for an answer or an approval of the person.",
+	"cmd_chat_sessions_more": "Under a cut list of atlas chat sessions. --limit is a flag: keep it.",
+	"cmd_chat_sessions_next": "Last line of atlas chat sessions. The command and its flags are not translated; what is between < > is.",
+	"cmd_chat_sessions_none": "atlas chat sessions found nothing.",
 	"cmd_chat_sign_in": "atlas chat follow; how is a command",
 	"cmd_chat_stopping": {
 		"description": "`atlas chat` output: stopping"

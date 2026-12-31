@@ -152,6 +152,23 @@
         "conversation"
       ]
     },
+    "chat_aside": {
+      "optional": [
+        "after"
+      ],
+      "required": [
+        "conversation",
+        "id",
+        "question"
+      ]
+    },
+    "chat_aside_stop": {
+      "optional": [],
+      "required": [
+        "conversation",
+        "id"
+      ]
+    },
     "chat_close": {
       "optional": [
         "delete"
@@ -159,6 +176,13 @@
       "required": [
         "conversation"
       ]
+    },
+    "chat_commands": {
+      "optional": [
+        "agent",
+        "conversation"
+      ],
+      "required": []
     },
     "chat_debug": {
       "optional": [],
@@ -251,6 +275,14 @@
         "conversation",
         "text"
       ]
+    },
+    "chat_sessions": {
+      "optional": [
+        "cwds",
+        "limit",
+        "query"
+      ],
+      "required": []
     },
     "chat_since": {
       "optional": [

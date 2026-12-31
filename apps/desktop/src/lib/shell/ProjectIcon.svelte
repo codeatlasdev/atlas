@@ -10,12 +10,9 @@
 	let {
 		id,
 		size = 20,
-		ring = false,
 	}: {
 		id: string;
 		size?: number;
-		/** Draw the accent ring (the active space). */
-		ring?: boolean;
 	} = $props();
 
 	const icon = $derived(identities.iconOf(id));
@@ -31,7 +28,6 @@
 
 <span
 	class="tile {icon.kind}"
-	class:ring
 	style:--c={shell.accent(id)}
 	style:--on={shell.onAccent(id)}
 	style:--s="{size}px"
@@ -64,11 +60,6 @@
 			box-shadow var(--dur) var(--ease),
 			background var(--dur) var(--ease);
 	}
-	.tile.ring {
-		box-shadow:
-			inset 0 0 0 0.5px color-mix(in oklab, var(--c) 40%, transparent),
-			0 0 0 2px color-mix(in oklab, var(--c) 70%, transparent);
-	}
 	/* Monogram: solid accent so the letter has the contrast the icon-less tile lacks. */
 	.tile.monogram {
 		color: var(--on);
@@ -76,11 +67,6 @@
 		box-shadow:
 			inset 0 0.5px 0 rgb(255 255 255 / 0.3),
 			0 0 0 0.5px color-mix(in oklab, var(--c) 60%, black);
-	}
-	.tile.monogram.ring {
-		box-shadow:
-			inset 0 0.5px 0 rgb(255 255 255 / 0.3),
-			0 0 0 2px color-mix(in oklab, var(--c) 70%, transparent);
 	}
 	.mono-text {
 		font-size: calc(var(--s) * 0.5);
@@ -99,9 +85,6 @@
 	.tile.image {
 		background: color-mix(in oklab, var(--ca-text-primary) 7%, transparent);
 		box-shadow: inset 0 0 0 0.5px var(--ca-outline-subtle);
-	}
-	.tile.image.ring {
-		box-shadow: 0 0 0 2px color-mix(in oklab, var(--c) 70%, transparent);
 	}
 	img {
 		width: 78%;

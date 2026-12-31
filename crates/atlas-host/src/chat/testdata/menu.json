@@ -1,0 +1,272 @@
+{
+ "claude": [
+  {
+   "name": "compact",
+   "description": "Free up context by summarizing the conversation so far",
+   "argumentHint": "<optional custom summarization instructions>",
+   "builtin": true,
+   "hostLineRunsOwn": true
+  },
+  {
+   "name": "clear",
+   "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+   "argumentHint": "[name]",
+   "aliases": [
+    "reset",
+    "new"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "code-review",
+   "description": "Review the current diff, or a PR number/branch/path target, for correctness bugs (plus, from medium up on most models, broken CLAUDE.md rules; for cleanups, see",
+   "argumentHint": "[low|medium|high|xhigh|max] [--fix] [--comment] [<pr#>|<branch>|<path>] [--include-nits] [--include-pre-existing] [--stack] [--max-findings <n>|all]",
+   "aliases": [
+    "review"
+   ],
+   "builtin": true,
+   "menuDescription": "Review the current diff or a PR for bugs"
+  },
+  {
+   "name": "doctor",
+   "description": "Health-check the user's Claude Code setup and fix issues: diagnose installation health — what the `claude doctor` terminal diagnostics cover — from local data (",
+   "argumentHint": "[prompt-audit [<path>]]",
+   "aliases": [
+    "checkup"
+   ],
+   "builtin": true,
+   "menuDescription": "Health-check your setup and fix issues: installation, unused extensions, duplicated or bloated memory files, slow hooks, updates, permissions"
+  },
+  {
+   "name": "agents",
+   "description": "(removed) Ask Claude to create/manage subagents, or edit .claude/agents/",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "__remote-workflow",
+   "description": "Run the workflow script delivered in this session environment (server-launched sessions only)",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "atlas",
+   "description": "Work inside a project that has an atlas.yaml. Check service status, read and search logs, restart services, run actions, choose service ports, and edit atlas.ya",
+   "argumentHint": "",
+   "source": "user",
+   "descriptionEnding": " (user)"
+  },
+  {
+   "name": "real-tests",
+   "description": "Writing, fixing, or reviewing tests; any bug fix (test first). Real behavior tests, not filler. (project)",
+   "argumentHint": "",
+   "source": "project",
+   "descriptionEnding": " (project)"
+  },
+  {
+   "name": "figma:figma-use",
+   "description": "(figma) **MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill f",
+   "argumentHint": "",
+   "aliases": [
+    "figma-use"
+   ]
+  },
+  {
+   "name": "atlas:diagnose (MCP)",
+   "description": "Find and fix why a service is unhealthy or failing",
+   "argumentHint": ""
+  }
+ ],
+ "omp": [
+  {
+   "name": "compact",
+   "description": "Compact the conversation",
+   "input": {
+    "hint": "[remote|snapcompact|handoff|shake|smolscan|soft] [focus]"
+   },
+   "subcommands": [
+    {
+     "name": "remote",
+     "description": "Summarize via OpenAI-compatible or Anthropic server compaction, then fall back to a local summary",
+     "usage": "[focus]"
+    },
+    {
+     "name": "snapcompact",
+     "description": "Archive history onto dense bitmap images the model reads back (no LLM call)"
+    },
+    {
+     "name": "handoff",
+     "description": "Generate a handoff summary in the background and compact in place",
+     "usage": "[focus]"
+    },
+    {
+     "name": "shake",
+     "description": "Progressively compact and elide heavy tool results, arguments, and blocks in place (no LLM call)"
+    },
+    {
+     "name": "smolscan",
+     "description": "Use @smol to extract and mark key turns verbatim tailored to a followup query",
+     "usage": "[focus]"
+    },
+    {
+     "name": "soft",
+     "description": "Summarize locally with the active model (skip server compaction)",
+     "usage": "[focus]"
+    }
+   ],
+   "source": "builtin"
+  },
+  {
+   "name": "model",
+   "aliases": [
+    "models"
+   ],
+   "description": "Show current model selection",
+   "input": {
+    "hint": "[model]"
+   },
+   "source": "builtin"
+  },
+  {
+   "name": "mcp",
+   "description": "Manage MCP servers",
+   "input": {
+    "hint": "<subcommand>"
+   },
+   "subcommands": [
+    {
+     "name": "add",
+     "description": "Add a new MCP server",
+     "usage": "<name> [--scope project|user] [--url <url>] [-- <command...>]"
+    },
+    {
+     "name": "list",
+     "description": "List all configured MCP servers"
+    },
+    {
+     "name": "remove",
+     "description": "Remove an MCP server",
+     "usage": "<name> [--scope project|user]"
+    },
+    {
+     "name": "test",
+     "description": "Test connection to a server",
+     "usage": "<name>"
+    },
+    {
+     "name": "reauth",
+     "description": "Reauthorize OAuth for a server",
+     "usage": "<name>"
+    },
+    {
+     "name": "unauth",
+     "description": "Remove OAuth auth from a server",
+     "usage": "<name>"
+    },
+    {
+     "name": "enable",
+     "description": "Enable an MCP server",
+     "usage": "<name>"
+    },
+    {
+     "name": "disable",
+     "description": "Disable an MCP server",
+     "usage": "<name>"
+    },
+    {
+     "name": "reconnect",
+     "description": "Reconnect to a specific MCP server",
+     "usage": "<name>"
+    },
+    {
+     "name": "reload",
+     "description": "Force reload MCP runtime tools"
+    },
+    {
+     "name": "resources",
+     "description": "List available resources from connected servers"
+    },
+    {
+     "name": "prompts",
+     "description": "List available prompts from connected servers"
+    },
+    {
+     "name": "notifications",
+     "description": "Show notification capabilities and subscriptions"
+    },
+    {
+     "name": "help",
+     "description": "Show help message"
+    }
+   ],
+   "source": "builtin"
+  },
+  {
+   "name": "skill:bun",
+   "description": "Use only in a project that runs on Bun (bun.lock, bunfig.toml, a packageManager or engines entry naming bun) when touching bunfig.toml, package.json scripts, de",
+   "input": {
+    "hint": "arguments"
+   },
+   "source": "skill"
+  },
+  {
+   "name": "green",
+   "description": "Generate a prompt to iterate on CI failures until the branch is green",
+   "input": {
+    "hint": "arguments"
+   },
+   "source": "custom"
+  },
+  {
+   "name": "init",
+   "description": "Generate AGENTS.md for current codebase",
+   "source": "file"
+  },
+  {
+   "name": "atlas:diagnose",
+   "description": "Find and fix why a service is unhealthy or failing",
+   "input": {
+    "hint": "arguments"
+   },
+   "source": "mcp_prompt"
+  }
+ ],
+ "codex": {
+  "data": [
+   {
+    "cwd": "/work",
+    "skills": [
+     {
+      "name": "real-tests",
+      "description": "Writing, fixing, or reviewing tests; any bug fix (test first). Real behavior tests, not filler.",
+      "path": "/home/ana/skills/real-tests/SKILL.md",
+      "scope": "repo",
+      "enabled": true
+     },
+     {
+      "name": "bun",
+      "description": "Use only in a project that runs on Bun (bun.lock, bunfig.toml, a packageManager or engines entry naming bun) when touching bunfig.toml, package.json scripts, de",
+      "path": "/home/ana/skills/bun/SKILL.md",
+      "scope": "user",
+      "enabled": true
+     },
+     {
+      "name": "documents:documents",
+      "description": "Create, edit, redline, and comment on `.docx`, Word, and Google Docs-targeted document artifacts inside the container, with a strict render-and-verify workflow.",
+      "path": "/home/ana/skills/documents/SKILL.md",
+      "scope": "user",
+      "enabled": true
+     },
+     {
+      "name": "skill-creator",
+      "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+      "path": "/home/ana/skills/.system/skill-creator/SKILL.md",
+      "scope": "system",
+      "enabled": true
+     }
+    ],
+    "errors": []
+   }
+  ]
+ }
+}

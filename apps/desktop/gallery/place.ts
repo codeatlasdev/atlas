@@ -71,7 +71,7 @@ const server = crewBackend(crew, tasks, {
 	},
 	crew_attention: { entries: [entry] },
 	fs_read: { data: "", truncated: false },
-	chat_list: { chats: [] },
+	chat_sessions: { sessions: [], more: false },
 });
 
 const team = {

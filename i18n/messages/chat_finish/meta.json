@@ -53,6 +53,7 @@
 	"chat_finish_open_file": {
 		"description": "Button that opens the file in the editor"
 	},
+	"chat_finish_output": "Label of the card with what a command of the agent's program printed, such as /usage",
 	"chat_finish_passed": {
 		"description": "Result of a check that ran in an agent's turn"
 	},

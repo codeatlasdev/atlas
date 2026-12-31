@@ -26,6 +26,7 @@ import type { LayoutFinding } from "./layout.ts";
 import type {} from "./main.ts";
 import type { Target } from "./probe.ts";
 import { notPassed, pageKey, recordPass } from "./resume.ts";
+import { isKept } from "./typed.ts";
 import { destructive, judgeFrames, NARROW, STATES, WIDE, type State } from "./states.ts";
 import { SITE } from "./vite.config.ts";
 import { applyWaivers, verdict } from "./waivers.ts";
@@ -428,11 +429,8 @@ class Run {
 				await this.page.evaluate(() => window.__gallery.open());
 				await this.page.evaluate(() => window.__gallery.settle());
 			}
-			const values = await this.page.evaluate(() =>
-				window.__gallery.fields().map((e) => (e as HTMLInputElement).value),
-			);
 			for (const { text, target } of typed)
-				if (!values.includes(text))
+				if (!(await isKept(this.page, text, after === "a refused submit")))
 					await this.add("text-lost", target.selector, target.source, `typed text is gone after ${after}`);
 			await this.healthy(`after ${after}`);
 		}

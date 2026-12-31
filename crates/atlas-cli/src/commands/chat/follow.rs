@@ -125,6 +125,7 @@ fn human(event: &Value, line: &Value) {
                     methods = param("methods")
                 )),
                 "acp_version" => out(&t!("cmd_chat_acp_version", version = param("version"))),
+                "command_output" => out(param("text")),
                 "acp_no_pictures" => out(&t!("cmd_chat_no_pictures")),
                 _ => {}
             }

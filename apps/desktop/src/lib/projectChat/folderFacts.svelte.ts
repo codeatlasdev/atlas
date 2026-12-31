@@ -57,11 +57,3 @@ export class FolderFacts {
 		return pr.views[this.#worktree];
 	}
 }
-
-/** What a past conversation was about, when this window knows: its tab's title, else the kept copy's last words. */
-export function chatWords(id: string, engine: string): string | undefined {
-	const label = ws.doc.tabs.find((t) => t.conversation === id)?.label;
-	if (label && label !== engine) return label;
-	const prompt = readCopy(localStorage, id)?.lines.findLast((l) => l.prompt)?.prompt;
-	return (prompt as { text?: string } | undefined)?.text?.trim().split("\n")[0];
-}

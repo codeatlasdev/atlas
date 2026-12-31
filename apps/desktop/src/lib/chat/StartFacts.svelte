@@ -8,7 +8,7 @@
 	}
 	export interface Fact {
 		id: string;
-		kind: "service" | "changes" | "ahead" | "pr" | "chat";
+		kind: "service" | "changes" | "ahead" | "pr";
 		title: string;
 		detail?: string;
 		/** A line a machine wrote, never translated. */
@@ -22,7 +22,7 @@
 </script>
 
 <script lang="ts">
-	import { ArrowUp, CircleAlert, FileDiff, GitPullRequest, MessageSquare } from "@lucide/svelte";
+	import { ArrowUp, CircleAlert, FileDiff, GitPullRequest } from "@lucide/svelte";
 
 	let { facts }: { facts: Fact[] } = $props();
 
@@ -31,7 +31,6 @@
 		changes: FileDiff,
 		ahead: ArrowUp,
 		pr: GitPullRequest,
-		chat: MessageSquare,
 	};
 	/** The bars of one list share a scale: the file that changed most fills its bar. */
 	const most = $derived(

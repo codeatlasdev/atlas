@@ -1,6 +1,6 @@
 /**
  * Owns: what the first screen of a project chat says about its folder. Pure: every row comes from a fact handed in, and
- * pressing one writes words in the box (the last conversation opens); nothing is ever sent.
+ * pressing one writes words in the box; nothing is ever sent.
  */
 import type { GitStatus } from "#lib/api.ts";
 import type { Fact, FactFile } from "#lib/chat/StartFacts.svelte";
@@ -13,7 +13,6 @@ export interface Folder {
 	/** Lines per path, from `git diff --numstat`; a new or binary file has none. */
 	numstat?: Record<string, { added: number; removed: number }> | undefined;
 	pr?: { number: number; title: string; state: string } | undefined;
-	past?: { words?: string | undefined; when: string; engine: string; open: () => void } | undefined;
 }
 
 const SHOWN = 3;
@@ -31,7 +30,7 @@ export function readNumstat(out: string): NonNullable<Folder["numstat"]> {
 
 /** At most four, the most urgent first. */
 export function factsOf(folder: Folder, write: (text: string) => void): Fact[] {
-	const { failed, status, numstat = {}, pr, past } = folder;
+	const { failed, status, numstat = {}, pr } = folder;
 	const out: Fact[] = [];
 	const row = (fact: Omit<Fact, "onpick">, words: string) =>
 		out.push({ ...fact, onpick: () => write(words) });
@@ -50,7 +49,8 @@ export function factsOf(folder: Folder, write: (text: string) => void): Fact[] {
 				: m.chat_fact_fix_words_bare({ name: failed.name }),
 		);
 
-	const paths = status?.entries.map((e) => e.path) ?? [];
+	// What git ignores is in the status too, for the file tree: nobody is to commit or review it.
+	const paths = [...new Set(status?.entries.filter((e) => e.x !== "!").map((e) => e.path))];
 	if (paths.length) {
 		const files: FactFile[] = paths.slice(0, SHOWN).map((path) => ({
 			path,
@@ -95,16 +95,6 @@ export function factsOf(folder: Folder, write: (text: string) => void): Fact[] {
 			},
 			m.chat_fact_check_words({ number: pr.number }),
 		);
-
-	if (past)
-		out.push({
-			id: "past",
-			kind: "chat",
-			title: past.words ?? m.project_chat_past({ time: past.when }),
-			detail: past.words ? m.project_chat_past({ time: past.when }) : past.engine,
-			verb: m.common_action_continue(),
-			onpick: past.open,
-		});
 
 	return out.slice(0, 4);
 }

@@ -242,6 +242,7 @@ pub async fn projects_add_on(
         host: Some(host),
         identity: None,
         project: false,
+        order: None,
     };
     let added = entry.clone();
     let fresh = crate::registry::edit(move |entries| {
@@ -449,6 +450,7 @@ mod tests {
             host: Some(key("bb22")),
             identity: None,
             project: false,
+            order: None,
         };
         let mut project = serde_json::to_value(crate::cmds::projects::view_of(&entry)).unwrap();
         // Read from a file of this computer in the app; the value is the normalisation's own.

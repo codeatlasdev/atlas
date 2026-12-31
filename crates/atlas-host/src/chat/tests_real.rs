@@ -91,6 +91,38 @@ impl Real {
     }
 }
 
+/// With a card open: a side question and one that goes on with it are answered, and the card still waits.
+async fn beside(hub: &Arc<Hub>, chat: &str) {
+    for (id, after) in [("q1", None), ("q2", Some("q1"))] {
+        let question =
+            json!({"conversation": chat, "id": id, "question": "BESIDE: why?", "after": after});
+        call(hub, "chat_aside", question).await;
+        let mut view = Value::Null;
+        for _ in 0..600 {
+            view = call(
+                hub,
+                "chat_open",
+                json!({"conversation": chat, "peek": true}),
+            )
+            .await;
+            let all = view["asides"].as_array().unwrap();
+            let asked = all.iter().find(|a| a["id"] == id).unwrap();
+            if !["waiting", "running"].contains(&asked["state"].as_str().unwrap()) {
+                assert_eq!(asked["state"], "done", "{asked}");
+                assert_eq!(asked["answer"], "answered beside");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            view["asides"].as_array().unwrap().last().unwrap()["state"],
+            "done"
+        );
+        assert_eq!(view["asks"].as_array().unwrap().len(), 1);
+        assert_eq!(view["running"], true);
+    }
+}
+
 /// One approval, the call running, the answer; then the engine is ended and the next message resumes the same session.
 async fn drive(agent: &'static str, tool: &str, input: Value, model: Option<&str>) {
     for bin in [agent, "node"] {
@@ -119,10 +151,15 @@ async fn drive(agent: &'static str, tool: &str, input: Value, model: Option<&str
     .await;
     let ask = thread.iter().find(|l| l["ask"].is_object()).unwrap()["ask"].clone();
     assert_eq!(ask["kind"], "approval", "{ask}");
+    beside(&hub, &chat).await;
     let allow = json!({"conversation": chat, "ask": ask["id"], "answer": {"allow": true}});
     call(&hub, "chat_answer", allow).await;
     let thread = until(&hub, &chat, "end", |l| l["event"]["phase"] == "done").await;
     assert!(work.join("made.txt").is_file(), "the allowed call ran");
+    assert!(
+        !json!(thread).to_string().contains("BESIDE:"),
+        "{thread:#?}"
+    );
     assert!(
         thread
             .iter()

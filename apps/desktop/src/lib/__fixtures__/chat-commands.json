@@ -1,0 +1,264 @@
+{
+  "claude": {
+    "agent": "claude",
+    "commands": [
+      {
+        "description": "Free up context by summarizing the conversation so far",
+        "hint": "<optional custom summarization instructions>",
+        "kind": "command",
+        "name": "compact"
+      },
+      {
+        "aliases": [
+          "reset",
+          "new"
+        ],
+        "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+        "hint": "[name]",
+        "kind": "command",
+        "name": "clear"
+      },
+      {
+        "aliases": [
+          "review"
+        ],
+        "description": "Review the current diff or a PR for bugs",
+        "hint": "[low|medium|high|xhigh|max] [--fix] [--comment] [<pr#>|<branch>|<path>] [--include-nits] [--include-pre-existing] [--stack] [--max-findings <n>|all]",
+        "kind": "command",
+        "name": "code-review"
+      },
+      {
+        "aliases": [
+          "checkup"
+        ],
+        "description": "Health-check your setup and fix issues: installation, unused extensions, duplicated or bloated memory files, slow hooks, updates, permissions",
+        "hint": "[prompt-audit [<path>]]",
+        "kind": "command",
+        "name": "doctor"
+      },
+      {
+        "description": "Work inside a project that has an atlas.yaml. Check service status, read and search logs, restart services, run actions, choose service ports, and edit atlas.ya",
+        "from": "yours",
+        "kind": "skill",
+        "name": "atlas"
+      },
+      {
+        "description": "Writing, fixing, or reviewing tests; any bug fix (test first). Real behavior tests, not filler. (project)",
+        "from": "project",
+        "kind": "skill",
+        "name": "real-tests"
+      },
+      {
+        "aliases": [
+          "figma-use"
+        ],
+        "description": "(figma) **MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill f",
+        "from": "figma",
+        "kind": "skill",
+        "name": "figma:figma-use"
+      },
+      {
+        "description": "Find and fix why a service is unhealthy or failing",
+        "from": "atlas",
+        "kind": "prompt",
+        "name": "atlas:diagnose",
+        "run": "/mcp__atlas__diagnose"
+      }
+    ],
+    "here": true
+  },
+  "codex": {
+    "agent": "codex",
+    "commands": [
+      {
+        "kind": "command",
+        "name": "compact"
+      },
+      {
+        "hint": "[instructions]",
+        "kind": "command",
+        "name": "review"
+      },
+      {
+        "description": "Writing, fixing, or reviewing tests; any bug fix (test first). Real behavior tests, not filler.",
+        "from": "project",
+        "kind": "skill",
+        "midway": true,
+        "name": "real-tests",
+        "run": "$real-tests"
+      },
+      {
+        "description": "Use only in a project that runs on Bun (bun.lock, bunfig.toml, a packageManager or engines entry naming bun) when touching bunfig.toml, package.json scripts, de",
+        "from": "yours",
+        "kind": "skill",
+        "midway": true,
+        "name": "bun",
+        "run": "$bun"
+      },
+      {
+        "description": "Create, edit, redline, and comment on `.docx`, Word, and Google Docs-targeted document artifacts inside the container, with a strict render-and-verify workflow.",
+        "from": "documents",
+        "kind": "skill",
+        "midway": true,
+        "name": "documents:documents",
+        "run": "$documents:documents"
+      },
+      {
+        "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+        "kind": "skill",
+        "midway": true,
+        "name": "skill-creator",
+        "run": "$skill-creator"
+      }
+    ],
+    "here": true
+  },
+  "omp": {
+    "agent": "omp",
+    "commands": [
+      {
+        "description": "Compact the conversation",
+        "hint": "[remote|snapcompact|handoff|shake|smolscan|soft] [focus]",
+        "kind": "command",
+        "name": "compact",
+        "subs": [
+          {
+            "description": "Summarize via OpenAI-compatible or Anthropic server compaction, then fall back to a local summary",
+            "hint": "[focus]",
+            "name": "remote"
+          },
+          {
+            "description": "Archive history onto dense bitmap images the model reads back (no LLM call)",
+            "name": "snapcompact"
+          },
+          {
+            "description": "Generate a handoff summary in the background and compact in place",
+            "hint": "[focus]",
+            "name": "handoff"
+          },
+          {
+            "description": "Progressively compact and elide heavy tool results, arguments, and blocks in place (no LLM call)",
+            "name": "shake"
+          },
+          {
+            "description": "Use @smol to extract and mark key turns verbatim tailored to a followup query",
+            "hint": "[focus]",
+            "name": "smolscan"
+          },
+          {
+            "description": "Summarize locally with the active model (skip server compaction)",
+            "hint": "[focus]",
+            "name": "soft"
+          }
+        ]
+      },
+      {
+        "aliases": [
+          "models"
+        ],
+        "description": "Show current model selection",
+        "hint": "[model]",
+        "kind": "command",
+        "name": "model"
+      },
+      {
+        "description": "Manage MCP servers",
+        "hint": "<subcommand>",
+        "kind": "command",
+        "name": "mcp",
+        "subs": [
+          {
+            "description": "Add a new MCP server",
+            "hint": "<name> [--scope project|user] [--url <url>] [-- <command...>]",
+            "name": "add"
+          },
+          {
+            "description": "List all configured MCP servers",
+            "name": "list"
+          },
+          {
+            "description": "Remove an MCP server",
+            "hint": "<name> [--scope project|user]",
+            "name": "remove"
+          },
+          {
+            "description": "Test connection to a server",
+            "hint": "<name>",
+            "name": "test"
+          },
+          {
+            "description": "Reauthorize OAuth for a server",
+            "hint": "<name>",
+            "name": "reauth"
+          },
+          {
+            "description": "Remove OAuth auth from a server",
+            "hint": "<name>",
+            "name": "unauth"
+          },
+          {
+            "description": "Enable an MCP server",
+            "hint": "<name>",
+            "name": "enable"
+          },
+          {
+            "description": "Disable an MCP server",
+            "hint": "<name>",
+            "name": "disable"
+          },
+          {
+            "description": "Reconnect to a specific MCP server",
+            "hint": "<name>",
+            "name": "reconnect"
+          },
+          {
+            "description": "Force reload MCP runtime tools",
+            "name": "reload"
+          },
+          {
+            "description": "List available resources from connected servers",
+            "name": "resources"
+          },
+          {
+            "description": "List available prompts from connected servers",
+            "name": "prompts"
+          },
+          {
+            "description": "Show notification capabilities and subscriptions",
+            "name": "notifications"
+          },
+          {
+            "description": "Show help message",
+            "name": "help"
+          }
+        ]
+      },
+      {
+        "description": "Use only in a project that runs on Bun (bun.lock, bunfig.toml, a packageManager or engines entry naming bun) when touching bunfig.toml, package.json scripts, de",
+        "kind": "skill",
+        "midway": true,
+        "name": "bun",
+        "run": "/skill:bun"
+      },
+      {
+        "description": "Generate a prompt to iterate on CI failures until the branch is green",
+        "from": "yours",
+        "kind": "command",
+        "name": "green"
+      },
+      {
+        "description": "Generate AGENTS.md for current codebase",
+        "from": "yours",
+        "kind": "command",
+        "name": "init"
+      },
+      {
+        "description": "Find and fix why a service is unhealthy or failing",
+        "from": "atlas",
+        "kind": "prompt",
+        "name": "atlas:diagnose"
+      }
+    ],
+    "here": true
+  }
+}

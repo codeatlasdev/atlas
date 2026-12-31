@@ -31,6 +31,40 @@
 	"shell_chrome_crumbs_forward_to": "Avançar para {place}",
 	"shell_chrome_crumbs_location": "Localização",
 	"shell_chrome_crumbs_switch_branch": "Trocar de branch",
+	"shell_chrome_doing_done": "terminou",
+	"shell_chrome_doing_failed": "um serviço falhou",
+	"shell_chrome_doing_starting": "iniciando",
+	"shell_chrome_doing_up": "serviços no ar",
+	"shell_chrome_doing_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} esperam você",
+				"countPlural=one": "{count} espera você"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"shell_chrome_doing_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} trabalhando",
+				"countPlural=one": "{count} trabalhando"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
 	"shell_chrome_inbox_bell_clear": "Limpar",
 	"shell_chrome_inbox_bell_empty_hint": "Agentes aguardando sua resposta, tarefas concluídas enquanto você estava em outro lugar e atualizações do app aparecem aqui.",
 	"shell_chrome_inbox_bell_empty_title": "Nada precisa de você agora",

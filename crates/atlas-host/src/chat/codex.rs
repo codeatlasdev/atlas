@@ -1,7 +1,7 @@
 //! `codex app-server`: thread, turn, item, steer, interrupt and approvals, as openai/codex's published JSON schema says
 //! (`app-server-protocol/schema/json`). Written from the schema: no recorded frames of a real codex.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -9,11 +9,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
+use super::aside::{Asked, Told};
 use super::driver::{
     Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
     Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
     tool_ended, tool_started, write,
 };
+use super::menu;
+use super::servers;
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
 use crate::engine_events::codex_reset;
@@ -46,7 +49,28 @@ pub(crate) struct Codex {
     thinking: HashMap<String, Instant>,
     /// A message with no phase: the last one of the turn is its answer.
     held: Option<(String, String)>,
+    /// Where each skill is, by name: a message that names one says so.
+    #[serde(default)]
+    skills: HashMap<String, String>,
+    /// A turn was given to the thread: there is something to fork.
+    #[serde(default)]
+    talked: bool,
+    #[serde(default)]
+    side: Side,
 }
+
+/// The side question: codex has none of its own, so it is a turn of a thread that is forked for it, reads only and is
+/// not kept. `thread` stays after the answer, so what codex still says of it is not taken for the chat's.
+#[derive(Default, Serialize, Deserialize)]
+struct Side {
+    asked: Option<Asked>,
+    thread: Option<String>,
+    turn: Option<String>,
+    said: String,
+}
+
+const ASIDE: &str = "This is a side question about the conversation so far. Answer it in a few sentences from what you \
+already know. Do not run commands, call tools or change anything.";
 
 pub(crate) struct CodexAdapter;
 
@@ -79,6 +103,7 @@ impl Adapter for CodexAdapter {
             effort: true,
             modes: true,
             terminal: true,
+            aside: true,
         }
     }
 
@@ -95,8 +120,24 @@ impl Adapter for CodexAdapter {
     }
 }
 
-fn input(m: &Message) -> Value {
-    let mut input = vec![json!({"type": "text", "text": m.text})];
+fn input(m: &Message, words: &str, skills: &HashMap<String, String>) -> Value {
+    let mut input = vec![json!({"type": "text", "text": words})];
+    input.extend(
+        m.about
+            .iter()
+            .map(|about| json!({"type": "text", "text": about})),
+    );
+    let named = words.split_whitespace().filter_map(|w| {
+        let name = w.strip_prefix('$')?;
+        let name = name.trim_end_matches(['.', ',', ';', '!', '?', ')']);
+        skills.get_key_value(name)
+    });
+    let named: BTreeMap<_, _> = named.collect();
+    input.extend(
+        named
+            .into_iter()
+            .map(|(name, path)| json!({"type": "skill", "name": name, "path": path})),
+    );
     input.extend(
         m.images
             .iter()
@@ -121,17 +162,149 @@ impl Codex {
         client: Option<String>,
         params: Value,
     ) {
+        self.request_as(method, out, method, client, params);
+    }
+
+    /// `name`: what its answer is taken for.
+    fn request_as(
+        &mut self,
+        name: &str,
+        out: &mut Outs,
+        method: &'static str,
+        client: Option<String>,
+        params: Value,
+    ) {
         self.requests += 1;
-        self.sent.insert(self.requests, (method.into(), client));
+        self.sent.insert(self.requests, (name.into(), client));
         write(
             out,
             json!({"id": self.requests, "method": method, "params": params}),
         );
     }
 
-    fn start_turn(&mut self, m: &Message, out: &mut Outs) {
+    /// The thread the side question is asked in: the chat's as it stands, else, with nothing said yet, an empty one.
+    fn open_side(&mut self, out: &mut Outs) {
+        let Some(asked) = &self.side.asked else {
+            return;
+        };
+        let id = Some(asked.id.clone());
+        if self.talked {
+            let params = json!({"threadId": self.thread, "ephemeral": true, "excludeTurns": true,
+                                "developerInstructions": ASIDE});
+            self.request_as("aside/thread", out, "thread/fork", id, params);
+        } else {
+            let params =
+                json!({"cwd": self.cwd, "ephemeral": true, "developerInstructions": ASIDE});
+            self.request_as("aside/thread", out, "thread/start", id, params);
+        }
+    }
+
+    /// An answer to what the side question asked of codex; one that was withdrawn meanwhile starts nothing.
+    fn side_opened(&mut self, name: &str, id: Option<&str>, r: &Value, out: &mut Outs) {
+        let Some(asked) = self
+            .side
+            .asked
+            .as_ref()
+            .filter(|a| Some(a.id.as_str()) == id)
+        else {
+            return;
+        };
+        if name == "aside/turn" {
+            self.side.turn = r["turn"]["id"].as_str().map(Into::into);
+            return;
+        }
+        let words = asked.words().into_owned();
+        let thread = text(&r["thread"]["id"]).to_string();
         let mut params = json!({
-            "threadId": self.thread, "input": input(m), "clientUserMessageId": m.client_id,
+            "threadId": thread, "input": [{"type": "text", "text": words}],
+            "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly"},
+        });
+        for (key, chosen) in [
+            ("model", &self.options.model),
+            ("effort", &self.options.effort),
+        ] {
+            if let Some(value) = chosen {
+                params[key] = value.clone().into();
+            }
+        }
+        self.side.thread = Some(thread);
+        let id = id.map(Into::into);
+        self.request_as("aside/turn", out, "turn/start", id, params);
+    }
+
+    fn side_ends(&mut self, told: Told, out: &mut Outs) {
+        self.side.turn = None;
+        self.side.said.clear();
+        if let Some(asked) = self.side.asked.take() {
+            out.push_back(Out::Aside(asked.id, told));
+        }
+    }
+
+    /// What codex says of the side question's thread.
+    fn side_line(&mut self, method: &str, p: &Value, out: &mut Outs) {
+        let Some(asked) = &self.side.asked else {
+            return;
+        };
+        match method {
+            "item/agentMessage/delta" => {
+                let more = Told::More(text(&p["delta"]).into());
+                out.push_back(Out::Aside(asked.id.clone(), more));
+            }
+            "item/completed" if p["item"]["type"] == "agentMessage" => {
+                self.side.said = text(&p["item"]["text"]).into();
+            }
+            "turn/completed" => {
+                let turn = &p["turn"];
+                let told = match text(&turn["status"]) {
+                    "completed" => Told::Done(std::mem::take(&mut self.side.said)),
+                    "interrupted" => Told::Stopped,
+                    _ => Told::Failed(text(&turn["error"]["message"]).into()),
+                };
+                self.side_ends(told, out);
+                let params = json!({"threadId": self.side.thread});
+                self.request(out, "thread/unsubscribe", None, params);
+            }
+            _ => {}
+        }
+    }
+
+    fn input(&self, m: &Message) -> Value {
+        input(
+            m,
+            &menu::spoken(&m.text, &self.options.commands),
+            &self.skills,
+        )
+    }
+
+    /// The commands codex takes as requests of their own: written in a message, the model would read them as words.
+    fn command(&mut self, m: &Message, out: &mut Outs) -> bool {
+        let (word, rest) = m.text.trim().split_once(' ').unwrap_or((m.text.trim(), ""));
+        let (method, target) = match word {
+            "/compact" => ("thread/compact/start", Value::Null),
+            "/review" if rest.trim().is_empty() => {
+                ("review/start", json!({"type": "uncommittedChanges"}))
+            }
+            "/review" => {
+                let target = json!({"type": "custom", "instructions": rest.trim()});
+                ("review/start", target)
+            }
+            _ => return false,
+        };
+        let mut params = json!({"threadId": self.thread});
+        if !target.is_null() {
+            params["target"] = target;
+        }
+        self.request(out, method, Some(m.client_id.clone()), params);
+        true
+    }
+
+    fn start_turn(&mut self, m: &Message, out: &mut Outs) {
+        self.talked = true;
+        if self.command(m, out) {
+            return;
+        }
+        let mut params = json!({
+            "threadId": self.thread, "input": self.input(m), "clientUserMessageId": m.client_id,
         });
         if let Some(model) = &self.options.model {
             params["model"] = model.clone().into();
@@ -173,6 +346,14 @@ impl Codex {
         if v["error"].is_object() {
             let why = text(&v["error"]["message"]).to_string();
             match method.as_str() {
+                // A codex from before it, or a skill it cannot read: the chat goes on without the list.
+                "skills/list" | "mcpServerStatus/list" | "thread/unsubscribe" => {}
+                "aside/thread" | "aside/turn" => {
+                    let asked = self.side.asked.as_ref();
+                    if asked.is_some_and(|a| Some(&a.id) == client.as_ref()) {
+                        self.side_ends(Told::Failed(why), out);
+                    }
+                }
                 "turn/steer" | "model/list" | "turn/interrupt" => {
                     if method == "turn/steer" {
                         out.extend(client.map(Out::Refused));
@@ -212,13 +393,24 @@ impl Codex {
                     .model
                     .take()
                     .or(r["model"].as_str().map(Into::into));
+                self.talked |= method == "thread/resume";
+                self.list_skills(out);
                 self.request(out, "model/list", None, json!({}));
+                self.open_side(out);
                 if let Some(m) = self.pending.take() {
                     self.start_turn(&m, out);
                 }
+                // After the message: it starts what is not running yet, and nobody waits for it.
+                self.list_servers(out);
             }
             "model/list" => self.models(r, out),
-            "turn/start" => {
+            "skills/list" => self.offers(r, out),
+            "mcpServerStatus/list" => {
+                self.options.servers = servers::of_codex(r);
+                out.push_back(Out::Options);
+            }
+            "thread/compact/start" => out.extend(client.map(Out::Read)),
+            "turn/start" | "review/start" => {
                 self.turn = r["turn"]["id"].as_str().map(Into::into);
                 out.extend(client.map(Out::Read));
                 if std::mem::take(&mut self.stop_wanted) {
@@ -226,8 +418,30 @@ impl Codex {
                 }
             }
             "turn/steer" => out.extend(client.map(Out::Read)),
+            "aside/thread" | "aside/turn" => {
+                self.side_opened(&method, client.as_deref(), r, out);
+            }
             _ => {}
         }
+    }
+
+    fn list_skills(&mut self, out: &mut Outs) {
+        self.request(out, "skills/list", None, json!({"cwds": [self.cwd]}));
+    }
+
+    fn list_servers(&mut self, out: &mut Outs) {
+        let params = json!({"threadId": self.thread, "detail": "toolsAndAuthOnly"});
+        self.request(out, "mcpServerStatus/list", None, params);
+    }
+
+    fn offers(&mut self, r: &Value, out: &mut Outs) {
+        let all = r["data"].as_array().into_iter().flatten();
+        self.skills = all
+            .flat_map(|f| f["skills"].as_array().into_iter().flatten())
+            .map(|s| (text(&s["name"]).into(), text(&s["path"]).into()))
+            .collect();
+        self.options.list(menu::of_codex(r));
+        out.push_back(Out::Options);
     }
 
     fn models(&mut self, r: &Value, out: &mut Outs) {
@@ -478,6 +692,9 @@ impl Driver for Codex {
             return self.server_request(v, out);
         }
         let p = &v["params"];
+        if p["threadId"].is_string() && p["threadId"].as_str() == self.side.thread.as_deref() {
+            return self.side_line(method, p, out);
+        }
         match method {
             "item/started" => self.item_started(&p["item"], out),
             "item/completed" => self.item_completed(&p["item"], out),
@@ -499,6 +716,16 @@ impl Driver for Codex {
                         used: num(&usage["last"]["totalTokens"]),
                         max,
                     }));
+                }
+            }
+            // A compaction says its turn here only.
+            "turn/started" if self.turn.is_none() => {
+                self.turn = p["turn"]["id"].as_str().map(Into::into);
+            }
+            "skills/changed" if self.thread.is_some() => self.list_skills(out),
+            "mcpServer/startupStatus/updated" => {
+                if servers::told_by_codex(&mut self.options.servers, p) {
+                    out.push_back(Out::Options);
                 }
             }
             "account/rateLimits/updated" => self.rate_limits(&p["rateLimits"]),
@@ -532,7 +759,7 @@ impl Driver for Codex {
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         let turn = self.turn.clone().ok_or(Unsupported)?;
-        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": input(m),
+        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": self.input(m),
                             "clientUserMessageId": m.client_id});
         self.request(out, "turn/steer", Some(m.client_id.clone()), params);
         Ok(())
@@ -546,6 +773,25 @@ impl Driver for Codex {
             self.request(out, "turn/interrupt", None, params);
         } else {
             self.stop_wanted = true;
+        }
+    }
+
+    fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
+        self.side.asked = Some(asked.clone());
+        // A thread not open yet asks it when it is.
+        if self.thread.is_some() {
+            self.open_side(out);
+        }
+        Ok(())
+    }
+
+    fn aside_stop(&mut self, out: &mut Outs) {
+        match (&self.side.thread, &self.side.turn) {
+            (Some(thread), Some(turn)) => {
+                let params = json!({"threadId": thread, "turnId": turn});
+                self.request(out, "turn/interrupt", None, params);
+            }
+            _ => self.side_ends(Told::Stopped, out),
         }
     }
 
@@ -588,5 +834,9 @@ impl Driver for Codex {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn expect(&mut self, commands: Vec<menu::CommandInfo>) {
+        self.options.commands = commands;
     }
 }

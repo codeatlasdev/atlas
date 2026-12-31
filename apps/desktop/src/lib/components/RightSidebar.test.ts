@@ -9,9 +9,10 @@ import { m } from "#lib/i18n/m.ts";
 // the real stores; only the Tauri bridge is stubbed (a global, not a module mock, which would outlive this file).
 const calls: { cmd: string; args: unknown }[] = [];
 let answers: Record<string, unknown> = {};
-const invoke = async (cmd: string, args: unknown) => {
+const invoke = async (cmd: string, args: { cmd?: string }) => {
 	calls.push({ cmd, args });
-	const a = answers[cmd];
+	// What hostd answers is under its own command's name.
+	const a = answers[cmd === "host_call" ? args.cmd! : cmd];
 	return typeof a === "function" ? a(args) : (a ?? null);
 };
 // Other suites mock `@tauri-apps/api/core` process-wide (their mock is still in place when this file runs), so a
@@ -89,7 +90,7 @@ const button = (label: RegExp) =>
 
 beforeEach(() => {
 	calls.length = 0;
-	answers = { agent_sessions: [], host_pty_list: [], listening_ports: [] };
+	answers = { chat_sessions: { sessions: [], more: false }, host_pty_list: [], listening_ports: [] };
 	ws.doc.worktrees = [WT];
 	ws.doc.selected = "w1";
 	ws.doc.tabs = [];
@@ -110,14 +111,12 @@ afterEach(() => {
 
 const session = (over = {}) => ({
 	agent: "omp",
-	id: "s1",
-	resume: "/sessions/s1.jsonl",
+	session_id: "s1",
 	file: "/sessions/s1.jsonl",
 	cwd: "/repo",
 	title: "Fix the flaky panel",
-	first_prompt: "the right panel opens only sometimes",
-	mtime: Math.floor(Date.now() / 1000) - 5 * 60,
-	size: 10,
+	prompt: "the right panel opens only sometimes",
+	updated_ms: Date.now() - 5 * 60_000,
 	...over,
 });
 
@@ -146,7 +145,7 @@ test("a search with no match says so, and does not tell the user to start an age
 });
 
 test("agents tab, populated: the agents running here with their state and last words, then the history with ages", async () => {
-	answers.agent_sessions = [session()];
+	answers.chat_sessions = { sessions: [session()], more: false };
 	ws.doc.tabs = [
 		{
 			id: "t1",
@@ -294,10 +293,10 @@ test("the panel reads fresh data each time it comes on screen", async () => {
 	peek.right = false;
 	render();
 	await settle();
-	const before = calls.filter((c) => c.cmd === "agent_sessions").length;
+	const before = calls.filter((c) => c.args?.cmd === "chat_sessions").length;
 	peek.right = true;
 	await settle();
-	expect(calls.filter((c) => c.cmd === "agent_sessions").length).toBeGreaterThan(before);
+	expect(calls.filter((c) => c.args?.cmd === "chat_sessions").length).toBeGreaterThan(before);
 });
 
 test("the Ports tab does not say 'no ports' while it is still looking, and says why it could not look", async () => {
@@ -321,11 +320,11 @@ test("the Ports tab does not say 'no ports' while it is still looking, and says 
 });
 
 test("a session list that cannot be read is an error, not an empty history, and the old list stays", async () => {
-	answers.agent_sessions = [session()];
+	answers.chat_sessions = { sessions: [session()], more: false };
 	render();
 	await settle();
 	const held = Promise.withResolvers();
-	answers.agent_sessions = () => held.promise;
+	answers.chat_sessions = () => held.promise;
 	button(/^Refresh$/).click();
 	await settle();
 	expect(text()).toContain("Fix the flaky panel"); // still there while it reloads

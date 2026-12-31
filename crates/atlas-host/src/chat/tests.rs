@@ -565,6 +565,7 @@ fn replay(driver: &mut dyn driver::Driver, recording: &str) -> Vec<driver::Out> 
             client_id: "m1".into(),
             text: "go".into(),
             images: Vec::new(),
+            about: None,
         },
         &mut out,
     );
@@ -779,6 +780,7 @@ fn codex_starts_a_thread_and_a_turn_and_asks_before_a_command() {
         client_id: "m1".into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     };
     d.prompt(&message, &mut out);
     for line in [
@@ -817,6 +819,7 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
         client_id: "m1".into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     };
     assert_eq!(d.turn_args(&message).unwrap().last().unwrap(), "go");
     let recorded = include_str!("../crew/engine/testdata/opencode.jsonl");
@@ -969,28 +972,11 @@ async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can
 
 #[path = "tests_store.rs"]
 mod store;
+#[path = "tests_sessions.rs"]
+pub(super) mod tests_sessions;
 
 #[path = "tests_bypass.rs"]
 mod bypass;
 
-#[test]
-fn the_engines_own_commands_reach_the_composer() {
-    let mut d = omp();
-    let mut out = driver::Outs::new();
-    d.line(
-        &json!({"type": "available_commands_update", "commands":
-            [{"name": "compact", "description": "Summarize"}, {"name": "clear"}]}),
-        &mut out,
-    );
-    assert!(out.contains(&driver::Out::Options));
-    assert_eq!(
-        json!(d.options().commands),
-        json!([{"name": "compact", "description": "Summarize"}, {"name": "clear"}])
-    );
-    let mut claude = adapter::of(std::path::Path::new("/nobody"), "claude")
-        .unwrap()
-        .driver(PathBuf::from("/work"), None);
-    let out = replay(claude.as_mut(), APPROVAL);
-    assert!(!out.is_empty());
-    assert_eq!(claude.options().commands[0].name, "compact");
-}
+#[path = "tests_menu.rs"]
+mod menu;

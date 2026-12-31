@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { emptyPanel, hasNamedUrls, lastLines, namesLabel, portsLabel, serviceRows } from "./overview.ts";
+import { hasNamedUrls } from "./namedUrls.ts";
+import { emptyPanel, lastLines, namesLabel, portsLabel, serviceRows } from "./overview.ts";
 
 const def = (name, extra = {}) => ({ name, enabled: true, port: null, depends_on: [], ...extra });
 

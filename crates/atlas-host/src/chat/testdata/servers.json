@@ -1,0 +1,29 @@
+{
+  "claude": [
+    {"name": "plugin:figma:figma", "status": "pending", "scope": "dynamic", "source": "plugin", "tools": []},
+    {"name": "plugin:codeatlas-ui:codeatlas-ui", "status": "pending", "scope": "dynamic", "source": "plugin", "tools": []},
+    {"name": "atlas", "status": "connected", "scope": "user", "source": "user", "tools": [{"name": "atlas_status"}, {"name": "atlas_metrics"}, {"name": "atlas_logs"}]},
+    {"name": "ai-memory", "status": "failed", "scope": "user", "source": "user", "error": "Connection closed", "tools": []}
+  ],
+  "claude_init": [
+    {"name": "plugin:figma:figma", "status": "needs-auth", "source": "plugin"},
+    {"name": "plugin:codeatlas-ui:codeatlas-ui", "status": "pending", "source": "plugin"},
+    {"name": "atlas", "status": "connected", "source": "user"},
+    {"name": "ai-memory", "status": "pending", "source": "user"}
+  ],
+  "codex": {"data": [
+    {"name": "ac", "runtimeStatus": null, "authStatus": "oAuth", "toolsError": "MCP startup failed: failed to resolve OAuth metadata before using stored credentials: OAuth metadata discovery failed: HTTP transport error", "tools": {}},
+    {"name": "ai-memory", "runtimeStatus": null, "authStatus": "bearerToken", "toolsError": null, "tools": {"memory_read_session_observations": {"name": "memory_read_session_observations"}, "memory_explore": {"name": "memory_explore"}, "memory_auto_improve": {"name": "memory_auto_improve"}}},
+    {"name": "atlas", "runtimeStatus": null, "authStatus": "unsupported", "toolsError": null, "tools": {"atlas_config": {"name": "atlas_config"}, "atlas_config_explain": {"name": "atlas_config_explain"}, "atlas_chat_stop": {"name": "atlas_chat_stop"}}},
+    {"name": "codex_apps", "runtimeStatus": null, "authStatus": "bearerToken", "toolsError": null, "tools": {"r2k.buscar_negociacoes": {"name": "r2k.buscar_negociacoes"}, "codex_document_control.list_document_sessions": {"name": "codex_document_control.list_document_sessions"}, "codex_document_control.execute_document_command": {"name": "codex_document_control.execute_document_command"}}},
+    {"name": "computer-use", "runtimeStatus": null, "authStatus": "unsupported", "toolsError": null, "tools": {}},
+    {"name": "cua_repl", "runtimeStatus": null, "authStatus": "unsupported", "toolsError": "MCP startup failed: No such file or directory (os error 2)", "tools": {}},
+    {"name": "node_repl", "runtimeStatus": null, "authStatus": "unsupported", "toolsError": "MCP startup failed: No such file or directory (os error 2)", "tools": {}}
+  ]},
+  "codex_told": [
+    {"name": "cua_repl", "status": "failed", "error": "MCP client for `cua_repl` failed to start: MCP startup failed: No such file or directory (os error 2)", "failureReason": null},
+    {"name": "node_repl", "status": "failed", "error": "MCP client for `node_repl` failed to start: MCP startup failed: No such file or directory (os error 2)", "failureReason": null},
+    {"name": "atlas", "status": "ready", "error": null, "failureReason": null},
+    {"name": "ac", "status": "failed", "error": "MCP client for `ac` failed to start: MCP startup failed: failed to resolve OAuth metadata before using stored credentials: OAuth metadata discovery failed: HTTP transport error", "failureReason": null}
+  ]
+}

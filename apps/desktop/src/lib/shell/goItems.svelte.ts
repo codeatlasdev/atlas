@@ -1,18 +1,15 @@
 /**
- * Owns: the chats, agents and terminals a person can go to from ⌘K, of every project: the open tabs, and the chats
- * that have no tab. What waits for the person comes first, then what is working. Loaded with the first ⌘K
+ * Owns: the chats, agents and terminals a person can go to from ⌘K, of every project: the open tabs, and the sessions
+ * that have no tab, of every engine. What waits for the person comes first, then what is working. Loaded with the first ⌘K
  * (`JumpPalette.svelte`), with the rest of that palette.
  */
 import { agentStateLabel } from "#lib/agentState.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
-import { dedupeBy } from "#lib/dedupe.ts";
 import type { PaletteItem } from "#lib/components/Palette.svelte";
 import { m } from "#lib/i18n/m.ts";
 import { computers } from "#lib/computers/computers.svelte.ts";
 import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
-import { showChat, type ChatSummary } from "#lib/projectChat/chats.svelte.ts";
-import { chatWords } from "#lib/projectChat/folderFacts.svelte.ts";
-import { hostCall } from "#lib/host.ts";
+import { goSession, keyOf, listSessions, usable, type Session } from "#lib/projectChat/sessions.ts";
 import { goTab, goWorktree, recentWorktrees, wtLabel } from "#lib/shell/navigate.ts";
 import { commandItems } from "#lib/shell/palettes.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
@@ -22,12 +19,13 @@ import { store } from "#lib/stores/projects.svelte.ts";
 import { tabLabel } from "#lib/stores/tabLabel.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 
-/** Every chat hostd keeps, whatever its folder; read again each time ⌘K opens. */
-let kept = $state.raw<ChatSummary[]>([]);
+/** The sessions of this computer, whatever their folder; read again each time ⌘K opens. */
+let kept = $state.raw<Session[]>([]);
+const LIMIT = 300;
 
 export async function refresh(): Promise<void> {
-	const r = await hostCall<{ chats?: ChatSummary[] }>("chat_list", {}).catch(() => null);
-	if (r) kept = dedupeBy(r.chats ?? [], (c) => c.conversation);
+	const r = await listSessions({ cwds: [], limit: LIMIT }).catch(() => null);
+	if (r) kept = r.sessions;
 }
 
 const projectOf = (repoId: string) => store.projects.find((p) => p.id === repoId)?.name ?? "";
@@ -77,28 +75,23 @@ export function goItems(): PaletteItem[] {
 			];
 		});
 
-	const shown = new Set(ws.doc.tabs.map((t) => t.conversation));
+	const shown = new Set(ws.doc.tabs.flatMap((t) => [t.conversation, t.id]));
 	const worktreeAt = new Map(ws.doc.worktrees.map((w) => [w.path, w]));
 	const closed = kept.flatMap((c): PaletteItem[] => {
-		const w = c.cwd ? worktreeAt.get(c.cwd) : undefined;
-		// A chat nothing was said in has no title to find it by.
-		const words =
-			!c.unreadable &&
-			!shown.has(c.conversation) &&
-			(c.title ?? chatWords(c.conversation, engineOf(c.agent)));
-		if (!w || !words) return [];
+		const w = worktreeAt.get(c.cwd);
+		// A tab without a conversation is no tab of a session that is no chat yet.
+		const here = [c.conversation, c.open?.pane].some((id) => id && shown.has(id));
+		if (!w || !c.title || !usable(c) || here) return [];
+		const working = c.open?.state === "working";
 		return [
 			{
-				id: c.conversation,
-				rank: c.running ? 1 : 2,
-				group: c.running ? m.crew_chat_header_working() : m.shell_commands_group_recent_chats(),
+				id: keyOf(c),
+				rank: working ? 1 : 2,
+				group: working ? m.crew_chat_header_working() : m.shell_commands_group_recent_chats(),
 				project: w.repoId,
-				label: words,
+				label: c.title,
 				description: line(projectOf(w.repoId), w.branch, engineOf(c.agent)),
-				run: () => {
-					goWorktree(w.id);
-					showChat(w.id, c.agent, c.conversation);
-				},
+				run: () => void goSession(c, { worktreeId: w.id }),
 			},
 		];
 	});

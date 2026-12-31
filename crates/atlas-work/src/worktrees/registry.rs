@@ -40,6 +40,20 @@ pub struct Entry {
     /// project UI. Folders with a marker are projects whatever this says.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project: bool,
+    /// Its place in the order the person gave their projects; `None` until they moved one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
+}
+
+/// The person's own order: `pinned` first, each pinned, then `others`, none of them pinned. An entry in neither stays as
+/// it is, and an id nobody knows (removed meanwhile) is passed over.
+pub fn arrange(entries: &mut [Entry], pinned: &[String], others: &[String]) {
+    for (at, id) in pinned.iter().chain(others).enumerate() {
+        if let Some(e) = entries.iter_mut().find(|e| e.id == *id) {
+            e.order = u32::try_from(at).ok();
+            e.pinned = at < pinned.len();
+        }
+    }
 }
 
 /// How a project looks in the app. Both parts are optional: no icon = detect the repo's logo,
@@ -239,6 +253,7 @@ mod tests {
             host: None,
             identity,
             project: false,
+            order: None,
         }
     }
 
@@ -382,6 +397,32 @@ mod tests {
         let mut want: Vec<_> = (0..16).map(|i| format!("id{i}")).collect();
         want.sort();
         assert_eq!(ids, want);
+    }
+
+    /// The order a person gives is kept in the file, pins included; a worktree, which is in no order, stays as it was, and
+    /// so does a project another window removed meanwhile (it does not come back).
+    #[test]
+    fn the_order_a_person_gives_survives_and_touches_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("projects.json");
+        edit_at(&p, |e| {
+            e.extend(["a", "b", "c", "wt"].map(plain));
+            e[0].pinned = true;
+            e[3].pinned = true;
+            Ok(())
+        })
+        .unwrap();
+        let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        edit_at(&p, |e| {
+            arrange(e, &ids(&["c"]), &ids(&["gone", "b", "a"]));
+            Ok(())
+        })
+        .unwrap();
+        let mut rows = load_at(&p).unwrap();
+        rows.sort_by_key(|e| (!e.pinned, e.order.is_none(), e.order));
+        let got: Vec<_> = rows.iter().map(|e| (e.id.as_str(), e.pinned)).collect();
+        assert_eq!(got, [("c", true), ("wt", true), ("b", false), ("a", false)]);
+        assert_eq!(rows[1].order, None);
     }
 
     /// A closure error aborts the edit: nothing is written, the file is as it was.

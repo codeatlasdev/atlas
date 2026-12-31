@@ -600,6 +600,7 @@ async fn ssh_entries_are_invisible_to_hostd() {
         host: Some("ssh:box".into()),
         identity: None,
         project: false,
+        order: None,
     });
     std::fs::write(
         registry::path_in(&b.base),

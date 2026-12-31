@@ -30,23 +30,25 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import {
-		engineCommands,
 		engines,
-		listChats,
 		liveChat,
 		loadEngines,
 		nextWaiting,
+		openChat,
 		pictures,
 		releaseChat,
-		showChat,
 		toTerminal,
 		waitingElsewhere,
-		type ChatSummary,
 	} from "#lib/projectChat/chats.svelte.ts";
-	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import Asides from "#lib/projectChat/Asides.svelte";
+	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
-	import { chatWords, FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
+	import { Points } from "#lib/projectChat/points.svelte.ts";
+	import { FolderFacts } from "#lib/projectChat/folderFacts.svelte.ts";
+	import RecentSessions from "#lib/projectChat/RecentSessions.svelte";
+	import SessionPicker from "#lib/projectChat/SessionPicker.svelte";
+	import { listSessions, foldersOf, usable, type From, type Session } from "#lib/projectChat/sessions.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { toast } from "@codeatlasdev/ui";
 	import { openFile, worktreeFiles } from "#lib/stores/files.svelte.ts";
@@ -157,12 +159,7 @@
 			ready = true;
 			if (c.turns.length || gone) return;
 			folder = new FolderFacts(tab.worktreeId);
-			if (c.cwd)
-				void listChats(c.cwd).then(
-					(all) => (past = all.find((p) => p.conversation !== c.id && !p.unreadable) ?? null),
-					() => (past = null),
-				);
-			else past = null;
+			recent = await lastSessions().catch(() => []);
 		});
 		void loadEngines();
 	});
@@ -171,8 +168,18 @@
 		if (!working) void worktreeFiles(tab.worktreeId).then((f) => (files = f));
 	});
 
-	/** The last other conversation of this folder; `undefined` while hostd is asked. */
-	let past = $state<ChatSummary | null>();
+	const RECENT = 4;
+	/** The last other sessions of this folder, or of the project when it has none; `undefined` while hostd is asked. */
+	let recent = $state.raw<Session[]>();
+	async function lastSessions() {
+		for (const scope of ["workspace", "project"] as const) {
+			const { sessions } = await listSessions({ cwds: foldersOf(tab.worktreeId, scope), limit: RECENT + 1 });
+			const others = sessions.filter((s) => usable(s) && s.conversation !== c.id);
+			if (others.length) return others.slice(0, RECENT);
+		}
+		return [];
+	}
+	let picking = $state(false);
 	/** What the folder says, watched only for a conversation with no messages. */
 	let folder = $state<FolderFacts>();
 	let gone = false;
@@ -185,15 +192,6 @@
 		folder?.stop();
 		folder = undefined;
 	});
-	function lastChat(p: ChatSummary) {
-		const engine = builtinAgent(p.agent)?.label ?? p.agent;
-		return {
-			words: chatWords(p.conversation, engine),
-			when: ago(p.updated_ms / 1000),
-			engine,
-			open: () => void showChat(tab.worktreeId, p.agent, p.conversation, tab.groupId),
-		};
-	}
 	const facts = $derived(
 		folder && !turns.length
 			? factsOf(
@@ -202,13 +200,14 @@
 						status: folder.status,
 						numstat: folder.numstat,
 						pr: folder.pr,
-						past: past ? lastChat(past) : undefined,
 					},
 					// In the box, to be read and sent by the person.
 					(text) => chat?.write(text),
 				)
 			: [],
 	);
+	/** The folder and the sessions both answered: they are shown in one go, so neither pushes the other down. */
+	const known = $derived(!!folder?.settled && !!recent);
 	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
 	const rules = $derived.by(() => {
 		const meaning = modeNow && modeMeaning(modeNow);
@@ -274,6 +273,12 @@
 	/** The branch name the person wrote; until then it follows the message. */
 	let branch = $state(untrack(() => typedNames.get(c.id)));
 	let written = $state(untrack(() => loadDraft(c.id).text));
+	/** An empty chat gives its place to the session that is picked. */
+	const from = $derived<From>({
+		worktreeId: tab.worktreeId,
+		groupId: tab.groupId,
+		instead: turns.length || written ? undefined : tab,
+	});
 	const proposed = $derived(branch ?? proposeName(written));
 	/** The worktree being created, and what was sent since: it goes there. */
 	let moving = $state<{ name: string; held: Held[] }>();
@@ -326,6 +331,35 @@
 		if (working) leaving = "ask";
 		else void toTerminal(tab);
 	}
+
+	let asides = $state<Asides>();
+	const menu = new ChatMenu();
+	$effect(() => {
+		// Another list: the engine said its own, another engine has the chat, or what it said outside a project came.
+		void [v(() => c.options.menu), agent, engines.list.find((e) => e.id === agent)?.state];
+		if (ready) void menu.read(() => c.commands());
+	});
+	const pointed = new Points(
+		untrack(() => tab.worktreeId),
+		c.id,
+	);
+	/** A server still starting when the list was read last is asked about again. */
+	function point() {
+		void pointed.read();
+		void menu.read(() => c.commands());
+	}
+	const own = $derived(
+		ownCommands({
+			empty: !turns.length,
+			working,
+			fresh: () => void openChat(tab.worktreeId, agent, { groupId: tab.groupId }),
+			sessions: () => (picking = true),
+			terminal: v(() => c.capabilities.terminal) ? leave : undefined,
+			stop: () => void c.stop(),
+			aside: v(() => c.capabilities.aside) ? (question) => asides?.ask(question) : undefined,
+			engine: label,
+		}),
+	);
 
 	/** hostd waits for the turn and keeps the queue from starting the next one. */
 	let waits = 0;
@@ -428,6 +462,8 @@
 				{m.project_chat_open_terminal()}
 			</Button>
 		{/if}
+		<!-- Last: what the engine can do is known later, and nothing here moves when it is. -->
+		<SessionPicker {from} self={c.id} bind:open={picking} />
 	</header>
 	<HostNotice part="chat" />
 	{#if leaving}
@@ -462,8 +498,9 @@
 			project={{
 				name: ws.worktree(tab.worktreeId)?.name ?? label,
 				detail: ws.worktree(tab.worktreeId)?.branch,
-				facts,
-				quiet: !!folder?.settled && past !== undefined,
+				facts: known ? facts : [],
+				quiet: known && !recent?.length,
+				recent: known && recent?.length ? recentList : undefined,
 				rules,
 			}}
 			files={{
@@ -495,6 +532,7 @@
 				openFile: (path) => void openPath(path).catch((e) => toast.error(errText(e))),
 				next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 			}}
+			{beside}
 			snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
 			composer={{
 				draftKey: c.id,
@@ -505,7 +543,12 @@
 				paused: v(() => c.paused),
 				stopped: turns.at(-1)?.turn?.phase === "cancelled",
 				files,
-				commands: v(() => c.options.commands) ?? engineCommands[agent] ?? [],
+				points: pointed.list(menu.servers, label),
+				onpoint: point,
+				commands: menu.commands,
+				own,
+				engine: label,
+				note: menu.partial ? m.chat_menu_not_here({ engine: label }) : undefined,
 				pictures: v(() => c.capabilities.images) !== false,
 				context: v(() => c.context),
 				models: engines.list.length
@@ -525,6 +568,7 @@
 				},
 				above: offersWhere || moving ? whereChoice : undefined,
 				onstop: () => void c.stop(),
+				onescape: () => asides?.escape() ?? false,
 				onqueue: (q) => void c.requeue(q),
 				onedit: (q) => c.takeQueued(q),
 				onsendnow: v(() => c.capabilities.steer) ? (q) => void c.sendNow(q) : undefined,
@@ -559,6 +603,22 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet beside()}
+	<Asides
+		bind:this={asides}
+		asides={v(() => c.asides)}
+		engine={label}
+		onask={(id, question, after) => c.ask(id, question, after)}
+		onstop={(id) => void c.stopAsking(id)}
+		onbring={(words) => chat?.write(words)}
+		onclose={() => chat?.focus()}
+	/>
+{/snippet}
+
+{#snippet recentList()}
+	<RecentSessions sessions={recent!} {from} onall={() => (picking = true)} />
+{/snippet}
 
 {#snippet whereChoice()}
 	<WhereChoice
@@ -637,7 +697,7 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 8px;
-		padding: 4px 10px;
+		padding: 4px 12px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		font-size: 12px;
 	}

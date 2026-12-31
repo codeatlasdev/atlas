@@ -85,6 +85,7 @@ async fn run() {
             host: None,
             identity: None,
             project: false,
+            order: None,
         });
         Ok(())
     })

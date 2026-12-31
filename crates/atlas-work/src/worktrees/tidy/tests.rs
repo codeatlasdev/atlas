@@ -38,6 +38,7 @@ fn entry(id: &str, root: &Path, parent: Option<&str>, offset: u16) -> Entry {
         host: None,
         identity: None,
         project: false,
+        order: None,
     }
 }
 

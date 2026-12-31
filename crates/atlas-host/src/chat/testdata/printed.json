@@ -1,0 +1,40 @@
+{
+  "claude": [
+    {
+      "type": "assistant",
+      "parent_tool_use_id": null,
+      "message": {
+        "model": "<synthetic>",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Estimated cost:        $0.0000\nTotal duration (API):  0s\nTotal duration (wall): 1s\nTotal code changes:    0 lines added, 0 lines removed\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write"
+          }
+        ]
+      }
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 0,
+      "result": "Estimated cost:        $0.0000\nTotal duration (API):  0s\nTot"
+    }
+  ],
+  "omp": [
+    {
+      "type": "command_output",
+      "text": "ai-memory | http | enabled | https://memory.example.com/mcp [user]"
+    },
+    {
+      "id": "atlas-6",
+      "type": "response",
+      "command": "prompt",
+      "success": true,
+      "data": {
+        "agentInvoked": false
+      }
+    }
+  ]
+}

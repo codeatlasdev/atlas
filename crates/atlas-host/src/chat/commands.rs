@@ -14,7 +14,9 @@ use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
-use super::{Answer, Cmd, QueueOp, feed, handoff, lifecycle, models, upload};
+use super::{
+    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, models, sessions, upload,
+};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -132,6 +134,7 @@ fn view(inner: &Inner) -> Value {
     v["options"] = inner.options_value();
     v["queue"] = inner.queue_value();
     v["draft"] = json!(inner.record.draft);
+    v["asides"] = aside::view(inner);
     v["asks"] = inner
         .asks
         .iter()
@@ -171,9 +174,43 @@ pub(super) fn released(inner: &Inner) -> Result<(), Failure> {
     Ok(())
 }
 
+fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
+    chat(hub, conversation)?.with(hub, |inner, cx, out| {
+        let running = inner.record.running.is_some();
+        inner.stop(cx, Some(origin), out);
+        Ok(json!({ "stopping": running }))
+    })
+}
+
+fn since(hub: &Arc<Hub>, conversation: &str, r#gen: u64, seq: u64) -> Answered {
+    Ok(chat(hub, conversation)?.inner.lock().feed.since(r#gen, seq))
+}
+
+fn frames(hub: &Arc<Hub>, conversation: &str) -> Answered {
+    let chat = chat(hub, conversation)?;
+    let frames = chat.inner.lock().frames.read();
+    Ok(json!({ "frames": frames }))
+}
+
+async fn listed(
+    hub: &Arc<Hub>,
+    cwds: Vec<PathBuf>,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> Answered {
+    let hub = hub.clone();
+    // It reads the heads of thousands of files the first time.
+    off_runtime(move || Ok(sessions::list(&hub, &cwds, query.as_deref(), limit))).await
+}
+
 pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
     match cmd {
         Cmd::ChatList { cwd } => Ok(lifecycle::list(hub, cwd)),
+        Cmd::ChatSessions { cwds, query, limit } => listed(hub, cwds, query, limit).await,
+        Cmd::ChatCommands {
+            conversation,
+            agent,
+        } => menu::answer(hub, conversation.as_deref(), agent),
         Cmd::ChatOpen {
             conversation,
             agent,
@@ -205,11 +242,14 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             images,
         } => steer(hub, &conversation, client_id, text, images),
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
-        Cmd::ChatStop { conversation } => chat(hub, &conversation)?.with(hub, |inner, cx, out| {
-            let running = inner.record.running.is_some();
-            inner.stop(cx, Some(origin), out);
-            Ok(json!({ "stopping": running }))
-        }),
+        Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
+        Cmd::ChatAside {
+            conversation,
+            id,
+            question,
+            after,
+        } => aside::ask(hub, &conversation, id, &question, after.as_deref()),
+        Cmd::ChatAsideStop { conversation, id } => aside::stop(hub, &conversation, &id),
         Cmd::ChatAnswer {
             conversation,
             ask,
@@ -237,11 +277,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             r#gen,
             seq,
-        } => Ok(chat(hub, &conversation)?
-            .inner
-            .lock()
-            .feed
-            .since(r#gen, seq)),
+        } => since(hub, &conversation, r#gen, seq),
         Cmd::ChatPicture {
             conversation,
             hash,
@@ -254,11 +290,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             data,
             last,
         } => upload::put(hub, &conversation, &upload, seq, &data, last),
-        Cmd::ChatDebug { conversation } => {
-            let chat = chat(hub, &conversation)?;
-            let inner = chat.inner.lock();
-            Ok(json!({ "frames": inner.frames.read() }))
-        }
+        Cmd::ChatDebug { conversation } => frames(hub, &conversation),
         Cmd::ChatRelease {
             conversation,
             running,
@@ -305,15 +337,6 @@ fn create(
 ) -> Result<String, Failure> {
     let agent = agent.unwrap_or_default();
     let adapter = adapter_of(hub, &agent)?;
-    let cwd = cwd.unwrap_or_default();
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err(fail(
-            error::BAD_FOLDER,
-            json!({ "cwd": cwd }),
-            "atlas chat open --agent <agent> --cwd <folder>",
-            "the folder of a chat must exist",
-        ));
-    }
     // It ends up in a command line.
     if session_id.as_ref().is_some_and(|s| {
         s.is_empty()
@@ -327,6 +350,22 @@ fn create(
             json!({}),
             "atlas chat open --agent <agent> --cwd <folder>",
             "that is no session id",
+        ));
+    }
+    // Where the session began is where its engine finds it again, whatever folder the client is in.
+    let began = session_id
+        .as_deref()
+        .and_then(|id| handoff::session_file(&home(hub), &agent, id))
+        .and_then(|file| sessions::head(&file))
+        .map(|head| head.cwd)
+        .filter(|cwd| cwd.is_absolute() && cwd.is_dir());
+    let cwd = began.or(cwd).unwrap_or_default();
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return Err(fail(
+            error::BAD_FOLDER,
+            json!({ "cwd": cwd }),
+            "atlas chat open --agent <agent> --cwd <folder>",
+            "the folder of a chat must exist",
         ));
     }
     if let Some(session) = &session_id
@@ -507,6 +546,7 @@ fn send(
         client_id,
         text,
         images,
+        about: None,
     };
     chat(hub, conversation)?.with(hub, |inner, cx, out| {
         released(inner)?;
@@ -579,6 +619,7 @@ fn steer(
                 client_id: client_id.clone(),
                 text,
                 images,
+                about: None,
             };
             let message = upload::stored(cx.hub, inner, message)?;
             inner.record.queue.push(message);
@@ -741,13 +782,13 @@ fn options(
     })
 }
 
-/// The conversation as another engine is handed it: the newest words that fit.
-pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
+/// The newest of `words` that fit in `max` bytes, each with who said it, and how many were left out.
+pub(super) fn newest(words: &[(bool, String)], max: usize) -> (String, usize) {
     let mut kept = Vec::new();
     let mut size = 0;
     for (person, text) in words.iter().rev() {
         size += text.len() + 16;
-        if size > CARRY_MAX {
+        if size > max {
             break;
         }
         kept.push(format!(
@@ -756,14 +797,16 @@ pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
         ));
     }
     kept.reverse();
-    let dropped = words.len() - kept.len();
-    (
-        format!(
-            "This conversation continues from another coding agent. What was said so far:\n\n{}\n\nThe user's next message follows.",
-            kept.join("\n\n")
-        ),
-        dropped,
-    )
+    (kept.join("\n\n"), words.len() - kept.len())
+}
+
+/// The conversation as another engine is handed it.
+pub(super) fn carried(words: &[(bool, String)]) -> (String, usize) {
+    let (kept, dropped) = newest(words, CARRY_MAX);
+    let carry = format!(
+        "This conversation continues from another coding agent. What was said so far:\n\n{kept}\n\nThe user's next message follows."
+    );
+    (carry, dropped)
 }
 
 async fn switch(
@@ -816,10 +859,10 @@ async fn switch(
             .take()
             .filter(|m| [MANUAL, BYPASS].contains(&m.as_str()));
         inner.record.carry = (!words.is_empty()).then_some(carry);
-        inner.change_engine(adapter.clone());
+        inner.change_engine(cx.hub, adapter.clone());
         if !inner.save(cx.hub) {
             inner.record = before.0;
-            inner.change_engine(before.1);
+            inner.change_engine(cx.hub, before.1);
             return Err(error::store(conversation));
         }
         let old = inner.take_engine();

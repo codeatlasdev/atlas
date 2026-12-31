@@ -1,4 +1,4 @@
-<!-- The empty worktree's way into a chat: a new one, and the last ones of this folder. -->
+<!-- The empty worktree's way into a chat: a new one, and the last sessions of this folder. -->
 <script lang="ts">
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { computers } from "#lib/computers/computers.svelte.ts";
@@ -6,10 +6,10 @@
 	import { useRunOn } from "#lib/computers/useRunOn.svelte.ts";
 	import { Kbd } from "@codeatlasdev/ui";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
-	import { ago } from "#lib/components/sidebar/discovery.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
-	import { listChats, showChat, type ChatSummary } from "#lib/projectChat/chats.svelte.ts";
+	import SessionRow from "#lib/projectChat/SessionRow.svelte";
+	import { goSession, keyOf, listSessions, usable, type Session } from "#lib/projectChat/sessions.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -25,12 +25,12 @@
 	const local = $derived(folder && !folder.hostId ? folder.path : undefined);
 	/** The agent a new chat would be of. */
 	const agent = $derived(local ? agents.first(true) : undefined);
-	let past = $state<ChatSummary[]>([]);
+	let past = $state.raw<Session[]>([]);
 	$effect(() => {
 		past = [];
 		if (local)
-			void listChats(local).then(
-				(all) => (past = all.slice(0, 5)),
+			void listSessions({ cwds: [local], limit: 10 }).then(
+				(r) => (past = r.sessions.filter(usable).slice(0, 5)),
 				() => {},
 			);
 	});
@@ -54,19 +54,10 @@
 			<b>{m.project_chat_new()}</b>
 			{#if shortcutFor("atlas::NewAgentChat")}<Kbd>{shortcutFor("atlas::NewAgentChat")}</Kbd>{/if}
 		</button>
-		{#each past as c (c.conversation)}
-			{#if c.unreadable}
-				<p>
-					{c.unreadable === "chat.record_newer"
-						? m.chat_wire_record_newer()
-						: m.chat_wire_record_unreadable()}
-				</p>
-			{:else}
-				<button class="action" onclick={() => showChat(worktreeId, c.agent, c.conversation)}>
-					<AgentLogo agent={c.agent} size={16} />
-					<b>{m.project_chat_past({ time: ago(c.updated_ms / 1000) })}</b>
-				</button>
-			{/if}
+		{#each past as s (keyOf(s))}
+			<button class="action" onclick={() => void goSession(s, { worktreeId })}>
+				<SessionRow {s} folder={false} />
+			</button>
 		{/each}
 	</div>
 {/if}
@@ -104,10 +95,5 @@
 		min-width: 0;
 		font-size: 13px;
 		font-weight: 600;
-	}
-	p {
-		margin: 0;
-		font-size: 11.5px;
-		color: var(--ca-text-secondary);
 	}
 </style>

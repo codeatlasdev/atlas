@@ -31,6 +31,40 @@
 	"shell_chrome_crumbs_forward_to": "Forward to {place}",
 	"shell_chrome_crumbs_location": "Location",
 	"shell_chrome_crumbs_switch_branch": "Switch branch",
+	"shell_chrome_doing_done": "finished",
+	"shell_chrome_doing_failed": "a service failed",
+	"shell_chrome_doing_starting": "starting",
+	"shell_chrome_doing_up": "services up",
+	"shell_chrome_doing_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} wait for you",
+				"countPlural=one": "{count} waits for you"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
+	"shell_chrome_doing_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"match": {
+				"countPlural=*": "{count} working",
+				"countPlural=one": "{count} working"
+			},
+			"selectors": [
+				"countPlural"
+			]
+		}
+	],
 	"shell_chrome_inbox_bell_clear": "Clear",
 	"shell_chrome_inbox_bell_empty_hint": "Agents waiting for your answer, tasks that finished while you were elsewhere and app updates show up here.",
 	"shell_chrome_inbox_bell_empty_title": "Nothing needs you right now",

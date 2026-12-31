@@ -1,3 +1,4 @@
+import menus from "#lib/__fixtures__/chat-commands.json";
 import WelcomeChats from "#lib/components/WelcomeChats.svelte";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { computerBackend, loadComputers, placed } from "../computers.ts";
@@ -14,7 +15,13 @@ export default scene({
 		settings_get: { runOn: { computer: { shop: "n-build" }, same: {} } },
 		agent_list: [{ id: "claude", label: "Claude Code", installed: true, chat: true }],
 		agent_bind: null,
-		host_call: hostd({ chat_list: [], chat_open: {}, chat_draft: {}, chat_models: { engines: {} } }),
+		host_call: hostd({
+			chat_sessions: { sessions: [], more: false },
+			chat_open: {},
+			chat_draft: {},
+			chat_commands: menus.claude,
+			chat_models: { engines: {} },
+		}),
 	},
 	setup: () => Promise.all([loadComputers(), agents.refresh()]),
 });

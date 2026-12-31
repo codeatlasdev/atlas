@@ -82,7 +82,8 @@
 		<span class="twist" aria-hidden="true"></span>
 	{/if}
 	<span class="ico">
-		<ProjectIcon id={r.id} size={20} ring={active} />
+		<ProjectIcon id={r.id} size={20} />
+		<Lazy load={() => import("#lib/shell/Signs.svelte")} props={{ id: r.id, size: 20 }} />
 		<i
 			class="dot {r.missing ? 'off' : health(r, live)}"
 			class:pulse={r.running}

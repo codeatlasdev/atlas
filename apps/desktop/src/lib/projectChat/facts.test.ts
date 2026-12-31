@@ -18,26 +18,32 @@ test("a folder with nothing true has no row", () => {
 	).toEqual([]);
 });
 
-test("each row says its fact and writes its words; only the last conversation opens", () => {
+test("each row says its fact and writes its words", () => {
 	const written = [];
-	let opened = 0;
 	const facts = factsOf(
 		{
 			failed: { name: "api", line: "ECONNREFUSED" },
 			status: status(["src/a.ts", "b.ts", "c.ts", "d.ts"], "+2 -0"),
 			numstat: { "src/a.ts": { added: 4, removed: 1 } },
-			past: { words: "Coupon", when: "1 day ago", engine: "Claude Code", open: () => opened++ },
 		},
 		(text) => written.push(text),
 	);
-	expect(facts.map((f) => f.kind)).toEqual(["service", "changes", "ahead", "chat"]);
+	expect(facts.map((f) => f.kind)).toEqual(["service", "changes", "ahead"]);
 	expect(facts[1].files[0]).toEqual({ path: "src/a.ts", name: "a.ts", added: 4, removed: 1 });
 	expect(facts[1].more).toBe(1);
 	for (const fact of facts) fact.onpick();
 	expect(written).toHaveLength(3);
 	expect(written[0]).toContain("ECONNREFUSED");
 	expect(written[2]).toContain("feat/coupon");
-	expect(opened).toBe(1);
+});
+
+// The status names what git ignores too (`x: "!"`): a worktree's `node_modules` was offered for review.
+test("what git ignores is not a file without a commit", () => {
+	const ignored = [".i18n", "node_modules"].map((path) => ({ path, x: "!", y: "!" }));
+	const own = status(["src/a.ts"], "+0 -0");
+	const of = (entries) => factsOf({ status: { ...own, entries } }, () => {});
+	expect(of([...ignored, ...own.entries])[0].files.map((f) => f.path)).toEqual(["src/a.ts"]);
+	expect(of(ignored)).toEqual([]);
 });
 
 test("numstat: lines per path, a binary file has none", () => {

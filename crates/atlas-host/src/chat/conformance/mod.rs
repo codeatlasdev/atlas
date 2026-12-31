@@ -219,6 +219,8 @@ impl Player {
                 // hostd's part: the file and terminal requests are tested against hostd itself (`tests_acp`).
                 Out::Client(_) | Out::Shell { .. } => continue,
                 Out::Options | Out::Peek { .. } => continue,
+                // Of no turn (`tests_aside`).
+                Out::Aside(..) => continue,
                 Out::Turn(outcome) => {
                     self.played.turn_at.get_or_insert(self.played.lines);
                     json!({"turn": match outcome {
@@ -295,6 +297,7 @@ fn started(adapter: &dyn Adapter, plan: Plan) -> (Player, bool) {
         client_id: CLIENT.into(),
         text: "go".into(),
         images: Vec::new(),
+        about: None,
     };
     let per_turn = adapter.args("s", false).is_none();
     let mut player = Player {

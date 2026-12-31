@@ -135,6 +135,7 @@ const WRITES: &[&str] = &[
     "app open",
     "app record",
     "chat answer",
+    "chat aside",
     "chat delete",
     "chat open",
     "chat queue",

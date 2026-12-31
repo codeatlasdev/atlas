@@ -36,7 +36,9 @@ const next = async () => {
   }
   return queue.shift();
 };
-const kind = (v) => `${v.type} ${v.request?.subtype}`;
+// A conversation gone on with is opened by another name than a new one.
+const opens = { "thread/resume": "thread/start", "session/load": "session/new", "session/resume": "session/new" };
+const kind = (v) => `${v.type} ${v.request?.subtype} ${opens[v.method] ?? v.method}`;
 const ids = new Map();
 for (const line of fs.readFileSync(recording, "utf8").split("\n").filter(Boolean)) {
   if (line === "!die") {

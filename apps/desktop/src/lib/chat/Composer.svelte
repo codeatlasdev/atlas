@@ -181,10 +181,10 @@
 	const loading = $derived(images.some((i) => !i.url));
 
 	let modelPicker = $state<ModelPicker>();
-	/** The place's own commands, and the box's. */
+	/** The place's own commands, and the box's where the place has any: a crewmate is written to in words only. */
 	const own = $derived<Own[]>([
 		...placed,
-		...(models
+		...(models && (placed.length || commands.length)
 			? [{ name: "model", description: m.chat_menu_own_model(), run: () => modelPicker?.show() }]
 			: []),
 	]);

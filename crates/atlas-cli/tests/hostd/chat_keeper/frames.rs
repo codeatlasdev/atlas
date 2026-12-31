@@ -26,9 +26,10 @@ impl Engine {
                 r#">{"method":"initialized"}"#,
                 r#">{"id":2,"method":"thread/start"}"#,
                 r#"{"id":2,"result":{"thread":{"id":"0199-thread"},"model":"gpt-5.5-codex"}}"#,
-                r#">{"id":3,"method":"model/list"}"#,
-                r#">{"id":4,"method":"turn/start"}"#,
-                r#"{"id":4,"result":{"turn":{"id":"turn-1"}}}"#,
+                r#">{"id":3,"method":"skills/list"}"#,
+                r#">{"id":4,"method":"model/list"}"#,
+                r#">{"id":5,"method":"turn/start"}"#,
+                r#"{"id":5,"result":{"turn":{"id":"turn-1"}}}"#,
             ],
             Engine::Opencode => &[r#"{"type":"step_start","sessionID":"ses_fake","part":{}}"#],
         };

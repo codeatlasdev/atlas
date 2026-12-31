@@ -174,8 +174,12 @@ const ATOMIC: usize = 512;
 /// Whether the frame gives the engine words of the person: claude, omp and codex.
 fn is_message(frame: &str) -> bool {
     let v: Value = serde_json::from_str(frame).unwrap_or_default();
-    matches!(v["type"].as_str(), Some("user" | "prompt" | "steer"))
-        || matches!(v["method"].as_str(), Some("turn/start" | "turn/steer"))
+    match v["method"].as_str() {
+        // The turn of a side question names no message: asked twice it costs nothing, given up it never ends.
+        Some("turn/start" | "turn/steer") => v["params"]["clientUserMessageId"].is_string(),
+        Some("review/start" | "thread/compact/start") => true,
+        _ => matches!(v["type"].as_str(), Some("user" | "prompt" | "steer")),
+    }
 }
 
 #[cfg(unix)]
@@ -223,6 +227,7 @@ impl Journal {
             },
             Vec::new(),
             BTreeMap::new(),
+            None,
         )
     }
 
@@ -232,6 +237,7 @@ impl Journal {
         base: Base,
         pending: Vec<u8>,
         unsent: BTreeMap<u64, (String, usize)>,
+        writing: Option<u64>,
     ) -> std::io::Result<Self> {
         let (out_path, log_path) = files(dir, base.r#gen);
         let _ = std::fs::remove_file(&out_path);
@@ -248,6 +254,11 @@ impl Journal {
                 n: *n,
                 bytes: *sent,
             }))?;
+        }
+        // Before the rename: a turn may end while the write of its message is not on record yet, and a hostd killed
+        // here must not leave a journal that takes it for one never tried.
+        if let Some(n) = writing {
+            log.write_all(&line(&Entry::Writing(n)))?;
         }
         // Renamed into place and not flushed: a journal only has to outlive a process, and a flush here would be
         // waited for by the first word of every chat.
@@ -271,7 +282,7 @@ impl Journal {
             open: Vec::new(),
             did: 0,
             unsure: false,
-            writing: None,
+            writing,
             frames: unsent.values().map(|(f, _)| f.clone()).collect(),
             next_frame: unsent.keys().next_back().map_or(0, |n| n + 1),
             unsent,
@@ -512,13 +523,15 @@ impl Journal {
         };
         let old = files(&self.dir, self.base.r#gen);
         let pending = self.pending.split_off(std::mem::take(&mut self.taken));
-        match Self::begin(&self.dir, base, pending.clone(), self.unsent.clone()) {
-            Ok(mut next) => {
-                // A turn may end before the write of its message is on record: the new journal must not take it
-                // for one never tried.
-                if let Some(n) = self.writing.filter(|n| next.unsent.contains_key(n)) {
-                    next.writing(n);
-                }
+        let writing = self.writing.filter(|n| self.unsent.contains_key(n));
+        match Self::begin(
+            &self.dir,
+            base,
+            pending.clone(),
+            self.unsent.clone(),
+            writing,
+        ) {
+            Ok(next) => {
                 *self = next;
                 let _ = std::fs::remove_file(old.0);
                 let _ = std::fs::remove_file(old.1);
@@ -529,5 +542,47 @@ impl Journal {
                 eprintln!("atlas chat: cannot start over {}: {e}", self.dir.display());
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// hostd may be killed at any moment of it: whoever reads the journal then must see that the message was being
+    /// written, or the person's words are given to the engine twice.
+    #[test]
+    fn a_message_being_written_is_never_taken_for_untried_while_the_journal_starts_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut journal = Journal::create(tmp.path(), 1, json!({})).unwrap();
+        let n = journal
+            .frame("{\"type\":\"user\",\"message\":\"go\"}\n")
+            .unwrap();
+        journal.writing(n);
+        let over = AtomicBool::new(false);
+        let untried = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let (mut read, mut untried) = (0, 0);
+                while !over.load(Ordering::Relaxed) {
+                    // `None`: its files went while it was read, which no successor of a dead hostd meets.
+                    if let Some((left, ..)) = Journal::open(tmp.path()) {
+                        read += 1;
+                        untried += usize::from(!left.unsure());
+                    }
+                }
+                assert!(read > 0);
+                untried
+            });
+            for _ in 0..3000 {
+                journal.checkpoint(json!({}));
+            }
+            over.store(true, Ordering::Relaxed);
+            reader.join().unwrap()
+        });
+        assert_eq!(untried, 0);
     }
 }

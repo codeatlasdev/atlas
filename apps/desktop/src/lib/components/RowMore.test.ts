@@ -66,12 +66,36 @@ test("Enter and Space on the … open the menu and never activate the row", asyn
 	}
 });
 
-test("right-click on the row opens the menu through the … button and does not activate the row", async () => {
+test("right-click on the row opens the menu and does not activate the row", async () => {
 	const { target, calls } = setup();
 	row(target).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
 	await settle();
 	expect(menu()).not.toBeNull();
 	expect(calls.activate).toBe(0);
+});
+
+// Linux, menu sweep of 2026-12-31: a right-click opened the menu 106 px away, under the "…" at the end of the row.
+test("a right-click opens the menu where the pointer is; the … opens it under itself, also after that", async () => {
+	const { target } = setup();
+	const atPointer = () =>
+		[...document.querySelectorAll(".ca-dropdown__point")].some(
+			(p) =>
+				p.style.getPropertyValue("--ca-point-x") === "70px" &&
+				p.style.getPropertyValue("--ca-point-y") === "40px",
+		);
+	const right = { bubbles: true, cancelable: true, button: 2, clientX: 70, clientY: 40 };
+	row(target).dispatchEvent(new MouseEvent("contextmenu", right));
+	await settle();
+	expect(menu()).not.toBeNull();
+	expect(atPointer()).toBe(true);
+	menu().querySelector("[role=menuitem]").click();
+	await settle();
+	const t = trigger(target);
+	t.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+	t.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	await settle();
+	expect(t.getAttribute("aria-expanded")).toBe("true");
+	expect(atPointer()).toBe(false);
 });
 
 test("right-click inside the open menu does not click the … again (the menu stays open)", async () => {
@@ -137,12 +161,12 @@ for (const [file, key] of Object.entries(rows)) {
 	});
 }
 
-// ProjectHead keeps right-click on the row: it clicks the same RowMore button (bound as `menuTrigger`), and skips
+// ProjectHead keeps right-click on the row: it opens the same RowMore menu under the pointer, and skips
 // right-clicks that started inside the menu itself. The "Remove from Atlas…" item lives in the shared RowMenu.
 test("ProjectHead.svelte: right-click opens the RowMore menu; RowMenu carries Remove from Atlas…", () => {
 	const head = readFileSync(join(import.meta.dir, "sidebar/ProjectHead.svelte"), "utf8");
-	expect(head).toContain("bind:el={menuTrigger}");
-	expect(head).toMatch(/oncontextmenu=\{\(e\) => \{[^}]*fromMenu\(e\)[^}]*menuTrigger\?\.click\(\)/);
+	expect(head).toContain("bind:this={menu}");
+	expect(head).toMatch(/oncontextmenu=\{\(e\) => \{[^}]*fromMenu\(e\)[^}]*menu\?\.openAt\(e\)/);
 	expect(head).toContain("<RowMenu ");
 	expect(readFileSync(join(import.meta.dir, "sidebar/RowMenu.svelte"), "utf8")).toContain(
 		"m.shell_project_header_remove_from_atlas()",

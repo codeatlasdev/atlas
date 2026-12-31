@@ -76,6 +76,45 @@ async function answered<T>(what: string, call: Promise<T>, within = DEADLINE_MS)
 const logged = (args: unknown[]) =>
 	args.map((a) => (a && typeof a === "object" && "value" in a ? String(a.value) : String(a))).join(" ");
 
+/** The elements a page keeps for us in `__held`, driven by their number there. */
+function handles(view: InstanceType<typeof Bun.WebView>, run: <R>(expression: string) => Promise<R>) {
+	return (slot: number): Handle => {
+		const element = `window.__held[${slot}]`;
+		return {
+			evaluate: (read) => run(`(${read})(${element})`),
+			async fill(text) {
+				await run(`((e) => { e.focus(); e.select?.(); })(${element})`);
+				await answered("type", view.type(text));
+			},
+			async press(key) {
+				await run(`${element}.focus()`);
+				await answered(`press ${key}`, view.press(key));
+			},
+			async click(timeoutMs = 2000) {
+				const deadline = Date.now() + timeoutMs;
+				for (let attempt = 0; ; attempt++) {
+					// Something fixed may sit over one scroll position and not another.
+					const block = ["nearest", "center", "start", "end"][attempt % 4];
+					// Where a pointer would land, or what is in the way.
+					const at = await run<[number, number] | string>(`((e) => {
+						if (!e.isConnected) return "it left the page";
+						e.scrollIntoView({ block: ${JSON.stringify(block)}, inline: "nearest" });
+						const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+						const hit = document.elementFromPoint(x, y);
+						if (hit && (e === hit || e.contains(hit) || e.labels?.[0]?.contains(hit))) return [x, y];
+						// A row's actions that show under the pointer or with the focus inside the row: reach them by focus.
+						if (getComputedStyle(e).pointerEvents === "none") e.focus({ preventScroll: true });
+						return "covered by " + (hit?.outerHTML.slice(0, 80) ?? "nothing");
+					})(${element})`);
+					if (Array.isArray(at)) return answered("click", view.click(at[0], at[1]));
+					if (Date.now() > deadline) throw new Error(at);
+					await Bun.sleep(50);
+				}
+			},
+		};
+	};
+}
+
 export async function launch(): Promise<Browser> {
 	const chrome = process.env.GALLERY_BACKEND === "chrome" || process.platform !== "darwin";
 	return {
@@ -92,42 +131,7 @@ export async function launch(): Promise<Browser> {
 			const run = <R>(expression: string) => answered("evaluate", view.evaluate(expression)) as Promise<R>;
 			const press = (key: string) => answered(`press ${key}`, view.press(key));
 
-			const handle = (slot: number): Handle => {
-				const element = `window.__held[${slot}]`;
-				return {
-					evaluate: (read) => run(`(${read})(${element})`),
-					async fill(text) {
-						await run(`((e) => { e.focus(); e.select?.(); })(${element})`);
-						await answered("type", view.type(text));
-					},
-					async press(key) {
-						await run(`${element}.focus()`);
-						await press(key);
-					},
-					async click(timeoutMs = 2000) {
-						const deadline = Date.now() + timeoutMs;
-						for (let attempt = 0; ; attempt++) {
-							// Something fixed may sit over one scroll position and not another.
-							const block = ["nearest", "center", "start", "end"][attempt % 4];
-							// Where a pointer would land, or what is in the way.
-							const at = await run<[number, number] | string>(`((e) => {
-								if (!e.isConnected) return "it left the page";
-								e.scrollIntoView({ block: ${JSON.stringify(block)}, inline: "nearest" });
-								const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-								const hit = document.elementFromPoint(x, y);
-								if (hit && (e === hit || e.contains(hit) || e.labels?.[0]?.contains(hit))) return [x, y];
-								// A row's actions that show under the pointer or with the focus inside the row: reach them by focus.
-								if (getComputedStyle(e).pointerEvents === "none") e.focus({ preventScroll: true });
-								return "covered by " + (hit?.outerHTML.slice(0, 80) ?? "nothing");
-							})(${element})`);
-							if (Array.isArray(at)) return answered("click", view.click(at[0], at[1]));
-							if (Date.now() > deadline) throw new Error(at);
-							await Bun.sleep(50);
-						}
-					},
-				};
-			};
-
+			const handle = handles(view, run);
 			let been = false;
 			return {
 				async goto(url) {

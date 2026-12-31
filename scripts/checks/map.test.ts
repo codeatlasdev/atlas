@@ -232,8 +232,8 @@ describe("check commands match what CI runs", () => {
 	test("every check-like command a job runs belongs to a check of the map", () => {
 		for (const j of jobNames) {
 			for (const line of jobLines(j)) {
-				// Building tests is not a check, and neither is fetching the browser they run.
-				if (!CHECKY.test(line) || line.includes("--no-run") || line === "bun scripts/browser.ts") continue;
+				// Building tests is not a check, and neither is fetching the browser they run or the tools a package is made with.
+				if (!CHECKY.test(line) || line.includes("--no-run") || line === "bun scripts/browser.ts" || line.startsWith("bun scripts/release-tools.ts ")) continue;
 				const known = checksOf(j).some((k) => line.includes(needle(k)));
 				expect(known, `ci.yml job \`${j}\` runs \`${line}\`, which scripts/checks/map.ts does not know: add a check for it (ci: ["${j}"])`).toBe(true);
 			}

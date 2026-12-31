@@ -462,7 +462,7 @@ jobs:
           (cd apps/desktop && bun install --frozen-lockfile && bun run build)
           cargo build --locked -p atlas-cli
           cargo build --locked -p atlas-desktop --features tauri/custom-protocol
-          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version "$(bun scripts/setup.ts --tauri-version)" --locked
+          bun scripts/release-tools.ts cargo-tauri
           cd crates/atlas-desktop
           cargo tauri bundle --debug --ci --bundles appimage \
             --config '{"bundle":{"linux":{"appimage":{"bundleMediaFramework":false,"files":{"/usr/bin/atlas":"../../target/debug/atlas"}}}}}'

@@ -89,6 +89,7 @@ export const AREAS: Record<string, string[]> = {
 		"testdata/**",
 		"packaging/**",
 		".github/workflows/**",
+		".circleci/**", // scripts/circleci-mac.test.ts holds it to release.yml
 		".github/actions/**",
 		".github/labels.yml",
 		".github/release.yml",
@@ -112,7 +113,7 @@ export const AREAS: Record<string, string[]> = {
 	site: ["site/**", "docs/**", "apps/mobile/lib/**"],
 	// The Windows installer has its own job (PowerShell 5.1 and 7).
 	installer: ["site/public/install.ps1", "scripts/install-ps1.test.ts"],
-	workflows: [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
+	workflows: [".github/workflows/**", ".circleci/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
 	// jscpd's own config; the source files it reads are in OVERLAY.
 	dup: [".jscpd.json"],
 	// The structural rules and length limits (scripts/rules); the source files they read are in OVERLAY.

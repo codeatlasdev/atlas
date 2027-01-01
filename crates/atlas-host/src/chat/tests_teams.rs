@@ -435,3 +435,40 @@ async fn a_new_chat_takes_the_mode_the_person_chooses_and_the_picker_says_it_nex
         .await;
     assert!(refused.is_err_and(|e| e.contains("chat.unsupported")));
 }
+
+// codex in a mode that asks refused its own MCP tools (`user rejected MCP tool call`), the only way it reaches Atlas
+// from its sandbox: its question about the call was answered with an error. The frame is codex's own.
+#[test]
+fn codex_asks_the_person_before_an_mcp_tool_and_runs_it_on_a_yes() {
+    use super::driver::{Answer, Out, Outs};
+    let mut codex = super::adapter::of(std::path::Path::new("/nobody"), "codex")
+        .unwrap()
+        .driver("/work".into(), None);
+    let frame = json!({"method": "mcpServer/elicitation/request", "id": 0, "params": {"threadId": "t",
+        "turnId": "u", "serverName": "atlas", "environmentId": null, "mode": "form",
+        "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
+            "tool_name": "atlas_agents", "tool_params": {}, "tool_params_display": []},
+        "message": "Allow the atlas MCP server to run tool \"atlas_agents\"?",
+        "requestedSchema": {"type": "object", "properties": {}}}});
+    for (allow, action) in [(true, "accept"), (false, "decline")] {
+        let mut out = Outs::new();
+        codex.line(&frame, &mut out);
+        let Some(Out::Ask(ask)) = out.pop_front() else {
+            panic!("no card: {out:?}");
+        };
+        assert!(!ask.question);
+        assert_eq!(ask.tool, "atlas_agents");
+        let mut said = Outs::new();
+        let answer = Answer {
+            allow: Some(allow),
+            ..Answer::default()
+        };
+        codex.answer(&ask, &answer, &mut said);
+        assert_eq!(
+            Vec::from(said),
+            [Out::Write(
+                json!({"id": 0, "result": {"action": action, "content": {}}})
+            )]
+        );
+    }
+}

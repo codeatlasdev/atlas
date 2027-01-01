@@ -496,6 +496,19 @@ impl Codex {
                 json!({"title": p["reason"], "input": call.map(|c| c.1.clone()),
                        "call_id": p["itemId"]}),
             ),
+            // Before an MCP tool, in a mode that asks. The other elicitations are forms this client cannot draw.
+            "mcpServer/elicitation/request"
+                if p["_meta"]["codex_approval_kind"] == "mcp_tool_call" =>
+            {
+                (
+                    false,
+                    p["_meta"]["tool_name"]
+                        .as_str()
+                        .unwrap_or("mcp")
+                        .to_string(),
+                    json!({"title": p["message"], "input": p["_meta"]["tool_params"]}),
+                )
+            }
             "item/tool/requestUserInput" => (
                 true,
                 "request_user_input".to_string(),
@@ -911,7 +924,15 @@ impl Driver for Codex {
     }
 
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {
-        let result = if ask.question {
+        let result = if ask.raw["method"] == "mcpServer/elicitation/request" {
+            let yes = !answer.cancel && answer.allow == Some(true);
+            let mut result =
+                json!({"action": if yes { "accept" } else { "decline" }, "content": {}});
+            if yes && answer.always {
+                result["_meta"] = json!({"persist": "session"});
+            }
+            result
+        } else if ask.question {
             let answers: serde_json::Map<_, _> = answer
                 .answers
                 .iter()

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "25a9a9361f40d480dfb16d7a1db2dbb58ebad607"
+source_sha: "5487c6492b45869c0d584022890df889beee7327"
 translation: machine
 ---
 
@@ -432,7 +432,7 @@ git push origin HEAD:refs/heads/ci/mac-ios-<topic>     # the iOS build, then `gh
 bun scripts/circleci-mac.ts <full sha> --job rust-macos --grace 0 --json   # 0 passed, 1 failed, 3 no answer
 ```
 
-Pedir é de propósito: o plano gratuito tem 30.000 créditos por mês para a organização inteira e um minuto gasta 200, com um Mac por vez. O `rust-macos` leva cerca de 17 minutos (3.400 créditos) e os binários 8 (1.660), então um candidato custa cerca de 5.000; o build iOS leva 7 (1.440); a galeria leva quase uma hora, cerca de 10.000, e por isso fica no GitHub, a não ser que alguém peça. O que lê um secret (assinatura, TestFlight) fica no GitHub.
+Pedir é de propósito: o plano gratuito tem 30.000 créditos por mês para a organização inteira e um minuto gasta 200, com um Mac por vez. O `rust-macos` leva cerca de 17 minutos (3.400 créditos) e os binários 8 (1.660), então um candidato custa cerca de 5.000; o build iOS leva 7 (1.440); a galeria leva quase uma hora, cerca de 10.000, e por isso fica no GitHub, a não ser que alguém peça. Lá um achado faz o CI falhar; uma parte que ficou sem Mac, ou cujo navegador parou de responder, é só um aviso na execução: rode `bun run ui:check` num Mac para essas telas. O que lê um secret (assinatura, TestFlight) fica no GitHub.
 
 ### Fluxo em lote
 

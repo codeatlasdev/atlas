@@ -431,7 +431,7 @@ git push origin HEAD:refs/heads/ci/mac-ios-<topic>     # the iOS build, then `gh
 bun scripts/circleci-mac.ts <full sha> --job rust-macos --grace 0 --json   # 0 passed, 1 failed, 3 no answer
 ```
 
-Asking is deliberate: the free plan has 30,000 credits a month for the whole organization and a minute takes 200, with one Mac at a time. `rust-macos` takes about 17 minutes (3,400 credits) and the binaries 8 (1,660), so a candidate costs about 5,000; the iOS build takes 7 (1,440); the gallery takes most of an hour, about 10,000, which is why it stays on GitHub unless asked for. What reads a secret (signing, TestFlight) stays on GitHub.
+Asking is deliberate: the free plan has 30,000 credits a month for the whole organization and a minute takes 200, with one Mac at a time. `rust-macos` takes about 17 minutes (3,400 credits) and the binaries 8 (1,660), so a candidate costs about 5,000; the iOS build takes 7 (1,440); the gallery takes most of an hour, about 10,000, which is why it stays on GitHub unless asked for. There a finding fails CI; a part that got no Mac, or whose browser stopped answering, is only a warning on the run: run `bun run ui:check` on a Mac for those screens. What reads a secret (signing, TestFlight) stays on GitHub.
 
 ### Batch flow
 

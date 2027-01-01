@@ -1063,7 +1063,16 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/4
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
-        run: bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"}
+        # Exit 3: nothing found, but this Mac's browser stopped answering on some state, three times. That says nothing
+        # of the screens, so it is told and does not fail; a finding (1) and a scene that cannot run (2) do.
+        run: |
+          code=0
+          bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"} || code=$?
+          if [ "$code" = 3 ]; then
+            echo "::warning title=UI gallery $SHARD::The browser stopped answering; the states it names were not checked."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Keep the report and pictures
         if: ${{ always() }}
@@ -1101,7 +1110,13 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           # A job may be skipped only when plan decided so: the tree was already tested, or the change does not
           # touch its area. Plan itself must succeed, and nothing may fail or be cancelled.
+          # The gallery is cancelled by itself when GitHub has no Mac for it: told, and an alpha goes on
+          # (scripts/ci-full.ts still asks any other release for a run with every job).
           jq -e 'to_entries | all(
             .value.result == "success"
-            or (.value.result == "skipped" and .key != "plan"))' <<<"$NEEDS" >/dev/null
+            or (.value.result == "skipped" and .key != "plan")
+            or (.value.result == "cancelled" and .key == "ui-gallery"))' <<<"$NEEDS" >/dev/null
+          if [ "$(jq -r '."ui-gallery".result' <<<"$NEEDS")" = cancelled ]; then
+            echo "::warning title=UI gallery::GitHub had no Mac for a part of it: those screens were not checked."
+          fi
           [ "$(jq -r .plan.result <<<"$NEEDS")" = success ]

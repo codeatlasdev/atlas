@@ -204,6 +204,20 @@ describe("both sides agree", () => {
 		}
 	});
 
+	test("a gallery GitHub had no Mac for does not fail CI, and says so; a finding, and any other cancelled job, does", () => {
+		const script = ci.jobs.ci.steps.find((s: { name: string }) => s.name === "Every job passed").run;
+		const verdict = (results: Record<string, string>) => {
+			const needs = Object.fromEntries(Object.entries({ plan: "success", "ui-gallery": "success", "rust-macos": "skipped", ...results }).map(([k, result]) => [k, { result }]));
+			const r = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", script], { env: { ...process.env, NEEDS: JSON.stringify(needs) } });
+			return [r.exitCode === 0, r.stdout.toString().includes("::warning")];
+		};
+		expect(verdict({})).toEqual([true, false]);
+		expect(verdict({ "ui-gallery": "cancelled" })).toEqual([true, true]);
+		expect(verdict({ "ui-gallery": "failure" })[0]).toBe(false);
+		expect(verdict({ "rust-macos": "cancelled" })[0]).toBe(false);
+		expect(verdict({ "ui-gallery": "cancelled", "rust-macos": "failure" })[0]).toBe(false);
+	});
+
 	test("both Macs run the same Rust commands with the same requirements", () => {
 		const script = readFileSync(join(root, "scripts/mac-ci.sh"), "utf8");
 		const gate = readFileSync(join(root, ".github/actions/rust-gate/action.yml"), "utf8");

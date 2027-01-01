@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 rust() {
   # A test that cannot run here fails instead of passing unseen (ci.yml `rust-macos` says what each one is for).
   export ATLAS_REQUIRE_LOCALE=1 ATLAS_REQUIRE_IPV6=1 ATLAS_REQUIRE_BROWSERS=1 CARGO_INCREMENTAL=0
+  # macOS gives a shell 256 open files, GitHub's runner many more: tests that open hundreds of connections failed here.
+  ulimit -Sn 10240
   bun scripts/browser.ts
   local before after
   before=$(registered)

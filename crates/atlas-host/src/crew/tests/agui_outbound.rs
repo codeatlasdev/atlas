@@ -1541,9 +1541,16 @@ async fn stops_reading(the_replay: bool) {
     // The stream is open; the client reads nothing from here on, and the task does a great deal.
     if !the_replay {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        did(&rig, &task.id, 4000).await;
     }
-    let ok = dropped(&rig, "write", Duration::from_secs(5)).await;
+    // How much the system keeps for a client that reads nothing is its own affair (390 KB on one Mac, more on another):
+    // the task goes on until the write blocks. In batches the stream can follow: it is the write that must block, not the
+    // feed that must lag.
+    let until = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let mut ok = false;
+    while !ok && std::time::Instant::now() < until {
+        did(&rig, &task.id, 500).await;
+        ok = dropped(&rig, "write", Duration::from_millis(400)).await;
+    }
     let all = rig
         .client
         .call("crewmate_audit", json!({"id": rig.id, "limit": 20}))

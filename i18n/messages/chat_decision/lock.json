@@ -5,6 +5,8 @@
     "chat_decision_allow_unseen_rest": "1415e72fc992",
     "chat_decision_approve": "6a170dd7aac6",
     "chat_decision_approve_unseen_plan": "4b6ae6558ff2",
+    "chat_decision_box_follows": "602f1c6142cf",
+    "chat_decision_box_reason": "eb68cb4c2686",
     "chat_decision_change_many": "924ec6f2ea43",
     "chat_decision_changes": "be96c942f314",
     "chat_decision_delete": "9b3c8ce61f5c",
@@ -33,6 +35,11 @@
     "chat_decision_receipt_you": "b8f89e3b8ea6",
     "chat_decision_region": "a11171189f58",
     "chat_decision_review": "e9af5abaf0c5",
+    "chat_decision_risk_admin": "a7038c73b91b",
+    "chat_decision_risk_delete": "13800031703f",
+    "chat_decision_risk_discard": "1f91bfc9459d",
+    "chat_decision_risk_download": "597eaba5df45",
+    "chat_decision_risk_push": "a09bcf6b1106",
     "chat_decision_rule_domain": "02018f47137e",
     "chat_decision_rule_every": "28db04d6b012",
     "chat_decision_rule_exact": "422e2ae08c2f",
@@ -49,6 +56,7 @@
     "chat_decision_show_rest": "3237e0a22c63",
     "chat_decision_skip": "c0905b800cce",
     "chat_decision_web": "bd496cd8017c",
-    "chat_decision_write": "120f36448110"
+    "chat_decision_write": "120f36448110",
+    "chat_decision_yes_button": "cd7685c13abf"
   }
 }

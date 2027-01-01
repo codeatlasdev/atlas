@@ -123,7 +123,7 @@
 		const { presence, step } = crewPresence(mate.hostKey, mate.crewmate);
 		return step || presenceLabel(presence);
 	}
-	const rows = $derived(projectRows(mine, past, mates, today, step));
+	const rows = $derived(projectRows(mine, past, mates, today, step, off));
 	// The steps of what runs now, for one that started before the page was open.
 	$effect(() => {
 		for (const { crewmate } of mates) {
@@ -175,11 +175,15 @@
 		}
 	});
 
+	function off(mate: Mate): boolean {
+		const server = mate.hostKey && crew.servers.find((h) => h.key === mate.hostKey);
+		return !!server && crew.connOf(server) === "unreachable";
+	}
+
 	/** Where a crewmate lives and what it does now. A computer that is off says so: nothing is said to have ended. */
 	function doing(mate: Mate): string {
-		const server = crew.servers.find((h) => h.key === mate.hostKey);
 		const at = mate.hostKey ? crewServerLabel(mate.hostName) : here;
-		if (mate.hostKey && server && crew.connOf(server) === "unreachable") {
+		if (off(mate)) {
 			const since = dropped[mate.hostKey];
 			return `${at} · ${since ? m.place_computer_off_since({ time: dateTime(since, { hour: "2-digit", minute: "2-digit" }) }) : m.place_computer_off()}`;
 		}
@@ -430,6 +434,21 @@
 						{/each}
 						{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
 					</section>
+
+					{#if rows.away.length}
+						<section aria-labelledby="away-title">
+							<h3 id="away-title">{m.chat_wire_last_seen_working()} <span>{rows.away.length}</span></h3>
+							{#each rows.away as row (row.id)}
+								<WorkRow
+									{row}
+									where={where(row)}
+									age={age(row.since)}
+									onopen={() => open(row)}
+									onmessage={null}
+								/>
+							{/each}
+						</section>
+					{/if}
 
 					{#if seesOpen}
 						<Lazy

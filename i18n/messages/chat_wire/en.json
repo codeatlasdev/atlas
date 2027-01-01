@@ -13,6 +13,7 @@
 	"chat_wire_folder_not_trusted": "{root} is not trusted yet: it has hooks, servers or extensions that would run.",
 	"chat_wire_forbidden": "This can only be done by you, on this machine.",
 	"chat_wire_helper_limit": "There are already as many helpers as can work at once.",
+	"chat_wire_last_seen_working": "Working when last seen",
 	"chat_wire_not_queued": "That message is no longer in the queue.",
 	"chat_wire_picture_gone": "A picture of this message is no longer kept. Add it again.",
 	"chat_wire_record_newer": "This conversation was saved by a newer Atlas. Update Atlas to open it.",

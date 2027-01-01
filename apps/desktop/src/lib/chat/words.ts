@@ -24,6 +24,8 @@ export function headerText(header: Header, now: number): string {
 		return header.since === undefined
 			? m.chat_working()
 			: m.chat_working_for({ time: duration(now - header.since) });
+	// The line is down: this is what it did when it was last heard.
+	if (header.state === "away") return m.chat_wire_last_seen_working();
 	if (header.state === "cut") return m.chat_cut();
 	const time = header.ms === undefined ? undefined : duration(header.ms);
 	if (header.state === "worked") return time ? m.chat_worked_for({ time }) : m.chat_worked();

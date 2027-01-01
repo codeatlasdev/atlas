@@ -61,6 +61,7 @@
 	import { ownsKey } from "./ownKey.ts";
 	import QuestionCard from "./QuestionCard.svelte";
 	import type { TurnData } from "./rows.ts";
+	import { readsAsYes } from "./yes.ts";
 	import { heldCall } from "./view.ts";
 
 	/** How long a new card ignores keys: what was being pressed was meant for something else. */
@@ -154,7 +155,14 @@
 	/** Takes what Enter sends from the box, when it answers the card; `undefined` leaves it to the place. */
 	export function send(text: string, images: Attachment[]): Promise<unknown> | undefined {
 		if (!head || head.locked || draftBefore) return;
-		if (head.kind === "approval") return deny(text, images);
+		if (head.kind === "approval") {
+			const yes = isPlan || images.length ? undefined : readsAsYes(text);
+			// What is not all on screen is allowed by its button only, and "yes, but…" is the person's to settle.
+			if (yes === "maybe" || (yes && card?.unseen()))
+				return Promise.reject(new Error(m.chat_decision_yes_button()));
+			if (yes) return Promise.resolve(allow());
+			return deny(text, images);
+		}
 		if (images.length || !at || head.passes?.(text)) return;
 		// The numbers of options, written: "2", or "1 3" where several may be chosen.
 		const keys = [...new Set(text.split(/[\s,]+/).filter(Boolean))].map((n) =>
@@ -168,6 +176,13 @@
 		return Promise.resolve();
 	}
 
+	/** What the empty box says it is for, while a call is held. */
+	export function invites(): string | undefined {
+		if (head?.kind !== "approval" || head.locked) return;
+		if (isPlan) return m.chat_decision_changes();
+		return head.takes_reason ? m.chat_decision_box_reason() : m.chat_decision_box_follows();
+	}
+
 	/** What Enter does with what is written now; `undefined`: what it always does. */
 	export function says(text: string, pictures: number): string | undefined {
 		if (!head) return;
@@ -178,6 +193,9 @@
 			return m.chat_decision_says_queues({ key });
 		if (head.kind === "question") return pictures || !at ? undefined : m.chat_decision_says_answer({ key });
 		if (isPlan) return m.chat_decision_says_changes({ key });
+		const yes = pictures ? undefined : readsAsYes(text);
+		if (yes === "maybe" || (yes && card?.unseen())) return m.chat_decision_yes_button();
+		if (yes) return m.chat_decision_allow_key({ key });
 		return head.takes_reason && !pictures
 			? m.chat_decision_says_reason({ key })
 			: m.chat_decision_says_follows({ key });

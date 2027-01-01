@@ -1,8 +1,6 @@
 {
 	"settings_agents_agent_add_agent": "Adicionar agente",
-	"settings_agents_agent_approval_ask": "Perguntar antes",
-	"settings_agents_agent_approval_auto": "Aprovar tudo",
-	"settings_agents_agent_approval_description": "Perguntar antes: o agente espera a sua aprovação antes de executar comandos ou editar arquivos. Aprovar tudo: ele nunca pergunta, então use só em worktrees descartáveis.",
+	"settings_agents_agent_approval_description": "{@chat_mode_ask}: o agente espera a sua aprovação antes de executar comandos ou editar arquivos. {@crew_permission_mode_bypass}: ele nunca pergunta, então use só em worktrees descartáveis.",
 	"settings_agents_agent_args_description": "Flags adicionadas sempre que {label} é iniciado, por exemplo --model opus.",
 	"settings_agents_agent_args_label": "Argumentos extras para {label}",
 	"settings_agents_agent_arguments": "Argumentos",

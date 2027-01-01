@@ -303,6 +303,7 @@
 			<Composer
 				bind:this={box}
 				{...composer}
+				placeholder={composer.placeholder ?? (docked ? dock?.invites() : undefined)}
 				past={() => pastOf(turns)}
 				onfile={files?.openAny}
 				onsend={send}

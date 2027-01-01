@@ -18,6 +18,8 @@
 	"chat_decision_allow_unseen_rest": "Permitir sem ver tudo",
 	"chat_decision_approve": "Aprovar",
 	"chat_decision_approve_unseen_plan": "Aprovar sem ver o plano inteiro",
+	"chat_decision_box_follows": "Ou escreva o que fazer no lugar",
+	"chat_decision_box_reason": "Ou diga não e por quê",
 	"chat_decision_change_many": "Alterar {count} arquivos?",
 	"chat_decision_changes": "Pedir mudanças",
 	"chat_decision_delete": "Excluir {target}?",
@@ -46,6 +48,11 @@
 	"chat_decision_receipt_you": "Você negou {tool}",
 	"chat_decision_region": "Esperando por você",
 	"chat_decision_review": "Confira suas respostas",
+	"chat_decision_risk_admin": "Isso roda como administrador.",
+	"chat_decision_risk_delete": "Isso exclui arquivos. Eles não vão para a lixeira.",
+	"chat_decision_risk_discard": "Isso descarta mudanças que não estão em um commit.",
+	"chat_decision_risk_download": "Isso executa um script direto da internet.",
+	"chat_decision_risk_push": "Isso envia commits para o remoto.",
 	"chat_decision_rule_domain": "Nesta sessão permite qualquer página de {host}",
 	"chat_decision_rule_every": "Nesta sessão permite qualquer uso de {tool}",
 	"chat_decision_rule_exact": "Nesta sessão permite exatamente este comando: {command}",
@@ -62,5 +69,6 @@
 	"chat_decision_show_rest": "Mostrar tudo",
 	"chat_decision_skip": "Seguir sem responder",
 	"chat_decision_web": "Abrir {host}?",
-	"chat_decision_write": "Gravar {file}?"
+	"chat_decision_write": "Gravar {file}?",
+	"chat_decision_yes_button": "Isso parece um sim: clique em Permitir, ou diga por que não"
 }

@@ -657,6 +657,7 @@
 			tell={(id, text) => c.helpers.tell(id, text)}
 			passOn={(text) => c.helpers.passOn(text)}
 			onopen={(id) => (opened = id)}
+			onstop={(child) => void stopHelper(child)}
 			onback={() => (opened = undefined)}
 		/>
 	{/if}

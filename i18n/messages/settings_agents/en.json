@@ -1,8 +1,6 @@
 {
 	"settings_agents_agent_add_agent": "Add agent",
-	"settings_agents_agent_approval_ask": "Ask first",
-	"settings_agents_agent_approval_auto": "Auto-approve",
-	"settings_agents_agent_approval_description": "Ask first: the agent waits for your OK before running commands or editing files. Auto-approve: it never asks, so use it only in worktrees you can throw away.",
+	"settings_agents_agent_approval_description": "{@chat_mode_ask}: the agent waits for your OK before running commands or editing files. {@crew_permission_mode_bypass}: it never asks, so use it only in worktrees you can throw away.",
 	"settings_agents_agent_args_description": "Flags added every time {label} starts, for example --model opus.",
 	"settings_agents_agent_args_label": "Extra arguments for {label}",
 	"settings_agents_agent_arguments": "Arguments",

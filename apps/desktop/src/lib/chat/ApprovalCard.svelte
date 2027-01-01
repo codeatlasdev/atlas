@@ -14,6 +14,7 @@
 	import MessageText from "./MessageText.svelte";
 	import type { ApprovalItem } from "./model.ts";
 	import Receipt from "./Receipt.svelte";
+	import { risksOf, type Risk } from "./risk.ts";
 	import { toolName } from "./tools.ts";
 	import { answererName, duration } from "./words.ts";
 	import { tickWhile } from "./tick.svelte.ts";
@@ -170,6 +171,18 @@
 			.map((line) => escapeUnseen(line))
 			.join("\n"),
 	);
+	const RISKS: Record<Risk, () => string> = {
+		force: m.chat_decision_force_risk,
+		delete: m.chat_decision_risk_delete,
+		discard: m.chat_decision_risk_discard,
+		download: m.chat_decision_risk_download,
+		admin: m.chat_decision_risk_admin,
+		push: m.chat_decision_risk_push,
+	};
+	/** What the title does not say already. */
+	const risks = $derived(
+		act.kind === "run" ? risksOf(act.command) : act.kind === "push" && act.force ? (["force"] as const) : [],
+	);
 	const cut = (whole: string) => beginning(whole).length < whole.length;
 	const clipped = $derived(cut(text) || cut(more));
 	const partial = $derived(act.kind === "plan" && held?.plan_partial === true);
@@ -205,7 +218,7 @@
 		<div class="thing">
 			{#if act.kind === "push" || act.kind === "delete" || act.kind === "run"}
 				<pre class="ca-selectable">{shownText}</pre>
-				{#if act.kind === "push" && act.force}<p class="risk">{m.chat_decision_force_risk()}</p>{/if}
+				{#each risks as risk (risk)}<p class="risk">{RISKS[risk]()}</p>{/each}
 			{:else if act.kind === "files"}
 				{#each act.changes as change (change.full)}
 					{#if act.changes.length > 1}<div class="path" title={seen(change.full)}>

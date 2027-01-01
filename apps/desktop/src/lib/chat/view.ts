@@ -177,7 +177,9 @@ export type Block =
 	| { kind: "error"; key: string; error: NonNullable<TurnInput["error"]> };
 
 export type Header =
-	{ state: "working"; since?: number } | { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
+	| { state: "working"; since?: number }
+	| { state: "away" }
+	| { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
 
 /** `files`: what the turn changed so far. */
 export type Live = { files?: FileTotal } & (
@@ -669,7 +671,9 @@ function headerOf(turn: Turn | undefined, phase: Phase | undefined, offline: boo
 	if (!isSettled(phase))
 		return phase === "unknown"
 			? undefined
-			: { state: "working", ...(startedAt && !offline ? { since: startedAt } : {}) };
+			: offline
+				? { state: "away" }
+				: { state: "working", ...(startedAt ? { since: startedAt } : {}) };
 	const state = phase === "done" ? "worked" : phase === "failed" ? "failed" : "stopped";
 	// No duration when either end was not seen.
 	const ms = startedAt && endedAt ? Math.max(0, endedAt - startedAt) : undefined;

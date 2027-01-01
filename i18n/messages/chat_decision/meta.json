@@ -4,6 +4,8 @@
 	"chat_decision_allow_unseen_rest": "Allow button of a long command not all opened",
 	"chat_decision_approve": "Button that approves a plan",
 	"chat_decision_approve_unseen_plan": "Approve button of a plan of which only the beginning is shown",
+	"chat_decision_box_follows": "Placeholder of the message box while a call waits and the engine takes no reason: the words say no and go as the next message",
+	"chat_decision_box_reason": "Placeholder of the message box while a call waits and the engine takes the reason of a no",
 	"chat_decision_change_many": "Title: several files change; count is 2 or more (i18n-allow pt-zero: only for 2+, ApprovalCard.titleOf)",
 	"chat_decision_changes": "Button that sends a plan back with words",
 	"chat_decision_delete": "Title: a file or folder is deleted",
@@ -32,6 +34,11 @@
 	"chat_decision_receipt_you": "Receipt of the person's own no; tool is the command or tool",
 	"chat_decision_region": "Accessible name of the area above the message box",
 	"chat_decision_review": "Confirmation step of several questions",
+	"chat_decision_risk_admin": "Warning on an approval card",
+	"chat_decision_risk_delete": "Warning on an approval card",
+	"chat_decision_risk_discard": "Warning on an approval card",
+	"chat_decision_risk_download": "Warning on an approval card",
+	"chat_decision_risk_push": "Warning on an approval card",
 	"chat_decision_rule_domain": "What the grant for this session covers",
 	"chat_decision_rule_every": "What the grant for this session covers",
 	"chat_decision_rule_exact": "What the grant for this session covers",
@@ -48,5 +55,6 @@
 	"chat_decision_show_rest": "Opens the rest of a long command",
 	"chat_decision_skip": "Button under a question of the agent: the question is closed and the agent goes on",
 	"chat_decision_web": "Title: a web address is opened",
-	"chat_decision_write": "Title: a file is written whole"
+	"chat_decision_write": "Title: a file is written whole",
+	"chat_decision_yes_button": "Under the message box when what is written under a held call begins like a yes"
 }

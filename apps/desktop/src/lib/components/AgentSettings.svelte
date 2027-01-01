@@ -168,8 +168,8 @@
 			size="sm"
 			value={permissions}
 			items={[
-				{ value: "manual", label: m.settings_agents_agent_approval_ask() },
-				{ value: "yolo", label: m.settings_agents_agent_approval_auto() },
+				{ value: "manual", label: m.chat_mode_ask() },
+				{ value: "yolo", label: m.crew_permission_mode_bypass() },
 			]}
 			onchange={(v) => {
 				permissions = v;

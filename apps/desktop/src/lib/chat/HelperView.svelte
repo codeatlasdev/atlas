@@ -26,6 +26,7 @@
 		tell,
 		passOn,
 		onopen,
+		onstop,
 		onback,
 	}: {
 		run: HelperRun;
@@ -40,6 +41,7 @@
 		/** To the main agent. */
 		passOn: (text: string) => Promise<"given" | "queued" | "stuck">;
 		onopen: (id: string) => void;
+		onstop?: ((child: HelperRun["child"]) => void) | undefined;
 		onback: () => void;
 	} = $props();
 
@@ -122,6 +124,11 @@
 		{/if}
 		<span class="state" data-state={child.state}>{childState(child.state)}</span>
 		{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
+		{#if alive && onstop && !offline}
+			<Button size="sm" variant="outlined" tone="neutral" onclick={() => onstop(child)}
+				>{m.chat_stop()}</Button
+			>
+		{/if}
 	</header>
 	{#key child.id}
 		<Thread turns={[run.turn]} {options} actions={{ openChild: (c) => onopen(c.id) }} fromTop />

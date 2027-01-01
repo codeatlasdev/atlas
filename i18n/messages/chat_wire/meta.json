@@ -13,6 +13,7 @@
 	"chat_wire_folder_not_trusted": "Failure of a project chat (chat.folder_not_trusted)",
 	"chat_wire_forbidden": "Failure of a project chat (chat.forbidden)",
 	"chat_wire_helper_limit": "Failure of a project chat (chat.helper_limit)",
+	"chat_wire_last_seen_working": "Header of a turn, and title of a list of tasks, whose computer does not answer now",
 	"chat_wire_not_queued": "Failure of a project chat (chat.not_queued)",
 	"chat_wire_picture_gone": "Failure of a project chat (chat.picture_gone)",
 	"chat_wire_record_newer": {

@@ -61,6 +61,14 @@ impl Row {
         self.pty.clone().or_else(|| self.conversation.clone())
     }
 
+    /// What it is as a member of a channel.
+    pub(crate) fn item(&self) -> String {
+        match &self.crewmate {
+            Some(id) => format!("crewmate:local/{id}"),
+            None => self.key.clone(),
+        }
+    }
+
     pub(crate) fn wire(&self, computer: &str, you: bool) -> Value {
         let kind = if self.crewmate.is_some() {
             "crewmate"
@@ -68,10 +76,14 @@ impl Row {
             "agent"
         };
         let mut row = json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
-            "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(),
+            "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(), "item": self.item(),
             "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you});
         if let Some(needs) = self.needs {
             row["needs"] = needs.into();
+        }
+        // The main checkout, as a channel names its project; only this computer's folders are here to look at.
+        if self.far.is_none() && !self.cwd.is_empty() {
+            row["project"] = json!(crate::folders::project_of(self.cwd.as_ref()));
         }
         row
     }

@@ -20,6 +20,8 @@ use super::{error, feed, record};
 use crate::protocol::PUSH_CHAT;
 use crate::server::Hub;
 
+/// How long the rest of its answers have once its models came.
+const LAST: Duration = Duration::from_secs(3);
 /// How long what an engine said for a folder is taken as it is: its settings are files a person edits.
 const FRESH_MS: u64 = 15_000;
 /// The most answers for folders that are remembered.
@@ -303,7 +305,17 @@ async fn probe(adapter: &dyn adapter::Adapter, program: &Path, folder: &Path) ->
             if driver.told() {
                 return Ok(());
             }
-            match news.recv().await {
+            // An older engine may not know the last question: its models are not held back by it.
+            let listed = !driver.options().models.is_empty();
+            let wait = if listed { LAST } else { PROBE };
+            let Ok(next) = tokio::time::timeout(wait, news.recv()).await else {
+                return if listed {
+                    Ok(())
+                } else {
+                    Err("it did not answer".into())
+                };
+            };
+            match next {
                 Some(News::Line(line)) if listing => printed.push_str(&line),
                 Some(News::Line(line)) => {
                     if let Ok(frame) = serde_json::from_str(&line) {
@@ -318,12 +330,7 @@ async fn probe(adapter: &dyn adapter::Adapter, program: &Path, folder: &Path) ->
         }
     });
     let (answer, settings) = tokio::join!(asked, settings);
-    let answer = match answer {
-        Ok(answer) => answer,
-        // One question it never answers does not hide its models.
-        Err(_) if !driver.options().models.is_empty() => Ok(()),
-        Err(_) => Err("it did not answer".into()),
-    };
+    let answer = answer.unwrap_or_else(|_| Err("it did not answer".into()));
     let at = feed::now().as_millis() as u64;
     let value = match answer {
         Err(why) => json!({"status": "failed", "why": why, "fetched_ms": at}),

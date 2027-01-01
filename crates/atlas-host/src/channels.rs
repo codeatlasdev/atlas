@@ -95,7 +95,10 @@ pub enum Cmd {
         add: Option<Vec<String>>,
     },
     /// The agent that calls leaves the channel.
-    ChannelLeave { id: String },
+    ChannelLeave {
+        /// Which one.
+        id: String,
+    },
     ChannelDelete {
         /// Which one.
         id: String,

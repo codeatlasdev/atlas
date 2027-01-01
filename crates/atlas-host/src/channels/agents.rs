@@ -37,7 +37,7 @@ impl Me {
                 "Atlas cannot tell which agent this is",
             )
         })?;
-        let item = item(&row);
+        let item = row.item();
         Ok(Self { row, item, open })
     }
 
@@ -69,14 +69,6 @@ impl Me {
     }
 }
 
-/// The item a member of the directory is in a channel.
-fn item(row: &Row) -> String {
-    match &row.crewmate {
-        Some(id) => format!("crewmate:local/{id}"),
-        None => row.key.clone(),
-    }
-}
-
 /// The mail's key of an item.
 fn key_of(item: &str) -> String {
     match item
@@ -96,7 +88,7 @@ pub(super) fn item_of(hub: &Hub, who: &str) -> Result<String, Failure> {
     {
         return Ok(who.to_string());
     }
-    crate::mail::named(hub, who).map(|row| item(&row))
+    crate::mail::named(hub, who).map(|row| row.item())
 }
 
 /// The channel commands as the agent `by` sends them.

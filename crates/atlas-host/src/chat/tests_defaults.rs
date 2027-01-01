@@ -199,3 +199,17 @@ fn a_model_named_by_its_id_gets_the_name_people_use() {
         assert_eq!(named(other, "as said"), "as said", "{other}");
     }
 }
+
+// A claude from before `get_settings` said nothing to it: its models came after the whole wait for an answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_does_not_know_the_last_question_still_says_its_models_soon() {
+    let rig = rig();
+    let old = FAKE.replace(r#"v.request?.subtype === "get_settings""#, "false");
+    assert_ne!(old, FAKE);
+    std::fs::write(rig.path("fake.cjs"), old).unwrap();
+    let asked = std::time::Instant::now();
+    let claude = answers(&rig, None).await["claude"].clone();
+    assert!(asked.elapsed() < std::time::Duration::from_secs(8));
+    assert_eq!(claude["default"]["model"], Value::Null, "{claude}");
+    assert_eq!(claude["models"].as_array().unwrap().len(), 2);
+}

@@ -4,6 +4,7 @@
 	import { Check } from "@lucide/svelte";
 	import { SvelteSet } from "svelte/reactivity";
 	import { dedupeBy } from "#lib/dedupe.ts";
+	import { hostCall } from "#lib/host.ts";
 	import { chatItem, crewItem } from "#lib/folders/folders.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crewOf, loadOrigins } from "#lib/place/origins.svelte.ts";
@@ -12,6 +13,16 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { channels } from "./channels.svelte.ts";
 	import Face from "./Face.svelte";
+	import { paneOf } from "./route.ts";
+
+	/** A row of hostd's `agents`, as `atlas agent ls` shows it; `project` is the root a channel names. */
+	interface LiveAgent {
+		item?: string;
+		name: string;
+		engine: string;
+		project?: string;
+		worktree?: string | null;
+	}
 
 	const ask = $derived(channels.creating);
 	let name = $state("");
@@ -30,14 +41,48 @@
 	});
 
 	const project = $derived(store.projects.find((p) => p.root === ask?.project));
-	/** Who is in it already, the chats open in the project, then its crewmates. */
+	const open = $derived(project ? openAgents().filter((a) => a.repoId === project.id) : []);
+	/** Every live terminal agent of this computer, as hostd lists them: also the ones no tab of this window shows. */
+	let live = $state.raw<LiveAgent[]>([]);
+	$effect(() => {
+		if (!ask) return;
+		void hostCall<{ agents?: LiveAgent[] }>("agents", {}).then(
+			(r) => (live = r?.agents ?? []),
+			() => {},
+		);
+	});
+	const listed = $derived(
+		live.flatMap((a) =>
+			a.item && paneOf(a.item) !== undefined && a.project === ask?.project
+				? [{ item: a.item, name: a.name, agent: a.engine, worktree: a.worktree }]
+				: [],
+		),
+	);
+	/** Which branch or folder each terminal agent works in, by its member id. */
+	const places = $derived(
+		new Map<string, string | null | undefined>([
+			...listed.map((a) => [a.item, a.worktree] as const),
+			...open
+				.filter((a) => a.tab.kind !== "chat")
+				.map((a) => [`pane:${a.tab.id}:${a.agent}`, a.branch] as const),
+		]),
+	);
+	const where = (item: string) =>
+		paneOf(item) === undefined
+			? undefined
+			: [m.channels_state_terminal(), places.get(item)].filter(Boolean).join(" · ");
+	/** Who is in it already, the chats and terminal agents open in the project, then its crewmates. */
 	const choices = $derived.by(() => {
 		if (!project) return [];
-		const chats = openAgents().flatMap((a) =>
-			a.repoId === project.id && a.tab.conversation
-				? [{ item: chatItem(a.tab.conversation), name: a.name, agent: a.agent }]
-				: [],
-		);
+		const agents = open.flatMap((a) => {
+			const item =
+				a.tab.kind !== "chat"
+					? `pane:${a.tab.id}:${a.agent}`
+					: a.tab.conversation
+						? chatItem(a.tab.conversation)
+						: undefined;
+			return item ? [{ item, name: a.name, agent: a.agent }] : [];
+		});
 		const here = new Set(crewOf(project).crewmates.map((x) => `${x.hostKey}/${x.id}`));
 		const mates = crew.activeCrewmates
 			.filter((e) => here.has(`${e.hostKey}/${e.crewmate.id}`))
@@ -46,7 +91,7 @@
 				name: e.crewmate.name,
 				agent: e.crewmate.agent,
 			}));
-		return dedupeBy([...(ask?.members ?? []), ...chats, ...mates], (x) => x.item);
+		return dedupeBy([...(ask?.members ?? []), ...agents, ...listed, ...mates], (x) => x.item);
 	});
 	const chosen = $derived(choices.filter((x) => picked.has(x.item)));
 	const ready = $derived(!!name.trim() && chosen.length > 0 && chosen.length <= 8 && !busy);
@@ -89,6 +134,7 @@
 					>
 						<Face item={x.item} agent={x.agent} size={24} />
 						<span>{x.name}</span>
+						{#if where(x.item)}<small>{where(x.item)}</small>{/if}
 						{#if on}<Check size={14} aria-hidden="true" />{/if}
 					</button>
 				{/each}
@@ -139,6 +185,15 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	small {
+		flex: none;
+		max-width: 45%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
 	}
 	.none {
 		margin: 12px 0 0;

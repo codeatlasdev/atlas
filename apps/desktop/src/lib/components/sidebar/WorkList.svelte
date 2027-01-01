@@ -39,7 +39,7 @@
 	</div>
 {:else if empty}
 	<button class="start side-row" onclick={() => startConversation(repoId)}>
-		<MessageSquarePlus size={13} aria-hidden="true" />
+		<MessageSquarePlus size={14} aria-hidden="true" />
 		<span>{m.sidebar_work_start()}</span>
 	</button>
 {/if}

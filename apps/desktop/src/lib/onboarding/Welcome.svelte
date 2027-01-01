@@ -68,8 +68,8 @@
 					<h1>{m.onboarding_welcome_title()}</h1>
 					<p>{m.onboarding_welcome_body()}</p>
 					<div class="actions">
-						<Button size="lg" data-testid={ACTIONS.scan} onclick={() => void w.scan()}>
-							{#snippet leading()}<Search size={16} />{/snippet}
+						<Button data-testid={ACTIONS.scan} onclick={() => void w.scan()}>
+							{#snippet leading()}<Search size={14} />{/snippet}
 							{m.onboarding_phases_find_my_projects()}
 						</Button>
 						{@render folder(ACTIONS.addFolder)}
@@ -94,11 +94,11 @@
 					<h1>{m.onboarding_phases_no_projects_found_yet()}</h1>
 					<p>{m.onboarding_phases_point_at_folder()}</p>
 					<div class="actions">
-						<Button size="lg" data-testid={ACTIONS.init} onclick={() => void w.addFolder()}>
-							{#snippet leading()}<FolderOpen size={16} />{/snippet}
+						<Button data-testid={ACTIONS.init} onclick={() => void w.addFolder()}>
+							{#snippet leading()}<FolderOpen size={14} />{/snippet}
 							{m.onboarding_phases_choose_a_project_folder()}
 						</Button>
-						<Button size="lg" variant="ghost" tone="neutral" onclick={() => void w.scan()}>
+						<Button variant="ghost" tone="neutral" onclick={() => void w.scan()}>
 							{m.onboarding_phases_scan_again()}
 						</Button>
 					</div>
@@ -120,14 +120,13 @@
 					</ul>
 					<div class="actions">
 						<Button
-							size="lg"
 							data-testid={ACTIONS.add}
 							disabled={!w.chosen.length}
 							loading={w.adding}
 							onclick={() => void w.addChosen()}
 						>
 							{m.onboarding_results_add({ count: w.chosen.length })}
-							{#snippet trailing()}<ArrowRight size={16} />{/snippet}
+							{#snippet trailing()}<ArrowRight size={14} />{/snippet}
 						</Button>
 						{@render folder(undefined)}
 					</div>
@@ -168,12 +167,12 @@
 					</div>
 					<div class="actions">
 						{#if listed.length}
-							<Button size="lg" data-testid={ACTIONS.finish} onclick={() => void begin()}>
+							<Button data-testid={ACTIONS.finish} onclick={() => void begin()}>
 								{m.onboarding_agent_begin()}
-								{#snippet trailing()}<ArrowRight size={16} />{/snippet}
+								{#snippet trailing()}<ArrowRight size={14} />{/snippet}
 							</Button>
 						{:else if !looking}
-							<Button size="lg" onclick={() => void look(true)}>{m.onboarding_agent_check()}</Button>
+							<Button onclick={() => void look(true)}>{m.onboarding_agent_check()}</Button>
 						{/if}
 					</div>
 				{/if}
@@ -191,8 +190,8 @@
 </div>
 
 {#snippet folder(id: string | undefined)}
-	<Button size="lg" variant="ghost" tone="neutral" data-testid={id} onclick={() => void w.addFolder()}>
-		{#snippet leading()}<FolderOpen size={16} />{/snippet}
+	<Button variant="ghost" tone="neutral" data-testid={id} onclick={() => void w.addFolder()}>
+		{#snippet leading()}<FolderOpen size={14} />{/snippet}
 		{m.onboarding_phases_add_a_folder()}
 	</Button>
 {/snippet}

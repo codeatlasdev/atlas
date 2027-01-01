@@ -212,7 +212,7 @@
 						aria-label={hideLabel}
 						onclick={toggleSidebar}
 					>
-						{#if docks.sidebar}<PanelLeftClose size={15} />{:else}<Pin size={14} />{/if}
+						{#if docks.sidebar}<PanelLeftClose size={14} />{:else}<Pin size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>
@@ -227,7 +227,7 @@
 						disabled={refreshing}
 						onclick={refresh}
 					>
-						{#if refreshing}<Spinner size={13} />{:else}<RefreshCw size={14} />{/if}
+						{#if refreshing}<Spinner size={14} />{:else}<RefreshCw size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>

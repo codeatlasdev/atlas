@@ -2,16 +2,8 @@
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onMount, tick, untrack } from "svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import {
-		Button,
-		DropdownMenu,
-		DropdownMenuItem,
-		RadioGroup,
-		Spinner,
-		TextArea,
-		toast,
-	} from "@codeatlasdev/ui";
-	import { Plus, Minus, Undo2, Sparkles, Ellipsis, GitPullRequest, Square, RefreshCw } from "@lucide/svelte";
+	import { Button, RadioGroup, Spinner, TextArea, toast } from "@codeatlasdev/ui";
+	import { Plus, Minus, Undo2, Sparkles, GitPullRequest, Square, RefreshCw } from "@lucide/svelte";
 	import { git, errText, type GitEntry, type GitStatus } from "#lib/api.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -39,6 +31,7 @@
 	import PathText from "./PathText.svelte";
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
 	import NotRepoState from "./NotRepoState.svelte";
+	import SourceMenu from "./SourceMenu.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import ArtNote from "#lib/art/ArtNote.svelte";
 	import { operationText } from "#lib/gitText.ts";
@@ -364,33 +357,12 @@
 			{#if silent}<span class="dim" role="status">{silent()}</span>{/if}
 			{#if st?.base && st.base !== "HEAD"}<span class="dim">→ {st.base}</span>{/if}
 			{#if st?.vs_base}<span class="dim">↑{st.vs_base.ahead} ↓{st.vs_base.behind}</span>{/if}
-			<DropdownMenu align="end">
-				{#snippet trigger()}<span class="more"><Ellipsis size={13} /></span>{/snippet}
-				<DropdownMenuItem disabled={!!busy} onclick={() => commit(true)}>
-					{m.git_source_control_amend_last_commit()}
-				</DropdownMenuItem>
-				<DropdownMenuItem disabled={!!busy} onclick={() => run("pull", ["pull", "--rebase"])}>
-					{m.git_source_control_pull_rebase()}
-				</DropdownMenuItem>
-				<DropdownMenuItem disabled={!!busy} onclick={() => run("push", ["push"])}>
-					{m.git_source_control_push()}
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					variant="destructive"
-					disabled={!!busy}
-					onclick={async () =>
-						(await confirmDialog(m.git_commit_force_push_title(), {
-							description: m.git_commit_force_push_body(),
-							confirmLabel: m.git_commit_force_push_confirm(),
-							destructive: true,
-						})) && run("push", ["push", "--force-with-lease"])}
-				>
-					{m.git_source_control_force_push_with_lease()}
-				</DropdownMenuItem>
-				<DropdownMenuItem onclick={() => openDiff(worktreeId)}>
-					{m.shell_commands_open_diff()}
-				</DropdownMenuItem>
-			</DropdownMenu>
+			<SourceMenu
+				busy={!!busy}
+				onamend={() => commit(true)}
+				onrun={run}
+				ondiff={() => openDiff(worktreeId)}
+			/>
 		</div>
 
 		{#if statusError && !silent}
@@ -404,6 +376,7 @@
 				<div class="row-btns">
 					<Button
 						size="sm"
+						variant="outlined"
 						onclick={() =>
 							toAgent(
 								// i18n-ignore: the prompt an agent reads
@@ -428,6 +401,7 @@
 			<TextArea
 				bind:value={() => message, (v) => commitMessages.write(worktreeId, { message: v })}
 				placeholder={m.git_commit_message_placeholder({ key: kbd("cmd-enter") })}
+				aria-label={m.git_commit_message_placeholder({ key: kbd("cmd-enter") })}
 				rows={3}
 			/>
 			{#if gen.phase === "running"}
@@ -460,31 +434,34 @@
 					{#snippet leading()}{#if busy && busy !== "ai"}<Spinner size={12} />{/if}{/snippet}
 					{primaryLabel}
 				</Button>
-				{#if hint.show}
-					{#if gen.phase === "running"}
-						<Button size="sm" variant="ghost" onclick={() => commitMessages.cancel(worktreeId)}>
-							{#snippet leading()}<Square size={12} />{/snippet}
-							{m.git_source_control_stop()}
-						</Button>
-					{:else}
-						<Button
-							size="sm"
-							variant="ghost"
-							title={staged.length ? m.git_commit_write_from_staged() : m.git_commit_write_from_all()}
-							data-tour="commit-ai"
-							onclick={() => commitMessages.generate(worktreeId, instruction)}
-						>
-							{#snippet leading()}{#if message.trim() && gen.agent}<RefreshCw size={12} />{:else}<Sparkles
-										size={12}
-									/>{/if}{/snippet}
-							{message.trim() && gen.agent ? m.git_commit_regenerate() : m.git_commit_generate()}
-						</Button>
+				<!-- After the status: the first button's words, and so its width, are only known then. -->
+				{#if st}
+					{#if hint.show}
+						{#if gen.phase === "running"}
+							<Button size="sm" variant="ghost" onclick={() => commitMessages.cancel(worktreeId)}>
+								{#snippet leading()}<Square size={12} />{/snippet}
+								{m.git_source_control_stop()}
+							</Button>
+						{:else}
+							<Button
+								size="sm"
+								variant="ghost"
+								title={staged.length ? m.git_commit_write_from_staged() : m.git_commit_write_from_all()}
+								data-tour="commit-ai"
+								onclick={() => commitMessages.generate(worktreeId, instruction)}
+							>
+								{#snippet leading()}{#if message.trim() && gen.agent}<RefreshCw size={12} />{:else}<Sparkles
+											size={12}
+										/>{/if}{/snippet}
+								{message.trim() && gen.agent ? m.git_commit_regenerate() : m.git_commit_generate()}
+							</Button>
+						{/if}
 					{/if}
+					<Button size="sm" variant="ghost" onclick={() => pr.openCreate(worktreeId)}>
+						{#snippet leading()}<GitPullRequest size={12} />{/snippet}
+						{m.git_source_control_pr()}
+					</Button>
 				{/if}
-				<Button size="sm" variant="ghost" onclick={() => pr.openCreate(worktreeId)}>
-					{#snippet leading()}<GitPullRequest size={12} />{/snippet}
-					{m.git_source_control_pr()}
-				</Button>
 			</div>
 		</div>
 
@@ -670,10 +647,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	.more {
-		margin-left: auto;
-		display: inline-flex;
 	}
 	.msg,
 	.who,

@@ -54,7 +54,7 @@
 			max={1440}
 			bind:value
 		/>
-		<Button size="sm" disabled={busy || !writes.length} onclick={() => void save()}>
+		<Button variant="outlined" size="sm" disabled={busy || !writes.length} onclick={() => void save()}>
 			{m.common_action_save()}
 		</Button>
 		<Button size="sm" variant="ghost" disabled={busy} onclick={() => (sections = undefined)}>

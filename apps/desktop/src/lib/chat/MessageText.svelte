@@ -269,7 +269,8 @@
 		overflow-x: auto;
 		border-radius: 10px;
 		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
+		/* The editor's background: the theme guarantees every syntax colour reads on it. */
+		background: var(--ca-surface-base);
 		line-height: 1.55;
 	}
 	.md-result :global(pre.code code) {

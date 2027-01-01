@@ -2,12 +2,12 @@
 	"crew_agui_endpoint_address": "Endereço",
 	"crew_agui_endpoint_apply": "Aplicar",
 	"crew_agui_endpoint_cleartext": "Este endpoint fala HTTP simples: os tokens dele cruzam a rede sem criptografia. Coloque um proxy HTTPS na frente.",
-	"crew_agui_endpoint_description": "Permite que clientes AG-UI iniciem e acompanhem execuções dos crewmates com um token. Desligado até você ligar.",
+	"crew_agui_endpoint_description": "Permite que clientes AG-UI executem crewmates com um token.",
 	"crew_agui_endpoint_listening": "Escutando em {addr}",
 	"crew_agui_endpoint_port": "Porta",
 	"crew_agui_endpoint_remote": "Permitir outros computadores",
 	"crew_agui_endpoint_serve": "Servir execuções dos crewmates por AG-UI",
-	"crew_agui_endpoint_serve_hint": "Escuta no endereço abaixo, na máquina que executa o crew. Coloque seu proxy HTTPS na frente.",
+	"crew_agui_endpoint_serve_hint": "Coloque seu proxy HTTPS na frente deste endereço.",
 	"crew_agui_endpoint_stopped": "Não está escutando",
 	"crew_agui_endpoint_title": "Endpoint AG-UI",
 	"crew_agui_engine_hint": "O trabalho deste crewmate roda num agente em outro lugar. O hostd vê as chamadas que ele faz, mas não consegue retê-las; as ferramentas que o hostd oferece passam pelas suas regras.",
@@ -35,7 +35,7 @@
 	"crew_agui_token_secret": "Copie este token agora: ele não aparece de novo.",
 	"crew_agui_token_trusted": "Confiável",
 	"crew_agui_token_trusted_hint": "As execuções que ele inicia contam como sua automação. Sem isso, toda chamada dessas execuções espera por você.",
-	"crew_agui_tokens_hint": "Todo cliente precisa de um token. O segredo de um token aparece uma única vez, quando você o cria.",
+	"crew_agui_tokens_hint": "O segredo de um token aparece uma única vez.",
 	"crew_agui_tokens_none": "Nenhum token ainda.",
 	"crew_agui_tokens_title": "Tokens"
 }

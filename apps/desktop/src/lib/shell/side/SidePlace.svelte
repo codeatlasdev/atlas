@@ -41,7 +41,7 @@
 		gap: 9px;
 		min-width: 0;
 		width: 100%;
-		height: 30px;
+		height: 28px;
 		padding: 0 8px;
 		border: 0;
 		background: none;

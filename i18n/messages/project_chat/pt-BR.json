@@ -22,7 +22,7 @@
 	"project_chat_open_last": "Abrir o último chat com agente",
 	"project_chat_open_terminal": "Abrir no terminal",
 	"project_chat_opens_as": "{agent} abre como",
-	"project_chat_opens_description": "Como uma nova sessão deste agente abre. O menu Nova aba tem os dois.",
+	"project_chat_opens_description": "O menu Nova aba tem os dois.",
 	"project_chat_parent": "Voltar a quem iniciou",
 	"project_chat_parent_about": "Este chat é ajudante de outro",
 	"project_chat_place_project": "Projeto em que este chat trabalha",

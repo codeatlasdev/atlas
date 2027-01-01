@@ -19,7 +19,7 @@
 	.group {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 6px;
 	}
 	header {
 		padding: 0 2px;
@@ -38,7 +38,7 @@
 		color: var(--ca-text-secondary);
 	}
 	.card {
-		border-radius: 12px;
+		border-radius: 10px;
 		border: 0.5px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-raised);
 	}

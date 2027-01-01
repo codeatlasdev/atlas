@@ -83,64 +83,64 @@
 
 {#if kind === "crewmate" || kind === "person"}
 	<button class="plus" aria-label={label} onclick={() => void (kind === "crewmate" ? crewmate() : person())}>
-		<Plus size={13} />
+		<Plus size={14} />
 	</button>
 {:else}
 	<DropdownMenu align="start">
 		{#snippet triggerChild(props)}
 			<button {...props} class="plus" class:main={kind === "all"} class:worded aria-label={label}>
-				<Plus size={13} />
+				<Plus size={14} />
 				{#if worded}{m.common_action_add()}{/if}
 			</button>
 		{/snippet}
 		{#if kind === "all"}
 			<DropdownMenuItem onclick={() => void crewmate()}>
-				{#snippet icon()}<UserPlus size={13} />{/snippet}
+				{#snippet icon()}<UserPlus size={14} />{/snippet}
 				{m.crew_workspace_sidebar_header_new_crewmate()}
 			</DropdownMenuItem>
 			<DropdownMenuSeparator />
 		{/if}
 		<DropdownMenuItem onclick={() => start("atlas::NewAgentSession")}>
-			{#snippet icon()}<Bot size={13} />{/snippet}
+			{#snippet icon()}<Bot size={14} />{/snippet}
 			{m.shell_commands_new_agent_session()}
 		</DropdownMenuItem>
 		<!-- A chat runs on this computer: a project over SSH has none to offer. -->
 		{#if !project.host}
 			<DropdownMenuItem onclick={() => start("atlas::NewAgentChat")}>
-				{#snippet icon()}<MessageSquarePlus size={13} />{/snippet}
+				{#snippet icon()}<MessageSquarePlus size={14} />{/snippet}
 				{m.project_chat_new()}
 			</DropdownMenuItem>
 		{/if}
 		<DropdownMenuItem onclick={() => start("workspace::NewTerminal")}>
-			{#snippet icon()}<SquareTerminal size={13} />{/snippet}
+			{#snippet icon()}<SquareTerminal size={14} />{/snippet}
 			{m.shell_commands_new_terminal()}
 		</DropdownMenuItem>
 		{#if project.kind !== "folder"}
 			<DropdownMenuItem onclick={() => (worktrees.newDialog = { open: true, repoId: project.id })}>
-				{#snippet icon()}<GitBranchPlus size={13} />{/snippet}
+				{#snippet icon()}<GitBranchPlus size={14} />{/snippet}
 				{m.shell_commands_new_worktree()}
 			</DropdownMenuItem>
 		{/if}
 		{#if !project.host && channels.supported}
 			<DropdownMenuItem onclick={() => channels.create(project.root)}>
-				{#snippet icon()}<Hash size={13} />{/snippet}
+				{#snippet icon()}<Hash size={14} />{/snippet}
 				{m.channels_new()}
 			</DropdownMenuItem>
 		{/if}
 		{#if !project.host && folders.supported}
 			<DropdownMenuItem onclick={() => void folders.create(project.root)}>
-				{#snippet icon()}<FolderPlus size={13} />{/snippet}
+				{#snippet icon()}<FolderPlus size={14} />{/snippet}
 				{m.folders_new()}
 			</DropdownMenuItem>
 		{/if}
 		{#if kind === "all"}
 			<DropdownMenuSeparator />
 			<DropdownMenuItem onclick={() => void computer()}>
-				{#snippet icon()}<Server size={13} />{/snippet}
+				{#snippet icon()}<Server size={14} />{/snippet}
 				{m.crew_workspace_sidebar_footer_add_a_crew_server()}
 			</DropdownMenuItem>
 			<DropdownMenuItem onclick={() => void person()}>
-				{#snippet icon()}<Users size={13} />{/snippet}
+				{#snippet icon()}<Users size={14} />{/snippet}
 				{m.place_add_person()}
 			</DropdownMenuItem>
 		{/if}
@@ -153,8 +153,8 @@
 		flex: none;
 		align-items: center;
 		justify-content: center;
-		width: 20px;
-		height: 20px;
+		width: 24px;
+		height: 24px;
 		padding: 0;
 		border: 0;
 		border-radius: 6px;
@@ -162,14 +162,12 @@
 		color: var(--ca-text-secondary);
 	}
 	.plus.main {
-		width: 22px;
-		height: 22px;
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
 	.plus.worded {
 		width: auto;
-		height: 26px;
+		height: 28px;
 		gap: 5px;
 		padding: 0 9px 0 7px;
 		font: inherit;

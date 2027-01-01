@@ -12,12 +12,10 @@
 	},
 	"settings_general_workspace_cleanup_merged": "Option of the automatic worktree cleanup control: remove a worktree once its pull request is merged.",
 	"settings_general_workspace_custom_prefix": "label prop of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
-	"settings_general_workspace_days_without_agent_activity_before": "description prop (help line) of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_delete_selected": "Button label in the <Button> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_group_by_repository": "label prop of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review. i18n-allow glossary:group (the verb, 'Agrupar', not a crew group)",
 	"settings_general_workspace_idle_for_days": "label prop of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_linked_worktrees": "label prop of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
-	"settings_general_workspace_linked_worktrees_take_disk_space": "description prop (help line) of a <Group> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_new_worktrees": "Tooltip (title attribute) of a <Group> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_no_linked_worktrees_yet_create": "Paragraph in a <p> element, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_prefix_custom": "Option of the branch name prefix control: a prefix the person types.",
@@ -30,8 +28,6 @@
 	"settings_general_workspace_state_clean": "Git state of a worktree in the cleanup list.",
 	"settings_general_workspace_state_dirty": "Git state of a worktree in the cleanup list.",
 	"settings_general_workspace_team": "Placeholder of the field of a <TextInput> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
-	"settings_general_workspace_text_to_put_before_each": "description prop (help line) of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
-	"settings_general_workspace_tick_the_ones_you_no": "description prop (help line) of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_where_atlas_creates_checkouts_leave": "description prop (help line) of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review.",
 	"settings_general_workspace_worktree_folder": "label prop of a <Row> component, in WorkspaceSettings (apps/desktop/src/lib/components/WorkspaceSettings.svelte). Extracted by i18n:extract: refine this description on review."
 }

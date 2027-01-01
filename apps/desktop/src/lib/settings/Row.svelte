@@ -50,7 +50,7 @@
 
 <style>
 	.row {
-		padding: 13px 16px;
+		padding: 9px 12px;
 		min-width: 0;
 	}
 	.main {
@@ -58,7 +58,7 @@
 		align-items: center;
 		justify-content: space-between;
 		flex-wrap: wrap;
-		gap: 10px 24px;
+		gap: 8px 16px;
 	}
 	/* The icon and the text are one group: the free width of the row goes between the group and the control, never
 	   between an icon and the name it belongs to. */
@@ -94,7 +94,7 @@
 	.text {
 		display: flex;
 		flex-direction: column;
-		gap: 3px;
+		gap: 2px;
 		flex: 0 1 auto;
 		min-width: 0;
 		max-width: 62ch;
@@ -133,7 +133,7 @@
 		justify-content: flex-start;
 	}
 	.below {
-		margin-top: 10px;
+		margin-top: 8px;
 	}
 	/* Its content is often conditional: nothing to say takes no room. */
 	.below:not(:has(*)) {

@@ -27,7 +27,7 @@
 					aria-label={m.sidebar_footer_settings()}
 					onclick={() => updates.show(ws.view === "crew" ? "crew" : undefined)}
 				>
-					<Settings size={15} />
+					<Settings size={14} />
 				</button>
 			{/snippet}
 		</Tip>
@@ -53,7 +53,7 @@
 		flex: none;
 		place-items: center;
 		width: 30px;
-		height: 30px;
+		height: 28px;
 		margin-left: auto;
 		padding: 0;
 		border: 0;

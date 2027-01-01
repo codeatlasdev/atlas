@@ -149,6 +149,24 @@ void main() {
       expect(state.options.models.map((m) => m.id), ['default', 'opus']);
     });
 
+    test('the model in use is found by the name the engine reports it by', () {
+      final options = ChatOptions.fromJson({
+        'model': 'claude-opus-5-6',
+        'efforts': ['low'],
+        'models': [
+          {'id': 'default', 'label': 'Default', 'resolved': 'claude-opus-5-6'},
+          {
+            'id': 'opus',
+            'label': 'Opus 5.6',
+            'resolved': 'claude-opus-5-6',
+            'efforts': ['low', 'high'],
+          },
+        ],
+      });
+      expect(options.modelNow?.label, 'Opus 5.6');
+      expect(options.effortsNow, ['low', 'high']);
+    });
+
     test('a line that skips asks for what is missing', () {
       final state = ChatThreadState();
       final lines = _lines();

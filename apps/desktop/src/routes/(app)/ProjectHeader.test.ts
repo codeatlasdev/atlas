@@ -24,7 +24,6 @@ await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit(
 	"Button",
-	"ButtonGroup",
 	"Spinner",
 	"Kbd",
 	"Tooltip",
@@ -52,7 +51,8 @@ function header(p) {
 	done = () => (unmount(app), target.remove());
 	return target;
 }
-const labels = (t) => [...t.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim());
+const named = (b) => (b.textContent ?? "").trim() || b.getAttribute("aria-label");
+const labels = (t) => [...t.querySelectorAll("button")].map(named);
 const settle = async () => (flushSync(), await tick());
 
 test("a plain folder's header has no atlas.yaml prompt, no Start and no services chrome", () => {
@@ -75,12 +75,15 @@ test("a project without atlas.yaml still shows the detected config, Save and Sta
 	expect(labels(t)).toContain("Save as atlas.yaml");
 	expect(labels(t)).toContain("Start");
 	expect(labels(t)).not.toContain("Use as project");
-	expect(t.querySelector('[data-stub="panel-ops"]')).not.toBeNull();
+	// Start is among the project's actions, and the menu with the rest closes the row.
+	const ops = t.querySelector('[data-stub="panel-ops"]').parentElement;
+	expect(labels(ops)).toContain("Start");
+	expect(labels(t).at(-1)).toBe("Project menu");
 });
 
 test("with no service in the config the header says nothing of services; unread or with one, it does", () => {
 	const saved = store.configs;
-	const start = (t) => [...t.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start");
+	const start = (t) => [...t.querySelectorAll("button")].find((b) => named(b) === "Start");
 	const at = (services) => {
 		done?.();
 		store.configs = services ? { [views.detected.id]: { services } } : {};

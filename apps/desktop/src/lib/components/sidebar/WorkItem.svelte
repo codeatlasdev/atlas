@@ -67,7 +67,7 @@
 	<Tooltip content={about} side="right" delay={400} class="work-tip">
 		{#snippet triggerChild(props)}
 			<button {...props} class="go" aria-current={on ? "true" : undefined} onclick={() => showTab(a.tab)}>
-				{#if a.agent}<AgentLogo agent={a.agent} size={13} />{:else}<SquareTerminal size={13} />{/if}
+				{#if a.agent}<AgentLogo agent={a.agent} size={14} />{:else}<SquareTerminal size={14} />{/if}
 				<span class="name">{a.name}</span>
 				{#if twin && a.branch}
 					<small class="at">{shortBranch(a.branch)}</small>
@@ -84,7 +84,7 @@
 		{/snippet}
 	</Tooltip>
 	<RowMore label={m.sidebar_work_menu({ name: a.name })} class="hover-btn" bind:this={menu}>
-		{#snippet icon()}<Ellipsis size={13} />{/snippet}
+		{#snippet icon()}<Ellipsis size={14} />{/snippet}
 		<WorkMenu {a} {root} {item} />
 	</RowMore>
 </div>

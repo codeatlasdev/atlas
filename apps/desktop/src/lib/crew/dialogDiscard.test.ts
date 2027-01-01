@@ -133,3 +133,33 @@ test("a new look: clean closes at once, a changed one asks", async () => {
 	flushSync();
 	await keptUnlessDiscarded(state);
 });
+
+test("group settings left while open keep what was typed; discarding forgets it", async () => {
+	const group = {
+		id: "draft",
+		name: "shop",
+		projects: [],
+		members: [],
+		status: "active",
+		defaults: {},
+		teams: [],
+	};
+	const box = () => document.querySelector("textarea");
+	const again = async () => {
+		const state = open(GroupConfigDialog, { hostKey: "ssh:u@box", group });
+		await until(() => box()?.value !== "", "the instructions");
+		return state;
+	};
+	await again();
+	type(box(), "half typed");
+	done();
+	const state = await again();
+	await until(() => box().value === "half typed", "the draft");
+	escape();
+	await until(() => ask.current, "the question");
+	ask.current.resolve(true);
+	await until(() => !state.open, "closed");
+	done();
+	await again();
+	expect(box().value).toBe("saved");
+});

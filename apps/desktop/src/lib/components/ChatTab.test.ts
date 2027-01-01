@@ -309,7 +309,7 @@ test("an empty chat says the mode and what is true of the folder; pressing a row
 		ab: "+2 -0",
 		entries: [],
 	};
-	options = { modes: ["manual", "plan"] };
+	options = { modes: ["manual", "plan"], mode: "manual" };
 	target = document.createElement("div");
 	document.body.append(target);
 	const tab = { id: "empty", kind: "chat", agent: "claude", conversation: "empty", worktreeId: "w" };

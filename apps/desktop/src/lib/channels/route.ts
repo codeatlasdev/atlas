@@ -8,6 +8,10 @@ export interface Member {
 	state: "idle" | "working" | "queued" | "needs_you" | "terminal" | "off" | "ended";
 }
 
+/** The tab of a member that is an agent in a terminal (`pane:<tab>:<engine>`). */
+export const paneOf = (item: string): string | undefined =>
+	item.startsWith("pane:") ? item.slice(5, item.lastIndexOf(":")) : undefined;
+
 const NAMED = /@([\p{L}\p{N}_.-]*)/gu;
 
 export function mentioned(text: string, members: readonly Member[]): Member[] {

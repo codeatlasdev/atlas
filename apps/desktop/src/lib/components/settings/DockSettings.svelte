@@ -2,7 +2,9 @@
 	/** Settings ▸ Agent dock: where the bar is, what it lists and its hotkeys. */
 	import { holdKeys } from "#lib/modalOpen.ts";
 	import { Button, SegmentedControl, Switch, toast } from "@codeatlasdev/ui";
+	import { X } from "@lucide/svelte";
 	import { invoke } from "@tauri-apps/api/core";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { listen } from "@tauri-apps/api/event";
 	import { onMount } from "svelte";
 	import { errText } from "#lib/api.ts";
@@ -162,9 +164,11 @@
 						: m.settings_capture_key_not_set()}
 			</Button>
 			{#if prefs.summon && recording !== "summon"}
-				<Button size="sm" variant="ghost" onclick={() => prefs && save({ ...prefs, summon: "" })}>
-					{m.settings_capture_key_clear()}
-				</Button>
+				<IconAction
+					label={m.settings_capture_key_clear()}
+					icon={X}
+					onclick={() => prefs && save({ ...prefs, summon: "" })}
+				/>
 			{/if}
 		</Row>
 		<Row
@@ -184,9 +188,11 @@
 						: m.settings_capture_key_not_set()}
 			</Button>
 			{#if prefs.toggle && recording !== "toggle"}
-				<Button size="sm" variant="ghost" onclick={() => prefs && save({ ...prefs, toggle: "" })}>
-					{m.settings_capture_key_clear()}
-				</Button>
+				<IconAction
+					label={m.settings_capture_key_clear()}
+					icon={X}
+					onclick={() => prefs && save({ ...prefs, toggle: "" })}
+				/>
 			{/if}
 		</Row>
 	{/if}

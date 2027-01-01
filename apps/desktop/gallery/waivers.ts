@@ -18,6 +18,31 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "pr-tab",
+		rule: "spill",
+		file: "PrTab.svelte",
+		reason: "the space a wrapped line of `pre-wrap` leaves hanging past its edge draws nothing",
+	},
+	{
+		scene: "group-settings",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product's name",
+	},
+	{
+		scene: "source-control",
+		rule: "moved",
+		file: "SourceControl.svelte",
+		reason: "what git refused is said above the message box, when it answers",
+	},
+	{
+		scene: "pr-tab",
+		rule: "untranslated",
+		file: "",
+		reason: "the title, body, branch and check names are GitHub's own words",
+	},
+	{
 		scene: "chat-next-everything",
 		rule: "moved",
 		file: "MessageText.svelte",
@@ -385,14 +410,14 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "crew-recruit",
 		rule: "dead-control",
-		file: "RecruitPanel.svelte",
+		file: "QuestionCard.svelte",
 		selector: "Something else",
 		reason: '"Something else" puts the focus in the answer box, which already has it when the question opens',
 	},
 	{
 		scene: "crew-recruit",
 		rule: "dead-control",
-		file: "RecruitPanel.svelte",
+		file: "QuestionCard.svelte",
 		selector: "Outra coisa",
 		reason: "the same button in pt-BR (the narrow window)",
 	},

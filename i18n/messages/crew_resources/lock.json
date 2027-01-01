@@ -1,7 +1,7 @@
 {
   "pt-BR": {
     "crew_resources_cores_from": "e00d44787498",
-    "crew_resources_cpu_hint": "60b4c20f1f41",
+    "crew_resources_cpu_hint": "48a83101804f",
     "crew_resources_cpu_label": "b8fed4c8ada9",
     "crew_resources_crewmate_hint": "ecb4a8676d63",
     "crew_resources_effective": "7ffcf76025c2",
@@ -9,7 +9,7 @@
     "crew_resources_heavy_label": "78dbd808eb61",
     "crew_resources_hide": "591087ea83a4",
     "crew_resources_invalid": "454e4b903473",
-    "crew_resources_io_hint": "1e207656cd94",
+    "crew_resources_io_hint": "13a9328f5553",
     "crew_resources_io_label": "79857f13a80e",
     "crew_resources_io_read": "20b7b10bfbb9",
     "crew_resources_io_write": "f0c71fc7cf3c",

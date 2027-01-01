@@ -707,8 +707,9 @@ export class Conversation extends ConversationThread {
 		this.onchange();
 	}
 
+	/** `model` empty: what the person set up for that engine. */
 	async switchEngine(agent: string, model: string): Promise<void> {
-		if ((await this.#do("chat_switch", { agent, model })) === undefined) return;
+		if ((await this.#do("chat_switch", { agent, ...(model ? { model } : {}) })) === undefined) return;
 		await this.open();
 	}
 

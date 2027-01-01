@@ -51,6 +51,8 @@ export interface Trust {
 }
 
 export interface Sent {
+	/** Who it went to, where that is not everyone. */
+	to?: string;
 	text: string;
 	/** Who wrote it, when more than one person can. */
 	author?: string;

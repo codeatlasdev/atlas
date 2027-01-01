@@ -13,7 +13,7 @@
 	"crew_github_app_install": "Install on repositories",
 	"crew_github_app_installations_error": "GitHub could not be asked just now: {detail}",
 	"crew_github_app_installing": "Waiting for the installation on GitHub. This updates by itself.",
-	"crew_github_app_intro": "The crew gets its own GitHub identity: an app that reaches only the repositories you pick, with short-lived tokens that never leave {server}.",
+	"crew_github_app_intro": "An app of the crew's own, limited to the repositories you pick.",
 	"crew_github_app_level_read": "read",
 	"crew_github_app_level_write": "write",
 	"crew_github_app_load_failed": "Could not read the GitHub App from the crew server: {detail}",

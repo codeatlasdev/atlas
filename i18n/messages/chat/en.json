@@ -30,12 +30,6 @@
 	"chat_edited": "Edited {subject}",
 	"chat_editing": "Editing {subject}",
 	"chat_effort": "Effort",
-	"chat_effort_high": "High",
-	"chat_effort_low": "Low",
-	"chat_effort_max": "Maximum",
-	"chat_effort_medium": "Medium",
-	"chat_effort_minimal": "Minimal",
-	"chat_effort_xhigh": "Extra high",
 	"chat_engine_failed": "Could not ask {engine} for its models.",
 	"chat_engine_missing": "{engine} is not installed on this computer",
 	"chat_engines": "Engines",
@@ -78,12 +72,13 @@
 	"chat_install": "Install",
 	"chat_jump_latest": "Jump to latest",
 	"chat_keep_steps_open": "Keep steps open",
-	"chat_keep_steps_open_description": "A finished turn of a chat keeps every step in sight instead of folding them into one line",
+	"chat_keep_steps_open_description": "Finished turns are not folded into one line.",
 	"chat_loading_models": "Loading models",
 	"chat_log": "Conversation",
 	"chat_model": "Model",
 	"chat_model_default": "default",
 	"chat_model_search": "Search all models",
+	"chat_model_yours": "your default",
 	"chat_more_files": [
 		{
 			"declarations": [

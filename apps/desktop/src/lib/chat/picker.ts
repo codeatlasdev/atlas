@@ -12,6 +12,8 @@ export interface Model {
 	efforts?: { id: string; name: string }[];
 	/** It has a fast mode. */
 	fast?: boolean;
+	/** What the person uses it for in the engine's own settings (omp's `smol`, `plan`). */
+	roles?: string[];
 }
 
 export interface Engine {
@@ -24,6 +26,8 @@ export interface Engine {
 	/** The permission modes of a new chat of it, and the one it starts in; absent when only a running one knows. */
 	modes?: string[];
 	mode?: string;
+	/** What a new chat runs until somebody chooses, from the person's own settings of the engine, as it says them. */
+	starts?: { model?: string; effort?: string };
 }
 
 export interface Selection {
@@ -40,6 +44,28 @@ export interface Choice {
 	showId: boolean;
 }
 
+/** The entry a new chat runs, made up when the engine's own list leaves it out. */
+function startModel(engine: Engine): Model | undefined {
+	const id = engine.starts?.model;
+	if (!id) return;
+	return chosen(engine.models, id) ?? { id, name: humanModel(id) ?? id };
+}
+
+/** The engine's models, the person's own first: it takes the place of an entry that only says "default". */
+function offered(engine: Engine): Model[] {
+	const first = startModel(engine);
+	if (!first) return engine.models;
+	return [first, ...engine.models.filter((x) => x.id !== first.id && x.id !== "default")];
+}
+
+export const isStart = (engine: Engine, model: Model): boolean => startModel(engine)?.id === model.id;
+
+/** What a new chat of the engine runs when nothing is chosen. */
+export function startOf(engine: Engine): Selection {
+	const effort = engine.starts?.effort;
+	return { engine: engine.id, model: startModel(engine)?.id ?? "", ...(effort ? { effort } : {}) };
+}
+
 /** The models on show: of the engine picked in the rail, or of every engine while something is searched. */
 export function choices(engines: readonly Engine[], rail: string, query: string): Choice[] {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -51,7 +77,7 @@ export function choices(engines: readonly Engine[], rail: string, query: string)
 				e.state !== "failed" &&
 				(words.length || e.id === rail),
 		)
-		.flatMap((engine) => engine.models.map((model) => ({ engine, model })))
+		.flatMap((engine) => offered(engine).map((model) => ({ engine, model })))
 		.filter(({ engine, model }) => {
 			const text = `${engine.name} ${model.name} ${model.id}`.toLowerCase();
 			return words.every((w) => text.includes(w));
@@ -72,7 +98,11 @@ export function humanModel(id: string): string | undefined {
 export function chosen(models: readonly Model[], selected: string): Model | undefined {
 	if (!selected) return models.find((x) => x.id === "default");
 	// An engine may report the model it runs by the id an entry points to.
-	return models.find((x) => x.id === selected) ?? models.find((x) => x.resolved === selected);
+	return (
+		models.find((x) => x.id === selected) ??
+		models.find((x) => x.resolved === selected && x.id !== "default") ??
+		models.find((x) => x.resolved === selected)
+	);
 }
 
 /** The words of the model button: the model that runs, by its human name. */
@@ -85,9 +115,11 @@ export function modelLabel(models: readonly Model[], selected: string): string |
 	return models.find((x) => x !== entry && (x.id === runs || x.resolved === runs))?.name ?? runs;
 }
 
-/** Choosing `model`: effort and speed stay when it takes them. */
+/** Choosing `model`: effort and speed stay when it takes them; another engine's model starts with that engine's own. */
 export function select(held: Selection, engine: Engine, model: Model): Selection {
-	const effort = model.efforts?.find((e) => e.id === held.effort)?.id;
+	const wanted =
+		engine.id === held.engine ? held.effort : isStart(engine, model) ? engine.starts?.effort : undefined;
+	const effort = model.efforts?.find((e) => e.id === wanted)?.id;
 	return {
 		engine: engine.id,
 		model: model.id,

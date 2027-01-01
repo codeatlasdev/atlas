@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { m } from "#lib/i18n/m.ts";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -499,7 +500,7 @@ class Agents {
 	/** Ask hostd which installed agents have their hooks on. */
 	async checkIntegrations() {
 		const r = await invoke<{ agents: AgentIntegration[] }>("agent_integrations").catch(() => null);
-		if (r) this.integrations = r.agents;
+		if (r) this.integrations = dedupeBy(r.agents, (a) => a.id);
 	}
 
 	/** Turn an agent's hooks on (`atlas setup <agent> --apply`), then check again. */

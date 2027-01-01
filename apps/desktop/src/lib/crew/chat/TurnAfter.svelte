@@ -3,6 +3,8 @@
 	still do, and the task's menu. Its words and steps are the shared thread's.
 -->
 <script lang="ts">
+	import QuestionCard from "#lib/chat/QuestionCard.svelte";
+	import SentMessage from "#lib/chat/SentMessage.svelte";
 	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
 	import { Check, Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
@@ -120,15 +122,20 @@
 
 	<!-- A choice given mid-task stays in the conversation: the question, then the pick as the person's own message. -->
 	{#if card.pick}
-		{#if t.action?.kind === "choose" || t.action?.kind === "input"}
-			<div class="bubble in">{t.action.kind === "choose" ? t.action.question : t.action.label}</div>
+		{#if (shared || t.answer_by?.kind === "end_user") && t.answer_by}
+			<AuthorLine author={answererAsAuthor(t.answer_by)} {people} device={t.answer_by.device} align="start" />
 		{/if}
-		<div class="pick">
-			{#if (shared || t.answer_by?.kind === "end_user") && t.answer_by}
-				<AuthorLine author={answererAsAuthor(t.answer_by)} {people} device={t.answer_by.device} />
-			{/if}
-			<div class="bubble out ca-selectable">{card.pick}</div>
-		</div>
+		{#if t.action?.kind === "choose" || t.action?.kind === "input"}
+			<QuestionCard
+				ask={{
+					question: t.action.kind === "choose" ? t.action.question : t.action.label,
+					options: [],
+					answer: { text: card.pick },
+				}}
+			/>
+		{:else}
+			<SentMessage sent={{ text: card.pick }} open ontoggle={() => {}} />
+		{/if}
 	{/if}
 
 	{#if stalled}
@@ -269,11 +276,6 @@
 		--ca-btn-sm-padding-x: 8px;
 		--ca-btn-sm-height: 26px;
 		margin-inline: -8px;
-	}
-	.pick {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
 	}
 	.meta,
 	.foot {

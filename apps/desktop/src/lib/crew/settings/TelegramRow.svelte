@@ -90,7 +90,9 @@
 				onkeydown={(e) => e.key === "Enter" && token.trim() && void save()}
 				aria-label={m.crew_settings_telegram_row_telegram_bot_token()}
 			/>
-			<Button size="sm" onclick={save} disabled={busy || !token.trim()}>{m.common_action_save()}</Button>
+			<Button variant="outlined" size="sm" onclick={save} disabled={busy || !token.trim()}
+				>{m.common_action_save()}</Button
+			>
 			{#if status?.configured}
 				<Button size="sm" variant="outlined" onclick={link} disabled={busy}>
 					{m.crew_settings_telegram_row_link_chat()}

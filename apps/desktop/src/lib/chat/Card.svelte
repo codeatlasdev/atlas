@@ -3,10 +3,11 @@
 	import { Hand } from "@lucide/svelte";
 	import type { Snippet } from "svelte";
 
-	let { title, children }: { title: string; children: Snippet } = $props();
+	/** `calm`: nothing is at risk (a question), so the frame does not alarm. */
+	let { title, calm = false, children }: { title: string; calm?: boolean; children: Snippet } = $props();
 </script>
 
-<section class="card" aria-label={title} data-card>
+<section class="card" class:calm aria-label={title} data-card>
 	<h3><span aria-hidden="true"><Hand size={15} /></span>{title}</h3>
 	{@render children()}
 </section>
@@ -20,6 +21,13 @@
 		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 30%, transparent);
 		border-radius: 18px;
 		background: color-mix(in oklab, var(--ca-semantic-warning) 7%, var(--ca-surface-raised));
+	}
+	.calm {
+		border: 0.5px solid var(--ca-outline-default);
+		background: var(--ca-surface-raised);
+	}
+	.calm h3 span {
+		color: var(--ca-text-secondary);
 	}
 	h3 {
 		display: flex;

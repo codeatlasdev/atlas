@@ -10,6 +10,7 @@
 	import { useFiles } from "./paths.ts";
 	import { box } from "./pictures.ts";
 	import PictureView from "./PictureView.svelte";
+	import Speaker from "./Speaker.svelte";
 	import type { Sent } from "./view.ts";
 
 	let {
@@ -37,7 +38,8 @@
 </script>
 
 <div class="sent">
-	{#if sent.author}<div class="author">{sent.author}</div>{/if}
+	{#if sent.author}<Speaker name={sent.author} end />{/if}
+	{#if sent.to}<div class="to">{sent.to}</div>{/if}
 	{#if sent.images?.length}
 		<div class="images">
 			{#each sent.images as picture, i (`${i}:${picture.hash}`)}
@@ -109,7 +111,7 @@
 		min-width: 0;
 		padding-top: 12px;
 	}
-	.author,
+	.to,
 	.state {
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);

@@ -16,7 +16,42 @@ export default scene({
 		git_status: { branch: "main", upstream: null, ab: null, entries: [] },
 		worktree_create: { creation_id: "k" },
 		host_call: hostd({
-			chat_models: { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
+			// As hostd answers: each engine with the person's own settings of it.
+			chat_models: {
+				engines: {
+					claude: {
+						status: "ok",
+						models: [
+							{ id: "default", label: "Default (recommended)", resolved: "claude-opus-5-6" },
+							{
+								id: "opus",
+								label: "Opus 5.6",
+								resolved: "claude-opus-5-6",
+								efforts: ["low", "medium", "high"],
+							},
+							{ id: "haiku", label: "Haiku 5.5", resolved: "claude-haiku-5-5" },
+						],
+						modes: ["manual", "acceptEdits", "plan", "bypassPermissions"],
+						default: { model: "claude-opus-5-6", effort: null, mode: "manual" },
+					},
+					omp: {
+						status: "ok",
+						models: [
+							{ id: "r/cc/claude-haiku-5-5", label: "Claude Haiku 5.5", roles: ["smol", "commit"] },
+							{
+								id: "r/cc/claude-opus-5-6",
+								label: "Claude Opus 5.6",
+								roles: ["default", "slow"],
+								efforts: ["auto", "low", "medium", "high"],
+							},
+							{ id: "r/cc/claude-fable-5-2", label: "Claude Fable 5.2", roles: ["plan"] },
+							{ id: "r/gpt-6", label: "GPT-6" },
+						],
+						modes: ["manual", "acceptEdits", "bypassPermissions"],
+						default: { model: "r/cc/claude-opus-5-6", effort: "medium", mode: "bypassPermissions" },
+					},
+				},
+			},
 			chat_sessions: chatSessions,
 			chat_open: {
 				conversation: "c9",

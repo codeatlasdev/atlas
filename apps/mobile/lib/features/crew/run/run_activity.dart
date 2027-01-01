@@ -339,6 +339,7 @@ class _RunBlocksState extends State<RunBlocks> {
             notice.params['to'] ?? '',
           ),
           'session_restarted' => l.mobile_crew_activity_notice_restarted,
+          'mode_next_turn' => l.mobile_crew_activity_notice_mode_next_turn,
           _ => l.mobile_crew_activity_notice_dialog,
         });
       case StripBlock(:final pictures):

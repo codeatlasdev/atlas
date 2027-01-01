@@ -65,6 +65,25 @@ export const withChannel = (channel: object, open = true) => ({
 	backend: {
 		...withFolders.backend,
 		host_call: (call: { cmd: string; args?: { host?: string } }) => {
+			if (call.cmd === "agents")
+				return {
+					agents: [
+						{
+							item: "pane:t1:claude",
+							name: "shop/claude",
+							engine: "claude",
+							project: "/projects/shop",
+							worktree: "feat/cart",
+						},
+						{
+							item: "pane:t2:omp",
+							name: "shop/omp",
+							engine: "omp",
+							project: "/projects/shop",
+							worktree: null,
+						},
+					],
+				};
 			if (!call.args?.host && call.cmd === "info") return { version: "1.5.0", caps: ["folders", "channels"] };
 			if (call.cmd === "channel_get") return channel;
 			if (call.cmd === "channel_list") return { channels: [channel] };

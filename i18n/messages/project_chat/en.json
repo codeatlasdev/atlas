@@ -22,7 +22,7 @@
 	"project_chat_open_last": "Open last agent chat",
 	"project_chat_open_terminal": "Open in terminal",
 	"project_chat_opens_as": "{agent} opens as",
-	"project_chat_opens_description": "What a new session of this agent opens as. The New tab menu has both.",
+	"project_chat_opens_description": "The New tab menu has both.",
 	"project_chat_parent": "Back to who started it",
 	"project_chat_parent_about": "This chat is a helper of another one",
 	"project_chat_place_project": "Project this chat works in",

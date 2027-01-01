@@ -29,6 +29,8 @@ await uiKit.useRealKit(
 	"DropdownMenu/DropdownMenuLabel",
 	"Alert",
 	"Button",
+	"Button/IconButton",
+	"Tooltip",
 	"Dialog",
 	"TextField",
 );
@@ -76,9 +78,11 @@ async function render() {
 }
 
 const card = (t, key) => t.querySelector(`[data-server="${key}"]`);
-const buttons = (el) => [...el.querySelectorAll("button")].map((b) => b.textContent.trim());
+/** What each button is called: its label, or its words. */
+const named = (b) => b.getAttribute("aria-label") ?? b.textContent.trim();
+const buttons = (el) => [...el.querySelectorAll("button")].map(named);
 const openCard = (t, key) =>
-	[...card(t, key).querySelectorAll("button")].find((b) => b.textContent.trim() === "Open server").click();
+	[...card(t, key).querySelectorAll("button")].find((b) => named(b) === "Open server").click();
 
 test("a server's card names it, and the card and its button open its page", async () => {
 	const t = await render();

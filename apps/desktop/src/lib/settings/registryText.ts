@@ -15,7 +15,9 @@ export interface Text {
 	readonly label: () => string;
 	readonly description: () => string;
 }
-export interface ItemText extends Text {
+export interface ItemText extends Omit<Text, "description"> {
+	/** Absent when the label says it all. */
+	readonly description?: () => string;
 	readonly keywords?: string;
 }
 
@@ -371,7 +373,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-folder": {
 		label: m.settings_capture_folder_label,
-		description: m.settings_capture_folder_description,
 		keywords:
 			"capture screenshot screen recording gif folder directory pictures path captura print tela gravação pasta diretório imagens caminho salvar",
 	},
@@ -442,13 +443,12 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-on-release": {
 		label: m.settings_capture_on_release_label,
-		description: m.settings_registry_capture_capture_on_release_description,
+		description: m.settings_capture_on_release_description,
 		keywords:
 			"capture screenshot region release mouse instant enter return confirm adjust captura print tela gravação região soltar instantâneo confirmar ajustar",
 	},
 	"capture-timer": {
 		label: m.settings_capture_timer_label,
-		description: m.settings_capture_timer_description,
 		keywords:
 			"capture screenshot timer delay countdown seconds captura print tela gravação temporizador atraso contagem regressiva segundos",
 	},
@@ -460,13 +460,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-hide-icons": {
 		label: m.settings_capture_hide_icons_label,
-		description: m.settings_capture_hide_icons_description,
 		keywords:
 			"capture screenshot screen recording desktop icons hide clean captura print tela gravação ícones área de trabalho ocultar limpa",
 	},
 	"capture-window-shadow": {
 		label: m.settings_capture_window_shadow_label,
-		description: m.settings_capture_window_shadow_description,
 		keywords:
 			"capture screenshot window shadow transparent captura print tela gravação janela sombra transparente",
 	},
@@ -484,7 +482,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-clicks": {
 		label: m.settings_capture_clicks_label,
-		description: m.settings_capture_clicks_description,
 		keywords:
 			"capture screen recording gif click ring mouse highlight captura print tela gravação cliques anel destaque",
 	},
@@ -508,7 +505,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-copy": {
 		label: m.capture_editor_page_copy_to_clipboard,
-		description: m.settings_capture_copy_description,
 		keywords: "capture screenshot clipboard copy captura print tela gravação copiar área de transferência",
 	},
 	"capture-quick-access": {
@@ -525,30 +521,25 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 	},
 	"capture-corner": {
 		label: m.settings_capture_corner_label,
-		description: m.settings_capture_corner_description,
 		keywords:
 			"capture screenshot quick access overlay corner position bottom top left right captura print tela gravação acesso rápido sobreposição canto posição",
 	},
 	"capture-stack": {
 		label: m.settings_capture_stack_label,
-		description: m.settings_capture_stack_description,
 		keywords:
 			"capture screenshot quick access overlay stack cards number limit captura print tela gravação acesso rápido sobreposição pilha cartões limite",
 	},
 	"capture-sound": {
 		label: m.settings_capture_sound_label,
-		description: m.settings_capture_sound_description,
 		keywords: "capture screenshot sound shutter audio captura print tela gravação som obturador áudio",
 	},
 	"capture-highlight": {
 		label: m.settings_capture_highlight_label,
-		description: m.settings_capture_highlight_description,
 		keywords:
 			"capture screen recording gif cursor pointer click highlight captura print tela gravação ponteiro clique destaque",
 	},
 	"capture-history-size": {
 		label: m.settings_capture_history_size_label,
-		description: m.settings_capture_history_size_description,
 		keywords:
 			"capture screenshot screen recording gif history size limit keep captura print tela gravação histórico tamanho limite guardar",
 	},

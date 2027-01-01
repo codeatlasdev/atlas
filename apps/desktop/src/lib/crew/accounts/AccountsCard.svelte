@@ -100,6 +100,17 @@
 	<Group title={m.crew_accounts_profile_label()}>
 		<Row id="crew-accounts" label={m.crew_accounts_profile_label()} stack>
 			<span class="state bad" role="alert">{m.crew_accounts_failed({ reason: error })}</span>
+			<div class="acts">
+				<Button
+					size="sm"
+					variant="outlined"
+					onclick={() => {
+						error = "";
+						reply = null;
+						void load();
+					}}>{m.common_action_retry()}</Button
+				>
+			</div>
 		</Row>
 	</Group>
 {:else if !reply}

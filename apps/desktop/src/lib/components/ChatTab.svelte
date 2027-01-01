@@ -24,7 +24,7 @@
 	import { finishOf } from "#lib/projectChat/finish.ts";
 	import type { ChildItem } from "#lib/chat/model.ts";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
-	import type { Selection, Engine } from "#lib/chat/picker.ts";
+	import { startOf, type Engine, type Selection } from "#lib/chat/picker.ts";
 	import { cutFiles, titleOf } from "#lib/chat/files.ts";
 	import { helperRun } from "#lib/chat/helperRun.ts";
 	import HelperView from "#lib/chat/HelperView.svelte";
@@ -37,7 +37,8 @@
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import {
-		engines,
+		enginesAt,
+		folderOf,
 		goChat,
 		liveChat,
 		loadEngines,
@@ -48,7 +49,7 @@
 		toTerminal,
 		waitingElsewhere,
 	} from "#lib/projectChat/chats.svelte.ts";
-	import { defaultMode, modeMeaning } from "#lib/chat/modes.ts";
+	import { modeMeaning } from "#lib/chat/modes.ts";
 	import Asides from "#lib/projectChat/Asides.svelte";
 	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
@@ -120,7 +121,9 @@
 	const label = $derived(builtinAgent(agent)?.label ?? agent);
 	const offline = $derived(v(() => c.offline) || ws.hostDown);
 	const question = $derived(v(() => c.question()));
-	const engine = $derived(engines.list.find((e) => e.id === agent));
+	const cwd = $derived(folderOf(tab.worktreeId));
+	const installed = $derived(enginesAt(cwd));
+	const engine = $derived(installed.find((e) => e.id === agent));
 	/** What the conversation is about: its first words. The tab says it, with the engine as its logo. */
 	const about = $derived.by(() => {
 		const first = titleOf(turns[0]?.input.sent?.text ?? "");
@@ -190,7 +193,7 @@
 			folder = new FolderFacts(tab.worktreeId);
 			recent = await lastSessions().catch(() => []);
 		});
-		void loadEngines();
+		void loadEngines(false, cwd);
 	});
 	// Again when a turn ends: what it made can be opened.
 	$effect(() => {
@@ -237,8 +240,7 @@
 	);
 	/** The folder and the sessions both answered: they are shown in one go, so neither pushes the other down. */
 	const known = $derived(!!folder?.settled && !!recent);
-	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
-	const rules = $derived(modeNow && modeMeaning(modeNow));
+	const mode = $derived(v(() => c.options.mode ?? undefined));
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
 	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
@@ -261,7 +263,7 @@
 		const t = ws.doc.tabs.find((x) => x.id === id);
 		if (t && !(t.pty && ws.exited[t.pty] !== undefined)) return;
 		fixing = undefined;
-		void loadEngines(true).then(() => c.signedInAgain());
+		void loadEngines(true, cwd).then(() => c.signedInAgain());
 	});
 
 	/** A terminal where the person installs or signs in: the engine's own screen does both. */
@@ -286,13 +288,13 @@
 		await c.send(text, held);
 	}
 
-	/** An empty chat of a git repository on this computer says where it will work. */
+	/** An empty chat of a git repository here says where it will work. */
 	const repo = $derived(ws.worktree(tab.worktreeId)?.repoId ?? "");
 	const offersWhere = $derived(
 		ready &&
 			!unopened &&
 			!turns.length &&
-			!ws.worktree(tab.worktreeId)?.hostId &&
+			!!cwd &&
 			store.projects.some((p) => p.id === repo && p.kind !== "folder"),
 	);
 	let chosen = $state<Where>();
@@ -362,9 +364,8 @@
 	let asides = $state<Asides>();
 	const menu = new ChatMenu();
 	$effect(() => {
-		// Another list: the engine said its own, another engine has the chat, or what it said outside a project came.
-		void [v(() => c.options.menu), agent, engines.list.find((e) => e.id === agent)?.state];
-		if (ready) void menu.read(() => c.commands());
+		// Another list: the engine's own, another engine's, or what it said outside a project.
+		if ((v(() => c.options.menu), agent, engine?.state, ready)) void menu.read(() => c.commands());
 	});
 	const pointed = new Points(
 		untrack(() => tab.worktreeId),
@@ -564,7 +565,7 @@
 				project={{
 					facts: known ? facts : [],
 					recent: known && recent?.length ? recentList : undefined,
-					rules,
+					rules: mode && modeMeaning(mode),
 				}}
 				files={{
 					root: ws.worktree(tab.worktreeId)?.path,
@@ -618,16 +619,16 @@
 					pictures: v(() => c.capabilities.images) !== false,
 					nolinks: away ? m.chat_file_elsewhere() : undefined,
 					context: v(() => c.context),
-					models: engines.list.length
+					models: installed.length
 						? {
-								engines: engines.list,
+								engines: installed,
 								selection,
 								onselect: (next) => void choose(next),
-								onrefresh: () => void loadEngines(true),
+								onrefresh: () => void loadEngines(true, cwd),
 								onfix: (e) => void fix(e),
 							}
 						: undefined,
-					pills: modeNow && v(() => c.options.modes?.length) ? modes : undefined,
+					pills: v(() => c.options.modes?.length) ? modes : undefined,
 					onsend: send,
 					ondraft: (d) => {
 						written = d.text;
@@ -707,8 +708,8 @@
 
 {#snippet modes()}
 	<ModePill
-		mode={modeNow!}
-		isDefault={v(() => !c.options.mode)}
+		{mode}
+		engine={label}
 		modes={v(() => c.options.modes ?? [])}
 		onchange={(mode) => void c.setOptions({ mode })}
 	/>
@@ -721,9 +722,9 @@
 			why={data.input.error?.detail}
 			resetsAt={data.turn?.resetsAt}
 			{agent}
-			engines={engines.list}
+			engines={installed}
 			onsignin={signedOut && engine ? () => void fix(engine) : undefined}
-			onswitch={(e) => void choose({ engine: e.id, model: e.models[0]!.id })}
+			onswitch={(e) => void choose(startOf(e))}
 			onretry={data.input.sent && (() => void c.again(turn))}
 			onterminal={v(() => c.capabilities.terminal) ? leave : undefined}
 		/>

@@ -349,7 +349,7 @@
 		display: grid;
 		place-items: center;
 		width: 32px;
-		height: 32px;
+		height: 28px;
 		border: 1.5px dashed currentColor;
 		border-radius: 50%;
 		transition:

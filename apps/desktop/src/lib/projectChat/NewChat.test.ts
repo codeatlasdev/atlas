@@ -40,7 +40,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 	Channel: class {},
 }));
-await (await import("../../../test/uiKit.ts")).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem");
+await (
+	await import("../../../test/uiKit.ts")
+).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem", "Popover");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
@@ -105,9 +107,11 @@ test("the permission mode is on screen before the first message, and nothing is 
 	known = { claude: { status: "ok", models: [], modes: ["manual", "plan"], mode: "plan" } };
 	unmount(view);
 	view = flushSync(() => mount(NewChat, { target, props: { worktreeId: "shop", agent: "claude" } }));
-	const pill = () => target.querySelector(".chat-pill .name")?.textContent;
+	// The model's is before it.
+	const mode = () => [...target.querySelectorAll(".chat-pill")].at(-1);
+	const pill = () => mode()?.querySelector(".name")?.textContent;
 	await until(() => pill() === "Only plans", "the mode it starts in");
-	target.querySelector(".chat-pill").click();
+	mode().click();
 	await until(() => document.querySelector('[role="menuitem"]'), "the modes");
 	[...document.querySelectorAll('[role="menuitem"]')]
 		.find((i) => i.textContent.includes("Asks before"))
@@ -123,4 +127,29 @@ test("the permission mode is on screen before the first message, and nothing is 
 	say("fix the cart");
 	await until(() => sent().length, "the message");
 	expect(calls.findLast(([c]) => c === "chat_options")[1].mode).toBe("manual");
+});
+
+// Reported 2027-01-01: a new chat showed only the engine and asked for a model, whatever its settings said.
+test("the model the engine is set up for here is on screen and is left to it; only a change is sent", async () => {
+	const engine = (model, other) => ({
+		status: "ok",
+		models: [model, other].map((id) => ({ id, label: id, efforts: ["low", "high"] })),
+		default: { model, effort: "low" },
+	});
+	known = { claude: engine("Big", "Small"), omp: engine("Plan", "Quick") };
+	unmount(view);
+	view = flushSync(() => mount(NewChat, { target, props: { worktreeId: "shop", agent: "claude" } }));
+	const pill = () => target.querySelector(".chat-pill .name")?.textContent;
+	await until(() => pill() === "Big", "the model it is set up for");
+	expect(calls.findLast(([c]) => c === "chat_models")[1].cwd).toBe("/w/shop");
+	say("fix the cart");
+	await until(() => sent().length, "the message");
+	expect(calls.filter(([c]) => c === "chat_options")).toEqual([]);
+
+	// Another engine is one press on its logo: its own model, nothing to pick.
+	target.querySelector(".chat-pill").click();
+	await until(() => document.querySelector(".rail button:nth-child(2)"), "the engines");
+	document.querySelector(".rail button:nth-child(2)").click();
+	flushSync();
+	expect(pill()).toBe("Plan");
 });

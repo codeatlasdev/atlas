@@ -2,7 +2,6 @@
 // The first screen of a project chat: only true things, and pressing one never sends.
 import { expect, test } from "bun:test";
 import { chosen, humanModel, modelLabel } from "#lib/chat/picker.ts";
-import { defaultMode } from "#lib/chat/modes.ts";
 import { factsOf, readNumstat } from "./facts.ts";
 
 const status = (entries, ab) => ({
@@ -60,9 +59,4 @@ test("a model is said by its name before and after the engine reports it", () =>
 	expect(chosen(models, "")?.id).toBe("default");
 	expect(modelLabel(models, "")).toBe("Claude Opus 5.6");
 	expect(modelLabel([], "claude-opus-5-6")).toBe("Claude Opus 5.6");
-});
-
-test("the default mode is said only for an engine whose default is known", () => {
-	expect(defaultMode(["manual", "plan"])).toBe("manual");
-	expect(defaultMode([])).toBeUndefined();
 });

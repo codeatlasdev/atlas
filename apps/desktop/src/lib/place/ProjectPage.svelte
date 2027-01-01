@@ -280,6 +280,7 @@
 				{#each groups as g (g.hostKey + g.id)}
 					<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />
 				{/each}
+				<Button size="sm" variant="ghost" onclick={() => toWorkbench()}>{m.place_open_workbench()}</Button>
 				<!-- Its room is kept while there is no crew, so nothing beside it moves when one arrives. -->
 				<span class:absent={!mates.length}>
 					<DropdownMenu align="end">
@@ -304,7 +305,6 @@
 						</DropdownMenuItem>
 					</DropdownMenu>
 				</span>
-				<Button size="sm" variant="ghost" onclick={() => toWorkbench()}>{m.place_open_workbench()}</Button>
 			{/snippet}
 		</ViewHeader>
 		<div class="body">

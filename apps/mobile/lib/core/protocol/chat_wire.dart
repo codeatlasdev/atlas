@@ -41,10 +41,13 @@ class ChatCapabilities {
 }
 
 class ModelChoice {
-  const ModelChoice(this.id, this.label, this.efforts);
+  const ModelChoice(this.id, this.label, this.efforts, {this.resolved});
   final String id;
   final String label;
   final List<String> efforts;
+
+  /// The model the entry runs, where the engine says: an engine may report its model by this name.
+  final String? resolved;
 }
 
 class ChatOptions {
@@ -65,10 +68,17 @@ class ChatOptions {
 
   /// The efforts of the model in use, else the engine's.
   List<String> get effortsNow {
-    for (final m in models) {
-      if (m.id == model && m.efforts.isNotEmpty) return m.efforts;
-    }
-    return efforts;
+    final now = modelNow?.efforts ?? const [];
+    return now.isNotEmpty ? now : efforts;
+  }
+
+  /// The entry of the list that runs.
+  ModelChoice? get modelNow {
+    ModelChoice? by(bool Function(ModelChoice) is_) =>
+        models.where(is_).firstOrNull;
+    return by((m) => m.id == model) ??
+        by((m) => m.resolved == model && m.id != 'default') ??
+        by((m) => m.resolved == model);
   }
 
   factory ChatOptions.fromJson(Map<String, dynamic> j) => ChatOptions(
@@ -77,7 +87,7 @@ class ChatOptions {
         if (m is Map)
           ModelChoice('${m['id']}', '${m['label'] ?? m['id']}', [
             for (final e in (m['efforts'] as List?) ?? const []) '$e',
-          ]),
+          ], resolved: m['resolved'] as String?),
     ],
     efforts: [for (final e in (j['efforts'] as List?) ?? const []) '$e'],
     modes: [for (final e in (j['modes'] as List?) ?? const []) '$e'],

@@ -218,10 +218,7 @@ extension _HostdView on HostdChatSource {
               return answers != null &&
                   await _answer(asked, {'answers': answers});
             },
-      model: state.options.models
-          .where((m) => m.id == state.options.model)
-          .firstOrNull
-          ?.label,
+      model: state.options.modelNow?.label,
       onModel:
           _feed.loaded &&
               canAct &&

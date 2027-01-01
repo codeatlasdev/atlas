@@ -322,9 +322,10 @@
 					<TextArea
 						bind:value={() => reply, (t) => (pr.replies[replyKey] = t)}
 						placeholder={m.git_pr_tab_comment()}
+						aria-label={m.git_pr_tab_comment()}
 						rows={3}
 					/>
-					<Button size="sm" disabled={!reply.trim() || !!acting} onclick={comment}>
+					<Button size="sm" variant="outlined" disabled={!reply.trim() || !!acting} onclick={comment}>
 						{#snippet leading()}{#if acting === "comment"}<Spinner size={12} />{/if}{/snippet}
 						{m.git_pr_tab_comment()}
 					</Button>
@@ -336,15 +337,21 @@
 					<p class="banner" role="alert">{m.git_pr_tab_could_not_read_checks({ error: checksError })}</p>
 				{/if}
 				{#each checks as c (`${c.workflow}\0${c.name}\0${c.link}`)}
-					<button class="check" onclick={() => c.state === "FAILURE" && showLog(c)}>
+					<!-- Only a failed check has a log to show: the others are lines, not buttons. -->
+					<svelte:element
+						this={c.state === "FAILURE" ? "button" : "div"}
+						class="check"
+						role={c.state === "FAILURE" ? "button" : undefined}
+						onclick={c.state === "FAILURE" ? () => showLog(c) : undefined}
+					>
 						<StatusChip status={chip(c.state)} label={checkStateText(c.state)} />
 						<span class="name">{c.workflow ? `${c.workflow} / ` : ""}{c.name}</span>
-					</button>
+					</svelte:element>
 				{:else}
 					{#if !checksError && !loading}<p class="dim">{m.git_pr_tab_no_checks()}</p>{/if}
 				{/each}
 				{#if checks.some((c) => c.state === "FAILURE")}
-					<Button size="sm" onclick={fix}>
+					<Button size="sm" variant="outlined" onclick={fix}>
 						{#snippet leading()}<Wrench size={12} />{/snippet}
 						{m.git_pr_tab_fix_broken_checks()}
 					</Button>
@@ -441,6 +448,7 @@
 	article p {
 		margin: 6px 0 0;
 		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 	.reply {
 		display: flex;

@@ -58,6 +58,8 @@ String effortName(AppLocalizations l, String effort) => switch (effort) {
   'high' => l.mobile_chat_effort_high,
   'xhigh' => l.mobile_chat_effort_xhigh,
   'max' => l.mobile_chat_effort_max,
+  'auto' => l.mobile_chat_effort_auto,
+  'off' => l.mobile_chat_effort_off,
   _ => effort,
 };
 
@@ -294,7 +296,7 @@ class HostdChatSource extends ChatSource {
                   if (caps.models)
                     ...pick(l.mobile_chat_options_model, 'model', [
                       for (final m in o.models) (m.id, m.label),
-                    ], o.model),
+                    ], o.modelNow?.id),
                   if (caps.effort)
                     ...pick(l.mobile_chat_options_effort, 'effort', [
                       for (final e in o.effortsNow) (e, effortName(l, e)),

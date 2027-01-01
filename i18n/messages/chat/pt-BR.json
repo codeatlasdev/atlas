@@ -30,12 +30,6 @@
 	"chat_edited": "Editou {subject}",
 	"chat_editing": "Editando {subject}",
 	"chat_effort": "Esforço",
-	"chat_effort_high": "Alto",
-	"chat_effort_low": "Baixo",
-	"chat_effort_max": "Máximo",
-	"chat_effort_medium": "Médio",
-	"chat_effort_minimal": "Mínimo",
-	"chat_effort_xhigh": "Muito alto",
 	"chat_engine_failed": "Não foi possível pedir os modelos ao {engine}.",
 	"chat_engine_missing": "{engine} não está instalado neste computador",
 	"chat_engines": "Engines",
@@ -78,12 +72,13 @@
 	"chat_install": "Instalar",
 	"chat_jump_latest": "Ir para o fim",
 	"chat_keep_steps_open": "Manter os passos abertos",
-	"chat_keep_steps_open_description": "Um turno concluído mantém todos os passos à vista em vez de recolhê-los em uma linha",
+	"chat_keep_steps_open_description": "Turnos concluídos não são recolhidos em uma linha.",
 	"chat_loading_models": "Carregando modelos",
 	"chat_log": "Conversa",
 	"chat_model": "Modelo",
 	"chat_model_default": "padrão",
 	"chat_model_search": "Buscar em todos os modelos",
+	"chat_model_yours": "seu padrão",
 	"chat_more_files": [
 		{
 			"declarations": [

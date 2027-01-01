@@ -192,4 +192,5 @@ const knownNotices = {
   'retry_fallback',
   'session_restarted',
   'dialog_cancelled',
+  'mode_next_turn',
 };

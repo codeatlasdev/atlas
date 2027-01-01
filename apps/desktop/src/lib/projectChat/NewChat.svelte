@@ -6,14 +6,13 @@
 	import { untrack } from "svelte";
 	import { proposeName } from "#lib/branchName.ts";
 	import Composer from "#lib/chat/Composer.svelte";
-	import { defaultMode } from "#lib/chat/modes.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
 	import StartTitle from "#lib/chat/StartTitle.svelte";
 	import StartMore from "#lib/chat/StartMore.svelte";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
 	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import { cutFiles } from "#lib/chat/files.ts";
-	import type { Selection } from "#lib/chat/picker.ts";
+	import { startOf, type Selection } from "#lib/chat/picker.ts";
 	import { startIn } from "#lib/computers/startIn.ts";
 	import { useRunOn } from "#lib/computers/useRunOn.svelte.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
@@ -24,7 +23,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
-	import { engines, liveChat, loadEngines } from "./chats.svelte.ts";
+	import { enginesAt, folderOf, liveChat, loadEngines } from "./chats.svelte.ts";
 	import Moving from "./Moving.svelte";
 	import PlaceChips from "./PlaceChips.svelte";
 	import RecentSessions from "./RecentSessions.svelte";
@@ -48,15 +47,20 @@
 	const run = useRunOn(() => worktreeId);
 
 	let picked = $state<Selection>();
-	const selection = $derived<Selection>(picked ?? { engine: first, model: "" });
+	/** The folder the engines are asked about: a project's settings may name another model. */
+	const cwd = $derived(folderOf(worktreeId));
+	const known = $derived(enginesAt(cwd));
+	$effect(() => void loadEngines(false, cwd));
+	const opens = $derived(known.find((e) => e.id === (picked?.engine ?? first)));
+	/** What runs when nothing is chosen: on screen before the first message, and never asked for. */
+	const usual = $derived(opens && startOf(opens));
+	const selection = $derived<Selection>(picked ?? usual ?? { engine: first, model: "" });
 	const label = $derived(agents.list.find((a) => a.id === selection.engine)?.label ?? selection.engine);
-	void loadEngines();
 
 	/** What it may do without asking is seen before the first message, and chosen per engine. */
-	const opens = $derived(engines.list.find((e) => e.id === selection.engine));
 	const offered = $derived(opens?.modes ?? []);
 	let modePicked = $state.raw<Record<string, string>>({});
-	const mode = $derived(modePicked[selection.engine] ?? opens?.mode ?? defaultMode(offered));
+	const mode = $derived(modePicked[selection.engine] ?? opens?.mode);
 
 	let written = $state(untrack(() => loadDraft(key).text));
 	let branch = $state<string>();
@@ -86,7 +90,10 @@
 
 	/** Every failure here was said where it happened; the throw gives the words back to the box. */
 	async function send(text: string, images: Attachment[]) {
-		const { engine, model, effort } = selection;
+		const { engine } = selection;
+		// Only what differs from the engine's own settings is said: the rest stays theirs, also when they change.
+		const model = selection.model !== usual?.model ? selection.model : undefined;
+		const effort = selection.effort !== usual?.effort ? selection.effort : undefined;
 		const wanted = name || "chat";
 		const there = await startIn(worktreeId);
 		if (!there) throw new Error("not started");
@@ -103,7 +110,8 @@
 		if (!tab || !tab.conversation) throw new Error("not started");
 		const { conversation } = liveChat(tab.conversation);
 		await conversation.open();
-		if (model) await conversation.setOptions({ model, ...(effort ? { effort } : {}) });
+		if (model || effort)
+			await conversation.setOptions({ ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
 		const asked = modePicked[engine];
 		if (asked) {
 			await conversation.setOptions({ mode: asked });
@@ -140,14 +148,15 @@
 			blocked={moving ? { title: "", held: true } : undefined}
 			ondraft={(d) => (written = d.text)}
 			place={chips}
-			pills={mode && offered.length ? modes : undefined}
+			pills={offered.length ? modes : undefined}
 			above={moving ? creating : undefined}
-			models={engines.list.length
+			models={known.length
 				? {
-						engines: engines.list,
+						engines: known,
+						starting: true,
 						selection,
 						onselect: (next) => (picked = next),
-						onrefresh: () => void loadEngines(true),
+						onrefresh: () => void loadEngines(true, cwd),
 					}
 				: undefined}
 		/>
@@ -157,9 +166,10 @@
 
 {#snippet modes()}
 	<ModePill
-		mode={mode!}
+		{mode}
+		engine={label}
 		modes={offered}
-		isDefault={!modePicked[selection.engine] && !opens?.mode}
+		isDefault={!modePicked[selection.engine]}
 		onchange={(next) => (modePicked = { ...modePicked, [selection.engine]: next })}
 	/>
 {/snippet}

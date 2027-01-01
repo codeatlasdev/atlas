@@ -23,6 +23,7 @@
 	import { quick } from "#lib/stores/quick.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
+	import More from "#lib/settings/More.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
 	import TextInput from "#lib/settings/TextInput.svelte";
@@ -135,12 +136,6 @@
 			/>
 		</Row>
 	{/each}
-	<Row label={m.chat_keep_steps_open()} description={m.chat_keep_steps_open_description()}>
-		<Switch
-			aria-label={m.chat_keep_steps_open()}
-			bind:checked={() => prefs.keepOpen, (v) => (prefs.keepOpen = v)}
-		/>
-	</Row>
 	<Row
 		id="agent-default"
 		label={m.settings_agents_agent_default_agent()}
@@ -177,23 +172,31 @@
 			}}
 		/>
 	</Row>
-	{#each agents.list.filter((a) => a.installed) as a (a.id)}
-		<Row
-			id={a.id === agents.list.find((x) => x.installed)?.id ? "agent-args" : undefined}
-			label={m.settings_agents_agent_args_label({ label: a.label })}
-			description={m.settings_agents_agent_args_description({ label: a.label })}
-		>
-			<TextInput
-				mono
-				label={m.settings_agents_agent_args_label({ label: a.label })}
-				value={args[a.id] ?? ""}
-				onchange={(v) => {
-					args[a.id] = v;
-					save({ agentArgs: { ...args } });
-				}}
+	<More>
+		<Row label={m.chat_keep_steps_open()} description={m.chat_keep_steps_open_description()}>
+			<Switch
+				aria-label={m.chat_keep_steps_open()}
+				bind:checked={() => prefs.keepOpen, (v) => (prefs.keepOpen = v)}
 			/>
 		</Row>
-	{/each}
+		{#each agents.list.filter((a) => a.installed) as a (a.id)}
+			<Row
+				id={a.id === agents.list.find((x) => x.installed)?.id ? "agent-args" : undefined}
+				label={m.settings_agents_agent_args_label({ label: a.label })}
+				description={m.settings_agents_agent_args_description({ label: a.label })}
+			>
+				<TextInput
+					mono
+					label={m.settings_agents_agent_args_label({ label: a.label })}
+					value={args[a.id] ?? ""}
+					onchange={(v) => {
+						args[a.id] = v;
+						save({ agentArgs: { ...args } });
+					}}
+				/>
+			</Row>
+		{/each}
+	</More>
 </Group>
 
 <Group
@@ -213,36 +216,38 @@
 			</button>
 		</Row>
 	{/each}
-	<div data-setting="agent-custom" class="custom">
-		<!-- i18n-ignore: a product name used as an example -->
-		<TextField label={m.settings_agents_agent_name()} placeholder="OpenCode" bind:value={form.name} />
-		<!-- i18n-ignore: a command name used as an example -->
-		<TextField label={m.settings_agents_agent_command()} placeholder="opencode" bind:value={form.command} />
-		<!-- i18n-ignore: a flag example, not prose -->
-		<TextField
-			label={m.settings_agents_agent_arguments()}
-			placeholder="--model gpt-5"
-			bind:value={form.args}
-		/>
-		<!-- i18n-ignore: a flag with a placeholder, not prose -->
-		<TextField
-			label={m.settings_agents_agent_resume_arguments()}
-			placeholder="--session {'{session}'}"
-			bind:value={form.resume}
-		/>
-		<TextArea
-			label={m.settings_agents_agent_environment()}
-			placeholder={m.settings_agents_agent_environment_placeholder()}
-			rows={2}
-			bind:value={form.env}
-		/>
-		{#if formError}<p class="err" role="alert">{formError}</p>{/if}
-		<div>
-			<Button size="sm" onclick={addCustom}
-				>{#snippet leading()}<Plus size={14} />{/snippet} {m.settings_agents_agent_add_agent()}</Button
-			>
+	<More label={m.settings_agents_agent_add_agent()}>
+		<div data-setting="agent-custom" class="custom">
+			<!-- i18n-ignore: a product name used as an example -->
+			<TextField label={m.settings_agents_agent_name()} placeholder="OpenCode" bind:value={form.name} />
+			<!-- i18n-ignore: a command name used as an example -->
+			<TextField label={m.settings_agents_agent_command()} placeholder="opencode" bind:value={form.command} />
+			<!-- i18n-ignore: a flag example, not prose -->
+			<TextField
+				label={m.settings_agents_agent_arguments()}
+				placeholder="--model gpt-5"
+				bind:value={form.args}
+			/>
+			<!-- i18n-ignore: a flag with a placeholder, not prose -->
+			<TextField
+				label={m.settings_agents_agent_resume_arguments()}
+				placeholder="--session {'{session}'}"
+				bind:value={form.resume}
+			/>
+			<TextArea
+				label={m.settings_agents_agent_environment()}
+				placeholder={m.settings_agents_agent_environment_placeholder()}
+				rows={2}
+				bind:value={form.env}
+			/>
+			{#if formError}<p class="err" role="alert">{formError}</p>{/if}
+			<div>
+				<Button size="sm" variant="outlined" onclick={addCustom}
+					>{#snippet leading()}<Plus size={14} />{/snippet} {m.settings_agents_agent_add_agent()}</Button
+				>
+			</div>
 		</div>
-	</div>
+	</More>
 </Group>
 
 <Group

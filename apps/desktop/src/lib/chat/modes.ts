@@ -19,6 +19,3 @@ export function modeMeaning(mode: string): string | undefined {
 	if (mode === "dontAsk") return m.chat_mode_deny_about();
 	if (mode === "bypassPermissions") return m.crew_permission_hint_bypass();
 }
-
-/** The mode an engine starts in before it says one: Claude Code's list opens with it. `undefined`: not known. */
-export const defaultMode = (modes: readonly string[]) => (modes.includes("manual") ? "manual" : undefined);

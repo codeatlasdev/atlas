@@ -30,6 +30,8 @@ export interface Channel {
 	members: Member[];
 	last: string[];
 	waiting: number;
+	/** The member that made it; absent: the person did. */
+	by?: string;
 	lines?: Line[];
 }
 

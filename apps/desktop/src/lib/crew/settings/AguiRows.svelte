@@ -131,7 +131,7 @@
 					label={m.crew_agui_endpoint_port()}
 					hideLabel
 				/>
-				<Button size="sm" onclick={apply} disabled={busy || !bind.trim() || !port}>
+				<Button variant="outlined" size="sm" onclick={apply} disabled={busy || !bind.trim() || !port}>
 					{m.crew_agui_endpoint_apply()}
 				</Button>
 			</div>
@@ -196,7 +196,7 @@
 					title={m.crew_agui_token_end_users_hint()}
 					label={m.crew_agui_token_end_users()}
 				/>
-				<Button size="sm" onclick={create} disabled={busy || !name.trim()}>
+				<Button variant="outlined" size="sm" onclick={create} disabled={busy || !name.trim()}>
 					{m.crew_agui_token_create()}
 				</Button>
 			</div>

@@ -267,11 +267,6 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
-		/* Like Grok: the thread uses the whole pane on a normal window and only centres (capped) once the pane
-		   is much wider than a comfortable reading line, i.e. full screen. */
-		max-width: 1120px;
-		width: 100%;
-		margin: 0 auto;
 		position: relative;
 	}
 </style>

@@ -7,6 +7,7 @@
 	"chat_mode_deny_about": "What was not allowed before is refused, without asking.",
 	"chat_mode_edits": "Edits without asking",
 	"chat_mode_edits_about": "It edits files on its own and asks before most commands.",
+	"chat_mode_own": "As set in {engine}",
 	"chat_mode_plan": "Only plans",
 	"chat_mode_plan_about": "It reads and plans. It changes nothing."
 }

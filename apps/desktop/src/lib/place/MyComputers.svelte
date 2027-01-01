@@ -50,7 +50,8 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { Alert, Button, Dialog, DropdownMenuItem, Spinner, StatusChip, toast } from "@codeatlasdev/ui";
-	import { Check, Copy, Pencil, Settings, Trash2 } from "@lucide/svelte";
+	import { Check, Copy, Pencil, RotateCw, Settings, Trash2 } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { coded } from "#lib/hostText.ts";
@@ -321,7 +322,7 @@
 		</div>
 		<div class="side">
 			{#if mine}
-				<Button size="sm" variant="outlined" onclick={() => void showCode()}>
+				<Button size="sm" variant="ghost" tone="neutral" onclick={() => void showCode()}>
 					{m.computers_share_show_here()}
 				</Button>
 			{/if}
@@ -356,7 +357,7 @@
 			<div class="side">
 				<StatusChip status={state.tone} label={state.label} />
 				{#if shownLink(c, clock.now) === "away"}
-					<Button size="sm" variant="outlined" onclick={() => retry(c.id)}>{m.computers_try_again()}</Button>
+					<IconAction label={m.computers_try_again()} icon={RotateCw} onclick={() => retry(c.id)} />
 				{/if}
 				<MachineMore label={m.computers_more({ name: c.name })}>
 					<DropdownMenuItem onclick={() => void rename(c)}>
@@ -389,7 +390,7 @@
 					seen: relativeTime(a.last_seen, clock.now),
 				})}
 			>
-				<Button size="sm" variant="outlined" tone="neutral" onclick={() => void revoke(a)}>
+				<Button size="sm" variant="ghost" tone="neutral" onclick={() => void revoke(a)}>
 					{m.computers_revoke()}
 				</Button>
 			</Row>
@@ -535,8 +536,8 @@
 	.computer {
 		display: flex;
 		align-items: center;
-		gap: 14px;
-		padding: 12px 16px;
+		gap: 12px;
+		padding: 8px 12px;
 		min-width: 0;
 	}
 	.what {
@@ -571,6 +572,7 @@
 	}
 	.chips {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 4px;
 		margin-top: 4px;
 		margin-inline-start: -6px;
@@ -592,6 +594,7 @@
 		white-space: nowrap;
 	}
 	.chip span {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}

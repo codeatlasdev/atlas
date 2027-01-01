@@ -31,6 +31,7 @@
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { hydrateDraft, loadDraft, saveDraft, type Attachment, type Draft } from "./draft.ts";
+	import BoxBlocked from "./BoxBlocked.svelte";
 	import BoxFiles from "./BoxFiles.svelte";
 	import { cutFiles, pastedPaths, withFiles } from "./files.ts";
 	import type { Queued } from "./queue.ts";
@@ -89,6 +90,10 @@
 		busy,
 		onescape,
 		past,
+		plain = false,
+		compact = false,
+		max,
+		invalid = false,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -160,7 +165,16 @@
 		onescape?: (() => boolean) | undefined;
 		/** What was said in the conversation, newest first: the up arrow goes through it. */
 		past?: (() => string[]) | undefined;
+		/** Words only, as typed: no `/` or `@` list, no pictures, no files. */
+		plain?: boolean | undefined;
+		/** One row, the send button beside the words, no line under: a box inside a card. */
+		compact?: boolean | undefined;
+		/** The most characters the place takes; the count shows near it. */
+		max?: number | undefined;
+		/** What was written was refused: the box says so, the place says why. */
+		invalid?: boolean | undefined;
 	} = $props();
+	const pictured = $derived(takesPictures && !plain);
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
 	// still in storage until the box's own effect runs.
@@ -208,7 +222,7 @@
 	const rows = $derived(word ? rowsFor(word, { commands, own, files, points, used }) : []);
 	/** A name nothing answers to is said, and sent as it was written; after a command's argument there is nothing to say. */
 	const listed = $derived(
-		!!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
+		!plain && !!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
 	);
 	const pointing = $derived(word?.mark === "@");
 	$effect(() => {
@@ -353,7 +367,7 @@
 	async function attached(list: Iterable<File> | null | undefined) {
 		const picked = [...(list ?? [])];
 		if (!picked.length) return;
-		if (!takesPictures) return void toast.error(m.chat_no_pictures());
+		if (!pictured) return void toast.error(m.chat_no_pictures());
 		// Bytes with no path: there is nothing to link.
 		if (accept === asDataUrls && !picked.some((f) => f.type.startsWith("image/")))
 			return void toast.error(m.chat_file_only_pictures());
@@ -378,7 +392,7 @@
 			return attached(read.filter((file) => file !== undefined));
 		}
 		const read = await Promise.all(
-			paths.map(async (path) => ({ path, picture: takesPictures ? await pictureAt(path) : undefined })),
+			paths.map(async (path) => ({ path, picture: pictured ? await pictureAt(path) : undefined })),
 		);
 		await attached(read.flatMap((r) => r.picture ?? []));
 		const others = read.filter((r) => !r.picture).map((r) => r.path);
@@ -419,7 +433,7 @@
 			});
 			return;
 		}
-		const paths = nolinks ? [] : pastedPaths(words);
+		const paths = nolinks || plain ? [] : pastedPaths(words);
 		if (!paths.length) return;
 		e.preventDefault();
 		void reads(async () => {
@@ -534,16 +548,9 @@
 			onedit={(q) => void edit(q)}
 		/>
 	{/if}
-	{#if blocked?.title}
-		<div class="blocked" role="status">
-			<span>{blocked.title}</span>
-			{#if blocked.action && blocked.onaction}<Button size="sm" onclick={blocked.onaction}
-					>{blocked.action}</Button
-				>{/if}
-		</div>
-	{/if}
+	{#if blocked?.title}<BoxBlocked {...blocked} />{/if}
 	{@render above?.()}
-	<div class="atlas-field box chat-box">
+	<div class="atlas-field box chat-box" class:compact data-invalid={invalid ? "" : undefined}>
 		{#if listed && word}
 			<ComposerMenu
 				id={listId}
@@ -571,7 +578,9 @@
 				bind:value={text}
 				rows="1"
 				{placeholder}
+				maxlength={max}
 				aria-label={placeholder}
+				aria-invalid={invalid ? "true" : undefined}
 				aria-autocomplete="list"
 				aria-controls={listed ? listId : undefined}
 				aria-activedescendant={rows.length ? `${listId}-${at}` : undefined}
@@ -592,7 +601,7 @@
 				{onpaste}></textarea>
 		</div>
 		<div class="bar">
-			{#if takesPictures || !nolinks}
+			{#if !plain && (takesPictures || !nolinks)}
 				<button
 					type="button"
 					class="round"
@@ -605,6 +614,10 @@
 			{@render pills?.()}
 			<!-- Together at the right, also on a line of their own in a narrow pane. -->
 			<div class="end">
+				<!-- Only near the limit: a count on every message is noise. -->
+				{#if max && text.length >= max * 0.8}<span class="count" class:over={text.length > max}
+						>{m.crew_recruit_counter({ count: text.length, max })}</span
+					>{/if}
 				{#if context}<ContextRing {...context} />{/if}
 				{#if working && onstop}
 					<button
@@ -637,12 +650,14 @@
 			</div>
 		</div>
 	</div>
-	<div class="under">
-		{said ??
-			(working
-				? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : (busy ?? m.chat_send_queues())} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
-				: m.chat_send_hint())}
-	</div>
+	{#if !compact}
+		<div class="under">
+			{said ??
+				(working
+					? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : (busy ?? m.chat_send_queues())} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+					: m.chat_send_hint())}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -660,9 +675,27 @@
 		gap: 4px;
 		padding: 8px 8px 6px;
 	}
+	.box.compact {
+		flex-direction: row;
+		align-items: flex-end;
+		padding: 4px;
+	}
 	.write {
 		position: relative;
 		display: flex;
+	}
+	.compact .write {
+		flex: 1;
+		min-width: 0;
+		align-self: center;
+	}
+	.count {
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+		color: var(--ca-text-secondary);
+	}
+	.count.over {
+		color: var(--ca-semantic-error);
 	}
 	/* One over the other, letter by letter: the same font, room and breaks. */
 	.paint,
@@ -761,17 +794,5 @@
 		padding: 0 12px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
-	}
-	.blocked {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 8px 12px;
-		border-radius: 12px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
-		background: color-mix(in oklab, var(--ca-semantic-warning) 8%, var(--ca-surface-raised));
-		font-size: 13px;
 	}
 </style>

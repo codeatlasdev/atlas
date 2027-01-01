@@ -142,6 +142,8 @@ export function effortName(step: { id: string; name: string }): string {
 	if (step.id === "high") return m.chat_effort_high();
 	if (step.id === "xhigh") return m.chat_effort_xhigh();
 	if (step.id === "max") return m.chat_effort_max();
+	if (step.id === "auto") return m.chat_effort_auto();
+	if (step.id === "off") return m.chat_effort_off();
 	return step.name;
 }
 
@@ -180,6 +182,7 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "session_moved") return m.chat_notice_session_moved();
 	if (code === "dialog_cancelled") return m.chat_notice_dialog_cancelled({ dialog: params.method ?? "" });
 	if (code === "option_failed") return m.chat_notice_option_failed({ why: params.why ?? "" });
+	if (code === "mode_next_turn") return m.chat_notice_mode_next_turn();
 	if (code === "engine_exited") return m.chat_notice_engine_exited({ why: params.why ?? "" });
 	if (code === "engine_notice") return m.chat_notice_engine_notice({ message: params.message ?? "" });
 	if (code === "sign_in")

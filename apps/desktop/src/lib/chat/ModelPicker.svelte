@@ -12,7 +12,17 @@
 	import { kbd, normalize, strokesOf } from "#lib/keys.ts";
 	import { ownsKey } from "./ownKey.ts";
 	import { effortName } from "./words.ts";
-	import { choices, select, type Choice, type Engine, type Selection, chosen, modelLabel } from "./picker.ts";
+	import {
+		choices,
+		chosen,
+		isStart,
+		modelLabel,
+		select,
+		startOf,
+		type Choice,
+		type Engine,
+		type Selection,
+	} from "./picker.ts";
 
 	let {
 		engines,
@@ -20,6 +30,7 @@
 		onselect,
 		onrefresh,
 		onfix,
+		starting = false,
 	}: {
 		engines: Engine[];
 		selection: Selection;
@@ -27,6 +38,8 @@
 		onrefresh?: (() => void) | undefined;
 		/** Signs in to, or installs, an engine that cannot be used yet. */
 		onfix?: ((engine: Engine) => void) | undefined;
+		/** No conversation yet: an engine is chosen by its logo alone and runs what the person set up for it. */
+		starting?: boolean | undefined;
 	} = $props();
 
 	const SHORTCUT = "cmd-shift-m";
@@ -75,7 +88,7 @@
 			: Math.min(7, Math.max(engines.length, ...engines.map((e) => e.models.length)));
 		at = Math.max(
 			0,
-			list.findIndex((c) => c.model.id === selection.model),
+			list.findIndex((c) => c.model.id === model?.id),
 		);
 		await tick();
 		search?.focus();
@@ -84,6 +97,13 @@
 	function pick(choice: Choice) {
 		onselect(select(selection, choice.engine, choice.model));
 		open = false;
+	}
+
+	function look(engine: Engine) {
+		rail = engine.id;
+		query = "";
+		at = 0;
+		if (starting && engine.state === "ready" && engine.id !== selection.engine) onselect(startOf(engine));
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -105,7 +125,11 @@
 		void opened(!open);
 	}
 	/** The engine's own choice, not the person's: said in the title, the pill says the model. */
-	const unchosen = $derived(model?.id === "default" && (!!points || !selection.model));
+	const unchosen = $derived(
+		current?.starts?.model
+			? !!model && isStart(current, model)
+			: model?.id === "default" && (!!points || !selection.model),
+	);
 </script>
 
 <svelte:window onkeydown={global} />
@@ -167,7 +191,7 @@
 						aria-label={railTitle(engine)}
 						aria-pressed={!query && engine.id === rail}
 						data-state={engine.state}
-						onclick={() => ((rail = engine.id), (query = ""), (at = 0))}
+						onclick={() => look(engine)}
 					>
 						<AgentLogo agent={engine.id} size={18} />
 						{#if engine.state === "loading"}
@@ -213,7 +237,7 @@
 				{:else}
 					<ul id="chat-models" role="listbox" aria-label={m.chat_model()}>
 						{#each list as choice, i (`${choice.engine.id}/${choice.model.id}`)}
-							{@const chosen = choice.engine.id === selection.engine && choice.model.id === selection.model}
+							{@const chosen = choice.engine.id === selection.engine && choice.model.id === model?.id}
 							<li role="presentation">
 								<button
 									type="button"
@@ -227,6 +251,12 @@
 									{#if query}<AgentLogo agent={choice.engine.id} size={13} />{/if}
 									<span class="name">{choice.model.name}</span>
 									{#if choice.showId}<span class="id">{choice.model.id}</span>{/if}
+									{#if isStart(choice.engine, choice.model)}
+										<span class="tag">{m.chat_model_yours()}</span>
+									{/if}
+									{#each choice.model.roles?.filter((r) => r !== "default") ?? [] as role (role)}
+										<span class="tag role">{role}</span>
+									{/each}
 									{#if chosen}<Check size={13} aria-hidden="true" />{/if}
 								</button>
 							</li>
@@ -414,6 +444,19 @@
 		font-family: var(--mono);
 		font-size: 11px;
 		color: var(--ca-text-secondary);
+	}
+	.tag {
+		flex: none;
+		padding: 0 6px;
+		border-radius: 999px;
+		font-size: 11px;
+		line-height: 16px;
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-secondary);
+	}
+	.role {
+		background: none;
+		border: 0.5px solid var(--ca-outline-subtle);
 	}
 	li button :global(svg:last-child:not(:first-child)) {
 		margin-left: auto;

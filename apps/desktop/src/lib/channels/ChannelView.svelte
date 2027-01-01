@@ -6,15 +6,21 @@
 	import { Ellipsis, Hash, Square } from "@lucide/svelte";
 	import { Button, DropdownMenuItem, Spinner } from "@codeatlasdev/ui";
 	import RowMore from "#lib/components/RowMore.svelte";
+	import Column from "#lib/chat/Column.svelte";
 	import Composer from "#lib/chat/Composer.svelte";
+	import LiveRow from "#lib/chat/LiveRow.svelte";
 	import MessageText from "#lib/chat/MessageText.svelte";
 	import SentMessage from "#lib/chat/SentMessage.svelte";
+	import Speaker from "#lib/chat/Speaker.svelte";
+	import type { Live } from "#lib/chat/view.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { list as listOf } from "#lib/i18n/fmt.ts";
+	import { showTab } from "#lib/stores/openAgents.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { channels, type Line } from "./channels.svelte.ts";
 	import Face from "./Face.svelte";
-	import { recipients, type Member } from "./route.ts";
+	import { paneOf, recipients, type Member } from "./route.ts";
 
 	const c = $derived(channels.open);
 	const root = $derived(store.current?.root ?? "");
@@ -29,6 +35,12 @@
 
 	const member = (item: string): Member | undefined => c?.members.find((x) => x.item === item);
 	const names = (list: readonly string[]) => listOf(list);
+	const tabOf = (item: string) => {
+		const id = paneOf(item);
+		return id === undefined ? undefined : ws.doc.tabs.find((t) => t.id === id);
+	};
+	/** Who made it, when an agent did and is still in it. */
+	const maker = $derived(c?.by ? member(c.by)?.name : undefined);
 
 	function stateWord(state: Member["state"]): string {
 		switch (state) {
@@ -80,13 +92,13 @@
 		}
 	}
 
-	let thread: HTMLElement | undefined = $state();
-	// The newest line is read: it stays in sight unless the person scrolled up.
-	let follow = true;
-	$effect(() => {
-		void [c?.lines?.length, busy.length];
-		if (follow) thread?.scrollTo({ top: thread.scrollHeight });
-	});
+	/** What a member is doing, in the words of the chat's own working row. */
+	const liveOf = (state: Member["state"]): Live =>
+		state === "needs_you"
+			? { kind: "needs", what: "question" }
+			: state === "queued"
+				? { kind: "waiting", code: "" }
+				: { kind: "writing" };
 </script>
 
 <section class="channel" aria-label={c ? m.channels_label({ name: c.name }) : m.channels_title()}>
@@ -103,11 +115,25 @@
 		<header>
 			<Hash size={16} aria-hidden="true" />
 			<h1>{c.name}</h1>
+			{#if maker}<small class="made">{m.channels_made_by({ name: maker })}</small>{/if}
 			<ul aria-label={m.channels_members()}>
 				{#each c.members as x (x.item)}
+					{@const tab = tabOf(x.item)}
 					<li class:off={x.state === "ended" || x.state === "off"}>
-						<Face item={x.item} agent={x.agent} size={18} />
-						<span class="member">{x.name}</span>
+						{#if tab}
+							<button
+								class="go"
+								aria-label={m.channels_go_terminal({ name: x.name })}
+								title={m.channels_go_terminal({ name: x.name })}
+								onclick={() => showTab(tab)}
+							>
+								<Face item={x.item} agent={x.agent} size={18} />
+								<span class="member">{x.name}</span>
+							</button>
+						{:else}
+							<Face item={x.item} agent={x.agent} size={18} />
+							<span class="member">{x.name}</span>
+						{/if}
 						<!-- What one does or waits to do is said under the thread, with its Stop. -->
 						{#if x.state === "ended" || x.state === "off" || x.state === "terminal"}
 							<small>{stateWord(x.state)}</small>
@@ -127,103 +153,100 @@
 			</RowMore>
 		</header>
 
-		<div
-			class="thread"
-			bind:this={thread}
-			onscroll={() => {
-				if (thread) follow = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
-			}}
-			role="log"
-			aria-label={m.channels_thread()}
-		>
-			<div class="column">
-				{#if !c.lines?.length}
-					<div class="empty">
-						<p class="lead">{m.channels_empty_title()}</p>
-						<p>{m.channels_empty_text()}</p>
-						<ul class="team">
-							{#each c.members as x (x.item)}
-								<li>
-									<button
-										aria-label={m.channels_ask_one({ name: x.name })}
-										onclick={() => void box?.write(`@${x.handle} ${draft}`)}
-									>
-										<Face item={x.item} agent={x.agent} size={40} />
-										<span class="member">{x.name}</span>
-										<small>@{x.handle}</small>
-									</button>
-								</li>
-							{/each}
-						</ul>
-					</div>
+		<Column log label={m.channels_thread()} watch={() => [c.lines?.length, busy.length]}>
+			{#if !c.lines?.length}
+				<div class="empty">
+					<p class="lead">{m.channels_empty_title()}</p>
+					<p>{m.channels_empty_text()}</p>
+					<ul class="team">
+						{#each c.members as x (x.item)}
+							<li>
+								<button
+									aria-label={m.channels_ask_one({ name: x.name })}
+									title={m.channels_ask_one({ name: x.name })}
+									onclick={() => void box?.write(`@${x.handle} ${draft}`)}
+								>
+									<Face item={x.item} agent={x.agent} size={18} />
+									<span class="member">{x.name}</span>
+									<small>@{x.handle}</small>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#each c.lines ?? [] as line (line.seq)}
+				{#if line.who === "person"}
+					<SentMessage
+						sent={{
+							text: line.text ?? "",
+							...(line.to && line.to.length < c.members.length
+								? { to: m.channels_to({ names: names(line.to.map((i) => member(i)?.name ?? "")) }) }
+								: {}),
+						}}
+						open={!!opened[line.seq]}
+						ontoggle={() => (opened[line.seq] = !opened[line.seq])}
+					/>
+				{:else if line.who === "atlas"}
+					<p class="note">{note(line)}</p>
+				{:else}
+					<article aria-label={m.channels_said_by({ name: line.name ?? "" })}>
+						<Speaker name={line.name ?? ""}>
+							{#snippet face()}<Face
+									item={line.who}
+									agent={member(line.who)?.agent ?? ""}
+									size={22}
+								/>{/snippet}
+						</Speaker>
+						<MessageText text={line.text ?? ""} />
+					</article>
 				{/if}
-				{#each c.lines ?? [] as line (line.seq)}
-					{#if line.who === "person"}
-						<SentMessage
-							sent={{
-								text: line.text ?? "",
-								...(line.to && line.to.length < c.members.length
-									? { author: m.channels_to({ names: names(line.to.map((i) => member(i)?.name ?? "")) }) }
-									: {}),
-							}}
-							open={!!opened[line.seq]}
-							ontoggle={() => (opened[line.seq] = !opened[line.seq])}
-						/>
-					{:else if line.who === "atlas"}
-						<p class="note">{note(line)}</p>
-					{:else}
-						<article aria-label={m.channels_said_by({ name: line.name ?? "" })}>
-							<div class="by">
-								<Face item={line.who} agent={member(line.who)?.agent ?? ""} size={22} />
-								<strong>{line.name}</strong>
-							</div>
-							<div class="words ca-selectable"><MessageText text={line.text ?? ""} /></div>
-						</article>
-					{/if}
-				{/each}
-				{#each busy.filter((x) => x.state !== "off" && x.state !== "terminal") as x (x.item)}
-					<div class="live" role="status">
-						<Face item={x.item} agent={x.agent} size={18} />
-						<span>{x.name}: {stateWord(x.state)}</span>
-						<button
-							class="stop"
-							aria-label={m.channels_stop_one({ name: x.name })}
-							onclick={() => void channels.stop(c.id, x.item)}
-						>
-							<Square size={10} aria-hidden="true" />
-						</button>
-					</div>
-				{/each}
-			</div>
-		</div>
+			{/each}
+			{#each busy.filter((x) => x.state !== "off" && x.state !== "terminal") as x (x.item)}
+				<div role="status">
+					<LiveRow live={liveOf(x.state)} text={`${x.name}: ${stateWord(x.state)}`}>
+						{#snippet side()}
+							<button
+								class="stop"
+								aria-label={m.channels_stop_one({ name: x.name })}
+								title={m.channels_stop_one({ name: x.name })}
+								onclick={() => void channels.stop(c.id, x.item)}
+							>
+								<Square size={10} fill="currentColor" aria-hidden="true" />
+							</button>
+						{/snippet}
+					</LiveRow>
+				</div>
+			{/each}
 
-		<footer class="column">
-			<Composer
-				bind:this={box}
-				draftKey={`channel:${c.id}`}
-				working={c.waiting > 0}
-				placeholder={m.channels_placeholder({ name: c.name })}
-				busy={m.channels_busy()}
-				pictures={false}
-				nolinks={m.channels_words_only()}
-				points={c.members.map((x) => ({
-					section: "session" as const,
-					label: `@${x.handle}`,
-					mark: `@${x.handle}`,
-					detail: x.name,
-					agent: x.agent,
-				}))}
-				ondraft={(d) => (draft = d.text)}
-				onsend={(text) => channels.send(c.id, text)}
-				onstop={() => void channels.stop(c.id)}
-			/>
-			<p class="goes" aria-live="polite">
-				{m.channels_goes_to({ names: names(goes.map((x) => x.name)) })}
-				{#if away.length}
-					<span class="warn">{away.map((x) => `${x.name}: ${stateWord(x.state)}`).join(" · ")}</span>
-				{/if}
-			</p>
-		</footer>
+			{#snippet foot()}
+				<Composer
+					bind:this={box}
+					draftKey={`channel:${c.id}`}
+					working={c.waiting > 0}
+					placeholder={m.channels_placeholder({ name: c.name })}
+					busy={m.channels_busy()}
+					pictures={false}
+					nolinks={m.channels_words_only()}
+					points={c.members.map((x) => ({
+						section: "session" as const,
+						label: `@${x.handle}`,
+						mark: `@${x.handle}`,
+						detail: x.name,
+						agent: x.agent,
+					}))}
+					ondraft={(d) => (draft = d.text)}
+					onsend={(text) => channels.send(c.id, text)}
+					onstop={() => void channels.stop(c.id)}
+				/>
+				<p class="goes" aria-live="polite">
+					{m.channels_goes_to({ names: names(goes.map((x) => x.name)) })}
+					{#if away.length}
+						<span class="warn">{away.map((x) => `${x.name}: ${stateWord(x.state)}`).join(" · ")}</span>
+					{/if}
+				</p>
+			{/snippet}
+		</Column>
 	{/if}
 </section>
 
@@ -238,10 +261,12 @@
 	}
 	header {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: 8px;
-		padding: 10px 20px;
-		border-bottom: 1px solid var(--ca-outline-subtle);
+		min-height: 40px;
+		padding: var(--title-pad, 0px) 12px 0;
+		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		color: var(--ca-text-secondary);
 	}
 	h1 {
@@ -284,6 +309,24 @@
 		flex: none;
 		white-space: nowrap;
 	}
+	.go {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+		min-height: 24px;
+		padding: 0 6px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		font: inherit;
+		color: inherit;
+		cursor: default;
+	}
+	.go:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
 	li.off {
 		opacity: 0.6;
 	}
@@ -301,63 +344,33 @@
 	header :global(.channel-more:hover) {
 		background: var(--ca-vibrancy-fill);
 	}
-	.thread {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-	}
-	.column {
-		box-sizing: border-box;
-		width: 100%;
-		max-width: 760px;
-		margin: 0 auto;
-		padding: 0 20px;
-	}
-	.thread .column {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-		padding-block: 8px 20px;
-	}
-	.by {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		color: var(--ca-text-primary);
-	}
-	.words {
-		margin-left: 30px;
-		font-size: 14px;
-		line-height: 1.55;
-		overflow-wrap: anywhere;
-	}
 	.note {
 		margin: 0;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 		text-align: center;
 	}
-	.live {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 12.5px;
-		color: var(--ca-text-secondary);
-	}
 	.stop {
 		display: inline-grid;
+		flex: none;
 		place-items: center;
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 		padding: 0;
 		border: 0;
 		border-radius: 6px;
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
+	article {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
+		padding-top: 6px;
+	}
 	.goes {
-		margin: 4px 0 10px;
+		margin: 4px 0 0;
 		padding: 0 12px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
@@ -389,31 +402,22 @@
 	}
 	.team button {
 		display: flex;
-		flex-direction: column;
 		align-items: center;
-		gap: 4px;
-		width: 124px;
-		padding: 16px 10px 12px;
-		border: 1px solid var(--ca-outline-subtle);
-		border-radius: 14px;
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-primary);
+		gap: 6px;
+		height: 28px;
+		max-width: 260px;
+		padding: 0 10px 0 6px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 999px;
+		background: none;
 		font: inherit;
-		transition:
-			border-color 120ms,
-			background 120ms;
+		color: var(--ca-text-primary);
+		cursor: default;
 	}
 	.team button:hover {
-		border-color: color-mix(in srgb, var(--chat-accent) 55%, transparent);
-		background: color-mix(in srgb, var(--chat-accent) 10%, var(--ca-vibrancy-fill));
-	}
-	.team .member {
-		max-width: 100%;
-		margin-top: 6px;
-		font-weight: 600;
+		background: var(--ca-vibrancy-fill);
 	}
 	.team small {
-		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--ca-text-secondary);

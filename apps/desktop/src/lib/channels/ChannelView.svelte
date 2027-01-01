@@ -25,6 +25,7 @@
 		goes.filter((x) => x.state === "ended" || x.state === "off" || x.state === "terminal"),
 	);
 	let opened = $state<Record<number, boolean>>({});
+	let box: Composer | undefined = $state();
 
 	const member = (item: string): Member | undefined => c?.members.find((x) => x.item === item);
 	const names = (list: readonly string[]) => listOf(list);
@@ -139,6 +140,20 @@
 					<div class="empty">
 						<p class="lead">{m.channels_empty_title()}</p>
 						<p>{m.channels_empty_text()}</p>
+						<ul class="team">
+							{#each c.members as x (x.item)}
+								<li>
+									<button
+										aria-label={m.channels_ask_one({ name: x.name })}
+										onclick={() => void box?.write(`@${x.handle} ${draft}`)}
+									>
+										<Face item={x.item} agent={x.agent} size={40} />
+										<span class="member">{x.name}</span>
+										<small>@{x.handle}</small>
+									</button>
+								</li>
+							{/each}
+						</ul>
 					</div>
 				{/if}
 				{#each c.lines ?? [] as line (line.seq)}
@@ -183,6 +198,7 @@
 
 		<footer class="column">
 			<Composer
+				bind:this={box}
 				draftKey={`channel:${c.id}`}
 				working={c.waiting > 0}
 				placeholder={m.channels_placeholder({ name: c.name })}
@@ -238,7 +254,7 @@
 		min-width: 0;
 		max-width: 40%;
 	}
-	ul {
+	header ul {
 		min-width: 0;
 		display: flex;
 		flex: 1;
@@ -350,10 +366,55 @@
 		color: var(--ca-semantic-warning);
 	}
 	.empty {
-		margin: 18vh auto 0;
-		max-width: 380px;
+		margin: 14vh auto 0;
+		max-width: 560px;
 		text-align: center;
 		font-size: 13px;
+		color: var(--ca-text-secondary);
+	}
+	.empty p {
+		max-width: 380px;
+		margin: 0 auto 6px;
+		text-wrap: balance;
+	}
+	.team {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 10px;
+		margin: 22px 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.team button {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		width: 124px;
+		padding: 16px 10px 12px;
+		border: 1px solid var(--ca-outline-subtle);
+		border-radius: 14px;
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+		font: inherit;
+		transition:
+			border-color 120ms,
+			background 120ms;
+	}
+	.team button:hover {
+		border-color: color-mix(in srgb, var(--chat-accent) 55%, transparent);
+		background: color-mix(in srgb, var(--chat-accent) 10%, var(--ca-vibrancy-fill));
+	}
+	.team .member {
+		max-width: 100%;
+		margin-top: 6px;
+		font-weight: 600;
+	}
+	.team small {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		color: var(--ca-text-secondary);
 	}
 	.lead {

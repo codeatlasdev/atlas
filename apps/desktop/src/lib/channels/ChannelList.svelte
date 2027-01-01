@@ -1,6 +1,7 @@
 <script lang="ts">
-	/** The channels of the open project, one row each. */
+	/** The channels of the open project, one row each, and the dialog that makes one. */
 	import { Hash } from "@lucide/svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { channels } from "./channels.svelte.ts";
@@ -8,6 +9,7 @@
 
 	let { root, filter = "" }: { root: string; filter?: string } = $props();
 
+	$effect(() => void channels.load(root));
 	const needle = $derived(filter.trim().toLocaleLowerCase());
 	const shown = $derived(channels.of(root).filter((c) => c.name.toLocaleLowerCase().includes(needle)));
 </script>
@@ -29,6 +31,10 @@
 			{/if}
 		</button>
 	{/each}
+{/if}
+
+{#if channels.creating}
+	<Lazy load={() => import("./NewChannel.svelte")} props={{}} />
 {/if}
 
 <style>

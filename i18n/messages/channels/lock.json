@@ -1,11 +1,12 @@
 {
   "pt-BR": {
+    "channels_ask_one": "c6a7feb5a8b6",
     "channels_busy": "62fac3b0b603",
     "channels_create": "7c48a009f858",
     "channels_delete": "908730ae6048",
     "channels_delete_description": "24ba248a9eba",
     "channels_delete_title": "46983ede550a",
-    "channels_empty_text": "1a169dcf1da6",
+    "channels_empty_text": "b931d490751d",
     "channels_empty_title": "3673726c1990",
     "channels_err_gone": "a6557f570c2a",
     "channels_err_limit": "2e9cf7cd317f",

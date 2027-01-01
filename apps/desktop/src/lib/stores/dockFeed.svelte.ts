@@ -14,7 +14,7 @@ import { trayIconOf } from "#lib/shell/identity.ts";
 import { shell } from "#lib/shell/shell.svelte.ts";
 import { hueOf } from "#lib/shell/space.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
-import { crew } from "#lib/stores/crew.svelte.ts";
+import type { crew as Crew } from "#lib/stores/crew.svelte.ts";
 import { identities } from "#lib/stores/identity.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { themes } from "#lib/stores/theme.svelte.ts";
@@ -26,6 +26,8 @@ const OVERVIEW_MS = 300;
 
 /** What hostd says of each chat, including those this window never opened. */
 const chats = new SvelteMap<string, ChatRow>();
+/** Loaded when the dock shows: the crew store is not part of what the app needs to start. */
+let crew = $state.raw<typeof Crew>();
 
 function theme(): DockTheme | undefined {
 	const t = themes.current;
@@ -57,11 +59,11 @@ function snapshot(): DockSnapshot {
 		status: (id) => agents.status[id],
 		unseen: (id) => unseen.has(id),
 		chats,
-		crew: crew.servers.flatMap((h) =>
+		crew: (crew?.servers ?? []).flatMap((h) =>
 			h.crewmates.map((crewmate) => ({
 				hostKey: h.key,
 				hostName: h.name,
-				unseen: crew.hasUnread(h.key, crewmate.id),
+				unseen: crew!.hasUnread(h.key, crewmate.id),
 				crewmate,
 			})),
 		),
@@ -104,6 +106,7 @@ export function startDockFeed(): () => void {
 	};
 	const shown = (p: DockPrefs | undefined) => {
 		on = !!p?.enabled;
+		if (on && !crew) void import("#lib/stores/crew.svelte.ts").then((x) => (crew = x.crew));
 		read();
 	};
 	keep(listen<DockPrefs>("dock://prefs", (e) => shown(e.payload)));

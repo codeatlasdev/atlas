@@ -1,4 +1,5 @@
 {
+	"channels_ask_one": "Accessible name of a button with a member's face in an empty channel: it starts the message with that member's @name, so only it answers.",
 	"channels_busy": "line under the box while agents work",
 	"channels_create": "button",
 	"channels_delete": "menu item and button",

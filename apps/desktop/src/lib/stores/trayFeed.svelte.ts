@@ -5,7 +5,6 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { activity } from "#lib/panel/activity.svelte.ts";
 import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
@@ -149,7 +148,9 @@ function carryOut(a: TrayAction) {
 			break;
 		}
 		case "crewmate":
-			void crewNav.openChat(a.hostKey, a.id);
+			void import("#lib/crew/workspace/navigate.svelte.ts").then(({ crewNav }) =>
+				crewNav.openChat(a.hostKey, a.id),
+			);
 			break;
 		case "chat":
 			// Behind what the person looks at: they are talking to it in the dock.

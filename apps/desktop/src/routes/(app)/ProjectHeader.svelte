@@ -28,7 +28,7 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
-	import LayoutChip from "#lib/shell/LayoutChip.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
@@ -130,7 +130,7 @@
 		<NotificationsBell />
 		{#if docks.zoomed}
 			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
-			<LayoutChip />
+			{@render layoutChip()}
 		{:else}
 			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
 				{#each DOCKS as d (d.side)}
@@ -149,7 +149,7 @@
 						{/snippet}
 					</Tip>
 				{/each}
-				<LayoutChip />
+				{#if docks.centered}{@render layoutChip()}{/if}
 				<RightToggle />
 			</div>
 		{/if}
@@ -243,6 +243,10 @@
 		{/if}
 	</div>
 </header>
+
+{#snippet layoutChip()}
+	<Lazy load={() => import("#lib/shell/LayoutChip.svelte")} props={{}} />
+{/snippet}
 
 <style>
 	/* One row, --title-row tall (app.css): the same band as the macOS traffic lights, whose centre is that row's

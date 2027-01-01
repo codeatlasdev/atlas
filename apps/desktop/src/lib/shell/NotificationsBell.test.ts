@@ -16,6 +16,7 @@ const { flushSync, mount, unmount } = await import("svelte");
 const { default: NotificationsBell } = await import("./NotificationsBell.svelte");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 const { mail } = await import("#lib/mail/mail.svelte.ts");
+const { mailNotice } = await import("#lib/mail/notice.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 
 const answer = {
@@ -33,8 +34,8 @@ test("an answer is told once and its entry opens the messages of the agents", as
 	agents.inbox = [];
 	mail.page = "activity";
 	ws.view = "worktree";
-	agents.mailNotice(answer);
-	agents.mailNotice(answer);
+	mailNotice(answer);
+	mailNotice(answer);
 	expect(agents.inbox.length).toBe(1);
 
 	const target = document.createElement("div");
@@ -46,7 +47,7 @@ test("an answer is told once and its entry opens the messages of the agents", as
 	expect(item.textContent).toContain("shop/codex answered you");
 	expect(item.textContent).toContain("Port 4410");
 	item.click();
-	flushSync();
+	await until(() => ws.view === "agents", "the agents");
 	expect([ws.view, mail.page]).toEqual(["agents", "messages"]);
 	unmount(app);
 	target.remove();

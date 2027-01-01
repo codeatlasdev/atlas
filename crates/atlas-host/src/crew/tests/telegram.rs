@@ -106,8 +106,8 @@ async fn mode_replies_on_telegram_speak_the_server_language() {
         (
             "pt-BR",
             [
-                "Revisor: Perguntar",
-                "Revisor agora está no modo Bypass. Vale a partir da próxima chamada de ferramenta.",
+                "Revisor: Pergunta antes de agir",
+                "Revisor: Bypass. Vale a partir da próxima chamada de ferramenta.",
                 "Revisor: Bypass",
                 "Crewmate 'Nobody' não encontrado.",
             ],

@@ -10,6 +10,7 @@
     "lint": "bun fmt --check src gallery",
     "check": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/typecheck.ts && bun fmt --check src gallery && bun run test && bun run bundle",
     "bundle": "bun ../../scripts/bundle-budget.ts",
+    "contours": "bun scripts/gen-contours.ts",
     "test": "bun scripts/test.ts",
     "ui:check": "bun run icons && bun gallery/run.ts",
     "ui:see": "bun run icons && bun gallery/see.ts",

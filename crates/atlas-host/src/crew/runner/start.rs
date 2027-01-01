@@ -84,7 +84,11 @@ async fn take(t: Tree<'_>) -> Option<WorkStart> {
 
 /// Keep the folder as this run finds it, once: a task resumed or run again is still measured from its first start.
 pub(super) async fn record(hub: &Hub, crewmate: &Crewmate, task: &mut Task, work_dir: &str) {
-    let first_run = task.work_start.is_none() && task.started_at.is_none() && task.restarts == 0;
+    // `resumed` is also how the run of an agent a live upgrade handed over is prepared: its work is under way.
+    let first_run = task.work_start.is_none()
+        && task.started_at.is_none()
+        && task.restarts == 0
+        && !task.resumed;
     if hub.crew.dry_run().is_some() || !first_run {
         return;
     }

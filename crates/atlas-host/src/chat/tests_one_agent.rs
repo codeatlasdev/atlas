@@ -543,6 +543,7 @@ async fn a_helper_of_another_engine_waits_finishes_and_tells_its_parent_once() {
     let child = made["conversation"].as_str().unwrap().to_string();
     assert_eq!(made["id"], format!("chat:{child}"));
     assert_eq!(h.delegate(&parent, "omp", "d1").await, made, "asked twice");
+    let waiting = h.helper_until(&parent, "waiting").await;
     // The parent asks before it acts, so its helper does too, whatever omp's settings say.
     assert!(
         h.log("argv.log")
@@ -550,8 +551,6 @@ async fn a_helper_of_another_engine_waits_finishes_and_tells_its_parent_once() {
         "{}",
         h.log("argv.log")
     );
-
-    let waiting = h.helper_until(&parent, "waiting").await;
     assert_eq!(waiting["event"]["kind"], "delegation");
     assert_eq!(waiting["event"]["agent"], "omp");
     assert_eq!(waiting["chat"], child.as_str());

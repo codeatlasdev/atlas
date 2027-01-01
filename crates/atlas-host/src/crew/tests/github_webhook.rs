@@ -1517,19 +1517,36 @@ async fn two_users_holding_all_they_may_do_not_refuse_the_front_ends_delivery() 
 
     // Each of two users sends nearly 2 MiB on four connections and stops: exactly the 8 MiB it may hold, so none is
     // refused and the shared half is full whatever order the server reads them in.
+    let hold = async |uid: u32| {
+        let mut s = connect_as(uid, rig.port).await;
+        let head = "POST /github/webhook HTTP/1.1\r\nContent-Length: 2097152\r\n\r\n";
+        s.write_all(head.as_bytes()).await.unwrap();
+        let _ = s.write_all(&vec![b'x'; 2097151]).await;
+        (uid, s)
+    };
     let mut held = Vec::new();
     for uid in [4001, 4002] {
         for _ in 0..4 {
-            let mut s = connect_as(uid, rig.port).await;
-            let head = "POST /github/webhook HTTP/1.1\r\nContent-Length: 2097152\r\n\r\n";
-            s.write_all(head.as_bytes()).await.unwrap();
-            let _ = s.write_all(&vec![b'x'; 2097151]).await;
-            held.push(s);
+            held.push(hold(uid).await);
         }
     }
     // The shared half is full: a user nobody trusts is refused.
     until("the shared budget to fill", async || {
-        (post_as(&rig, 4003, "probe", false).await == 503).then_some(())
+        let probe = post_as(&rig, 4003, "probe", false).await;
+        // A probe takes bytes of the same budget while it is read: a held connection that asked for its last ones
+        // then was answered and closed. It sends again.
+        let mut whole = true;
+        for one in &mut held {
+            let mut said = [0u8; 16];
+            match one.1.try_read(&mut said) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                _ => {
+                    *one = hold(one.0).await;
+                    whole = false;
+                }
+            }
+        }
+        (probe == 503 && whole).then_some(())
     })
     .await;
     assert_eq!(post_as(&rig, FRONT, "front-2", true).await, 202);

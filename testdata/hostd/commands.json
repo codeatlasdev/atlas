@@ -103,6 +103,7 @@
     },
     "agents_overview": {
       "optional": [
+        "chats",
         "rev"
       ],
       "required": []
@@ -142,6 +143,66 @@
       ],
       "required": [
         "scope"
+      ]
+    },
+    "channel_create": {
+      "optional": [],
+      "required": [
+        "members",
+        "name",
+        "project"
+      ]
+    },
+    "channel_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_get": {
+      "optional": [
+        "since"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_leave": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_list": {
+      "optional": [
+        "project"
+      ],
+      "required": []
+    },
+    "channel_send": {
+      "optional": [],
+      "required": [
+        "client_id",
+        "id",
+        "text"
+      ]
+    },
+    "channel_stop": {
+      "optional": [
+        "member"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_update": {
+      "optional": [
+        "add",
+        "members",
+        "name"
+      ],
+      "required": [
+        "id"
       ]
     },
     "chat_answer": {
@@ -190,6 +251,21 @@
         "conversation"
       ]
     },
+    "chat_delegate": {
+      "optional": [
+        "agent",
+        "conversation",
+        "effort",
+        "model",
+        "name",
+        "role",
+        "worktree"
+      ],
+      "required": [
+        "client_id",
+        "task"
+      ]
+    },
     "chat_draft": {
       "optional": [
         "images",
@@ -197,6 +273,18 @@
       ],
       "required": [
         "conversation"
+      ]
+    },
+    "chat_file_put": {
+      "optional": [
+        "last"
+      ],
+      "required": [
+        "conversation",
+        "data",
+        "name",
+        "seq",
+        "upload"
       ]
     },
     "chat_list": {
@@ -207,6 +295,7 @@
     },
     "chat_models": {
       "optional": [
+        "cwd",
         "refresh"
       ],
       "required": []
@@ -216,8 +305,11 @@
         "agent",
         "conversation",
         "cwd",
+        "mode",
         "peek",
-        "session_id"
+        "project",
+        "session_id",
+        "worktree"
       ],
       "required": []
     },
@@ -249,6 +341,16 @@
         "data",
         "seq",
         "upload"
+      ]
+    },
+    "chat_profile": {
+      "optional": [
+        "instructions",
+        "look",
+        "name"
+      ],
+      "required": [
+        "conversation"
       ]
     },
     "chat_queue": {
@@ -286,7 +388,9 @@
     },
     "chat_since": {
       "optional": [
+        "before",
         "gen",
+        "limit",
         "seq"
       ],
       "required": [
@@ -317,6 +421,26 @@
       "required": [
         "agent",
         "conversation"
+      ]
+    },
+    "chat_tell": {
+      "optional": [],
+      "required": [
+        "client_id",
+        "conversation",
+        "helper",
+        "text"
+      ]
+    },
+    "chat_to_crewmate": {
+      "optional": [
+        "group",
+        "look",
+        "role"
+      ],
+      "required": [
+        "conversation",
+        "name"
       ]
     },
     "chat_trust": {
@@ -1669,6 +1793,12 @@
         "id"
       ]
     },
+    "mail_stop": {
+      "optional": [],
+      "required": [
+        "who"
+      ]
+    },
     "member_add": {
       "optional": [
         "github",
@@ -1800,6 +1930,18 @@
         "computer"
       ]
     },
+    "pane_file_put": {
+      "optional": [
+        "last"
+      ],
+      "required": [
+        "data",
+        "name",
+        "pane",
+        "seq",
+        "upload"
+      ]
+    },
     "project_action": {
       "optional": [
         "confirmed"
@@ -1811,6 +1953,56 @@
     },
     "project_detail": {
       "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "project_folder_create": {
+      "optional": [
+        "color",
+        "icon",
+        "items"
+      ],
+      "required": [
+        "name",
+        "project"
+      ]
+    },
+    "project_folder_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "project_folder_list": {
+      "optional": [
+        "project"
+      ],
+      "required": []
+    },
+    "project_folder_put": {
+      "optional": [
+        "folder"
+      ],
+      "required": [
+        "item"
+      ]
+    },
+    "project_folder_restore": {
+      "optional": [],
+      "required": [
+        "folder",
+        "position"
+      ]
+    },
+    "project_folder_update": {
+      "optional": [
+        "collapsed",
+        "color",
+        "icon",
+        "name",
+        "position"
+      ],
       "required": [
         "id"
       ]

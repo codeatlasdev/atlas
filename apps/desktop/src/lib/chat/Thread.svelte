@@ -69,6 +69,7 @@
 		place,
 		transcript = $bindable(),
 		announces = false,
+		fromTop = false,
 		onplan,
 	}: {
 		turns: readonly TurnData[];
@@ -81,6 +82,8 @@
 		transcript?: ReturnType<typeof Transcript> | undefined;
 		/** Says the end of a turn and its answer to a screen reader, for a place that does not itself. */
 		announces?: boolean | undefined;
+		/** A short thread starts at the top: nothing is written under it. */
+		fromTop?: boolean | undefined;
 		/** Whether the newest turn's plan is on screen. */
 		onplan?: ((seen: boolean) => void) | undefined;
 	} = $props();
@@ -135,7 +138,7 @@
 	}
 </script>
 
-<Transcript bind:this={transcript} items={rows} {place} keep={kept}>
+<Transcript bind:this={transcript} items={rows} {place} {fromTop} keep={kept}>
 	{#snippet row(r)}
 		{@render drawn(r)}
 	{/snippet}
@@ -193,6 +196,7 @@
 			sent={b.sent}
 			open={open.has(key)}
 			ontoggle={() => toggle(key)}
+			joined={b.joined}
 			onretry={actions.retry && (() => actions.retry!(turn))}
 			onedit={actions.edit && (() => actions.edit!(turn))}
 		/>
@@ -301,7 +305,7 @@
 		justify-content: space-between;
 		gap: 8px;
 		padding: 10px 14px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
 		border-radius: 12px;
 		font-size: 13px;
 	}

@@ -131,7 +131,7 @@
 		background: var(--ca-action-hover);
 	}
 	.go:focus-visible {
-		outline: 2px solid var(--atlas-focus-ring, var(--ca-action-focus));
+		outline: 2px solid var(--atlas-focus-ring, var(--ca-brand-main));
 		outline-offset: -2px;
 	}
 	.what,

@@ -28,6 +28,7 @@
 
 use std::path::Path;
 
+use super::start::{Span, files_of, span};
 use crate::crew::gitrun::Git;
 
 use crate::crew::github::GithubApi;
@@ -48,6 +49,8 @@ pub(crate) struct Input<'a> {
     pub result: &'a str,
     /// What the agent ran in this task (`tape`).
     pub commands: &'a [Ran],
+    /// The folder as the task found it (`start`).
+    pub start: Option<&'a crate::crew::store::WorkStart>,
     /// Files (relative to `work_dir`) the person approved in this task or named in its request: never stray ([`named_in`]).
     pub allowed: &'a [String],
 }
@@ -86,30 +89,38 @@ pub(crate) async fn review(input: &Input<'_>, api: &dyn GithubApi) -> Verdict {
         dir: input.work_dir,
         git: input.git,
     };
-    let base = base_of(tree).await;
     // A folder that is not a git work tree (a crewmate without a project) has no diff and no new
     // files to read: those two checks do not apply. Inside a work tree, git failing is a refusal.
+    let mut log_from = None;
     if in_work_tree(tree).await {
-        match diff_of(tree, &base).await {
-            Ok(diff) => v.reasons.extend(weakened_tests(&diff)),
+        match span(tree, input.start).await {
+            Ok(span) => {
+                match diff_of(tree, &span).await {
+                    Ok(diff) => v.reasons.extend(weakened_tests(&diff)),
+                    Err(e) => v
+                        .reasons
+                        .push(format!("could not read the diff to check it: {e}")),
+                }
+                match new_of(tree, &span).await {
+                    Ok(files) => {
+                        let tracked = tracked_of(tree).await.unwrap_or_default();
+                        v.reasons
+                            .extend(stray_files(&files, &tracked, input.allowed));
+                    }
+                    Err(e) => v
+                        .reasons
+                        .push(format!("could not list the new files to check them: {e}")),
+                }
+                log_from = span.log_from;
+            }
             Err(e) => v
                 .reasons
                 .push(format!("could not read the diff to check it: {e}")),
         }
-        match untracked_of(tree).await {
-            Ok(files) => {
-                let tracked = tracked_of(tree).await.unwrap_or_default();
-                v.reasons
-                    .extend(stray_files(&files, &tracked, input.allowed));
-            }
-            Err(e) => v
-                .reasons
-                .push(format!("could not list the new files to check them: {e}")),
-        }
     }
     v.reasons.extend(outside_writes(input.commands));
     if let Some(repo) = input.repo {
-        let mut text = commit_messages(tree, &base).await;
+        let mut text = commit_messages(tree, log_from.as_deref()).await;
         text.push('\n');
         text.push_str(input.result);
         for c in input.commands.iter().filter(|c| publishes(&c.command)) {
@@ -157,43 +168,49 @@ pub(super) async fn in_work_tree(t: Tree<'_>) -> bool {
         .is_ok_and(|o| o.trim() == "true")
 }
 
-/// What the task's work is measured against: where the branch left its upstream (the crewmate's
-/// branch tracks `origin/<branch>`, so commits not pushed yet count), else the remote's default
-/// branch, else the empty tree (a repo with no remote: everything is the agent's).
-pub(super) async fn base_of(t: Tree<'_>) -> String {
+/// Where the branch left its upstream (the crewmate's branch tracks `origin/<branch>`, so commits not pushed yet
+/// count), else the remote's default branch. `None`: a repo with no remote.
+pub(super) async fn upstream_base(t: Tree<'_>) -> Option<String> {
     for upstream in ["@{upstream}", "origin/HEAD"] {
         if let Ok(b) = git(t, &["merge-base", "HEAD", upstream]).await {
             let b = b.trim();
             if !b.is_empty() {
-                return b.to_string();
+                return Some(b.to_string());
             }
         }
     }
-    // The well-known hash of git's empty tree.
-    "4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string()
+    None
 }
 
-/// Committed and uncommitted changes since `base`, with no context lines (only the changed lines
+/// The files the task made that git does not track, or that were not there when it started.
+async fn new_of(t: Tree<'_>, span: &Span) -> Result<Vec<String>, String> {
+    let mut new = untracked_of(t).await?;
+    if span.to.is_some() {
+        let had: std::collections::HashSet<String> =
+            files_of(t, &span.from).await?.into_iter().collect();
+        new.retain(|p| !had.contains(p));
+    }
+    Ok(new)
+}
+
+/// Committed and uncommitted changes of the task, with no context lines (only the changed lines
 /// matter) and no renames (a moved test is a deleted one and a new one: the new one still counts).
-async fn diff_of(t: Tree<'_>, base: &str) -> Result<String, String> {
-    git(
-        t,
-        &[
-            "diff",
-            "--no-color",
-            "--no-renames",
-            // A `diff.external` driver prints no `diff --git` header: the parser would see no files.
-            "--no-ext-diff",
-            // The parser below wants `a/` and `b/`: the user's `diff.mnemonicPrefix` and
-            // `diff.noprefix` must not change them.
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            "-U0",
-            base,
-            "--",
-        ],
-    )
-    .await
+async fn diff_of(t: Tree<'_>, span: &Span) -> Result<String, String> {
+    let mut args = vec![
+        "diff",
+        "--no-color",
+        "--no-renames",
+        // A `diff.external` driver prints no `diff --git` header: the parser would see no files.
+        "--no-ext-diff",
+        // The parser below wants `a/` and `b/`: the user's `diff.mnemonicPrefix` and
+        // `diff.noprefix` must not change them.
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U0",
+    ];
+    args.extend(span.ends());
+    args.push("--");
+    git(t, &args).await
 }
 
 pub(super) async fn untracked_of(t: Tree<'_>) -> Result<Vec<String>, String> {
@@ -214,8 +231,9 @@ fn nul_separated(out: &str) -> Vec<String> {
         .collect()
 }
 
-async fn commit_messages(t: Tree<'_>, base: &str) -> String {
-    git(t, &["log", "--format=%B", &format!("{base}..HEAD")])
+async fn commit_messages(t: Tree<'_>, after: Option<&str>) -> String {
+    let range = after.map_or_else(|| "HEAD".into(), |base| format!("{base}..HEAD"));
+    git(t, &["log", "--format=%B", &range])
         .await
         .unwrap_or_default()
 }

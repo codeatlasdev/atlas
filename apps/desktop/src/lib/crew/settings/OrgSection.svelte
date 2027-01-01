@@ -248,7 +248,7 @@
 		cursor: default;
 	}
 	.btn:hover:not(:disabled) {
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
+		border-color: var(--ca-brand-main);
 	}
 	.btn:disabled {
 		opacity: 0.5;
@@ -256,7 +256,7 @@
 	.btn.primary {
 		background: var(--ca-brand-main);
 		border-color: transparent;
-		color: var(--ca-text-on-brand, #fff);
+		color: var(--ca-brand-contrast);
 	}
 	.rules {
 		list-style: none;
@@ -281,7 +281,7 @@
 		color: var(--ca-text-secondary);
 	}
 	.effect.deny {
-		color: var(--ca-semantic-danger, var(--ca-semantic-warning));
+		color: var(--ca-semantic-error);
 	}
 	.warn {
 		color: var(--ca-semantic-warning);

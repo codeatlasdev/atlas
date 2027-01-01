@@ -1,5 +1,7 @@
 {
-	"chat_steer_hint": "Enter adds it to the running reply, {key} queues it",
+	"chat_steer_hint": "Enter: the agent gets it now · {key}: after this answer",
+	"chat_steer_later": "After this answer",
+	"chat_steer_later_about": "Waits for this answer to end ({key})",
 	"chat_steer_placeholder": "Tell it something while it works",
 	"chat_steer_send": "Add to the running reply"
 }

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::directory::{self, Row};
 use super::send::{Sender, put};
 use super::store::{Kind, Message, Party, State, Store};
-use super::{Put, TEXT_MAX, WAITS_MS, end, read, update, wire};
+use super::{Put, TEXT_MAX, WAITS_MS, end, read, refusal, update, wire};
 use crate::crew::handlers::tasks::{Marks, send_task};
 use crate::crew::members::OWNER;
 use crate::crew::policy::Origin;
@@ -117,6 +117,7 @@ pub(super) fn rows(hub: &Hub) -> Vec<Row> {
                 None => "idle",
             };
             Row {
+                needs: None,
                 name,
                 key: key(&c.id),
                 engine: c
@@ -195,6 +196,45 @@ fn visible(store: &Store, rows: &[Row], c: &Crewmate, open: bool) -> Vec<String>
         })
         .map(|r| r.key.clone())
         .collect()
+}
+
+/// Why the crewmate of `from` may not wake `to` from a channel: the person's agents are reached only where it may see
+/// them, and only from a task that is `open`, which could also wake another crewmate.
+pub(super) fn may_name(
+    hub: &Hub,
+    store: &Store,
+    rows: &[Row],
+    from: &Row,
+    to: &Row,
+    open: bool,
+) -> Result<(), Failure> {
+    // Between crewmates the person's channel is the switch.
+    let (Some(id), None) = (&from.crewmate, &to.crewmate) else {
+        return Ok(());
+    };
+    if others(hub) {
+        return Err(super::send::members_now());
+    }
+    if !open {
+        return Err(refusal(
+            "crew_closed",
+            "atlas agent crew",
+            "your person did not start this task here: it does not reach their agents",
+        ));
+    }
+    let seen = hub
+        .crew
+        .store
+        .load_crewmate(id)
+        .is_ok_and(|c| visible(store, rows, &c, true).contains(&to.key));
+    if !seen {
+        return Err(refusal(
+            "crew_closed",
+            "atlas agent crew on",
+            "your crewmates do not see your person's agents in this project: `atlas agent crew on` opens it",
+        ));
+    }
+    Ok(())
 }
 
 /// The files a checkout has changed, by name. A file that reads like a secret is not named.
@@ -335,6 +375,52 @@ pub(crate) fn route(
         .map_err(String::from)
 }
 
+/// `atlas_channel*` of a crewmate: the channel commands as it, from the task that calls.
+pub(crate) fn channel_route(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    body: &Value,
+    tool: &str,
+    bound: bool,
+) -> Result<Value, String> {
+    let c = calling(hub, crewmate_id, body)?;
+    let open = bound && opens_for(&c.task) && !others(hub);
+    let args = &body["args"];
+    let (cmd, args) = match tool {
+        "atlas_channels" => ("channel_list", json!({})),
+        "atlas_channel_read" => ("channel_get", json!({"id": args["id"]})),
+        "atlas_channel_leave" => ("channel_leave", json!({"id": args["id"]})),
+        "atlas_channel_send" => {
+            let client_id = match args["client_id"].as_str() {
+                Some(id) => id.to_string(),
+                None => atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?,
+            };
+            (
+                "channel_send",
+                json!({"id": args["id"], "client_id": client_id, "text": args["text"]}),
+            )
+        }
+        _ => {
+            let Some(ProjectRef::Path { path }) = &c.crewmate.project else {
+                return Err(
+                    "you have no project folder here: your person makes the channel".into(),
+                );
+            };
+            (
+                "channel_create",
+                json!({"project": path, "name": args["name"], "members": args["members"]}),
+            )
+        }
+    };
+    let cmd = serde_json::from_value(json!({"cmd": cmd, "args": args}))
+        .map_err(|e| format!("bad arguments: {e}"))?;
+    let by = crate::channels::By::Crewmate {
+        id: crewmate_id.to_string(),
+        open,
+    };
+    crate::channels::handle_as(hub, by, cmd).map_err(String::from)
+}
+
 /// The line of a task's prompt that says other agents work in its project now; none when there are none.
 pub(crate) fn prompt_line(hub: &Hub, crewmate: &Crewmate, task: &Task) -> String {
     let open = opens_for(task) && !others(hub);
@@ -411,7 +497,7 @@ fn start(hub: &Hub, id: &str, m: &Message) {
         return;
     }
     let person = m.from.is_person() || m.from.is_far_person();
-    let prompt = if person {
+    let prompt = if person || m.channel.is_some() {
         m.text.clone()
     } else {
         super::deliver::envelope_of(&m.from.name, &m.text)
@@ -470,6 +556,7 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
             return;
         };
         let reply = Message {
+            channel: m.channel.clone(),
             id,
             client_id: None,
             from: m.to.clone(),
@@ -479,7 +566,11 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
             reply_to: Some(m.id.clone()),
             sent_at: now,
             expires_at: now.saturating_add(WAITS_MS),
-            state: State::Waiting,
+            // The channel takes it from the record: nobody is to be handed it.
+            state: match m.channel {
+                Some(_) => State::Read,
+                None => State::Waiting,
+            },
             reason: None,
             depth: m.depth.saturating_add(1),
             nudged: false,
@@ -627,6 +718,7 @@ mod tests {
             cwd: String::new(),
             state: "working",
             now: "cart of shop/claude".into(),
+            needs: None,
             level: 0,
             pane: None,
             pty: None,

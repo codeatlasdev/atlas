@@ -211,9 +211,11 @@
 				disabled={locked}
 			/>
 			<p class="field-hint">{browsersCost()}</p>
-			<p class="field-hint">
-				{m.crew_onboarding_connect_step_browsers_releases({ releases: browserReleases() })}
-			</p>
+			{#if ob.browsers}
+				<p class="field-hint">
+					{m.crew_onboarding_connect_step_browsers_releases({ releases: browserReleases() })}
+				</p>
+			{/if}
 		</div>
 
 		{#if failure}
@@ -453,14 +455,14 @@
 		gap: 10px;
 		padding: 12px 14px;
 		border-radius: 8px;
-		border: 1px solid var(--ca-danger, #ef4444);
+		border: 1px solid var(--ca-semantic-error);
 		background: var(--ca-surface-sunken);
 	}
 
 	.failure :global(.failure-icon) {
 		flex-shrink: 0;
 		margin-top: 2px;
-		color: var(--ca-danger, #ef4444);
+		color: var(--ca-semantic-error);
 	}
 
 	.failure-main {
@@ -503,7 +505,7 @@
 	}
 
 	.act:hover:not(:disabled) {
-		border-color: var(--ob-accent, var(--ca-accent));
+		border-color: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.act:disabled {

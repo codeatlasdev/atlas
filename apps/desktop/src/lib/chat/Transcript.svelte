@@ -17,6 +17,7 @@
 		row,
 		place,
 		keep,
+		fromTop = false,
 	}: {
 		items: readonly Item[];
 		/** Given the item itself: an index would name another row while the window moves. */
@@ -25,6 +26,8 @@
 		place?: Anchor[] | undefined;
 		/** The row whose first line is not followed past the top: the answer being written. */
 		keep?: string | undefined;
+		/** Fewer rows than the view stand at its top instead of its end. */
+		fromTop?: boolean | undefined;
 	} = $props();
 
 	const heights = new Heights(48);
@@ -251,6 +254,7 @@
 		<div
 			class="space"
 			class:tail
+			class:top={fromTop}
 			style:height={tail ? undefined : `${total}px`}
 			style:padding-top={tail ? `${offset}px` : undefined}
 		>
@@ -303,6 +307,9 @@
 		flex: none;
 		margin-top: auto;
 		overflow: hidden;
+	}
+	.space.top {
+		margin-top: 0;
 	}
 	.win {
 		position: absolute;

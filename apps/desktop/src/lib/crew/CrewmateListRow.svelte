@@ -12,6 +12,7 @@
 	import { rowIn } from "#lib/crew/motion.ts";
 	import { Check, CircleX, TriangleAlert } from "@lucide/svelte";
 	import { ContextMenu } from "@codeatlasdev/ui";
+	import { crewItem } from "#lib/folders/folders.svelte.ts";
 	import ModeBadge from "#lib/crew/chat/ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
 	import { crewFace } from "#lib/crew/status/crewFace.ts";
@@ -31,6 +32,7 @@
 		unread = false,
 		compact = false,
 		onclick,
+		root,
 	}: {
 		/** The crew server it lives on: a crewmate id is only unique per server. */
 		hostKey?: string;
@@ -40,7 +42,11 @@
 		/** One line: the small face, the name and one word of what it is doing (the participants of a project). */
 		compact?: boolean;
 		onclick?: () => void;
+		/** The project whose folders this row can go into. */
+		root?: string | undefined;
 	} = $props();
+
+	const folder = $derived(root ? { root, item: crewItem(hostKey, crewmate.id) } : undefined);
 
 	/** The pointer is on this row: its face is the one looked at. */
 	let hovered = $state(false);
@@ -91,7 +97,7 @@
 </script>
 
 <ContextMenu focusable={false}>
-	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
+	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} {folder} />{/snippet}
 	<div
 		class="row-wrap side-row"
 		class:compact
@@ -206,7 +212,7 @@
 		</button>
 
 		<div class="menu-wrap">
-			<CrewmateMore {hostKey} {crewmate} shortcut={active} />
+			<CrewmateMore {hostKey} {crewmate} {folder} shortcut={active} />
 		</div>
 	</div>
 </ContextMenu>

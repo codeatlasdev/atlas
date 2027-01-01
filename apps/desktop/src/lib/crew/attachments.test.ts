@@ -60,7 +60,7 @@ describe("addImages: the composer's pending list", () => {
 		expect(four.images).toHaveLength(MAX_ATTACHMENTS);
 		const more = await addImages(four.images, [file("5.png", PNG)]);
 		expect(more.images).toHaveLength(MAX_ATTACHMENTS);
-		expect(more.errors[0]).toContain("at most 4");
+		expect(more.errors[0]).toBe("At most 4 files go with a message.");
 	});
 
 	test("5 MiB exactly passes, one byte more is refused", async () => {
@@ -71,13 +71,28 @@ describe("addImages: the composer's pending list", () => {
 		over.set(PNG);
 		const r = await addImages([], [file("over.png", over)]);
 		expect(r.images).toHaveLength(0);
-		expect(r.errors[0]).toContain("over 5 MiB");
+		expect(r.errors[0]).toContain("over 5 MB");
 	});
 
 	test("an empty file is refused", async () => {
 		const r = await addImages([], [file("e.png", new Uint8Array([]))]);
 		expect(r.images).toHaveLength(0);
 		expect(r.errors).toHaveLength(1);
+	});
+
+	test("where the server takes any file, one that is no picture is kept as it is; an empty one still is not", async () => {
+		const notes = new TextEncoder().encode("a,b\n1,2");
+		const r = await addImages(
+			[],
+			[file("notes.csv", notes), file("a.png", PNG), file("e.csv", new Uint8Array())],
+			true,
+		);
+		expect(r.images.map((i) => [i.name, i.mime])).toEqual([
+			["notes.csv", "application/octet-stream"],
+			["a.png", "image/png"],
+		]);
+		expect(r.images[0].bytes).toEqual(notes);
+		expect(r.errors).toEqual(["e.csv is empty."]);
 	});
 
 	test("a pasted screenshot has no name: it gets one", async () => {

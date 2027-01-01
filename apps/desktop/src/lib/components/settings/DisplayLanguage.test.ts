@@ -61,6 +61,12 @@ async function choose(root: HTMLElement, option: string) {
 	flushSync();
 }
 
+/** What the list offers. Beside a running dev server the checkout also has its layout language, never in a release (`pseudo.test.ts`). */
+const offered = () =>
+	[...document.querySelectorAll('[role="option"]')]
+		.map((o) => o.textContent.trim())
+		.filter((name) => !name.includes("en-XA"));
+
 test("the row is named Display language (not the programming Languages tab) and offers Follow system and each language by its own name", async () => {
 	const t = await render();
 	expect(t.querySelector(".label").textContent).toBe("Display language");
@@ -70,11 +76,7 @@ test("the row is named Display language (not the programming Languages tab) and 
 	t.querySelector(".ca-sel button").click();
 	await tick();
 	flushSync();
-	expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim())).toEqual([
-		"Match system (English)",
-		"English",
-		"Português (Brasil)",
-	]);
+	expect(offered()).toEqual(["Match system (English)", "English", "Português (Brasil)"]);
 });
 
 test("picking Português (Brasil) saves it through Rust and the page switches live, the open row included", async () => {
@@ -92,11 +94,7 @@ test("picking Português (Brasil) saves it through Rust and the page switches li
 	t.querySelector(".ca-sel button").click();
 	await tick();
 	flushSync();
-	expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim())).toEqual([
-		"Igual ao sistema",
-		"English",
-		"Português (Brasil)",
-	]);
+	expect(offered()).toEqual(["Igual ao sistema", "English", "Português (Brasil)"]);
 });
 
 test("Match system sends no tag, so Rust removes the saved choice, and names the language it resolves to", async () => {

@@ -102,7 +102,7 @@ async fn in_bypass_the_hooks_of_a_folder_are_not_asked_about() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_chat_starts_as_the_last_one_of_its_engine_was_set() {
+async fn a_new_chat_keeps_the_permission_mode_and_leaves_the_model_to_the_engines_settings() {
     let rig = Rig::new();
     let first = bypassing(&rig, "claude").await;
     options(&rig, &first, json!({"model": "opus", "effort": "high"})).await;
@@ -111,7 +111,7 @@ async fn a_new_chat_starts_as_the_last_one_of_its_engine_was_set() {
     let next = view(new("claude")).await;
     assert_eq!(
         (&next["model"], &next["effort"], &next["mode"]),
-        (&json!("opus"), &json!("high"), &json!("bypassPermissions")),
+        (&Value::Null, &Value::Null, &json!("bypassPermissions")),
         "{next}"
     );
     assert_eq!(view(new("codex")).await["mode"], Value::Null, "its own");
@@ -223,10 +223,48 @@ fn opencode_runs_with_auto_only_in_bypass() {
             d.set(driver::Setting::Mode, mode, &mut out).unwrap();
         }
         let args = d.turn_args(&message()).unwrap();
-        let words = args.iter().position(|a| a == "--").unwrap();
-        args[..words].contains(&"--auto".to_string())
+        args.contains(&"--auto".to_string())
     };
     assert!(!auto(None));
     assert!(auto(Some("bypassPermissions")));
     assert!(!auto(Some("manual")));
+}
+
+// The screen said "Asks before acting" and omp asked nothing: its own settings let everything through unless told.
+#[tokio::test(flavor = "multi_thread")]
+async fn omp_is_started_for_the_mode_of_the_chat_and_again_when_it_changes() {
+    let rig = Rig::new();
+    rig.script("omp", include_str!("testdata/omp-approval.jsonl"));
+    let chat = rig.open("omp").await;
+    let asks = |rig: &Rig| -> Vec<Option<String>> {
+        let of = |argv: &Value| {
+            let argv = argv.as_array().unwrap();
+            let at = argv.iter().position(|a| a == "--approval-mode")?;
+            Some(argv[at + 1].as_str().unwrap().to_string())
+        };
+        rig.log("argv.log").iter().map(of).collect()
+    };
+    let turn = async |id: &str| {
+        rig.send(&chat, id, "go").await;
+        for _ in 0..400 {
+            let v = json!({"conversation": chat, "peek": true});
+            let v = rig.ok("chat_open", v).await;
+            if let Some(ask) = v["asks"].get(0) {
+                rig.answer(&chat, ask, json!({"allow": true})).await;
+            } else if v["running"] == false {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("{id} never ended");
+    };
+    // Nobody chose: what the person's own settings say.
+    turn("m1").await;
+    assert_eq!(asks(&rig), [None]);
+    options(&rig, &chat, json!({"mode": "manual"})).await;
+    turn("m2").await;
+    assert_eq!(asks(&rig).last().unwrap().as_deref(), Some("always-ask"));
+    options(&rig, &chat, json!({"mode": "acceptEdits"})).await;
+    turn("m3").await;
+    assert_eq!(asks(&rig).last().unwrap().as_deref(), Some("write"));
 }

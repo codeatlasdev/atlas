@@ -8,7 +8,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { worktreeId }: { worktreeId: string } = $props();
+	let { worktreeId, focused = false }: { worktreeId: string; focused?: boolean } = $props();
 	/** A plain folder: its files are the point, so the start-something-new cards stay out of the way. */
 	let plain = $derived(!!ws.worktree(worktreeId)?.plain);
 
@@ -20,6 +20,8 @@
 		run: () => void;
 	}
 
+	/** An agent that talks here: the page is its message box. A crew server's worktree has no chat. */
+	let talks = $derived(plain || ws.worktree(worktreeId)?.hostId ? undefined : agents.first(true));
 	let defaultAgent = $derived(agents.list.find((a) => a.id === agents.defaultAgent)?.label);
 	let actions = $derived<Action[]>([
 		{
@@ -48,45 +50,51 @@
 	]);
 </script>
 
-<div class="welcome">
-	<div class="inner">
-		{#if plain}
-			<h2>{m.onboarding_welcome_pick_a_file()}</h2>
-			{#if shortcutFor("file_finder::Toggle")}
-				<p>{m.onboarding_welcome_find_file_hint({ key: shortcutFor("file_finder::Toggle") ?? "" })}</p>
+{#if talks}
+	<Lazy
+		load={() => import("#lib/projectChat/NewChat.svelte")}
+		props={{ worktreeId, agent: talks.id, focused }}
+	/>
+{:else}
+	<div class="welcome">
+		<div class="inner">
+			{#if plain}
+				<h2>{m.onboarding_welcome_pick_a_file()}</h2>
+				{#if shortcutFor("file_finder::Toggle")}
+					<p>{m.onboarding_welcome_find_file_hint({ key: shortcutFor("file_finder::Toggle") ?? "" })}</p>
+				{/if}
+			{:else}
+				<h2>{m.onboarding_welcome_nothing_open_here()}</h2>
+				<p>{m.onboarding_welcome_pick_up_where_you_left()}</p>
 			{/if}
-		{:else}
-			<h2>{m.onboarding_welcome_nothing_open_here()}</h2>
-			<p>{m.onboarding_welcome_pick_up_where_you_left()}</p>
-		{/if}
-		<div class="actions">
-			{#each actions as a (a.command)}
-				<button class="action" onclick={a.run}>
-					<span class="ico"><a.icon size={16} /></span>
-					<span class="text">
-						<b>{a.label}</b>
-						<small>{a.hint}</small>
-					</span>
-					{#if shortcutFor(a.command)}<Kbd>{shortcutFor(a.command)}</Kbd>{/if}
+			<div class="actions">
+				{#each actions as a (a.command)}
+					<button class="action" onclick={a.run}>
+						<span class="ico"><a.icon size={16} /></span>
+						<span class="text">
+							<b>{a.label}</b>
+							<small>{a.hint}</small>
+						</span>
+						{#if shortcutFor(a.command)}<Kbd>{shortcutFor(a.command)}</Kbd>{/if}
+					</button>
+				{/each}
+			</div>
+			<p class="foot">
+				{#if shortcutFor("command_palette::Toggle")}
+					{m.onboarding_welcome_palette_hint({ key: shortcutFor("command_palette::Toggle") ?? "" })}
+					<span aria-hidden="true">·</span>
+				{/if}
+				<button class="link" onclick={() => runCommand("atlas::Help")}>
+					{m.onboarding_welcome_shortcuts()}
 				</button>
-			{/each}
-		</div>
-		<Lazy load={() => import("./WelcomeChats.svelte")} props={{ worktreeId }} />
-		<p class="foot">
-			{#if shortcutFor("command_palette::Toggle")}
-				{m.onboarding_welcome_palette_hint({ key: shortcutFor("command_palette::Toggle") ?? "" })}
 				<span aria-hidden="true">·</span>
-			{/if}
-			<button class="link" onclick={() => runCommand("atlas::Help")}>
-				{m.onboarding_welcome_shortcuts()}
-			</button>
-			<span aria-hidden="true">·</span>
-			<button class="link" onclick={() => runCommand("atlas::TakeTour")}>
-				{m.shell_commands_take_the_tour()}
-			</button>
-		</p>
+				<button class="link" onclick={() => runCommand("atlas::TakeTour")}>
+					{m.shell_commands_take_the_tour()}
+				</button>
+			</p>
+		</div>
 	</div>
-</div>
+{/if}
 
 <style>
 	.welcome {

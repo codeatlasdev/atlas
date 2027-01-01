@@ -1,52 +1,76 @@
-//! The agent dock: a small always-on-top pill (route `/dock`) that sends text to the agents Atlas runs, from any app
-//! and any Space, with the main window closed. See `docs/desktop.md`, "Agent dock".
+//! The agent dock: a thin bar fixed to a screen edge (route `/dock`) with one face per agent, over every app and
+//! Space, with the main window closed or hidden. A press on a face opens that agent's chat beside the bar. See
+//! `docs/desktop.md`, "Agent dock".
 //!
-//! Like the tray popover the dock's webview owns no stores. The main window publishes the agents it knows
+//! Like the tray popover the dock's webview owns no workspace. The main window publishes the agents it knows
 //! ([`dock_publish`], shape `apps/desktop/src/lib/dock.ts` `DockSnapshot`); Rust caches them, forwards them as
-//! `dock://snapshot`, and delivers text itself ([`dock_send`] → `agent::send`), so a send never depends on a
-//! webview that is hidden, throttled or unfocused.
+//! `dock://snapshot`, and delivers text to a terminal agent itself ([`dock_send`] → `agent::send`). A chat talks to
+//! hostd from the dock's own page (`host_call`), like the main window.
 //!
-//! Window: on macOS the Tauri window becomes a non-activating `NSPanel` (`dock_mac.rs`): showing it, clicking it
-//! and typing in it never activates Atlas or takes the focus of the app you are in. Elsewhere it is a plain
-//! always-on-top window without a taskbar entry.
+//! Window: the page says how big the bar and what is beside it are ([`dock_layout`]); the window is exactly that
+//! (plus room for its shadow), placed by [`layout`], so it never covers more of the app under it than it draws. On
+//! macOS it is a non-activating `NSPanel` (`dock_mac.rs`): the bar never becomes key, only an open popover does.
+//! Elsewhere it is a plain always-on-top window without a taskbar entry.
 //!
 //! Agent instances (`agent_mode`): the dock window is built but never shown by itself. `dock_show` is the only way,
 //! and it goes through `agent_display::park_and_show` (outside every display, watched) there, never
-//! `Window::show`, so the dock cannot reach the user's displays (guard test in `agent_display.rs`).
+//! `Window::show`, and a new size keeps it there, so the dock cannot reach the user's displays (guard test in
+//! `agent_display.rs`).
 //!
 //! Hotkeys are `tauri-plugin-global-shortcut` chords (Carbon `RegisterEventHotKey` on macOS: no Accessibility
-//! permission). The summon key is a setting; the action table ([`Action`]) is where later hotkeys (push-to-talk,
-//! capture) join it.
+//! permission). The summon key is a setting; the action table ([`Action`]) is where later hotkeys join it.
 
+pub use crate::dock_menu::bar_menu;
+use crate::dock_menu::{Choice, MENU_SETTINGS, choice};
+pub use crate::dock_place::{Edge, Layout, LayoutAsk, Rect, layout, snap};
 use atlas_i18n::{t, t_in};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Monitor, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 
 pub const LABEL: &str = "dock";
 /// Key of the prefs in `settings.json`.
 const SETTINGS_KEY: &str = "dock";
-/// Gap kept between the pill and the bottom of the display, logical px.
-const BOTTOM_GAP: f64 = 28.0;
-/// Margin kept to the display edges, logical px.
-const MARGIN: f64 = 8.0;
-const PILL: (f64, f64) = (320.0, 40.0);
+/// The window before the page has said how big the bar is.
+const START: (f64, f64) = (60.0, 60.0);
+
+/// How big the faces are.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FaceSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
 
 /// The dock settings (`settings.json` → `dock`, camelCase; read by the page and Settings → Agents).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DockPrefs {
-    /// The pill is shown while Atlas runs. Off: no window at all. This is the persisted "hidden" choice: it
-    /// survives restarts, and [`Action::Toggle`], the pill's hide button and the tray item all flip it.
+    /// The bar is shown while Atlas runs. Off: no window at all. This is the persisted "hidden" choice: it
+    /// survives restarts, and [`Action::Toggle`], the bar's menu and the tray item all flip it.
     pub enabled: bool,
     /// Summon key in the keymap's stroke grammar (`ctrl-alt-space`); empty = no hotkey.
     pub summon: String,
-    /// Hide / show key. Registered even while the pill is hidden: it is the way back.
+    /// Hide / show key. Registered even while the bar is hidden: it is the way back.
     pub toggle: String,
+    pub edge: Edge,
+    /// Where the bar's middle is along its edge: 0 the top (or left) end, 1 the other.
+    pub at: f64,
+    pub size: FaceSize,
+    /// The bar hides itself until the pointer touches its edge.
+    pub auto_hide: bool,
+    /// Which agents the bar lists: project chats and terminals, and crewmates.
+    pub list_chats: bool,
+    pub list_crewmates: bool,
+    /// Agent keys (`chat:…`, `term:…`, `crew:…`) kept first, and those that raise no bubble.
+    pub pinned: Vec<String>,
+    pub muted: Vec<String>,
 }
 
 impl Default for DockPrefs {
@@ -55,15 +79,32 @@ impl Default for DockPrefs {
             enabled: default_enabled(std::env::consts::OS),
             summon: "ctrl-alt-space".into(),
             toggle: "ctrl-alt-d".into(),
+            edge: Edge::Right,
+            at: 0.5,
+            size: FaceSize::Medium,
+            auto_hide: false,
+            list_chats: true,
+            list_crewmates: true,
+            pinned: Vec::new(),
+            muted: Vec::new(),
         }
     }
 }
 
-/// Whether a fresh install shows the pill. macOS: yes (a non-activating panel over every Space). Windows and Linux:
-/// no. There it is a plain always-on-top window that sat over the taskbar from the first launch with "No agent
-/// running" (and an opaque box around it on Windows); Ctrl+Alt+D or Settings → Agents brings it back.
+/// Whether a fresh install shows the bar. macOS: yes (a non-activating panel over every Space). Windows and Linux:
+/// no. There it is a plain always-on-top window that sat over the taskbar from the first launch (and an opaque box
+/// around it on Windows); Ctrl+Alt+D or Settings → Agents brings it back.
 fn default_enabled(os: &str) -> bool {
     os == "macos"
+}
+
+/// `list` without `key` if it was there, with it if it was not.
+fn flipped(list: &[String], key: &str) -> Vec<String> {
+    let mut out: Vec<String> = list.iter().filter(|k| *k != key).cloned().collect();
+    if out.len() == list.len() {
+        out.push(key.to_string());
+    }
+    out
 }
 
 impl DockPrefs {
@@ -86,7 +127,7 @@ impl DockPrefs {
         Ok(())
     }
 
-    /// The same prefs with the pill shown if it was hidden and hidden if it was shown.
+    /// The same prefs with the bar shown if it was hidden and hidden if it was shown.
     pub fn toggled(&self) -> Self {
         Self {
             enabled: !self.enabled,
@@ -98,54 +139,10 @@ impl DockPrefs {
 /// A hotkey the dock owns. Capture hotkeys join it in `capture_hotkeys`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Open (or close) the composer.
+    /// Open (or close) the last agent's popover.
     Summon,
-    /// Hide the pill, or bring it back.
+    /// Hide the bar, or bring it back.
     Toggle,
-}
-
-/// Top-left (physical px) of a `size` (w, h, logical) window on `screen` (x, y, w, h, physical): horizontally
-/// centred, [`BOTTOM_GAP`] above the bottom edge, and never outside the screen. `anchor` is a position the user
-/// dragged it to (physical top-left); it wins when it still lies on this screen.
-pub fn place(
-    anchor: Option<(f64, f64)>,
-    size: (f64, f64),
-    screen: (f64, f64, f64, f64),
-    scale: f64,
-) -> (f64, f64) {
-    let (w, h) = (size.0 * scale, size.1 * scale);
-    let (sx, sy, sw, sh) = screen;
-    let (margin, gap) = (MARGIN * scale, BOTTOM_GAP * scale);
-    let clamp = |x: f64, y: f64| {
-        (
-            x.clamp(sx + margin, (sx + sw - w - margin).max(sx + margin)),
-            y.clamp(sy + margin, (sy + sh - h - margin).max(sy + margin)),
-        )
-    };
-    match anchor {
-        Some((x, y)) if x >= sx && x < sx + sw && y >= sy && y < sy + sh => clamp(x, y),
-        _ => clamp(sx + (sw - w) / 2.0, sy + sh - h - gap),
-    }
-}
-
-/// Top-left (physical px) of a window resized from `old` (x, y, w, h physical) to `new_size` (w, h physical): the
-/// bottom-centre stays where it was, so the pill grows upward into a composer instead of off the bottom of the
-/// screen, then the result is kept inside `screen` (x, y, w, h physical).
-pub fn regrow(
-    old: (f64, f64, f64, f64),
-    new_size: (f64, f64),
-    screen: (f64, f64, f64, f64),
-    scale: f64,
-) -> (f64, f64) {
-    let centre = old.0 + old.2 / 2.0;
-    let bottom = old.1 + old.3;
-    let (w, h) = new_size;
-    place(
-        Some((centre - w / 2.0, bottom - h)),
-        (w / scale, h / scale),
-        screen,
-        scale,
-    )
 }
 
 impl DockState {
@@ -154,7 +151,7 @@ impl DockState {
         self.prefs.lock().clone()
     }
 
-    /// The pill is shown (the persisted choice, not whether the window is on screen this instant).
+    /// The bar is shown (the persisted choice, not whether the window is on screen this instant).
     pub fn shown(&self) -> bool {
         self.prefs.lock().enabled
     }
@@ -167,18 +164,20 @@ pub struct DockState {
     snapshot: Mutex<Value>,
     /// The accelerators registered now, released before the next set.
     registered: crate::hotkeys::Registered,
-    /// Where the user dragged the pill (physical top-left).
-    anchor: Mutex<Option<(f64, f64)>>,
-    /// The window has been shown by this process (the first time it is placed).
+    /// What the page drew last, laid out again when the window is first shown.
+    last: Mutex<Option<LayoutAsk>>,
+    /// While the bar is dragged: the window's origin minus the pointer.
+    drag: Mutex<Option<(f64, f64)>>,
+    /// The window has been shown by this process (the first time it goes to the display under the pointer).
     placed: Mutex<bool>,
     /// The page has mounted its listeners (`dock_ready`): a hotkey before that would show an unpainted window and
     /// its `dock://summon` would reach nobody.
     ready: std::sync::atomic::AtomicBool,
-    /// Captures sent to the composer (`attach`) that the page has not taken yet.
+    /// Captures sent to the dock (`attach`) that the page has not taken yet.
     attachments: Mutex<Attachments>,
     /// The window is being built right now (lazily, off the event loop): a second request must not build it twice.
     building: std::sync::atomic::AtomicBool,
-    /// Something asked for the pill before its window existed: what to do once its page has painted (`dock_ready`).
+    /// Something asked for the dock before its window existed: what to do once its page has painted (`dock_ready`).
     pending: Mutex<Pending>,
 }
 
@@ -197,7 +196,7 @@ enum OnReady {
     Nothing,
 }
 
-/// A summon includes the show; a show is owed when the pill is enabled (the old "always there while Atlas runs") or was asked for.
+/// A summon includes the show; a show is owed when the bar is enabled or was asked for.
 fn on_ready(enabled: bool, pending: Pending) -> OnReady {
     if pending.summon {
         OnReady::Summon
@@ -208,7 +207,7 @@ fn on_ready(enabled: bool, pending: Pending) -> OnReady {
     }
 }
 
-/// Whether the dock window is built when Atlas starts: only for a pill the user sees. Hidden is "no window at all" (see
+/// Whether the dock window is built when Atlas starts: only for a bar the user sees. Hidden is "no window at all" (see
 /// [`DockPrefs::enabled`]); it is built the first time something shows it. Linux and Windows default to hidden, so a launch there
 /// no longer loads a transparent always-on-top page that nobody sees (#286).
 fn builds_at_launch(prefs: &DockPrefs) -> bool {
@@ -221,7 +220,7 @@ fn builds_at_launch(prefs: &DockPrefs) -> bool {
 #[derive(Debug, Default)]
 pub struct Attachments(Vec<Attachment>);
 
-/// A capture waiting for the composer (`dock://attach`, `dock_take_attachments`), camelCase for the page.
+/// A capture waiting for a message box (`dock://attach`, `dock_take_attachments`), camelCase for the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Attachment {
     pub path: String,
@@ -242,12 +241,16 @@ impl Attachments {
     }
 }
 
-/// The agents of the last snapshot, as Rust reads them: only what delivery needs.
+/// The agents of the last snapshot, as Rust reads them: only what delivery to a terminal needs.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotAgent {
-    tab_id: String,
-    pty: String,
+    #[serde(default)]
+    tab_id: Option<String>,
+    #[serde(default)]
+    pty: Option<String>,
+    #[serde(default)]
+    agent: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,14 +259,14 @@ struct SnapshotAgents {
     agents: Vec<SnapshotAgent>,
 }
 
-/// The pty of agent tab `tab` in `snapshot`.
-fn pty_of(snapshot: &Value, tab: &str) -> Option<String> {
+/// The pty of agent tab `tab` in `snapshot`, and its agent.
+fn pty_of(snapshot: &Value, tab: &str) -> Option<(String, String)> {
     serde_json::from_value::<SnapshotAgents>(snapshot.clone())
         .ok()?
         .agents
         .into_iter()
-        .find(|a| a.tab_id == tab)
-        .map(|a| a.pty)
+        .find(|a| a.tab_id.as_deref() == Some(tab))
+        .and_then(|a| Some((a.pty?, a.agent)))
 }
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -276,7 +279,7 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .theme(theme)
         .initialization_script(script)
         .title(t!("native_tray_dock_window_title"))
-        .inner_size(PILL.0, PILL.1)
+        .inner_size(START.0, START.1)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -288,10 +291,19 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .focused(false)
         .accept_first_mouse(true)
         .build()?;
+    // A press anywhere else closes what is open: the window that was key no longer is.
+    let a = app.clone();
+    win.on_window_event(move |e| {
+        if matches!(e, WindowEvent::Focused(false)) {
+            let _ = a.emit_to(LABEL, "dock://outside", ());
+        }
+    });
+    // On the main thread: a dock turned on after launch is built off it, and AppKit traps there.
     #[cfg(target_os = "macos")]
-    if let Ok(ns) = win.ns_window() {
-        crate::dock_mac::make_panel(ns);
-    }
+    let _ = win.with_webview(|w| {
+        crate::dock_mac::make_panel(w.ns_window());
+        crate::dock_mac::track_hover(w.inner());
+    });
     Ok(win)
 }
 
@@ -302,43 +314,58 @@ pub fn retitle(app: &AppHandle, tag: &str) {
     }
 }
 
-/// The monitor under the cursor, else the primary one: (x, y, w, h physical) and its scale.
-fn screen_under_cursor(app: &AppHandle) -> Option<((f64, f64, f64, f64), f64)> {
-    let m = app
-        .cursor_position()
-        .ok()
-        .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten())?;
-    let (p, s) = (m.position(), m.size());
-    Some((
-        (
-            f64::from(p.x),
-            f64::from(p.y),
-            f64::from(s.width),
-            f64::from(s.height),
-        ),
-        m.scale_factor(),
-    ))
+/// The monitor under the pointer.
+fn monitor_under_cursor(app: &AppHandle) -> Option<Monitor> {
+    let c = app.cursor_position().ok()?;
+    app.monitor_from_point(c.x, c.y).ok().flatten()
 }
 
-/// Put the window where it belongs for its current size: where the user left it, else bottom-centre of the display
-/// under the cursor.
-fn reposition(app: &AppHandle, win: &WebviewWindow, to_cursor: bool) {
-    let state = app.state::<DockState>();
-    let Some((screen, scale)) = screen_under_cursor(app) else {
-        return;
-    };
-    let size = win
-        .outer_size()
-        .map(|s| (f64::from(s.width) / scale, f64::from(s.height) / scale))
-        .unwrap_or(PILL);
-    let anchor = if to_cursor {
-        None
+/// The part of `m` a window may use (no menu bar, system Dock or taskbar), logical px.
+fn work_area(m: &Monitor) -> Rect {
+    let (a, s) = (m.work_area(), m.scale_factor());
+    Rect {
+        x: f64::from(a.position.x) / s,
+        y: f64::from(a.position.y) / s,
+        w: f64::from(a.size.width) / s,
+        h: f64::from(a.size.height) / s,
+    }
+}
+
+/// Size and place the window for `ask` on `monitor` (else the one it is on, else the primary one), and say where
+/// things are inside it. An agent instance keeps its window outside every display and only gets the new size.
+fn apply(
+    app: &AppHandle,
+    win: &WebviewWindow,
+    ask: LayoutAsk,
+    monitor: Option<Monitor>,
+) -> Option<Layout> {
+    let m = monitor
+        .or_else(|| win.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let prefs = app.state::<DockState>().prefs();
+    let l = layout(prefs.edge, prefs.at, work_area(&m), ask);
+    if crate::agent_mode::Mode::current().focus_allowed() {
+        set_frame(win, l.window);
     } else {
-        *state.anchor.lock()
-    };
-    let (x, y) = place(anchor, size, screen, scale);
-    let _ = win.set_position(PhysicalPosition::new(x, y));
+        #[cfg(target_os = "macos")]
+        if let Some(w) = app.get_window(LABEL) {
+            crate::agent_display::resize_parked(&w, (l.window.w, l.window.h));
+        }
+    }
+    Some(l)
+}
+
+/// Move and size in one step, so nothing drawn against an edge jumps between the two.
+fn set_frame(win: &WebviewWindow, r: Rect) {
+    #[cfg(target_os = "macos")]
+    if let Ok(ns) = win.ns_window() {
+        crate::dock_mac::set_frame(ns, (r.x, r.y, r.w, r.h));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win.set_size(tauri::LogicalSize::new(r.w, r.h));
+        let _ = win.set_position(tauri::LogicalPosition::new(r.x, r.y));
+    }
 }
 
 /// Build the dock window when it does not exist. Never from the event loop or a sync command (`webview_win.rs` guard:
@@ -390,8 +417,13 @@ fn show(app: &AppHandle) {
         return;
     }
     if crate::agent_mode::Mode::current().focus_allowed() {
-        reposition(app, &win, !*app.state::<DockState>().placed.lock());
-        *app.state::<DockState>().placed.lock() = true;
+        let state = app.state::<DockState>();
+        let first = !std::mem::replace(&mut *state.placed.lock(), true);
+        let last = *state.last.lock();
+        if let Some(ask) = last {
+            let monitor = first.then(|| monitor_under_cursor(app)).flatten();
+            apply(app, &win, ask, monitor);
+        }
         let _ = win.show();
     } else {
         #[cfg(target_os = "macos")]
@@ -408,7 +440,7 @@ fn hide(app: &AppHandle) {
     }
 }
 
-/// The hotkeys the dock wants registered for `prefs`: the summon key only while the pill is shown, the hide key
+/// The hotkeys the dock wants registered for `prefs`: the summon key only while the bar is shown, the hide key
 /// always (it is the way back from hidden). Empty strokes are not hotkeys.
 fn wanted_keys(prefs: &DockPrefs) -> Vec<(Action, String)> {
     let mut out = Vec::new();
@@ -440,7 +472,7 @@ fn apply_hotkeys(app: &AppHandle, prefs: &DockPrefs) -> Result<(), String> {
     state.registered.apply(app, keys)
 }
 
-/// Show the dock and open its composer (the summon hotkey, a capture sent to an agent). Nothing happens before the
+/// Show the dock and open the last agent's popover, or close it (the summon hotkey). Nothing happens before the
 /// page has painted (`dock_ready`): its `dock://summon` would reach nobody.
 ///
 /// AppKit window calls (`show` places the panel, or parks it on the agent display) trap off the main thread, and
@@ -471,12 +503,13 @@ pub fn summon(app: &AppHandle) {
     });
 }
 
-/// A capture for the composer: queued (the page may not be listening yet), announced with `dock://attach`, and the
-/// composer opens. A hidden dock is shown for it: attaching silently to a pill nobody can see would lose the capture.
+/// A capture for the composer: queued (the page may not be listening yet) and announced with `dock://attach`; the
+/// page opens the box it goes into. A hidden dock is shown for it: attaching silently to a bar nobody can see would
+/// lose the capture.
 pub fn attach(app: &AppHandle, a: Attachment) {
     app.state::<DockState>().attachments.lock().push(a);
     let _ = app.emit_to(LABEL, "dock://attach", ());
-    summon(app);
+    show_on_main(app);
 }
 
 /// A hotkey fired.
@@ -489,78 +522,88 @@ fn run(app: &AppHandle, action: Action) {
     }
 }
 
-/// Hide the pill when it is shown, show it when it is hidden, and remember the choice (`settings.json`). Shared by
-/// the hide key, the pill's hide button, its context menu, the tray item and the tray popover.
+/// Hide the bar when it is shown, show it when it is hidden, and remember the choice (`settings.json`). Shared by
+/// the hide key, the bar's menu, the tray item and the tray popover.
 pub fn toggle(app: &AppHandle) -> Result<DockPrefs, String> {
     let next = app.state::<DockState>().prefs.lock().toggled();
     set_prefs(app, next)
 }
 
-const MENU_OPEN: &str = "dock:open";
-const MENU_HIDE: &str = "dock:hide";
-
-/// One entry of the pill's right-click menu.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MenuEntry {
-    pub id: &'static str,
-    pub label: String,
-}
-
-/// The pill's right-click menu in the language `tag`. The hotkey in the hide label is written for this OS (`⌃⌥D` on
-/// macOS, `Ctrl+Alt+D` elsewhere) in the language's key names.
-pub fn pill_menu(prefs: &DockPrefs, tag: &str) -> Vec<MenuEntry> {
-    let stroke = prefs.toggle.trim().to_lowercase();
-    let hint = atlas_i18n::shortcut_for(&stroke, atlas_i18n::os(), tag);
-    vec![
-        MenuEntry {
-            id: MENU_OPEN,
-            label: t_in!(tag, "native_tray_open"),
-        },
-        MenuEntry {
-            id: MENU_HIDE,
-            label: if hint.is_empty() {
-                t_in!(tag, "native_tray_dock_hide")
-            } else {
-                t_in!(tag, "native_tray_dock_hide_key", key = hint)
-            },
-        },
-    ]
-}
-
 /// Dock: pop the native right-click menu at the cursor. It is a native menu on purpose: a webview menu would need
-/// the panel to become key, which the idle pill must never be.
+/// the panel to become key, which the bar must never be.
 #[tauri::command]
-pub fn dock_menu(app: AppHandle, state: State<'_, DockState>) -> Result<(), String> {
+pub fn dock_menu(
+    app: AppHandle,
+    state: State<'_, DockState>,
+    key: Option<String>,
+    name: Option<String>,
+) -> Result<(), String> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let win = app
         .get_window(LABEL)
         .ok_or_else(|| t!("native_notify_dock_not_built"))?;
-    let items = pill_menu(&state.prefs.lock(), atlas_i18n::lang());
+    let agent = key.as_deref().zip(name.as_deref());
+    let items = bar_menu(&state.prefs.lock(), atlas_i18n::lang(), agent);
     let menu = Menu::new(&app).map_err(|e| e.to_string())?;
-    for (i, e) in items.iter().enumerate() {
-        if i > 0 {
+    for e in &items {
+        if e.id == MENU_SETTINGS && agent.is_some() {
             let sep = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
             menu.append(&sep).map_err(|e| e.to_string())?;
         }
-        let item = MenuItem::with_id(&app, e.id, &e.label, true, None::<&str>)
+        let item = MenuItem::with_id(&app, e.id.as_str(), &e.label, true, None::<&str>)
             .map_err(|e| e.to_string())?;
         menu.append(&item).map_err(|e| e.to_string())?;
     }
-    crate::native_ui::popup(&menu, win, "dock pill menu").map(|_| ())
+    crate::native_ui::popup(&menu, win, "dock menu").map(|_| ())
 }
 
-/// A pill menu item was chosen (wired once in `main`: `on_menu_event`).
+/// A menu item was chosen (wired once in `main`: `on_menu_event`).
 pub fn on_menu(app: &AppHandle, id: &str) {
-    match id {
-        MENU_OPEN => crate::show_main(app),
-        MENU_HIDE => {
-            let _ = toggle(app);
+    let prefs = app.state::<DockState>().prefs();
+    let done = match choice(id) {
+        Some(Choice::Open(key)) => {
+            show_on_main(app);
+            app.emit_to(LABEL, "dock://open", key)
+                .map_err(|e| e.to_string())
         }
-        _ => {}
+        Some(Choice::Pin(key)) => {
+            let pinned = flipped(&prefs.pinned, key);
+            set_prefs(app, DockPrefs { pinned, ..prefs }).map(drop)
+        }
+        Some(Choice::Mute(key)) => {
+            let muted = flipped(&prefs.muted, key);
+            set_prefs(app, DockPrefs { muted, ..prefs }).map(drop)
+        }
+        Some(Choice::Hide) => toggle(app).map(drop),
+        Some(Choice::Settings) => {
+            open_settings(app);
+            Ok(())
+        }
+        None => Ok(()),
+    };
+    if let Err(e) = done {
+        crate::diag::incident("dock", &format!("{id}: {e}"));
     }
 }
 
-/// Validate, register, persist and apply `prefs` (pill shown or hidden), then tell the dock page. Nothing changes on
+/// Atlas on Settings → Agent dock.
+fn open_settings(app: &AppHandle) {
+    tell_main(
+        app,
+        &serde_json::json!({"kind": "settings", "target": "dock-enabled"}),
+        true,
+    );
+}
+
+/// Send `action` (`tray.ts` `TrayAction`) to the main window, bringing it forward if `front`.
+fn tell_main(app: &AppHandle, action: &Value, front: bool) {
+    if front {
+        crate::show_main(app);
+    }
+    let _ = app.emit_to("main", "tray://action", action);
+}
+
+/// Validate, register, persist and apply `prefs` (bar shown or hidden), then tell the pages. Nothing changes on
 /// error: the previous hotkeys are put back.
 fn set_prefs(app: &AppHandle, prefs: DockPrefs) -> Result<DockPrefs, String> {
     let state = app.state::<DockState>();
@@ -584,14 +627,13 @@ fn set_prefs(app: &AppHandle, prefs: DockPrefs) -> Result<DockPrefs, String> {
     } else {
         hide(app);
     }
-    let _ = app.emit_to(LABEL, "dock://prefs", &prefs);
-    let _ = app.emit("dock://visible", prefs.enabled);
+    let _ = app.emit("dock://prefs", &prefs);
     crate::tray::set_dock_label(app, prefs.enabled);
     Ok(prefs)
 }
 
-/// Register the hotkeys and, when the pill is enabled, build its window (shown once its page paints). A hidden pill has no
-/// window until something shows it: the hide key stays registered, it is the way back.
+/// Register the hotkeys and, when the bar is enabled, build its window (shown once its page paints). A hidden bar has
+/// no window until something shows it: the hide key stays registered, it is the way back.
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let prefs = DockPrefs::load();
     app.manage(DockState {
@@ -609,7 +651,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The page is painted: show it (the pill is always there while Atlas runs; Settings can turn it off).
+/// The page is painted: show it (the bar is always there while Atlas runs; Settings can turn it off).
 #[tauri::command]
 pub fn dock_ready(app: AppHandle) {
     app.state::<DockState>()
@@ -644,7 +686,7 @@ pub fn dock_snapshot(state: State<'_, DockState>) -> Value {
     state.snapshot.lock().clone()
 }
 
-/// Dock: the captures sent to the composer since it last asked, oldest first (`dock://attach` says there are some).
+/// Dock: the captures sent to it since it last asked, oldest first (`dock://attach` says there are some).
 #[tauri::command]
 pub fn dock_take_attachments(state: State<'_, DockState>) -> Vec<Attachment> {
     state.attachments.lock().take()
@@ -656,65 +698,76 @@ pub fn dock_prefs(state: State<'_, DockState>) -> DockPrefs {
     state.prefs.lock().clone()
 }
 
-/// Settings → dock: validate, save, apply (hotkeys, pill) and tell the dock page. Nothing changes on error.
+/// Settings → dock: validate, save, apply (hotkeys, bar) and tell the pages. Nothing changes on error.
 #[tauri::command]
 pub fn dock_prefs_set(app: AppHandle, prefs: DockPrefs) -> Result<DockPrefs, String> {
     set_prefs(&app, prefs)
 }
 
-/// The pill's hide button and context menu, the tray popover: flip hidden / shown and remember it.
+/// The bar's menu, the tray popover: flip hidden / shown and remember it.
 #[tauri::command]
 pub fn dock_toggle(app: AppHandle) -> Result<DockPrefs, String> {
     toggle(&app)
 }
 
-/// Dock: fit the window to its content (logical px) and keep it on the screen; the pill stays where it is.
+/// Dock: what it draws now; the window is made to fit it. `None` before there is a window or a display.
+/// Sync on purpose: it runs on the main thread, where AppKit wants its frame set.
 #[tauri::command]
-pub fn dock_resize(app: AppHandle, state: State<'_, DockState>, width: f64, height: f64) {
+pub fn dock_layout(app: AppHandle, state: State<'_, DockState>, ask: LayoutAsk) -> Option<Layout> {
+    *state.last.lock() = Some(ask);
+    let win = app.get_webview_window(LABEL)?;
+    apply(&app, &win, ask, None)
+}
+
+/// Dock: the bar is being dragged: the window follows the pointer.
+#[tauri::command]
+pub fn dock_drag(app: AppHandle, state: State<'_, DockState>) {
+    if !crate::agent_mode::Mode::current().focus_allowed() {
+        return;
+    }
     let Some(win) = app.get_webview_window(LABEL) else {
         return;
     };
-    let (width, height) = (width.clamp(120.0, 900.0), height.clamp(32.0, 700.0));
-    let old = win.outer_position().ok().zip(win.outer_size().ok());
-    let monitor = win.current_monitor().ok().flatten();
-    let _ = win.set_size(LogicalSize::new(width, height));
-    let Some(m) = monitor else { return };
-    let scale = m.scale_factor();
-    let screen = (
-        f64::from(m.position().x),
-        f64::from(m.position().y),
-        f64::from(m.size().width),
-        f64::from(m.size().height),
-    );
-    let (x, y) = match old {
-        Some((p, s)) => regrow(
-            (
-                f64::from(p.x),
-                f64::from(p.y),
-                f64::from(s.width),
-                f64::from(s.height),
-            ),
-            (width * scale, height * scale),
-            screen,
-            scale,
-        ),
-        None => place(*state.anchor.lock(), (width, height), screen, scale),
+    let (Ok(cursor), Ok(at), Ok(size), Ok(scale)) = (
+        app.cursor_position(),
+        win.outer_position(),
+        win.outer_size(),
+        win.scale_factor(),
+    ) else {
+        return;
     };
-    let _ = win.set_position(PhysicalPosition::new(x, y));
+    let (x, y) = (cursor.x / scale, cursor.y / scale);
+    let (dx, dy) = *state
+        .drag
+        .lock()
+        .get_or_insert((f64::from(at.x) / scale - x, f64::from(at.y) / scale - y));
+    set_frame(
+        &win,
+        Rect {
+            x: x + dx,
+            y: y + dy,
+            w: f64::from(size.width) / scale,
+            h: f64::from(size.height) / scale,
+        },
+    );
 }
 
-/// Dock: the user let go of the drag; remember where it is.
+/// Dock: the drag ended: the bar goes to the nearest edge of the display under the pointer, and stays there.
 #[tauri::command]
-pub fn dock_dragged(app: AppHandle, state: State<'_, DockState>) {
-    if let Some(p) = app
-        .get_webview_window(LABEL)
-        .and_then(|w| w.outer_position().ok())
-    {
-        *state.anchor.lock() = Some((f64::from(p.x), f64::from(p.y)));
+pub fn dock_drop(app: AppHandle, state: State<'_, DockState>) -> Result<(), String> {
+    if state.drag.lock().take().is_none() {
+        return Ok(());
     }
+    let (Some(m), Ok(c)) = (monitor_under_cursor(&app), app.cursor_position()) else {
+        return Ok(());
+    };
+    let s = m.scale_factor();
+    let (edge, at) = snap((c.x / s, c.y / s), work_area(&m));
+    let prefs = state.prefs();
+    set_prefs(&app, DockPrefs { edge, at, ..prefs }).map(drop)
 }
 
-/// Dock: the composer is open (it may take keys) or closed (the pill never takes focus from the app you are in).
+/// Dock: a popover is open (it may take keys) or closed (the bar never takes focus from the app you are in).
 /// Agent instances never take key status (guard test in `agent_display.rs`).
 #[tauri::command]
 pub fn dock_keys(app: AppHandle, on: bool) {
@@ -747,20 +800,16 @@ pub async fn dock_send(
     tab: String,
     text: String,
 ) -> Result<(), String> {
-    let pty =
+    let (pty, agent) =
         pty_of(&state.snapshot.lock(), &tab).ok_or_else(|| t!("native_notify_dock_agent_gone"))?;
-    crate::agent::send::send_text(&app, &pty, &text).await
+    crate::agent::send::send_text(&app, &tab, &agent, &pty, &text).await
 }
 
-/// Dock: bring Atlas forward on agent tab `tab` (or just show it), like a click in the tray popover.
+/// Dock: something for the main window (`tray.ts` `TrayAction`): go to an agent (`front`), or open a tab for a chat
+/// started here without coming forward.
 #[tauri::command]
-pub fn dock_open(app: AppHandle, tab: Option<String>) {
-    crate::show_main(&app);
-    let _ = app.emit_to(
-        "main",
-        "tray://action",
-        serde_json::json!({ "kind": "agents", "tab": tab }),
-    );
+pub fn dock_open(app: AppHandle, action: Value, front: bool) {
+    tell_main(&app, &action, front);
 }
 
 #[cfg(test)]
@@ -840,9 +889,13 @@ mod tests {
     #[test]
     fn the_published_snapshot_resolves_each_tab_to_its_pty() {
         let s = fixture();
-        assert_eq!(pty_of(&s, "tab-api").as_deref(), Some("pty-1"));
-        assert_eq!(pty_of(&s, "tab-web").as_deref(), Some("pty-2"));
-        assert_eq!(pty_of(&s, "tab-plan").as_deref(), Some("pty-3"));
+        assert_eq!(pty_of(&s, "tab-api"), Some(("pty-1".into(), "omp".into())));
+        assert_eq!(
+            pty_of(&s, "tab-web"),
+            Some(("pty-2".into(), "claude".into()))
+        );
+        // A chat has no terminal: the page talks to hostd itself.
+        assert_eq!(pty_of(&s, "tab-chat"), None);
     }
 
     #[test]
@@ -899,8 +952,32 @@ mod tests {
         let v = serde_json::to_value(DockPrefs::default()).unwrap();
         assert_eq!(
             v,
-            json!({"enabled": cfg!(target_os = "macos"), "summon": "ctrl-alt-space", "toggle": "ctrl-alt-d"})
+            json!({"enabled": cfg!(target_os = "macos"), "summon": "ctrl-alt-space", "toggle": "ctrl-alt-d",
+                "edge": "right", "at": 0.5, "size": "medium", "autoHide": false, "listChats": true,
+                "listCrewmates": true, "pinned": [], "muted": []})
         );
+    }
+
+    /// A settings.json written before the bar had a place or a size still loads, and keeps what it said.
+    #[test]
+    fn a_settings_file_of_the_pill_loads_with_the_new_defaults() {
+        let old = json!({"enabled": false, "summon": "cmd-alt-k", "toggle": "ctrl-alt-d"});
+        let p: DockPrefs = serde_json::from_value(old).unwrap();
+        assert_eq!(
+            p,
+            DockPrefs {
+                enabled: false,
+                summon: "cmd-alt-k".into(),
+                ..DockPrefs::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_pin_is_added_once_and_taken_back() {
+        let one = flipped(&[], "chat:a");
+        assert_eq!(one, ["chat:a"]);
+        assert!(flipped(&one, "chat:a").is_empty());
     }
 
     /// Windows user report (1.5.0-alpha.24): the pill sat over the taskbar from the first launch, "No agent
@@ -1005,154 +1082,5 @@ mod tests {
         assert_eq!(keys(&no_toggle), [Action::Summon]);
         // hidden with no hide key: nothing to register (the tray item is the way back)
         assert!(wanted_keys(&no_toggle.toggled()).is_empty());
-    }
-
-    /// The pill's right-click menu: hide is always there (it is the point), and the label carries the hotkey that
-    /// does the same, so the menu teaches it.
-    #[test]
-    fn the_pill_menu_can_hide_the_dock_and_shows_its_hotkey() {
-        let items = pill_menu(&DockPrefs::default(), "en");
-        let hide = items.iter().find(|i| i.id == MENU_HIDE).expect("hide item");
-        let key = atlas_i18n::shortcut_for("ctrl-alt-d", atlas_i18n::os(), "en").to_lowercase();
-        assert_eq!(hide.label.to_lowercase(), format!("hide agent dock  {key}"));
-        let none = DockPrefs {
-            toggle: String::new(),
-            ..DockPrefs::default()
-        };
-        let hide = pill_menu(&none, "en")
-            .into_iter()
-            .find(|i| i.id == MENU_HIDE)
-            .unwrap();
-        assert_eq!(
-            hide.label.to_lowercase(),
-            "hide agent dock",
-            "no hotkey, no hint"
-        );
-        assert!(items.iter().any(|i| i.id == MENU_OPEN));
-    }
-
-    /// The pill's menu is built when it opens, from the language in force then: a switch in Settings shows at once.
-    #[test]
-    fn the_pill_menu_is_in_the_language_asked_for() {
-        let labels = |tag| -> Vec<String> {
-            pill_menu(&DockPrefs::default(), tag)
-                .into_iter()
-                .map(|i| i.label)
-                .collect()
-        };
-        // Casing follows the OS (menu_model's tests); the words are the language's.
-        let lower = |tag| {
-            labels(tag)
-                .iter()
-                .map(|l| l.to_lowercase())
-                .collect::<Vec<_>>()
-        };
-        let key = atlas_i18n::shortcut_for("ctrl-alt-d", atlas_i18n::os(), "en").to_lowercase();
-        assert_eq!(
-            lower("en"),
-            ["open atlas", &format!("hide agent dock  {key}")]
-        );
-        assert_eq!(
-            lower("pt-BR"),
-            ["abrir o atlas", &format!("ocultar dock de agentes  {key}")]
-        );
-    }
-
-    /// The hotkey in the menu is the OS's spelling of the stroke, not glyphs typed into the code.
-    #[test]
-    fn the_pill_menu_writes_the_hotkey_for_the_os() {
-        let hide = |toggle: &str| {
-            let prefs = DockPrefs {
-                toggle: toggle.into(),
-                ..DockPrefs::default()
-            };
-            pill_menu(&prefs, "en")
-                .into_iter()
-                .find(|i| i.id == MENU_HIDE)
-                .unwrap()
-                .label
-        };
-        assert!(hide(" Ctrl-Alt-D ").ends_with(&atlas_i18n::shortcut_for(
-            "ctrl-alt-d",
-            atlas_i18n::os(),
-            "en"
-        )));
-    }
-
-    const SCREEN: (f64, f64, f64, f64) = (0.0, 0.0, 3024.0, 1964.0);
-
-    #[test]
-    fn the_pill_sits_bottom_centre_above_the_edge() {
-        let (x, y) = place(None, PILL, SCREEN, 2.0);
-        assert_eq!(x, (3024.0 - 640.0) / 2.0);
-        assert_eq!(y, 1964.0 - 80.0 - 56.0);
-    }
-
-    #[test]
-    fn a_dragged_position_is_kept_while_it_is_on_that_screen_and_clamped_inside_it() {
-        assert_eq!(
-            place(Some((100.0, 200.0)), PILL, SCREEN, 2.0),
-            (100.0, 200.0)
-        );
-        let (x, y) = place(Some((3000.0, 1960.0)), PILL, SCREEN, 2.0);
-        assert_eq!(
-            (x, y),
-            (3024.0 - 640.0 - 16.0, 1964.0 - 80.0 - 16.0),
-            "kept inside the margin"
-        );
-    }
-
-    /// An unplugged monitor leaves the saved position outside every screen: the pill comes back instead of vanishing.
-    #[test]
-    fn a_position_from_a_disconnected_monitor_falls_back_to_bottom_centre() {
-        let gone = Some((-2592.0, -208.0));
-        assert_eq!(
-            place(gone, PILL, SCREEN, 2.0),
-            place(None, PILL, SCREEN, 2.0)
-        );
-    }
-
-    #[test]
-    fn a_window_taller_than_the_screen_still_has_a_position() {
-        let (x, y) = place(None, (520.0, 4000.0), SCREEN, 1.0);
-        assert!(x >= 0.0 && y >= 0.0);
-    }
-
-    /// The pill sits at the bottom of the screen: opening the composer must grow it UP, with the same centre line,
-    /// not push it off the bottom edge.
-    #[test]
-    fn growing_keeps_the_bottom_centre_and_grows_upward() {
-        let pill = (1352.0, 1828.0, 640.0, 80.0);
-        let (x, y) = regrow(pill, (1040.0, 300.0), SCREEN, 2.0);
-        assert_eq!(x + 520.0, 1352.0 + 320.0, "same centre line");
-        assert_eq!(y + 300.0, 1828.0 + 80.0, "same bottom edge");
-    }
-
-    #[test]
-    fn growing_near_a_screen_edge_is_pulled_back_inside_it() {
-        let at_right = (3024.0 - 640.0 - 16.0, 1828.0, 640.0, 80.0);
-        let (x, _) = regrow(at_right, (1040.0, 300.0), SCREEN, 2.0);
-        assert!(x + 1040.0 <= 3024.0 - 16.0, "{x}");
-        let (_, y) = regrow((1352.0, 20.0, 640.0, 80.0), (1040.0, 300.0), SCREEN, 2.0);
-        assert!(
-            y >= 16.0,
-            "a pill at the top edge cannot grow upward off the screen: {y}"
-        );
-    }
-
-    #[test]
-    fn shrinking_back_returns_to_the_pill_position() {
-        let pill = (1352.0, 1828.0, 640.0, 80.0);
-        let big = regrow(pill, (1040.0, 300.0), SCREEN, 2.0);
-        let back = regrow((big.0, big.1, 1040.0, 300.0), (640.0, 80.0), SCREEN, 2.0);
-        assert_eq!(back, (1352.0, 1828.0));
-    }
-
-    #[test]
-    fn the_second_display_is_placed_in_its_own_coordinates() {
-        let second = (3024.0, 0.0, 2560.0, 1440.0);
-        let (x, y) = place(None, PILL, second, 1.0);
-        assert_eq!(x, 3024.0 + (2560.0 - 320.0) / 2.0);
-        assert_eq!(y, 1440.0 - 40.0 - 28.0);
     }
 }

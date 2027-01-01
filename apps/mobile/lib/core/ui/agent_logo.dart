@@ -10,6 +10,14 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 /// `agent_registry_data.dart`); each has a mark drawn below.
 final knownAgents = [for (final a in builtinAgents) a.id];
 
+/// The colour of an engine's mark; null where it has none of its own.
+Color? agentTint(String id) => switch (id) {
+  'claude' => const Color(0xFFD97757),
+  'omp' => const Color(0xFF9B4DFF),
+  'codex' => const Color(0xFF10A37F),
+  _ => null,
+};
+
 /// Display name of a registry id.
 String agentLabel(AppLocalizations l, String id) => switch (id) {
   '' => l.mobile_ui_agent_logo_agent,

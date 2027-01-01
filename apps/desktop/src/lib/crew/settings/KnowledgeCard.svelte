@@ -186,12 +186,22 @@
 							</div>
 							<div class="actions">
 								{#if r.status === "pending"}
-									<Button size="sm" disabled={k.busy} onclick={() => void k.decide(r.id, "approve")}>
+									<Button
+										variant="outlined"
+										size="sm"
+										disabled={k.busy}
+										onclick={() => void k.decide(r.id, "approve")}
+									>
 										{m.crew_knowledge_approve()}
 									</Button>
 								{/if}
 								{#if r.status === "retracted"}
-									<Button size="sm" disabled={k.busy} onclick={() => void k.decide(r.id, "restore")}>
+									<Button
+										variant="outlined"
+										size="sm"
+										disabled={k.busy}
+										onclick={() => void k.decide(r.id, "restore")}
+									>
 										{m.crew_knowledge_restore()}
 									</Button>
 								{:else}
@@ -237,6 +247,7 @@
 							{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(newText) })}
 						</span>
 						<Button
+							variant="outlined"
 							size="sm"
 							disabled={k.busy || byteLength(newText) === 0 || byteLength(newText) > MAX_TEXT_BYTES}
 							onclick={() => void add()}

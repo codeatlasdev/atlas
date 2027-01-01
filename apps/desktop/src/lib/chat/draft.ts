@@ -9,6 +9,9 @@ export interface Attachment {
 	name: string;
 	/** A data URL; "" for a picture of a stored draft not read back yet (`hydrateDraft`). */
 	url: string;
+	/** Known only for one added in this window. */
+	width?: number;
+	height?: number;
 }
 export interface Draft {
 	text: string;

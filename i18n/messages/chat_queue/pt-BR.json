@@ -1,0 +1,20 @@
+{
+	"chat_queue_after": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Na fila: enviada quando esta resposta terminar",
+				"countPlural=*": "Na fila: {count} mensagens, enviadas uma a uma quando esta resposta terminar"
+			}
+		}
+	],
+	"chat_queue_going": "Chega ao agente no próximo passo",
+	"chat_queue_resume_hint": "Enter envia o que está esperando",
+	"chat_queue_title": "Mensagens que o agente ainda não leu"
+}

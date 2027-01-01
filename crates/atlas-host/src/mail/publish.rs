@@ -79,6 +79,7 @@ fn row(host: &str, server: &str, m: &Mate, up: bool) -> Row {
             _ => "unknown",
         },
         now: m.title.clone(),
+        needs: None,
         level: m.level,
         pane: None,
         pty: None,

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onDestroy } from "svelte";
+	import { draftOf, keepDraft } from "#lib/crew/formDraft.ts";
 	/**
 	 * What a crew group carries for its members (#805): the instructions every member reads before its role, the
 	 * secrets every member's agent gets (names only: hostd never sends a value back), and the defaults a crewmate
@@ -73,14 +75,44 @@
 		savedDefaults = defaultsNow();
 	}
 
-	const dismiss = discardGuard(
-		() =>
-			instructions !== savedInstructions ||
-			reposChanged ||
-			!!(newRepo.trim() || newName.trim() || newValue) ||
-			defaultsNow() !== savedDefaults,
-		(v) => (open = v),
-	);
+	const dirty = () =>
+		instructions !== savedInstructions ||
+		reposChanged ||
+		!!(newRepo.trim() || newName.trim() || newValue) ||
+		defaultsNow() !== savedDefaults;
+
+	/** What was not saved when the dialog's screen was left while it was open; closing it forgets. */
+	interface Draft {
+		instructions?: string;
+		repos?: string[];
+		newRepo: string;
+		newName: string;
+		newValue: string;
+		defaults?: string;
+	}
+	const draftKey = () => `group:${hostKey}:${group.id}`;
+	let closed = false;
+	const dismiss = discardGuard(dirty, (v) => {
+		closed = !v;
+		if (!v) keepDraft(draftKey(), undefined);
+		open = v;
+	});
+	onDestroy(() => {
+		if (closed || !open) return;
+		keepDraft(
+			draftKey(),
+			dirty()
+				? ({
+						instructions: instructions !== savedInstructions ? instructions : undefined,
+						repos: reposChanged ? $state.snapshot(repos) : undefined,
+						newRepo,
+						newName,
+						newValue,
+						defaults: defaultsNow() !== savedDefaults ? defaultsNow() : undefined,
+					} satisfies Draft)
+				: undefined,
+		);
+	});
 
 	async function load() {
 		try {
@@ -103,7 +135,15 @@
 			fromDefaults(group.defaults);
 			repos = [...group.projects];
 			newRepo = "";
-			void load();
+			const was = draftOf<Draft>(draftKey());
+			if (was) {
+				({ newRepo, newName, newValue } = was);
+				if (was.repos) repos = [...was.repos];
+				if (was.defaults) [mode, engineKind, model, authors] = JSON.parse(was.defaults);
+			}
+			void load().then(() => {
+				if (was?.instructions !== undefined) instructions = was.instructions;
+			});
 		}
 		wasOpen = open;
 	});
@@ -187,7 +227,12 @@
 						max: MAX_GROUP_INSTRUCTIONS,
 					})}
 				</span>
-				<Button size="sm" onclick={saveInstructions} disabled={busy || instructions === savedInstructions}>
+				<Button
+					variant="outlined"
+					size="sm"
+					onclick={saveInstructions}
+					disabled={busy || instructions === savedInstructions}
+				>
 					{m.common_action_save()}
 				</Button>
 			</div>
@@ -224,56 +269,16 @@
 					bind:value={newRepo}
 					aria-label={m.crew_org_group_repo_placeholder()}
 				/>
-				<Button size="sm" type="submit" disabled={busy || !newRepo.trim()}>{m.common_action_add()}</Button>
+				<Button variant="outlined" size="sm" type="submit" disabled={busy || !newRepo.trim()}
+					>{m.common_action_add()}</Button
+				>
 			</form>
 			<div class="actions">
 				<span class="hint"></span>
-				<Button size="sm" onclick={saveRepos} disabled={busy || !reposChanged}>
+				<Button variant="outlined" size="sm" onclick={saveRepos} disabled={busy || !reposChanged}>
 					{m.common_action_save()}
 				</Button>
 			</div>
-		</section>
-
-		<section>
-			<h4>{m.crew_group_config_secrets()}</h4>
-			{#if secrets}
-				<SecretsPanel {hostKey} owner={{ group: group.id }} rows={secrets} onchange={loadSecrets} />
-			{:else}
-				<p class="hint">{m.crew_group_config_secrets_hint()}</p>
-				{#each names as name (name)}
-					<div class="secret">
-						<code>{name}</code>
-						<button
-							class="icon"
-							aria-label={m.crew_group_config_secret_remove({ name })}
-							title={m.crew_group_config_secret_remove({ name })}
-							onclick={() => void removeSecret(name)}
-						>
-							<Trash2 size={13} />
-						</button>
-					</div>
-				{:else}
-					<p class="hint">{m.crew_group_config_secrets_none()}</p>
-				{/each}
-				<div class="add">
-					<TextField
-						placeholder={m.crew_group_config_secret_name()}
-						autocomplete="off"
-						bind:value={newName}
-						aria-label={m.crew_group_config_secret_name()}
-					/>
-					<TextField
-						type="password"
-						autocomplete="off"
-						placeholder={m.crew_group_config_secret_value()}
-						bind:value={newValue}
-						aria-label={m.crew_group_config_secret_value()}
-					/>
-					<Button size="sm" onclick={addSecret} disabled={busy || !nameOk || !newValue}>
-						{m.crew_group_config_secret_set()}
-					</Button>
-				</div>
-			{/if}
 		</section>
 
 		<section>
@@ -333,10 +338,52 @@
 			</label>
 			<div class="actions">
 				<span class="hint"></span>
-				<Button size="sm" onclick={saveDefaults} disabled={busy || !authorsOk}>
+				<Button variant="outlined" size="sm" onclick={saveDefaults} disabled={busy || !authorsOk}>
 					{m.common_action_save()}
 				</Button>
 			</div>
+		</section>
+
+		<section>
+			<h4>{m.crew_group_config_secrets()}</h4>
+			{#if secrets}
+				<SecretsPanel {hostKey} owner={{ group: group.id }} rows={secrets} onchange={loadSecrets} />
+			{:else}
+				<p class="hint">{m.crew_group_config_secrets_hint()}</p>
+				{#each names as name (name)}
+					<div class="secret">
+						<code>{name}</code>
+						<button
+							class="icon"
+							aria-label={m.crew_group_config_secret_remove({ name })}
+							title={m.crew_group_config_secret_remove({ name })}
+							onclick={() => void removeSecret(name)}
+						>
+							<Trash2 size={13} />
+						</button>
+					</div>
+				{:else}
+					<p class="hint">{m.crew_group_config_secrets_none()}</p>
+				{/each}
+				<div class="add">
+					<TextField
+						placeholder={m.crew_group_config_secret_name()}
+						autocomplete="off"
+						bind:value={newName}
+						aria-label={m.crew_group_config_secret_name()}
+					/>
+					<TextField
+						type="password"
+						autocomplete="off"
+						placeholder={m.crew_group_config_secret_value()}
+						bind:value={newValue}
+						aria-label={m.crew_group_config_secret_value()}
+					/>
+					<Button variant="outlined" size="sm" onclick={addSecret} disabled={busy || !nameOk || !newValue}>
+						{m.crew_group_config_secret_set()}
+					</Button>
+				</div>
+			{/if}
 		</section>
 	</div>
 </Dialog>
@@ -350,8 +397,6 @@
 		width: 100%;
 		max-width: 560px;
 		box-sizing: border-box;
-		max-height: 70vh;
-		overflow-y: auto;
 		padding: 2px 4px;
 	}
 	section {

@@ -1,15 +1,15 @@
 /**
- * The first-run flow as a state machine, and the two summaries it shows. Pure: the Svelte layer feeds it events.
+ * The first-run flow as a state machine, and the summary it shows. Pure: the Svelte layer feeds it events.
  *
- *   welcome ──scan──▶ scanning ──scanned(n>0)──▶ results ──added──▶ starting ──stack-up──▶ up ──continue──▶ done
- *      ▲                 │  └──scanned(0)──▶ empty ──scan──▶ scanning        └──stack-failed──▶ results
+ *   welcome ──scan──▶ scanning ──scanned(n>0)──▶ results ──added──▶ agent ──continue──▶ done
+ *      ▲                 │  └──scanned(0)──▶ empty ──scan──▶ scanning
  *      └──cancel/failed──┘
- *   `skip` reaches done from anywhere; a project added by any path ends the welcome at once (`added`).
+ *   `skip` reaches done from anywhere; a project added from any step goes to `agent`.
  */
 import type { Found } from "#lib/components/sidebar/discovery.ts";
 import { m } from "#lib/i18n/m.ts";
 
-export type Phase = "welcome" | "scanning" | "empty" | "results" | "starting" | "up" | "done";
+export type Phase = "welcome" | "scanning" | "empty" | "results" | "agent" | "done";
 
 export type Event =
 	| { t: "scan" }
@@ -17,8 +17,6 @@ export type Event =
 	| { t: "scan-failed" }
 	| { t: "cancel" }
 	| { t: "added" }
-	| { t: "stack-up" }
-	| { t: "stack-failed" }
 	| { t: "continue" }
 	| { t: "skip" };
 
@@ -28,30 +26,16 @@ export const INITIAL: Phase = "welcome";
 export function next(phase: Phase, ev: Event): Phase {
 	if (phase === "done") return "done";
 	if (ev.t === "skip") return "done";
+	if (phase === "agent") return ev.t === "continue" ? "done" : phase;
+	if (ev.t === "added") return "agent";
 	switch (phase) {
 		case "welcome":
-			if (ev.t === "scan") return "scanning";
-			if (ev.t === "added") return "starting";
-			return phase;
+		case "empty":
+		case "results":
+			return ev.t === "scan" ? "scanning" : phase;
 		case "scanning":
 			if (ev.t === "scanned") return ev.projects > 0 ? "results" : "empty";
-			if (ev.t === "cancel" || ev.t === "scan-failed") return "welcome";
-			if (ev.t === "added") return "starting";
-			return phase;
-		case "empty":
-			if (ev.t === "scan") return "scanning";
-			if (ev.t === "added") return "starting";
-			return phase;
-		case "results":
-			if (ev.t === "added") return "starting";
-			if (ev.t === "scan") return "scanning";
-			return phase;
-		case "starting":
-			if (ev.t === "stack-up") return "up";
-			if (ev.t === "stack-failed") return "results";
-			return phase;
-		case "up":
-			return ev.t === "continue" ? "done" : phase;
+			return ev.t === "cancel" || ev.t === "scan-failed" ? "welcome" : phase;
 	}
 }
 
@@ -120,31 +104,6 @@ export function choiceMeta(f: Pick<Found, "has_config" | "services" | "stack">):
 		: m.onboarding_flow_project_folder();
 }
 
-interface Row {
-	state: string;
-	completed_ok?: boolean;
-	deselected?: boolean;
-}
-
-export interface StartProgress {
-	up: number;
-	total: number;
-	failed: number;
-	done: boolean;
-}
-
-/**
- * How far a stack start is: running over wanted services (deselected and finished one-shots do not count).
- * `reported`: the runner has sent its state; with nothing wanted the stack is then up (an atlas.yaml whose
- * services are all commented out), while before that report an empty list only means "not heard from yet".
- */
-export function progress(rows: Row[], reported = false): StartProgress {
-	const want = rows.filter((r) => !r.deselected && !r.completed_ok);
-	const up = want.filter((r) => r.state === "running").length;
-	const failed = want.filter((r) => r.state === "failed").length;
-	return { up, total: want.length, failed, done: want.length > 0 ? up === want.length : reported };
-}
-
 /**
  * Whether the first-run screens (overlay, standing hero) may decide anything: settings and the project list loaded,
  * and the list is a real one. A registry that could not be read leaves the store "loaded" with no projects, which
@@ -159,12 +118,12 @@ export function firstRunReady(
 }
 
 /**
- * Whether the welcome overlay is up. A first run is "welcome never finished and nothing added yet"; once the deck
- * adds the first project the overlay stays for the rest of the guided flow (`starting`, `up`) so the user sees their
- * stack come up, even though the welcome is already saved as finished by then ([`welcomeFinished`]).
+ * Whether the welcome overlay is up. A first run is "welcome never finished and nothing added yet"; once it
+ * adds the first project the overlay stays for the last step (`agent`), even though the welcome is already saved as
+ * finished by then ([`welcomeFinished`]).
  *
  * `fromOverlay`: the flow began in the overlay. The standing Hero (welcome done, no project) walks the same phases,
- * but a returning user adding a folder there must not get the first-run overlay, the tour and its "Continue" again.
+ * but a returning user adding a folder there must not get the first-run overlay.
  */
 export function showWelcome(
 	state: { done: boolean },
@@ -177,24 +136,17 @@ export function showWelcome(
 	// Agent instances never need the onboarding flow.
 	if (typeof window !== "undefined" && "__ATLAS_AGENT__" in window && window.__ATLAS_AGENT__) return false;
 	if (!loaded || phase === "done") return false;
-	// The deck is adding the first project: the project list grows BEFORE the phase moves to `starting`, and in that gap
-	// the old rule ("no projects") unmounted the overlay and remounted it on `starting` from its first slide.
-	if (fromOverlay && (adding || phase === "starting" || phase === "up")) return true;
+	// The project list grows BEFORE the phase moves to `agent`: in that gap the overlay stays.
+	if (fromOverlay && (adding || phase === "agent")) return true;
 	return projectCount === 0 && !state.done;
 }
 
-/**
- * Whether reaching `phase` means the welcome is over and must be saved as such. A project added from the deck counts:
- * before, `done` was saved only by "Continue" at the very end, so a stack that failed or a window closed mid-start
- * left `done: false` and the deck came back from its first slide.
- */
-export function welcomeFinished(phase: Phase): boolean {
-	return phase === "starting" || phase === "up" || phase === "done";
-}
+/** Whether reaching `phase` means the welcome is over and must be saved as such: a project was added, or it was left. */
+export const welcomeFinished = (phase: Phase): boolean => phase === "agent" || phase === "done";
 
-/** The event Esc raises at `phase`, or null. Esc stops a scan before it dismisses anything, and never abandons a starting stack. */
+/** The event Esc raises at `phase`, or null. Esc stops a scan before it dismisses anything. */
 export function escapeEvent(phase: Phase): Event | null {
-	if (phase === "done" || phase === "starting") return null;
+	if (phase === "done") return null;
 	return phase === "scanning" ? { t: "cancel" } : { t: "skip" };
 }
 
@@ -207,7 +159,7 @@ export function primaryEvent(phase: Phase): "scan" | "init" | "add" | "continue"
 			return "init";
 		case "results":
 			return "add";
-		case "up":
+		case "agent":
 			return "continue";
 		default:
 			return null;

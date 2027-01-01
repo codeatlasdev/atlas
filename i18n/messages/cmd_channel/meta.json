@@ -1,0 +1,22 @@
+{
+	"cmd_channel_created": "atlas channel create: done.",
+	"cmd_channel_deleted": "atlas channel delete: done.",
+	"cmd_channel_err_bad_member": "atlas channel: refused member.",
+	"cmd_channel_err_bad_name": "atlas channel create: refused name.",
+	"cmd_channel_err_empty": "atlas channel send: refused text.",
+	"cmd_channel_err_forbidden": "atlas channel: refused to an agent.",
+	"cmd_channel_err_limit": "atlas channel: a limit was met.",
+	"cmd_channel_err_not_found": "atlas channel: refused, unknown channel.",
+	"cmd_channel_left": "atlas channel leave: done.",
+	"cmd_channel_none": "atlas channel ls: there is none.",
+	"cmd_channel_note_failed": "atlas channel read: a member's turn failed.",
+	"cmd_channel_note_not_delivered": "atlas channel read: a message was not delivered.",
+	"cmd_channel_note_silent": "atlas channel read: a member said nothing.",
+	"cmd_channel_note_stopped": "atlas channel read: a member was stopped.",
+	"cmd_channel_note_wake_limit": "atlas channel read: the limit of wakes was met.",
+	"cmd_channel_person": "atlas channel read: who said a line, when it is the person.",
+	"cmd_channel_posted": "atlas channel send: done.",
+	"cmd_channel_stopped": "atlas channel stop: done.",
+	"cmd_channel_woke": "atlas channel send by an agent: the members it woke.",
+	"cmd_channel_woke_none": "atlas channel send by an agent that named nobody."
+}

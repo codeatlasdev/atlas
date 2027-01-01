@@ -1,7 +1,7 @@
 ---
 title: "Ilustrações do desktop"
 source: desktop-art.md
-source_sha: "4894682fff37533f71aa6f5c2fe23557056e2e62"
+source_sha: "e780a0da136caff18ed28bef8fe16d0ffaf2db34"
 translation: machine
 ---
 
@@ -11,7 +11,7 @@ Uma figura conta um estado: a pessoa sabe onde está mesmo com o texto coberto. 
 
 ## O mundo
 
-O Atlas é uma carta náutica do seu trabalho: globo, mapa, rota, porto, navio, luz e tripulação. A primeira abertura tem o globo, a introdução do Crew tem o navio. As figuras de estado são as anotações da carta: **a própria coisa** (uma pasta, um servidor, um crewmate, um sino), sobre o mar, com uma rota tracejada quando algo está a caminho ou era esperado de algum lugar.
+O Atlas é uma carta náutica do seu trabalho: globo, mapa, rota, porto, navio, luz e tripulação. A primeira abertura tem o mar, à noite ou de manhã, a introdução do Crew tem o navio. As figuras de estado são as anotações da carta: **a própria coisa** (uma pasta, um servidor, um crewmate, um sino), sobre o mar, com uma rota tracejada quando algo está a caminho ou era esperado de algum lugar.
 
 | Parte | Significa |
 |---|---|

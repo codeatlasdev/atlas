@@ -16,6 +16,7 @@
 		shortcut = false,
 		class: className = "",
 		align = "end",
+		folder,
 	}: {
 		hostKey: string;
 		crewmate: Crewmate;
@@ -23,6 +24,8 @@
 		shortcut?: boolean;
 		class?: string;
 		align?: "start" | "center" | "end";
+		/** Where the row is listed in a project: the folders it can go into. */
+		folder?: { root: string; item: string } | undefined;
 	} = $props();
 
 	let open = $state(false);
@@ -52,7 +55,7 @@
 			<Ellipsis size={14} aria-hidden="true" />
 		</button>
 	{/snippet}
-	<CrewmateMenuItems {hostKey} {crewmate} />
+	<CrewmateMenuItems {hostKey} {crewmate} {folder} />
 </DropdownMenu>
 
 <style>

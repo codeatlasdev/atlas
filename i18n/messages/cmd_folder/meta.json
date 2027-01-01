@@ -1,0 +1,16 @@
+{
+	"cmd_folder_bad_item": "atlas folder move",
+	"cmd_folder_bad_look": "atlas folder create",
+	"cmd_folder_bad_name": "atlas folder create/rename",
+	"cmd_folder_created": "atlas folder create",
+	"cmd_folder_deleted": "atlas folder delete",
+	"cmd_folder_hostd_old": "atlas folder against an old hostd",
+	"cmd_folder_moved": "atlas folder move --to",
+	"cmd_folder_moved_out": "atlas folder move without --to",
+	"cmd_folder_name_taken": "atlas folder create/rename",
+	"cmd_folder_no_project": "atlas folder: the --project given",
+	"cmd_folder_none": "atlas folder list",
+	"cmd_folder_renamed": "atlas folder rename",
+	"cmd_folder_unknown": "atlas folder: name or id not found",
+	"cmd_folder_unreadable": "atlas folder: corrupt file"
+}

@@ -90,7 +90,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--ob-panel, var(--ca-surface-base));
-		border: 2px solid var(--ob-line-idle, var(--ca-border-subtle));
+		border: 2px solid var(--ob-line-idle, var(--ca-outline-subtle));
 		transition:
 			transform 500ms cubic-bezier(0.34, 1.2, 0.64, 1),
 			border-color 250ms,
@@ -133,7 +133,7 @@
 
 	.card.installing,
 	.card.needs {
-		border-color: var(--ob-accent, var(--ca-accent));
+		border-color: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-nudge 1300ms ease-in-out infinite;
 	}
 
@@ -169,7 +169,7 @@
 		inset: -7px;
 		border-radius: 22px;
 		border: 2px solid transparent;
-		border-top-color: var(--ob-accent, var(--ca-accent));
+		border-top-color: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-spin 900ms linear infinite;
 	}
 

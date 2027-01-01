@@ -5,7 +5,6 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
-	import { setOpenAs } from "#lib/projectChat/chats.svelte.ts";
 	import {
 		foldersOf,
 		goSession,
@@ -40,19 +39,16 @@
 			);
 	});
 
-	const agent = $derived(agents.first(true)?.id);
+	const talks = $derived(!!agents.first(true));
 
-	function start(agent: string) {
+	function start() {
 		const at = target ?? worktreeId;
-		void setOpenAs(agent, "chat");
-		const here = ws.home(at) === ws.home(worktreeId);
-		if (!here) ws.select(at);
-		void agents.launch(at, agent, { groupId: here ? groupId : undefined, chat: true });
+		ws.ask(at, ws.home(at) === ws.home(worktreeId) ? groupId : undefined);
 	}
 </script>
 
-{#if agent}
-	<DropdownMenuItem disabled={problem} onclick={() => start(agent)}>
+{#if talks}
+	<DropdownMenuItem disabled={problem} onclick={start}>
 		{#snippet icon()}<MessageCircle />{/snippet}
 		{m.project_chat_new()}
 		<span class="kbd">{shortcutFor("atlas::NewAgentChat") ?? ""}</span>

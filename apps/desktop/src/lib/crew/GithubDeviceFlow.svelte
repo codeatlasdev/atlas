@@ -68,6 +68,6 @@
 		margin: 0;
 	}
 	.text-link {
-		color: var(--ca-accent, #4f8ef7);
+		color: var(--ca-brand-main);
 	}
 </style>

@@ -4,6 +4,7 @@ pub mod launch;
 pub mod mail;
 pub mod notify;
 pub mod ports;
+mod prompt;
 pub mod registry;
 mod relocate;
 pub mod send;

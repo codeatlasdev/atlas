@@ -23,9 +23,6 @@ describe("aroundSlot", () => {
 				const slot = "\uE000";
 				const texts = [
 					m.onboarding_tour_press_palette({ key: slot }),
-					m.onboarding_phases_jump_anywhere({ key: slot }),
-					m.onboarding_phases_scanning_title({ count: 3, number: slot }),
-					m.onboarding_phases_found_title({ count: 1, number: slot }),
 					m.settings_theme_import_dialog_detected({ format: slot }),
 					m.settings_theme_import_dialog_copy_only({ format: slot }),
 					m.settings_theme_import_package_imported_one({ name: slot }),

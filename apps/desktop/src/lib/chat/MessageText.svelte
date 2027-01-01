@@ -8,8 +8,10 @@
 	import { untrack } from "svelte";
 	import { replyClicks } from "#lib/crew/chat/replyClicks.ts";
 	import { safeBlocks } from "./blocks.ts";
+	import { drawFigures } from "./drawings.ts";
 	import { revealed, STEP_MS } from "./pace.ts";
-	import { linkPaths, useFiles } from "./paths.ts";
+	import { drawImages, linkOutside, linkPaths, useFiles } from "./paths.ts";
+	import { exists, pictureUrl } from "./reach.ts";
 
 	let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 
@@ -39,7 +41,12 @@
 
 	$effect(() => {
 		void blocks;
-		if (!streaming && files && root) linkPaths(root, files);
+		if (streaming || !root) return;
+		drawFigures(root);
+		if (!files) return;
+		linkPaths(root, files);
+		void linkOutside(root, files, exists);
+		void drawImages(root, files, pictureUrl);
 	});
 </script>
 
@@ -77,6 +84,169 @@
 	.md-result :global(h1) {
 		font-size: 17px;
 	}
+	.md-result :global(:is(kbd, .pill)) {
+		padding: 1px 6px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 5px;
+		background: var(--ca-vibrancy-fill);
+		font: inherit;
+		font-size: 0.85em;
+	}
+	.md-result :global(kbd) {
+		border-bottom-width: 2px;
+	}
+	.md-result :global(mark) {
+		padding: 0 3px;
+		border-radius: 3px;
+		background: color-mix(in oklab, var(--ca-semantic-warning) 30%, transparent);
+		color: inherit;
+	}
+	.md-result :global(:is(sub, sup)) {
+		font-size: 0.75em;
+		line-height: 0;
+	}
+	/* The box is the mark of the line: no bullet beside it. */
+	.md-result :global(li:has(> input[type="checkbox"], > p:first-child > input[type="checkbox"])) {
+		margin-left: -20px;
+		list-style: none;
+	}
+	.md-result :global(li input[type="checkbox"]) {
+		appearance: none;
+		width: 14px;
+		height: 14px;
+		margin: 0 7px 0 0;
+		vertical-align: -2px;
+		border: 1.5px solid var(--ca-text-secondary);
+		border-radius: 4px;
+	}
+	.md-result :global(li input[type="checkbox"]:checked) {
+		border-color: var(--ca-semantic-success);
+		background: var(--ca-semantic-success);
+		box-shadow: inset 0 0 0 2.5px var(--ca-surface-base);
+	}
+	.md-result :global(hr) {
+		margin: 4px 0;
+		border: 0;
+		border-top: 1px solid var(--ca-outline-subtle);
+	}
+	.md-result :global(:is(.tagged, .fold, .callout)) {
+		display: flow-root;
+		padding: 10px 14px 12px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 12px;
+		background: color-mix(in oklab, var(--ca-surface-raised) 72%, transparent);
+	}
+	.md-result :global(:is(.tagged, .callout, .fold > div) > * + *) {
+		margin-top: 8px;
+	}
+	.md-result :global(.tagged-title) {
+		margin-bottom: 10px;
+		font-size: 12.5px;
+		font-weight: 650;
+	}
+	.md-result :global(.tagged dl) {
+		display: grid;
+		gap: 8px;
+		margin: 0;
+		font-size: 13px;
+	}
+	.md-result :global(.tagged dl > div) {
+		display: grid;
+		grid-template-columns: minmax(84px, 116px) minmax(0, 1fr);
+		gap: 12px;
+	}
+	.md-result :global(.tagged dl > div + div) {
+		padding-top: 8px;
+		border-top: 0.5px solid var(--ca-outline-subtle);
+	}
+	.md-result :global(:is(.tagged dt, .tagged .none)) {
+		color: var(--ca-text-secondary);
+	}
+	.md-result :global(.tagged dd) {
+		margin: 0;
+	}
+	.md-result :global(.tagged dd ul) {
+		padding-left: 16px;
+	}
+	.md-result :global(.fold) {
+		padding: 0;
+	}
+	.md-result :global(.fold > summary) {
+		padding: 8px 14px;
+		border-radius: 12px;
+		font-weight: 550;
+		cursor: default;
+	}
+	.md-result :global(.fold > summary:hover) {
+		background: var(--ca-vibrancy-fill);
+	}
+	.md-result :global(.fold > summary:focus-visible) {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: -2px;
+	}
+	.md-result :global(.fold > div) {
+		padding: 4px 14px 12px;
+	}
+	.md-result :global(.callout) {
+		--tone: var(--ca-brand-main);
+		border-color: color-mix(in oklab, var(--tone) 35%, transparent);
+		background: color-mix(in oklab, var(--tone) 9%, transparent);
+	}
+	.md-result :global(.callout[data-kind="tip"]) {
+		--tone: var(--ca-semantic-success);
+	}
+	.md-result :global(.callout[data-kind="warning"]) {
+		--tone: var(--ca-semantic-warning);
+	}
+	.md-result :global(.callout[data-kind="caution"]) {
+		--tone: var(--ca-semantic-error);
+	}
+	.md-result :global(.callout-title) {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 13px;
+		font-weight: 650;
+	}
+	.md-result :global(.callout-title svg) {
+		flex: none;
+		translate: 0 0.75px;
+		color: var(--tone);
+	}
+	.md-result :global(.formula:not(.drawn)) {
+		font-family: var(--mono);
+		font-size: 0.89em;
+	}
+	.md-result :global(.formula math) {
+		font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math;
+		font-size: 1.12em;
+	}
+	.md-result :global(:is(.formula-line, .formula.drawn[data-display])) {
+		display: block;
+		padding: 4px 0;
+		overflow-x: auto;
+		overflow-y: hidden;
+		text-align: center;
+	}
+	.md-result :global(.diagram) {
+		display: flex;
+		justify-content: safe center;
+		padding: 16px;
+		overflow: auto;
+		max-height: 560px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 0 0 10px 10px;
+	}
+	.md-result :global(.diagram svg) {
+		flex: none;
+		max-width: 100%;
+		height: auto;
+	}
+	.md-result :global(.code-block.drawn:not(.source) :is(pre.code, .code-wrap)),
+	.md-result :global(.code-block.source .diagram),
+	.md-result :global(.code-block:not(.drawn) .code-source) {
+		display: none;
+	}
 	.md-result :global(a) {
 		color: var(--chat-accent);
 	}
@@ -99,7 +269,8 @@
 		overflow-x: auto;
 		border-radius: 10px;
 		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
+		/* The editor's background: the theme guarantees every syntax colour reads on it. */
+		background: var(--ca-surface-base);
 		line-height: 1.55;
 	}
 	.md-result :global(pre.code code) {
@@ -139,7 +310,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.md-result :global(:is(.code-copy, .code-wrap, .table-copy)) {
+	.md-result :global(:is(.code-copy, .code-wrap, .code-source, .table-copy)) {
 		display: grid;
 		place-items: center;
 		width: 24px;
@@ -152,7 +323,9 @@
 		cursor: default;
 	}
 	.md-result
-		:global(:is(.code-copy, .code-wrap, .table-copy):is(:hover, :focus-visible, [aria-pressed="true"])) {
+		:global(
+			:is(.code-copy, .code-wrap, .code-source, .table-copy):is(:hover, :focus-visible, [aria-pressed="true"])
+		) {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
@@ -167,6 +340,23 @@
 	.md-result :global(.table-block:hover .table-copy),
 	.md-result :global(.table-copy:focus-visible) {
 		opacity: 1;
+	}
+	.md-result :global(.reply-image) {
+		display: block;
+		max-width: 100%;
+		margin: 4px 0;
+		padding: 0;
+		overflow: hidden;
+		border: 0.5px solid var(--ca-outline-subtle);
+		border-radius: 10px;
+		background: var(--ca-surface-sunken);
+		cursor: default;
+	}
+	.md-result :global(.reply-image img) {
+		display: block;
+		max-width: 100%;
+		max-height: 360px;
+		object-fit: contain;
 	}
 	.md-result :global(a[data-path]) {
 		text-decoration: underline;

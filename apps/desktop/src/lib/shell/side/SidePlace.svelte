@@ -36,11 +36,12 @@
 <style>
 	.place {
 		display: flex;
-		flex: none;
+		flex: 0 1 auto;
 		align-items: center;
 		gap: 9px;
+		min-width: 0;
 		width: 100%;
-		height: 30px;
+		height: 28px;
 		padding: 0 8px;
 		border: 0;
 		background: none;

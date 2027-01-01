@@ -137,13 +137,13 @@
 
 	.screen {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 		transition: stroke 300ms;
 	}
 
 	.me.lit .screen {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.glass {
@@ -151,33 +151,33 @@
 	}
 
 	.txt {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 5;
 		stroke-linecap: round;
 	}
 
 	.prompt {
-		fill: var(--ob-accent, var(--ca-accent));
+		fill: var(--ob-accent, var(--ca-brand-main));
 		font:
 			11px ui-monospace,
 			monospace;
 	}
 
 	.cursor {
-		fill: var(--ob-accent, var(--ca-accent));
+		fill: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-blink 1100ms steps(2, start) infinite;
 	}
 
 	.base {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 		stroke-linejoin: round;
 		transition: stroke 300ms;
 	}
 
 	.me.lit .base {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.cap {
@@ -186,7 +186,7 @@
 	}
 
 	.link {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 4;
 		stroke-linecap: round;
 		stroke-dasharray: 2 10;
@@ -201,7 +201,7 @@
 	}
 
 	.link.flow {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		stroke-dasharray: 10 14;
 	}
 
@@ -211,7 +211,7 @@
 	}
 
 	.link.bad {
-		stroke: var(--ob-danger, var(--ca-danger));
+		stroke: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.link.good {
@@ -223,7 +223,7 @@
 	}
 
 	.x circle {
-		fill: var(--ob-danger, var(--ca-danger));
+		fill: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.x path {
@@ -243,7 +243,7 @@
 
 	.packet .g {
 		fill: none;
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		stroke-width: 3;
 		stroke-linecap: round;
 		stroke-linejoin: round;
@@ -305,7 +305,7 @@
 
 	.auth rect {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 	}
 
@@ -322,7 +322,7 @@
 	}
 
 	.auth.go rect {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-drop 700ms ease-out both;
 	}
 
@@ -344,7 +344,7 @@
 	.svc.go,
 	.usr.go {
 		opacity: 1;
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-pop 600ms ease-out both;
 	}
 

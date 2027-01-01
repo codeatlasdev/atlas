@@ -16,6 +16,7 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show ImagePickerPlatform;
 
+import 'package:atlas_mobile/core/protocol/host_info.dart' show HostLimits;
 import 'package:atlas_mobile/core/protocol/image_rules.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -56,28 +57,29 @@ class PendingImage {
 ({List<PendingImage> images, List<String> errors}) addImages(
   AppLocalizations l,
   List<PendingImage> pending,
-  List<PickedImage> picked,
-) {
+  List<PickedImage> picked, {
+  HostLimits limits = const HostLimits(),
+}) {
   final images = [...pending];
   final errors = <String>[];
   for (final p in picked) {
     final shown = p.name.isEmpty
         ? l.mobile_crew_chat_attachments_image
         : p.name;
-    if (images.length >= maxAttachments) {
+    if (images.length >= limits.crewFiles) {
       errors.add(
         l.mobile_crew_chat_attachments_task_takes_at_most(
-          maxAttachments,
+          limits.crewFiles,
           shown,
         ),
       );
       continue;
     }
-    if (p.bytes.length > maxImageBytes) {
+    if (p.bytes.length > limits.crewFileBytes) {
       errors.add(
         l.mobile_crew_chat_attachments_over_mib(
           shown,
-          maxImageBytes ~/ (1024 * 1024),
+          limits.crewFileBytes ~/ (1024 * 1024),
         ),
       );
       continue;

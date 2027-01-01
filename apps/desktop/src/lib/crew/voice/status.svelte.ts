@@ -7,13 +7,8 @@
  */
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
+import { unknownCommand } from "#lib/hostText.ts";
 import { parseVoiceStatus, type VoiceStatus } from "./wire.ts";
-
-/** hostd rejects a command its build does not have with serde's `unknown variant` (an older server). */
-export function isUnknownCommand(err: unknown, cmd: string): boolean {
-	const text = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-	return text.includes(`unknown variant \`${cmd}\``);
-}
 
 const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
 
@@ -37,7 +32,7 @@ class VoiceStatusStore {
 			const { [hostKey]: _gone, ...rest } = this.errors;
 			this.errors = rest;
 		} catch (e) {
-			if (isUnknownCommand(e, "crew_voice_status")) {
+			if (unknownCommand(e) === "crew_voice_status") {
 				this.byHost = { ...this.byHost, [hostKey]: null };
 				this.loaded = { ...this.loaded, [hostKey]: true };
 				const { [hostKey]: _gone, ...rest } = this.errors;

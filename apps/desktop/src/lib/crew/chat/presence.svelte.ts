@@ -5,7 +5,7 @@
  */
 import { clock } from "#lib/clock.svelte.ts";
 import { hostCall } from "#lib/host.ts";
-import { isUnknownCommand } from "#lib/crew/voice/status.svelte.ts";
+import { unknownCommand } from "#lib/hostText.ts";
 import { HEARTBEAT_MS, TYPING_EVERY_MS, TYPING_HOLD_MS, parseHere, type Here } from "./presence.ts";
 
 class RoomPresence {
@@ -92,7 +92,7 @@ class RoomPresence {
 			}
 		} catch (e) {
 			// A server that does not answer is not an error to show: presence is a courtesy.
-			if (isUnknownCommand(e, "crew_presence_set")) this.#none.add(at.hostKey);
+			if (unknownCommand(e) === "crew_presence_set") this.#none.add(at.hostKey);
 		}
 	}
 }

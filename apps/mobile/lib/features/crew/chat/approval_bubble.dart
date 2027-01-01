@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/chat/approval_title.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -150,8 +151,8 @@ class CrewmateAnsweredApprovalBubble extends StatelessWidget {
               const SizedBox(width: Space.xs),
               Flexible(
                 child: Text(
-                  approval.toolName ??
-                      l.mobile_crew_approval_wants_to_run_unknown,
+                  approvalTitle(l, approval.toolName, approval.toolInput),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodyMedium!
                       .copyWith(color: c.text, fontWeight: FontWeight.w600),

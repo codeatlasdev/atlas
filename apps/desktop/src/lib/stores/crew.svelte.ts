@@ -4,7 +4,7 @@
  * Every hostd crewmate/crew command routes through `hostCall` with the server's host key in args; the local
  * daemon (key `""`) takes no host arg.
  */
-import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
+import { crewWaiting, keepCrewAny } from "#lib/stores/crewWaiting.svelte.ts";
 import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 import type { CrewNotice } from "#lib/crew/notify.ts";
 import { shouldNotify } from "#lib/termNotice.ts";
@@ -152,6 +152,8 @@ export interface ServerEntry {
 	/** The server keeps the first mate (`first_mate`, #1259): `crewmate_set_first_mate` and `first_mate` on a listed crewmate. */
 	firstMateCap?: boolean;
 	sideCap?: boolean;
+	/** A task takes any file, not only pictures. */
+	filesCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -1575,6 +1577,7 @@ class CrewStore {
 				sessionSubjectCap: undefined,
 				firstMateCap: undefined,
 				sideCap: undefined,
+				filesCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1679,6 +1682,7 @@ class CrewStore {
 		let sessionSubjectCap: boolean;
 		let firstMateCap: boolean;
 		let sideCap: boolean;
+		let filesCap: boolean;
 		let prsCap: boolean;
 		let version: string | undefined;
 		try {
@@ -1701,6 +1705,7 @@ class CrewStore {
 			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 			firstMateCap = Array.isArray(caps) && caps.includes("first_mate");
 			sideCap = Array.isArray(caps) && caps.includes("crew_side_answer");
+			filesCap = Array.isArray(caps) && caps.includes("crew_files");
 			prsCap = Array.isArray(caps) && caps.includes("crew_prs");
 		} catch {
 			return;
@@ -1723,6 +1728,7 @@ class CrewStore {
 			sessionSubjectCap,
 			firstMateCap,
 			sideCap,
+			filesCap,
 			prsCap,
 			version,
 		};
@@ -1940,6 +1946,10 @@ export const crew = new CrewStore();
 $effect.root(() => {
 	$effect(() => {
 		crewWaiting.count = crew.waitingCount;
+	});
+	$effect(() => {
+		const any = crew.activeCrewmates.length > 0;
+		if (any || crew.settled) keepCrewAny(any);
 	});
 	$effect(() => {
 		const asks = crew.attentionEntries;

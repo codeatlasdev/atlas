@@ -423,8 +423,8 @@
 		pointer-events: auto;
 	}
 	.frame.win {
-		border: 2px solid var(--ca-accent, #4f8cff);
-		background: color-mix(in srgb, var(--ca-accent, #4f8cff) 22%, transparent);
+		border: 2px solid #4f8cff;
+		background: color-mix(in srgb, #4f8cff 22%, transparent);
 		box-shadow: none;
 	}
 	.handle {
@@ -573,7 +573,7 @@
 		background: color-mix(in srgb, var(--ca-text-primary) 12%, transparent);
 	}
 	.hud button.on {
-		background: var(--ca-accent, #4f8cff);
+		background: #4f8cff;
 		color: var(--ca-brand-contrast);
 	}
 	.hud button:disabled {
@@ -581,7 +581,7 @@
 		cursor: default;
 	}
 	.hud button:focus-visible {
-		outline: 2px solid var(--ca-accent, #4f8cff);
+		outline: 2px solid #4f8cff;
 		outline-offset: 1px;
 	}
 	.sep {
@@ -604,7 +604,7 @@
 		max-width: 60%;
 		padding: 8px 14px;
 		border-radius: 10px;
-		background: var(--ca-semantic-danger, #ff453a);
+		background: #ff453a;
 		color: var(--ca-brand-contrast);
 		font:
 			500 13px/1.3 system-ui,

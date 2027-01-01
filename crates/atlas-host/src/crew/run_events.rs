@@ -18,6 +18,11 @@
 //! | `retrying`          | `why` (`rate_limit`, `overloaded`, `usage_limit`, …), `attempt`, `max`, `delay_ms`, `resets_at` (unix seconds, only for a usage limit whose reset the engine says) | the engine's provider refused and the engine waits to try again; the next event of the task says it moved on. Claude only for the crew; a project chat also says codex's reset |
 //! | `stalled`           | `secs`                                                       | the engine of a running task has sent nothing for `secs` seconds (`runner::watchdog`); the next event of the task (a `phase: running` when only a piece of its reply came) says it moved again. Never a failure |
 //!
+//! * **A sub-agent** (a task's and a project chat's) is a `child` event: `id`, `parent` (what it runs inside: the
+//!   delegating call, or the outer sub-agent), `kind`, `name`, `title`, `brief` (the whole assignment it was given, at
+//!   most 4000 characters; absent when the engine does not say), `agent`, `state`, `result`. It may be sent again with
+//!   the same `id` as more is known. In a project chat its own work arrives as ordinary `tool_started`, `tool_ended`
+//!   and `message` events whose `parent` is that `id`; those messages are never the agent's answer.
 //! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
 //!   agent's hooks and a headless engine's stream both pass, and so reads the same for every engine: `call_id` is the
 //!   engine's own (hostd makes one for a stream that has none), `ok` is `null` when the engine does not say how a call

@@ -114,13 +114,6 @@
 	:global(.corner-column::-webkit-scrollbar) {
 		display: none;
 	}
-	/* At the top of a chat the cards would cover (`cornerClear.ts`): the same column, hung from there. */
-	:global(.corner-column[data-corner-top]) {
-		top: calc(var(--corner-top) + var(--corner-margin) - var(--corner-bleed));
-		right: calc(var(--corner-right) + var(--corner-margin) - var(--corner-bleed));
-		bottom: auto;
-		max-height: calc(100vh - var(--corner-top) - 2 * (var(--corner-margin) - var(--corner-bleed)));
-	}
 	:global(.corner-column > *) {
 		position: relative;
 		pointer-events: auto;
@@ -141,15 +134,6 @@
 			);
 			width: auto;
 			max-height: calc(100vh - 2 * (var(--corner-margin-narrow) - var(--corner-bleed)));
-		}
-		:global(.corner-column[data-corner-top]) {
-			left: auto;
-			right: calc(var(--corner-right) + var(--corner-margin-narrow) - var(--corner-bleed));
-			bottom: auto;
-			width: min(
-				calc(var(--corner-width) + 2 * var(--corner-bleed)),
-				calc(100vw - 2 * (var(--corner-margin-narrow) - var(--corner-bleed)))
-			);
 		}
 	}
 	.more {

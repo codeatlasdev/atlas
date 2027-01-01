@@ -5,7 +5,7 @@
 	"cmd_crew_members_ability_computer": "use the server's terminals, files and updates",
 	"cmd_crew_members_ability_crew": "manage crewmates, groups and automations",
 	"cmd_crew_members_ability_members": "manage members and their devices",
-	"cmd_crew_members_ability_mode": "switch a crewmate between Ask and Edits",
+	"cmd_crew_members_ability_mode": "switch a crewmate between asking and editing without asking",
 	"cmd_crew_members_ability_policy": "change the rules a crewmate works under",
 	"cmd_crew_members_ability_rails": "answer what a rail or a guard holds",
 	"cmd_crew_members_ability_secrets": "manage secrets",

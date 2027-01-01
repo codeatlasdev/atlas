@@ -17,7 +17,7 @@ export interface AgentMail {
 	reply_to?: string;
 	at: number;
 	state: MailState;
-	/** A code: permission, draft, busy, ended, limit, repeat, quiet, away. */
+	/** A code (`whys` in the wire fixture); a newer hostd may send one this app has no words for. */
 	why?: string;
 }
 

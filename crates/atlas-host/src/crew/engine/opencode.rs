@@ -250,6 +250,7 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
             kind: ChildKind::Subagent,
             name: agent.unwrap_or("agent"),
             title: input["description"].as_str(),
+            brief: None,
             agent,
             state: if failed {
                 ItemState::Failed

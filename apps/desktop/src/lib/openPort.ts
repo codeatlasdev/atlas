@@ -5,20 +5,23 @@ import { openPreview } from "#lib/stores/browser.svelte.ts";
 import type { Worktree } from "#lib/stores/workspace.svelte.ts";
 
 /**
- * In the app's browser, or in the system browser (`external`); remote ports go through an ssh -L forward first.
- * `ssh_forward` reuses a forward whose ssh still runs and replaces a dead one, so nothing is cached here.
+ * The address of `port` of `w` on this machine; a remote port goes through an ssh -L forward first. `ssh_forward` reuses
+ * a forward whose ssh still runs and replaces a dead one, so nothing is cached here.
  */
+export async function portUrl(w: Worktree, port: number): Promise<string> {
+	const local = w.hostId
+		? await invoke<number>("ssh_forward", { alias: w.hostId.replace(/^ssh:/, ""), port })
+		: port;
+	return `http://localhost:${local}`;
+}
+
+/** In the app's browser, or in the system browser (`external`). */
 export async function openPort(w: Worktree, port: number, external = false) {
-	let local = port;
-	if (w.hostId) {
-		try {
-			local = await invoke<number>("ssh_forward", { alias: w.hostId.replace(/^ssh:/, ""), port });
-		} catch (e) {
-			toast.error(errText(e));
-			return;
-		}
+	try {
+		await openPreview(w.id, await portUrl(w, port), external);
+	} catch (e) {
+		toast.error(errText(e));
 	}
-	void openPreview(w.id, `http://localhost:${local}`, external);
 }
 
 /**

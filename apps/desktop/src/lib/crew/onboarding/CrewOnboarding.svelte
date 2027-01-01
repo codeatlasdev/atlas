@@ -255,7 +255,7 @@
 
 	.progress-fill {
 		height: 100%;
-		background: var(--ca-accent, #4f8ef7);
+		background: var(--ca-brand-main);
 		transition: width 400ms ease;
 	}
 
@@ -363,7 +363,7 @@
 		margin-left: 6px;
 		background: none;
 		border: none;
-		color: var(--ca-accent, #4f8ef7);
+		color: var(--ca-brand-main);
 		font-size: 0.8em;
 		text-decoration: underline;
 		text-underline-offset: 3px;
@@ -400,7 +400,7 @@
 		display: block;
 		font-size: clamp(12px, 1.25cqi, 16px);
 		font-weight: 600;
-		color: var(--ca-accent, #4f8ef7);
+		color: var(--ca-brand-main);
 		margin-bottom: clamp(12px, 1.6cqi, 22px);
 	}
 
@@ -446,7 +446,7 @@
 	}
 	.story li.on {
 		opacity: 1;
-		border-left-color: #3d5bff;
+		border-left-color: var(--ca-brand-main);
 		background: rgb(61 91 255 / 0.08);
 	}
 	.story b {
@@ -481,7 +481,7 @@
 		width: 0.35em;
 		height: 0.35em;
 		border-radius: 50%;
-		background: var(--ca-accent, #4f8ef7);
+		background: var(--ca-brand-main);
 		margin-top: 0.5em;
 		opacity: 0.7;
 	}

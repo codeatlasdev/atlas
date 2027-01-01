@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { escapeEvent, primaryEvent } from "./flow.ts";
-	import Deck from "./deck/Deck.svelte";
+	import Welcome from "./Welcome.svelte";
 	import { onboarding } from "./state.svelte.ts";
-	import { welcome } from "./welcome.svelte.ts";
+	import { welcome } from "./firstRunState.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	// A project showing up through any other path (CLI, the sidebar) ends the welcome and starts the tour, as before.
-	// Paths through the deck itself walk the guided flow and hand off from its last step.
+	// A project showing up through any other path (CLI, the sidebar) ends the welcome.
+	// Paths through the screen itself go on to its last step.
 	let handedOff = false;
 	// Mounted = the overlay owns the flow (see `welcome.overlay`); the flag drops when the overlay goes away.
 	$effect(() => {
@@ -16,23 +16,16 @@
 			welcome.overlay = false;
 		};
 	});
-	/** The deck reached its project steps: Enter/Esc drive the flow from here on (before, the deck owns the keys). */
-	let atProjects = $state(false);
 	$effect(() => {
 		if (!store.projects.length || handedOff || welcome.adding || welcome.phase !== "welcome") return;
 		handedOff = true;
 		void finish();
 	});
 
+	/** What is next is the message box of the project: the tour waits in Help for whoever wants it. */
 	async function finish() {
 		welcome.send({ t: "skip" });
 		await onboarding.finishWelcome();
-		setTimeout(() => onboarding.startTour(), 600);
-	}
-
-	function skip() {
-		welcome.send({ t: "skip" });
-		void onboarding.finishWelcome();
 	}
 
 	/** Esc backs out one step; Enter runs the step's primary action unless a control already has focus. */
@@ -43,26 +36,26 @@
 			if (!ev) return;
 			e.preventDefault();
 			if (ev.t === "cancel") void welcome.cancelScan();
-			else skip();
+			else void finish();
 			return;
 		}
-		if (!atProjects || e.key !== "Enter") return;
+		if (e.key !== "Enter") return;
 		if ((e.target as HTMLElement | null)?.closest("button, input, a, [role=checkbox]")) return;
 		const act = primaryEvent(welcome.phase);
 		if (!act) return;
 		e.preventDefault();
 		if (act === "scan") void welcome.scan();
-		else if (act === "init") void welcome.initFolder();
+		else if (act === "init") void welcome.addFolder();
 		else if (act === "add") void welcome.addChosen();
-		else void finish();
+		else void welcome.begin?.();
 	}
 </script>
 
 <svelte:window {onkeydown} />
 
-<div class="first" data-native-cover role="dialog" aria-label={m.onboarding_welcome_to_atlas()}>
+<div class="first" data-native-cover role="dialog" aria-label={m.onboarding_welcome_dialog()}>
 	<div class="drag" data-tauri-drag-region></div>
-	<Deck bind:atProjects onfinish={() => void finish()} onskip={skip} />
+	<Welcome onfinish={() => void finish()} onskip={() => void finish()} />
 </div>
 
 <style>

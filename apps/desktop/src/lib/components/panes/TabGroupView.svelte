@@ -320,7 +320,10 @@
 								</Lazy>
 							{/if}
 							{#if t.kind === "chat"}
-								<Lazy load={() => import("#lib/components/ChatTab.svelte")} props={{ tab: t }} />
+								<Lazy
+									load={() => import("#lib/components/ChatTab.svelte")}
+									props={{ tab: t, focused: focused && t.id === g.activeTab }}
+								/>
 							{:else if t.kind === "terminal" && t.pty}
 								<Lazy
 									load={() => import("./TerminalPane.svelte")}
@@ -379,6 +382,10 @@
 					</div>
 				{/if}
 			{/each}
+			<!-- No tab in front: what the person wants to work on. The bottom dock is a place for terminals. -->
+			{#if !active && w && ws.doc.bottomGroup[g.worktreeId] !== groupId}
+				<Lazy load={() => import("#lib/components/Welcome.svelte")} props={{ worktreeId: w.id, focused }} />
+			{/if}
 			{#if dropZone}<div class="drop {dropZone}"></div>{/if}
 		</div>
 	</div>

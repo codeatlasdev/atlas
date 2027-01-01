@@ -36,6 +36,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { docs } from "#lib/editor/docs.svelte.ts";
 	import { fileTree } from "#lib/stores/fileTree.svelte.ts";
+	import { PATH_TYPE } from "#lib/shell/pathDrag.ts";
 
 	let { worktreeId }: { worktreeId: string } = $props();
 
@@ -409,7 +410,10 @@
 			data-rel={rel}
 			tabindex={rel === tabRel ? 0 : -1}
 			draggable="true"
-			ondragstart={(ev) => ev.dataTransfer?.setData("text/plain", `${root}/${rel}`)}
+			ondragstart={(ev) => {
+				ev.dataTransfer?.setData("text/plain", `${root}/${rel}`);
+				ev.dataTransfer?.setData(PATH_TYPE, `${root}/${rel}`);
+			}}
 			onfocus={() => (cursor = rel)}
 			onclick={(ev) => fromMenu(ev) || activate(rel, isDir)}
 			oncontextmenu={(ev) => onContext(ev, rel, isDir)}

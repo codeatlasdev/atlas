@@ -30,6 +30,7 @@ mod browser_keys_mac;
 #[cfg(windows)]
 mod browser_keys_win;
 mod capture;
+mod clipboard_files;
 mod clipboard_scope;
 mod cmds;
 mod commit_msg;
@@ -47,6 +48,8 @@ mod display_mac;
 mod dock;
 #[cfg(target_os = "macos")]
 mod dock_mac;
+mod dock_menu;
+mod dock_place;
 mod git;
 mod git_branch;
 mod github_app;
@@ -237,6 +240,8 @@ macro_rules! handlers {
             cmds::reveal,
             cmds::reveal_path,
             native_ui::pick_path,
+            native_ui::pick_files,
+            clipboard_files::clipboard_files,
             native_ui::save_path,
             native_ui::save_file,
             cmds::theme_unpack,
@@ -444,8 +449,9 @@ macro_rules! handlers {
             dock::dock_toggle,
             dock::dock_menu,
             hotkeys::hotkey_check,
-            dock::dock_resize,
-            dock::dock_dragged,
+            dock::dock_layout,
+            dock::dock_drag,
+            dock::dock_drop,
             dock::dock_keys,
             dock::dock_send,
             dock::dock_open,

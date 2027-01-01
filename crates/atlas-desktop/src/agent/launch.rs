@@ -16,11 +16,13 @@ pub fn hook_endpoint_file() -> PathBuf {
     atlas_host::paths::hook_endpoint(&atlas_host::paths::base())
 }
 
-/// Overlay that keeps omp from resuming an unrelated session in a fresh tab.
+/// Overlay that keeps omp from resuming an unrelated session in a fresh tab, and keeps its MCP servers as its own
+/// children instead of in a shared daemon that is nobody's child, so hostd can tell which terminal calls it.
 fn omp_fresh_config() -> Result<PathBuf, String> {
+    const OVERLAY: &str = "autoResume: false\nmcp:\n  shared: false\n";
     let p = desktop_dir().join("omp-fresh.yml");
-    if !p.exists() {
-        crate::registry::write_atomic(&p, "autoResume: false\n")?;
+    if !std::fs::read_to_string(&p).is_ok_and(|had| had == OVERLAY) {
+        crate::registry::write_atomic(&p, OVERLAY)?;
     }
     Ok(p)
 }

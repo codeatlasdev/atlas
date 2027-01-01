@@ -5,9 +5,9 @@ import { tauriMock } from "../../test/tauri.ts";
 
 // First-run pass on 1.5.0-alpha.26 (`atlas desktop debug a11y`): the "…" of the project header and the "+" of a tab strip
 // were a kit menu button wrapping a `<span aria-label>` (the button had no name of its own), and the sidebar's
-// "Filter worktrees" and "Search sessions" fields had only a placeholder. Real kit, real components, and the app's own
-// `a11yTree` (what `debug a11y` prints): no button or link may carry a `problem`, and the fields have a name.
-// RightSidebar reads sessions through the Tauri bridge; a global stub (not a module mock, which would outlive this file
+// "Filter worktrees" field had only a placeholder. Real kit, real components, and the app's own
+// `a11yTree` (what `debug a11y` prints): no button or link may carry a `problem`, and the field has a name.
+// The components reach the Tauri bridge; a global stub (not a module mock, which would outlive this file
 // for every suite in the run) that `afterAll` removes.
 window.__TAURI_INTERNALS__ = { invoke: async () => [], transformCallback: () => 0 };
 // The real `@tauri-apps/api/window` links `SERIALIZE_TO_IPC_FN` from `api/core`, which any other suite's `core` mock
@@ -77,12 +77,4 @@ test("no kit menu trigger snippet carries its accessible name on an inner span",
 			if (/aria-label=/.test(m[1])) offenders.push(f);
 	}
 	expect(offenders).toEqual([]);
-});
-
-test("the sessions search and scope controls are named", async () => {
-	const { default: RightSidebar } = await import("./components/RightSidebar.svelte");
-	const t = render(RightSidebar);
-	await tick();
-	expect(t.querySelector("input").getAttribute("aria-label")).toBe("Search sessions");
-	expect(problems(t)).toEqual([]);
 });

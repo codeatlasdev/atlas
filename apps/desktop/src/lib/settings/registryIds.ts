@@ -137,6 +137,31 @@ export const IDS = [
 		],
 	},
 	{
+		id: "dock",
+		cluster: "app",
+		pages: [
+			{
+				files: ["components/settings/DockSettings.svelte"],
+				groups: [
+					{
+						items: [
+							{ id: "dock-enabled" },
+							{ id: "dock-edge" },
+							{ id: "dock-size" },
+							{ id: "dock-auto-hide" },
+						],
+					},
+					{
+						items: [{ id: "dock-lists-chats" }, { id: "dock-lists-crewmates" }],
+					},
+					{
+						items: [{ id: "dock-hotkey" }, { id: "dock-toggle-hotkey" }],
+					},
+				],
+			},
+		],
+	},
+	{
 		id: "capture",
 		cluster: "app",
 		macOnly: true,
@@ -367,13 +392,10 @@ export const IDS = [
 		cluster: "work",
 		pages: [
 			{
-				files: ["components/AgentSettings.svelte", "components/settings/DockSettings.svelte"],
+				files: ["components/AgentSettings.svelte"],
 				groups: [
 					{
 						items: [{ id: "agent-default" }, { id: "agent-permissions" }, { id: "agent-args" }],
-					},
-					{
-						items: [{ id: "dock-enabled" }, { id: "dock-hotkey" }, { id: "dock-toggle-hotkey" }],
 					},
 					{
 						items: [{ id: "agent-custom" }],

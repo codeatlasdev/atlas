@@ -351,6 +351,8 @@ mod task_hooks;
 #[cfg(unix)]
 mod tasks;
 #[cfg(unix)]
+mod team_channel;
+#[cfg(unix)]
 mod telegram;
 #[cfg(unix)]
 mod tool_journal;

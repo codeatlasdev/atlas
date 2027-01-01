@@ -6,7 +6,7 @@
 	 * `ondismiss`; hovering or focusing it, or a modal covering it, calls `onpause` (and `onresume` after), so a timer
 	 * never runs out under the pointer or behind a dialog.
 	 */
-	import { untrack, type Snippet } from "svelte";
+	import { onDestroy, untrack, type Snippet } from "svelte";
 	import { corner as inCorner } from "./cornerStack.ts";
 	import { corner, type Layer } from "./corner.svelte.ts";
 	import { cornerFlow } from "./cornerMotion.ts";
@@ -67,12 +67,28 @@
 	/** A modal opened over it: out of reach, and its time does not run. */
 	let covered = $derived(layer !== corner.modal);
 
+	/** How far behind the whole toast it is; 0: it is whole. */
+	let depth = $derived(corner.planOf(layer).behind[id] ?? 0);
+	/** It shares the deck: its time stops with the others', also while the pointer is on one of them. */
+	let deck = $derived(kind === "toast" && corner.planOf(layer).toasts.length > 1);
+
 	let hovered = false;
 	let focused = false;
 	function hold() {
-		if (covered || hovered || focused) onpause?.();
+		const on = !covered && (hovered || focused);
+		if (kind === "toast") corner.reach(id, on);
+		if (covered || on || (deck && corner.deckOpen)) onpause?.();
 		else onresume?.();
 	}
+	// A toast that goes while the pointer is on it gets no `mouseleave`.
+	onDestroy(() => corner.reach(id, false));
+	// The deck opens and closes for every toast in it, not only for the one under the pointer.
+	let open = untrack(() => corner.deckOpen);
+	$effect(() => {
+		if (corner.deckOpen === open) return;
+		open = corner.deckOpen;
+		if (kind === "toast") untrack(hold);
+	});
 
 	let wasCovered = false;
 	$effect(() => {
@@ -89,7 +105,7 @@
 	$effect(() => {
 		if (slot >= 0 || !(hovered || focused)) return;
 		hovered = focused = false;
-		untrack(() => onresume?.());
+		untrack(hold);
 	});
 
 	function onkeydown(e: KeyboardEvent) {
@@ -100,7 +116,15 @@
 </script>
 
 {#if slot >= 0}
-	<div use:inCorner={layer} class="slot" data-corner-card={id} style:order={slot}>
+	<div
+		use:inCorner={layer}
+		class="slot"
+		class:behind={depth > 0}
+		data-corner-card={id}
+		style:order={slot}
+		style:--depth={depth}
+		style:z-index={depth ? -depth : undefined}
+	>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class="card"
@@ -140,6 +164,27 @@
 		box-shadow:
 			0 0 0 0.5px var(--ca-outline-subtle),
 			var(--ca-shadow-md);
+	}
+	/* Behind the whole toast: an edge of it shows, a little narrower for each step back. The card keeps the height of the
+	   lowest one, so nothing of it comes out under the one in front. */
+	.behind {
+		justify-content: center;
+		align-items: flex-start;
+		height: 7px;
+		margin-bottom: calc(-1 * var(--corner-gap, 8px));
+	}
+	.behind > .card {
+		width: calc(100% - var(--depth) * 20px);
+		max-width: none;
+		height: 44px;
+		overflow: hidden;
+	}
+	.behind > .card > :global(*) {
+		opacity: 0;
+	}
+	/* A deck is as wide as the column, so the cards in it line up. */
+	:global(.corner-column:has(> .behind)) .card[data-kind="toast"]:not(.behind > *) {
+		width: 100%;
 	}
 	/* The list and the "+N more" row keep the column's width, and so does every card of a narrow window's sheet. */
 	.card[data-kind="checklist"] {

@@ -8,18 +8,22 @@ use std::path::{Path, PathBuf};
 use crate::protocol::{Mode, PtyCreate, Scope};
 
 /// omp resumes the folder's last session by default; a phone launch is a new task, so the same overlay as
-/// the desktop's agent tab turns that off. Written once under the registry dir the desktop also uses.
+/// the desktop's agent tab turns that off. And omp keeps its MCP servers as its own children instead of in a shared
+/// daemon that is nobody's child, so hostd can tell which terminal calls it. Written under the registry dir the
+/// desktop also uses.
 fn omp_fresh_config(registry: &Path) -> Result<PathBuf, String> {
+    const OVERLAY: &str = "autoResume: false\nmcp:\n  shared: false\n";
     let p = registry.join("desktop").join("omp-fresh.yml");
     // tree-access: the registry dir the desktop also uses (hostd's own)
-    if !p.exists() {
-        if let Some(dir) = p.parent() {
-            // tree-access: the registry dir the desktop also uses (hostd's own)
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        // tree-access: the registry dir the desktop also uses (hostd's own)
-        std::fs::write(&p, "autoResume: false\n").map_err(|e| format!("{}: {e}", p.display()))?;
+    if std::fs::read_to_string(&p).is_ok_and(|had| had == OVERLAY) {
+        return Ok(p);
     }
+    if let Some(dir) = p.parent() {
+        // tree-access: the registry dir the desktop also uses (hostd's own)
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    // tree-access: the registry dir the desktop also uses (hostd's own)
+    std::fs::write(&p, OVERLAY).map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(p)
 }
 
@@ -164,7 +168,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(&overlay).unwrap(),
-            "autoResume: false\n"
+            "autoResume: false\nmcp:\n  shared: false\n"
         );
         let other = plan(
             reg.path(),

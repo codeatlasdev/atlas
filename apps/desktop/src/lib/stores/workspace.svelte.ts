@@ -31,6 +31,7 @@ import {
 	type TabGroup,
 	type TabKind,
 	type Worktree,
+	type Page,
 } from "#lib/stores/workspaceTypes.ts";
 
 export type { DiffComment, Layout, Tab, Worktree } from "#lib/stores/workspaceTypes.ts";
@@ -61,12 +62,11 @@ class Workspace {
 	hostError = $state<string | null>(null);
 	/** The terminal host did not answer the last `syncPtys`: `ptys` is what we knew, not what is true. */
 	hostDown = $state(false);
-	/** Main area: the selected worktree, a global agents view, or the light editor of a loose file (`loose` store). */
 	/**
 	 * What the main column shows: the workbench, the Agents page, the open project's page, "waiting for you",
 	 * computers and servers, a crewmate or a crew view, or a loose file.
 	 */
-	view = $state<"worktree" | "agents" | "project" | "waiting" | "computers" | "crew" | "file">("worktree");
+	view = $state<"worktree" | "channel" | "crew" | "file" | Page>("worktree");
 	#persist = new WorkspacePersist(this);
 	/** Ptys killed by closing their tab that have not reported their exit yet: their last events are ignored. */
 	#closing = new Set<string>();
@@ -255,12 +255,34 @@ class Workspace {
 		this.ensureLayout(id);
 		this.ensurePanel(id);
 		const now = this.focusedTab(id);
-		if (!now || pinned(now) || now.worktreeId === id) return;
+		if (now && (pinned(now) || now.worktreeId === id)) return;
 		const own = this.tabsOf(id).filter((t) => !pinned(t));
 		const last = this.mru(id).find((tab) => own.some((t) => t.id === tab)) ?? own.at(-1)?.id;
-		// Nothing of its own is open: the Panel, which shows the services of the copy looked at.
-		const show = last ?? this.tabsIn(id).find(pinned)?.id;
-		if (show) this.activate(show);
+		if (last) return this.activate(last);
+		this.#rest(id);
+	}
+
+	/** How many times a new chat was asked for: the screen that asks takes the next key each time. */
+	asked = $state(0);
+
+	/** A new chat: the screen that asks what to work on, in `groupId` or where the person is. A tab comes with the send. */
+	ask(id: string, groupId?: string) {
+		this.view = "worktree";
+		this.#look(id);
+		this.ensureLayout(id);
+		this.ensurePanel(id);
+		this.#rest(id, groupId);
+		this.asked++;
+	}
+
+	/** No tab in front, which is the screen that asks. The bottom dock keeps its terminal: the box is for the panes. */
+	#rest(id: string, groupId?: string) {
+		const home = this.home(id);
+		const at = (groupId && this.group(groupId)) || this.focusedGroup(id);
+		const g = at?.id === this.doc.bottomGroup[home] ? this.group(leaves(this.doc.layouts[home]!)[0]) : at;
+		if (!g) return;
+		g.activeTab = null;
+		this.doc.focusedGroup[home] = g.id;
 	}
 
 	#look(id: string) {
@@ -410,7 +432,8 @@ class Workspace {
 		const keep = panels.find((p) => this.group(p.groupId)?.activeTab === p.id) ?? panels[0];
 		for (const p of panels) if (p !== keep) this.closeTab(p.id, true, true);
 		if (!keep) {
-			this.openTab(home, { kind: "services", label: "Panel" }, first.id);
+			// Behind: a project opens on its message box, and the Panel is one press away.
+			this.openTab(home, { kind: "services", label: "Panel" }, first.id, false);
 			return;
 		}
 		keep.worktreeId = home;
@@ -439,7 +462,7 @@ class Workspace {
 			? 0
 			: Math.max(floor, g.activeTab ? g.order.indexOf(g.activeTab) + 1 : g.order.length);
 		g.order.splice(at, 0, t.id);
-		if (front || !g.activeTab) this.activate(t.id);
+		if (front || !(g.activeTab || pinned(t))) this.activate(t.id);
 		return this.tab(t.id)!;
 	}
 
@@ -510,7 +533,11 @@ class Workspace {
 		if (snap) this.doc.closed[home] = pushClosed(this.doc.closed[home] ?? [], snap);
 		if (g) {
 			g.order = g.order.filter((x) => x !== tabId);
-			if (g.activeTab === tabId) g.activeTab = g.order[Math.min(i, g.order.length - 1)] ?? null;
+			if (g.activeTab === tabId) {
+				const next = g.order[Math.min(i, g.order.length - 1)];
+				// The last one closed gives way to the message box, not to the services.
+				g.activeTab = next && (pinned(t) || !pinned(this.tab(next))) ? next : null;
+			}
 		}
 		this.doc.tabs = this.doc.tabs.filter((x) => x.id !== tabId);
 		const r = this.doc.recentTabs[home];

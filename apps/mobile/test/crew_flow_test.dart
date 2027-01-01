@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/models.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 
 import 'support/demo_harness.dart';
@@ -30,12 +30,10 @@ void main() {
     await settle(t);
   });
 
-  testWidgets('CrewmateChatScreen: send task shows queued then done', (
-    t,
-  ) async {
+  testWidgets('ChatScreen: send task shows queued then done', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     await t.pumpWidget(
-      demoWrap(CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'), [
+      demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
         mac,
       ]),
     );
@@ -43,12 +41,10 @@ void main() {
     // Nothing to send: there is no send button, the field has the row.
     expect(find.bySemanticsLabel('Send'), findsNothing);
     final field = find.byType(TextField);
-    final emptyWidth = t.getSize(field).width;
     await t.enterText(field, 'Review this PR');
     await settle(t);
-    // Text in: the button has come out and the field gave up room for it.
+    // Text in: the button is in the row under the words.
     expect(find.bySemanticsLabel('Send'), findsOneWidget);
-    expect(t.getSize(field).width, lessThan(emptyWidth));
     await t.tap(find.bySemanticsLabel('Send'));
     await settle(t);
     // Task prompt is visible in the task list.
@@ -63,29 +59,28 @@ void main() {
     await settle(t);
   });
 
-  testWidgets(
-    'CrewmateChatScreen: clearing the text takes the send button back',
-    (t) async {
-      await t.binding.setSurfaceSize(const Size(393, 852));
-      await t.pumpWidget(
-        demoWrap(CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'), [
-          mac,
-        ]),
-      );
-      await settle(t);
-      final field = find.byType(TextField);
-      final emptyWidth = t.getSize(field).width;
-      await t.enterText(field, 'x');
-      await settle(t);
-      await t.enterText(field, '   ');
-      await settle(t);
-      // Only spaces is nothing to send.
-      expect(find.bySemanticsLabel('Send'), findsNothing);
-      expect(t.getSize(field).width, emptyWidth);
-      await t.pumpWidget(const SizedBox());
-      await settle(t);
-    },
-  );
+  testWidgets('ChatScreen: clearing the text takes the send button back', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(393, 852));
+    await t.pumpWidget(
+      demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
+        mac,
+      ]),
+    );
+    await settle(t);
+    final field = find.byType(TextField);
+    final emptyWidth = t.getSize(field).width;
+    await t.enterText(field, 'x');
+    await settle(t);
+    await t.enterText(field, '   ');
+    await settle(t);
+    // Only spaces is nothing to send.
+    expect(find.bySemanticsLabel('Send'), findsNothing);
+    expect(t.getSize(field).width, emptyWidth);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+  });
 
   testWidgets('Crew tab shows crewmate needing approval in inbox', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));

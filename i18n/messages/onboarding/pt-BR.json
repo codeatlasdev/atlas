@@ -1,4 +1,12 @@
 {
+	"onboarding_agent_begin": "Começar",
+	"onboarding_agent_body": "Estes estão no seu computador. Cada conversa pode usar outro.",
+	"onboarding_agent_check": "Verificar de novo",
+	"onboarding_agent_copied": "Comando de instalação copiado",
+	"onboarding_agent_looking": "Procurando seus agentes…",
+	"onboarding_agent_none": "Nenhum agente está instalado ainda. Clique em um para copiar o comando de instalação.",
+	"onboarding_agent_signed_out": "Precisa que você entre na conta",
+	"onboarding_agent_title": "Com quem você quer trabalhar?",
 	"onboarding_checklist_all_set": "Tudo pronto",
 	"onboarding_checklist_dismiss_checklist": "Dispensar checklist",
 	"onboarding_checklist_folder_no_stack": "Esta pasta não tem stack",
@@ -12,16 +20,6 @@
 	"onboarding_checklist_needs_open_project": "Primeiro abra um projeto",
 	"onboarding_checklist_needs_project": "Primeiro adicione um projeto",
 	"onboarding_checklist_stack_running": "A stack já está em execução",
-	"onboarding_deck_agents_body": "Rode o Claude Code, o Codex ou o omp em paralelo, cada um no próprio terminal e na própria branch.",
-	"onboarding_deck_agents_title": "Agentes que trabalham lado a lado.",
-	"onboarding_deck_get_started": "Começar",
-	"onboarding_deck_intro_body": "Um só lugar para tudo o que você executa: sua stack, seus terminais e seus agentes de código.",
-	"onboarding_deck_stack_body": "O Atlas detecta sua stack, inicia cada serviço na ordem certa e mostra quando cada um está no ar. O atlas.yaml é opcional: salve um quando quiser ajustar algo.",
-	"onboarding_deck_stack_title": "Abra uma pasta e o Atlas a executa.",
-	"onboarding_deck_step_of": "Etapa {step} de {total}",
-	"onboarding_deck_steps": "Etapas",
-	"onboarding_deck_worktrees_body": "Crie uma branch, experimente, revise o diff e faça merge de volta, sem stash e sem alternar entre pastas.",
-	"onboarding_deck_worktrees_title": "Uma worktree para cada ideia.",
 	"onboarding_flow_project_folder": "Pasta de projeto",
 	"onboarding_flow_services": [
 		{
@@ -59,190 +57,16 @@
 	"onboarding_help_settings_tour_label": "Tour guiado",
 	"onboarding_hero_skip_for_now": "Pular por enquanto",
 	"onboarding_phases_add_a_folder": "Adicionar uma pasta…",
-	"onboarding_phases_add_and_start": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Adicionar projetos e iniciar",
-				"countExact=*, countPlural=one": "Adicionar este projeto e iniciar",
-				"countExact=*, countPlural=*": "Adicionar {count} projetos e iniciar"
-			}
-		}
-	],
 	"onboarding_phases_add_name": "Adicionar {name}",
 	"onboarding_phases_choose_a_project_folder": "Escolher uma pasta de projeto",
-	"onboarding_phases_configs_need_look": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma configuração precisa de atenção.",
-				"countExact=*, countPlural=one": "{count} configuração precisa de atenção.",
-				"countExact=*, countPlural=*": "{count} configurações precisam de atenção."
-			}
-		}
-	],
-	"onboarding_phases_detects_how_to_run": "O Atlas detecta como executar cada um. Nada é gravado nas suas pastas.",
 	"onboarding_phases_find_my_projects": "Encontrar meus projetos",
-	"onboarding_phases_found_title": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "{number} projetos encontrados",
-				"countExact=*, countPlural=one": "{number} projeto encontrado",
-				"countExact=*, countPlural=*": "{number} projetos encontrados"
-			}
-		}
-	],
-	"onboarding_phases_jump_anywhere": "Pressione {key} para ir a qualquer lugar.",
-	"onboarding_phases_more_projects": "e mais {count}",
 	"onboarding_phases_no_projects_found_yet": "Nenhum projeto encontrado ainda.",
 	"onboarding_phases_point_at_folder": "Aponte o Atlas para qualquer pasta de projeto: ele detecta a stack, sem precisar de arquivo de configuração.",
 	"onboarding_phases_projects_found": "Projetos encontrados",
 	"onboarding_phases_projects_to_add": "Projetos para adicionar",
 	"onboarding_phases_scan_again": "Procurar novamente",
-	"onboarding_phases_scanned_folders": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma pasta analisada.",
-				"countExact=*, countPlural=one": "{count} pasta analisada.",
-				"countExact=*, countPlural=*": "{count} pastas analisadas."
-			}
-		}
-	],
-	"onboarding_phases_scanning_progress": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "{count} pastas · {seconds} s",
-				"countExact=*, countPlural=one": "{count} pasta · {seconds} s",
-				"countExact=*, countPlural=*": "{count} pastas · {seconds} s"
-			}
-		}
-	],
-	"onboarding_phases_scanning_title": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "{number} projetos até agora",
-				"countExact=*, countPlural=one": "{number} projeto até agora",
-				"countExact=*, countPlural=*": "{number} projetos até agora"
-			}
-		}
-	],
-	"onboarding_phases_services": "Serviços",
-	"onboarding_phases_services_ready": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhum serviço pronto para iniciar.",
-				"countExact=*, countPlural=one": "{count} serviço pronto para iniciar.",
-				"countExact=*, countPlural=*": "{count} serviços prontos para iniciar."
-			}
-		}
-	],
-	"onboarding_phases_services_running": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhum serviço em execução.",
-				"countExact=*, countPlural=one": "{count} serviço em execução.",
-				"countExact=*, countPlural=*": "{count} serviços em execução."
-			}
-		}
-	],
-	"onboarding_phases_start_tour": "Dar uma olhada rápida",
-	"onboarding_phases_starting_progress": "{up} de {total} serviços no ar",
-	"onboarding_phases_starting_your_stack": "Iniciando sua stack…",
 	"onboarding_phases_stop": "Parar",
-	"onboarding_phases_welcome_lead": [
-		{
-			"declarations": [
-				"input os"
-			],
-			"selectors": [
-				"os"
-			],
-			"match": {
-				"os=mac": "O Atlas encontra os projetos que já estão no seu Mac e inicia todos juntos.",
-				"os=windows": "O Atlas encontra os projetos que já estão neste PC e inicia todos juntos.",
-				"os=*": "O Atlas encontra os projetos que já estão neste computador e inicia todos juntos."
-			}
-		}
-	],
-	"onboarding_phases_welcome_title_first": "Tudo o que você executa,",
-	"onboarding_phases_welcome_title_second": "em um só lugar.",
-	"onboarding_phases_your_stack_is_up": "Sua stack está no ar.",
-	"onboarding_scene_agents_ready_to_review": "pronto para revisar",
-	"onboarding_scene_agents_shop_2_agents": "shop · 2 agentes",
-	"onboarding_scene_agents_task_coupon": "adicionar um campo de cupom",
-	"onboarding_scene_agents_task_rounding": "corrigir o bug de arredondamento",
-	"onboarding_scene_agents_tests_pass": "testes passando",
-	"onboarding_scene_scan_found": [
+	"onboarding_results_add": [
 		{
 			"declarations": [
 				"input count",
@@ -254,17 +78,15 @@
 				"countPlural"
 			],
 			"match": {
-				"countExact=0, countPlural=*": "Nenhum encontrado",
-				"countExact=*, countPlural=one": "{count} encontrado",
-				"countExact=*, countPlural=*": "{count} encontrados"
+				"countExact=0, countPlural=*": "Adicionar projetos",
+				"countExact=*, countPlural=one": "Adicionar este projeto",
+				"countExact=*, countPlural=*": "Adicionar {count} projetos"
 			}
 		}
 	],
-	"onboarding_scene_stack_all_up_4_services": "Tudo no ar · 4 serviços",
-	"onboarding_scene_stack_job": "job",
-	"onboarding_scene_stack_shop_detected": "shop · detectado",
-	"onboarding_scene_worktrees_merged": "merge feito",
-	"onboarding_scene_worktrees_shop_worktrees": "shop · worktrees",
+	"onboarding_results_body": "Nada é gravado nas suas pastas. Você pode adicionar outros depois.",
+	"onboarding_results_title": "Em quais você trabalha?",
+	"onboarding_scan_title": "Procurando seus projetos…",
 	"onboarding_setup_row_failed": "falhou {when}",
 	"onboarding_setup_row_failed_toast": "{command} falhou: {reason}",
 	"onboarding_setup_row_full_output": "Saída completa",
@@ -315,6 +137,8 @@
 	"onboarding_tour_step_of": "{step} de {total}",
 	"onboarding_tour_terminal_jump": "Em um terminal, {clear} limpa a tela: lá, use {jump}.",
 	"onboarding_welcome_add_folder_title": "Adicionar uma pasta de projeto",
+	"onboarding_welcome_body": "Diga o que você precisa. O Atlas abre o projeto, coloca para rodar e mantém cada agente à vista.",
+	"onboarding_welcome_dialog": "Boas-vindas ao Atlas",
 	"onboarding_welcome_find_file_hint": "Escolha um na aba Arquivos ou pesquise com {key}.",
 	"onboarding_welcome_new_terminal": "Novo terminal",
 	"onboarding_welcome_new_terminal_hint": "Um shell neste projeto",
@@ -328,5 +152,5 @@
 	"onboarding_welcome_start_agent": "Iniciar um agente",
 	"onboarding_welcome_start_agent_hint": "Executar {name} aqui",
 	"onboarding_welcome_start_agent_hint_default": "Executar seu agente padrão aqui",
-	"onboarding_welcome_to_atlas": "Boas-vindas ao Atlas"
+	"onboarding_welcome_title": "Trabalhe com seus agentes em um só lugar."
 }

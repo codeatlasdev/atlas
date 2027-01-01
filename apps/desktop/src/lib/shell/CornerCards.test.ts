@@ -189,3 +189,31 @@ test("reduce motion turns every transition off; otherwise enter and leave have a
 	expect(cornerFlow(node).duration).toBeGreaterThan(0);
 	expect(cornerFlow(node, { out: true }).duration).toBeGreaterThan(0);
 });
+
+test("reaching the deck opens it and stops every toast's time; the gap between two cards is not leaving", async () => {
+	const on = {};
+	const t = (id) => ({
+		id,
+		kind: "toast",
+		title: id,
+		onpause: () => (on[id] = true),
+		onresume: () => (on[id] = false),
+	});
+	await put([t("a"), t("b")]);
+	const card = (id) => col().querySelector(`[data-corner-card="${id}"]`);
+	const behind = (id) => card(id).classList.contains("behind");
+	expect([behind("a"), behind("b")]).toEqual([true, false]);
+	card("b").firstElementChild.dispatchEvent(new MouseEvent("mouseenter"));
+	await settle();
+	expect([behind("a"), behind("b"), on.a, on.b]).toEqual([false, false, true, true]);
+	card("b").firstElementChild.dispatchEvent(new MouseEvent("mouseleave"));
+	card("a").firstElementChild.dispatchEvent(new MouseEvent("mouseenter"));
+	await new Promise((r) => setTimeout(r, 300));
+	await settle();
+	expect(behind("a")).toBe(false);
+	// The card under the pointer goes without a \`mouseleave\`: the deck closes all the same.
+	await put([t("b"), t("c")]);
+	await new Promise((r) => setTimeout(r, 300));
+	await settle();
+	expect([behind("b"), behind("c"), on.b, on.c]).toEqual([true, false, false, false]);
+});

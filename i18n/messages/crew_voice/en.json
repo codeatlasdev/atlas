@@ -43,7 +43,7 @@
 	"crew_voice_read_aloud_tip": "Speak each finished reply with your system voice. Any key or click stops it.",
 	"crew_voice_read_aloud_unavailable": "This system cannot speak: no speech synthesizer was found. On Linux, install speech-dispatcher to read replies aloud.",
 	"crew_voice_settings_status": "Voice",
-	"crew_voice_settings_status_hint": "Dictation sends the audio to this crew server, which recognizes it and deletes it right after.",
+	"crew_voice_settings_status_hint": "The server recognizes the audio and deletes it right after.",
 	"crew_voice_settings_title": "Dictation",
 	"crew_voice_speak_failed": "The reply could not be read aloud: {detail}",
 	"crew_voice_speaking": "Speaking",
@@ -58,7 +58,7 @@
 	"crew_voice_status_unsupported": "Needs a newer crew server",
 	"crew_voice_stop": "Stop dictating",
 	"crew_voice_switch": "Allow dictation on this crew",
-	"crew_voice_switch_hint": "Only the owner can change it. Off: every dictation is refused.",
+	"crew_voice_switch_hint": "Only the owner can change it.",
 	"crew_voice_transcribing": "Transcribing…",
 	"crew_voice_unavailable": "The microphone is not available in this window.",
 	"crew_voice_unsupported": "This crew server cannot transcribe yet. Update it to dictate."

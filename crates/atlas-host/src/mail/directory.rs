@@ -27,6 +27,8 @@ pub(crate) struct Row {
     pub state: &'static str,
     /// What it does now, in its own words.
     pub now: String,
+    /// Of one that waits: for an `approval` or a `question`.
+    pub needs: Option<&'static str>,
     /// What it may do without asking: 0 asks, 1 edits, 2 everything.
     pub level: u8,
     pub pane: Option<String>,
@@ -59,15 +61,31 @@ impl Row {
         self.pty.clone().or_else(|| self.conversation.clone())
     }
 
+    /// What it is as a member of a channel.
+    pub(crate) fn item(&self) -> String {
+        match &self.crewmate {
+            Some(id) => format!("crewmate:local/{id}"),
+            None => self.key.clone(),
+        }
+    }
+
     pub(crate) fn wire(&self, computer: &str, you: bool) -> Value {
         let kind = if self.crewmate.is_some() {
             "crewmate"
         } else {
             "agent"
         };
-        json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
-            "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(),
-            "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you})
+        let mut row = json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
+            "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(), "item": self.item(),
+            "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you});
+        if let Some(needs) = self.needs {
+            row["needs"] = needs.into();
+        }
+        // The main checkout, as a channel names its project; only this computer's folders are here to look at.
+        if self.far.is_none() && !self.cwd.is_empty() {
+            row["project"] = json!(crate::folders::project_of(self.cwd.as_ref()));
+        }
+        row
     }
 }
 
@@ -109,7 +127,7 @@ fn omp_level(home: &Path) -> u8 {
         })
 }
 
-fn level(engine: &str, mode: Option<&str>, argv: &[String]) -> u8 {
+pub(crate) fn level(engine: &str, mode: Option<&str>, argv: &[String]) -> u8 {
     if let Some(mode) = mode {
         return level_of(mode);
     }
@@ -137,6 +155,46 @@ pub(super) fn clip(s: &str) -> String {
         Some((at, _)) => format!("{}…", &line[..at]),
         None => line.to_string(),
     }
+}
+
+/// [`name_of`] for a session that works in `cwd`.
+pub(crate) fn name_for(store: &mut Store, key: &str, cwd: &Path, engine: &str) -> (String, bool) {
+    let worktree = worktree_of(&cwd.to_string_lossy());
+    name_of(store, key, &worktree, engine)
+}
+
+/// `name` for `key` (made unique), or its default name again.
+pub(crate) fn rename(
+    store: &mut Store,
+    key: &str,
+    cwd: &Path,
+    engine: &str,
+    name: Option<&str>,
+) -> String {
+    let Some(name) = name else {
+        store.names.remove(key);
+        return name_for(store, key, cwd, engine).0;
+    };
+    let taken = |n: &str| {
+        n == super::PERSON
+            || store
+                .names
+                .iter()
+                .any(|(k, held)| k != key && held.name == n)
+    };
+    let name = std::iter::once(name.to_string())
+        .chain((2..).map(|i| format!("{name} {i}")))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| name.to_string());
+    store.names.insert(
+        key.to_string(),
+        Named {
+            name: name.clone(),
+            ended_day: None,
+            session: None,
+        },
+    );
+    name
 }
 
 /// The name of `key`, given now if it has none.
@@ -173,6 +231,7 @@ struct Seen {
     cwd: String,
     state: &'static str,
     now: String,
+    needs: Option<&'static str>,
     level: u8,
     pane: Option<String>,
     pty: Option<String>,
@@ -248,6 +307,7 @@ fn terminals(hub: &Hub, store: &Store, caller: Option<&Agent>) -> Vec<Seen> {
         let mut argv = s.meta.argv.clone();
         argv.extend(front.into_iter().flatten());
         out.push(Seen {
+            needs: asking.contains(&pane).then_some("approval"),
             key: who::pane_key(&pane, &engine),
             level: level(&engine, modes.get(&pane).map(String::as_str), &argv),
             engine,
@@ -279,30 +339,72 @@ fn chats(hub: &Hub, caller: Option<&Agent>) -> Vec<Seen> {
     crate::chat::known(hub, since)
         .into_iter()
         .filter(|c| !c.released)
-        .map(|c| {
-            let key = who::chat_key(&c.conversation);
-            let calling = caller.is_some_and(|a| a.key == key);
-            Seen {
-                level: level(&c.agent, c.mode.as_deref(), &[]),
-                key,
-                engine: c.agent,
-                cwd: c.cwd.to_string_lossy().into_owned(),
-                state: if c.running || calling {
-                    "working"
-                } else {
-                    "idle"
-                },
-                now: String::new(),
-                pane: None,
-                pty: None,
-                draft: false,
-                conversation: Some(c.conversation),
-                title: String::new(),
-                since: 0,
-                session: None,
-            }
-        })
+        .map(|c| seen_chat(c, caller))
         .collect()
+}
+
+fn seen_chat(c: crate::chat::Facts, caller: Option<&Agent>) -> Seen {
+    let key = who::chat_key(&c.conversation);
+    let calling = caller.is_some_and(|a| a.key == key);
+    Seen {
+        level: level(&c.agent, c.mode.as_deref(), &[]),
+        key,
+        engine: c.agent,
+        cwd: c.cwd.to_string_lossy().into_owned(),
+        needs: c.needs,
+        state: if c.needs.is_some() {
+            "waiting"
+        } else if c.running || calling {
+            "working"
+        } else {
+            "idle"
+        },
+        now: String::new(),
+        pane: None,
+        pty: None,
+        draft: false,
+        conversation: Some(c.conversation),
+        title: String::new(),
+        since: 0,
+        session: None,
+    }
+}
+
+fn row_of(s: Seen, name: String, worktree: String) -> Row {
+    Row {
+        name,
+        key: s.key,
+        engine: s.engine,
+        worktree,
+        cwd: s.cwd,
+        state: s.state,
+        now: s.now,
+        needs: s.needs,
+        level: s.level,
+        pane: s.pane,
+        pty: s.pty,
+        conversation: s.conversation,
+        draft: s.draft,
+        crewmate: None,
+        title: s.title,
+        since: s.since,
+        far: None,
+    }
+}
+
+/// The chat named `who` that [`rows`] left out for not being used in a day.
+pub(crate) fn unlisted_chat(hub: &Hub, store: &Store, who: &str) -> Option<Row> {
+    let conversation = store
+        .names
+        .iter()
+        .filter(|(_, n)| n.name == who && n.ended_day.is_none())
+        .find_map(|(k, _)| k.strip_prefix("chat:"))?;
+    let seen = seen_chat(
+        crate::chat::facts(hub, conversation, None).filter(|c| !c.released)?,
+        None,
+    );
+    let worktree = worktree_of(&seen.cwd);
+    Some(row_of(seen, who.to_string(), worktree))
 }
 
 /// End the names of sessions that are gone and forget those that ended before today.
@@ -363,30 +465,13 @@ pub(crate) fn rows(hub: &Hub, store: &mut Store, caller: Option<&Agent>) -> Vec<
             let worktree = worktree_of(&s.cwd);
             let (name, new) = name_of(store, &s.key, &worktree, &s.engine);
             changed |= new;
-            if let (Some(session), Some(n)) = (s.session, store.names.get_mut(&s.key))
+            if let (Some(session), Some(n)) = (s.session.clone(), store.names.get_mut(&s.key))
                 && n.session.as_ref() != Some(&session)
             {
                 n.session = Some(session);
                 changed = true;
             }
-            Row {
-                name,
-                key: s.key,
-                engine: s.engine,
-                worktree,
-                cwd: s.cwd,
-                state: s.state,
-                now: s.now,
-                level: s.level,
-                pane: s.pane,
-                pty: s.pty,
-                conversation: s.conversation,
-                draft: s.draft,
-                crewmate: None,
-                title: s.title,
-                since: s.since,
-                far: None,
-            }
+            row_of(s, name, worktree)
         })
         .collect();
     if changed {

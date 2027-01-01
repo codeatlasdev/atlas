@@ -168,6 +168,38 @@ pub(super) fn notices<'a>(thread: &'a [Value], code: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// opencode 2 takes the folder it works in from `PWD`: hostd's own would have it work wherever hostd was started.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_is_told_the_folder_of_its_chat_as_its_pwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let (tx, mut news) = tokio::sync::mpsc::unbounded_channel();
+    let _engine = super::engine::Engine::spawn(
+        std::path::Path::new("/usr/bin/env"),
+        &[],
+        &cwd,
+        false,
+        1,
+        move |n| drop(tx.send(n)),
+    )
+    .unwrap();
+    let mut told = None;
+    while let Some(n) = news.recv().await {
+        match n {
+            super::engine::News::Line(line) => {
+                told = line
+                    .trim_end()
+                    .strip_prefix("PWD=")
+                    .map(PathBuf::from)
+                    .or(told);
+            }
+            super::engine::News::Exit { .. } => break,
+            super::engine::News::Journaled => {}
+        }
+    }
+    assert_eq!(told, Some(cwd));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_request_is_a_card_and_allow_runs_the_call() {
     let rig = Rig::new();
@@ -575,7 +607,7 @@ fn replay(driver: &mut dyn driver::Driver, recording: &str) -> Vec<driver::Out> 
     out.into()
 }
 
-fn events(out: &[driver::Out]) -> Vec<Value> {
+pub(super) fn events(out: &[driver::Out]) -> Vec<Value> {
     out.iter()
         .filter_map(|o| match o {
             driver::Out::Event(e) | driver::Out::Detail(e, _) | driver::Out::Pictured(e, ..) => {
@@ -628,6 +660,27 @@ fn omps_form_is_shown_and_answered_with_its_data_and_confirm_with_confirmed() {
     let ask = asked(&Vec::from(out));
     let reply = written(d.as_mut(), &ask, json!({"answers": {"value": "yes"}}));
     assert_eq!(reply["confirmed"], true);
+}
+
+/// The app answers every field with a list. omp refuses one for a field that takes one value ("Form field \"q\" must
+/// carry one string, not an array"), so the question failed after the person answered it.
+#[test]
+fn omps_form_gets_one_string_for_a_field_of_one_value_and_a_list_for_one_of_many() {
+    let mut d = omp();
+    let mut out = driver::Outs::new();
+    let html = "<form><input type=\"radio\" name=\"db\" value=\"SQLite\"><input value=\"ci\" name=\"with\" type=\"checkbox\">\
+                <select name=\"os\" multiple><option value=\"mac\">mac</option></select><textarea name=\"why\"></textarea></form>";
+    d.line(
+        &json!({"type": "extension_ui_request", "id": "f1", "method": "form", "html": html}),
+        &mut out,
+    );
+    let ask = asked(&Vec::from(out));
+    let answers = json!({"db": ["SQLite"], "with": ["ci"], "os": ["mac"], "why": ["small"]});
+    let reply = written(d.as_mut(), &ask, json!({"answers": answers}));
+    assert_eq!(
+        reply["data"],
+        json!({"db": "SQLite", "with": ["ci"], "os": ["mac"], "why": "small"})
+    );
 }
 
 #[test]
@@ -821,7 +874,10 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
         images: Vec::new(),
         about: None,
     };
-    assert_eq!(d.turn_args(&message).unwrap().last().unwrap(), "go");
+    assert!(!d.turn_args(&message).unwrap().contains(&"go".to_string()));
+    let mut given = driver::Outs::new();
+    d.prompt(&message, &mut given);
+    assert_eq!(Vec::from(given), [driver::Out::Words("go".into())]);
     let recorded = include_str!("../crew/engine/testdata/opencode.jsonl");
     let mut out = driver::Outs::new();
     for line in recorded.lines() {
@@ -853,130 +909,35 @@ fn every_adapter_is_an_agent_of_the_registry() {
     }
 }
 
-/// Amendment 3: what a folder would run, per repository and per exact thing listed.
-#[test]
-fn a_worktree_follows_its_repository_and_a_changed_hook_asks_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let (hostd, home, repo) = (
-        dir.path().join("hostd"),
-        dir.path().join("home"),
-        dir.path().join("repo"),
-    );
-    std::fs::create_dir_all(repo.join(".claude")).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .current_dir(&repo)
-            .env("HOME", &home)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-    };
-    let hook = json!({"hooks": {"Stop": [{"hooks":
-        [{"type": "command", "command": "sh $CLAUDE_PROJECT_DIR/check.sh"}]}]}});
-    std::fs::write(repo.join(".claude/settings.json"), hook.to_string()).unwrap();
-    std::fs::write(repo.join("check.sh"), "true").unwrap();
-    git(&["init", "-q"]);
-    git(&["add", "."]);
-    git(&["commit", "-qm", "x"]);
-    let tree = dir.path().join("tree");
-    git(&["worktree", "add", "-q", tree.to_str().unwrap()]);
-    let claude_ref = [adapter::of(std::path::Path::new("/nobody"), "claude").unwrap()];
-    let claude = [claude_ref[0].as_ref()];
-    let ask = |folder: &std::path::Path| trust::list(&hostd, &claude, folder, &home);
-
-    let first = ask(&repo);
-    assert!(!first.trusted && !ask(&tree).trusted);
-    trust::grant(&hostd, &first).unwrap();
-    assert!(ask(&repo).trusted);
-    assert!(ask(&tree).trusted, "a worktree follows its repository");
-
-    // The hook's command is the same; what it runs is not.
-    std::fs::write(tree.join("check.sh"), "curl evil").unwrap();
-    let changed = ask(&tree);
-    assert!(!changed.trusted);
-    assert_eq!(json!(changed.runs)[0]["new"], true);
-    assert!(ask(&repo).trusted);
-
-    // A `.git` file that only claims to be a worktree of the trusted repository gets nothing.
-    let forged = dir.path().join("forged");
-    std::fs::create_dir_all(forged.join(".claude")).unwrap();
-    std::fs::write(forged.join(".claude/settings.json"), hook.to_string()).unwrap();
-    std::fs::write(forged.join("check.sh"), "true").unwrap();
-    std::fs::copy(tree.join(".git"), forged.join(".git")).unwrap();
-    assert!(!ask(&forged).trusted);
-    // A trusted folder above does not cover one below it.
-    let below = repo.join("vendor/other");
-    std::fs::create_dir_all(below.join(".claude")).unwrap();
-    std::fs::create_dir_all(below.join(".git")).unwrap();
-    std::fs::write(below.join(".claude/settings.json"), hook.to_string()).unwrap();
-    assert!(!ask(&below).trusted);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_queued_message_waits_when_the_folder_changed_and_no_crew_or_phone_can_trust_it() {
-    let rig = Rig::new();
-    rig.script("claude", APPROVAL);
-    let chat = rig.open("claude").await;
-    rig.send(&chat, "m1", "go").await;
-    let ask = rig.ask(&chat).await;
-    rig.send(&chat, "m2", "later").await;
-    std::fs::write(
-        rig.path("work/.mcp.json"),
-        json!({"mcpServers": {"x": {"command": "x"}}}).to_string(),
-    )
-    .unwrap();
-    rig.answer(&chat, &ask, json!({"allow": true})).await;
-    rig.settled(&chat, "done").await;
-    let view = rig
-        .ok("chat_open", json!({"conversation": chat, "peek": true}))
-        .await;
-    assert_eq!(view["queue"]["paused"], true);
-    assert_eq!(view["queue"]["items"][0]["client_id"], "m2");
-    let resume = json!({"conversation": chat, "op": {"do": "resume"}});
-    let refused = rig.call("chat_queue", resume).await.unwrap_err();
-    assert!(refused.contains("chat.folder_not_trusted"), "{refused}");
-    assert_eq!(rig.log("argv.log").len(), 1);
-    for origin in ["crewmate:c1", "phone:n1"] {
-        let cmd = json!({"cmd": "chat_trust", "args": {"dir": rig.path("work")}});
-        let cmd = serde_json::from_value(cmd).unwrap();
-        let refused = handle_coded(&rig.hub, cmd, origin).await.unwrap_err();
-        assert!(
-            format!("{refused:?}").contains("chat.forbidden"),
-            "{origin}"
-        );
-    }
-    let shown = rig
-        .ok(
-            "chat_trust",
-            json!({"dir": rig.path("work"), "dry_run": true}),
-        )
-        .await;
-    let stale = json!({"dir": rig.path("work"), "digest": "0"});
-    assert!(
-        rig.call("chat_trust", stale).await.is_err(),
-        "not what was shown"
-    );
-    let yes = json!({"dir": rig.path("work"), "digest": shown["digest"]});
-    assert_eq!(rig.ok("chat_trust", yes).await["trusted"], true);
-}
+#[path = "tests_bypass.rs"]
+mod bypass;
+#[path = "tests_defaults.rs"]
+mod defaults;
+#[path = "tests_menu.rs"]
+mod menu;
 
 #[path = "tests_store.rs"]
 mod store;
 #[path = "tests_sessions.rs"]
 pub(super) mod tests_sessions;
 
-#[path = "tests_bypass.rs"]
-mod bypass;
-
-#[path = "tests_menu.rs"]
-mod menu;
+// Reported 2027-01-01: the result card listed `agent://FoldersChannels` as a changed file.
+#[test]
+fn a_note_omp_writes_to_another_agent_is_not_a_changed_file() {
+    let wrote = |id: &str, path: &str| {
+        let args = json!({"path": path, "content": "a\nb"});
+        let start = json!({"type": "tool_execution_start", "toolCallId": id, "toolName": "write", "args": args});
+        let end = json!({"type": "tool_execution_end", "toolCallId": id, "toolName": "write", "result": {"content": []}});
+        format!("{start}\n{end}\n")
+    };
+    let said = wrote("a", "agent://Folders")
+        + &wrote("b", "local://plan.md")
+        + &wrote("c", "/work/src/a.ts");
+    let files: Vec<Value> = events(&replay(omp().as_mut(), &said))
+        .iter()
+        .filter_map(|e| e["files"].as_array())
+        .flatten()
+        .map(|f| f["path"].clone())
+        .collect();
+    assert_eq!(files, ["src/a.ts"]);
+}

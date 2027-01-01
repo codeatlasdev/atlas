@@ -11,7 +11,7 @@ import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { firstRunReady, showWelcome, welcomeFinished } from "./flow.ts";
-import { welcome } from "./welcome.svelte.ts";
+import { welcome } from "./firstRunState.svelte.ts";
 import {
 	complete,
 	itemsFromRecent,

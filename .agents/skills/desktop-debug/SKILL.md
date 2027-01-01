@@ -40,6 +40,9 @@ atlas desktop debug eval 'return await window.__TAURI_INTERNALS__.invoke("projec
 
 Everything works while the window is unfocused or hidden-behind; `click`/`type` are DOM events inside the webview, never OS input.
 
+
+**The user asks to see the app ("open the desktop", "hot reload")**: run `bun run desktop:dev` as a long-lived service, and nothing else. It is the one case where a window goes on his screen. It has its own state (`~/.atlas-dev`), clears the agent's environment itself, and is driven with `ATLAS_DEBUG_SOCK=~/.atlas/desktop-debug.sock atlas desktop debug …`. Never write a script around it: what it lacks goes into `scripts/desktop-dev.ts`. A change in `crates/` closes and reopens his window; page changes do not.
+
 ## Read next, by need
 
 | Need | File |

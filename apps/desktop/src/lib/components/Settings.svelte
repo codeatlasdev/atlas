@@ -59,7 +59,7 @@
 </script>
 
 <Dialog bind:open={u.open} size="xl" chromeless title={m.settings_general_settings()} class="settings-dialog">
-	<div class="wrap">
+	<div class="wrap" data-ground>
 		<SettingsNav {searching} />
 
 		<div class="pane" bind:this={paneEl}>
@@ -119,6 +119,7 @@
 		overflow: hidden;
 	}
 	.wrap {
+		position: relative;
 		display: grid;
 		grid-template-columns: 232px minmax(0, 1fr);
 		height: 100%;
@@ -128,7 +129,7 @@
 		position: relative;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 28px 36px 36px;
+		padding: 16px 20px 20px;
 	}
 	.close {
 		position: sticky;
@@ -137,7 +138,7 @@
 		height: 0;
 		display: flex;
 		justify-content: flex-end;
-		margin: -12px -20px 0 0;
+		margin: -6px -8px 0 0;
 	}
 	/* One reading column: rows keep a comfortable measure on a wide dialog. */
 	.page {
@@ -145,14 +146,14 @@
 		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
-		gap: 22px;
+		gap: 14px;
 	}
 	/* A scrolling column: children keep their content height (alerts and groups were squeezed). */
 	.page > :global(*) {
 		flex-shrink: 0;
 	}
 	.tabdesc {
-		margin: -10px 0 0;
+		margin: -8px 0 0;
 		max-width: 72ch;
 		font-size: 12.5px;
 		line-height: 1.5;

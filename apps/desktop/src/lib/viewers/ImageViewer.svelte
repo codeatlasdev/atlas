@@ -6,6 +6,7 @@
 	import Tip from "#lib/components/Tip.svelte";
 	import { formatBytes, extOf } from "#lib/viewers/kind.ts";
 	import { clampZoom, fitScale, wheelZoomFactor, zoomAt } from "#lib/viewers/zoom.ts";
+	import { copyPicture } from "#lib/copyPicture.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -94,15 +95,7 @@
 
 	async function copyImage() {
 		try {
-			// The clipboard only takes PNG; re-encode through a canvas for other formats.
-			let png = blob;
-			if (blob.type !== "image/png") {
-				const bmp = await createImageBitmap(blob);
-				const c = new OffscreenCanvas(bmp.width, bmp.height);
-				c.getContext("2d")!.drawImage(bmp, 0, 0);
-				png = await c.convertToBlob({ type: "image/png" });
-			}
-			await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+			await copyPicture(Promise.resolve(blob));
 			marked("copied").success(m.viewers_files_image_viewer_copied());
 		} catch {
 			toast.error(m.viewers_files_image_viewer_copy_failed());

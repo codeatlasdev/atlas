@@ -18,12 +18,171 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "pr-tab",
+		rule: "spill",
+		file: "PrTab.svelte",
+		reason: "the space a wrapped line of `pre-wrap` leaves hanging past its edge draws nothing",
+	},
+	{
+		scene: "group-settings",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product's name",
+	},
+	{
+		scene: "source-control",
+		rule: "moved",
+		file: "SourceControl.svelte",
+		reason: "what git refused is said above the message box, when it answers",
+	},
+	{
+		scene: "pr-tab",
+		rule: "untranslated",
+		file: "",
+		reason: "the title, body, branch and check names are GitHub's own words",
+	},
+	{
+		scene: "chat-next-everything",
+		rule: "moved",
+		file: "MessageText.svelte",
+		sometimes: true,
+		reason:
+			"a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+	},
+	{
+		scene: "chat-next-everything",
+		rule: "moved",
+		file: "AnswerRow.svelte",
+		sometimes: true,
+		reason:
+			"a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+	},
+	{
+		scene: "chat-next-everything",
+		rule: "untranslated",
+		file: "",
+		reason: "the title of a tagged block is the agent's own name for it",
+	},
+	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "WorkItem.svelte",
+		sometimes: true,
+		reason:
+			'"Waiting for you" is there only when something waits: here it arrives with the crewmate that asks',
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "WorkItem.svelte",
+		sometimes: true,
+		reason:
+			'"Waiting for you" is there only when something waits: here it arrives with the crewmate that asks',
+	},
+	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "CrewmateListRow.svelte",
+		sometimes: true,
+		reason: "a crewmate's row slides in as it arrives",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "CrewmateListRow.svelte",
+		sometimes: true,
+		reason: "a crewmate's row slides in as it arrives",
+	},
+	{
+		scene: "channel-new",
+		rule: "moved",
+		file: "NewChannel.svelte",
+		reason: "a dialog in the middle of the window grows once when the project's crewmates are first read",
+	},
+	{
+		scene: "channel-members",
+		rule: "moved",
+		file: "NewChannel.svelte",
+		reason: "a dialog in the middle of the window grows once when the project's crewmates are first read",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "dead-control",
+		file: "AddMenu.svelte",
+		reason: "the open folder menu covers the rows under it, as a menu does",
+	},
+	{
+		scene: "channel-new",
+		rule: "text-lost",
+		file: "NewChannel.svelte",
+		reason: "leaving the dialog is Escape, which cancels it: the next one starts from its folder again",
+	},
+	{
+		scene: "channel-members",
+		rule: "text-lost",
+		file: "NewChannel.svelte",
+		reason: "leaving the dialog is Escape, which cancels it: the next one starts from its folder again",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "dead-control",
+		file: "CrewmateMore.svelte",
+		reason: "the open folder menu covers the rows under it, as a menu does",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "text-lost",
+		file: "SearchField.svelte",
+		reason: "leaving this scene is Escape, which is also how the filter is cleared",
+	},
+	{
+		scene: "chat-queue",
+		rule: "untranslated",
+		file: "",
+		reason: "the person's own words in the message box",
+	},
+	{
+		scene: "chat-files",
+		rule: "moved",
+		file: "FileChip.svelte",
+		reason:
+			"a picture on disk has no known size before it is read: at the end, the lines above it go up once",
+	},
+	{
+		scene: "chat-files",
+		rule: "untranslated",
+		file: "",
+		reason: "the person's own words and the name of their file",
+	},
+	{
+		scene: "chat-next-notices-crew",
+		rule: "moved",
+		file: "CornerNotice.svelte",
+		reason:
+			"a card already in the corner goes up once, when the message box that loads late appears under it",
+	},
+	{
 		scene: "crewmate",
 		rule: "untranslated",
 		file: "",
 		selector: "Claude Code",
 		reason: "a product name, the same in every language",
 		sometimes: true,
+	},
+	{
+		scene: "first-run-agent",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+	},
+	{
+		scene: "notices-deck",
+		rule: "way-out",
+		file: "",
+		reason:
+			"the scene is toasts alone, which the runner leaves out of what can be pressed: each has its close button",
 	},
 	{
 		scene: "code-invite",
@@ -173,13 +332,6 @@ export const WAIVERS: Waiver[] = [
 			"the first Escape leaves the marking and keeps the viewer, the next closes it (`live.test.ts` marks by keyboard)",
 	},
 	{
-		scene: "chat-next-notices-crew",
-		rule: "moved",
-		file: "CornerNotice.svelte",
-		reason:
-			"a card already in the corner goes to the chat's top once, when the chat that loads late appears under it",
-	},
-	{
 		scene: "notices",
 		rule: "way-out",
 		file: "",
@@ -196,13 +348,6 @@ export const WAIVERS: Waiver[] = [
 		rule: "crash",
 		file: "AgentSettings.svelte",
 		reason: "`agent_list` has one row per id (`agent::registry::customs` drops a repeated one, with tests)",
-	},
-	{
-		scene: "settings-agents",
-		rule: "dead-control",
-		file: "AgentSettings.svelte",
-		selector: "Add command",
-		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
 	},
 	{
 		scene: "machine",
@@ -233,12 +378,6 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "settings-capture",
 		rule: "way-out",
-		file: "LoadError.svelte",
-		reason: "the error fills the page; the Settings dialog around it has navigation to leave",
-	},
-	{
-		scene: "settings-capture",
-		rule: "way-out",
 		file: "",
 		reason:
 			"the page alone says why it is empty; the Settings dialog around it has the navigation and the close button",
@@ -264,14 +403,14 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "crew-recruit",
 		rule: "dead-control",
-		file: "RecruitPanel.svelte",
+		file: "QuestionCard.svelte",
 		selector: "Something else",
 		reason: '"Something else" puts the focus in the answer box, which already has it when the question opens',
 	},
 	{
 		scene: "crew-recruit",
 		rule: "dead-control",
-		file: "RecruitPanel.svelte",
+		file: "QuestionCard.svelte",
 		selector: "Outra coisa",
 		reason: "the same button in pt-BR (the narrow window)",
 	},

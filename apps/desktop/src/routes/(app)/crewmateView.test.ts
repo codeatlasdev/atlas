@@ -137,29 +137,6 @@ describe("an offline server", () => {
 	});
 });
 
-// The first-task card is a choice: a box under it said "type here" next to a list made for clicking. The box comes
-// when the person says they will type (Other…).
-describe("a crewmate with no conversation yet", () => {
-	async function openEmpty() {
-		crew.tasks = [];
-		const target = document.createElement("div");
-		document.body.append(target);
-		const app = flushSync(() => mount(CrewmateView, { target }));
-		done = () => (unmount(app), target.remove());
-		await until(() => target.querySelector(".first-tasks .ask-card"), "the first-task card");
-		return target;
-	}
-
-	test("shows its first tasks with no message box; Other… brings the box with the cursor in it", async () => {
-		const target = await openEmpty();
-		expect(target.querySelector("textarea")).toBeNull();
-		const options = target.querySelectorAll(".first-tasks .ask-option");
-		options[options.length - 1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await until(() => target.querySelector("textarea"), "the message box");
-		await until(() => document.activeElement === target.querySelector("textarea"), "the cursor in the box");
-	});
-});
-
 describe("a server that is being updated", () => {
 	afterEach(() => crew.dispose());
 
@@ -168,7 +145,6 @@ describe("a server that is being updated", () => {
 		const key = "ssh:atlas-crew@box";
 		crew.servers = [{ key, name: "box", ok: false, conn: "unreachable", crewmates: [mate], paused: false }];
 		crew.selected = { hostKey: key, crewmateId: "c1", hostName: "box" };
-		// A crewmate with history: a new one shows the first tasks instead of the box.
 		crew.tasks = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
 		const target = document.createElement("div");
 		document.body.append(target);

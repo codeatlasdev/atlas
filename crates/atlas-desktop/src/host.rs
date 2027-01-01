@@ -232,6 +232,7 @@ pub struct HostHub {
 /// | `hostd.unanswered` | none | a rejected `host_call`: the host did not answer in time (see `host://silent`) |
 /// | `hostd.remote_unreachable` | `host`, `why` | a rejected `host_call` |
 /// | `hostd.remote_connecting` | `host` | a rejected `host_call` |
+/// | `hostd.unknown_command` | `command` | a rejected call: the host that answered is older than the app (local or remote) |
 /// | `hostd.upgraded`, `hostd.events_dropped` | none | `host://toast` |
 /// | `hostd.closed`, `hostd.disconnected`, `hostd.start_failed`, `hostd.refused`, `hostd.cli_not_found` | see `atlas_host::client::CODES` | `host://error`, a rejected `host_call` |
 pub const UNREACHABLE: &str = "hostd.unreachable";
@@ -239,6 +240,7 @@ pub const UNANSWERED: &str = "hostd.unanswered";
 pub const UPGRADE_FAILED: &str = "hostd.upgrade_failed";
 pub const REMOTE_UNREACHABLE: &str = "hostd.remote_unreachable";
 pub const REMOTE_CONNECTING: &str = "hostd.remote_connecting";
+pub const UNKNOWN_COMMAND: &str = "hostd.unknown_command";
 pub const UPGRADED: &str = "hostd.upgraded";
 pub const EVENTS_DROPPED: &str = "hostd.events_dropped";
 
@@ -250,6 +252,7 @@ const CODES: &[&str] = &[
     UPGRADE_FAILED,
     REMOTE_UNREACHABLE,
     REMOTE_CONNECTING,
+    UNKNOWN_COMMAND,
     UPGRADED,
     EVENTS_DROPPED,
     atlas_host::upgrade::SKEW_CODE,
@@ -269,18 +272,28 @@ impl HostFail {
         Self::Coded(Coded::new(code, args, message))
     }
 
-    /// The failure behind `e`: the first [`Coded`] of its chain gives code and args, the whole chain the English.
-    fn from_error(e: &atlas_host::client::CallError) -> Self {
+    /// The failure of the call `cmd` behind `e`: the first [`Coded`] of its chain gives code and args, the whole chain
+    /// the English. A host that does not know `cmd` itself answers in serde's words, with every command it has: that is
+    /// a code of its own (serde says the same of a value inside a known command, which stays the host's text).
+    fn from_error(e: &atlas_host::client::CallError, cmd: &str) -> Self {
         if e.downcast_ref::<atlas_host::client::Unanswered>().is_some() {
             return unanswered();
         }
-        match e.chain().find_map(|c| c.downcast_ref::<Coded>()) {
-            Some(c) => Self::Coded(Coded {
+        if let Some(c) = e.chain().find_map(|c| c.downcast_ref::<Coded>()) {
+            return Self::Coded(Coded {
                 message: format!("{e:#}"),
                 ..c.clone()
-            }),
-            None => Self::Text(format!("{e:#}")),
+            });
         }
+        let text = format!("{e:#}");
+        if text
+            .strip_prefix("bad request: unknown variant `")
+            .and_then(|rest| rest.strip_prefix(cmd))
+            .is_some_and(|rest| rest.starts_with('`'))
+        {
+            return unknown_command(cmd);
+        }
+        Self::Text(text)
     }
 
     /// The event payload of `host://error`: always an object, `code` and `args` only when coded.
@@ -334,6 +347,15 @@ fn unanswered() -> HostFail {
         UNANSWERED,
         json!({}),
         "The terminal host did not answer in time. Try again, or restart the terminal host.",
+    )
+}
+
+/// A host, local or remote, that is older than the app: it does not have the command `cmd`.
+fn unknown_command(cmd: &str) -> HostFail {
+    HostFail::coded(
+        UNKNOWN_COMMAND,
+        json!({"command": cmd}),
+        "Atlas was updated, but its terminal host is still the old version and does not have this yet. Restart it to finish the update.",
     )
 }
 
@@ -514,7 +536,7 @@ impl HostHub {
             if e.downcast_ref::<atlas_host::client::Unanswered>().is_some() {
                 self.await_answer(&host, client.clone());
             }
-            HostFail::from_error(&e)
+            HostFail::from_error(&e, cmd)
         })?;
         // Whatever command made the pty (`pty_create`, `crew_engine_login`, `agent_launch`, a shell open): the host that
         // answered owns it, and `pty_stream`/`pty_write` must reach that host, not the local one.
@@ -1278,7 +1300,7 @@ pub fn start(app: &AppHandle) {
             {
                 Ok(b) => b,
                 Err(e) => {
-                    let fail = HostFail::from_error(&e);
+                    let fail = HostFail::from_error(&e, "");
                     crate::diag::incident("start-failed", &fail.to_string());
                     let _ = app.emit("host://error", fail.payload());
                     tokio::time::sleep(Duration::from_secs(10)).await;
@@ -1458,7 +1480,7 @@ pub async fn host_pty_list(hub: tauri::State<'_, Arc<HostHub>>) -> Result<Vec<Va
             Some(c) => Some(
                 c.call("pty_list", json!({}))
                     .await
-                    .map_err(|e| HostFail::from_error(&e)),
+                    .map_err(|e| HostFail::from_error(&e, "pty_list")),
             ),
             None => None,
         };
@@ -1603,6 +1625,9 @@ pub async fn host_call(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod older;
 
 #[cfg(test)]
 mod tests {
@@ -2155,13 +2180,13 @@ mod tests {
             "hostd disconnected",
         ))
         .context("while listing");
-        let f = HostFail::from_error(&e);
+        let f = HostFail::from_error(&e, "pty_list");
         assert!(
             matches!(&f, HostFail::Coded(c) if c.code == "hostd.disconnected"),
             "{f:?}"
         );
         assert_eq!(f.to_string(), "while listing: hostd disconnected");
-        let plain = HostFail::from_error(&atlas_host::client::CallError::msg("boom"));
+        let plain = HostFail::from_error(&atlas_host::client::CallError::msg("boom"), "pty_list");
         assert_eq!(plain, HostFail::Text("boom".into()));
     }
 
@@ -2250,6 +2275,10 @@ mod tests {
             serde_json::to_value(hub.client_coded("ssh:box").await.err().unwrap()).unwrap(),
             serde_json::to_value(hub.client_coded("ssh:other").await.err().unwrap()).unwrap(),
             serde_json::to_value(HostFail::Text("no such file".into())).unwrap(),
+            serde_json::to_value(
+                super::older::refused_by_an_older_hostd("computer_list", json!({})).await,
+            )
+            .unwrap(),
         ];
 
         // Every code this module declares has a sample in the fixture.

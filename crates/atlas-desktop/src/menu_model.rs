@@ -185,10 +185,6 @@ fn view(tag: &str) -> Entry {
             t_in!(tag, "shell_commands_toggle_left_dock"),
         )),
         Some((
-            "workspace::ToggleRightDock",
-            t_in!(tag, "shell_commands_toggle_right_sidebar"),
-        )),
-        Some((
             "workspace::ToggleBottomDock",
             t_in!(tag, "shell_commands_toggle_bottom_dock"),
         )),

@@ -9,7 +9,7 @@ import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 
@@ -24,7 +24,7 @@ void main() {
 
   // 1. Flat list order — Needs-you card above the main crewmate list
   testWidgets('flat list order and chips', (t) async {
-    await t.binding.setSurfaceSize(const Size(393, 852));
+    await t.binding.setSurfaceSize(const Size(393, 1100));
     await t.pumpWidget(demoWrap(const CrewScreen(), [mac]));
     await settle(t);
 
@@ -102,12 +102,12 @@ void main() {
     await settle(t);
   });
 
-  // 2. Approve from the list — open Nightly's CrewmateChatScreen, see approval bubble,
+  // 2. Approve from the list — open Nightly's ChatScreen, see approval bubble,
   //    tap Allow once, banner goes away.
   testWidgets('approve from the list', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     await t.pumpWidget(
-      demoWrap(CrewmateChatScreen(device: mac, crewmateId: 'crewmate-2'), [
+      demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-2'), [
         mac,
       ]),
     );
@@ -140,7 +140,7 @@ void main() {
     await settle(t);
   });
 
-  // 4. Offline banner — CrewmateChatScreen renders gracefully when connection is pending.
+  // 4. Offline banner — ChatScreen renders gracefully when connection is pending.
   testWidgets('offline banner in crewmate screen', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     final completer = Completer<Transport>();
@@ -154,14 +154,14 @@ void main() {
         ],
         child: MaterialApp(
           theme: atlasTheme(),
-          home: CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'),
+          home: ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'),
         ),
       ),
     );
     for (var i = 0; i < 5; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.byType(CrewmateChatScreen), findsOneWidget);
+    expect(find.byType(ChatScreen), findsOneWidget);
     completer.complete(demoTransport());
     await t.pumpWidget(const SizedBox());
     await t.pump();

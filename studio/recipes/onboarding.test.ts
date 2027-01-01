@@ -8,7 +8,6 @@ test("the recipe's selectors are the welcome screen's own, not stale copies", ()
 	const selectors = parseRecipeV1(recipe).captures[0]!.script.steps.flatMap((s) => ("selector" in s && s.selector ? [s.selector] : []));
 	expect(selectors).toContain(`[data-testid="${ACTIONS.scan}"]`);
 	for (const phase of ["welcome", "empty"]) expect(selectors).toContain(`[data-testid="${testId(phase)}"]`);
-	expect(selectors).toContain("nav.dots button:last-child");
 });
 
 test("the app starts empty with onboarding on, so nothing of this Mac can appear", () => {

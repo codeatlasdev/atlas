@@ -44,7 +44,7 @@
 	"crew_people_left": "Você saiu de {server}",
 	"crew_people_members": "Membros",
 	"crew_people_members_member_hint": "Só o dono de {server} pode mudar papéis ou remover pessoas. Você pode devolver os seus dispositivos ou sair.",
-	"crew_people_members_owner_hint": "Os papéis valem a partir da próxima requisição. Um dispositivo que você revoga ou uma pessoa que você remove para de funcionar na hora.",
+	"crew_people_members_owner_hint": "Revogar ou remover vale na hora.",
 	"crew_people_never_active": "ainda sem atividade",
 	"crew_people_no_channel": "nenhum canal de Telegram ou push vinculado",
 	"crew_people_no_devices": "Nenhum dispositivo pareado.",

@@ -117,14 +117,6 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   await _pause(t, 800);
 }
 
-/// A tab of the bar at the bottom: icons only, named for a screen reader.
-Finder _tab(String name) => find.byWidgetPredicate(
-  (w) =>
-      w is Semantics &&
-      w.properties.button == true &&
-      (w.properties.label ?? '').startsWith(name),
-);
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -158,8 +150,10 @@ void main() {
     keep.close();
     container.invalidate(pairedDevicesProvider);
 
-    await _step(t, '2/6  Home: the computer\'s projects');
-    // Home (onboarding off: ATLAS_ALWAYS_ONBOARD=false): the computer's projects.
+    await _step(t, '2/6  The drawer: the computer\'s projects');
+    // The app opens on the agents (onboarding off: ATLAS_ALWAYS_ONBOARD=false); the projects are in the drawer.
+    await _tap(t, find.byType(DrawerButton));
+    await _tap(t, find.widgetWithText(ListTile, 'Projects'));
     await _tap(t, find.text('e2e-shop'));
 
     await _step(t, '3/6  Project: its services');
@@ -172,9 +166,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
 
     await _step(t, '5/6  Agents: the agent and its chat');
-    // Agents tab: the agent from the hook, with its last reply; then its chat. A project's screen hides the bar.
+    // Back to the list: the agent from the hook, with its last reply; then its chat.
     await _tap(t, find.byType(BackButton));
-    await _tap(t, _tab('Agents'));
+    await _tap(t, find.byType(BackButton));
     await _tap(t, find.textContaining('e2e reply'));
 
     await _step(t, '6/6  The agent\'s terminal');

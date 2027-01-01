@@ -15,6 +15,12 @@
 	"place_done_title": "Done today",
 	"place_first_crewmate": "Create the first one",
 	"place_group_crewmates": "Crewmates",
+	"place_grow_computer": "Open its projects and agents here, as if they were on this one.",
+	"place_grow_phone": "Talk to your agents and answer what waits for you, from anywhere.",
+	"place_grow_phone_title": "Your phone",
+	"place_grow_server": "Your crewmates keep working there, day and night, with this computer off.",
+	"place_grow_server_title": "A crew server",
+	"place_grow_title": "Add to your Atlas",
 	"place_in_order": "Then, in order",
 	"place_invite_body": "A crewmate takes care of pull requests, CI or whatever you ask, also when you are not there.",
 	"place_message": "Message",
@@ -79,6 +85,7 @@
 			}
 		}
 	],
+	"place_worktrees_more": "Show {count} more",
 	"place_worktrees_remove_empty": "Remove the ones with nothing in them",
 	"place_worktrees_title": "Worktrees"
 }

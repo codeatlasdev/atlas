@@ -352,11 +352,11 @@
 		width: 9px;
 		height: 9px;
 		border-radius: 50%;
-		background: var(--ca-text-tertiary, var(--line));
+		background: var(--line);
 	}
 	.hud[data-tone="rec"] .dot,
 	.hud[data-tone="warn"] .dot {
-		background: var(--ca-semantic-danger, #ff453a);
+		background: #ff453a;
 	}
 	.hud[data-tone="ok"] .dot {
 		background: var(--ca-semantic-success);
@@ -439,7 +439,7 @@
 	}
 	.b.stop {
 		color: var(--ca-brand-contrast);
-		background: var(--ca-semantic-danger, #ff453a);
+		background: #ff453a;
 		box-shadow: none;
 	}
 	.b:disabled {
@@ -449,12 +449,12 @@
 	.b:focus-visible,
 	.x:focus-visible,
 	.handle:focus-visible {
-		outline: 2px solid var(--ca-accent, currentColor);
+		outline: 2px solid currentColor;
 		outline-offset: 1px;
 	}
 	.b.primary {
 		color: var(--ca-brand-contrast);
-		background: var(--ca-accent, var(--ca-semantic-success));
+		background: var(--ca-semantic-success);
 		box-shadow: none;
 	}
 	.est {
@@ -465,7 +465,7 @@
 	}
 	.hint {
 		margin: 0;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 		font-size: 10px;
 	}
 	/* A note is a whole sentence about a skipped option: it wraps (the window grows for it), it never ellipsizes. */
@@ -532,7 +532,7 @@
 		width: 10px;
 		margin-left: -5px;
 		border-radius: 4px;
-		background: var(--ca-accent, #ffd60a);
+		background: #ffd60a;
 		cursor: ew-resize;
 		touch-action: none;
 	}

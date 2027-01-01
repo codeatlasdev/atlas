@@ -1,7 +1,7 @@
 use super::directory::Row;
 use super::send::{limits, may_write};
 use super::store::Party;
-use super::wire::AgentMail;
+use super::wire::{AgentMail, WHYS};
 use super::*;
 
 fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
@@ -13,6 +13,7 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
         cwd: "/work/shop-cli".into(),
         state,
         now: "Fixing the login test".into(),
+        needs: None,
         level: 0,
         pane: Some("pane-1".into()),
         pty: Some(format!("pty-{key}")),
@@ -27,6 +28,7 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
 
 fn message(from: Party, to: &Row, state: State) -> Message {
     Message {
+        channel: None,
         id: "9f2c11aa".into(),
         client_id: None,
         from,
@@ -84,10 +86,11 @@ fn the_app_reads_what_hostd_sends() {
     assert_eq!(mail[0]["why"], "permission");
     assert_eq!(mail[4]["why"], "limit");
     assert!(mail[2].get("why").is_none());
-    let live =
-        serde_json::to_string_pretty(&json!({"mail": mail, "names": [claude.wire("k51q", false)]}))
-            .unwrap()
-            + "\n";
+    let live = serde_json::to_string_pretty(
+        &json!({"mail": mail, "names": [claude.wire("k51q", false)], "whys": WHYS}),
+    )
+    .unwrap()
+        + "\n";
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/desktop/src/lib/__fixtures__/agent-mail.json");
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
@@ -96,6 +99,38 @@ fn the_app_reads_what_hostd_sends() {
     let kept: Value =
         serde_json::from_str(&std::fs::read_to_string(&file).expect("UPDATE_FIXTURES=1")).unwrap();
     assert_eq!(kept, serde_json::from_str::<Value>(&live).unwrap());
+}
+
+#[test]
+fn each_cause_has_its_own_code() {
+    let from = Party {
+        name: "wt/claude".into(),
+        key: Some("pane:a:claude".into()),
+    };
+    let to = row("wt/omp", "pane:b:omp", "idle", false);
+    let why = |state: State, reason: Option<&str>, rows: &[Row]| {
+        let mut m = message(from.clone(), &to, state);
+        m.reason = reason.map(str::to_string);
+        AgentMail::of(&m, rows, false).why
+    };
+    let listed = std::slice::from_ref(&to);
+    for (reason, code) in [
+        ("more_power", "more_power"),
+        ("members", "members"),
+        ("failed", "failed"),
+        ("cancelled", "cancelled"),
+        ("chat.sign_in", "engine"),
+    ] {
+        assert_eq!(why(State::Refused, Some(reason), listed), Some(code));
+    }
+    for (reason, code) in [("unknown", "unknown"), ("taken", "taken")] {
+        assert_eq!(why(State::Waiting, Some(reason), listed), Some(code));
+    }
+    for (state, code) in [("off", "away"), ("paused", "paused"), ("unknown", "silent")] {
+        let rows = [row("wt/omp", "pane:b:omp", state, false)];
+        assert_eq!(why(State::Waiting, None, &rows), Some(code));
+    }
+    assert_eq!(why(State::Waiting, None, &[]), Some("silent"));
 }
 
 #[test]
@@ -139,9 +174,9 @@ fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
     let mut next = sent(&mut store, "a", "b", "hello", now - REPEAT_MS);
     next.id = "new".into();
     // Ten minutes later it is a new message.
-    assert_eq!(reason(limits(&store, &next, now)), None);
+    assert_eq!(reason(limits(&store, &next, now, false, false)), None);
     assert_eq!(
-        reason(limits(&store, &next, now - 1)),
+        reason(limits(&store, &next, now - 1, false, false)),
         Some("repeated".into())
     );
     // Both directions count for the pair, and another pair has its own count.
@@ -150,13 +185,19 @@ fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
         sent(&mut store, from, to, &format!("n{i}"), now - 1000 - i);
     }
     next.text = "one more".into();
-    assert_eq!(reason(limits(&store, &next, now)), Some("rate".into()));
+    assert_eq!(
+        reason(limits(&store, &next, now, false, false)),
+        Some("rate".into())
+    );
     let mut other = next.clone();
     other.to.key = Some("pane:c".into());
     other.to.name = "c".into();
-    assert_eq!(reason(limits(&store, &other, now)), None);
+    assert_eq!(reason(limits(&store, &other, now, false, false)), None);
     next.depth = DEPTH_MAX + 1;
-    assert_eq!(reason(limits(&store, &next, now)), Some("loop".into()));
+    assert_eq!(
+        reason(limits(&store, &next, now, false, false)),
+        Some("loop".into())
+    );
 }
 
 #[test]

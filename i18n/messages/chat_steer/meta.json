@@ -1,5 +1,11 @@
 {
 	"chat_steer_hint": "Line under the message box while the agent works and can be steered",
+	"chat_steer_later": {
+		"description": "Button beside Send while the agent works: the message waits for the end of the answer"
+	},
+	"chat_steer_later_about": {
+		"description": "Tooltip of the button After this answer; {key} is the shortcut"
+	},
 	"chat_steer_placeholder": "Placeholder of the message box while the agent works and Enter adds to the running reply",
 	"chat_steer_send": "Label of the send button while the agent works and can be steered"
 }

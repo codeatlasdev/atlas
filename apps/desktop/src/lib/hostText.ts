@@ -93,6 +93,18 @@ export function isHostFailure(e: unknown, message = messageOf(e)): boolean {
 	return classify(message) === "host";
 }
 
+/**
+ * The command a terminal host refused because it is older than the app (it does not have it), else empty. A coded
+ * rejection says so by `hostd.unknown_command`; a plain text (a path that carries no code) by serde's words.
+ */
+export function unknownCommand(e: unknown): string {
+	if (e instanceof Error && e.name === "HostError") {
+		const { code, args } = e as HostError;
+		return code === "hostd.unknown_command" ? (str(args.command) ?? "") : "";
+	}
+	return /unknown variant `(\w+)`/.exec(e instanceof Error ? e.message : (str(e) ?? ""))?.[1] ?? "";
+}
+
 /** hostd's own words for a program it could not start (an older hostd sends nothing else). */
 const NO_PROGRAM = /os error 2\b|no such file|ENOENT|cannot find the (?:file|path)|program not found/i;
 

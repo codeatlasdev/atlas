@@ -1,6 +1,6 @@
 <!--
-	What was said between the project's crewmates and the person or the person's agents, on the project's page: the same
-	records as the Agents' messages page. With `to`, the box that writes to one of them.
+	What was said, on the project's page, between the person, the person's agents of the project and its crewmates: the
+	same records as the Agents' messages page. With `to`, the box that writes to one of them.
 -->
 <script lang="ts">
 	import { Button, TextField, toast } from "@codeatlasdev/ui";

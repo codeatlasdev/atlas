@@ -42,7 +42,8 @@ mod events;
 #[cfg_attr(windows, path = "server/held_windows.rs")]
 #[cfg_attr(unix, path = "server/held.rs")]
 mod held;
-use agent_input::{agent_interrupt, agent_send};
+pub(crate) use agent_input::agent_interrupt;
+use agent_input::agent_send;
 mod start;
 #[cfg(unix)]
 use start::SPAWN_WAIT;
@@ -147,6 +148,9 @@ pub(crate) struct Hub {
     pub(crate) agents: Arc<crate::agents::AgentHub>,
     /// The computers this one reaches, and the open routes to them (`crate::computers`).
     pub(crate) computers: crate::computers::Computers,
+    /// One change of `folders.json` at a time.
+    pub(crate) folders: Mutex<()>,
+    pub(crate) channels: crate::channels::Channels,
     /// Atlas Mobile: identity, paired phones, pairing codes (`crate::mobile`).
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
     /// Crewmate runner: manages crewmate definitions, task queues, push/telegram delivery.
@@ -157,6 +161,8 @@ pub(crate) struct Hub {
         reason = "read by the chat commands, which `crate::chat` declares"
     )]
     pub(crate) chat: crate::chat::Chats,
+    /// One piece of a `pane_file_put` at a time.
+    pub(crate) pane_uploads: Mutex<()>,
     /// Messages between agents (`crate::mail`).
     pub(crate) mail: crate::mail::Mail,
     /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`). What is only true of a dedicated server
@@ -219,9 +225,12 @@ impl Hub {
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
             computers: crate::computers::Computers::load(dir),
+            folders: Default::default(),
+            channels: Default::default(),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
+            pane_uploads: Default::default(),
             mail: Default::default(),
             crew_host: true,
             local_crew: AtomicBool::new(false),
@@ -271,7 +280,7 @@ impl Hub {
         })
     }
 
-    fn info(&self) -> Value {
+    pub(crate) fn info(&self) -> Value {
         let all = self.sessions.lock();
         let mut info = json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -289,6 +298,12 @@ impl Hub {
             "hostname": hostname(),
             "computer": crate::computers::identity(self),
             "queued": self.queued(),
+            "limits": {
+                "crew_file_bytes": crate::crew::attachments::MAX_BYTES,
+                "crew_files": crate::crew::attachments::MAX_ATTACHMENTS,
+                "file_bytes": crate::uploads::FILE_MAX,
+                "files": crate::chat::IMAGES_MAX,
+            },
         });
         // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
         // tells the owner what to run.
@@ -603,6 +618,10 @@ pub(crate) fn hostname() -> String {
 /// How `serve` starts: fresh, or as the successor of a running daemon.
 #[derive(Debug, Clone, Default)]
 pub struct ServeOpts {
+    /// Tests: a folder of fake engines the project chats run instead of the installed ones (`<folder>/<agent>`, the
+    /// person's home `<folder>/home`).
+    #[cfg(test)]
+    pub(crate) chat_fakes: Option<PathBuf>,
     /// The old daemon's handoff socket (`atlas hostd --takeover <sock>`).
     pub takeover: Option<PathBuf>,
     /// Atlas Mobile without n0's public relays: direct addresses only (tests, a
@@ -893,9 +912,12 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
         computers: crate::computers::Computers::load(dir),
+        folders: Default::default(),
+        channels: Default::default(),
         mobile,
         crew,
         chat: Default::default(),
+        pane_uploads: Default::default(),
         mail: Default::default(),
         crew_host: opts.crew_host,
         local_crew: AtomicBool::new(lab.is_none() && crate::crew::place::hosted(dir)),
@@ -912,6 +934,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         care: care.clone(),
     });
     hub.chat.keep_in(held.chats_in());
+    #[cfg(test)]
+    if let Some(dir) = &opts.chat_fakes {
+        hub.chat.fake(dir.clone());
+    }
     // A lab is seeded from main before anything can ask it (the phone link below, the socket's accept loop), so its
     // first answer is never an empty list of agents. A failed seed is retried by `follow`, as after any drop.
     let lab_first = match &lab {
@@ -936,6 +962,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             .agent_push
             .clone()
             .unwrap_or_else(|| crate::agents::push::relay_sender(Arc::downgrade(&hub)));
+        let _ = hub.chat.push.set(send.clone());
         crate::agents::push::observe(&hub, send);
     }
     {
@@ -1605,6 +1632,8 @@ async fn answer(
         HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => crate::projects::remove_worktree(hub, &id).await,
         HostCmd::Computer(cmd) => crate::computers::command(hub, cmd, conn_id).await,
+        HostCmd::Folder(cmd) => crate::folders::handle(hub, cmd, &hub.origin_of(conn_id)),
+        HostCmd::Channel(cmd) => crate::channels::handle_conn(hub, cmd, conn_id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -1715,6 +1744,7 @@ async fn answer(
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewTaskUnblock { .. }
@@ -1769,11 +1799,9 @@ async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::handlers::secrets::handle(hub, cmd, &origin)
         }
+        cmd @ HostCmd::PaneFilePut { .. } => crate::pane_files::answer(hub, cmd).await,
         // A project chat's failures carry a code and the next step (`chat.*`).
-        HostCmd::Chat(cmd) => {
-            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
-            crate::chat::handle_coded(hub, cmd, &origin).await
-        }
+        HostCmd::Chat(cmd) => crate::chat::handle_conn(hub, cmd, conn_id).await,
         // The people of the server and their roles (`crew.member.*`), owner only.
         cmd @ (HostCmd::MemberList {}
         | HostCmd::MemberPrefs {}
@@ -1952,6 +1980,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MailList { .. }
         | HostCmd::MailRead { .. }
         | HostCmd::MailQuiet { .. }
+        | HostCmd::MailStop { .. }
         | HostCmd::MailCrewSees { .. }
         | HostCmd::MyWork { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
@@ -1974,6 +2003,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 .map_err(String::from)
         }
         HostCmd::AgentInterrupt { pane } => agent_interrupt(hub, &pane),
+        HostCmd::PaneFilePut { .. } => Err("handled by answer".into()),
         HostCmd::AgentLaunch {
             project,
             agent,
@@ -2126,17 +2156,15 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
-        HostCmd::Chat(cmd) => {
-            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
-            crate::chat::handle(hub, cmd, &origin).await
-        }
+        HostCmd::Chat(cmd) => crate::chat::handle_conn(hub, cmd, conn_id)
+            .await
+            .map_err(String::from),
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
                 .map_err(String::from)
         }
         crewmate @ (HostCmd::CrewmateList {}
         | HostCmd::CrewmateDelete { .. }
-        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateAttachment { .. }
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewAttention {}
@@ -2222,6 +2250,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         HostCmd::PtyAttach { .. }
         | HostCmd::PtyAttachRaw { .. }
         | HostCmd::Computer(_)
+        | HostCmd::Folder(_)
+        | HostCmd::Channel(_)
         | HostCmd::FsWatch { .. }
         | HostCmd::FsUnwatch { .. }
         | HostCmd::Shutdown {}
@@ -2241,6 +2271,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewValue { .. }

@@ -1,3 +1,4 @@
+import 'package:atlas_mobile/core/protocol/host_info.dart' show HostLimits;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -83,9 +84,10 @@ Future<PhotoSource?> askPhotoSource(
 String? takePicked(
   AppLocalizations l,
   List<PendingImage> images,
-  List<PickedImage> picked,
-) {
-  final r = addImages(l, images, picked);
+  List<PickedImage> picked, {
+  HostLimits limits = const HostLimits(),
+}) {
+  final r = addImages(l, images, picked, limits: limits);
   images
     ..clear()
     ..addAll(r.images);

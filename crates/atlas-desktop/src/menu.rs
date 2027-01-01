@@ -158,7 +158,7 @@ pub fn menu_dump(app: AppHandle) -> Value {
         "menuBar": bar.as_deref().map(live_json),
         "menuBarModel": crate::menu_model::menu_bar(tag, &keys),
         "tray": crate::tray::dump(&app, tag, &keys),
-        "dockPill": crate::dock::pill_menu(&crate::dock::DockPrefs::load(), tag),
+        "dockPill": crate::dock::bar_menu(&crate::dock::DockPrefs::load(), tag, None),
         "dockTitle": atlas_i18n::t_in!(tag, "native_tray_dock_window_title"),
     })
 }

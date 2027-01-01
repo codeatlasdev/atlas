@@ -15,7 +15,7 @@ export function newTerminal(id: string) {
 export async function newChat(id: string, host: string | null | undefined) {
 	shell.select(id);
 	if (host) await agents.launch(id, undefined, { ask: true });
-	else await (await import("#lib/projectChat/chats.svelte.ts")).openNew(id);
+	else ws.ask(id);
 }
 
 /** The first conversation of a project: the same as New agent in its "+". */

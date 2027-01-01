@@ -1,6 +1,6 @@
 {
 	"crew_resources_cores_from": "{cores} núcleos, definido por {source}",
-	"crew_resources_cpu_hint": "Núcleos que todos os agentes de um crewmate podem usar juntos. Vazio é sem limite: crewmates ocupados dividem a CPU por igual.",
+	"crew_resources_cpu_hint": "Núcleos para todos os agentes de um crewmate. Vazio: sem limite.",
 	"crew_resources_cpu_label": "Limite de CPU",
 	"crew_resources_crewmate_hint": "Limites próprios, o que vale para ele e o que ele já usou.",
 	"crew_resources_effective": "O que vale",
@@ -8,7 +8,7 @@
 	"crew_resources_heavy_label": "Tarefas pesadas",
 	"crew_resources_hide": "Ocultar",
 	"crew_resources_invalid": "Use apenas números. Vazio tira o limite.",
-	"crew_resources_io_hint": "Megabytes por segundo que um crewmate pode ler e escrever. Vazio é sem limite.",
+	"crew_resources_io_hint": "MB por segundo, leitura e escrita. Vazio: sem limite.",
 	"crew_resources_io_label": "Limite de disco",
 	"crew_resources_io_read": "Leitura MB/s",
 	"crew_resources_io_write": "Escrita MB/s",

@@ -31,7 +31,7 @@
 		border-radius: 9px;
 		font-size: 12.5px;
 		line-height: 1.45;
-		background: color-mix(in oklab, var(--ca-accent, currentColor) 8%, transparent);
+		background: color-mix(in oklab, var(--ca-brand-main) 8%, transparent);
 		box-shadow: inset 0 0 0 0.5px var(--ca-outline-subtle);
 	}
 	p {
@@ -41,7 +41,7 @@
 	.bug {
 		flex: none;
 		padding-top: 1px;
-		color: var(--ca-accent, currentColor);
+		color: var(--ca-brand-main);
 	}
 	.actions {
 		display: flex;

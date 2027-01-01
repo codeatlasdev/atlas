@@ -12,11 +12,14 @@
 		rows,
 		repoId,
 		empty = false,
+		root,
 	}: {
 		rows: OpenRow[];
 		repoId: string;
 		/** With nothing open, one line starts the first conversation. */
 		empty?: boolean;
+		/** The project whose folders these rows can go into. */
+		root?: string | undefined;
 	} = $props();
 
 	/** The order on screen while the pointer is over the list. */
@@ -32,11 +35,11 @@
 		onpointerenter={() => (frozen = ordered.map((r) => r.tab.id))}
 		onpointerleave={() => (frozen = null)}
 	>
-		{#each ordered as a (a.tab.id)}<WorkItem {a} twin={twins.has(a.name)} />{/each}
+		{#each ordered as a (a.tab.id)}<WorkItem {a} twin={twins.has(a.name)} {root} />{/each}
 	</div>
 {:else if empty}
 	<button class="start side-row" onclick={() => startConversation(repoId)}>
-		<MessageSquarePlus size={13} aria-hidden="true" />
+		<MessageSquarePlus size={14} aria-hidden="true" />
 		<span>{m.sidebar_work_start()}</span>
 	</button>
 {/if}

@@ -3,21 +3,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Asks for one line of text; `null` when dismissed.
-Future<String?> askText(BuildContext context, String label) =>
-    showDialog<String>(context: context, builder: (_) => AskDialog(label));
+Future<String?> askText(
+  BuildContext context,
+  String label, {
+  String initial = '',
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => AskDialog(label, initial: initial),
+);
 
 /// A one-field prompt; it owns its controller so the dialog's exit animation never
 /// paints a disposed one.
 class AskDialog extends StatefulWidget {
-  const AskDialog(this.label, {super.key});
+  const AskDialog(this.label, {super.key, this.initial = ''});
   final String label;
+  final String initial;
 
   @override
   State<AskDialog> createState() => _AskDialogState();
 }
 
 class _AskDialogState extends State<AskDialog> {
-  final _ctl = TextEditingController();
+  late final _ctl = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {

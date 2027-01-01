@@ -20,6 +20,8 @@
 
 	/** Fewer than this many empty copies are shown; more are folded behind their number. */
 	const FOLD_OVER = 4;
+	/** The ones with work in them: the latest this many, the rest behind their number. */
+	const USED_SHOWN = 6;
 	/** How long the list waits for git before it takes its order; what is unanswered counts as work. */
 	const WAIT_MS = 4000;
 
@@ -61,6 +63,7 @@
 
 	let archived = $state(false);
 	let unfolded = $state(false);
+	let allUsed = $state(false);
 	const hasArchived = $derived(copies.some((p) => ws.worktree(p.id)?.archived));
 	const shown = $derived(
 		copies
@@ -106,8 +109,14 @@
 	{:else}
 		{#if used.length}
 			<ul>
-				{#each used as p (p.id)}{@render line(p)}{/each}
+				{#each allUsed ? used : used.slice(0, USED_SHOWN) as p (p.id)}{@render line(p)}{/each}
 			</ul>
+			{#if used.length > USED_SHOWN}
+				<button class="fold" aria-expanded={allUsed} onclick={() => (allUsed = !allUsed)}>
+					<ChevronRight size={13} class="chev {allUsed ? 'open' : ''}" />
+					{allUsed ? m.chat_show_less() : m.place_worktrees_more({ count: used.length - USED_SHOWN })}
+				</button>
+			{/if}
 		{/if}
 		{#if spare.length}
 			<div class="spare">

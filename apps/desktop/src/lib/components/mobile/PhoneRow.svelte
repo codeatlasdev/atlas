@@ -4,7 +4,8 @@
 	 * unpair) sit in the row header; the permissions fold away under a one-line summary.
 	 */
 	import { Button, Collapsible, Dialog, DropdownMenu, DropdownMenuItem, TextField } from "@codeatlasdev/ui";
-	import { Ellipsis, Smartphone } from "@lucide/svelte";
+	import { Ellipsis, History, Pencil, Smartphone, Unplug } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import Row from "#lib/settings/Row.svelte";
@@ -126,19 +127,14 @@
 			<DropdownMenuItem onclick={() => (unpairing = true)}>{m.common_action_remove()}</DropdownMenuItem>
 		</DropdownMenu>
 	{:else}
-		<Button size="sm" variant="ghost" tone="neutral" onclick={openRename}>{m.common_action_rename()}</Button>
-		<Button
-			size="sm"
-			variant="ghost"
-			tone="neutral"
-			aria-expanded={showActivity}
+		<IconAction label={m.common_action_rename()} icon={Pencil} onclick={openRename} />
+		<IconAction
+			label={m.mobile_phone_row_activity()}
+			icon={History}
+			expanded={showActivity}
 			onclick={() => (showActivity = !showActivity)}
-		>
-			{m.mobile_phone_row_activity()}
-		</Button>
-		<Button size="sm" variant="ghost" tone="neutral" onclick={() => (unpairing = true)}>
-			{m.mobile_phone_row_unpair()}
-		</Button>
+		/>
+		<IconAction label={m.mobile_phone_row_unpair()} icon={Unplug} onclick={() => (unpairing = true)} />
 	{/if}
 	{#snippet below()}
 		<div class="access">
@@ -217,7 +213,7 @@
 		width: 9px;
 		height: 9px;
 		border-radius: 50%;
-		background: var(--ca-success-main, #30d158);
+		background: var(--ca-semantic-success);
 		box-shadow: 0 0 0 2px var(--ca-surface-raised);
 	}
 	.access {
@@ -236,7 +232,7 @@
 		color: var(--ca-text-primary);
 	}
 	.level[data-kind="full"] {
-		background: color-mix(in oklab, var(--ca-warning-main, #ff9f0a) 18%, transparent);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 18%, transparent);
 	}
 	.detail {
 		font-size: 12px;

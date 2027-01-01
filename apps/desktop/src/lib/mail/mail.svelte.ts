@@ -20,11 +20,26 @@ class Mail {
 	/** The side of the agents view on show; the notice over a terminal opens the messages. */
 	page = $state<"activity" | "messages">("activity");
 	#listening = false;
+	#answers: ((x: AgentMail) => void) | undefined;
+
+	/** Every message to the person, as it arrives and as it changes. */
+	onAnswer(told: (x: AgentMail) => void) {
+		this.#answers = told;
+	}
+
+	#toPerson(x: AgentMail) {
+		if (x.to === "person") this.#answers?.(x);
+	}
 
 	listen() {
 		if (this.#listening) return;
 		this.#listening = true;
-		void listen<{ ev?: string; on?: boolean; event?: string; mail?: AgentMail }>("host://event", (e) => {
+		void listen<{
+			ev?: string;
+			on?: boolean;
+			event?: string;
+			mail?: AgentMail;
+		}>("host://event", (e) => {
 			// The switch was pressed somewhere else (another window, the CLI).
 			if (e.payload.ev === "mail_quiet") return void (this.quiet = !!e.payload.on);
 			if (e.payload.event !== "agent_mail" || !e.payload.mail) return;
@@ -38,6 +53,15 @@ class Mail {
 		this.list = at < 0 ? [...this.list, x] : this.list.with(at, x);
 		// A name not listed yet: an agent that just appeared.
 		if (at < 0 && !this.names.some((n) => n.name === x.from || n.name === x.to)) void this.loadNames();
+		// hostd calls it delivered once it reaches this list: read it again to say that it did.
+		if (x.to === "person" && x.state === "waiting") void invoke("agent_mail").catch(() => {});
+		this.#toPerson(x);
+	}
+
+	/** This message was on screen. */
+	async seen(id: string) {
+		// Not said: it stays unread, and is said again the next time it is shown.
+		await invoke("agent_mail", { seen: [id] }).catch(() => {});
 	}
 
 	async load() {
@@ -49,6 +73,7 @@ class Mail {
 				this.loadNames(),
 			]);
 			this.list = dedupeBy(list, (x) => x.id);
+			for (const x of this.list) this.#toPerson(x);
 			this.quiet = quiet;
 			this.error = null;
 			this.ready = true;

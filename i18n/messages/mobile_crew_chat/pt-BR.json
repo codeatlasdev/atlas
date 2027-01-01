@@ -15,31 +15,12 @@
 	"mobile_crew_chat_attachments_over_mib": "{shown} passa de {value} MB",
 	"mobile_crew_chat_attachments_task_takes_at_most": "Uma tarefa aceita no máximo {maxAttachments} imagens: {shown} não foi adicionada",
 	"mobile_crew_chat_choose_action_choose_option": "Escolha uma opção",
-	"mobile_crew_chat_composer_attach": "Anexar imagem",
 	"mobile_crew_chat_composer_hint": "Mensagem",
 	"mobile_crew_chat_composer_hint_offline": "Sem conexão: fica na fila até voltar",
 	"mobile_crew_chat_composer_picker_failed": "Não foi possível abrir {source}: {error}",
 	"mobile_crew_chat_composer_send": "Enviar",
 	"mobile_crew_chat_composer_source_camera": "a câmera",
 	"mobile_crew_chat_composer_source_library": "a biblioteca de fotos",
-	"mobile_crew_chat_composer_tasks_queued": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma tarefa na fila",
-				"countExact=*, countPlural=one": "{count} tarefa na fila",
-				"countExact=*, countPlural=*": "{count} tarefas na fila"
-			}
-		}
-	],
 	"mobile_crew_chat_composer_too_many": "Uma tarefa aceita no máximo {count} imagens",
 	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Não foi possível ler a conversa",
 	"mobile_crew_chat_crewmate_chat_screen_history_shown": " · histórico exibido",
@@ -132,6 +113,5 @@
 	"mobile_crew_chat_trigger_github": "GitHub: {repo} ({events})",
 	"mobile_crew_chat_trigger_schedule": "Agenda: {cron}",
 	"mobile_crew_chat_trigger_service": "Serviço {service} ({on})",
-	"mobile_crew_chat_trigger_webhook": "Webhook",
-	"mobile_crew_chat_working_row_working": "{name} está trabalhando{elapsed}"
+	"mobile_crew_chat_trigger_webhook": "Webhook"
 }

@@ -86,6 +86,7 @@ pub(super) async fn prepare_task(
             return None;
         }
     };
+    super::start::record(hub, crewmate, task, &work_dir).await;
     // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
     let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     // A memory past the cap is moved down before the prompt tells the agent to read it (#1066).
@@ -148,7 +149,7 @@ pub(super) async fn prepare_task(
         &format!(
             "{beside}{profile}{}{}{commits}{secrets}{}{}{}{}{}",
             crate::mail::crewmates::prompt_line(hub, crewmate, task),
-            attachments::prompt_block(&staged),
+            attachments::prompt_block(&staged, &task.attachments),
             crate::crew::resources::prompt_note(
                 hub,
                 &crewmate.id,

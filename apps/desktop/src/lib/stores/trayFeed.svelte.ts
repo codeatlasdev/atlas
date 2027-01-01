@@ -115,7 +115,7 @@ function carryOut(a: TrayAction) {
 		case "open":
 			break;
 		case "settings":
-			updates.show();
+			updates.show(a.target);
 			break;
 		case "update":
 			updates.showWhatsNew();
@@ -147,6 +147,17 @@ function carryOut(a: TrayAction) {
 			} else ws.view = "agents";
 			break;
 		}
+		case "crewmate":
+			void import("#lib/crew/workspace/navigate.svelte.ts").then(({ crewNav }) =>
+				crewNav.openChat(a.hostKey, a.id),
+			);
+			break;
+		case "chat":
+			// Behind what the person looks at: they are talking to it in the dock.
+			void import("#lib/projectChat/chats.svelte.ts").then(({ showChat }) =>
+				showChat(a.worktreeId, a.agent, a.conversation, undefined, false),
+			);
+			break;
 		case "terminal":
 			ws.view = "worktree";
 			if (ws.selected) void ws.newTerminal(ws.selected.id);

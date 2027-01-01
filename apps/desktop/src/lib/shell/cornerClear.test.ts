@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { keepClearOfCorner, makeRoomForCorner } from "./cornerClear.ts";
+import { keepClearOfCorner, makeRoomForCorner, overBox } from "./cornerClear.ts";
 import { CORNER_ID, CORNER_MARGIN } from "./cornerStack.ts";
 
 const { corner } = await import("./corner.svelte.ts");
@@ -73,39 +73,102 @@ test("a button the column does not reach (a pane on the left, or higher up) move
 // Seen in the app on 2026-12-28: lifted above the message box, the column sat on the conversation and its cards. Real
 // geometry (what moves under the person) is the gallery's `moved-by-notice`; here is where the column is sent.
 /** A card of the corner, 94 tall and 320 wide, resting in the column. */
-function card() {
+function card(kind = "alert") {
 	const slot = document.createElement("div");
 	slot.setAttribute("data-corner-card", "c");
 	const body = document.createElement("div");
 	Object.defineProperties(slot, { offsetTop: { value: 0 }, offsetHeight: { value: 94 } });
 	Object.defineProperty(body, "offsetWidth", { value: 320 });
+	body.dataset.kind = kind;
 	slot.append(body);
 	column.append(slot);
 	return slot;
 }
-/** A chat pane from `left` to `right`, under a header 90 tall. */
-function pane(left, right = W) {
+/** A chat pane from `left` to `right`, under a header 90 tall, with a message box 100 tall at its end. */
+const BOX = 100;
+function pane(left, right = W, top = 90, bottom = H) {
 	const el = document.createElement("div");
-	el.getBoundingClientRect = () => ({ left, right, top: 90, bottom: H, width: right - left, height: H - 90 });
+	const rect = (top) => ({ left, right, top, bottom, width: right - left, height: bottom - top });
+	el.getBoundingClientRect = () => rect(top);
+	const floor = document.createElement("div");
+	floor.setAttribute("data-corner-floor", "");
+	floor.getBoundingClientRect = () => rect(bottom - BOX);
+	el.append(floor);
 	document.body.append(el);
 	return el;
 }
 const room = (el) => parseFloat(el.style.getPropertyValue("--corner-room")) || 0;
 const moved = () => window.dispatchEvent(new Event("resize"));
 
-test("cards that would cover a chat stand at its top, in a band of its own, and give it back", () => {
+// Reported 2026-12-31: with a chat open, notices left the bottom right for the top of the conversation.
+test("cards that would cover a chat stay at the bottom right, over its message box, in a band it gives back", () => {
 	const el = pane(300);
 	const action = makeRoomForCorner(el);
 	expect(room(el)).toBe(0);
 	const first = card();
 	moved();
-	expect(column.hasAttribute("data-corner-top")).toBe(true);
-	expect(column.style.getPropertyValue("--corner-top")).toBe("90px");
-	expect(room(el)).toBeGreaterThanOrEqual(CORNER_MARGIN + 94);
+	expect(cardBottom()).toBeGreaterThanOrEqual(BOX);
+	expect(cardBottom()).toBeLessThan(BOX + 30);
+	expect(room(el)).toBeGreaterThanOrEqual(94);
 	first.remove();
 	moved();
-	expect(column.hasAttribute("data-corner-top")).toBe(false);
+	expect(cardBottom()).toBe(CORNER_MARGIN);
 	expect(room(el)).toBe(0);
+	action.destroy();
+});
+
+test("a notice that leaves by itself stands over the message box and moves nothing of the conversation", () => {
+	const el = pane(300);
+	const action = makeRoomForCorner(el);
+	card("toast");
+	moved();
+	expect(cardBottom()).toBeGreaterThanOrEqual(BOX);
+	expect(room(el)).toBe(0);
+	action.destroy();
+});
+
+test("over a low chat under another one, the cards clear both message boxes", () => {
+	const upper = pane(300, W, 90, 640);
+	const lower = pane(300, W, 640, H);
+	const actions = [makeRoomForCorner(upper), makeRoomForCorner(lower)];
+	card();
+	moved();
+	expect(cardBottom()).toBeGreaterThanOrEqual(H - 640 + BOX);
+	expect(room(lower)).toBe(0);
+	expect(room(upper)).toBeGreaterThan(0);
+	for (const a of actions) a.destroy();
+});
+
+test("a list open over the message box is not under the cards, and the conversation keeps its height", () => {
+	const el = pane(300);
+	const action = makeRoomForCorner(el);
+	card();
+	moved();
+	const [stood, band] = [cardBottom(), room(el)];
+	const list = document.createElement("div");
+	list.getBoundingClientRect = () => ({
+		left: 300,
+		right: W,
+		top: 400,
+		bottom: H - BOX,
+		width: W - 300,
+		height: 300,
+	});
+	const close = overBox(list);
+	expect(cardBottom()).toBeGreaterThanOrEqual(H - 400);
+	expect(room(el)).toBe(band);
+	close();
+	expect(cardBottom()).toBe(stood);
+	action.destroy();
+});
+
+test("cards never leave the window for a message box that fills its pane", () => {
+	const el = pane(300, W, 90, H);
+	el.firstElementChild.getBoundingClientRect = el.getBoundingClientRect;
+	const action = makeRoomForCorner(el);
+	card();
+	moved();
+	expect(cardBottom() + 94).toBeLessThanOrEqual(H);
 	action.destroy();
 });
 
@@ -114,17 +177,16 @@ test("cards beside the centred conversation stay in the corner and cost it nothi
 	const el = pane(0, 2400);
 	card();
 	const action = makeRoomForCorner(el);
-	expect(column.hasAttribute("data-corner-top")).toBe(false);
+	expect(cardBottom()).toBe(CORNER_MARGIN);
 	expect(room(el)).toBe(0);
 	action.destroy();
 });
 
-test("in a split, the cards go over the chat on the corner's side and the one beside it keeps its height", () => {
+test("in a split, only the chat on the corner's side makes room", () => {
 	const left = pane(0, 600);
 	const right = pane(600);
 	card();
 	const actions = [makeRoomForCorner(left), makeRoomForCorner(right)];
-	expect(column.style.getPropertyValue("--corner-right")).toBe("0px");
 	expect(room(right)).toBeGreaterThan(0);
 	expect(room(left)).toBe(0);
 	for (const a of actions) a.destroy();

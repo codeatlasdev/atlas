@@ -10,7 +10,7 @@ import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/approval_banner.dart';
 import 'package:atlas_mobile/features/home/dashboard.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
@@ -86,6 +86,7 @@ Future<({GoRouter router, _Slow link})> _app(
   );
   link.delay = latency;
   if (!settled) return (router: router, link: link);
+  unawaited(router.push('/'));
   await settle(t);
   await settle(t);
   return (router: router, link: link);
@@ -150,7 +151,7 @@ void _expectNoOwnFade(FrameProbe p, String child, String parent) {
   }
 }
 
-final _chat = find.byType(AgentChatScreen);
+final _chat = find.byType(ChatScreen);
 
 /// The thread: the one reversed list (the crew rail above it is a horizontal one).
 final _chatList = find.descendant(
@@ -218,7 +219,10 @@ void main() {
       'a prompt the phone already knows about is on screen on the first frame, it does not push the thread when it arrives',
       (t) async {
         await _app(t, latency: const Duration(milliseconds: 100));
-        await t.tap(find.byIcon(Icons.notifications_rounded));
+        unawaited(
+          GoRouter.of(t.element(find.byType(HomeScreen, skipOffstage: false)))
+              .push<void>('/inbox'),
+        );
         await settle(t);
         final probe = FrameProbe(t, {
           'chat': _chat,
@@ -245,7 +249,10 @@ void main() {
       'a prompt that goes away or arrives while the chat is open glides: it never shoves the thread in one frame',
       (t) async {
         await _app(t, latency: const Duration(milliseconds: 100));
-        await t.tap(find.byIcon(Icons.notifications_rounded));
+        unawaited(
+          GoRouter.of(t.element(find.byType(HomeScreen, skipOffstage: false)))
+              .push<void>('/inbox'),
+        );
         await settle(t);
         await t.tap(find.byType(AttentionHero));
         await settle(t);
@@ -312,6 +319,7 @@ void main() {
         final probe = FrameProbe(t, {'scout': scout});
         await t.enterText(find.byType(TextField), 'hello there');
         await t.pump();
+        await t.pump(const Duration(seconds: 1));
         await t.tap(find.byIcon(Icons.arrow_upward_rounded));
         // The agent works for 2.6 s, then answers.
         await probe.record(
@@ -346,6 +354,7 @@ void main() {
         final probe = FrameProbe(t, {'chat': _chat});
         await t.enterText(find.byType(TextField), 'hello there');
         await t.pump();
+        await t.pump(const Duration(seconds: 1));
         await t.tap(find.byIcon(Icons.arrow_upward_rounded));
         await probe.record(
           const Duration(milliseconds: 4500),
@@ -362,7 +371,10 @@ void main() {
     'the terminal of an agent opens complete on its first frame: its strip, its body and its button never move or appear later',
     (t) async {
       await _app(t, latency: const Duration(milliseconds: 100));
-      await t.tap(find.byIcon(Icons.notifications_rounded));
+      unawaited(
+        GoRouter.of(t.element(find.byType(HomeScreen, skipOffstage: false)))
+            .push<void>('/inbox'),
+      );
       await settle(t);
       await t.tap(find.byType(AttentionHero));
       await settle(t);
@@ -378,6 +390,8 @@ void main() {
           matching: find.text('Waiting for you'),
         ),
       });
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await settle(t);
       await t.tap(find.byIcon(Icons.terminal));
       await probe.record(const Duration(milliseconds: 1500));
 
@@ -456,7 +470,10 @@ void main() {
       'hero': find.byType(AttentionHero),
       'row': find.byType(ActivityRow),
     });
-    await t.tap(find.byIcon(Icons.notifications_rounded));
+    unawaited(
+      GoRouter.of(t.element(find.byType(HomeScreen, skipOffstage: false)))
+          .push<void>('/inbox'),
+    );
     await probe.record(const Duration(milliseconds: 1200));
     // The page's own fade-in (the tab switch) is not the rows': a row that was already known has no fade of its
     // own and does not lift into place.

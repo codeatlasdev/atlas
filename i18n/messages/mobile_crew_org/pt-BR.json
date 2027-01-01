@@ -30,7 +30,7 @@
 	"mobile_crew_org_reports_to": "Reporta a {name}",
 	"mobile_crew_org_row_label": "{name}, {role}. {state}.",
 	"mobile_crew_org_state_archived": "Arquivado",
-	"mobile_crew_org_state_idle": "Ocioso",
+	"mobile_crew_org_state_idle": "Livre",
 	"mobile_crew_org_state_needs_you": "Esperando por você",
 	"mobile_crew_org_state_paused": "Pausado",
 	"mobile_crew_org_state_working": "Trabalhando",

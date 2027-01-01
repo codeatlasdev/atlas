@@ -52,6 +52,7 @@ afterAll(() => {
 });
 
 const { ws } = await import("./workspace.svelte.ts");
+const { restToAsk } = await import("./windows.ts");
 const { resetLayout } = await import("./workspaceRepair.ts");
 const { errors } = await import("#lib/errors/errors.svelte.ts");
 
@@ -75,6 +76,27 @@ test("select recreates the Panel as the only, first tab", () => {
 	expect(order()).toEqual(["services"]);
 	ws.select(W);
 	expect(order()).toEqual(["services"]);
+});
+
+// Seen in the real app on 2026-12-31: a new project opened on "No services yet", and the message box was nowhere.
+test("a project with nothing open has no tab in front: new, after its last tab is closed, and as the app opens", () => {
+	fresh();
+	expect(ws.focusedTab(W)).toBeUndefined();
+	const chat = ws.openTab(W, { kind: "chat", label: "a" });
+	const file = ws.openTab(W, { kind: "editor", label: "b", path: "b.ts" });
+	ws.closeTab(file.id);
+	expect(ws.focusedTab(W).id).toBe(chat.id);
+	ws.closeTab(chat.id);
+	expect(ws.focusedTab(W)).toBeUndefined();
+	// The Panel is a press away, and looking at the project again leaves it where the person put it.
+	ws.activate(ws.tabsIn(W).find((t) => t.kind === "services").id);
+	ws.select(W);
+	expect(ws.focusedTab(W).kind).toBe("services");
+	restToAsk(ws.doc);
+	expect(ws.focusedTab(W)).toBeUndefined();
+	const back = ws.openTab(W, { kind: "chat", label: "c" });
+	restToAsk(ws.doc);
+	expect(ws.focusedTab(W).id).toBe(back.id);
 });
 
 test("the Panel cannot be closed, even through close-all / close-others", () => {
@@ -433,7 +455,7 @@ test("a tab moves to another worktree with its terminal and that worktree is sel
 });
 
 // His pictures of 2026-12-31: a chat was "inside a worktree", and looking at another worktree hid it.
-test("the worktrees of a project share its tabs: looking at one brings its last tab in front, or the Panel", () => {
+test("the worktrees of a project share its tabs: looking at one brings its last tab in front, or none", () => {
 	fresh();
 	ws.doc.worktrees.push({ id: "w2", repoId: W, path: "/tmp/w2", name: "w2", isMain: false });
 	ws.doc.worktrees.push({ id: "w3", repoId: W, path: "/tmp/w3", name: "w3", isMain: false });
@@ -447,7 +469,16 @@ test("the worktrees of a project share its tabs: looking at one brings its last 
 	ws.select("w2");
 	expect(ws.focusedTab(W).id).toBe(a.id);
 	ws.select("w3");
-	expect(ws.focusedTab(W).kind).toBe("services");
+	expect(ws.focusedTab(W)).toBeUndefined();
+	// With the keys in the bottom dock, its terminal stays as it is.
+	const dock = ws.bottomGroup(W);
+	const term = ws.openTab("w2", { kind: "terminal", label: "t" }, dock.id);
+	ws.activate(b.id);
+	ws.activate(term.id);
+	ws.select("w3");
+	expect([ws.group(dock.id).activeTab, ws.focusedTab(W)]).toEqual([term.id, undefined]);
+	ws.closeTab(term.id);
+	delete ws.doc.bottomGroup[W];
 	expect(ws.doc.selected).toBe("w3");
 	expect(ws.tabsIn("w3")).toHaveLength(4);
 	ws.doc.worktrees.length -= 2;
@@ -531,7 +562,7 @@ test("the first look at a worktree after the windows were joined stays on it, an
 	ws.onLook = (id) => looked.push(id);
 	joined("work");
 	ws.select("w3");
-	expect([ws.doc.selected, looked, ws.focusedTab(W).kind]).toEqual(["w3", [], "services"]);
+	expect([ws.doc.selected, looked, ws.focusedTab(W)]).toEqual(["w3", [], undefined]);
 	joined("p1");
 	ws.select(W);
 	expect([ws.focusedTab(W).id, ws.tabsIn(W).map((t) => t.id)]).toEqual(["p1", ["p1", "work"]]);
@@ -669,4 +700,22 @@ test("a crewmate's terminal is not one of the person's", async () => {
 	];
 	await ws.syncPtys();
 	expect(Object.keys(ws.ptys)).toEqual(["mine"]);
+});
+
+test("a new chat is the screen that asks: no tab is made, those open stay, and the dock keeps its terminal", () => {
+	const kept = ws.openTab(W, { kind: "editor", label: "a.ts", path: "a.ts" });
+	const dock = ws.bottomGroup(W);
+	const term = ws.openTab(W, { kind: "terminal", label: "t" }, dock.id);
+	ws.activate(term.id);
+	const open = () => ws.doc.tabs.filter((t) => t.kind !== "services").length;
+	const [tabs, asked] = [open(), ws.asked];
+	ws.view = "agents";
+	ws.ask(W);
+	expect([ws.view, ws.focusedTab(W), open(), ws.asked]).toEqual(["worktree", undefined, tabs, asked + 1]);
+	expect(ws.group(dock.id).activeTab).toBe(term.id);
+	ws.activate(kept.id);
+	expect(ws.focusedTab(W).id).toBe(kept.id);
+	ws.closeTab(kept.id);
+	ws.closeTab(term.id);
+	delete ws.doc.bottomGroup[W];
 });

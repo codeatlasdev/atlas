@@ -1,7 +1,6 @@
 // Attachments by kind of agent, with and without what the computer says it can take; view-only phones; a crew
 // server behind a computer; an agent that ends while its chat is open; a crewmate made from a chat; questions.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

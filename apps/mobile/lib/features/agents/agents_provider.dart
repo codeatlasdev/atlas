@@ -72,7 +72,7 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
       devicePushEventsProvider(device),
       (_, next) => next.whenData((event) {
         if (early != null) {
-          early!.add(event);
+          early.add(event);
           return;
         }
         final map = {...?state.value};
@@ -95,7 +95,7 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
       final pane = m['pane_key'] as String?;
       if (pane != null) approvals[pane] = AgentApproval.fromJson(m);
     }
-    for (final event in early!) {
+    for (final event in early) {
       _apply(map, event);
     }
     early = null;

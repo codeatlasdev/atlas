@@ -18,7 +18,6 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/settings/settings_screen.dart';
-import 'package:atlas_mobile/l10n/app_localizations.dart';
 import 'package:atlas_mobile/main.dart';
 
 import 'support/demo_harness.dart';

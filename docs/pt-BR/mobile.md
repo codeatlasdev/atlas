@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: 644ecd3d42a324c958be0380d56d63a120649713
+source_sha: e72e3007ff47aa5af84964e74cbe4ed887d5f8f4
 translation: machine
 ---
 
@@ -412,6 +412,8 @@ Os testes de screenshot comparam com `apps/mobile/test/goldens/<os>/`: o Flutter
 Leva cerca de dois minutos, a maior parte no build do iOS. `bun run mobile:watch` (`--watch`) é o que serve para acompanhar: ele abre o Simulator.app no dispositivo de teste quando o app está compilado, pausa em cada etapa e a nomeia num banner sobre o app (1/6 pareamento … 6/6 o terminal do agente), a única opção que mostra uma janela; `--record <file.mov>` filma a tela do simulador, sem mostrar nada. `--keep` deixa o hostd, o diretório dele e o simulador no ar para você olhar; `--device "<model>"` escolhe o modelo do simulador (padrão iPhone 15 Pro). Só macOS com Xcode; não faz parte do `bun run check`.
 
 Android: `bun run mobile:e2e:android` / `bun run mobile:watch:android` (`--android`) rodam o mesmo teste num emulador `atlas-e2e` dedicado (o AVD dele é criado a partir da imagem Google APIs arm64 completa mais nova; os seus AVDs nunca são tocados), apagado a cada execução e iniciado sem janela, a menos que você acompanhe (um emulador não pode ser mostrado depois de um início sem interface, então `--watch` o mostra desde o começo). Ele alcança o loopback do computador como `10.0.2.2`. Precisa do Android SDK e dos targets Android do Rust (`rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android`). O `flutter test` recebe `--timeout 5m`, então uma etapa travada falha com uma mensagem.
+
+**Só o cliente, sem emulador.** `bun run mobile:client` (`scripts/mobile-client-e2e.ts`) roda os providers reais do app e a crate iroh nativa dele em `flutter test` neste computador (`apps/mobile/test_e2e/`), contra um `atlas hostd` real numa home própria em `/tmp`. Os chats são o `claude` real contra um modelo servido pelo script: sem login e sem chamada paga. Ele confere que três chats feitos como o desktop os faz (livre, trabalhando, esperando uma aprovação) aparecem na lista e imprime a mediana e o pior tempo, em 20 execuções (`--runs`), da conexão à primeira lista, para um agente novo e uma mudança de estado aparecerem, do envio à leitura, e da volta depois de 5 s de silêncio, de um reinício do hostd e de 60 s em segundo plano. Precisa do `claude` no `PATH`; `ATLAS_BIN` usa um `atlas` já compilado em vez de compilar. Não cobre um computador que muda de endereço: com relays e descoberta desligados não há como encontrá-lo.
 
 ## Versões (testers primeiro, depois as lojas)
 

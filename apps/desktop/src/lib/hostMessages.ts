@@ -247,6 +247,18 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_approval_stale();
 		case "crew.approval.input_unseen":
 			return m.hostd_wire_approval_input_unseen();
+		case "pane.crewmate":
+			return m.hostd_wire_pane_crewmate();
+		case "pane.ended":
+			return m.hostd_wire_pane_ended();
+		case "crew.attachment.too_big": {
+			const name = s("name");
+			return name === undefined || typeof args.max_bytes !== "number"
+				? undefined
+				: m.chat_file_too_big({ name, mb: Math.floor(args.max_bytes / (1024 * 1024)) });
+		}
+		case "crew.attachment.too_many":
+			return typeof args.max === "number" ? m.chat_file_too_many({ count: args.max }) : undefined;
 		case "crew.crewmate.archived":
 			return m.hostd_wire_crewmate_archived();
 		case "crew.voice.off":

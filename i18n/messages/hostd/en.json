@@ -117,6 +117,8 @@
 	"hostd_wire_org_policy_bound": "This team has policy rules or a budget. Change this on the desktop.",
 	"hostd_wire_org_self": "A crewmate cannot report to itself.",
 	"hostd_wire_org_too_deep": "A chain of managers is at most {max} long.",
+	"hostd_wire_pane_crewmate": "This terminal is a crewmate's. Send the file in its chat.",
+	"hostd_wire_pane_ended": "No agent is running in this terminal.",
 	"hostd_wire_part_off": "This part of the terminal host is off. Terminals keep working; see atlas hostd --check.",
 	"hostd_wire_project_folder_outside": "{path} is outside this crewmate's own directory. A crewmate that runs as its own user can only work in a git project or in a folder inside its own directory: give it a git URL instead.",
 	"hostd_wire_recruit_engine_failed": "{engine} could not answer for the crewmate this time. Check that it is signed in on the crew server.",

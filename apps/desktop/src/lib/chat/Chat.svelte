@@ -252,7 +252,7 @@
 		<div class="drop" role="status">
 			<Paperclip size={22} aria-hidden="true" />
 			<b>{m.chat_file_drop()}</b>
-			<span>{composer.nolinks ?? m.chat_file_drop_hint()}</span>
+			<span>{composer.nolinks ?? (composer.carries ? m.chat_file_carried() : m.chat_file_drop_hint())}</span>
 		</div>
 	{/if}
 	{#if turns.length}

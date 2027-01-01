@@ -45,10 +45,13 @@
 			{/each}
 		</div>
 	{/if}
-	{#if said.files.length}
+	{#if said.files.length || sent.files?.length}
 		<div class="images">
 			{#each chips(said.files) as file (file.path)}
 				<FileChip {...file} onopen={files?.openAny} />
+			{/each}
+			{#each sent.files ?? [] as name, i (i)}
+				<FileChip path={name} {name} />
 			{/each}
 		</div>
 	{/if}

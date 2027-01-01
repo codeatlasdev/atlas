@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { b64bytes } from "#lib/b64.ts";
 import { sniff } from "#lib/crew/attachments.ts";
 import { host, hostCall } from "#lib/host.ts";
+import { m } from "#lib/i18n/m.ts";
 import { baseName } from "#lib/openPath.ts";
 
 /** The most hostd keeps of one picture (`chat/pictures.rs`); a larger one is linked as any other file. */
@@ -24,23 +25,35 @@ export const exists = (path: string) =>
 		() => false,
 	);
 
+async function readWhole(path: string, size: number, type: string): Promise<File> {
+	const parts: BlobPart[] = [];
+	for (let offset = 0; offset < size;) {
+		const { data } = await hostCall<{ data: string }>("fs_read", { path, max: PIECE, offset });
+		const bytes = b64bytes(data);
+		// It was cut short meanwhile.
+		if (!bytes.length) break;
+		parts.push(bytes as Uint8Array<ArrayBuffer>);
+		offset += bytes.length;
+	}
+	return new File(parts, baseName(path), { type });
+}
+
+/** The file at `path` with its contents. Throws, in words, when it is none (a folder) or is over `max` bytes: that is never read. */
+export async function fileAt(path: string, max: number): Promise<File> {
+	const stat = await host.fsStat(path);
+	if (stat.kind !== "file") throw new Error(m.chat_wire_bad_file());
+	if (stat.size > max)
+		throw new Error(m.chat_file_too_big({ name: baseName(path), mb: Math.floor(max / (1024 * 1024)) }));
+	return readWhole(path, stat.size, "");
+}
+
 /** The picture at `path`, by its bytes and not its name; `undefined` for anything else. */
 export async function pictureAt(path: string): Promise<File | undefined> {
 	try {
 		const stat = await host.fsStat(path);
 		if (stat.kind !== "file" || stat.size > PICTURE_MAX) return;
 		const type = sniff(b64bytes((await host.fsRead(path, 16)).data));
-		if (!type) return;
-		const parts: BlobPart[] = [];
-		for (let offset = 0; offset < stat.size;) {
-			const { data } = await hostCall<{ data: string }>("fs_read", { path, max: PIECE, offset });
-			const bytes = b64bytes(data);
-			// It was cut short meanwhile.
-			if (!bytes.length) break;
-			parts.push(bytes as Uint8Array<ArrayBuffer>);
-			offset += bytes.length;
-		}
-		return new File(parts, baseName(path), { type });
+		return type ? await readWhole(path, stat.size, type) : undefined;
 	} catch {
 		// Not readable: it is linked, and whoever opens it says why.
 	}

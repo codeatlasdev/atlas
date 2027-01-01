@@ -558,9 +558,14 @@ export class ChatState {
 		this.box?.focus();
 	}
 
-	/** Pictures for the box from the picker or a paste: of the new ones, those that pass; each refusal is a toast. */
+	/** Whether the open crewmate's server takes files that are no pictures (an older one refuses them). */
+	get takesFiles(): boolean {
+		return crew.servers.find((s) => s.key === crew.selected?.hostKey)?.filesCap === true;
+	}
+
+	/** Files for the box from the picker or a paste: of the new ones, those that pass; each refusal is a toast. */
 	async accept(files: File[], held: Attachment[]): Promise<Attachment[]> {
-		const r = await addImages(held.map(toImage), files);
+		const r = await addImages(held.map(toImage), files, this.takesFiles);
 		for (const msg of r.errors) toast.error(msg);
 		return r.images.slice(held.length).map(toAttachment);
 	}

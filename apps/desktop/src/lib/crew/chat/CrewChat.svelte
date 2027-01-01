@@ -66,6 +66,8 @@
 	import TurnAfter from "./TurnAfter.svelte";
 	import TurnBefore from "./TurnBefore.svelte";
 	import { answeredText, createTurns } from "./turns.ts";
+	import { isPicture, MAX_BYTES } from "#lib/crew/attachments.ts";
+	import { fileAt } from "#lib/chat/reach.ts";
 	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import "./chat.css";
 
@@ -141,7 +143,10 @@
 				state: p.state,
 				error:
 					p.state === "sending" && updating ? m.crew_chat_waits_for_update({ server: updating }) : p.error,
-				pictures: p.images.map((image, n) => ({ ...image, hash: `${p.id}/${n}`, origin: "person" })),
+				pictures: p.images
+					.map((image, n) => ({ ...image, hash: `${p.id}/${n}`, origin: "person" }))
+					.filter((image) => isPicture(image.mime)),
+				files: p.images.filter((image) => !isPicture(image.mime)).map((image) => image.name),
 			})),
 			(t) => ({
 				// A person outside the crew is always named, on a server with one person too (#1317).
@@ -377,7 +382,9 @@
 		pills,
 		above,
 		accept: (files, held) => chat.accept(files, held),
-		nolinks: m.chat_file_only_pictures(),
+		...(chat.takesFiles
+			? { carries: (path: string) => fileAt(path, MAX_BYTES) }
+			: { nolinks: m.chat_file_only_pictures() }),
 		onkey: (e) => mic.keys(e),
 		ondraft: (draft) => {
 			untrack(() => chat.dictation.draftChanged(draft.text));

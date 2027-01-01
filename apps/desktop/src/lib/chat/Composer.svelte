@@ -82,6 +82,7 @@
 		oninput,
 		accept = asDataUrls,
 		nolinks,
+		carries,
 		onfile,
 		ondraft,
 		says,
@@ -145,6 +146,8 @@
 		accept?: ((files: File[], held: Attachment[]) => Promise<Attachment[]>) | undefined;
 		/** Why a file of this computer that is no picture cannot be sent from here. Absent: it is linked where it is. */
 		nolinks?: string | undefined;
+		/** Reads the file at a path of this computer: where a message takes the contents of any file, never its path. */
+		carries?: ((path: string) => Promise<File>) | undefined;
 		/** Opens a linked file. */
 		onfile?: ((path: string) => void) | undefined;
 		/** The draft, whenever it changes: a place that keeps it elsewhere. */
@@ -368,6 +371,12 @@
 	export const link = (paths: readonly string[], there = false) => reads(() => linkedTo(paths, there));
 	async function linkedTo(paths: readonly string[], there: boolean) {
 		const of = key;
+		if (carries) {
+			const read = await Promise.all(
+				paths.map((path) => carries(path).catch((e) => void toast.error(errText(e)))),
+			);
+			return attached(read.filter((file) => file !== undefined));
+		}
 		const read = await Promise.all(
 			paths.map(async (path) => ({ path, picture: takesPictures ? await pictureAt(path) : undefined })),
 		);

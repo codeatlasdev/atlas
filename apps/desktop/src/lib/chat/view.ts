@@ -57,6 +57,8 @@ export interface Sent {
 	at?: number;
 	/** The pictures sent with it. */
 	images?: PictureRef[];
+	/** The names of the other files whose contents went with it. */
+	files?: string[];
 	/** Delivery, for a message the engine has not taken yet. `read` is not shown. */
 	state?: "sending" | "queued" | "read" | "failed" | "unknown" | "waiting_trust";
 	/** The turn's live line already says it waits: the bubble does not say it again. */

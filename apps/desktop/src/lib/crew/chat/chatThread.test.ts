@@ -10,10 +10,19 @@ let gate: PromiseWithResolvers<unknown> | undefined;
 const calls: string[] = [];
 /** The prompts that reached hostd's `crewmate_task`. */
 const sent: string[] = [];
+/** What went with each of them. */
+const attached = [];
+const disk = {
+	"/d/notes.csv": { kind: "file", size: 3, mtime: 1 },
+	"/d/big.bin": { kind: "file", size: 6 << 20, mtime: 1 },
+};
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args?: { prompt?: string } }) => {
 		calls.push(a.cmd);
+		if (a.cmd === "fs_stat") return disk[a.args.path] ?? { kind: "dir", size: 0, mtime: 1 };
+		if (a.cmd === "fs_read") return { data: btoa("a,b"), truncated: false };
 		if (a.cmd === "crewmate_task") {
+			attached.push(a.args.attachments);
 			sent.push(a.args?.prompt ?? "");
 			return gate ? gate.promise : Promise.reject(new Error("offline"));
 		}
@@ -188,6 +197,38 @@ describe("an empty thread", () => {
 		expect(target.querySelector("[aria-busy=true]")).not.toBeNull();
 		expect(target.querySelector(".starter")).toBeNull();
 		expect(text(target)).not.toContain("Hi, I'm");
+	});
+});
+
+describe("a file for a crewmate", () => {
+	const chip = (t) => [...t.querySelectorAll(".file .name")].map((n) => n.textContent);
+
+	test("goes with its contents, by its name in the box and in the thread; a folder and one too large are refused before", async () => {
+		crew.servers[0].filesCap = true;
+		gate = Promise.withResolvers();
+		attached.length = 0;
+		const { target, chat } = setup();
+		await until(() => chat.box);
+		await chat.box.link(["/d/big.bin", "/d", "/d/notes.csv"]);
+		await settle();
+		expect(chip(target)).toEqual(["notes.csv"]);
+		await chat.box.write("read it");
+		target.querySelector('button[aria-label="Send"]').click();
+		await until(() => attached.length);
+		expect(attached[0]).toEqual([
+			{ name: "notes.csv", mime: "application/octet-stream", data_b64: btoa("a,b") },
+		]);
+		await settle();
+		expect(chip(target.querySelector(".sent"))).toEqual(["notes.csv"]);
+	});
+
+	test("is not taken by a server that only takes pictures, and no path is sent in its place", async () => {
+		const { target, chat } = setup();
+		await until(() => chat.box);
+		await chat.box.link(["/d/notes.csv"]);
+		await settle();
+		expect(chip(target)).toEqual([]);
+		expect(chat.box.read().value).toBe("");
 	});
 });
 

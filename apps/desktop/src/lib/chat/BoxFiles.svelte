@@ -20,28 +20,33 @@
 		onclosed: () => void;
 	} = $props();
 
+	const remove = (image: Attachment) => (images = images.filter((x) => x.id !== image.id));
 	/** The picture open large. */
 	let seeing = $state<Attachment>();
 </script>
 
 <div class="images">
 	{#each images as image (image.id)}
-		<span class="thumb">
-			<button
-				type="button"
-				class="see"
-				aria-label={m.chat_file_preview({ name: image.name })}
-				title={image.name}
-				onclick={() => (seeing = image)}><img src={image.url || undefined} alt={image.name} /></button
-			>
-			<button
-				type="button"
-				class="off"
-				aria-label={m.chat_remove_image()}
-				title={m.chat_remove_image()}
-				onclick={() => (images = images.filter((x) => x.id !== image.id))}><X size={11} /></button
-			>
-		</span>
+		{#if image.url && !image.url.startsWith("data:image/")}
+			<FileChip path={image.name} name={image.name} onremove={() => remove(image)} />
+		{:else}
+			<span class="thumb">
+				<button
+					type="button"
+					class="see"
+					aria-label={m.chat_file_preview({ name: image.name })}
+					title={image.name}
+					onclick={() => (seeing = image)}><img src={image.url || undefined} alt={image.name} /></button
+				>
+				<button
+					type="button"
+					class="off"
+					aria-label={m.chat_remove_image()}
+					title={m.chat_remove_image()}
+					onclick={() => remove(image)}><X size={11} /></button
+				>
+			</span>
+		{/if}
 	{/each}
 	{#each chips(linked) as file (file.path)}
 		<FileChip {...file} {onopen} onremove={() => (linked = linked.filter((path) => path !== file.path))} />

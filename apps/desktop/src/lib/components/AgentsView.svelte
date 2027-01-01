@@ -18,11 +18,9 @@
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
-	import { agentStateLabel } from "#lib/agentState.ts";
 
 	/** `all` = no filter (the kit Select has no empty value). */
 	let repo = $state("all");
-	let stateFilter = $state<AgentState | "all">("all");
 
 	const columns = $derived<{ title: string; states: AgentState[] }[]>([
 		{ title: m.crew_chat_header_needs_you(), states: ["blocked", "waiting"] },
@@ -32,12 +30,11 @@
 	]);
 
 	const all = $derived(openAgents());
-	const kept = (repoId: string | undefined, state: string) =>
-		(repo === "all" || repoId === repo) && (stateFilter === "all" || state === stateFilter);
-	const shown = $derived(all.filter((a) => kept(a.repoId, a.state)));
+	const kept = (repoId: string | undefined) => repo === "all" || repoId === repo;
+	const shown = $derived(all.filter((a) => kept(a.repoId)));
 	const working = $derived(all.filter((a) => a.state === "working").length);
 	const past = $derived(
-		pastSessions(ws.doc.feed, all).filter((e) => kept(ws.worktree(e.worktreeId)?.repoId, e.state)),
+		pastSessions(ws.doc.feed, all).filter((e) => kept(ws.worktree(e.worktreeId)?.repoId)),
 	);
 	/** Closed while agents are open: what is over is not what the person came for. */
 	let history = $state<boolean>();
@@ -79,7 +76,7 @@
 	{#if all.length}
 		<span class="sub">{m.workbench_agents_summary({ working, total: all.length })}</span>
 	{/if}
-	{#if all.length || past.length || mail.list.length || mail.page === "messages" || repo !== "all" || stateFilter !== "all"}
+	{#if all.length || past.length || mail.list.length || mail.page === "messages" || repo !== "all"}
 		<div class="filters">
 			<SegmentedControl
 				size="sm"
@@ -91,7 +88,7 @@
 				]}
 				onchange={(v) => (mail.page = v as "activity" | "messages")}
 			/>
-			{#if mail.page === "activity"}
+			{#if mail.page === "activity" && repos.length > 1}
 				<Select
 					size="sm"
 					value={repo}
@@ -100,18 +97,6 @@
 						...repos.map((r) => ({ value: r.id, label: r.name })),
 					]}
 					onchange={(v) => (repo = v)}
-				/>
-				<Select
-					size="sm"
-					value={stateFilter}
-					options={[
-						{ value: "all", label: m.workbench_agents_all_states() },
-						...(["working", "waiting", "blocked", "done", "idle"] as const).map((s) => ({
-							value: s,
-							label: agentStateLabel(s),
-						})),
-					]}
-					onchange={(v) => (stateFilter = v as AgentState | "all")}
 				/>
 			{/if}
 		</div>
@@ -135,7 +120,7 @@
 			{/snippet}
 			{#snippet actions()}
 				{#if filtered}
-					<button class="start" onclick={() => ((repo = "all"), (stateFilter = "all"))}>
+					<button class="start" onclick={() => (repo = "all")}>
 						{m.workbench_agents_clear_filters()}
 					</button>
 				{:else if !store.projects.length}
@@ -159,7 +144,7 @@
 {#if mail.page === "messages"}
 	<Lazy load={() => import("#lib/mail/AgentsTalk.svelte")} props={{}} />
 {:else if !all.length && !past.length}
-	{@const filtered = repo !== "all" || stateFilter !== "all"}
+	{@const filtered = repo !== "all"}
 	{@render none(filtered ? m.workbench_agents_feed_no_match() : m.workbench_agents_none_title(), filtered)}
 {:else}
 	<div class="list">
@@ -170,11 +155,12 @@
 					<h2>{col.title} <span>{items.length}</span></h2>
 					{#each items as a (a.tab.id)}
 						<button class="line" onclick={() => showTab(a.tab)}>
-							<AgentGlyph state={a.state} />
-							<AgentLogo agent={a.agent} size={16} />
-							<span class="who"><b>{a.name}</b><small>{where(a.at, a.branch, a.unsure)}</small></span>
-							<span class="said">{a.said}</span>
-							<span class="time">{age(a.since)}</span>
+							<span class="face"><AgentLogo agent={a.agent} size={22} /><AgentGlyph state={a.state} /></span>
+							<span class="who">
+								<b>{a.name}</b>
+								<span class="said">{a.said || where(a.at, a.branch, a.unsure)}</span>
+							</span>
+							<span class="time" title={where(a.at, a.branch, a.unsure)}>{age(a.since)}</span>
 						</button>
 					{/each}
 				</section>
@@ -197,10 +183,13 @@
 						onclick={() => openPlace(e)}
 					>
 						<!-- It is over: a spinner would say it still works. -->
-						<AgentGlyph state={e.state === "done" ? "done" : "idle"} />
-						<AgentLogo agent={e.agent} size={13} />
-						<span class="who">{where(e.worktreeId)}</span>
-						<span class="said">{plain(e.text ?? "")}</span>
+						<span class="face">
+							<AgentLogo agent={e.agent} size={18} />
+							<AgentGlyph state={e.state === "done" ? "done" : "idle"} />
+						</span>
+						<span class="who">
+							<span class="said">{plain(e.text ?? "") || where(e.worktreeId)}</span>
+						</span>
 						<span class="time">{dateTime(e.ts, { dateStyle: "short", timeStyle: "short" })}</span>
 					</button>
 				{/each}
@@ -272,85 +261,91 @@
 		font-size: 11px;
 		color: inherit;
 	}
-	section {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		min-width: 0;
-	}
 	h2 {
+		margin: 0 0 2px;
+		padding: 0 12px;
 		font-size: 12px;
-		font-weight: 650;
-		color: var(--ca-text-secondary);
-		margin: 0 0 4px;
-	}
-	h2 span {
+		font-weight: 600;
 		color: var(--ca-text-secondary);
 	}
 	.list {
 		flex: 1;
 		overflow: auto;
-		padding: 0 14px 16px;
+		padding: 8px max(8px, calc(50% - 400px)) 24px;
 		font-variant-numeric: tabular-nums;
 	}
-	.list section {
-		gap: 0;
-		margin-bottom: 14px;
-	}
-	.list h2 {
-		padding: 0 8px;
+	section {
+		min-width: 0;
+		margin-bottom: 20px;
 	}
 	.line {
-		display: grid;
-		grid-template-columns: 14px 16px minmax(0, 2fr) minmax(0, 3fr) 3.5em;
+		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 14px;
 		width: 100%;
-		min-height: 44px;
-		padding: 4px 8px;
+		min-height: 60px;
+		padding: 8px 12px;
 		border: 0;
-		border-radius: 8px;
+		border-radius: 14px;
 		background: none;
 		font: inherit;
-		font-size: 13px;
 		color: inherit;
 		text-align: left;
-		transition: background 120ms ease-out;
 	}
 	.line:hover:not(:disabled) {
 		background: var(--ca-action-hover);
 	}
 	.line.past {
-		grid-template-columns: 14px 16px minmax(0, 2fr) minmax(0, 3fr) 9em;
-		min-height: 30px;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
+		min-height: 44px;
+	}
+	.face {
+		position: relative;
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		background: var(--atlas-glass);
+		box-shadow: inset 0 1px 0 var(--atlas-light);
+	}
+	.past .face {
+		width: 32px;
+		height: 32px;
+	}
+	/* On the face's edge, over a ring of the page. */
+	.face > :global(.g) {
+		position: absolute;
+		right: -3px;
+		bottom: -3px;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: var(--ca-surface-base);
 	}
 	.who {
 		display: flex;
+		flex: 1;
 		flex-direction: column;
+		gap: 2px;
 		min-width: 0;
 	}
-	.who,
-	.who > *,
-	.said {
+	.who > * {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.who b {
+		font-size: 14px;
 		font-weight: 600;
 	}
-	.who small,
-	.said,
-	.time {
-		font-size: 11.5px;
+	.said {
+		font-size: 13px;
 		color: var(--ca-text-secondary);
 	}
-	.said {
-		font-size: 12px;
-	}
 	.time {
-		text-align: end;
+		flex: none;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
 	}
 </style>

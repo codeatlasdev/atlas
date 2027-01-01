@@ -260,8 +260,14 @@ class Workspace {
 		const last = this.mru(id).find((tab) => own.some((t) => t.id === tab)) ?? own.at(-1)?.id;
 		if (last) return this.activate(last);
 		// Nothing of its own is open: no tab in front, which is the screen that asks what to work on.
-		const g = this.focusedGroup(id);
-		if (g) g.activeTab = null;
+		const home = this.home(id);
+		const focused = this.focusedGroup(id);
+		// The bottom dock keeps its terminal: the message box is for the panes above it.
+		const g =
+			focused?.id === this.doc.bottomGroup[home] ? this.group(leaves(this.doc.layouts[home]!)[0]) : focused;
+		if (!g) return;
+		g.activeTab = null;
+		this.doc.focusedGroup[home] = g.id;
 	}
 
 	#look(id: string) {

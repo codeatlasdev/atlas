@@ -470,6 +470,15 @@ test("the worktrees of a project share its tabs: looking at one brings its last 
 	expect(ws.focusedTab(W).id).toBe(a.id);
 	ws.select("w3");
 	expect(ws.focusedTab(W)).toBeUndefined();
+	// With the keys in the bottom dock, its terminal stays as it is.
+	const dock = ws.bottomGroup(W);
+	const term = ws.openTab("w2", { kind: "terminal", label: "t" }, dock.id);
+	ws.activate(b.id);
+	ws.activate(term.id);
+	ws.select("w3");
+	expect([ws.group(dock.id).activeTab, ws.focusedTab(W)]).toEqual([term.id, undefined]);
+	ws.closeTab(term.id);
+	delete ws.doc.bottomGroup[W];
 	expect(ws.doc.selected).toBe("w3");
 	expect(ws.tabsIn("w3")).toHaveLength(4);
 	ws.doc.worktrees.length -= 2;
@@ -553,7 +562,7 @@ test("the first look at a worktree after the windows were joined stays on it, an
 	ws.onLook = (id) => looked.push(id);
 	joined("work");
 	ws.select("w3");
-	expect([ws.doc.selected, looked, ws.focusedTab(W).kind]).toEqual(["w3", [], "services"]);
+	expect([ws.doc.selected, looked, ws.focusedTab(W)]).toEqual(["w3", [], undefined]);
 	joined("p1");
 	ws.select(W);
 	expect([ws.focusedTab(W).id, ws.tabsIn(W).map((t) => t.id)]).toEqual(["p1", ["p1", "work"]]);

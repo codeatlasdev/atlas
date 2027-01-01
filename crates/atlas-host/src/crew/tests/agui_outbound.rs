@@ -1478,37 +1478,13 @@ async fn dropped(rig: &Rig, why: &str, within: Duration) -> bool {
     false
 }
 
-// A client that stops reading holds a stream for no longer than a write may take: the write gives up, the stream is
-// dropped and audited, and the place is free. (The limits are 200 ms here, 30 s in production, and the connection's send
-// buffer is small so the write blocks at once.)
-#[tokio::test(flavor = "multi_thread")]
-async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
-    use crate::crew::agui::serve::TEST_LIMITS;
-    TEST_LIMITS.set(Some((
-        Duration::from_millis(200),
-        Duration::from_secs(3600),
-        4096,
-    )));
-    let rig = Rig::new().await;
-    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
-    let (task, watch) = held_watch(&rig).await;
-    let sock = tokio::net::TcpSocket::new_v4().unwrap();
-    sock.set_recv_buffer_size(1024).unwrap();
-    let mut s = sock.connect(rig.addr.parse().unwrap()).await.unwrap();
-    let body = watch.to_string();
-    let req = format!(
-        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
-        rig.path(),
-        body.len()
-    );
-    s.write_all(req.as_bytes()).await.unwrap();
-    // The stream is open; the client reads nothing from here on, and the task does a great deal.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    for i in 0..4000 {
+/// The task uses `n` tools.
+async fn did(rig: &Rig, task: &str, n: usize) {
+    for i in 0..n {
         rig.hub.crew.runs.emit(
             &rig.hub,
             &rig.id,
-            &task.id,
+            task,
             crate::engine_events::RunEvent::ToolStarted {
                 parent: None,
                 verb: None,
@@ -1522,6 +1498,50 @@ async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
         if i % 10 == 0 {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
+    }
+}
+
+// A client that stops reading holds a stream for no longer than a write may take: the write gives up, the stream is
+// dropped and audited, and the place is free. (The limits are 200 ms here, 30 s in production, and the connection's send
+// buffer is small so the write blocks at once.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
+    stops_reading(false).await;
+}
+
+// The same while the stream still repeats what happened before the client came: also dropped for the write, and audited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_stops_reading_the_replay_is_dropped_and_audited() {
+    stops_reading(true).await;
+}
+
+async fn stops_reading(the_replay: bool) {
+    use crate::crew::agui::serve::TEST_LIMITS;
+    TEST_LIMITS.set(Some((
+        Duration::from_millis(200),
+        Duration::from_secs(3600),
+        4096,
+    )));
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let (task, watch) = held_watch(&rig).await;
+    if the_replay {
+        did(&rig, &task.id, 4000).await;
+    }
+    let sock = tokio::net::TcpSocket::new_v4().unwrap();
+    sock.set_recv_buffer_size(1024).unwrap();
+    let mut s = sock.connect(rig.addr.parse().unwrap()).await.unwrap();
+    let body = watch.to_string();
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
+        rig.path(),
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    // The stream is open; the client reads nothing from here on, and the task does a great deal.
+    if !the_replay {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        did(&rig, &task.id, 4000).await;
     }
     let ok = dropped(&rig, "write", Duration::from_secs(5)).await;
     let all = rig

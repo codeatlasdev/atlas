@@ -59,7 +59,7 @@
 	}
 </script>
 
-<div class="welcome" data-testid={testId(w.phase)} data-phase={w.phase}>
+<div class="welcome" data-ground data-testid={testId(w.phase)} data-phase={w.phase}>
 	<div class="picture" aria-hidden="true"></div>
 	<main>
 		{#key w.phase}

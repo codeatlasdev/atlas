@@ -285,6 +285,46 @@ html.ground-holes .space-wash {
 	transition: background var(--dur-slow) var(--ease);
 }
 
+/* The ground of every screen: the land of the Atlas mark as contour lines, and a light in the theme's color from the top.
+   Still, painted once, under the content and under no text's own surface. `data-ground` is for a screen that paints its
+   own background; terminals and editors stay plain. */
+.content,
+[data-ground] {
+	isolation: isolate;
+}
+:is(.content, .space-layer > .ground, [data-ground])::before,
+:is(.content, .space-layer > .ground, [data-ground])::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+}
+:is(.content, .space-layer > .ground, [data-ground])::before {
+	background: var(--ca-brand-main);
+	opacity: 0.13;
+	mask:
+		url("#lib/assets/contours.svg") center / cover no-repeat,
+		linear-gradient(200deg, #000 5%, rgb(0 0 0 / 0.35) 55%, rgb(0 0 0 / 0.2));
+	mask-composite: intersect;
+}
+:is(.content, .space-layer > .ground, [data-ground])::after {
+	background:
+		radial-gradient(
+			70% 55% at 88% -8%,
+			color-mix(in oklab, var(--ca-brand-main) 15%, transparent),
+			transparent 75%
+		),
+		radial-gradient(
+			55% 45% at 8% 108%,
+			color-mix(in oklab, var(--ca-brand-main) 9%, transparent),
+			transparent 75%
+		);
+}
+html.ground-holes .content::before,
+html.ground-holes .content::after {
+	display: none;
+}
 /* The page area. Space switches are a full-width pager inside it (routes/(app)/SpacePager.svelte,
    lib/shell/pager.ts): layers slide, nothing fades or remounts. `.space-view` itself only moves
    for the Back/Forward nudge (gestures.ts writes `transform`; releasing clears it and it springs back). */

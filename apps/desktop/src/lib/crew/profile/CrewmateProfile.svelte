@@ -159,6 +159,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
+	data-ground
 	class="profile crewmate-settings"
 	aria-label={crewmate ? m.crew_profile_title({ name: crewmate.name }) : undefined}
 	onkeydown={keydown}
@@ -280,6 +281,7 @@
 
 <style>
 	.profile {
+		position: relative;
 		flex: 1;
 		min-height: 0;
 		display: flex;

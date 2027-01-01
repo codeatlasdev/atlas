@@ -66,7 +66,7 @@
 	const FLIP_MS = reducedMotion ? 0 : 200;
 </script>
 
-<div class="board-wrap">
+<div class="board-wrap" data-ground>
 	<ViewHeader>
 		{#snippet start()}<h2>{m.crew_workspace_view_bar_board()}</h2>{/snippet}
 	</ViewHeader>
@@ -160,6 +160,7 @@
 
 <style>
 	.board-wrap {
+		position: relative;
 		min-width: 0;
 		flex: 1;
 		min-height: 0;

@@ -114,7 +114,6 @@
 </script>
 
 <div class="new-chat" data-chat>
-	<div class="land" aria-hidden="true"></div>
 	<div class="top"><SessionPicker from={{ worktreeId }} self="" bind:open={picking} /></div>
 	<StartTitle />
 	<div class="box">
@@ -171,22 +170,6 @@
 		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
-	}
-	/* Still, in the theme's own color, and gone before the words begin to need the ground to themselves. */
-	.land {
-		position: absolute;
-		inset: 0 0 auto;
-		height: min(62%, 560px);
-		background: var(--ca-brand-main);
-		opacity: 0.16;
-		mask:
-			url("#lib/assets/contours.svg") center / cover no-repeat,
-			linear-gradient(to bottom, #000 10%, transparent 95%);
-		mask-composite: intersect;
-		pointer-events: none;
-	}
-	.new-chat > :global(:not(.land)) {
-		position: relative;
 	}
 	.top {
 		display: flex;

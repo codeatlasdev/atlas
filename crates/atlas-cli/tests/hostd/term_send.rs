@@ -89,10 +89,8 @@ impl Rig {
         let Some(own) = caller else {
             let mut c = Command::new(BIN);
             c.args(["term", "send", pty, text, "--enter", "--json"]);
-            for k in atlas_core::agents::agent_markers().chain(["ATLAS_PTY_ID"]) {
-                c.env_remove(k);
-            }
-            c.envs(self.home.iter().map(|(k, v)| (*k, v)))
+            c.env_remove("ATLAS_PTY_ID")
+                .envs(self.home.iter().map(|(k, v)| (*k, v)))
                 .env(paths::DIR_ENV, self.dir())
                 .stdin(Stdio::null());
             let o = c.output().unwrap();

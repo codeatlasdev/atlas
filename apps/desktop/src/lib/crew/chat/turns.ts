@@ -3,6 +3,7 @@
  * what its events say (`crew.runs`). Each fact has one owner: the task owns where it stands and what was answered, the
  * events own what was done. A server without run events still gets a thread, from the task's own steps. Pure.
  */
+import { isPicture } from "#lib/crew/attachments.ts";
 import type { ApprovalItem, Item, MessageItem, ToolItem, Turn } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Sent, TurnInput } from "#lib/chat/view.ts";
@@ -22,6 +23,7 @@ export interface Sending {
 	state: "sending" | "failed";
 	error?: string;
 	pictures?: PictureRef[];
+	files?: string[];
 }
 
 export interface CrewContext {
@@ -193,9 +195,12 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 	};
 }
 
-export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
-	const images = (task.attachments ?? [])
-		.filter((a) => a.source !== "agent")
+/** What the person gave with the task: pictures to look at, and the names of the other files. */
+function given(task: CrewmateTask) {
+	const theirs = (task.attachments ?? []).filter((a) => a.source !== "agent");
+	const files = theirs.filter((a) => !isPicture(a.mime)).map((a) => a.name);
+	const images = theirs
+		.filter((a) => isPicture(a.mime))
 		.map((a) => ({
 			hash: `${task.id}/${a.name}`,
 			name: a.name,
@@ -203,6 +208,11 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 			bytes: a.bytes_len,
 			origin: "person",
 		}));
+	return { files, images };
+}
+
+export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
+	const { files, images } = given(task);
 	const { stage, note } = heldBy(task);
 	const updating =
 		task.state === "queued" && ctx.updating
@@ -214,6 +224,7 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 		at: task.ts,
 		...(ctx.author ? { author: ctx.author } : {}),
 		...(images.length ? { images } : {}),
+		...(files.length ? { files } : {}),
 		...(task.state === "queued" ? { state: "queued" as const } : {}),
 		...(error ? { error } : {}),
 	};
@@ -330,6 +341,7 @@ export function createTurns() {
 						...(author ? { author } : {}),
 						...(p.error ? { error: p.error } : {}),
 						...(p.pictures?.length ? { images: p.pictures } : {}),
+						...(p.files?.length ? { files: p.files } : {}),
 					},
 				},
 				turn: undefined,

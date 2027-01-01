@@ -766,7 +766,7 @@ async function speaking(reply, timing = quick) {
 	return flow;
 }
 
-test("with the server's engine the next bubble is the crewmate's own words, and the request carries the whole conversation", async () => {
+test("with the server's engine the crewmate's own words are a message, the step keeps its question, and the request carries the whole conversation", async () => {
 	crew.servers = CAP_SERVER();
 	turn = () => ({ say: "Reviewing PRs, nice. What should I call myself?", engine: "omp", model: "m" });
 	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, quick);
@@ -774,11 +774,15 @@ test("with the server's engine the next bubble is the crewmate's own words, and 
 	await inLocale("pt-BR", () => flow.answer({ option: "review" }));
 
 	expect(flow.question.step).toBe("name");
-	expect(flow.question.text, "the engine's say replaces the canned question").toBe(
-		"Reviewing PRs, nice. What should I call myself?",
+	expect(flow.question.text, "the step keeps its question, in the app's language").toBe(
+		"E como você quer me chamar?",
 	);
+	expect(flow.messages.at(-1)).toEqual({
+		kind: "crewmate",
+		text: "Reviewing PRs, nice. What should I call myself?",
+	});
 	expect(flow.question.chips, "the chips of the step still show under it").toHaveLength(3);
-	expect(flow.messages, "no canned reaction next to the engine's words").toHaveLength(2);
+	expect(flow.messages, "no canned reaction next to the engine's words").toHaveLength(3);
 
 	const [req] = sent("crew_recruit_turn");
 	expect(req.args).toMatchObject({ host: HOST, agent: "omp", locale: "pt-BR", asking: "name" });
@@ -791,7 +795,7 @@ test("with the server's engine the next bubble is the crewmate's own words, and 
 	expect(req.args.history[1].text, "the bubble the person sees").toBe("Review every PR");
 	expect(req.args, "the vibe is gone from the contract").not.toHaveProperty("vibe");
 
-	// The next turn sees the engine's own bubble in the history, and the question it asks is the one on screen.
+	// The next turn sees the engine's own bubble in the history.
 	turn = () => ({ say: "Nami it is. Pick a look.", engine: "omp", model: "m" });
 	await flow.answer({ text: "Nami" });
 	const [, second] = sent("crew_recruit_turn");
@@ -824,7 +828,8 @@ test("a name the engine gives that is taken or over 40 characters is ignored, an
 		const flow = await speaking(() => ({ say: "What is my name?", name, engine: "omp", model: "m" }));
 		expect(flow.draft.name, name).toBe("");
 		expect(flow.question.step, name).toBe("name");
-		expect(flow.question.text).toBe("What is my name?");
+		expect(flow.question.text).toBe(NAME_QUESTION);
+		expect(flow.messages.at(-1).text).toBe("What is my name?");
 	}
 });
 

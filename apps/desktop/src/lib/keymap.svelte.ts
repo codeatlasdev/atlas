@@ -20,7 +20,8 @@ import {
 import { termTakesKey } from "#lib/stores/termFocus.svelte.ts";
 
 /** What fills the main column (`lib/shell/surface.ts`). The sidebar is there with every one of them. */
-export type Surface = "projects" | "agents" | "project" | "waiting" | "computers" | "crew" | "file";
+export type Surface =
+	"projects" | "agents" | "project" | "waiting" | "computers" | "crew" | "file" | "channel";
 
 /** Every surface, the workbench alone, and the two that hold a file editor. */
 export const IDE: readonly Surface[] = [
@@ -31,6 +32,7 @@ export const IDE: readonly Surface[] = [
 	"computers",
 	"crew",
 	"file",
+	"channel",
 ];
 export const PROJECTS: readonly Surface[] = ["projects"];
 export const EDITORS: readonly Surface[] = ["projects", "file"];

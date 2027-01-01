@@ -127,6 +127,7 @@ pub(super) async fn gate_success(
             repo: repo.as_deref(),
             result: &result,
             commands: &commands,
+            start: task.work_start.as_ref(),
             allowed: &allowed,
         },
         api.as_ref(),
@@ -369,6 +370,8 @@ fn retry(hub: &Hub, crewmate: &Crewmate, task: &mut Task, card: &Card) {
     task.spoken = String::new();
     task.finished_at = None;
     task.started_at = None;
+    // It ran already: a start taken now would leave out what it did.
+    task.work_start.get_or_insert_default();
     task.answer = None;
     task.review = None;
     let _ = persist(hub, &crewmate.id, task);

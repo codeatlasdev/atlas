@@ -1,10 +1,8 @@
 /**
- * Edge-peek intent for a hidden sidebar (Arc). Pure: the caller owns timers and the clock.
+ * Edge-peek intent for a hidden sidebar at the window's left edge (Arc). Pure: the caller owns timers and the clock.
  *
- * - Open: the pointer must dwell in the hot zone for `openDelay(edge)`, except a fast flick into the left
- *   edge (speed ≥ `FLICK_SPEED` px/ms) which opens at once. The right edge is next to the scrollbar of the
- *   last pane: it has a zone that ends before the content (the window padding is 8 px), a longer dwell and
- *   no flick, so reaching for a scrollbar never brings the panel.
+ * - Open: the pointer must dwell in the hot zone for `OPEN_DELAY`, except a fast flick into the edge
+ *   (speed ≥ `FLICK_SPEED` px/ms) which opens at once.
  * - Close: once out of the panel, a grace of `CLOSE_DELAY`. The "inside" region is wider than the
  *   one that opens it (panel width + `HYSTERESIS`), so the pointer skimming the panel border does
  *   not flicker it.
@@ -15,31 +13,16 @@
  * band, which the page may not even see, so a person who pushes the pointer to the edge rests a few px short of it.
  */
 export const HOT_ZONE = 12;
-export const RIGHT_HOT_ZONE = 6;
 export const OPEN_DELAY = 60;
-export const RIGHT_OPEN_DELAY = 180;
 export const CLOSE_DELAY = 250;
 export const HYSTERESIS = 24;
 export const FLICK_SPEED = 1.2;
 
-export type Edge = "left" | "right";
-
-/** Distance of `x` from the `edge` of a window `width` wide (0 = on the edge, grows inward). */
-function depthFrom(edge: Edge, x: number, width: number): number {
-	return edge === "left" ? x : width - x;
-}
-
-/** Is a pointer at `x` inside the hot zone of `edge` in a window `width` wide? */
-export function inHotZone(edge: Edge, x: number, width: number): boolean {
-	return depthFrom(edge, x, width) <= (edge === "left" ? HOT_ZONE : RIGHT_HOT_ZONE);
-}
-
-export const openDelay = (edge: Edge) => (edge === "left" ? OPEN_DELAY : RIGHT_OPEN_DELAY);
+/** Is a pointer at `x` inside the hot zone? */
+export const inHotZone = (x: number): boolean => x <= HOT_ZONE;
 
 /** Is `x` over the open panel (`size` px wide, plus `slack` so its border does not flicker)? */
-export function inPanel(edge: Edge, x: number, width: number, size: number, slack = HYSTERESIS): boolean {
-	return depthFrom(edge, x, width) <= size + slack;
-}
+export const inPanel = (x: number, size: number, slack = HYSTERESIS): boolean => x <= size + slack;
 
 export type PeekEvent =
 	| {
@@ -95,11 +78,11 @@ export interface PeekRegion {
 	over: boolean;
 }
 
-export function regionOf(edge: Edge, x: number, width: number, size: number, open: boolean): PeekRegion {
+export function regionOf(x: number, size: number, open: boolean): PeekRegion {
 	return {
-		hot: inHotZone(edge, x, width),
+		hot: inHotZone(x),
 		// Hysteresis: an open panel keeps the pointer for `size + HYSTERESIS`; a closed one only reports "over" in the zone.
-		over: open ? inPanel(edge, x, width, size) : false,
+		over: open ? inPanel(x, size) : false,
 	};
 }
 

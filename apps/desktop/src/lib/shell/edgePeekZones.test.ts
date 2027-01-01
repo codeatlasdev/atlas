@@ -72,14 +72,14 @@ afterEach(() => {
 afterAll(stopNativeSwipe);
 
 /** The app's shape: the sidebar (`space` zone) lives inside the peek panel, the tab group sits behind it. */
-async function app(edge: "left" | "right" = "left") {
+async function app() {
 	await initNativeSwipe();
 	const children = createRawSnippet(() => ({ render: () => `<aside class="sidebar"></aside>` }));
-	cmp = mount(EdgePeek, { target: document.body, props: { edge, size: 260, label: "Sidebar", children } });
+	cmp = mount(EdgePeek, { target: document.body, props: { size: 260, label: "Sidebar", children } });
 	flushSync();
 	const panel = document.querySelector<HTMLElement>(".peek-panel")!;
 	const aside = panel.querySelector<HTMLElement>(".sidebar")!;
-	box(aside, edge === "left" ? 0 : 940, 260);
+	box(aside, 0, 260);
 	const tabs = document.createElement("div");
 	box(tabs, 0, 1200);
 	document.body.append(tabs);
@@ -130,17 +130,6 @@ test("closing the peek re-pushes again and the space zone is gone", async () => 
 	expect(zonesOf()).toEqual(["tab"]);
 });
 
-test("the right dock peek re-pushes too", async () => {
-	const panel = await app("right");
-	const before = pushes.length;
-	await hover(1199);
-	await run(200); // the right edge dwells longer (peek.ts)
-	expect(panel.dataset.state).toBe("open");
-	await run(200);
-	expect(pushes.length).toBeGreaterThan(before);
-	expect(zonesOf()).toContain("space");
-});
-
 // Regression: with a modal open (Settings, a Dialog, the palette) a pointer at the window edge still slid the peek
 // panel in underneath the dialog. The kit announces every layer change as `layerchange` on `document`
 // (`detail.modal`, the contract modalOpen.ts and kitOverlays.test.ts pin); an edge peek must follow it: never open
@@ -168,11 +157,11 @@ test("the pointer at the edge does not open the peek while a modal is open", asy
 });
 
 test("a flick into the edge (open-now) does not open the peek behind a modal either", async () => {
-	const panel = await app("right");
+	const panel = await app();
 	layers("modal");
-	window.dispatchEvent(new PointerEvent("pointermove", { clientX: 1100, buttons: 0 }));
+	window.dispatchEvent(new PointerEvent("pointermove", { clientX: 100, buttons: 0 }));
 	await run(20);
-	window.dispatchEvent(new PointerEvent("pointermove", { clientX: 1199, buttons: 0 }));
+	window.dispatchEvent(new PointerEvent("pointermove", { clientX: 1, buttons: 0 }));
 	await run(20);
 	await run(100);
 	expect(panel.dataset.state).not.toBe("open");

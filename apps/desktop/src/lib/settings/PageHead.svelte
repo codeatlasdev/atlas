@@ -13,13 +13,13 @@
 	}
 	.phead h2 {
 		margin: 0;
-		font-size: 20px;
+		font-size: 16px;
 		font-weight: 650;
 		letter-spacing: -0.015em;
 		color: var(--ca-text-primary);
 	}
 	.phead p {
-		margin: 4px 0 0;
+		margin: 2px 0 0;
 		max-width: 72ch;
 		font-size: 13px;
 		line-height: 1.5;

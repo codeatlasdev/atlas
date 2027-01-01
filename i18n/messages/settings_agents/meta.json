@@ -1,7 +1,5 @@
 {
 	"settings_agents_agent_add_agent": "Button in Settings > Agents, custom agents group: saves the agent typed in the form above it.",
-	"settings_agents_agent_approval_ask": "Option of the Tool approval switch in Settings > Agents: the agent waits for the person's OK. Must match the word used in settings_agents_agent_approval_description.",
-	"settings_agents_agent_approval_auto": "Option of the Tool approval switch in Settings > Agents: the agent never asks. Must match the word used in settings_agents_agent_approval_description.",
 	"settings_agents_agent_approval_description": "Help line of the Tool approval row in Settings > Agents. Explains the two options of the switch by their names, so it must name them as settings_agents_agent_approval_ask and settings_agents_agent_approval_auto do.",
 	"settings_agents_agent_args_description": "Help line of the extra-arguments row of one installed agent in Settings > Agents. {label} is the agent's name (Claude Code, Codex...). The flag in the example is literal.",
 	"settings_agents_agent_args_label": "Label and accessible name of the extra-arguments field of one installed agent in Settings > Agents. {label} is the agent's name.",

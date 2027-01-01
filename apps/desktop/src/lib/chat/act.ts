@@ -1,6 +1,6 @@
 /**
- * Owns: what a held call is about to do, named only from what the call really holds (a push, a file change, a deletion,
- * a web address, a plan). Anything else is its command or input as it is. Pure.
+ * Owns: what a held call is about to do, named only from what the call really holds (a push, a file read or changed, a
+ * deletion, a web address, a plan). Anything else is its command or input as it is. Pure.
  */
 import { shellWords } from "./shell.ts";
 import { categoryOf } from "./tools.ts";
@@ -22,6 +22,7 @@ export type Act =
 	| { kind: "run"; command: string }
 	| { kind: "files"; changes: Change[] }
 	| { kind: "web"; host: string; url: string }
+	| { kind: "read"; path: string; full: string }
 	| { kind: "plan"; text: string }
 	| { kind: "other"; tool: string; detail: string };
 
@@ -110,6 +111,11 @@ const replaced = (e: Raw) => [
 	...marked(e.new_string ?? e.new_text ?? e.newText, "+"),
 ];
 
+/** The one file a call is about, under the name each engine gives it. */
+const PATH_KEYS = ["file_path", "path", "notebook_path", "filePath"];
+const pathKey = (input: Raw) => PATH_KEYS.find((k) => str(input[k]));
+const pathOf = (input: Raw) => str(input[pathKey(input) ?? ""]);
+
 /** The files a call changes, when its input says which and how. */
 function changes(tool: string, input: Raw, cwd: string): Change[] {
 	// codex: one entry per file, each with its own diff.
@@ -129,7 +135,7 @@ function changes(tool: string, input: Raw, cwd: string): Change[] {
 				} satisfies Change,
 			];
 		});
-	const full = str(input.file_path) ?? str(input.path) ?? str(input.notebook_path) ?? str(input.filePath);
+	const full = pathOf(input);
 	if (!full) return [];
 	const edits = Array.isArray(input.edits) ? (input.edits as Raw[]) : [input];
 	const lines = edits.flatMap(replaced);
@@ -166,6 +172,8 @@ export function actOf(call: {
 		const found = changes(call.tool, input, call.cwd ?? "");
 		if (found.length) return { kind: "files", changes: found };
 	}
+	const file = category === "read" ? pathOf(input) : undefined;
+	if (file) return { kind: "read", full: file, path: inside(file, call.cwd ?? "") };
 	const url = category === "web" ? str(input.url) : undefined;
 	if (url && URL.canParse(url) && new URL(url).host) return { kind: "web", url, host: new URL(url).host };
 	const detail =
@@ -182,7 +190,7 @@ const firstKey = (input: Raw, keys: readonly string[]) => keys.find((k) => input
 function drawn(act: Act, input: Raw): (string | undefined)[] {
 	if (act.kind === "files") {
 		if (Array.isArray(input.changes)) return ["changes"];
-		const path = ["file_path", "path", "notebook_path", "filePath"].find((k) => str(input[k]));
+		const path = pathKey(input);
 		const edits = Array.isArray(input.edits);
 		const old = edits ? "edits" : firstKey(input, ["old_string", "old_text", "oldText"]);
 		const now = edits ? "edits" : firstKey(input, ["new_string", "new_text", "newText"]);
@@ -191,6 +199,7 @@ function drawn(act: Act, input: Raw): (string | undefined)[] {
 		return [path, old, now, whole, "replace_all"];
 	}
 	if (act.kind === "web") return ["url"];
+	if (act.kind === "read") return [pathKey(input)];
 	if (act.kind === "plan") return ["plan", "planFilePath"];
 	// The engine's own words about its command change nothing in what runs.
 	if (act.kind !== "other") return ["command", "description"];

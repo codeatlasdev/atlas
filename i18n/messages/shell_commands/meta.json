@@ -146,7 +146,6 @@
 	"shell_commands_toggle_project_panel": {
 		"description": "Command name in the palette, the shortcut list and the native menu: shows or hides the Files tab of the left side."
 	},
-	"shell_commands_toggle_right_sidebar": "Command palette and shortcut list entry that pins or hides the right sidebar.",
 	"shell_commands_toggle_sidebar": "Command palette and shortcut list entry that shows or hides the left sidebar.",
 	"shell_commands_toggle_terminal_panel": {
 		"description": "Command name in the palette, the shortcut list and the native menu: shows, focuses or hides the terminal at the bottom."

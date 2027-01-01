@@ -61,6 +61,8 @@
 	"crew_news_nothing_you_typed_is_lost_when_you_look_try": "Type a note on an approval card, open the board and come back.",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_title": "One conversation per issue, pull request or chat",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Open a crewmate's settings, set Conversation to One conversation per issue or chat, then ask it about two different issues: each keeps its own conversation.",
+	"crew_news_one_way_to_talk_title": "One way to talk",
+	"crew_news_one_way_to_talk_try": "Open New crewmate and answer the questions with A, B, C or D.",
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_title": "People outside the crew talk to a crewmate through an app, each under their own identity",
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_try": "In Crew settings, turn the AG-UI endpoint on and create a token with **For end users**; call it twice with two different `end_user` ids: each person gets a thread of their own, and the team sees \"<name> (via <token name>)\" on the task.",
 	"crew_news_people_with_a_role_on_one_server_title": "People with a role on one server",

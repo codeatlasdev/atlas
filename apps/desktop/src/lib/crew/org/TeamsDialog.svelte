@@ -171,7 +171,12 @@
 			/>
 			<div class="actions">
 				<span class="hint">{mission.length}/{MAX_MISSION}</span>
-				<Button size="sm" onclick={saveMission} disabled={busy || mission.trim() === (group.mission ?? "")}>
+				<Button
+					variant="outlined"
+					size="sm"
+					onclick={saveMission}
+					disabled={busy || mission.trim() === (group.mission ?? "")}
+				>
 					{m.common_action_save()}
 				</Button>
 			</div>
@@ -239,7 +244,12 @@
 							>
 								<Trash2 size={13} />
 							</button>
-							<Button size="sm" onclick={() => void saveTeam(t)} disabled={busy || !d.name.trim()}>
+							<Button
+								variant="outlined"
+								size="sm"
+								onclick={() => void saveTeam(t)}
+								disabled={busy || !d.name.trim()}
+							>
 								{m.common_action_save()}
 							</Button>
 						</div>
@@ -262,7 +272,7 @@
 					bind:value={newMission}
 					aria-label={m.crew_org_teams_team_mission()}
 				/>
-				<Button size="sm" onclick={addTeam} disabled={busy || !newName.trim()}>
+				<Button variant="outlined" size="sm" onclick={addTeam} disabled={busy || !newName.trim()}>
 					{m.crew_org_teams_add()}
 				</Button>
 			</div>
@@ -274,10 +284,9 @@
 	.body {
 		display: flex;
 		flex-direction: column;
-		gap: 22px;
-		width: min(600px, 88vw);
-		max-height: 72vh;
-		overflow-y: auto;
+		gap: 14px;
+		width: 100%;
+		box-sizing: border-box;
 		padding: 2px 4px;
 	}
 	section {
@@ -300,7 +309,7 @@
 	.error {
 		margin: 0;
 		font-size: 12px;
-		color: var(--ca-semantic-danger, var(--ca-semantic-warning));
+		color: var(--ca-semantic-error);
 	}
 	.team {
 		display: flex;

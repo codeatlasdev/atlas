@@ -1,5 +1,10 @@
 {
   "pt-BR": {
+    "mobile_markdown_callout_caution": "c612014ae448",
+    "mobile_markdown_callout_important": "3e0d2dac1681",
+    "mobile_markdown_callout_note": "a267073a5143",
+    "mobile_markdown_callout_tip": "6825e24a3fa6",
+    "mobile_markdown_callout_warning": "5128de8b5a61",
     "mobile_markdown_renderer_couldn_t_open": "4e4619d8eeb6",
     "mobile_markdown_renderer_no_app_can_open": "eed17faec149",
     "mobile_markdown_table_chart": "5785588a36f8",

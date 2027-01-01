@@ -144,3 +144,10 @@ test("navMove walks rows, folds folders and ignores other keys", () => {
 	expect(navMove("F2", closed, "a.md", {})).toEqual({ rename: "a.md" });
 	expect(navMove("x", closed, "a.md", {})).toBeNull();
 });
+
+// A path listed twice keyed two rows the same and took the whole Changes panel down (`each_key_duplicate`).
+test("statusGroups lists a path once", () => {
+	const g = statusGroups([...gitStatus.entries, ...gitStatus.entries]);
+	expect(g.changes.map((e) => e.path)).toEqual(["src/m.ts"]);
+	expect(g.untracked.map((e) => e.path)).toEqual(["new.txt", "src/n.ts"]);
+});

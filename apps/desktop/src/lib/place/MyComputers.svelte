@@ -45,12 +45,13 @@
 </script>
 
 <script lang="ts">
-	import { onMount, type Snippet } from "svelte";
+	import { onMount, untrack, type Snippet } from "svelte";
 	import { hostCall } from "#lib/host.ts";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { Alert, Button, Dialog, DropdownMenuItem, Spinner, StatusChip, toast } from "@codeatlasdev/ui";
-	import { Check, Copy, Pencil, Settings, Trash2 } from "@lucide/svelte";
+	import { Check, Copy, Pencil, RotateCw, Settings, Trash2 } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { api, errText } from "#lib/api.ts";
 	import { coded } from "#lib/hostText.ts";
@@ -81,6 +82,7 @@
 	import ComputerMark from "#lib/computers/ComputerMark.svelte";
 	import { fail, load, rename, retry } from "#lib/computers/actions.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
+	import { hostState, openHostPrompt, restartHost } from "#lib/stores/hostStatus.svelte.ts";
 	import { computerOf } from "#lib/computers/runOn.ts";
 	import {
 		ADD_STEPS,
@@ -109,7 +111,6 @@
 	onMount(() => {
 		hearProgress();
 		void load();
-		void loadAccess();
 		void hostCall<{ hostname: string }>("info")
 			.then((r) => (hostname = r.hostname.replace(/\.local$/, "")))
 			.catch(() => {});
@@ -119,6 +120,11 @@
 		);
 		const off = listen("computers://changed", () => void loadAccess());
 		return () => void off.then((u) => u());
+	});
+
+	// On arrival, and again once a host that was older than the app is replaced.
+	$effect(() => {
+		if (!computers.hostOld) void untrack(loadAccess);
 	});
 
 	async function loadAccess() {
@@ -158,7 +164,9 @@
 		const agentWords = open.length
 			? doing(open)
 			: [c?.agents ? m.computers_agents_working({ count: c.agents }) : m.computers_agents_none()];
-		const version = c?.atlas ?? updates.info?.app.version;
+		// The version of another computer matters when it is not this one's.
+		const ours = updates.info?.app.version;
+		const version = c && !c.here ? (c.atlas === ours ? undefined : c.atlas) : ours;
 		return [
 			...(c ? [osName(c.os)] : []),
 			...agentWords,
@@ -257,8 +265,24 @@
 	}
 </script>
 
-{#if computers.error}
-	<LoadError what="computers" error={computers.error} />
+{#if computers.hostOld}
+	{@const busy = hostState.status === "restarting" || hostState.status === "upgrading"}
+	<Alert severity="info" role="status" class="old-host">
+		{m.hostd_wire_unknown_command()}
+		<div class="again">
+			<Button
+				size="sm"
+				variant="outlined"
+				disabled={busy}
+				onclick={() => (hostState.ptys.length ? openHostPrompt() : void restartHost())}
+			>
+				{#snippet leading()}{#if busy}<Spinner size={12} />{/if}{/snippet}
+				{hostState.ptys.length ? m.settings_host_action_restart_confirm() : m.settings_host_action_restart()}
+			</Button>
+		</div>
+	</Alert>
+{:else if computers.error}
+	<LoadError what="computers" error={computers.error} onretry={load} />
 {/if}
 
 {#snippet who(open: OpenAgent[], mates: typeof crewHere)}
@@ -298,7 +322,7 @@
 		</div>
 		<div class="side">
 			{#if mine}
-				<Button size="sm" variant="outlined" onclick={() => void showCode()}>
+				<Button size="sm" variant="ghost" tone="neutral" onclick={() => void showCode()}>
 					{m.computers_share_show_here()}
 				</Button>
 			{/if}
@@ -333,7 +357,7 @@
 			<div class="side">
 				<StatusChip status={state.tone} label={state.label} />
 				{#if shownLink(c, clock.now) === "away"}
-					<Button size="sm" variant="outlined" onclick={() => retry(c.id)}>{m.computers_try_again()}</Button>
+					<IconAction label={m.computers_try_again()} icon={RotateCw} onclick={() => retry(c.id)} />
 				{/if}
 				<MachineMore label={m.computers_more({ name: c.name })}>
 					<DropdownMenuItem onclick={() => void rename(c)}>
@@ -366,7 +390,7 @@
 					seen: relativeTime(a.last_seen, clock.now),
 				})}
 			>
-				<Button size="sm" variant="outlined" tone="neutral" onclick={() => void revoke(a)}>
+				<Button size="sm" variant="ghost" tone="neutral" onclick={() => void revoke(a)}>
 					{m.computers_revoke()}
 				</Button>
 			</Row>
@@ -512,8 +536,8 @@
 	.computer {
 		display: flex;
 		align-items: center;
-		gap: 14px;
-		padding: 12px 16px;
+		gap: 12px;
+		padding: 8px 12px;
 		min-width: 0;
 	}
 	.what {
@@ -548,6 +572,7 @@
 	}
 	.chips {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 4px;
 		margin-top: 4px;
 		margin-inline-start: -6px;
@@ -569,6 +594,7 @@
 		white-space: nowrap;
 	}
 	.chip span {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}

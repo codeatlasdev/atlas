@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 /**
- * Work, live (alpha.33): what the agent looks at stays large while the turn runs, paths read from the conversation's
+ * Work, live (alpha.33): what the agent looks at is large until it goes on, paths read from the conversation's
  * folder, the live row carries the turn's counts, an edit shows its lines, a failed helper says why, the plan is said
  * once, and a part of a picture can be marked.
  */
@@ -73,23 +73,85 @@ const picture = (hash, call_id, target = "/w/shop/cart.png") => ({
 	call_id,
 });
 
-test("while the turn runs the last picture looked at stays large, with the one of the same target before it", () => {
-	const view = viewTurn(
-		run([
-			running,
-			start("a", "Read", "cart.png"),
-			picture("h1", "a"),
-			end("a", "Read"),
-			start("b", "Read", "cart.png"),
-			picture("h2", "b"),
-			end("b", "Read"),
-			start("c", "Bash", "bun test"),
-		]),
-		{ id: "t1" },
-	);
-	const stage = view.blocks.find((b) => b.kind === "stage");
+test("a picture is large while it is looked at, with the one of the same target before it, and small once the agent goes on", () => {
+	const events = [
+		running,
+		start("a", "Read", "cart.png"),
+		picture("h1", "a"),
+		end("a", "Read"),
+		start("b", "Read", "cart.png"),
+		picture("h2", "b"),
+		end("b", "Read"),
+	];
+	const stage = viewTurn(run(events), { id: "t1" }).blocks.find((b) => b.kind === "stage");
 	expect(stage?.pictures.map((p) => p.hash)).toEqual(["h2"]);
 	expect(stage?.history.map((p) => p.hash)).toEqual(["h1", "h2"]);
+
+	const on = viewTurn(run([...events, start("c", "Bash", "bun test")]), { id: "t1" }).blocks;
+	expect(on.map((b) => b.kind)).toEqual(["group"]);
+	expect(on[0].pictures.map((p) => p.hash)).toEqual(["h1", "h2"]);
+});
+
+// Incident (maintainer, 2027-01-01): Copy in the viewer did nothing. WebKit's clipboard takes PNG only
+// (`ClipboardItem.supports("image/webp")` is false) and an agent's screenshot is WebP.
+test("a picture that is not PNG is on the clipboard as PNG, asked for inside the press", async () => {
+	const held = [
+		globalThis.ClipboardItem,
+		globalThis.createImageBitmap,
+		globalThis.OffscreenCanvas,
+		Object.getOwnPropertyDescriptor(navigator, "clipboard"),
+	];
+	const wrote = [];
+	globalThis.ClipboardItem = class {
+		constructor(data) {
+			for (const type of Object.keys(data))
+				if (type !== "image/png") throw new Error(`${type} is not supported`);
+			this.data = data;
+		}
+	};
+	globalThis.createImageBitmap = async () => ({ width: 2, height: 1, close() {} });
+	globalThis.OffscreenCanvas = class {
+		getContext = () => ({ drawImage() {} });
+		convertToBlob = async ({ type }) => new Blob(["png"], { type });
+	};
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: { write: async (items) => void wrote.push(...items) },
+	});
+	try {
+		const { copyPicture } = await import("../copyPicture.ts");
+		const asked = copyPicture(Promise.resolve(new Blob(["webp"], { type: "image/webp" })));
+		// Before anything is awaited: WebKit drops the permission of the press otherwise.
+		expect(wrote).toHaveLength(1);
+		await asked;
+		expect((await wrote[0].data["image/png"]).type).toBe("image/png");
+		// One that cannot be decoded is said, though the clipboard took the promise.
+		globalThis.createImageBitmap = async () => Promise.reject(new Error("Cannot decode"));
+		const broken = copyPicture(Promise.resolve(new Blob(["?"], { type: "image/webp" })));
+		expect(await broken.catch((e) => e.message)).toBe("Cannot decode");
+	} finally {
+		[globalThis.ClipboardItem, globalThis.createImageBitmap, globalThis.OffscreenCanvas] = held;
+		if (held[3]) Object.defineProperty(navigator, "clipboard", held[3]);
+		else delete navigator.clipboard;
+	}
+});
+
+// The newest picture used to stay large in the thread to the end of the turn, over everything done since.
+test("every picture and changed file of the conversation is one press from the message box", async () => {
+	const { changedFiles } = await import("./pictures.ts");
+	const edit = (id, path, op) => [start(id, "Edit", path), end(id, "Edit", { files: [{ path, op }] })];
+	const turns = [
+		{
+			input: { id: "t1" },
+			turn: run([running, ...edit("a", "/w/shop/a.ts", "added"), ...edit("b", "/w/shop/b.ts", "edited")]),
+		},
+		{ input: { id: "t2" }, turn: run([running, ...edit("c", "/w/shop/a.ts", "edited")]) },
+	];
+	// Last touched first, read from the conversation's folder; one made here stays new.
+	expect(changedFiles(turns, "/w/shop").map((f) => [f.path, f.op])).toEqual([
+		["a.ts", "added"],
+		["b.ts", "edited"],
+	]);
 });
 
 test("the picture under the comparison stands in no strip until the turn settles", () => {

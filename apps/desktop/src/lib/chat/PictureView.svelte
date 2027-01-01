@@ -8,6 +8,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { usePictures } from "./pictureSource.ts";
 	import type { PictureRef } from "./wire.ts";
+	import { originText } from "./words.ts";
 
 	let {
 		picture,
@@ -64,7 +65,7 @@
 		return () => (stale = true);
 	});
 
-	const name = $derived(picture.alt || picture.target || m.chat_image());
+	const name = $derived(picture.alt || picture.target || originText(picture.origin));
 	const words = $derived(
 		reason === "too_big"
 			? m.chat_picture_too_big()

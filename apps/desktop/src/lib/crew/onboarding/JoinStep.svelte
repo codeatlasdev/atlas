@@ -85,13 +85,13 @@
 		gap: 10px;
 		padding: 12px 14px;
 		border-radius: 8px;
-		border: 1px solid var(--ca-danger, #ef4444);
+		border: 1px solid var(--ca-semantic-error);
 		background: var(--ca-surface-sunken);
 	}
 	.failure :global(.failure-icon) {
 		flex-shrink: 0;
 		margin-top: 2px;
-		color: var(--ca-danger, #ef4444);
+		color: var(--ca-semantic-error);
 	}
 	.failure-main {
 		display: flex;

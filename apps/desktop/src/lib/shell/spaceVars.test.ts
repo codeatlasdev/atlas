@@ -26,7 +26,6 @@ const BELOW_A_LAYER = [
 	"lib/panel/PanelHeader.svelte", // Panel tab
 	"lib/panel/PanelOps.svelte", // ProjectHeader
 	"lib/search/SearchForm.svelte", // left dock → SearchPanel
-	"lib/shell/RightToggle.svelte", // ProjectHeader
 	"lib/viewers/ImageViewer.svelte", // editor tab viewers
 	"lib/viewers/ViewerActions.svelte",
 	"lib/viewers/pdf/PdfToolbar.svelte",

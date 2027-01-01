@@ -63,6 +63,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::PtyRunning { .. }
         | C::PtyRead { .. }
         | C::PtyWrite { .. }
+        | C::PaneFilePut { .. }
         | C::PtySignal { .. }
         | C::AgentSend { .. }
         | C::Agents {}
@@ -71,6 +72,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MailList { .. }
         | C::MailRead { .. }
         | C::MailQuiet { .. }
+        | C::MailStop { .. }
         | C::MailCrewSees { .. }
         | C::MyWork { .. }
         | C::AgentInterrupt { .. }
@@ -80,6 +82,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::AgentLaunch { .. }
         // The chats and their processes live in the main hostd.
         | C::Chat(_)
+        | C::Folder(_)
+        | C::Channel(_)
         | C::PtyOpen { .. }
         | C::WorktreeCreate { .. }
         | C::WorktreeRemove { .. } => Route::Main,

@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 use super::tests::{APPROVAL, QUESTION, Rig, notices, of};
 use super::*;
 
-const OMP: &str = include_str!("testdata/omp-approval.jsonl");
+pub(super) const OMP: &str = include_str!("testdata/omp-approval.jsonl");
 
 /// `recording` up to the first line that holds `before`, then `then`.
-fn cut(recording: &str, before: &str, then: &[&str]) -> String {
+pub(super) fn cut(recording: &str, before: &str, then: &[&str]) -> String {
     let mut lines: Vec<&str> = recording
         .lines()
         .take_while(|l| !l.contains(before))
@@ -600,6 +600,100 @@ fn engine_pid_or_none(rig: &Rig, chat: &str) -> Option<u32> {
     kept.ok()?.split_whitespace().next()?.parse().ok()
 }
 
+/// What omp 19.9.1 said of a message given to its turn, in its order: it has it, and later its model is given it. Between
+/// the two it was said to be read, and a Stop there lost it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_omp_only_holds_is_on_its_way_and_read_when_its_model_gets_it() {
+    let rig = Rig::new();
+    let held = [
+        r#">{"id":"s","type":"steer"}"#,
+        r#"{"type":"queue_update","steering":["also this"],"followUp":[],"liveSteered":0}"#,
+        r#"{"id":"s","type":"response","command":"steer","success":true}"#,
+        r#"{"type":"message_update","messageId":"msg-3","assistantMessageEvent":{"type":"text_delta","delta":"HELD","contentIndex":0}}"#,
+        "!wait step",
+        r#"{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"also this"}],"steering":true,"attribution":"user"},"messageId":"msg-8"}"#,
+        "!hang",
+    ];
+    rig.script("omp", &cut(OMP, r#""value":"#, &held));
+    let chat = rig.open("omp").await;
+    rig.send(&chat, "m1", "go").await;
+    rig.ask(&chat).await;
+    rig.send(&chat, "m2", "also this").await;
+    let steer = json!({"conversation": chat, "client_id": "m2"});
+    rig.ok("chat_steer", steer.clone()).await;
+    for _ in 0..500 {
+        let debug = rig.ok("chat_debug", json!({"conversation": chat})).await;
+        if debug["frames"].as_str().unwrap().contains("HELD") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let joined = |thread: &[Value]| thread.iter().any(|l| l["prompt"]["steer"] == true);
+    assert!(!joined(&rig.thread(&chat).await), "omp only holds it");
+    assert_eq!(
+        rig.ok("chat_steer", steer.clone()).await["state"],
+        "accepted"
+    );
+    std::fs::write(rig.path("step"), "").unwrap();
+    for _ in 0..500 {
+        if joined(&rig.thread(&chat).await) {
+            assert_eq!(rig.ok("chat_steer", steer).await["state"], "read");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never read: {:#?}", rig.thread(&chat).await);
+}
+
+/// codex 0.179.0: `turn/steer` is answered at once; the item with our id comes when its model is given the words.
+#[test]
+fn a_message_codex_only_holds_is_read_when_its_item_starts() {
+    let mut d = adapter::of(std::path::Path::new("/nobody"), "codex")
+        .unwrap()
+        .driver(PathBuf::from("/work"), None);
+    let mut out = driver::Outs::new();
+    let message = |id: &str, text: &str| driver::Message {
+        client_id: id.into(),
+        text: text.into(),
+        images: Vec::new(),
+        about: None,
+    };
+    d.hello(&mut out);
+    d.prompt(&message("m1", "go"), &mut out);
+    // The id of the newest request of `method`, as codex would answer it.
+    let id = |out: &driver::Outs, method: &str| {
+        let sent = out.iter().rev().find_map(|o| match o {
+            driver::Out::Write(v) if v["method"] == method => Some(v["id"].clone()),
+            _ => None,
+        });
+        sent.unwrap()
+    };
+    let read = |out: &driver::Outs, id: &str| {
+        let it = |o: &driver::Out| matches!(o, driver::Out::Read(c) if c == id);
+        out.iter().any(it)
+    };
+    d.line(
+        &json!({"id": id(&out, "initialize"), "result": {}}),
+        &mut out,
+    );
+    let thread = json!({"id": id(&out, "thread/start"), "result": {"thread": {"id": "th1"}}});
+    d.line(&thread, &mut out);
+    let turn = json!({"id": id(&out, "turn/start"), "result": {"turn": {"id": "t1"}}});
+    d.line(&turn, &mut out);
+    assert!(d.steer(&message("m2", "also this"), &mut out).is_ok());
+    let held = json!({"id": id(&out, "turn/steer"), "result": {"turnId": "t1"}});
+    d.line(&held, &mut out);
+    assert!(!read(&out, "m2"), "codex only holds it");
+    let item = json!({"type": "userMessage", "id": "i2", "clientId": "m2",
+                      "content": [{"type": "text", "text": "also this", "text_elements": []}]});
+    let params = json!({"threadId": "th1", "turnId": "t1", "item": item});
+    d.line(
+        &json!({"method": "item/started", "params": params}),
+        &mut out,
+    );
+    assert!(read(&out, "m2"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_picture_an_engine_cannot_take_is_refused_not_dropped() {
     let rig = Rig::new();
@@ -644,6 +738,12 @@ async fn stop_after_send_now_withdraws_the_message_and_keeps_it_once() {
         !waiting.iter().any(|l| l["prompt"]["steer"] == true),
         "not part of the turn before claude takes it"
     );
+    // On its way to the turn is not the same as waiting for its end: a client can say which.
+    let told = |thread: &[Value]| {
+        let queue = |l: &&Value| l["event"]["code"] == "queue";
+        thread.iter().rfind(queue).unwrap()["queue"]["steering"].clone()
+    };
+    assert_eq!(told(&waiting), json!(["m2"]));
     rig.ok("chat_stop", c).await;
     let thread = rig.settled(&chat, "cancelled").await;
     let queue = thread
@@ -653,6 +753,7 @@ async fn stop_after_send_now_withdraws_the_message_and_keeps_it_once() {
     assert_eq!(queue["queue"]["items"][0]["client_id"], "m2", "{queue}");
     assert_eq!(queue["queue"]["items"].as_array().unwrap().len(), 1);
     assert_eq!(queue["queue"]["paused"], true);
+    assert_eq!(told(&thread), json!([]));
     let sent = rig.log("in.log");
     let steer = sent.iter().filter(|v| v["type"] == "user").nth(1).unwrap();
     let of = |subtype: &str| {

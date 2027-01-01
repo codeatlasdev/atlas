@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import {
+		Check,
 		ChevronLeft,
 		ChevronRight,
 		Copy,
@@ -19,6 +20,8 @@
 	import { onMount } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
+	import { copyPicture } from "#lib/copyPicture.ts";
+	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { modalOverlay } from "#lib/crew/onboarding/modalOverlay.ts";
 	import { fmtTime } from "#lib/crew/chat/taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -150,13 +153,15 @@
 		act();
 	}
 
+	/** The picture just copied: its button says so where the person is looking. */
+	let copied = $state<string>();
 	async function copy() {
 		try {
-			// The blob as a promise: WebKit drops the permission across an await.
-			await navigator.clipboard.write([new ClipboardItem({ [current.mime]: source.read(current) })]);
-			toast.success(m.chat_picture_copied());
-		} catch (e) {
-			toast.error(errText(e));
+			await copyPicture(source.read(current));
+			copied = current.hash;
+			marked("copied").success(m.chat_picture_copied());
+		} catch {
+			toast.error(m.viewers_files_image_viewer_copy_failed());
 		}
 	}
 
@@ -168,7 +173,7 @@
 		}
 	}
 
-	async function marked(url: string, rect: Rect, words: string) {
+	async function markPart(url: string, rect: Rect, words: string) {
 		try {
 			const name = (current.name ?? "picture").replace(/\.\w+$/, "");
 			await onmark?.(await crop(url, rect, `${name}-region.png`), words);
@@ -234,7 +239,7 @@
 			>
 		{/if}
 		<button type="button" aria-label={m.common_action_copy()} title={m.common_action_copy()} onclick={copy}
-			><Copy size={16} /></button
+			>{#if copied === current.hash}<Check size={16} />{:else}<Copy size={16} />{/if}</button
 		>
 		{#if onsave}
 			<button type="button" aria-label={m.chat_picture_save()} title={m.chat_picture_save()} onclick={save}
@@ -283,10 +288,10 @@
 					{#await source.load(current, "full") then url}
 						<Mark
 							{url}
-							name={current.alt || current.target || m.chat_image()}
+							name={current.alt || current.target || originText(current.origin)}
 							maxWidth={stageW}
 							maxHeight={Math.max(120, stageH - 90)}
-							onmark={(rect, words) => marked(url, rect, words)}
+							onmark={(rect, words) => markPart(url, rect, words)}
 						/>
 					{:catch}
 						<p>{m.chat_picture_failed()}</p>
@@ -351,7 +356,7 @@
 <style>
 	.viewer {
 		position: absolute;
-		inset: var(--corner-room, 0px) 0 0;
+		inset: 0;
 		z-index: 20;
 		display: flex;
 		flex-direction: column;

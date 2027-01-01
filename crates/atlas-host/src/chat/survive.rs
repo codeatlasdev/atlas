@@ -134,6 +134,13 @@ impl Inner {
         (self.epoch, self.aside_epoch) = (epoch, epoch);
         self.engine = Some(engine);
         let (prompted, started) = self.replay(cx, &journal, steps);
+        // The last hostd may have died between the message and the end of the input, which the engine waits for.
+        if prompted
+            && self.driver.input_ends()
+            && let Some(engine) = &mut self.engine
+        {
+            engine.end_input();
+        }
         self.feed.restore_live(cx.hub);
         self.feed.source(None);
         // The first line nothing marked applied may have been in part: what it made is not made again.
@@ -171,13 +178,24 @@ impl Inner {
     /// nobody knows: it is never written again.
     #[cfg(unix)]
     fn wait_for_echo(&mut self, cx: &Cx<'_>) {
-        let Some(running) = self.record.running.clone() else {
-            return;
-        };
-        let pending: Vec<String> = std::iter::once(running.clone())
-            .chain(self.steering.iter().cloned())
+        let running = self.record.running.clone();
+        let pending: Vec<String> = running
+            .iter()
+            .chain(&self.steering)
+            // One the engine said it holds is not in doubt.
+            .chain(
+                self.record
+                    .tells
+                    .iter()
+                    .filter(|t| !t.held)
+                    .map(|t| &t.client_id),
+            )
             .filter(|id| self.record.state_of(id) == Some(SendState::Accepted))
+            .cloned()
             .collect();
+        if pending.is_empty() {
+            return;
+        }
         let chat = cx.chat.clone();
         let hub = cx.hub.clone();
         tokio::spawn(async move {
@@ -187,17 +205,22 @@ impl Inner {
                     .iter()
                     .filter(|id| inner.record.state_of(id) == Some(SendState::Accepted))
                     .collect();
-                if unheard.is_empty() || inner.record.running.as_ref() != Some(&running) {
+                if unheard.is_empty() || inner.record.running != running {
                     return;
                 }
                 for id in unheard {
                     // A steer that may be in the turn does not wait to be sent again.
                     inner.steering.retain(|s| s != id);
                     inner.record.queue.retain(|m| &m.client_id != id);
+                    inner.record.tells.retain(|t| &t.client_id != id);
                     inner.mark(cx.hub, id, SendState::Unknown);
                 }
+                inner.told.notify_waiters();
                 inner.queue_changed(cx.hub);
-                if inner.record.state_of(&running) == Some(SendState::Unknown) {
+                if running
+                    .as_ref()
+                    .is_some_and(|r| inner.record.state_of(r) == Some(SendState::Unknown))
+                {
                     if let Some(engine) = inner.take_engine() {
                         engine.kill();
                     }
@@ -283,7 +306,7 @@ impl Inner {
         for next in said {
             match next {
                 Out::Event(RunEvent::Child { id, state, .. }) => self.child(&id, state),
-                Out::Event(RunEvent::Message { .. }) | Out::Turn(_) => {
+                Out::Event(RunEvent::Message { parent: None, .. }) | Out::Turn(_) => {
                     if matches!(next, Out::Turn(_)) {
                         self.asks.clear();
                     }
@@ -331,6 +354,9 @@ impl Inner {
                 if self.driver.steer(&sent, &mut said).is_ok() {
                     self.steering.push(sent.client_id);
                 }
+            }
+            Input::Tell(tell) => {
+                let _ = self.driver.tell(&tell, &mut said);
             }
             Input::Stop(_) => {
                 self.stopping = true;
@@ -387,6 +413,9 @@ impl Inner {
                 if self.driver.steer(&sent, &mut out).is_ok() {
                     self.steering.push(sent.client_id);
                 }
+            }
+            Input::Tell(tell) => {
+                let _ = self.driver.tell(&tell, &mut out);
             }
             Input::Stop(by) => {
                 self.stopping = false;
@@ -459,6 +488,7 @@ impl Inner {
         news: impl Fn(News) + Send + 'static,
     ) -> Option<Engine> {
         let keeper = cx.hub.chat.keeper()?;
+        let env = self.driver.turn_env();
         let dir = record::dir(&cx.hub.dir, &self.record.conversation)?;
         let started = Journal::create(&dir, self.epoch, self.driver.snapshot()).and_then(|j| {
             let keep = super::engine::Keep {
@@ -467,7 +497,9 @@ impl Inner {
                 journal: Arc::new(Mutex::new(j)),
             };
             let chat = &self.record.conversation;
-            Engine::spawn_kept(keep, chat, program, args, cwd, piped, self.epoch, news)
+            Engine::spawn_kept(
+                keep, chat, program, args, &env, cwd, piped, self.epoch, news,
+            )
         });
         started
             .inspect_err(|e| {

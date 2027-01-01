@@ -70,6 +70,9 @@ impl Party {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Message {
     pub id: String,
+    /// The channel it carries (`crate::channels`): shown there, not in the list of messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
     pub from: Party,

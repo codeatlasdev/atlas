@@ -17,6 +17,7 @@ pub mod agent_input;
 pub mod agents;
 pub mod bundle;
 pub mod care;
+pub mod channels;
 pub mod chat;
 pub mod client;
 mod client_name;
@@ -24,6 +25,7 @@ pub mod close;
 pub mod computers;
 pub mod crew;
 mod engine_events;
+pub mod folders;
 mod fs;
 mod git;
 #[cfg(unix)]
@@ -36,6 +38,7 @@ mod lines;
 mod lsp;
 mod mail;
 pub mod mobile;
+mod pane_files;
 pub mod paths;
 mod projects;
 pub mod protocol;
@@ -48,6 +51,7 @@ pub mod service;
 mod testbed;
 mod update;
 pub mod upgrade;
+mod uploads;
 
 pub use client::HostClient;
 

@@ -8,7 +8,7 @@
 	 * anchored to (the project panel is the "left" dock but sits on the right when
 	 * `project_panel.dock` is "right").
 	 */
-	let { side, edge = side }: { side: DockSide; edge?: DockSide } = $props();
+	let { side, edge = side }: { side: DockSide; edge?: DockSide | "right" } = $props();
 
 	const horizontal = $derived(side === "bottom");
 	const key = $derived(`${side}Size` as const);

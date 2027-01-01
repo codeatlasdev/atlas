@@ -1,3 +1,4 @@
+import { dedupeBy } from "#lib/dedupe.ts";
 import type { FsEntry } from "#lib/host.ts";
 
 export interface TreeRow {
@@ -73,7 +74,10 @@ export function statusOf(map: Record<string, string>, rel: string): string | und
 
 /** Source-control groups; ignored entries (`!`) belong to none of them. */
 export function statusGroups<T extends StatusEntry>(entries: T[]) {
-	const tracked = entries.filter((e) => e.x !== "!");
+	const tracked = dedupeBy(
+		entries.filter((e) => e.x !== "!"),
+		(e) => e.path,
+	);
 	return {
 		staged: tracked.filter((e) => e.x !== "." && e.x !== "?" && !e.conflict),
 		changes: tracked.filter((e) => e.y !== "." && e.y !== "?" && !e.conflict),

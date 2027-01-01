@@ -17,6 +17,7 @@ mod crew;
 mod crew_keeper;
 mod crew_upgrade;
 mod devenv;
+mod helpers_real;
 mod idle;
 mod keeper;
 mod keeper_faults;
@@ -33,3 +34,9 @@ mod service;
 mod term_return;
 mod term_send;
 mod upgrade;
+
+#[ctor::ctor(unsafe)]
+fn suite() {
+    // SAFETY: before `main`, this is the only thread.
+    unsafe { atlas_core::agents::run_suite_as_a_person() };
+}

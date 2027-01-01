@@ -142,7 +142,10 @@ class ProjectSnapshot {
             confirm: a['confirm'] as String?,
           ),
       ],
-      agents: AgentStatus.paneList(d['agents']),
+      agents: [
+        for (final a in AgentStatus.paneList(d['agents']))
+          if (!a.$2.ended) a,
+      ],
     );
   }
 }

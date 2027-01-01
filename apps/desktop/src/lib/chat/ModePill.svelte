@@ -10,16 +10,21 @@
 
 	let {
 		mode,
+		engine,
 		modes,
 		isDefault = false,
 		onchange,
 	}: {
-		mode: string;
+		/** `undefined`: the engine goes by rules of its own settings, which it does not name as a mode. */
+		mode: string | undefined;
+		/** The engine's name. */
+		engine: string;
 		modes: string[];
 		/** The engine has not said its mode yet: this is the one it starts in. */
 		isDefault?: boolean | undefined;
 		onchange: (mode: string) => void;
 	} = $props();
+	const name = $derived(mode ? modeName(mode) : m.chat_mode_own({ engine }));
 </script>
 
 <DropdownMenu align="start">
@@ -28,10 +33,10 @@
 			{...props}
 			type="button"
 			class="chat-pill"
-			title={`${m.project_chat_mode()}: ${modeMeaning(mode) ?? modeName(mode)}${isDefault ? ` (${m.chat_model_default()})` : ""}`}
+			title={`${m.project_chat_mode()}: ${(mode && modeMeaning(mode)) || name}${isDefault ? ` (${m.chat_model_default()})` : ""}`}
 		>
 			<ShieldCheck size={13} aria-hidden="true" />
-			<span class="name">{modeName(mode)}</span>
+			<span class="name">{name}</span>
 			<span class="chevron" aria-hidden="true"><ChevronDown size={12} /></span>
 		</button>
 	{/snippet}

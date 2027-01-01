@@ -95,7 +95,7 @@ macOS: `sudo spctl developer-mode enable-terminal`, then add your terminal under
 
 ## target/ hygiene
 
-Cargo has no `target/` GC ([cargo#5026](https://github.com/rust-lang/cargo/issues/5026)). `bun run sweep` deletes `target/build` and `target/rust-analyzer`; `scripts/setup.ts` warns above 20 GiB. A `target/` from before this layout holds dead `target/debug/deps`: run `rm -rf target` once.
+Cargo has no `target/` GC ([cargo#5026](https://github.com/rust-lang/cargo/issues/5026)). `bun run sweep` deletes `target/build` and `target/rust-analyzer`; `scripts/setup.ts` warns above 20 GiB, and the gate starts no heavy check with less than 10 GB free. A `target/` from before this layout holds dead `target/debug/deps`: run `rm -rf target` once.
 
 ## Watch list (nightly or not shipped)
 

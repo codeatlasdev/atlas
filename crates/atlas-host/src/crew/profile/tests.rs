@@ -622,7 +622,7 @@ fn profile_repo(text: Option<&str>) -> (tempfile::TempDir, String) {
 }
 
 async fn changed(dir: &Path, base: &str) -> Option<evidence::Change> {
-    evidence::changed(&crate::crew::gitrun::Git::local(), dir, base).await
+    evidence::changed(&crate::crew::gitrun::Git::local(), dir, base, None).await
 }
 
 const BASE: &str =

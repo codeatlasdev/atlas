@@ -222,7 +222,7 @@ test("somebody of one project has their own sections, and their quiet hours are 
 test("the switcher moves to the other server and nothing of the first is left or asked again", async () => {
 	const t = await render({ section: "permissions" });
 	// Alpha's own values: its mode, its switches.
-	expect(t.textContent).toContain("Accept edits");
+	expect(t.textContent).toContain("Edits without asking");
 	const [bypass] = [...t.querySelectorAll('[data-setting="crew-allow-bypass"] input')];
 	expect(bypass.checked).toBe(true);
 
@@ -231,7 +231,7 @@ test("the switcher moves to the other server and nothing of the first is left or
 
 	expect(t.querySelector("h1").textContent.trim()).toBe("south");
 	expect(t.textContent).not.toContain("north");
-	expect(t.textContent).not.toContain("Accept edits");
+	expect(t.textContent).not.toContain("Edits without asking");
 	expect(t.querySelector('[data-setting="crew-allow-bypass"] input').checked).toBe(false);
 	// The section stays; what is read after the switch is read from beta only.
 	expect(t.querySelector("h2").textContent.trim()).toBe("Permissions");

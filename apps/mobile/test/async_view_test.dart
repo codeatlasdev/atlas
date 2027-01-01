@@ -10,8 +10,9 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
+
+import 'support/fonts.dart';
 
 // AsyncView is the one rendering of a screen's async states: loading, error + "Try again", empty, offline,
 // protocol mismatch, data. A golden pins the whole set so a change to any of them is seen.
@@ -24,7 +25,7 @@ Widget _view(
   bool withEmpty = true,
 }) => ProviderScope(
   child: MaterialApp(
-    theme: atlasTheme(),
+    theme: goldenTheme(),
     builder: atlasGround,
     home: Scaffold(
       body: AsyncView<List<String>>(
@@ -41,6 +42,7 @@ Widget _view(
 );
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('loading: a skeleton, no data, no empty copy', (t) async {
     await t.pumpWidget(_view(const AsyncLoading()));
     expect(find.byType(ListSkeleton), findsOneWidget);
@@ -65,7 +67,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          theme: atlasTheme(),
+          theme: goldenTheme(),
           home: Consumer(
             builder: (context, ref, _) {
               container = ProviderScope.containerOf(context);
@@ -198,7 +200,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          theme: atlasTheme(),
+          theme: goldenTheme(),
           builder: atlasGround,
           home: Scaffold(
             body: Column(

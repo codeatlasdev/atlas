@@ -87,9 +87,6 @@ impl Rig {
             .env("HOME", self.path("home"))
             .env("ATLAS_LANG", "en")
             .stdin(Stdio::null());
-        for marker in atlas_core::agents::agent_markers() {
-            cmd.env_remove(marker);
-        }
         let out = cmd.output().unwrap();
         let printed = String::from_utf8_lossy(&out.stdout).into_owned();
         (out.status.code().unwrap(), printed)

@@ -3,8 +3,8 @@
  * (`renderReply`: raw HTML is text, images are dropped, only web links work). A streaming message grows at its tail, so
  * every closed block keeps its string (and its DOM) and only the open one is lexed and drawn again.
  */
-import { marked, type Token } from "marked";
-import { renderReply } from "#lib/viewers/markdown.ts";
+import type { Token } from "marked";
+import { renderReply, replyBlocks } from "#lib/viewers/markdown.ts";
 
 /**
  * The result always equals rendering the whole text. A text that does not extend the previous one starts over. A
@@ -17,7 +17,7 @@ export function safeBlocks(): (text: string) => string[] {
 		if (text.includes("\r")) text = text.replace(/\r\n?/g, "\n");
 		const reuse = raw !== "" && text.startsWith(raw);
 		if (!reuse) ((raw = ""), (closed = []));
-		const tokens: Token[] = marked.lexer(text.slice(raw.length));
+		const tokens: Token[] = replyBlocks(text.slice(raw.length));
 		if (tokens.some((t) => t.type === "def")) {
 			((raw = ""), (closed = []));
 			return [renderReply(text)];

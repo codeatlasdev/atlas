@@ -81,7 +81,7 @@
 		height: 96px;
 		border-radius: 10px;
 		border: 1px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-raised, var(--ca-surface));
+		background: var(--ca-surface-raised);
 		padding: 0;
 		overflow: hidden;
 		cursor: default;

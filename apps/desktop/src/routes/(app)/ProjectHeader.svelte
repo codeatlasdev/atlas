@@ -1,7 +1,6 @@
 <script lang="ts">
 	import {
 		Button,
-		ButtonGroup,
 		toast,
 		DropdownMenu,
 		DropdownMenuItem,
@@ -28,8 +27,7 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
-	import LayoutChip from "#lib/shell/LayoutChip.svelte";
-	import RightToggle from "#lib/shell/RightToggle.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -43,7 +41,7 @@
 	let busy = $derived(!!store.busy[`stack:${p.id}`]);
 	let cfg = $derived(store.configs[p.id]);
 	/** The config is read and names no service: there is nothing to start. */
-	let empty = $derived(cfg?.services.length === 0);
+	let empty = $derived(cfg?.services.length === 0 && !p.running && !p.error);
 	let health = $derived(
 		summarize(
 			(p.running && live?.services.length ? live.services : (cfg?.services ?? [])).map((s) =>
@@ -104,13 +102,13 @@
 		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
 			{m.shell_project_header_folder()}
 		</span>
-	{:else}
+	{:else if !empty}
 		<span class="pill t-{health.tone}" title={health.label}>
 			{#if chatShown}<span>{m.project_chat_services()}</span>{/if}
 			<span class="dot" class:pulse={health.tone === "ok"}></span>{health.label}
 		</span>
 	{/if}
-	{#if !folder && p.config_source === "detected"}
+	{#if !folder && !empty && p.config_source === "detected"}
 		<span class="config-hint">
 			<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}>
 				{m.shell_project_header_auto_detected()}
@@ -130,7 +128,7 @@
 		<NotificationsBell />
 		{#if docks.zoomed}
 			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
-			<LayoutChip />
+			{@render layoutChip()}
 		{:else}
 			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
 				{#each DOCKS as d (d.side)}
@@ -149,12 +147,48 @@
 						{/snippet}
 					</Tip>
 				{/each}
-				<LayoutChip />
-				<RightToggle />
+				{#if docks.centered}{@render layoutChip()}{/if}
 			</div>
 		{/if}
-		{#if !folder}
+		{#if folder}
+			<Button
+				variant="ghost"
+				size="sm"
+				disabled={!!store.busy[`promote:${p.id}`]}
+				onclick={() => promote(p.id)}
+			>
+				{m.shell_project_header_use_as_project()}
+			</Button>
+		{:else}
 			<div class="ops" role="group" aria-label={m.shell_project_header_activity_and_actions()}>
+				{#if p.running}
+					{@render run(m.shell_project_header_stop(), undefined, () => api.stop(p.id))}
+				{:else if !onPanel && !empty}
+					{@render run(m.shell_project_header_start(), m.shell_project_header_stack_hint(), () =>
+						api.start(p.id),
+					)}
+					{#if p.profiles.length}
+						<DropdownMenu align="end">
+							{#snippet triggerChild(props)}
+								<button
+									type="button"
+									{...props}
+									class="dock-btn profiles"
+									disabled={busy || !!p.error}
+									aria-label={m.shell_project_header_start_with_profile()}
+								>
+									<ChevronDown size={12} />
+								</button>
+							{/snippet}
+							<DropdownMenuLabel>{m.shell_project_header_start_with_profile()}</DropdownMenuLabel>
+							{#each p.profiles as prof (prof)}
+								<DropdownMenuItem onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id, [prof]))}>
+									{prof}
+								</DropdownMenuItem>
+							{/each}
+						</DropdownMenu>
+					{/if}
+				{/if}
 				<PanelOps project={p} />
 			</div>
 		{/if}
@@ -169,7 +203,7 @@
 				{m.shell_project_header_open_in_external_editor()}
 			</DropdownMenuItem>
 			<!-- The header drops its own button when it is narrow. -->
-			{#if !folder && p.config_source === "detected"}
+			{#if !folder && !empty && p.config_source === "detected"}
 				<DropdownMenuItem onclick={() => saveConfig(p.id)}>
 					{#snippet icon()}<Save size={14} />{/snippet}
 					{m.shell_project_header_save_as_atlas_yaml()}
@@ -187,62 +221,34 @@
 				</DropdownMenuItem>
 			{/if}
 		</DropdownMenu>
-		{#if folder}
-			<Button size="sm" disabled={!!store.busy[`promote:${p.id}`]} onclick={() => promote(p.id)}>
-				{m.shell_project_header_use_as_project()}
-			</Button>
-		{:else if p.running}
-			<Button
-				variant="glass"
-				size="sm"
-				disabled={busy}
-				onclick={() => store.run(`stack:${p.id}`, () => api.stop(p.id))}
-			>
-				{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Square
-							size={12}
-							fill="currentColor"
-						/>{/if}{/snippet}
-				{m.shell_project_header_stop()}
-			</Button>
-		{:else if !onPanel}
-			<ButtonGroup aria-label={m.shell_project_header_start()}>
-				<Button
-					size="sm"
-					title={empty ? m.panel_no_services_yet() : m.shell_project_header_stack_hint()}
-					disabled={busy || !!p.error || empty}
-					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
-				>
-					{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Play
-								size={12}
-								fill="currentColor"
-							/>{/if}{/snippet}
-					{m.shell_project_header_start()}
-				</Button>
-				{#if p.profiles.length}
-					<DropdownMenu align="end">
-						{#snippet triggerChild(props)}
-							<Button
-								{...props}
-								size="sm"
-								disabled={busy || !!p.error || empty}
-								aria-label={m.shell_project_header_start_with_profile()}
-							>
-								<!-- An icon alone goes in the icon slot, which centres it. -->
-								{#snippet leading()}<ChevronDown size={13} />{/snippet}
-							</Button>
-						{/snippet}
-						<DropdownMenuLabel>{m.shell_project_header_start_with_profile()}</DropdownMenuLabel>
-						{#each p.profiles as prof (prof)}
-							<DropdownMenuItem onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id, [prof]))}>
-								{prof}
-							</DropdownMenuItem>
-						{/each}
-					</DropdownMenu>
-				{/if}
-			</ButtonGroup>
-		{/if}
 	</div>
 </header>
+
+<!-- Start and Stop are one more action of the project, first among them; only Start has a colour. -->
+{#snippet run(label: string, hint: string | undefined, go: () => Promise<unknown>)}
+	<Tip {label} {hint}>
+		{#snippet child(props)}
+			<button
+				{...props}
+				type="button"
+				class="dock-btn"
+				class:start={!p.running}
+				aria-label={label}
+				disabled={busy || (!p.running && !!p.error)}
+				onclick={() => store.run(`stack:${p.id}`, go)}
+			>
+				{#if busy}<Spinner size={13} />{:else if p.running}<Square
+						size={12}
+						fill="currentColor"
+					/>{:else}<Play size={13} fill="currentColor" />{/if}
+			</button>
+		{/snippet}
+	</Tip>
+{/snippet}
+
+{#snippet layoutChip()}
+	<Lazy load={() => import("#lib/shell/LayoutChip.svelte")} props={{}} />
+{/snippet}
 
 <style>
 	/* One row, --title-row tall (app.css): the same band as the macOS traffic lights, whose centre is that row's
@@ -322,7 +328,7 @@
 		padding: 1px 7px;
 		border-radius: 10px;
 		font-size: 11px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 		background: color-mix(in oklab, var(--ca-text-secondary) 10%, transparent);
 	}
 	.dot {
@@ -398,6 +404,15 @@
 	.dock-btn:hover {
 		color: var(--ca-text-primary);
 		background: var(--ca-action-hover);
+	}
+	.dock-btn.start {
+		color: var(--space-accent-text, var(--ca-brand-main));
+	}
+	.dock-btn.profiles {
+		width: 18px;
+	}
+	.dock-btn:disabled {
+		opacity: 0.5;
 	}
 	.dock-btn.on {
 		color: var(--space-accent-text, var(--ca-brand-main));

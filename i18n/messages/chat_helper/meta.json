@@ -1,0 +1,16 @@
+{
+	"chat_helper_ask": "Placeholder of the box on a helper page when the words go through the main agent",
+	"chat_helper_ask_about": "Line above the box on a helper page when the words go through the main agent",
+	"chat_helper_given": "After words for a helper were given to the main agent",
+	"chat_helper_given_later": "Words for a helper wait in the queue of the conversation",
+	"chat_helper_gone": "After a helper refused words",
+	"chat_helper_not_running": "Error when words are sent to a helper that ended",
+	"chat_helper_others": "Name of the row that switches between helper agents",
+	"chat_helper_pass_on": "Message the person sends the main agent for one of its helpers; {words} is their quoted text",
+	"chat_helper_quiet": "The page of a helper agent that has reported nothing",
+	"chat_helper_stuck": "Words for a helper could not be sent to the main agent",
+	"chat_helper_to": "Placeholder of the box on a helper page when the words go straight to it",
+	"chat_helper_to_about": "Line above the box on a helper page",
+	"chat_helper_unconfirmed": "After words were sent to a helper and the engine has not answered",
+	"chat_helper_words_only": "Why a file cannot be attached on a helper page"
+}

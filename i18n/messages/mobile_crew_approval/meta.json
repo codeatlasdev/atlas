@@ -46,6 +46,5 @@
 	"mobile_crew_approval_stale": "Shown when an answer to an approval named a call that is no longer the one waiting (crew.approval.stale); the call still waits",
 	"mobile_crew_approval_suspended": "Line under a tool-call approval whose run ended: nothing runs until the owner answers; time is when it expires",
 	"mobile_crew_approval_task_note": "Note in the answer sheet explaining the scope of Allow for this task.",
-	"mobile_crew_approval_wants_to_run": "First line of a tool approval from a crewmate. {tool} is the tool name, such as Bash.",
 	"mobile_crew_approval_wants_to_run_unknown": "First line of a tool approval when hostd sent no tool name."
 }

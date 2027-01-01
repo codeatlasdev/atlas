@@ -16,14 +16,12 @@
     "mobile_crew_chat_attachments_over_mib": "96aaa00104a1",
     "mobile_crew_chat_attachments_task_takes_at_most": "64854d38b130",
     "mobile_crew_chat_choose_action_choose_option": "61f2ab746360",
-    "mobile_crew_chat_composer_attach": "b02afe86e796",
     "mobile_crew_chat_composer_hint": "be1af94c8c00",
     "mobile_crew_chat_composer_hint_offline": "c0aaa8cf934b",
     "mobile_crew_chat_composer_picker_failed": "8d1043fd9872",
     "mobile_crew_chat_composer_send": "31d32c960114",
     "mobile_crew_chat_composer_source_camera": "ac0cd8bc1e52",
     "mobile_crew_chat_composer_source_library": "bf78bfed19a8",
-    "mobile_crew_chat_composer_tasks_queued": "570a9d2ae4c6",
     "mobile_crew_chat_composer_too_many": "76f466a14ad0",
     "mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "e09df41a64d3",
     "mobile_crew_chat_crewmate_chat_screen_history_shown": "45a81d0a4d27",
@@ -88,7 +86,6 @@
     "mobile_crew_chat_trigger_github": "444aa06394ba",
     "mobile_crew_chat_trigger_schedule": "5ed35a7a1ca3",
     "mobile_crew_chat_trigger_service": "bd0d560787c0",
-    "mobile_crew_chat_trigger_webhook": "e1d9a3cdf0b8",
-    "mobile_crew_chat_working_row_working": "96d744ede2f3"
+    "mobile_crew_chat_trigger_webhook": "e1d9a3cdf0b8"
   }
 }

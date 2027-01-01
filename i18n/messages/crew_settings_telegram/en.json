@@ -23,7 +23,7 @@
 	"crew_settings_telegram_row_remove_confirm": "Remove the Telegram bot? Linked chats stop receiving results and approvals.",
 	"crew_settings_telegram_row_replace_token": "Replace token",
 	"crew_settings_telegram_row_send_start_code": "Send this to your bot in Telegram within 10 minutes:",
-	"crew_settings_telegram_row_task_results_and_allow_deny": "Task results and Allow / Deny prompts in a Telegram chat, and /task to start work. Create a bot with @BotFather and paste its token.",
+	"crew_settings_telegram_row_task_results_and_allow_deny": "Results, approvals and /task in a chat. Paste a token from @BotFather.",
 	"crew_settings_telegram_row_telegram": "Telegram",
 	"crew_settings_telegram_row_telegram_bot_token": "Telegram bot token"
 }

@@ -10,10 +10,19 @@ let gate: PromiseWithResolvers<unknown> | undefined;
 const calls: string[] = [];
 /** The prompts that reached hostd's `crewmate_task`. */
 const sent: string[] = [];
+/** What went with each of them. */
+const attached = [];
+const disk = {
+	"/d/notes.csv": { kind: "file", size: 3, mtime: 1 },
+	"/d/big.bin": { kind: "file", size: 6 << 20, mtime: 1 },
+};
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args?: { prompt?: string } }) => {
 		calls.push(a.cmd);
+		if (a.cmd === "fs_stat") return disk[a.args.path] ?? { kind: "dir", size: 0, mtime: 1 };
+		if (a.cmd === "fs_read") return { data: btoa("a,b"), truncated: false };
 		if (a.cmd === "crewmate_task") {
+			attached.push(a.args.attachments);
 			sent.push(a.args?.prompt ?? "");
 			return gate ? gate.promise : Promise.reject(new Error("offline"));
 		}
@@ -107,7 +116,7 @@ describe("an empty thread", () => {
 		const { target } = setup();
 		expect(text(target)).toContain("Hi, I'm Ada.");
 		expect(text(target)).toContain("My job: Review every PR");
-		const chips = [...target.querySelectorAll(".starter .ask-opt-title")].map((b) => b.textContent);
+		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
 		expect(chips).toEqual([
 			"Review the newest pull request in atlas",
 			"List the open pull requests in atlas that need a review",
@@ -120,7 +129,7 @@ describe("an empty thread", () => {
 		const { target } = setup({
 			crewmate: mate({ role: "Fix failing CI", project: { kind: "path", path: "/srv/demo-app" } }),
 		});
-		const chips = [...target.querySelectorAll(".starter .ask-opt-title")].map((b) => b.textContent);
+		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
 		expect(chips).toEqual([
 			"Look at the last failing CI run in demo-app",
 			"Find flaky tests in demo-app",
@@ -139,25 +148,19 @@ describe("an empty thread", () => {
 	// A job in the person's own words ("Revisar os PRs do atlas") is the first thing to offer: it is what it is for.
 	test("a crewmate with a job in its own words offers that job as its first task", () => {
 		const { target } = setup({ crewmate: mate({ project: undefined, role: "Revisar os PRs do atlas" }) });
-		const starters = [...target.querySelectorAll(".starter")].map((b) =>
-			text(b.querySelector(".ask-opt-title")),
-		);
+		const starters = [...target.querySelectorAll(".starter")].map(text);
 		expect(starters[0]).toBe("Revisar os PRs do atlas");
 		expect(starters).toHaveLength(3);
 	});
 
-	test("the hello is the crewmate's own bubble, and the starters are a lettered card ending in Other…", () => {
-		const { target } = setup();
-		const hello = target.querySelector(".msg-in .bubble.in");
-		expect(text(hello)).toContain("Hi, I'm Ada.");
-		expect(text(hello)).toContain("My job: Review every PR");
-		const card = target.querySelector(".ask-card");
-		expect(card.getAttribute("aria-label")).toBe("Ways to start");
-		expect([...card.querySelectorAll(".ask-key")].map((k) => k.textContent)).toEqual(["A", "B", "C", "D"]);
-		expect(text(card.querySelector(".ask-option:last-of-type"))).toContain("Other");
+	test("made from a chat, it says it knows it and offers to go on, never its instructions as a task", () => {
+		const { target } = setup({ crewmate: mate({ role: "Answer in short sentences.", from_chat: "k1" }) });
+		expect(text(target)).toContain("I know the conversation we had");
+		expect(text(target)).not.toContain("Answer in short sentences.");
+		expect(text(target.querySelector(".starter"))).toBe("Go on from where we stopped");
 	});
 
-	test("picking B sends exactly B's words as the first task, once, and the card is gone", async () => {
+	test("a press sends exactly those words as the first task, once, and the list is gone", async () => {
 		gate = Promise.withResolvers();
 		const { target, chat } = setup();
 		const [, b] = target.querySelectorAll(".starter");
@@ -166,47 +169,27 @@ describe("an empty thread", () => {
 		await settle();
 		expect(sent).toEqual(["List the open pull requests in atlas that need a review"]);
 		expect(chat.box.read().value).toBe("");
-		expect(target.querySelector(".ask-card")).toBeNull();
+		expect(target.querySelector(".first-tasks")).toBeNull();
 		expect(target.querySelector(".sent .bubble").textContent).toBe(
 			"List the open pull requests in atlas that need a review",
 		);
 	});
 
-	test("Other… brings the message box with the cursor in it and sends nothing", async () => {
+	test("the message box is there from the start, and its cursor is in it", async () => {
 		const { target } = setup();
-		expect(target.querySelector("textarea")).toBeNull();
-		const other = target.querySelector(".ask-card .ask-option:last-of-type");
-		other.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		await until(() => target.querySelector("textarea") === document.activeElement);
 		expect(sent).toEqual([]);
-		expect(target.querySelector(".ask-card")).not.toBeNull();
 	});
 
-	test("the card never comes back once the crewmate has a task, or a message on its way", async () => {
+	test("the starters never come back once the crewmate has a task, or a message on its way", async () => {
 		const first = setup({ tasks: [task("t1", "done", { result: "ok" })] });
-		expect(first.target.querySelector(".ask-card")).toBeNull();
+		expect(first.target.querySelector(".first-tasks")).toBeNull();
 		done();
 		const second = setup();
 		gate = Promise.withResolvers();
 		void second.chat.send("hi");
 		await settle();
-		expect(second.target.querySelector(".ask-card")).toBeNull();
-	});
-
-	test("B on the keyboard picks B, but not while a field has the focus", async () => {
-		gate = Promise.withResolvers();
-		const { target } = setup();
-		const press = (key: string, on: EventTarget = document.body) =>
-			on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-		const field = document.createElement("input");
-		target.append(field);
-		press("b", field);
-		press("x");
-		await settle();
-		expect(sent).toEqual([]);
-		press("b");
-		await settle();
-		expect(sent).toEqual(["List the open pull requests in atlas that need a review"]);
+		expect(second.target.querySelector(".first-tasks")).toBeNull();
 	});
 
 	test("while it loads there is a skeleton, not a line of text, and no hello yet", () => {
@@ -214,6 +197,38 @@ describe("an empty thread", () => {
 		expect(target.querySelector("[aria-busy=true]")).not.toBeNull();
 		expect(target.querySelector(".starter")).toBeNull();
 		expect(text(target)).not.toContain("Hi, I'm");
+	});
+});
+
+describe("a file for a crewmate", () => {
+	const chip = (t) => [...t.querySelectorAll(".file .name")].map((n) => n.textContent);
+
+	test("goes with its contents, by its name in the box and in the thread; a folder and one too large are refused before", async () => {
+		crew.servers[0].filesCap = true;
+		gate = Promise.withResolvers();
+		attached.length = 0;
+		const { target, chat } = setup();
+		await until(() => chat.box);
+		await chat.box.link(["/d/big.bin", "/d", "/d/notes.csv"]);
+		await settle();
+		expect(chip(target)).toEqual(["notes.csv"]);
+		await chat.box.write("read it");
+		target.querySelector('button[aria-label="Send"]').click();
+		await until(() => attached.length);
+		expect(attached[0]).toEqual([
+			{ name: "notes.csv", mime: "application/octet-stream", data_b64: btoa("a,b") },
+		]);
+		await settle();
+		expect(chip(target.querySelector(".sent"))).toEqual(["notes.csv"]);
+	});
+
+	test("is not taken by a server that only takes pictures, and no path is sent in its place", async () => {
+		const { target, chat } = setup();
+		await until(() => chat.box);
+		await chat.box.link(["/d/notes.csv"]);
+		await settle();
+		expect(chip(target)).toEqual([]);
+		expect(chat.box.read().value).toBe("");
 	});
 });
 
@@ -320,10 +335,10 @@ describe("while the crewmate is busy", () => {
 	});
 
 	test("an older server, or an engine that cannot answer beside its work, keeps the old words", async () => {
-		expect(hint(await show(busy(), [running()]))).toContain("Enter queues it, to be read next");
+		expect(hint(await show(busy(), [running()]))).toContain("Enter puts it in the queue, after this answer");
 		done?.();
 		const codex = busy({ sideCap: true }, { agent: "codex", engine: { kind: "codex" } });
-		expect(hint(await show(codex, [running()]))).toContain("Enter queues it, to be read next");
+		expect(hint(await show(codex, [running()]))).toContain("Enter puts it in the queue, after this answer");
 	});
 
 	test("what waits is drawn under what runs", async () => {

@@ -1,14 +1,18 @@
 import 'dart:io';
 
+import 'dart:async';
+
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/git/changes_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/inbox/attention_cards.dart';
@@ -78,13 +82,20 @@ class _Site {
   final Future<void> Function(WidgetTester) open;
 }
 
+/// Opens a screen of the drawer.
+Future<void> _go(WidgetTester t, String path) async {
+  unawaited(GoRouter.of(t.element(find.byType(AgentsScreen))).push<void>(path));
+  await settle(t);
+}
+
 Future<void> _toProject(WidgetTester t) async {
+  await _go(t, '/');
   await t.tap(find.text('orbit-shop'));
   await settle(t);
 }
 
 final _sites = [
-  _Site('project -> agent chat', find.byType(AgentChatScreen), (t) async {
+  _Site('project -> agent chat', find.byType(ChatScreen), (t) async {
     await _toProject(t);
     await t.tap(find.textContaining('Agents'));
     await settle(t);
@@ -96,11 +107,10 @@ final _sites = [
     await t.ensureVisible(find.text('Review changes'));
     await t.pump();
   }, (t) => t.tap(find.text('Review changes'))),
-  _Site('inbox -> agent chat (root navigator)', find.byType(AgentChatScreen), (
+  _Site('inbox -> agent chat (root navigator)', find.byType(ChatScreen), (
     t,
   ) async {
-    await t.tap(find.byIcon(Icons.notifications_rounded));
-    await settle(t);
+    await _go(t, '/inbox');
   }, (t) => t.tap(find.byType(AttentionHero))),
 ];
 
@@ -154,11 +164,11 @@ void main() {
     await _sites.first.prepare(t);
     await _sites.first.open(t);
     await settle(t);
-    expect(find.byType(AgentChatScreen), findsOneWidget);
+    expect(find.byType(ChatScreen), findsOneWidget);
 
     await t.dragFrom(const Offset(2, 400), const Offset(300, 0));
     await settle(t);
-    expect(find.byType(AgentChatScreen), findsNothing);
+    expect(find.byType(ChatScreen), findsNothing);
     await _leave(t);
   });
 
@@ -167,7 +177,7 @@ void main() {
     (t) async {
       await _app(t, reduced: false, platform: TargetPlatform.android);
       await _sites.first.prepare(t);
-      final probe = FrameProbe(t, {'screen': find.byType(AgentChatScreen)});
+      final probe = FrameProbe(t, {'screen': find.byType(ChatScreen)});
       await _sites.first.open(t);
       await probe.record(const Duration(milliseconds: 700));
       final first = probe.frames.firstWhere((f) => f['screen']!.rect != null);
@@ -181,7 +191,7 @@ void main() {
       final back = await t.binding.handlePopRoute();
       await settle(t);
       expect(back, isTrue);
-      expect(find.byType(AgentChatScreen), findsNothing);
+      expect(find.byType(ChatScreen), findsNothing);
       await _leave(t);
     },
   );

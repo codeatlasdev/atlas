@@ -43,7 +43,7 @@
 	"crew_voice_read_aloud_tip": "Fala cada resposta pronta com a voz do sistema. Qualquer tecla ou clique interrompe.",
 	"crew_voice_read_aloud_unavailable": "Este sistema não consegue falar: nenhum sintetizador de voz foi encontrado. No Linux, instale o speech-dispatcher para ler respostas em voz alta.",
 	"crew_voice_settings_status": "Voz",
-	"crew_voice_settings_status_hint": "O ditado envia o áudio para este crew server, que o reconhece e o apaga em seguida.",
+	"crew_voice_settings_status_hint": "O servidor reconhece o áudio e o apaga em seguida.",
 	"crew_voice_settings_title": "Ditado",
 	"crew_voice_speak_failed": "Não foi possível ler a resposta em voz alta: {detail}",
 	"crew_voice_speaking": "Falando",
@@ -58,7 +58,7 @@
 	"crew_voice_status_unsupported": "Precisa de um crew server mais novo",
 	"crew_voice_stop": "Parar de ditar",
 	"crew_voice_switch": "Permitir ditado neste crew",
-	"crew_voice_switch_hint": "Só o dono pode mudar. Desligado: todo ditado é recusado.",
+	"crew_voice_switch_hint": "Só o dono pode alterar.",
 	"crew_voice_transcribing": "Transcrevendo…",
 	"crew_voice_unavailable": "O microfone não está disponível nesta janela.",
 	"crew_voice_unsupported": "Este crew server ainda não transcreve. Atualize-o para ditar."

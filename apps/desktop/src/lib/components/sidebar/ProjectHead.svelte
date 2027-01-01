@@ -111,11 +111,11 @@
 				worktrees.newDialog = { open: true, repoId: r.id };
 			}}
 		>
-			<Plus size={13} />
+			<Plus size={14} />
 		</button>
 	{/if}
 	<RowMore label={m.shell_project_header_project_menu()} class="hover-btn" bind:this={menu}>
-		{#snippet icon()}<Ellipsis size={13} />{/snippet}
+		{#snippet icon()}<Ellipsis size={14} />{/snippet}
 		<RowMenu p={r} {w} {onAgent} />
 	</RowMore>
 	{#if active && !r.missing}
@@ -124,7 +124,7 @@
 		<span class="add">
 			<!-- The menu loads after the first screen; the same button stands there meanwhile, so nothing moves. -->
 			<Lazy load={() => import("#lib/place/AddMenu.svelte")} props={{ project: r }}>
-				{#snippet pending()}<span class="plus main" aria-hidden="true"><Plus size={13} /></span>{/snippet}
+				{#snippet pending()}<span class="plus main" aria-hidden="true"><Plus size={14} /></span>{/snippet}
 			</Lazy>
 		</span>
 	{/if}
@@ -137,7 +137,7 @@
 		flex: none;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: 28px;
 		margin-top: 2px;
 		padding: 0 4px 0 2px;
 		font-size: 13px;

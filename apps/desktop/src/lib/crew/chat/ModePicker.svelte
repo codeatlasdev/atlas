@@ -121,12 +121,15 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 3px 8px;
+		box-sizing: border-box;
+		height: 24px;
+		padding: 0 9px;
 		border-radius: 999px;
-		border: 0.5px solid var(--ca-outline-subtle);
+		border: 0;
 		background: none;
-		color: var(--ca-text-secondary);
+		color: var(--ca-text-primary);
 		font: inherit;
+		font-size: 12px;
 		cursor: default;
 	}
 	button.chip:hover,
@@ -140,13 +143,13 @@
 		outline-offset: 1px;
 	}
 	.chip.amber {
-		border-color: color-mix(in oklab, var(--ca-semantic-warning) 45%, transparent);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 12%, transparent);
 	}
 	.chip:disabled {
 		opacity: 0.6;
 	}
 	.chip.fixed {
-		border-style: dashed;
+		border: 0.5px dashed var(--ca-outline-default);
 	}
 	.option {
 		display: flex;

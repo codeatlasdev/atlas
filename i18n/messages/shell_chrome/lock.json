@@ -1,8 +1,5 @@
 {
   "pt-BR": {
-    "shell_chrome_agent_state_idle": "713fb8989d85",
-    "shell_chrome_agent_state_needs_you": "a11171189f58",
-    "shell_chrome_agent_state_working": "8effc76aa208",
     "shell_chrome_corner_notice_dismiss": "a2bd204e93e9",
     "shell_chrome_corner_stack_hidden_count": "38fd12d1d31d",
     "shell_chrome_corner_stack_more_notifications": "af172e97b7d5",
@@ -31,10 +28,6 @@
     "shell_chrome_notifications": "bf6b93906d73",
     "shell_chrome_pin_sidebar": "1e26428bc3ba",
     "shell_chrome_restore_panes": "e146c4b8d54f",
-    "shell_chrome_right_dock_error_title": "7ea3628e70f9",
-    "shell_chrome_right_dock_right_sidebar": "222ad1726a6f",
-    "shell_chrome_right_toggle_hide": "25521d70cd3f",
-    "shell_chrome_right_toggle_show": "751ee3c4a115",
     "shell_chrome_show_sidebar": "3d359cf44c66",
     "shell_chrome_space_dots_hide": "778196ff733d",
     "shell_chrome_space_dots_new": "e9f7cceb3986",

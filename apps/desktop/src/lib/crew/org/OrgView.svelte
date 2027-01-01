@@ -443,7 +443,7 @@
 		stroke-width: 1.5;
 	}
 	.edges path.reports {
-		stroke: var(--ca-outline-strong, var(--ca-text-tertiary));
+		stroke: var(--ca-outline-strong, var(--ca-text-secondary));
 	}
 	.edges path.delegation {
 		stroke: var(--ca-brand-main);
@@ -551,7 +551,7 @@
 	}
 	.card:hover,
 	.card:focus-visible {
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
+		border-color: var(--ca-brand-main);
 		outline: none;
 	}
 	.card.needs {
@@ -642,7 +642,7 @@
 	}
 	.row:hover,
 	.row:focus-visible {
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
+		border-color: var(--ca-brand-main);
 		outline: none;
 	}
 	.sub {

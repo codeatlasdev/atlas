@@ -28,6 +28,12 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     // The other agents of the project, and a message to one (`mail::crewmates`).
     "atlas_agents",
     "atlas_agent_send",
+    // The channels the crewmate is a member of (`crate::channels`).
+    "atlas_channels",
+    "atlas_channel_read",
+    "atlas_channel_send",
+    "atlas_channel_create",
+    "atlas_channel_leave",
     // What the task may use (`crew::resources`, #710).
     "my_limits",
     // Organization memory (`crew::knowledge`): the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -323,6 +329,11 @@ mod tests {
                 "ask",
                 "atlas_agent_send",
                 "atlas_agents",
+                "atlas_channel_create",
+                "atlas_channel_leave",
+                "atlas_channel_read",
+                "atlas_channel_send",
+                "atlas_channels",
                 "capabilities",
                 "capture",
                 "containers_needed",
@@ -376,7 +387,7 @@ mod tests {
             crewmate: A.into(),
             task: "t1".into(),
         };
-        for sub in ["atlas_agents", "atlas_agent_send"] {
+        for sub in ["atlas_agents", "atlas_agent_send", "atlas_channel_send"] {
             let own = format!("/crew/{A}/{sub}");
             let other = format!("/crew/{B}/{sub}");
             let body = |pane: String| json!({"pane_key": pane, "args": {"crewmate": B, "from": B}});

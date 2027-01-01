@@ -1,19 +1,41 @@
-//! opencode by turn: `opencode run --format json`, the conversation kept with `--session`. It asks no permission over
-//! this stream: its own rules decide, and what they would ask about is refused unless it runs with `--auto` (Bypass). It
-//! takes no steer. Recorded frames: `testdata/opencode.jsonl`.
+//! opencode by turn: `opencode run --format json`, the message on its input, the conversation kept with `--session`.
+//! It asks no permission over this stream, and its own rules allow everything: a chat in a mode that asks runs an
+//! agent of ours ([`LIMITED`]) that denies what would be asked about. Bypass runs with `--auto`. It takes no steer.
+//! Recorded frames: `testdata/opencode.jsonl`.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, kept, message, num, text, tool_ended, tool_started,
+    Answer, Ask, BYPASS, Driver, EDITS, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome,
+    Outs, Setting, Unsupported, delta, kept, message, model_label, num, text, tool_ended,
+    tool_started,
 };
 use super::trust::Source;
 use crate::engine_events::FileOp;
+
+/// The agent of a turn that may not do everything.
+const LIMITED: &str = "atlas-limited";
+
+/// The rules of [`LIMITED`], the last that matches winning (<https://opencode.ai/docs/permissions/>). `opencode run` has
+/// no way to answer a question and ends the turn on one, so what would be asked is denied and the model goes on.
+fn rules(edits: bool) -> Value {
+    let rule = |action: &str, resource: &str, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
+    let mut rules = vec![rule("*", "*", "deny")];
+    for action in ["read", "glob", "grep", "skill", "atlas_atlas_agent*"] {
+        rules.push(rule(action, "*", "allow"));
+    }
+    rules.push(rule("read", "*.env", "deny"));
+    rules.push(rule("read", "*.env.*", "deny"));
+    rules.push(rule("read", "*.env.example", "allow"));
+    if edits {
+        rules.push(rule("edit", "*", "allow"));
+    }
+    rules.into()
+}
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Opencode {
@@ -67,6 +89,24 @@ impl Adapter for OpencodeAdapter {
         vec!["models".into()]
     }
 
+    fn settings_args(&self) -> Option<Vec<String>> {
+        Some(vec!["debug".into(), "config".into()])
+    }
+
+    /// Its settings files, the person's first: the last that names a model is the one it runs.
+    fn read_settings(&self, printed: &Value, own: &mut Options) {
+        let said = |m: &Value| match m.as_str() {
+            Some(id) => Some(id.to_string()),
+            None => Some(format!(
+                "{}/{}",
+                m["providerID"].as_str()?,
+                m["model"].as_str()?
+            )),
+        };
+        let mut files = printed.as_array().into_iter().flatten().rev();
+        own.model = files.find_map(|f| said(&f["info"]["model"]));
+    }
+
     fn listed_models(&self, stdout: &str) -> Option<Vec<ModelInfo>> {
         let models = stdout
             .lines()
@@ -75,8 +115,9 @@ impl Adapter for OpencodeAdapter {
             .map(|id| ModelInfo {
                 resolved: None,
                 id: id.into(),
-                label: id.into(),
+                label: model_label(id, id),
                 efforts: Vec::new(),
+                roles: Vec::new(),
             })
             .collect();
         Some(models)
@@ -85,11 +126,18 @@ impl Adapter for OpencodeAdapter {
 
 impl Opencode {
     pub(crate) fn new(cwd: PathBuf, session: Option<String>) -> Self {
-        Self {
+        let mut new = Self {
             cwd,
             session,
             ..Self::default()
-        }
+        };
+        new.options.modes = [MANUAL, EDITS, BYPASS].map(String::from).to_vec();
+        new
+    }
+
+    /// The chat was given a mode, and it is not Bypass.
+    fn limited(&self) -> Option<&str> {
+        self.options.mode.as_deref().filter(|m| *m != BYPASS)
     }
 
     fn flush(&mut self, last: bool, out: &mut Outs) {
@@ -175,12 +223,35 @@ impl Driver for Opencode {
         }
     }
 
-    fn prompt(&mut self, _message: &Message, _out: &mut Outs) {}
+    fn prompt(&mut self, message: &Message, out: &mut Outs) {
+        out.push_back(Out::Words(message.with_about(&message.text)));
+    }
+
+    fn input_ends(&self) -> bool {
+        true
+    }
+
+    /// Atlas's tools for agents, and the rules of a turn that asks. Over the person's and the project's settings.
+    fn turn_env(&self) -> Vec<(String, String)> {
+        let mut config = json!({});
+        if let Ok(atlas) = std::env::current_exe() {
+            config["mcp"]["servers"]["atlas"] =
+                json!({"type": "local", "command": [atlas, "mcp"], "codemode": false});
+        }
+        if let Some(mode) = self.limited() {
+            config["agents"][LIMITED] =
+                json!({"mode": "primary", "permissions": rules(mode == EDITS)});
+        }
+        vec![("OPENCODE_CONFIG_CONTENT".into(), config.to_string())]
+    }
 
     fn turn_args(&mut self, m: &Message) -> Option<Vec<String>> {
         self.unread = Some(m.client_id.clone());
         (self.failed, self.stopped, self.held) = (None, false, None);
-        let mut args: Vec<String> = ["run", "--format", "json"].map(String::from).to_vec();
+        // Its own server for the turn: with the shared background one, a stopped turn would go on inside it.
+        let mut args: Vec<String> = ["run", "--format", "json", "--standalone"]
+            .map(String::from)
+            .to_vec();
         for (flag, value) in [
             ("--session", &self.session),
             ("--model", &self.options.model),
@@ -191,8 +262,9 @@ impl Driver for Opencode {
         }
         if self.options.mode.as_deref() == Some(BYPASS) {
             args.push("--auto".into());
+        } else if self.limited().is_some() {
+            args.extend(["--agent".into(), LIMITED.into()]);
         }
-        args.extend(["--".into(), m.with_about(&m.text)]);
         Some(args)
     }
 

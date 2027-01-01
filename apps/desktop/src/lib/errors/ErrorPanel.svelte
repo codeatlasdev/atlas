@@ -608,7 +608,7 @@
 		width: 24px;
 		height: 24px;
 		border-radius: 6px;
-		color: var(--ca-accent, currentColor);
+		color: var(--ca-brand-main);
 		background: color-mix(in oklab, var(--ca-text-primary) 6%, transparent);
 	}
 	.ai-text {
@@ -627,7 +627,7 @@
 	}
 	.ai-tick {
 		flex: none;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 	}
 	.crumbs .cap {
 		font-size: 11px;

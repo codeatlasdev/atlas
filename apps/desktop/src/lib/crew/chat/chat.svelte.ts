@@ -4,7 +4,6 @@
  * Board "focus this task" flash.
  * Components read the fields; nothing here touches the DOM except the thread element it is handed.
  */
-import { tick } from "svelte";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { b64bytes, b64encode } from "#lib/b64.ts";
@@ -333,8 +332,6 @@ export class ChatState {
 	private giveBack(key: string | null, words: string, images: PendingImage[] = []): void {
 		if (key === null) return;
 		const pictures = images.map(toAttachment);
-		// Words that came back are somewhere to be seen: the box stays, also on a chat with nothing else in it.
-		this.writingFor = key;
 		if (key === this.draftKey && this.box) return this.box.prepend(words, pictures);
 		const at = draftOf(key);
 		const held = loadDraft(at);
@@ -557,34 +554,18 @@ export class ChatState {
 		return sel ? crewmateKey(sel.hostKey, sel.crewmateId) : "";
 	}
 
-	/** The crewmate whose first-task card was answered with "Other…": its message box is on screen. */
-	private writingFor = $state<string | null>(null);
-
-	/**
-	 * Whether the message box shows next to the first-task card: only once the person said they will type (`write`), or
-	 * when something is already typed for this crewmate.
-	 */
-	get writing(): boolean {
-		const key = this.openKey();
-		if (this.writingFor === key) return true;
-		const draft = loadDraft(draftOf(key));
-		return draft.text.trim() !== "" || draft.images.length > 0;
-	}
-
-	/** "Other…" on the first-task card: the box comes, with the cursor in it. */
-	async write(): Promise<void> {
-		this.writingFor = this.openKey();
-		await tick();
-		this.focusComposer();
-	}
-
 	focusComposer(): void {
 		this.box?.focus();
 	}
 
-	/** Pictures for the box from the picker or a paste: of the new ones, those that pass; each refusal is a toast. */
+	/** Whether the open crewmate's server takes files that are no pictures (an older one refuses them). */
+	get takesFiles(): boolean {
+		return crew.servers.find((s) => s.key === crew.selected?.hostKey)?.filesCap === true;
+	}
+
+	/** Files for the box from the picker or a paste: of the new ones, those that pass; each refusal is a toast. */
 	async accept(files: File[], held: Attachment[]): Promise<Attachment[]> {
-		const r = await addImages(held.map(toImage), files);
+		const r = await addImages(held.map(toImage), files, this.takesFiles);
 		for (const msg of r.errors) toast.error(msg);
 		return r.images.slice(held.length).map(toAttachment);
 	}

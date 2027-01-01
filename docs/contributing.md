@@ -175,7 +175,9 @@ bun run desktop:dev        # hot reload: Vite + the Tauri shell; Rust changes re
 atlas link --desktop       # make /Applications/Atlas.app your debug bundle
 ```
 
-**"refusing to start … is not an installed build" (exit 3).** A debug build, or one run from cargo's `target/`, does not touch your `~/.atlas` unless it is told to: it stops before it opens a window or writes a file. For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` uses your own HOME because it sets `ATLAS_ALLOW_HOME=1`.
+**One command, for you and for an agent.** `bun run desktop:dev` keeps the dev app's state in `~/.atlas-dev`, started from your projects and settings, so your installed Atlas can stay open. Your sign-ins and tools are the real ones (on Windows the state is too). `--fresh` forgets the dev state to show the first run, `--real-home` uses your real `~/.atlas` (close the installed app first), `--dry-run --json` says what would run. Never wrap it in a script: what it lacks goes into `scripts/desktop-dev.ts`.
+
+**"refusing to start … is not an installed build" (exit 3).** A debug build, or one run from cargo's `target/`, does not touch your `~/.atlas` unless it is told to: it stops before it opens a window or writes a file. For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` sets `ATLAS_ALLOW_HOME=1` itself.
 
 While linked, the app shows a **Dev build** badge and refuses to update over your build.
 
@@ -287,7 +289,7 @@ export default scene({
 - Answers come from the wire fixtures the Rust tests write (`src/lib/__fixtures__`), so the fake cannot drift. Inline data only for what has no fixture.
 - `props` may be a function of `derive`: `derive.text(file)` and `derive.data(value)` let the states change a file or an agent's question too. Pass it through the app's own parser.
 - `setup` loads what the app would have loaded before the screen opens. `open` is for overlays. `registerCommands()` (`scenes/common.ts`) registers the app's commands when the screen has buttons bound to them.
-- A command the scene does not answer fails the run (exit 2) and is named.
+- A command the scene does not answer fails the run (exit 2) and is named. Exit 3: nothing was found, but the browser itself stopped answering on the states it names; run those again.
 - A finding that is not a defect goes to `gallery/waivers.ts` with its reason. A waiver that matches nothing fails the run, so the list only shrinks. `--no-waivers` shows everything.
 - `bunx vite --config gallery/vite.config.ts` serves the scenes at `/gallery/` to look at one in a browser.
 

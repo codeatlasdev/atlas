@@ -4,6 +4,7 @@
 	work: they stand still and take their own colour.
 -->
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { CircleAlert, Hand, SquareTerminal, WifiOff } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
@@ -19,8 +20,13 @@
 		live: latest,
 		onterminal,
 		onstop,
+		text,
+		side,
 	}: {
 		live: Live;
+		/** The place's own words for what goes on, and what it offers beside them. */
+		text?: string | undefined;
+		side?: Snippet | undefined;
 		/** The ways out of an engine that says nothing, each only where the place has it. */
 		onterminal?: (() => void) | undefined;
 		onstop?: (() => void) | undefined;
@@ -87,8 +93,9 @@
 			{/if}
 		</span>
 		<span class="what" title={live.kind === "call" ? live.call.full : undefined}
-			>{quiet ? quietText(live, elapsed) : liveText(live, clock.now)}</span
+			>{text ?? (quiet ? quietText(live, elapsed) : liveText(live, clock.now))}</span
 		>
+		{@render side?.()}
 		{#if live.files && tone === "work" && !quiet}
 			<span class="side clock">
 				{m.chat_files({ count: live.files.count })}
@@ -125,7 +132,7 @@
 		align-items: center;
 		gap: 8px 10px;
 		padding: 10px 14px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
 		border-radius: 12px;
 		font-size: 13px;
 		color: var(--ca-text-primary);

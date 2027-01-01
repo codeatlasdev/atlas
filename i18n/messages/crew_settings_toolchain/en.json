@@ -1,7 +1,7 @@
 {
-	"crew_settings_toolchain_row_address_hint": "Installing needs sudo on the server: use the address you installed with, as for the screenshots row. Atlas keeps this address, nothing else.",
+	"crew_settings_toolchain_row_address_hint": "Use the address you installed with: installing needs sudo.",
 	"crew_settings_toolchain_row_admin_ssh_address": "Admin SSH address",
-	"crew_settings_toolchain_row_description": "One Rust toolchain for every crewmate of this server, installed once. Crewmates can run it and cannot change it.",
+	"crew_settings_toolchain_row_description": "One toolchain for the whole server; crewmates cannot change it.",
 	"crew_settings_toolchain_row_install": "Install {channel}",
 	"crew_settings_toolchain_row_install_log": "Install log",
 	"crew_settings_toolchain_row_installed": "Installed: {names}",

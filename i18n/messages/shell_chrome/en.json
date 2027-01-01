@@ -1,7 +1,4 @@
 {
-	"shell_chrome_agent_state_idle": "Idle",
-	"shell_chrome_agent_state_needs_you": "Waiting for you",
-	"shell_chrome_agent_state_working": "Working",
 	"shell_chrome_corner_notice_dismiss": "Dismiss",
 	"shell_chrome_corner_stack_hidden_count": "+{count} more",
 	"shell_chrome_corner_stack_more_notifications": "More notifications",
@@ -92,10 +89,6 @@
 	"shell_chrome_notifications": "Notifications",
 	"shell_chrome_pin_sidebar": "Pin sidebar",
 	"shell_chrome_restore_panes": "Restore panes",
-	"shell_chrome_right_dock_error_title": "The sidebar hit an error",
-	"shell_chrome_right_dock_right_sidebar": "Right sidebar",
-	"shell_chrome_right_toggle_hide": "Hide right sidebar",
-	"shell_chrome_right_toggle_show": "Show right sidebar",
 	"shell_chrome_show_sidebar": "Show sidebar",
 	"shell_chrome_space_dots_hide": "Hide project icons",
 	"shell_chrome_space_dots_new": "New",

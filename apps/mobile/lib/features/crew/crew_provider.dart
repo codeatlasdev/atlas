@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -459,11 +460,14 @@ final taskImageProvider =
       final (device, crewmateId, taskId, name) = arg;
       // Offline: an error the bubble shows with a retry, not a crash or a hole.
       final mux = await requireMux(ref, device);
+      final host = await ref.watch(hostInfoProvider(device).future);
       return fetchAttachment(
         mux.call,
         crewmateId: crewmateId,
         taskId: taskId,
         name: name,
+        // A file may be as large as the computer takes; what a tool captured, as large as hostd keeps.
+        maxBytes: math.max(maxPictureBytes, host.limits.crewFileBytes),
       );
     });
 

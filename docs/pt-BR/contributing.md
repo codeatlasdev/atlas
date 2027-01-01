@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "5487c6492b45869c0d584022890df889beee7327"
+source_sha: "eec7dcb7c828dab3f7e4d89ac63a2981ddca33c6"
 translation: machine
 ---
 
@@ -176,7 +176,9 @@ bun run desktop:dev        # hot reload: Vite + o shell do Tauri; mudanças em R
 atlas link --desktop       # faz de /Applications/Atlas.app o seu bundle de debug
 ```
 
-**"refusing to start … is not an installed build" (saída 3).** Um build de debug, ou um rodado de dentro do `target/` do cargo, não toca no seu `~/.atlas` sem que você mande: ele para antes de abrir uma janela ou gravar um arquivo. Para uma instância isolada, rode `bun run desktop:agent`; o `bun run desktop:dev` usa o seu próprio HOME porque define `ATLAS_ALLOW_HOME=1`.
+**Um comando, para você e para um agente.** O `bun run desktop:dev` guarda o estado do app de desenvolvimento em `~/.atlas-dev`, criado a partir dos seus projetos e ajustes, então o Atlas instalado pode continuar aberto. Os seus logins e ferramentas são os de verdade (no Windows, o estado também é). `--fresh` esquece o estado de desenvolvimento para mostrar o primeiro uso, `--real-home` usa o seu `~/.atlas` de verdade (feche antes o app instalado), `--dry-run --json` diz o que rodaria. Nunca o embrulhe num script: o que faltar vai para `scripts/desktop-dev.ts`.
+
+**"refusing to start … is not an installed build" (saída 3).** Um build de debug, ou um rodado de dentro do `target/` do cargo, não toca no seu `~/.atlas` sem que você mande: ele para antes de abrir uma janela ou gravar um arquivo. Para uma instância isolada, rode `bun run desktop:agent`; o `bun run desktop:dev` define `ATLAS_ALLOW_HOME=1` sozinho.
 
 Enquanto estiver ligado, o app mostra um selo **Dev build** e se recusa a atualizar por cima do seu build.
 
@@ -288,7 +290,7 @@ export default scene({
 - As respostas vêm das fixtures de protocolo que os testes em Rust escrevem (`src/lib/__fixtures__`), então o falso não se afasta do real. Dados escritos na cena só para o que não tem fixture.
 - `props` pode ser uma função de `derive`: `derive.text(arquivo)` e `derive.data(valor)` deixam os estados mudarem também um arquivo ou a pergunta de um agente. Passe pelo parser do próprio app.
 - `setup` carrega o que o app já teria carregado antes de a tela abrir. `open` é para sobreposições. `registerCommands()` (`scenes/common.ts`) registra os comandos do app quando a tela tem botões ligados a eles.
-- Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado.
+- Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado. Saída 3: nada foi encontrado, mas o próprio navegador parou de responder nos estados que ela nomeia; rode esses de novo.
 - Um achado que não é defeito vai para `gallery/waivers.ts` com o motivo. Uma exceção que não casa com nada faz a execução falhar, então a lista só diminui. `--no-waivers` mostra tudo.
 - `bunx vite --config gallery/vite.config.ts` serve as cenas em `/gallery/` para olhar uma no navegador.
 

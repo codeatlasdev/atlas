@@ -9,6 +9,8 @@
 	"sound_policy_discovery_done_label": "Projetos encontrados",
 	"sound_policy_error_description": "Um toque suave quando uma ação falha.",
 	"sound_policy_error_label": "Erros",
+	"sound_policy_message_sent_description": "Quando a sua mensagem vai para um agente.",
+	"sound_policy_message_sent_label": "Mensagem enviada",
 	"sound_policy_service_failed_description": "Um serviço caiu ou não conseguiu iniciar.",
 	"sound_policy_service_failed_label": "Falha em um serviço",
 	"sound_policy_stack_up_description": "Quando todos os serviços de uma stack estão saudáveis.",

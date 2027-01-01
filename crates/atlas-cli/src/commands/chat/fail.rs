@@ -50,6 +50,7 @@ impl Fail {
             | "chat.engine_missing"
             | "chat.ask_gone"
             | "chat.not_queued"
+            | "chat.helper_gone"
             | "chat.picture_gone" => 3,
             "chat.hostd_down" | "chat.hostd_old" => 4,
             "chat.forbidden" | "chat.agent_refused" => 5,
@@ -120,6 +121,7 @@ impl Fail {
             "chat.unsupported" => t!("cmd_chat_err_unsupported", agent = self.get("agent")),
             "chat.ask_gone" => t!("cmd_chat_err_ask_gone"),
             "chat.not_queued" => t!("cmd_chat_err_not_queued"),
+            "chat.helper_gone" => t!("cmd_chat_err_helper_gone"),
             "chat.empty_message" => t!("cmd_chat_err_empty_message"),
             "chat.store_failed" => t!("cmd_chat_err_store_failed", why = self.message.as_str()),
             "chat.forbidden" => t!("cmd_chat_err_forbidden"),

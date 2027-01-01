@@ -89,14 +89,21 @@ export interface MailView {
 
 export function stateOf(x: Pick<AgentMail, "state" | "why" | "kind">): MailView {
 	const why = x.why ? whyWords(x.why) : undefined;
-	return { ...STATES[x.state](), why };
+	const view = { ...STATES[x.state](), why };
+	// Neither waiting nor delivered is known.
+	if (x.state === "waiting" && x.why === "unknown") view.label = m.mail_state_unknown();
+	return view;
 }
 
 const STATES: Record<MailState, () => Omit<MailView, "why">> = {
 	waiting: () => ({ tone: "warning", label: m.mail_state_waiting(), step: 0 }),
 	delivered: () => ({ tone: "info", label: m.mail_state_delivered(), step: 1 }),
 	read: () => ({ tone: "info", label: m.mail_state_read(), step: 2 }),
-	answered: () => ({ tone: "success", label: m.mail_state_answered(), step: 3 }),
+	answered: () => ({
+		tone: "success",
+		label: m.mail_state_answered(),
+		step: 3,
+	}),
 	refused: () => ({ tone: "error", label: m.mail_state_refused(), step: -1 }),
 	expired: () => ({ tone: "neutral", label: m.mail_state_expired(), step: -1 }),
 };
@@ -105,6 +112,24 @@ export function whyWords(code: string): string {
 	switch (code) {
 		case "permission":
 			return m.mail_why_permission();
+		case "more_power":
+			return m.mail_why_more_power();
+		case "members":
+			return m.mail_why_members();
+		case "paused":
+			return m.mail_why_paused();
+		case "silent":
+			return m.mail_why_silent();
+		case "taken":
+			return m.mail_why_taken();
+		case "failed":
+			return m.mail_why_failed();
+		case "cancelled":
+			return m.mail_why_cancelled();
+		case "engine":
+			return m.mail_why_engine();
+		case "unknown":
+			return m.mail_why_unknown();
 		case "draft":
 			return m.mail_why_draft();
 		case "busy":
@@ -125,10 +150,18 @@ export function whyWords(code: string): string {
 }
 
 /** `feat-cli/claude@linux` → the worktree, the engine and the computer it is on when not this one. */
-export function splitName(name: AgentName): { worktree: string; agent: string; computer?: string } {
+export function splitName(name: AgentName): {
+	worktree: string;
+	agent: string;
+	computer?: string;
+} {
 	const [local = "", computer] = name.split("@");
 	const slash = local.lastIndexOf("/");
-	return { worktree: local.slice(0, Math.max(slash, 0)), agent: local.slice(slash + 1), computer };
+	return {
+		worktree: local.slice(0, Math.max(slash, 0)),
+		agent: local.slice(slash + 1),
+		computer,
+	};
 }
 
 /** The engine of a name: `claude-2` is a second `claude`. */

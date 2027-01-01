@@ -1,0 +1,18 @@
+{
+  "pt-BR": {
+    "cli_folder_about": "6c2c693dc599",
+    "cli_folder_arg_json": "ffb10a82999e",
+    "cli_folder_arg_project": "a39d409f1b06",
+    "cli_folder_create_about": "a737a9ede8c7",
+    "cli_folder_create_arg_color": "5aab1ead85c7",
+    "cli_folder_create_arg_icon": "b49dbc25b246",
+    "cli_folder_delete_about": "8bfd44bd6926",
+    "cli_folder_delete_arg_folder": "3caa2cf7790f",
+    "cli_folder_list_about": "72aa2eb49093",
+    "cli_folder_move_about": "8c89f93df249",
+    "cli_folder_move_arg_item": "ad8109492116",
+    "cli_folder_move_arg_to": "e5af53201fd9",
+    "cli_folder_rename_about": "f96df68dab0e",
+    "cli_folder_rename_arg_folder": "3caa2cf7790f"
+  }
+}

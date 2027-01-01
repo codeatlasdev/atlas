@@ -56,7 +56,7 @@
 					}}
 				>
 					<button class="name" onclick={() => loose.open(f)}>
-						<FileText size={13} /><span>{baseName(f)}</span>
+						<FileText size={14} /><span>{baseName(f)}</span>
 					</button>
 					<button
 						class="x"

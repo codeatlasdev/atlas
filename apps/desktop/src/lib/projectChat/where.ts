@@ -26,8 +26,17 @@ function remembered(): Record<string, Where> {
 
 export const whereOf = (repoId: string): Where => remembered()[repoId] ?? "here";
 
+/** The key of what is written in a worktree before there is a chat to hold it. */
+export const draftOf = (worktreeId: string) => `new:${worktreeId}`;
+
 export const keepWhere = (repoId: string, where: Where) =>
 	localStorage.setItem(KEY, JSON.stringify({ ...remembered(), [repoId]: where }));
+
+/** The empty chat goes to another project with what is typed in it. */
+export async function moveToProject(tab: Tab, agent: string, worktreeId: string): Promise<void> {
+	const next = await openChat(worktreeId, agent, { draft: () => loadDraft(tab.conversation!) });
+	if (next) ws.closeTab(tab.id);
+}
 
 /**
  * Create the worktree and carry the chat there: what was sent meanwhile (`held`, which may still grow) goes in order,

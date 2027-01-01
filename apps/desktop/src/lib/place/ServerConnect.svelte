@@ -63,4 +63,7 @@
 		gap: 8px;
 		align-items: stretch;
 	}
+	form :global(.ca-btn) {
+		align-self: flex-end;
+	}
 </style>

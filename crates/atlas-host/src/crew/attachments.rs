@@ -19,6 +19,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use atlas_core::progress::{Coded, Failure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,27 @@ pub(crate) const MAX_ATTACHMENTS: usize = 4;
 pub(crate) const MAX_BYTES: usize = 5 * 1024 * 1024;
 /// Raw bytes per protocol line: base64 makes 4/3 of it, well under `MAX_LINE_BYTES`.
 pub(crate) const CHUNK: usize = 512 * 1024;
+/// `args: {max_bytes, name}`.
+pub(crate) const TOO_BIG: &str = "crew.attachment.too_big";
+/// `args: {max}`.
+pub(crate) const TOO_MANY: &str = "crew.attachment.too_many";
+/// What a file that is no picture is said to be.
+const FILE_MIME: &str = "application/octet-stream";
+
+pub(crate) fn too_big(name: &str) -> Failure {
+    let why = format!("{} is over {} MiB", shown(name), MAX_BYTES / (1024 * 1024));
+    Coded::new(
+        TOO_BIG,
+        serde_json::json!({"max_bytes": MAX_BYTES, "name": name}),
+        why,
+    )
+    .into()
+}
+
+pub(crate) fn too_many(max: usize, why: String) -> Failure {
+    Coded::new(TOO_MANY, serde_json::json!({ "max": max }), why).into()
+}
+
 /// The longest file name kept, in bytes.
 const MAX_NAME: usize = 100;
 
@@ -101,13 +123,25 @@ pub(crate) fn safe_name(name: &str, mime: &str) -> String {
             }
         })
         .collect();
-    let (stem, _) = cleaned.rsplit_once('.').unwrap_or((&cleaned, ""));
+    let (stem, sent_ext) = cleaned.rsplit_once('.').unwrap_or((&cleaned, ""));
     let stem = stem.trim_matches(|c| c == '.' || c == '_');
-    let stem = if stem.is_empty() { "image" } else { stem };
-    let mut stem: String = stem.chars().take(MAX_NAME - 5).collect();
-    stem.push('.');
-    stem.push_str(ext(mime));
-    stem
+    let picture = mime != FILE_MIME;
+    let stem = if stem.is_empty() {
+        if picture { "image" } else { "file" }
+    } else {
+        stem
+    };
+    let ext = if picture {
+        ext(mime)
+    } else {
+        &sent_ext[..sent_ext.len().min(16)]
+    };
+    let mut name: String = stem.chars().take(MAX_NAME - 1 - ext.len().max(4)).collect();
+    if !ext.is_empty() {
+        name.push('.');
+        name.push_str(ext);
+    }
+    name
 }
 
 /// One image as it arrives, before it is stored.
@@ -123,11 +157,14 @@ pub(crate) struct Incoming {
 pub(crate) fn check(
     task_id: &str,
     images: &[Incoming],
-) -> Result<Vec<(Attachment, Vec<u8>)>, String> {
+) -> Result<Vec<(Attachment, Vec<u8>)>, Failure> {
     if images.len() > MAX_ATTACHMENTS {
-        return Err(format!(
-            "a task takes at most {MAX_ATTACHMENTS} images, got {}",
-            images.len()
+        return Err(too_many(
+            MAX_ATTACHMENTS,
+            format!(
+                "a task takes at most {MAX_ATTACHMENTS} files, got {}",
+                images.len()
+            ),
         ));
     }
     check_more(task_id, &[], images)
@@ -139,31 +176,25 @@ fn check_more(
     task_id: &str,
     taken: &[Attachment],
     images: &[Incoming],
-) -> Result<Vec<(Attachment, Vec<u8>)>, String> {
+) -> Result<Vec<(Attachment, Vec<u8>)>, Failure> {
     let mut out: Vec<(Attachment, Vec<u8>)> = Vec::with_capacity(images.len());
     for img in images {
         if img.bytes.is_empty() {
-            return Err(format!("{} is empty", shown(&img.name)));
+            return Err(format!("{} is empty", shown(&img.name)).into());
         }
         if img.bytes.len() > MAX_BYTES {
-            return Err(format!(
-                "{} is over {} MiB",
-                shown(&img.name),
-                MAX_BYTES / (1024 * 1024)
-            ));
+            return Err(too_big(&img.name));
         }
-        let Some(mime) = sniff(&img.bytes) else {
-            return Err(format!(
-                "{} is not a png, jpeg, webp or gif image",
-                shown(&img.name)
-            ));
-        };
+        let mime = sniff(&img.bytes).unwrap_or(FILE_MIME);
         let mut name = safe_name(&img.name, mime);
         let mut n = 2;
         while out.iter().any(|(a, _)| a.name == name) || taken.iter().any(|a| a.name == name) {
-            let (stem, e) = name.rsplit_once('.').unwrap_or((&name, ""));
+            let (stem, e) = match name.rsplit_once('.') {
+                Some((stem, e)) => (stem, format!(".{e}")),
+                None => (name.as_str(), String::new()),
+            };
             let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
-            name = format!("{stem}-{n}.{e}");
+            name = format!("{stem}-{n}{e}");
             n += 1;
         }
         let mut sha = Sha256::new();
@@ -298,16 +329,25 @@ pub(crate) fn keep_out_of_git(work_dir: &Path) {
 
 /// The line of the prompt that names the task's images, empty without any. Ours, not the sender's: it holds
 /// only paths built from sanitized names, so it goes before the (possibly untrusted) task text.
-pub(crate) fn prompt_block(staged: &[String]) -> String {
+pub(crate) fn prompt_block(staged: &[String], attached: &[Attachment]) -> String {
     if staged.is_empty() {
         return String::new();
     }
     let list = staged.join(", ");
+    let pictures = attached.iter().all(|a| a.mime.starts_with("image/"));
+    let (what, open) = if pictures {
+        ("image", "Open and look at")
+    } else {
+        ("file", "Open and read")
+    };
+    let (many, it) = if staged.len() == 1 {
+        ("", "it")
+    } else {
+        ("s", "them")
+    };
     format!(
-        "The user attached {} image{} to this task, in your working directory: {list}. Open and look at {} before you answer.\n\n",
+        "The user attached {} {what}{many} to this task, in your working directory: {list}. {open} {it} before you answer.\n\n",
         staged.len(),
-        if staged.len() == 1 { "" } else { "s" },
-        if staged.len() == 1 { "it" } else { "them" },
     )
 }
 
@@ -343,16 +383,12 @@ pub(crate) fn reply(
 }
 
 /// Decode a sender's base64, refusing early what could never fit so a huge string is not decoded at all.
-pub(crate) fn decode(name: &str, data_b64: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn decode(name: &str, data_b64: &str) -> Result<Vec<u8>, Failure> {
     if data_b64.len() > MAX_BYTES.div_ceil(3) * 4 + 4 {
-        return Err(format!(
-            "{} is over {} MiB",
-            shown(name),
-            MAX_BYTES / (1024 * 1024)
-        ));
+        return Err(too_big(name));
     }
     B64.decode(data_b64.trim())
-        .map_err(|_| format!("{} is not valid base64", shown(name)))
+        .map_err(|_| format!("{} is not valid base64", shown(name)).into())
 }
 
 /// One image in a `crewmate_task`: its bytes inline (`data_b64`, for one that fits a protocol line) or
@@ -458,13 +494,15 @@ pub(crate) fn put_piece(
     upload: &str,
     seq: u32,
     data_b64: &str,
-) -> Result<u64, String> {
+) -> Result<u64, Failure> {
     use std::io::Write as _;
     if !valid_upload(upload) {
-        return Err("upload must be 8 to 64 letters, digits, - or _".into());
+        return Err("upload must be 8 to 64 letters, digits, - or _"
+            .to_string()
+            .into());
     }
     if data_b64.len() > CHUNK.div_ceil(3) * 4 + 4 {
-        return Err(format!("a piece is at most {} KiB", CHUNK / 1024));
+        return Err(format!("a piece is at most {} KiB", CHUNK / 1024).into());
     }
     let bytes = B64
         .decode(data_b64.trim())
@@ -478,7 +516,8 @@ pub(crate) fn put_piece(
     if !dir.exists() && live_uploads(&uploads) >= MAX_LIVE_UPLOADS {
         return Err(format!(
             "too many unfinished uploads ({MAX_LIVE_UPLOADS}); send the task or wait"
-        ));
+        )
+        .into());
     }
     let file = dir.join("data");
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
@@ -489,12 +528,12 @@ pub(crate) fn put_piece(
         .and_then(|s| s.trim().parse::<u32>().ok())
         .unwrap_or(0);
     if seq != expected {
-        return Err(format!("expected piece {expected}, got {seq}"));
+        return Err(format!("expected piece {expected}, got {seq}").into());
     }
     if have + bytes.len() as u64 > MAX_BYTES as u64 {
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         let _ = std::fs::remove_dir_all(&dir);
-        return Err(format!("upload is over {} MiB", MAX_BYTES / (1024 * 1024)));
+        return Err(too_big(upload));
     }
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -538,11 +577,14 @@ pub(crate) fn resolve(
     store: &CrewStore,
     crewmate_id: &str,
     sent: &[Sent],
-) -> Result<Vec<Incoming>, String> {
+) -> Result<Vec<Incoming>, Failure> {
     if sent.len() > MAX_ATTACHMENTS {
-        return Err(format!(
-            "a task takes at most {MAX_ATTACHMENTS} images, got {}",
-            sent.len()
+        return Err(too_many(
+            MAX_ATTACHMENTS,
+            format!(
+                "a task takes at most {MAX_ATTACHMENTS} files, got {}",
+                sent.len()
+            ),
         ));
     }
     sent.iter()
@@ -554,7 +596,8 @@ pub(crate) fn resolve(
                     return Err(format!(
                         "{} needs data_b64 or upload, not both or neither",
                         shown(&s.name)
-                    ));
+                    )
+                    .into());
                 }
             };
             Ok(Incoming {
@@ -565,6 +608,10 @@ pub(crate) fn resolve(
         .collect()
 }
 
+pub(crate) fn not_a_picture(name: &str) -> Failure {
+    format!("{} is not a png, jpeg, webp or gif image", shown(name)).into()
+}
+
 /// Check `images`, store them and record them on `task` (`task.attachments`). The one door every way in
 /// goes through (the apps' `crewmate_task`, a Telegram photo). Nothing is left on disk when it fails.
 pub(crate) fn attach(
@@ -572,7 +619,7 @@ pub(crate) fn attach(
     crewmate_id: &str,
     task: &mut super::store::Task,
     images: &[Incoming],
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     add(store, crewmate_id, task, images, "")
 }
 
@@ -586,7 +633,7 @@ pub(crate) fn add(
     task: &mut super::store::Task,
     images: &[Incoming],
     source: &str,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     if images.is_empty() {
         return Ok(());
     }
@@ -601,15 +648,24 @@ pub(crate) fn add(
         .filter(|a| a.source == source)
         .count();
     if have + images.len() > cap {
-        return Err(format!(
-            "a task takes at most {cap} {}images, it has {have} and {} more were sent",
-            if source == SOURCE_AGENT {
-                "capture "
-            } else {
-                ""
-            },
-            images.len()
+        return Err(too_many(
+            cap,
+            format!(
+                "a task takes at most {cap} {}files, it has {have} and {} more were sent",
+                if source == SOURCE_AGENT {
+                    "capture "
+                } else {
+                    ""
+                },
+                images.len()
+            ),
         ));
+    }
+    // What the agent says it captured is shown as a picture: it must be one.
+    if source == SOURCE_AGENT
+        && let Some(other) = images.iter().find(|i| sniff(&i.bytes).is_none())
+    {
+        return Err(not_a_picture(&other.name));
     }
     let mut files = check_more(&task.id, &task.attachments, images)?;
     for (a, _) in &mut files {
@@ -648,7 +704,7 @@ pub(crate) fn store_agent(
     store
         .update_task(crewmate_id, task_id, |task| {
             let before = task.attachments.len();
-            add(store, crewmate_id, task, &incoming, SOURCE_AGENT)?;
+            add(store, crewmate_id, task, &incoming, SOURCE_AGENT).map_err(String::from)?;
             Ok(task.attachments[before..]
                 .iter()
                 .map(|a| a.name.clone())
@@ -735,7 +791,7 @@ mod tests {
         let four: Vec<_> = (0..4).map(|i| img(&format!("{i}.png"), PNG)).collect();
         assert_eq!(check("t", &four).unwrap().len(), 4);
         let five: Vec<_> = (0..5).map(|i| img(&format!("{i}.png"), PNG)).collect();
-        let e = check("t", &five).unwrap_err();
+        let e = String::from(check("t", &five).unwrap_err());
         assert!(e.contains("at most 4"), "{e}");
     }
 
@@ -746,21 +802,17 @@ mod tests {
         at.resize(MAX_BYTES, 0);
         assert!(check("t", &[img("a.png", &at)]).is_ok());
         at.push(0);
-        let e = check("t", &[img("a.png", &at)]).unwrap_err();
+        let e = String::from(check("t", &[img("a.png", &at)]).unwrap_err());
         assert!(e.contains("over 5 MiB"), "{e}");
     }
 
     #[test]
-    fn an_empty_or_non_image_file_is_refused_by_name() {
-        assert!(
-            check("t", &[img("a.png", b"")])
-                .unwrap_err()
-                .contains("empty")
-        );
-        // Named .png, declared image/png by the client, but it is a script.
-        let e = check("t", &[img("evil.png", b"#!/bin/sh\nrm -rf /")]).unwrap_err();
-        assert!(e.contains("not a png, jpeg, webp or gif"), "{e}");
-        assert!(e.contains("evil.png"), "{e}");
+    fn an_empty_file_is_refused_and_a_script_named_as_a_picture_is_a_plain_file() {
+        let empty = String::from(check("t", &[img("a.png", b"")]).unwrap_err());
+        assert!(empty.contains("empty"), "{empty}");
+        // Named .png, declared image/png by the client, but it is a script: never shown as a picture.
+        let got = check("t", &[img("evil.png", b"#!/bin/sh\nrm -rf /")]).unwrap();
+        assert_eq!(got[0].0.mime, FILE_MIME);
     }
 
     // Two screenshots with the same name (every phone camera roll does this) both survive.
@@ -814,12 +866,8 @@ mod tests {
     #[test]
     fn a_huge_base64_string_is_refused_before_it_is_decoded() {
         let huge = "A".repeat(MAX_BYTES * 2);
-        assert!(decode("a.png", &huge).unwrap_err().contains("over 5 MiB"));
-        assert!(
-            decode("a.png", "!!!not base64")
-                .unwrap_err()
-                .contains("base64")
-        );
+        assert!(String::from(decode("a.png", &huge).unwrap_err()).contains("over 5 MiB"));
+        assert!(String::from(decode("a.png", "!!!not base64").unwrap_err()).contains("base64"));
         assert_eq!(decode("a.png", &B64.encode(PNG)).unwrap(), PNG);
     }
 
@@ -917,7 +965,8 @@ mod tests {
             )
             .unwrap();
         }
-        let e = put_piece(&store, "c1", "one-too-many-01", 0, &piece_b64()).unwrap_err();
+        let e =
+            String::from(put_piece(&store, "c1", "one-too-many-01", 0, &piece_b64()).unwrap_err());
         assert!(e.contains("too many unfinished uploads"), "{e}");
         assert!(
             !upload_exists(&store, "c1", "one-too-many-01"),

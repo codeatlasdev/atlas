@@ -145,3 +145,18 @@ test("the room of the project's crew is kept until it is read, then it is the li
 	target.remove();
 	localStorage.removeItem("atlas.place.peopleRoom.shop");
 });
+
+// "Board" came in with the crew on every start and pushed the whole list down.
+test("whether there is a crewmate is known from the last time, until the crew is read", async () => {
+	const { crewWaiting } = await import("#lib/stores/crewWaiting.svelte.ts");
+	const mate = { id: "c1", name: "Robin", role: "Tests", status: "idle" };
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [mate] }];
+	flushSync();
+	expect([crewWaiting.any, localStorage.getItem("atlas.crew.had")]).toEqual([true, "1"]);
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "loading", crewmates: [] }];
+	flushSync();
+	expect(crewWaiting.any).toBe(true);
+	crew.servers = [{ key: "ssh:box", name: "box", ok: true, conn: "ok", crewmates: [] }];
+	flushSync();
+	expect(crewWaiting.any).toBe(false);
+});

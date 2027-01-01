@@ -3,8 +3,9 @@
 	it. What the person saved about the same machine (an SSH host, a computer added by that address) is in its menu.
 -->
 <script lang="ts">
-	import { Button, DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
-	import { Pencil, RotateCw, Trash2 } from "@lucide/svelte";
+	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
+	import { ArrowRight, Pencil, RotateCw, Trash2 } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
@@ -100,12 +101,13 @@
 	</div>
 	<div class="side">
 		{#if conn === "unreachable"}
-			<Button size="sm" variant="ghost" onclick={() => void crew.retryServer(server.key)}>
-				{#snippet leading()}<RotateCw size={13} />{/snippet}
-				{m.common_action_retry()}
-			</Button>
+			<IconAction
+				label={m.common_action_retry()}
+				icon={RotateCw}
+				onclick={() => void crew.retryServer(server.key)}
+			/>
 		{/if}
-		<Button size="sm" variant="outlined" onclick={open}>{m.computers_server_open()}</Button>
+		<IconAction label={m.computers_server_open()} icon={ArrowRight} onclick={open} />
 		{#if aliases.length || twins.length}
 			<MachineMore label={m.computers_more({ name: label })}>
 				{#each aliases as a (a)}
@@ -135,7 +137,7 @@
 		display: flex;
 		align-items: center;
 		gap: 14px;
-		padding: 12px 16px;
+		padding: 8px 12px;
 		min-width: 0;
 		cursor: pointer;
 	}
@@ -154,7 +156,7 @@
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 2px;
 	}
 	p {
 		margin: 0;
@@ -226,12 +228,12 @@
 		background: var(--ca-action-hover);
 	}
 	.no-menu {
-		width: 26px;
+		width: 28px;
 	}
 	.side {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 4px;
 		flex: none;
 		white-space: nowrap;
 	}

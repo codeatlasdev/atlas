@@ -56,10 +56,7 @@ fn sandbox() {
         std::env::set_var(crate::paths::DIR_ENV, &hostd);
         std::env::set_var("PATH", path);
         std::env::set_var(RUN, std::process::id().to_string());
-        // The suite's clients are the person's: the markers of an agent that runs the tests are not theirs.
-        for marker in atlas_core::agents::agent_markers() {
-            std::env::remove_var(marker);
-        }
+        atlas_core::agents::run_suite_as_a_person();
     }
     let _ = std::fs::write(
         home.join(".gitconfig"),

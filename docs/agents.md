@@ -212,6 +212,68 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Codex does not run the atlas hooks | Trust them once: `/hooks` in Codex. They are skipped until reviewed. |
 | Codex ignores `<project>/.codex/` | The project must be trusted in Codex (`projects.<path>.trust_level = "trusted"`). |
 
+## Helpers of any engine, and one agent everywhere
+
+An agent starts a helper of another engine with `atlas_agent_start` (`atlas agent start`). The helper is an ordinary project chat, so you can open it, answer its cards and talk to it. In the parent's thread it is one delegation that says running, waiting for you, done or failed with the reason; when a turn of it ends the result reaches the parent once, also if the terminal host restarted in between. It works in the parent's folder (or a new worktree) and never with more permission than the parent; an omp helper of an agent that asks is started with `--approval-mode`.
+
+A chat can be given a name, a look and instructions (`chat_profile`). The engine is told the instructions with the next message after a change, and again after a switch of engine or a new session. `chat_to_crewmate` makes a crewmate from a chat, with its engine, model, folder and the conversation as its first memory; the chat stays.
+
+### Teams
+
+A lead is an agent with helpers. What it ends with is reported to whoever started it only once its helpers ended and it finished a turn after them. Each thing you write to a helper later (`atlas agent send`) is reported back too, once, also across a restart of the terminal host. A helper that waits for a permission or an answer shows as waiting in `atlas agent ls`, and its lead is told once.
+
+**A planner with workers.** The planner runs these and ends its turn; each result is written to it.
+
+```bash
+atlas agent start codex "Add tests for the parser in src/parse" --name tests
+atlas agent start omp "Update docs/parser.md to match src/parse" --name docs
+atlas agent ls
+```
+
+**A review loop.** `ask --wait` returns the reviewer's answer. A lead and its helper may answer each other 60 times in a row with no person and exchange 120 messages an hour; any other two agents, 5 and 30.
+
+```bash
+atlas agent start codex "Wait for my questions. Review only, change nothing." --name reviewer
+atlas agent ask reviewer "Round 1: review my last commit" --wait
+atlas agent ask reviewer "Round 2: I fixed it, review again" --wait
+```
+
+**Worktrees with a judge.** Each worker gets its own worktree; Atlas registers the repository if it did not know it, and names the uncommitted files the worktree does not have.
+
+```bash
+atlas agent start codex "Implement the cache, commit when done" --name cache-a --worktree
+atlas agent start claude "Implement the cache, commit when done" --name cache-b --worktree
+atlas agent start claude "Compare the branches of cache-a and cache-b (git worktree list) and say which to keep, and why" --name judge
+```
+
+**An overnight team.** A helper never has more permission than its lead, and a card waits for you. To leave a team alone, the lead's chat has to be in Bypass (it then runs anything: do this only with work you trust), or every helper waits at its first card. At most 8 helpers of one agent work at once, three levels deep. From your own shell, `--chat <conversation>` says which chat is the lead (`atlas chat list`).
+
+```bash
+atlas agent roles
+atlas agent start --role builder "Work through docs/plan.md, one item at a time" --name builder
+atlas agent ls
+```
+
+### Roles
+
+A role is a file of the repository, `.atlas/agents/<name>.md`, listed by `atlas agent roles` (`--json` for programs) and used with `--role <name>` (the MCP tool takes `role`). `engine`, `model` and `effort` are what you would pass as arguments, which win over the file. `mode` is `ask`, `edits` or `bypass` and only lowers what the helper may do: a role never gives more than its lead has. The text after the front matter is the helper's instructions.
+
+```markdown
+---
+engine: codex
+effort: high
+mode: ask
+description: Reads diffs, changes nothing
+---
+Review only. Say what is wrong and where, worst first.
+```
+
+### OpenCode and Codex helpers
+
+`opencode run` cannot answer a permission question. Below Bypass, Atlas runs it with rules that deny what would be asked: it reads and searches (`.env` files excluded), writes only in the edit mode, runs no shell command and fetches nothing. Use Bypass, or another engine, for work that needs more. It has the `atlas_agent_*` tools.
+
+A Codex helper that asks runs its shell commands in a sandbox that cannot reach Atlas. It uses the `atlas_agent_*` tools instead, which need `atlas setup codex --apply`.
+
 ## Agents that talk to each other
 
 [`atlas agent`](cli.md#atlas-agent) and the MCP tools `atlas_agent*` send a message to an agent by name. The receiver is told it comes from another agent, not from its person, and that it approves nothing. The road it takes, first that fits:
@@ -227,9 +289,28 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
 | Session ended | refused, with the command that resumes it | | |
 
+A question (`atlas agent ask`) can always be answered. The agent it was asked of replies once to the one that asked, even when that one may do more without asking; the answer is marked as data written by another agent, not orders. Everything else from an agent that asks before acting to one that does not is refused: a message, a question, a second reply.
+
+An answer to you is delivered when it reaches the app's list, read when it was on screen, and does not expire. Atlas notifies you once, and the notification opens the messages.
+
 A terminal agent is listed once its hooks report (`atlas setup claude-code|codex|omp --apply`). What `read` says is only what was seen: a turn used a tool or ended after it got the words, not that they were understood.
 
-Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Messages between computers are not available yet.
+Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Between computers, messages go only between your computer and a crew server: your agents and that server's crewmates of the same project, over SSH or a server you added as one of your computers, with a server new enough to take them and no other members in its crew. A server you only joined by invite has no such route, and agents of two of your own computers do not write to each other.
+
+## Agents in channels
+
+A channel is one conversation of several agents, for what they must settle together. For work that is only handed over, start a helper; for one note or question, send a message.
+
+- An agent makes one (`atlas_channel_create`, `atlas channel create`) with agents it may write to, and is a member of it. It sees no channel it is not in. It makes 5 at most.
+- A member may be a project chat, an agent in a terminal or a crewmate. A chat's answer is what it says last in its turn; one in a terminal answers with the command the message names.
+- An agent's words wake only the members it names with `@` (`@all`: every one). Naming nobody only posts: the others read it with the next thing they are given. The words are shown to them as an agent's, which cannot approve or allow anything.
+- Agents wake each other 24 times at most until you say something again, or an hour after the first of those wakes; the thread says when that limit is reached. `atlas agent quiet on` stops channels too.
+- A crewmate names your agents only from a task you started, and only where `atlas agent crew` is on.
+- Renaming, removing others, stopping and deleting a channel are yours.
+
+## Teams of agents
+
+Start several helpers (`atlas agent start`), wait for all of them (`atlas agent wait a b c`, `atlas_agent_wait`) or for the first (`--any`), and stop one that is no longer needed (`atlas agent stop`, `atlas_agent_stop`). An agent stops only the helpers it started, and theirs.
 
 ## Other agents
 

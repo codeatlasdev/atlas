@@ -118,7 +118,7 @@ test("a held call says its command, and Allow is there only when all of it is", 
 	}));
 	expect(rows).toEqual([
 		{ what: "Wants to run git push origin main", buttons: ["Allow", "Deny"] },
-		{ what: "Wants to run bun test…", buttons: ["Deny", "Review"] },
+		{ what: "Wants to run bun test…", buttons: ["Review", "Deny"] },
 	]);
 	unmount(app);
 	target.remove();

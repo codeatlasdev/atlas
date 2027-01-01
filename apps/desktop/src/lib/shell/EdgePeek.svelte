@@ -5,8 +5,8 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import {
 		CLOSE_DELAY,
+		OPEN_DELAY,
 		inHotZone,
-		openDelay,
 		peekAction,
 		regionOf,
 		sameRegion,
@@ -15,7 +15,7 @@
 	} from "#lib/shell/peek.ts";
 
 	/**
-	 * Arc-style peek for a hidden sidebar. The panel is always mounted and pre-rendered; showing
+	 * Arc-style peek for the sidebar hidden at the window's left edge. The panel is always mounted and pre-rendered; showing
 	 * it only flips a transform (compositor-only: no layout, no mount, and the backdrop blur
 	 * layer is static, it is translated, never re-rasterized).
 	 *
@@ -27,7 +27,6 @@
 	 * same panel, with the same content, as the column beside the page (the left sidebar mounts once, here).
 	 */
 	let {
-		edge,
 		size,
 		label,
 		active = true,
@@ -35,7 +34,6 @@
 		accent,
 		children,
 	}: {
-		edge: "left" | "right";
 		size: number;
 		label: string;
 		active?: boolean;
@@ -78,7 +76,7 @@
 		if (on && (modal || pinned)) return;
 		if (open === on) return;
 		open = on;
-		peek[edge] = on;
+		peek.left = on;
 		paint();
 		// The sidebar inside this panel is a swipe zone only while the panel is open (`rectOf` skips `[inert]`), and a
 		// transform flip fires no resize: tell the engine now (inert flipped) and again once the slide has settled
@@ -98,7 +96,7 @@
 	function act(a: PeekAction) {
 		if (a.do === "none") return;
 		clear();
-		if (a.do === "schedule-open") timer = window.setTimeout(() => set(true), openDelay(edge));
+		if (a.do === "schedule-open") timer = window.setTimeout(() => set(true), OPEN_DELAY);
 		else if (a.do === "open-now") set(true);
 		else if (a.do === "schedule-close") timer = window.setTimeout(closeSoon, CLOSE_DELAY);
 		else if (a.do === "close-now") set(false);
@@ -107,14 +105,10 @@
 	/** Runs at most once per frame, with the latest pointer position. */
 	function tick() {
 		raf = 0;
-		const w = window.innerWidth;
-		const next = regionOf(edge, mx, w, size, open);
+		const next = regionOf(mx, size, open);
 		if (sameRegion(next, region)) return; // same region: nothing to decide, nothing to write
 		region = next;
-		// Speed toward the edge, px/ms (left edge: moving left is approaching).
-		// Only the left edge opens on a flick (peek.ts).
-		const toward = edge === "left" ? -speed : 0;
-		act(peekAction({ open }, { t: "move", hot: next.hot, over: next.over, speed: toward }));
+		act(peekAction({ open }, { t: "move", hot: next.hot, over: next.over, speed: -speed }));
 	}
 
 	function onmove(e: PointerEvent) {
@@ -138,8 +132,7 @@
 		if (!active) return;
 		window.addEventListener("pointermove", onmove, { passive: true });
 		window.addEventListener("pointerdown", onpress, { capture: true, passive: true });
-		const leave = () =>
-			act(peekAction({ open }, { t: "leave-window", atEdge: inHotZone(edge, mx, window.innerWidth) }));
+		const leave = () => act(peekAction({ open }, { t: "leave-window", atEdge: inHotZone(mx) }));
 		document.documentElement.addEventListener("pointerleave", leave);
 		return () => {
 			window.removeEventListener("pointermove", onmove);
@@ -171,9 +164,9 @@
 		pushZones(true);
 	});
 
-	// Something else dropped the peek (toggleDock / toggleSidebar): resync the plain flag and the DOM.
+	// Something else dropped the peek (toggleSidebar): resync the plain flag and the DOM.
 	$effect(() => {
-		if (!peek[edge] && open) set(false);
+		if (!peek.left && open) set(false);
 	});
 
 	// Escape dismisses a peek, as it does any transient surface.
@@ -184,10 +177,10 @@
 
 <svelte:window {onkeydown} />
 
-{#if active}<div class="edge-zone {edge}" aria-hidden="true"></div>{/if}
+{#if active}<div class="edge-zone" aria-hidden="true"></div>{/if}
 <div
 	bind:this={panel}
-	class="peek-panel {edge}"
+	class="peek-panel"
 	class:pinned
 	style:--sidebar-w="{size}px"
 	role="complementary"

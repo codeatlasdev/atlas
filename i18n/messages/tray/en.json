@@ -3,48 +3,20 @@
 	"tray_agent_waiting_for_you": "Waiting for you",
 	"tray_dock_key_needs_modifier": "Include {modifiers} so the hotkey does not take that key from every app",
 	"tray_dock_layout_error_title": "The dock hit an error",
-	"tray_dock_no_agent_error": "No agent is running. Open Atlas to start one.",
-	"tray_dock_page_agent": "Agent",
-	"tray_dock_page_an_agent_needs_you": "An agent needs you",
-	"tray_dock_page_ask_hint": "Several agents match. Which one?",
+	"tray_dock_page_asks_approval": "{agent} wants your OK",
+	"tray_dock_page_asks_question": "{agent} has a question",
 	"tray_dock_page_atlas_dock": "Atlas Dock",
 	"tray_dock_page_attached_captures": "Attached captures",
-	"tray_dock_page_attention_badge": [
-		{
-			"declarations": [
-				"input attention",
-				"local attentionExact = attention",
-				"local attentionPlural = attention: plural"
-			],
-			"selectors": [
-				"attentionExact",
-				"attentionPlural"
-			],
-			"match": {
-				"attentionExact=0, attentionPlural=*": "None need you",
-				"attentionExact=*, attentionPlural=one": "{attention} needs you",
-				"attentionExact=*, attentionPlural=*": "{attention} need you"
-			}
-		}
-	],
-	"tray_dock_page_auto_agent": "{agent} (auto)",
-	"tray_dock_page_composer_hint": "Tell the agent what to do. Mention one with @name.",
-	"tray_dock_page_dismiss": "Dismiss",
-	"tray_dock_page_esc_closes": "{key} closes",
-	"tray_dock_page_hide_the_dock": "Hide the dock",
-	"tray_dock_page_hide_with_key": "Hide the dock ({key} brings it back)",
-	"tray_dock_page_hide_with_menu": "Hide the dock (the tray menu brings it back)",
-	"tray_dock_page_message_an_agent": "Message an agent",
-	"tray_dock_page_needs_you": "{agent} needs you",
-	"tray_dock_page_no_agent_running": "No agent running",
+	"tray_dock_page_message_to": "Message {agent}",
+	"tray_dock_page_more_actions": "More actions",
+	"tray_dock_page_more_agents": "{count} more",
+	"tray_dock_page_no_engine": "No agent with a chat is installed.",
+	"tray_dock_page_no_project": "Open a project in Atlas first.",
+	"tray_dock_page_nothing_said": "Nothing said yet.",
 	"tray_dock_page_open_atlas": "Open Atlas",
 	"tray_dock_page_open_in_atlas": "Open in Atlas",
 	"tray_dock_page_remove_capture": "Remove {name}",
 	"tray_dock_page_send": "Send",
-	"tray_dock_page_sending": "Sending…",
-	"tray_dock_page_to": "To",
-	"tray_dock_page_waiting_for_the_agent": "Waiting for the agent…",
-	"tray_dock_page_which_agent": "Which agent?",
 	"tray_headline_all_up": [
 		{
 			"declarations": [

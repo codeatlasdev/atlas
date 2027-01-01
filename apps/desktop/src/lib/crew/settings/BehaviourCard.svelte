@@ -1,5 +1,6 @@
 <!-- Behaviour: one row per setting (permission mode, short replies), words on the left, the select on the right. -->
 <script lang="ts">
+	import More from "#lib/settings/More.svelte";
 	import { Select, Switch } from "@codeatlasdev/ui";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
@@ -56,39 +57,41 @@
 			onchange={() => void settings.saveMode(crewmate)}
 		/>
 	</div>
-	<div class="row">
-		<div class="row-text">
-			<span class="row-label">
-				{m.crew_settings_behaviour_card_short_replies()}
-				<SaveStatus field={settings.shortRepliesField} />
-			</span>
-			<span class="row-hint">{m.crew_settings_behaviour_card_summarize_long_replies_with_a()}</span>
+	<More>
+		<div class="row">
+			<div class="row-text">
+				<span class="row-label">
+					{m.crew_settings_behaviour_card_short_replies()}
+					<SaveStatus field={settings.shortRepliesField} />
+				</span>
+				<span class="row-hint">{m.crew_settings_behaviour_card_summarize_long_replies_with_a()}</span>
+			</div>
+			<Select
+				size="sm"
+				width="200px"
+				aria-label={m.crew_settings_behaviour_card_short_replies_mode()}
+				bind:value={settings.shortReplies}
+				options={[
+					{ value: "crew", label: m.crew_settings_behaviour_card_crew_setting() },
+					{ value: "on", label: m.crew_settings_behaviour_card_always() },
+					{ value: "off", label: m.crew_settings_behaviour_card_never() },
+				]}
+				onchange={() => void settings.saveShortReplies(crewmate)}
+			/>
 		</div>
-		<Select
-			size="sm"
-			width="200px"
-			aria-label={m.crew_settings_behaviour_card_short_replies_mode()}
-			bind:value={settings.shortReplies}
-			options={[
-				{ value: "crew", label: m.crew_settings_behaviour_card_crew_setting() },
-				{ value: "on", label: m.crew_settings_behaviour_card_always() },
-				{ value: "off", label: m.crew_settings_behaviour_card_never() },
-			]}
-			onchange={() => void settings.saveShortReplies(crewmate)}
-		/>
-	</div>
-	<div class="row">
-		<div class="row-text">
-			<span class="row-label">
-				{m.crew_settings_containers_label()}
-				<SaveStatus field={settings.containersField} />
-			</span>
-			<span class="row-hint">{m.crew_settings_containers_hint()}</span>
+		<div class="row">
+			<div class="row-text">
+				<span class="row-label">
+					{m.crew_settings_containers_label()}
+					<SaveStatus field={settings.containersField} />
+				</span>
+				<span class="row-hint">{m.crew_settings_containers_hint()}</span>
+			</div>
+			<Switch
+				checked={crewmate.limits?.containers === true}
+				aria-label={m.crew_settings_containers_label()}
+				onchange={(on) => void settings.saveContainers(crewmate, on)}
+			/>
 		</div>
-		<Switch
-			checked={crewmate.limits?.containers === true}
-			aria-label={m.crew_settings_containers_label()}
-			onchange={(on) => void settings.saveContainers(crewmate, on)}
-		/>
-	</div>
+	</More>
 </section>

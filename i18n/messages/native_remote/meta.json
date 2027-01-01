@@ -1,7 +1,7 @@
 {
 	"native_remote_atlas_missing": "Error under the SSH host row (Settings > SSH hosts) and in the reconnect reason when atlas is missing on the host and there is no local Linux build to upload. {alias} is the SSH host alias, {arch} and {system} what uname reported (aarch64, linux), {path} the local file where a build would be picked up.",
 	"native_remote_dir_failed": "Error when the folder for the SSH tunnel sockets (~/.atlas/remote) cannot be created. {path} is the folder, {error} the operating system's reason.",
-	"native_remote_forward_failed": "Error when the right sidebar opens a remote port of an SSH host and the local forward never came up. {port} is the remote port number, {alias} the SSH host alias.",
+	"native_remote_forward_failed": "Error when a remote port of an SSH host is opened and the local forward never came up. {port} is the remote port number, {alias} the SSH host alias.",
 	"native_remote_hostd_unreachable": "Reconnect error of an SSH host (shown in the host's status row) when the ssh tunnel opened but the atlas hostd behind it did not answer. {alias} is the SSH host alias, {detail} the connection error as it was reported.",
 	"native_remote_invalid_alias": "Error when an SSH host or crew server address typed in Settings or the crew onboarding is refused before any connection (it could be read as an ssh option). {alias} is the text typed. ~/.ssh/config and user@host stay verbatim.",
 	"native_remote_lacks_features": "Detail of the Outdated chip of an SSH host (Settings > SSH hosts): connected, but the atlas on the host is older than this app. {features} is the list of capabilities it lacks, as the host names them (mobile, crew), shown as they are.",

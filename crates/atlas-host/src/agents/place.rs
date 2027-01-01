@@ -146,7 +146,7 @@ fn common_dir(root: &Path) -> Option<PathBuf> {
 }
 
 /// The main checkout of the repository `root` is a checkout of; `root` itself for the main one.
-pub(super) fn main_checkout(root: &Path) -> Option<PathBuf> {
+pub(crate) fn main_checkout(root: &Path) -> Option<PathBuf> {
     let common = common_dir(root)?;
     let main = common.parent()?;
     // tree-access: a checkout of an agent the owner runs (a crewmate's hook names no folder: hook_auth::scrub)

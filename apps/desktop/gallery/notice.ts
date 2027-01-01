@@ -1,6 +1,7 @@
 /**
  * A card of the corner that comes or goes moves nothing under the person's fingers: the message box, the buttons and
- * the lines of the conversation stay where they are, with the reader at the end and scrolled up. Runs in the page of a
+ * the lines of the conversation stay where they are. Only a reader at the end is kept there: a card that stays lifts the
+ * last lines above itself, as a message box that grows does. Runs in the page of a
  * scene that can take its card away (`window.__notice`).
  */
 export interface Moved {
@@ -16,14 +17,18 @@ export async function movedByNotice(): Promise<Moved[]> {
 		await new Promise((done) => setTimeout(done, 300));
 	};
 	/** What a person reads, writes or presses in a chat, where it is drawn now; nothing that scrolled out of view. */
-	const spots = () =>
+	const spots = (atEnd: boolean) =>
 		[
 			...document.querySelectorAll<HTMLElement>(
-				"[data-corner-room] :is(textarea, button, .bubble, .md-result, .card, pre)",
+				// "Jump to latest" floats at the end of what is seen, wherever that is.
+				"[data-corner-room] :is(textarea, button:not(.jump), .bubble, .md-result, .card, pre)",
 			),
 		].flatMap((el) => {
 			const r = el.getBoundingClientRect();
 			const view = el.closest("[data-corner-scroll]")?.getBoundingClientRect();
+			const thread = el.closest("[data-corner-scroll]");
+			const follows = thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 1;
+			if (view && (atEnd || follows)) return [];
 			const seen = r.height > 0 && (!view || (r.top >= view.top && r.bottom <= view.bottom));
 			return seen ? [{ el, top: r.top, left: r.left }] : [];
 		});
@@ -36,7 +41,7 @@ export async function movedByNotice(): Promise<Moved[]> {
 		});
 	const found = new Map<string, Moved>();
 	const same = async (when: string, on: boolean) => {
-		const before = spots();
+		const before = spots(when === "at the end");
 		const stood = ends();
 		toggle(on);
 		await settle();

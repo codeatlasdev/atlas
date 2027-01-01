@@ -80,7 +80,7 @@
 			placeholder={'{"scope": "crew", "rules": [ … ]}'}
 		/>
 		<div>
-			<Button size="sm" disabled={running || !picked} onclick={() => void run()}>
+			<Button variant="outlined" size="sm" disabled={running || !picked} onclick={() => void run()}>
 				{running ? m.crew_dry_run_running() : m.crew_dry_run_preview()}
 			</Button>
 		</div>

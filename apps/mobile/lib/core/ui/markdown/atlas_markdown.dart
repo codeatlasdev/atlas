@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../atlas_theme.dart';
+import 'agent_syntax.dart';
 import 'markdown_renderer.dart';
 
 /// GitHub-flavoured Markdown rendered with Atlas's palette. The text is parsed
@@ -30,6 +31,8 @@ class _AtlasMarkdownState extends State<AtlasMarkdown> {
 
   static List<md.Node> _parse(String data) => md.Document(
     extensionSet: md.ExtensionSet.gitHubWeb,
+    blockSyntaxes: agentBlockSyntaxes,
+    inlineSyntaxes: agentInlineSyntaxes,
     encodeHtml: false,
   ).parseLines(data.replaceAll('\r\n', '\n').split('\n'));
 

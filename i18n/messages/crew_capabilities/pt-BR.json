@@ -32,7 +32,7 @@
 	"crew_capabilities_notice_not_granted": "Não foi dado a {name}. Ligue para {name} poder usar.",
 	"crew_capabilities_notice_secret": "Não iniciado: {name} não pode usar o segredo {secrets}. Defina-o para {name} ou para o grupo, ou restaure-o.",
 	"crew_capabilities_notice_unreadable": "Um arquivo de capacidades não pôde ser lido, então isto fica desligado até o dono consertar.",
-	"crew_capabilities_owner_hint": "Servidores MCP externos que os crewmates podem receber. Cada um roda como o usuário do próprio crewmate, atrás das regras de rede dele. Só você adiciona; o agente só pode pedir.",
+	"crew_capabilities_owner_hint": "Servidores MCP externos que você pode dar a crewmates. Só você os adiciona.",
 	"crew_capabilities_owner_label": "Servidores de ferramentas (MCP)",
 	"crew_capabilities_refused_crew": "Desligada para o crew inteiro.",
 	"crew_capabilities_refused_crewmate": "Desligada para este crewmate.",

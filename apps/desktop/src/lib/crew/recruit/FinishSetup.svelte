@@ -7,8 +7,8 @@
 	import { untrack } from "svelte";
 	import type { Crewmate } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import "#lib/crew/chat/chat.css";
-	import { msgIn } from "#lib/crew/motion.ts";
+	import MessageText from "#lib/chat/MessageText.svelte";
+	import Speaker from "#lib/chat/Speaker.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { RecruitFlow } from "./recruit.svelte.ts";
@@ -20,32 +20,32 @@
 	const flow = untrack(() => RecruitFlow.finishing(crewmate, hostKey));
 </script>
 
-<div class="finish thread">
-	<div class="stage">
-		<CrewmateFace
-			seed={crewmate.id}
-			look={flow.draft.look}
-			state="idle"
-			size={120}
-			track
-			react={flow.react}
-		/>
-	</div>
-	<div class="msg-in" in:msgIn>
-		<div class="msg-in-body">
-			<div class="bubble in">{m.crew_recruit_finish_intro()}</div>
-			<Lazy load={() => import("./OfferCard.svelte")} props={{ flow }} />
-		</div>
-	</div>
+<div class="finish">
+	<Speaker name={crewmate.name}>
+		{#snippet face()}<CrewmateFace
+				seed={crewmate.id}
+				look={flow.draft.look}
+				state="idle"
+				size={32}
+				track
+				react={flow.react}
+			/>{/snippet}
+	</Speaker>
+	<MessageText text={m.crew_recruit_finish_intro()} />
+	<Lazy load={() => import("./OfferCard.svelte")} props={{ flow }} />
 </div>
 
 <style>
 	.finish {
-		padding-top: 24px;
-	}
-	.stage {
 		display: flex;
-		justify-content: center;
-		padding-bottom: 8px;
+		flex-direction: column;
+		gap: 6px;
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 776px;
+		min-height: 0;
+		margin: 0 auto;
+		padding: 16px 20px;
+		overflow-y: auto;
 	}
 </style>

@@ -11,7 +11,6 @@ export const DEFAULT_KEYMAP: Record<string, string> = {
 	// Shell and docks
 	"ctrl-cmd-s": "shell::ToggleSidebar",
 	"cmd-b": "workspace::ToggleLeftDock",
-	"cmd-r": "workspace::ToggleRightDock",
 	"cmd-j": "workspace::ToggleBottomDock",
 	"alt-cmd-y": "workspace::ToggleAllDocks",
 	"shift-escape": "workspace::ToggleZoom",

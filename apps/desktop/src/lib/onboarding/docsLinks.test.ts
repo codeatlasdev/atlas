@@ -7,12 +7,14 @@ import { tauriMock } from "../../../test/tauri.ts";
 import { inLocale } from "../../../test/locale.ts";
 
 // His request (P1057): the first run points at the documentation, in the language the app speaks.
-tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (_, a) => (a?.cmd === "chat_models" ? { engines: {} } : {}),
+}));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Kbd", "Checkbox", "Spinner");
 const { flushSync, mount, unmount } = await import("svelte");
-const { default: Deck } = await import("./deck/Deck.svelte");
+const { default: Welcome } = await import("./Welcome.svelte");
 const { default: Checklist } = await import("./Checklist.svelte");
 const { onboarding } = await import("./state.svelte.ts");
 
@@ -40,28 +42,14 @@ function page(a: Element | null, pt: boolean): string {
 }
 
 for (const locale of ["en", "pt-BR"]) {
-	test(`${locale}: every slide of the first-run deck links to its docs page`, async () => {
+	test(`${locale}: the first run links to the docs`, async () => {
 		await inLocale(locale, () => {
 			const target = document.createElement("div");
 			document.body.append(target);
-			const deck = mount(Deck, { target, props: { onfinish() {}, onskip() {} } });
+			const way = mount(Welcome, { target, props: { onfinish() {}, onskip() {} } });
 			flushSync();
-			const seen = [];
-			for (let k = 0; k < 5; k++) {
-				target.querySelectorAll("nav.dots button")[k].click();
-				flushSync();
-				const links = target.querySelectorAll('.slide a[href*="/docs/"]');
-				expect(links).toHaveLength(1);
-				seen.push(page(links[0], locale === "pt-BR"));
-			}
-			expect(seen).toEqual([
-				"introduction",
-				"configuration",
-				"agents",
-				"worktree-environments",
-				"getting-started",
-			]);
-			unmount(deck);
+			expect(page(target.querySelector('a[href*="/docs/"]'), locale === "pt-BR")).toBe("getting-started");
+			unmount(way);
 			target.remove();
 		});
 	});

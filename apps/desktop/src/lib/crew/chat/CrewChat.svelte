@@ -66,6 +66,9 @@
 	import TurnAfter from "./TurnAfter.svelte";
 	import TurnBefore from "./TurnBefore.svelte";
 	import { answeredText, createTurns } from "./turns.ts";
+	import { isPicture, MAX_BYTES } from "#lib/crew/attachments.ts";
+	import { fileAt } from "#lib/chat/reach.ts";
+	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import "./chat.css";
 
 	let {
@@ -140,7 +143,10 @@
 				state: p.state,
 				error:
 					p.state === "sending" && updating ? m.crew_chat_waits_for_update({ server: updating }) : p.error,
-				pictures: p.images.map((image, n) => ({ ...image, hash: `${p.id}/${n}`, origin: "person" })),
+				pictures: p.images
+					.map((image, n) => ({ ...image, hash: `${p.id}/${n}`, origin: "person" }))
+					.filter((image) => isPicture(image.mime)),
+				files: p.images.filter((image) => !isPicture(image.mime)).map((image) => image.name),
 			})),
 			(t) => ({
 				// A person outside the crew is always named, on a server with one person too (#1317).
@@ -333,6 +339,9 @@
 		} else if (!loading && turns.length) crew.focusTask = null;
 	});
 
+	// Opening a crewmate is opening its box.
+	$effect(() => (void crewmate.id, chat.box ? takesKeys(chat.box) : undefined));
+
 	const firstTasks = $derived(turns.length === 0 && !loading && !crew.tasksError);
 	const context = $derived(turns.findLast((t) => t.turn?.context)?.turn?.context);
 </script>
@@ -347,47 +356,45 @@
 	</div>
 {/if}
 
-<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
-{#if firstTasks && !chat.writing}
-	{@render first()}
-{:else}
-	<Chat
-		bind:transcript
-		bind:box={chat.box}
-		{turns}
-		options={{ offline: !online }}
-		accent={normalizeLook(crewmate.look, crewmate.id).color}
-		{actions}
-		snippets={{ turnBefore, turnAfter }}
-		{decisions}
-		answeredBy={(_, req) => answeredText(answeredOf(req))}
-		{loadPicture}
-		{readPicture}
-		empty={turns.length ? undefined : loading ? skeleton : firstTasks ? first : undefined}
-		composer={{
-			draftKey: draftOf(crewmateKey(hostKey, crewmate.id)),
-			name: crewmate.name,
-			// Why nothing can be sent is said once, above the box; a docked card says its own wait.
-			placeholder: blocked || asks.some((a) => !a.locked && !a.options_only) ? undefined : placeholder,
-			working,
-			busy: hint,
-			blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
-			context,
-			models,
-			pills,
-			above,
-			accept: (files, held) => chat.accept(files, held),
-			onkey: (e) => mic.keys(e),
-			ondraft: (draft) => {
-				untrack(() => chat.dictation.draftChanged(draft.text));
-				if (draft.text.trim()) roomPresence.typing();
-				else roomPresence.stoppedTyping();
-			},
-			onsend: (text, images) => chat.send(text, images),
-			onstop: crewmate.running_task ? () => void chat.stop() : undefined,
-		}}
-	/>
-{/if}
+<Chat
+	bind:transcript
+	bind:box={chat.box}
+	{turns}
+	options={{ offline: !online }}
+	accent={normalizeLook(crewmate.look, crewmate.id).color}
+	{actions}
+	snippets={{ turnBefore, turnAfter }}
+	{decisions}
+	answeredBy={(_, req) => answeredText(answeredOf(req))}
+	{loadPicture}
+	{readPicture}
+	empty={turns.length ? undefined : loading ? skeleton : firstTasks ? first : undefined}
+	composer={{
+		draftKey: draftOf(crewmateKey(hostKey, crewmate.id)),
+		name: crewmate.name,
+		// Why nothing can be sent is said once, above the box; a docked card says its own wait.
+		placeholder: blocked || asks.some((a) => !a.locked && !a.options_only) ? undefined : placeholder,
+		working,
+		busy: hint,
+		blocked: blocked ? { title: placeholder, readOnly: true } : undefined,
+		context,
+		models,
+		pills,
+		above,
+		accept: (files, held) => chat.accept(files, held),
+		...(chat.takesFiles
+			? { carries: (path: string) => fileAt(path, MAX_BYTES) }
+			: { nolinks: m.chat_file_only_pictures() }),
+		onkey: (e) => mic.keys(e),
+		ondraft: (draft) => {
+			untrack(() => chat.dictation.draftChanged(draft.text));
+			if (draft.text.trim()) roomPresence.typing();
+			else roomPresence.stoppedTyping();
+		},
+		onsend: (text, images) => chat.send(text, images),
+		onstop: crewmate.running_task ? () => void chat.stop() : undefined,
+	}}
+/>
 
 <div class="sr" role="status" aria-live="polite">{chat.announcement}</div>
 

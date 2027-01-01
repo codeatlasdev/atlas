@@ -197,12 +197,12 @@
 	.note {
 		margin: 4px 0 0;
 		font-size: 12px;
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 	.warn {
 		margin: 4px 0;
 		font-size: 12px;
-		color: var(--ca-color-danger, currentColor);
+		color: var(--ca-semantic-error);
 	}
 	h4 {
 		margin: 10px 0 2px;

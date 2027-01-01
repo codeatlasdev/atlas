@@ -154,6 +154,18 @@ export const SPECS: Record<Category, Spec> = {
 			return m.sound_policy_toggle_description();
 		},
 	},
+	"message-sent": {
+		level: 0.5,
+		cooldownMs: 400,
+		background: false,
+		attention: false,
+		get label() {
+			return m.sound_policy_message_sent_label();
+		},
+		get description() {
+			return m.sound_policy_message_sent_description();
+		},
+	},
 };
 
 export interface SoundPrefs {

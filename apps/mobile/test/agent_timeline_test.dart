@@ -16,7 +16,7 @@ import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_launcher.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
@@ -141,7 +141,7 @@ Widget _chat({
   String pane = 'p1',
   String agent = 'omp',
   String? sub,
-}) => AgentChatScreen(
+}) => ChatScreen.terminal(
   device: _mac,
   paneKey: pane,
   initial: _initial(agent, state),
@@ -306,7 +306,11 @@ void main() {
     expect(find.text('1 step · bash'), findsOneWidget);
     expect(find.text('1 failed'), findsOneWidget);
     expect(find.text('Running biome'), findsNothing);
+    await t.ensureVisible(find.text('1 step · bash'));
+    await _settle(t);
     await t.tap(find.text('1 step · bash'));
+    await t.pump();
+    await t.ensureVisible(find.text('Running biome'));
     await t.pump();
     expect(find.text('Running biome'), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
@@ -314,6 +318,10 @@ void main() {
     await t.pump();
     expect(find.textContaining('1 error'), findsOneWidget);
     expect(find.textContaining(r'$ bunx biome check --write'), findsOneWidget);
+
+    // Back to the newest, where the subagents are.
+    await t.fling(find.byType(ListView).last, const Offset(0, -3000), 4000);
+    await _settle(t, 400);
 
     // The task call is a Subagents card with the live state and the report preview.
     expect(find.text('1 subagent'), findsOneWidget);
@@ -367,6 +375,8 @@ void main() {
         reason: 'the hint names who it goes to',
       );
       await t.enterText(find.byType(TextField), 'use z-60');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
       expect(pc.sent('agent_send').single, {
@@ -456,7 +466,9 @@ void main() {
     });
     await _pump(t, pc, _chat());
 
-    await t.tap(find.byTooltip('Commands'));
+    await t.tap(find.byTooltip('Add'));
+    await _settle(t);
+    await t.tap(find.text('Commands'));
     await _settle(t);
     await t.tap(find.text('/compact'));
     await _settle(t);
@@ -466,7 +478,9 @@ void main() {
       'command_id': isA<String>(),
     });
 
-    await t.tap(find.byTooltip('Commands'));
+    await t.tap(find.byTooltip('Add'));
+    await _settle(t);
+    await t.tap(find.text('Commands'));
     await _settle(t);
     await t.tap(find.text('/goal …'));
     await _settle(t);
@@ -487,7 +501,7 @@ void main() {
     );
     await _pump(t, pc, _chat(agent: 'claude'));
     expect(find.byTooltip('Commands'), findsNothing);
-    expect(find.byTooltip('Send message'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     await _unmount(t);
   });
 
@@ -765,7 +779,7 @@ void main() {
         'prompt': 'Audit the auth flow',
       });
       // The chat of the returned pane is open and asked for its own history.
-      expect(find.byType(AgentChatScreen), findsOneWidget);
+      expect(find.byType(ChatScreen), findsOneWidget);
       expect(pc.sent('agent_history').any((a) => a['pane'] == 'fresh'), isTrue);
       await _unmount(t);
     });

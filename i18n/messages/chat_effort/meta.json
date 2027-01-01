@@ -1,0 +1,10 @@
+{
+	"chat_effort_auto": "Effort level: the engine chooses how hard to think per message",
+	"chat_effort_high": "Effort level",
+	"chat_effort_low": "Effort level",
+	"chat_effort_max": "Effort level",
+	"chat_effort_medium": "Effort level",
+	"chat_effort_minimal": "Effort level",
+	"chat_effort_off": "Effort level: the model does not think before answering",
+	"chat_effort_xhigh": "Effort level between High and Maximum in the model picker"
+}

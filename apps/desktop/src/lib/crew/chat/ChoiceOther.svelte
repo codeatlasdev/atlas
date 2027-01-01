@@ -48,11 +48,9 @@
 	}
 </script>
 
-<button class="ask-option" aria-expanded={open} {disabled} bind:this={toggle} onclick={show}>
-	<span class="ask-key">{letter}</span>
-	<div class="ask-opt-body">
-		<span class="ask-opt-title">{m.crew_chat_choice_other()}</span>
-	</div>
+<button type="button" aria-expanded={open} {disabled} bind:this={toggle} onclick={show}>
+	<kbd aria-hidden="true">{letter}</kbd>
+	<span><b>{m.crew_chat_choice_other()}</b></span>
 </button>
 {#if open}
 	<div class="other-field">
@@ -77,7 +75,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 8px 18px 12px;
+		padding: 6px 0 0;
 	}
 	:global(.ca-tf.other-input) {
 		flex: 1;

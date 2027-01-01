@@ -1,7 +1,6 @@
 {
 	"workbench_agents_add_project": "Button of the empty Agents view when no project exists yet",
 	"workbench_agents_all_projects": "Agents view filter option: every project",
-	"workbench_agents_all_states": "Agents view filter option: every agent state",
 	"workbench_agents_choose_worktree": "Button of the empty Agents view when no worktree is selected",
 	"workbench_agents_clear_filters": "Button of the empty Agents view when the filters match nothing",
 	"workbench_agents_column_done": {

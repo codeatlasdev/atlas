@@ -64,7 +64,7 @@
 					class="field-hint"
 					style="color: {ob.provider.testResult.ok
 						? 'var(--ca-semantic-success)'
-						: 'var(--ca-danger, #ef4444)'}"
+						: 'var(--ca-semantic-error)'}"
 				>
 					{ob.provider.testResult.text}
 				</p>

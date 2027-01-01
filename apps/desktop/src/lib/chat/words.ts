@@ -2,7 +2,7 @@
 import { dateTime, formatNumber, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { stageWords } from "./stageWords.ts";
-import type { ToolItem } from "./model.ts";
+import type { ChildItem, ToolItem } from "./model.ts";
 import { categoryOf, toolName, type Category } from "./tools.ts";
 import type { Count, Header, Live } from "./view.ts";
 
@@ -24,6 +24,8 @@ export function headerText(header: Header, now: number): string {
 		return header.since === undefined
 			? m.chat_working()
 			: m.chat_working_for({ time: duration(now - header.since) });
+	// The line is down: this is what it did when it was last heard.
+	if (header.state === "away") return m.chat_wire_last_seen_working();
 	if (header.state === "cut") return m.chat_cut();
 	const time = header.ms === undefined ? undefined : duration(header.ms);
 	if (header.state === "worked") return time ? m.chat_worked_for({ time }) : m.chat_worked();
@@ -71,6 +73,23 @@ export function callText(
 			return running ? m.chat_searching({ subject: summary }) : m.chat_searched({ subject: summary });
 		case "web":
 			return running ? m.chat_browsing({ subject: summary }) : m.chat_browsed({ subject: summary });
+	}
+}
+
+export function childState(state: ChildItem["state"]): string {
+	switch (state) {
+		case "running":
+			return m.chat_working();
+		case "waiting":
+			return m.chat_state_waiting();
+		case "done":
+			return m.chat_state_done();
+		case "failed":
+			return m.chat_failed();
+		case "cancelled":
+			return m.chat_stopped();
+		case "unknown":
+			return m.chat_call_unknown();
 	}
 }
 
@@ -123,6 +142,8 @@ export function effortName(step: { id: string; name: string }): string {
 	if (step.id === "high") return m.chat_effort_high();
 	if (step.id === "xhigh") return m.chat_effort_xhigh();
 	if (step.id === "max") return m.chat_effort_max();
+	if (step.id === "auto") return m.chat_effort_auto();
+	if (step.id === "off") return m.chat_effort_off();
 	return step.name;
 }
 
@@ -142,7 +163,7 @@ export function originText(origin: string): string {
 	if (origin === "browser") return m.chat_origin_browser();
 	if (origin === "simulator") return m.chat_origin_simulator();
 	if (origin === "screen" || origin === "app") return m.chat_origin_screen();
-	return m.chat_image();
+	return origin === "person" ? m.chat_image() : m.chat_picture_by_agent();
 }
 
 /** What stands for the live row's label once nothing has been heard for a while: who, and for how long. */
@@ -161,6 +182,7 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "session_moved") return m.chat_notice_session_moved();
 	if (code === "dialog_cancelled") return m.chat_notice_dialog_cancelled({ dialog: params.method ?? "" });
 	if (code === "option_failed") return m.chat_notice_option_failed({ why: params.why ?? "" });
+	if (code === "mode_next_turn") return m.chat_notice_mode_next_turn();
 	if (code === "engine_exited") return m.chat_notice_engine_exited({ why: params.why ?? "" });
 	if (code === "engine_notice") return m.chat_notice_engine_notice({ message: params.message ?? "" });
 	if (code === "sign_in")
@@ -168,6 +190,7 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "acp_version") return m.chat_notice_acp_version({ version: params.version ?? "?" });
 	if (code === "acp_no_pictures") return m.chat_notice_acp_no_pictures();
 	if (code === "acp_stop") return m.chat_notice_acp_stop({ reason: params.reason ?? "" });
+	if (code === "became_crewmate") return m.chat_notice_became_crewmate({ name: params.name ?? "" });
 	if (code === "engine_switched") {
 		const { engine = "", lost } = params;
 		return lost

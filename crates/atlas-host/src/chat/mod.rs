@@ -33,6 +33,7 @@ mod midway;
 mod models;
 mod omp;
 mod opencode;
+mod opening;
 pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
@@ -65,6 +66,8 @@ mod tests_marks;
 mod tests_one_agent;
 #[cfg(all(test, unix))]
 mod tests_real;
+#[cfg(all(test, unix))]
+mod tests_trust;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

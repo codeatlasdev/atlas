@@ -119,17 +119,6 @@ fn secrets() -> &'static [String] {
     &SECRETS
 }
 
-/// The most of the engine's last words a record keeps, in bytes.
-const LAST_MAX: usize = 6000;
-
-fn clip_last(text: &str) -> &str {
-    let mut at = text.len().min(LAST_MAX);
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    &text[..at]
-}
-
 pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value)])
 }
@@ -684,26 +673,6 @@ impl Inner {
         }
     }
 
-    /// What the record keeps of an event: the engine's last words, and the provider limit a helper waits out.
-    fn hears(&mut self, event: &RunEvent) {
-        match event {
-            RunEvent::Message {
-                parent: None, text, ..
-            } => self.record.last = Some(clip_last(text).into()),
-            RunEvent::Retrying { why, .. } => {
-                if let Some(d) = &mut self.record.delegation {
-                    d.limit = Some(why.clone());
-                }
-                return;
-            }
-            RunEvent::Phase { .. } => return,
-            _ => {}
-        }
-        if let Some(d) = &mut self.record.delegation {
-            d.limit = None;
-        }
-    }
-
     pub(super) fn child(&mut self, id: &str, state: ItemState) {
         if matches!(state, ItemState::Running | ItemState::Waiting) {
             self.background.insert(id.into());
@@ -874,19 +843,7 @@ impl Inner {
             return;
         };
         self.feed.close(cx.hub);
-        let waiting: Vec<String> = self.asks.keys().cloned().collect();
-        for id in waiting {
-            self.asks.remove(&id);
-            self.emit(
-                cx.hub,
-                RunEvent::ApprovalResolved {
-                    req: id,
-                    decision: "timeout".into(),
-                    source: "none".into(),
-                },
-                Map::new(),
-            );
-        }
+        self.expire_asks(cx.hub);
         let unread = matches!(
             self.record.state_of(&running),
             Some(SendState::Accepted | SendState::NotSent | SendState::Unknown)

@@ -370,6 +370,55 @@ async fn drive(spec: &Spec) {
     call(&hub, "chat_close", json!({"conversation": chat})).await;
 }
 
+/// The turn is stopped while the engine holds `given`: they wait in the queue again, and go on when resumed.
+async fn stopped_then_resumed(rig: &Real, chat: &str, given: &[(String, Value)], go: &Path) {
+    let hub = rig.hub.clone();
+    call(&hub, "chat_stop", json!({"conversation": chat})).await;
+    until(&hub, chat, "stop", |l| l["event"]["phase"] == "cancelled").await;
+    let view = call(&hub, "chat_open", json!({"conversation": chat})).await;
+    let queued: Vec<&str> = view["queue"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["client_id"].as_str().unwrap())
+        .collect();
+    let all: Vec<&str> = given.iter().map(|(id, _)| id.as_str()).collect();
+    let debug = call(&hub, "chat_debug", json!({"conversation": chat})).await;
+    assert_eq!(
+        queued,
+        all,
+        "back in the queue once: {view:#}\n{}",
+        debug["frames"].as_str().unwrap()
+    );
+    assert_eq!(view["queue"]["paused"], true);
+    // An engine that lived on would go on now.
+    let before = rig.requests().len();
+    std::fs::write(go, "").unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(rig.requests().len(), before, "the stopped turn went on");
+    let resume = json!({"conversation": chat, "op": {"do": "resume"}});
+    call(&hub, "chat_queue", resume).await;
+}
+
+/// The model's history holds each of `words` once, in order.
+fn read_once_in_order(rig: &Real, words: &[&str]) {
+    let requests = rig.requests();
+    let history = requests.last().unwrap()["history"].as_str().unwrap();
+    let mut from = 0;
+    for text in words {
+        let times = words.iter().filter(|w| w == &text).count();
+        assert_eq!(
+            history.matches(text).count(),
+            times,
+            "`{text}` reached the model another number of times: {history}"
+        );
+        let at = history[from..]
+            .find(text)
+            .unwrap_or_else(|| panic!("`{text}` is not after what was said before it: {history}"));
+        from += at + text.len();
+    }
+}
+
 /// Where the turn is when the person writes: in a call, or in the model's last words, after which it ends.
 #[derive(Clone, Copy, PartialEq)]
 enum At {
@@ -432,31 +481,7 @@ async fn while_running(spec: &Spec, at: At, words: &[&str], stop: bool) {
     }
 
     if stop {
-        call(&hub, "chat_stop", json!({"conversation": chat})).await;
-        until(&hub, &chat, "stop", |l| l["event"]["phase"] == "cancelled").await;
-        let view = call(&hub, "chat_open", json!({"conversation": chat})).await;
-        let queued: Vec<&str> = view["queue"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["client_id"].as_str().unwrap())
-            .collect();
-        let all: Vec<&str> = given.iter().map(|(id, _)| id.as_str()).collect();
-        let debug = call(&hub, "chat_debug", json!({"conversation": chat})).await;
-        assert_eq!(
-            queued,
-            all,
-            "back in the queue once: {view:#}\n{}",
-            debug["frames"].as_str().unwrap()
-        );
-        assert_eq!(view["queue"]["paused"], true);
-        // An engine that lived on would go on now.
-        let before = rig.requests().len();
-        std::fs::write(&go, "").unwrap();
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        assert_eq!(rig.requests().len(), before, "the stopped turn went on");
-        let resume = json!({"conversation": chat, "op": {"do": "resume"}});
-        call(&hub, "chat_queue", resume).await;
+        stopped_then_resumed(&rig, &chat, &given, &go).await;
     } else {
         std::fs::write(&go, "").unwrap();
     }
@@ -480,21 +505,7 @@ async fn while_running(spec: &Spec, at: At, words: &[&str], stop: bool) {
             .map(|l| l["event"]["params"]["state"].clone());
         assert_eq!(state, Some(json!("read")), "{id}: {thread:#?}");
     }
-    let requests = rig.requests();
-    let history = requests.last().unwrap()["history"].as_str().unwrap();
-    let mut from = 0;
-    for text in words {
-        let times = words.iter().filter(|w| w == &text).count();
-        assert_eq!(
-            history.matches(text).count(),
-            times,
-            "`{text}` reached the model another number of times: {history}"
-        );
-        let at = history[from..]
-            .find(text)
-            .unwrap_or_else(|| panic!("`{text}` is not after what was said before it: {history}"));
-        from += at + text.len();
-    }
+    read_once_in_order(&rig, words);
 
     // The same session goes on, where the engine had named it by then.
     let session =

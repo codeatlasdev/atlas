@@ -88,7 +88,11 @@ impl Host {
             include_str!("testdata/replay.mjs"),
         )
         .unwrap();
-        for agent in ["claude", "omp", "codex", "opencode"] {
+        for agent in atlas_core::agents::all()
+            .iter()
+            .filter(|a| a.chat)
+            .map(|a| &a.bin)
+        {
             let at = fakes.display();
             let run =
                 format!("#!/bin/sh\nexec node {at}/replay.mjs {at}/{agent}.jsonl {at} \"$@\"\n");
@@ -323,6 +327,12 @@ async fn the_overview_lists_chats_only_for_a_client_that_asks() {
     assert_eq!(same["unchanged"], true, "{same}");
 }
 
+async fn refuses<const N: usize>(phone: &mut Phone, code: &str, cases: [(&str, Value); N]) {
+    for (cmd, args) in cases {
+        assert_eq!(phone_code(phone, cmd, args).await, code, "{cmd}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_reads_and_writes_chats_as_its_scopes_say() {
     let h = Host::new().await;
@@ -357,20 +367,15 @@ async fn a_phone_reads_and_writes_chats_as_its_scopes_say() {
         "the input of the card: {shown}"
     );
     let answer = json!({"conversation": chat, "ask": card, "answer": {"allow": true}});
-    for (cmd, args) in [
+    let cases = [
         (
             "chat_send",
             json!({"conversation": chat, "client_id": "p1", "text": "hi"}),
         ),
         ("chat_open", json!({"conversation": chat})),
         ("chat_answer", answer.clone()),
-    ] {
-        assert_eq!(
-            phone_code(&mut viewer, cmd, args).await,
-            "device.forbidden",
-            "{cmd}"
-        );
-    }
+    ];
+    refuses(&mut viewer, "device.forbidden", cases).await;
 
     let mut writer = h.phone(&["read", "act"]).await;
     assert_eq!(
@@ -386,7 +391,7 @@ async fn a_phone_reads_and_writes_chats_as_its_scopes_say() {
         .await,
         "device.forbidden"
     );
-    for (cmd, args) in [
+    let cases = [
         (
             "chat_open",
             json!({"agent": "claude", "cwd": h.path("work")}),
@@ -399,13 +404,8 @@ async fn a_phone_reads_and_writes_chats_as_its_scopes_say() {
             "chat_delegate",
             json!({"conversation": chat, "agent": "omp", "task": "x", "client_id": "c"}),
         ),
-    ] {
-        assert_eq!(
-            phone_code(&mut writer, cmd, args).await,
-            "chat.forbidden",
-            "{cmd}"
-        );
-    }
+    ];
+    refuses(&mut writer, "chat.forbidden", cases).await;
     let queued = phone_ok(
         &mut writer,
         "chat_send",
@@ -768,6 +768,25 @@ fn fixture(names: &[&str], real: &Value) {
     }
 }
 
+/// One refusal of each kind, as the phone gets it.
+async fn refusals(phone: &mut Phone, parent: &str) -> Vec<Value> {
+    let mut refusals = Vec::new();
+    for (cmd, args) in [
+        ("chat_release", json!({"conversation": parent})),
+        ("chat_since", json!({"conversation": "0000"})),
+        ("chat_open", json!({"agent": "claude", "project": "none"})),
+        (
+            "chat_file_put",
+            json!({"conversation": parent, "upload": "f2", "seq": 3, "data": "", "name": "a"}),
+        ),
+    ] {
+        let r = phone.call(cmd, args).await.unwrap();
+        assert_eq!(r["ok"], false, "{cmd}: {r}");
+        refusals.push(json!({"cmd": cmd, "reply": r}));
+    }
+    refusals
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_payloads_of_one_agent_are_the_ones_the_apps_read() {
     let h = Host::new().await;
@@ -841,20 +860,7 @@ async fn the_payloads_of_one_agent_are_the_ones_the_apps_read() {
         .into_iter()
         .filter(|p| seen.insert(format!("{} {}", p["ev"], p["event"]["type"])))
         .collect();
-    let mut refusals = Vec::new();
-    for (cmd, args) in [
-        ("chat_release", json!({"conversation": parent})),
-        ("chat_since", json!({"conversation": "0000"})),
-        ("chat_open", json!({"agent": "claude", "project": "none"})),
-        (
-            "chat_file_put",
-            json!({"conversation": parent, "upload": "f2", "seq": 3, "data": "", "name": "a"}),
-        ),
-    ] {
-        let r = phone.call(cmd, args).await.unwrap();
-        assert_eq!(r["ok"], false, "{cmd}: {r}");
-        refusals.push(json!({"cmd": cmd, "reply": r}));
-    }
+    let refusals = refusals(&mut phone, &parent).await;
 
     let phone_dir = "apps/mobile/test/fixtures";
     let desktop_dir = "apps/desktop/src/lib/__fixtures__";

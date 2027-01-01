@@ -11,8 +11,10 @@ use serde_json::{Map, Value, json};
 use super::commands::{self, Answered, chat};
 use super::driver::{BYPASS, MANUAL, Outcome};
 use super::error::{self, fail};
+use super::opening;
 use super::overview::{self, Status};
 use super::record::{self, Record};
+use super::session::Inner;
 use crate::engine_events::{ChildKind, ItemState, RunEvent};
 use crate::mail::Agent;
 use crate::server::Hub;
@@ -21,6 +23,39 @@ use crate::server::Hub;
 const DEPTH_MAX: u8 = 3;
 /// The most helpers of one agent that may be at work at once.
 const LIVE_MAX: usize = 8;
+
+/// The most of the engine's last words a record keeps, in bytes.
+const LAST_MAX: usize = 6000;
+
+fn clip_last(text: &str) -> &str {
+    let mut at = text.len().min(LAST_MAX);
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    &text[..at]
+}
+
+impl Inner {
+    /// What the record keeps of an event: the engine's last words, and the provider limit a helper waits out.
+    pub(super) fn hears(&mut self, event: &RunEvent) {
+        match event {
+            RunEvent::Message {
+                parent: None, text, ..
+            } => self.record.last = Some(clip_last(text).into()),
+            RunEvent::Retrying { why, .. } => {
+                if let Some(d) = &mut self.record.delegation {
+                    d.limit = Some(why.clone());
+                }
+                return;
+            }
+            RunEvent::Phase { .. } => return,
+            _ => {}
+        }
+        if let Some(d) = &mut self.record.delegation {
+            d.limit = None;
+        }
+    }
+}
 
 /// What makes a chat a helper.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -224,7 +259,7 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
     } else {
         parent.cwd.clone()
     };
-    let conversation = commands::create(
+    let conversation = opening::create(
         hub,
         Some(ask.agent.clone()),
         Some(cwd.clone()),
@@ -282,6 +317,50 @@ fn snapshot(hub: &Arc<Hub>, conversation: &str) -> Option<(Record, Status)> {
     Some((inner.record.clone(), overview::status(&inner)))
 }
 
+/// The helper as one line of its parent's thread.
+fn show(
+    hub: &Arc<Hub>,
+    record: &Record,
+    d: &Delegation,
+    name: &str,
+    (state, result): (ItemState, Option<String>),
+) {
+    let parent = d.parent.strip_prefix("chat:");
+    let Some(parent) = parent.and_then(|c| chat(hub, c).ok()) else {
+        return;
+    };
+    let brief = d.brief.chars().take(crate::engine_events::MAX_BRIEF);
+    let event = RunEvent::Child {
+        id: record.conversation.clone(),
+        parent: None,
+        kind: ChildKind::Delegation,
+        name: name.to_string(),
+        title: record.title.clone(),
+        brief: Some(brief.collect()),
+        agent: Some(record.agent.clone()),
+        task: None,
+        state,
+        result,
+    };
+    let extra = Map::from_iter([("chat".to_string(), record.conversation.clone().into())]);
+    parent.with(hub, |inner, cx, _| inner.emit(cx.hub, event, extra));
+}
+
+/// What the parent is written when a turn of its helper ends.
+fn words(name: &str, agent: &str, state: ItemState, result: Option<&str>) -> String {
+    match state {
+        ItemState::Done => format!(
+            "Your helper {name} ({agent}) finished.\n\n{}",
+            result.unwrap_or("(it said nothing)")
+        ),
+        ItemState::Failed => format!(
+            "Your helper {name} ({agent}) failed: {}",
+            result.unwrap_or("no reason was given")
+        ),
+        _ => format!("Your helper {name} ({agent}) was stopped."),
+    }
+}
+
 /// Tell the parent what its helper `conversation` is doing, and once a turn of it ends, how it ended.
 pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     // A hostd that hands over or takes over tells nothing: one of the two owns the mail.
@@ -325,47 +404,12 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     .unwrap_or_default();
     let told = format!("{state:?}:{}", result.as_deref().unwrap_or_default());
     let news = d.told != told;
-    if news
-        && let Some(parent) = d
-            .parent
-            .strip_prefix("chat:")
-            .and_then(|c| chat(hub, c).ok())
-    {
-        let event = RunEvent::Child {
-            id: conversation.to_string(),
-            parent: None,
-            kind: ChildKind::Delegation,
-            name: name.clone(),
-            title: record.title.clone(),
-            brief: Some(
-                d.brief
-                    .chars()
-                    .take(crate::engine_events::MAX_BRIEF)
-                    .collect(),
-            ),
-            agent: Some(record.agent.clone()),
-            task: None,
-            state,
-            result: result.clone(),
-        };
-        let extra = Map::from_iter([("chat".to_string(), conversation.into())]);
-        parent.with(hub, |inner, cx, _| inner.emit(cx.hub, event, extra));
+    if news {
+        show(hub, &record, &d, &name, (state, result.clone()));
     }
     let report = ended && d.ends > d.reported && !d.delivered;
     if report {
-        let text = match state {
-            ItemState::Done => format!(
-                "Your helper {name} ({}) finished.\n\n{}",
-                record.agent,
-                result.as_deref().unwrap_or("(it said nothing)")
-            ),
-            ItemState::Failed => format!(
-                "Your helper {name} ({}) failed: {}",
-                record.agent,
-                result.as_deref().unwrap_or("no reason was given")
-            ),
-            _ => format!("Your helper {name} ({}) was stopped.", record.agent),
-        };
+        let text = words(&name, &record.agent, state, result.as_deref());
         let id = format!("delegate-{conversation}-{}", d.ends);
         if let Err(e) = crate::mail::report(hub, (key, name), &d.parent, &id, &text) {
             // i18n-ignore: log

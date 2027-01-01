@@ -16,7 +16,7 @@
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import { peopleRoom } from "#lib/place/peopleRoom.ts";
+	import { keepPeopleRoom, peopleRoom } from "#lib/place/peopleRoom.ts";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -35,7 +35,6 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 	import { dropItem } from "#lib/folders/drag.ts";
-	import FolderList from "#lib/folders/FolderList.svelte";
 	import { chatItem, folders } from "#lib/folders/folders.svelte.ts";
 	import ChannelList from "#lib/channels/ChannelList.svelte";
 	import { channels } from "#lib/channels/channels.svelte.ts";
@@ -75,6 +74,12 @@
 		}
 	});
 	let looseOver = $state(false);
+	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
+	const foldersRoom = $derived(`folders:${activeRepo?.id}`);
+	let foldersHeight = $state(0);
+	$effect(() => {
+		if (foldersHeight) keepPeopleRoom(foldersRoom, foldersHeight);
+	});
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
 		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
@@ -292,7 +297,16 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
-				{#if root}<FolderList {root} {rows} filter={sidebar.filter} />{/if}
+				{#if root && folders.of(root).length}
+					<div class="folders" bind:clientHeight={foldersHeight}>
+						<Lazy
+							load={() => import("#lib/folders/FolderList.svelte")}
+							props={{ root, rows, filter: sidebar.filter }}
+						>
+							{#snippet pending()}<div style:height="{peopleRoom(foldersRoom)}px"></div>{/snippet}
+						</Lazy>
+					</div>
+				{/if}
 				<div
 					class="unfiled"
 					class:over={looseOver}
@@ -461,6 +475,9 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	.folders {
+		flex: none;
 	}
 	/* Dropped here, a thing leaves its folder: a little room under the last row takes it. */
 	.unfiled {

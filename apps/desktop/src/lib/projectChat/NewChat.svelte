@@ -9,6 +9,7 @@
 	import StartTitle from "#lib/chat/StartTitle.svelte";
 	import StartMore from "#lib/chat/StartMore.svelte";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
+	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import { cutFiles } from "#lib/chat/files.ts";
 	import type { Selection } from "#lib/chat/picker.ts";
 	import { startIn } from "#lib/computers/startIn.ts";
@@ -29,7 +30,15 @@
 	import { listSessions, usable, type Session } from "./sessions.ts";
 	import { draftOf, keepWhere, whereOf } from "./where.ts";
 
-	let { worktreeId, agent: first }: { worktreeId: string; agent: string } = $props();
+	let {
+		worktreeId,
+		agent: first,
+		focused = false,
+	}: { worktreeId: string; agent: string; focused?: boolean } = $props();
+
+	let box = $state<Composer>();
+	// Again each time a new chat is asked for with this screen already here.
+	$effect(() => (void ws.asked, focused && box ? takesKeys(box) : undefined));
 
 	const key = $derived(draftOf(worktreeId));
 	const here = $derived(ws.worktree(worktreeId));
@@ -109,6 +118,7 @@
 	<StartTitle />
 	<div class="box">
 		<Composer
+			bind:this={box}
 			draftKey={key}
 			{files}
 			engine={label}

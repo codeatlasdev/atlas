@@ -8,7 +8,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { worktreeId }: { worktreeId: string } = $props();
+	let { worktreeId, focused = false }: { worktreeId: string; focused?: boolean } = $props();
 	/** A plain folder: its files are the point, so the start-something-new cards stay out of the way. */
 	let plain = $derived(!!ws.worktree(worktreeId)?.plain);
 
@@ -51,7 +51,10 @@
 </script>
 
 {#if talks}
-	<Lazy load={() => import("#lib/projectChat/NewChat.svelte")} props={{ worktreeId, agent: talks.id }} />
+	<Lazy
+		load={() => import("#lib/projectChat/NewChat.svelte")}
+		props={{ worktreeId, agent: talks.id, focused }}
+	/>
 {:else}
 	<div class="welcome">
 		<div class="inner">

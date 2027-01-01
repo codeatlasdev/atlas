@@ -171,7 +171,6 @@ test("New group is offered only with a server that can keep it", () => {
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const doors = {
-	"the chat shortcut": () => runCommand("atlas::NewAgentChat"),
 	"a new agent session": () => runCommand("atlas::NewAgentSession"),
 	"a new terminal": () => runCommand("workspace::NewTerminal"),
 	"a new worktree from ⌘K": () => createItems("fix")[0].run(),

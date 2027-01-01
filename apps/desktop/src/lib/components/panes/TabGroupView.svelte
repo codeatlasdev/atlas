@@ -384,7 +384,7 @@
 			{/each}
 			<!-- No tab in front: what the person wants to work on. The bottom dock is a place for terminals. -->
 			{#if !active && w && ws.doc.bottomGroup[g.worktreeId] !== groupId}
-				<Lazy load={() => import("#lib/components/Welcome.svelte")} props={{ worktreeId: w.id }} />
+				<Lazy load={() => import("#lib/components/Welcome.svelte")} props={{ worktreeId: w.id, focused }} />
 			{/if}
 			{#if dropZone}<div class="drop {dropZone}"></div>{/if}
 		</div>

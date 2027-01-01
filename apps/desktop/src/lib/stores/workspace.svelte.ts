@@ -259,12 +259,27 @@ class Workspace {
 		const own = this.tabsOf(id).filter((t) => !pinned(t));
 		const last = this.mru(id).find((tab) => own.some((t) => t.id === tab)) ?? own.at(-1)?.id;
 		if (last) return this.activate(last);
-		// Nothing of its own is open: no tab in front, which is the screen that asks what to work on.
+		this.#rest(id);
+	}
+
+	/** How many times a new chat was asked for: the screen that asks takes the next key each time. */
+	asked = $state(0);
+
+	/** A new chat: the screen that asks what to work on, in `groupId` or where the person is. A tab comes with the send. */
+	ask(id: string, groupId?: string) {
+		this.view = "worktree";
+		this.#look(id);
+		this.ensureLayout(id);
+		this.ensurePanel(id);
+		this.#rest(id, groupId);
+		this.asked++;
+	}
+
+	/** No tab in front, which is the screen that asks. The bottom dock keeps its terminal: the box is for the panes. */
+	#rest(id: string, groupId?: string) {
 		const home = this.home(id);
-		const focused = this.focusedGroup(id);
-		// The bottom dock keeps its terminal: the message box is for the panes above it.
-		const g =
-			focused?.id === this.doc.bottomGroup[home] ? this.group(leaves(this.doc.layouts[home]!)[0]) : focused;
+		const at = (groupId && this.group(groupId)) || this.focusedGroup(id);
+		const g = at?.id === this.doc.bottomGroup[home] ? this.group(leaves(this.doc.layouts[home]!)[0]) : at;
 		if (!g) return;
 		g.activeTab = null;
 		this.doc.focusedGroup[home] = g.id;

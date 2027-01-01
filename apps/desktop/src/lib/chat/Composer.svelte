@@ -26,6 +26,7 @@
 	} from "./menu.ts";
 	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { sound } from "#lib/sound/sound.svelte.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
@@ -337,6 +338,7 @@
 		((text = ""), (images = []), (linked = []));
 		try {
 			await deliver(sent, pictures);
+			sound.play("message-sent");
 		} catch {
 			// The place says why; the words are not lost.
 			giveBack(of, sent, pictures);

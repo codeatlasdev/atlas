@@ -127,10 +127,11 @@
 		return chatUp && crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
 	}
 
-	// The crew is the first mate alone (or nobody): invite the next one where the rows would be, as long as a crew server
-	// answers (one that does not has its can't-reach row instead).
+	// The crew is the first mate alone (or nobody): invite the next one where the rows would be (not under an empty title
+	// when that one is listed in its project, whose + has it), as long as a crew server answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
 		!needle &&
+			!skip.size &&
 			crew.activeCrewmates.length < 2 &&
 			crew.servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
 	);

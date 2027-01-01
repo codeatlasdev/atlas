@@ -102,6 +102,14 @@ export const EARCONS = {
 		maxSeconds: 0.25,
 		targetCentroidHz: 1300,
 	},
+	"message-sent": {
+		kind: "feedback",
+		meaning: "Your message went to the agent",
+		gesture: "one tiny soft rounded note that lifts slightly at the end, like a paper boat let go on water, very quiet and quick",
+		requestSeconds: 0.5,
+		maxSeconds: 0.25,
+		targetCentroidHz: 1000,
+	},
 	toggle: {
 		kind: "feedback",
 		meaning: "A meaningful switch changed",

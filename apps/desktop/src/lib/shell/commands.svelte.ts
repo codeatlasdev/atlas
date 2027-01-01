@@ -211,7 +211,7 @@ function chatCommands(): Command[] {
 			id: "atlas::NewAgentChat",
 			on: PROJECTS,
 			label: () => m.project_chat_new(),
-			run: starting((id) => import("#lib/projectChat/chats.svelte.ts").then((c) => c.openNew(id))),
+			run: () => ws.ask(ws.selected!.id),
 			when: hasLocalWt,
 		},
 		{

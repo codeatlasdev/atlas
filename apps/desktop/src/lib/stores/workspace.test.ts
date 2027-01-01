@@ -701,3 +701,21 @@ test("a crewmate's terminal is not one of the person's", async () => {
 	await ws.syncPtys();
 	expect(Object.keys(ws.ptys)).toEqual(["mine"]);
 });
+
+test("a new chat is the screen that asks: no tab is made, those open stay, and the dock keeps its terminal", () => {
+	const kept = ws.openTab(W, { kind: "editor", label: "a.ts", path: "a.ts" });
+	const dock = ws.bottomGroup(W);
+	const term = ws.openTab(W, { kind: "terminal", label: "t" }, dock.id);
+	ws.activate(term.id);
+	const open = () => ws.doc.tabs.filter((t) => t.kind !== "services").length;
+	const [tabs, asked] = [open(), ws.asked];
+	ws.view = "agents";
+	ws.ask(W);
+	expect([ws.view, ws.focusedTab(W), open(), ws.asked]).toEqual(["worktree", undefined, tabs, asked + 1]);
+	expect(ws.group(dock.id).activeTab).toBe(term.id);
+	ws.activate(kept.id);
+	expect(ws.focusedTab(W).id).toBe(kept.id);
+	ws.closeTab(kept.id);
+	ws.closeTab(term.id);
+	delete ws.doc.bottomGroup[W];
+});

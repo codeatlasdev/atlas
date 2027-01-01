@@ -389,6 +389,8 @@ export interface Crewmate {
 	project?: CrewmateProject;
 	/** Its repository's one name, as hostd made it; absent with no Git project and on an older crew server. */
 	project_key?: string;
+	/** The chat it was made from, whose conversation is its first memory. */
+	from_chat?: string;
 	/** Triggers configured for this crewmate. */
 	triggers?: Trigger[];
 	/**

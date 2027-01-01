@@ -17,6 +17,7 @@
 	import MailSlip from "#lib/mail/MailSlip.svelte";
 	import { mail } from "#lib/mail/mail.svelte.ts";
 	import { ofTab, pairs, placePairs, withMail, type Pair } from "#lib/mail/view.ts";
+	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import WallActions from "#lib/chat/WallActions.svelte";
 	import { wallOf } from "#lib/chat/wall.ts";
 	import { provideFinish } from "#lib/chat/finishPlace.ts";
@@ -166,19 +167,7 @@
 							: undefined,
 	);
 
-	/** Where the next key belongs to what has the focus: a field being written in, a tab list walked by keys, a dialog. */
-	const KEEPS = "input, textarea, select, [contenteditable], [role=tab], [role=dialog] *, [role=menu] *";
-	// In front, its box takes the next key, as a terminal does.
-	$effect(() => {
-		if (!focused || !chat) return;
-		const box = chat;
-		const frame = requestAnimationFrame(() => {
-			const at = document.activeElement;
-			if (at?.matches(KEEPS) && at.checkVisibility?.({ visibilityProperty: true }) !== false) return;
-			box.focus();
-		});
-		return () => cancelAnimationFrame(frame);
-	});
+	$effect(() => (focused && chat ? takesKeys(chat) : undefined));
 
 	// The kept copy of the last conversation does not wait for hostd.
 	$effect(() => {

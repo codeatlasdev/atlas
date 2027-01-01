@@ -59,14 +59,14 @@ test("with three agents installed, the menu has one chat and one agent terminal,
 		await tick();
 		return all;
 	};
+	const asked = ws.asked;
 	const all = await press("New chat");
+	// The screen that asks: an agent starts with the first message.
+	expect([ws.asked, launched]).toEqual([asked + 1, []]);
 	expect(all.filter((i) => /chat/i.test(i))).toHaveLength(1);
 	expect(all.filter((i) => /Claude|Codex|omp/.test(i))).toEqual(["Codex in the terminal"]);
 	await press("Codex in the terminal");
-	expect(launched).toEqual([
-		["w", "codex", true],
-		["w", "codex", false],
-	]);
+	expect(launched).toEqual([["w", "codex", false]]);
 });
 
 test("a default agent that is not installed gives its place to the first one that is", () => {

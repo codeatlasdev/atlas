@@ -184,12 +184,6 @@ export async function asChat(
 	});
 }
 
-/** A new chat of the default agent, or of the first installed one that has a chat. */
-export async function openNew(worktreeId: string): Promise<void> {
-	const agent = agents.first(true);
-	if (agent) await agents.launch(worktreeId, agent.id, { chat: true });
-}
-
 /** Show a conversation as a tab of the worktree: the one that already shows it, else a new one. */
 export function showChat(
 	worktreeId: string,

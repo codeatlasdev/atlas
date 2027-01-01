@@ -36,6 +36,7 @@
 	"mobile_chat_helper_tell": "Message to {name}",
 	"mobile_chat_hint_queues": "It is read after this turn",
 	"mobile_chat_list_helpers": "Helpers: {count}",
+	"mobile_chat_list_need_you": "{count} waiting for you",
 	"mobile_chat_list_none_running": "Connected to {computers}. Nothing is running or recent there.",
 	"mobile_chat_list_pair": "Pair a computer",
 	"mobile_chat_list_unreachable": "Can't reach {computers}",

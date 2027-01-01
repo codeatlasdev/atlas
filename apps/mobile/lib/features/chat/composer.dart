@@ -476,7 +476,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                           ),
                         ),
                       ),
-                    if (spec.onCommands != null)
+                    // A command starts the message: once there are words the button gives the field its room.
+                    if (spec.onCommands != null && value.text.isEmpty)
                       Padding(
                         padding: const EdgeInsets.only(right: Space.sm),
                         child: _Tip(

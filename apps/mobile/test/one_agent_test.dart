@@ -382,15 +382,17 @@ void main() {
       expect(find.textContaining('message ').evaluate().length, lessThan(40));
 
       final list = find.byType(ListView).first;
-      final older = find.text('Load older messages');
-      for (var i = 0; i < 60 && older.hitTestable().evaluate().isEmpty; i++) {
+      // No tap: nearing the oldest message held reads the ones before it.
+      for (
+        var i = 0;
+        i < 60 && !pc.sent('chat_since').any((a) => a.containsKey('before'));
+        i++
+      ) {
         await t.fling(list, const Offset(0, 900), 8000);
         await _settle(t, 8);
       }
-      await t.tap(older);
-      await _settle(t);
       expect(pc.sent('chat_since').last['before'], 201);
-      expect(older, findsNothing);
+      expect(find.text('Load older messages'), findsNothing);
       await _close(t);
     });
 

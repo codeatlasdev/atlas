@@ -36,6 +36,7 @@
 	"mobile_chat_helper_tell": "Dialog: write to a helper",
 	"mobile_chat_hint_queues": "Composer hint while an engine that cannot steer works",
 	"mobile_chat_list_helpers": "Row that folds the helpers of an agent",
+	"mobile_chat_list_need_you": "Folded helpers: how many wait for the person",
 	"mobile_chat_list_none_running": "Agents list empty state",
 	"mobile_chat_list_pair": "Agents list empty state button",
 	"mobile_chat_list_unreachable": "Agents list empty state",

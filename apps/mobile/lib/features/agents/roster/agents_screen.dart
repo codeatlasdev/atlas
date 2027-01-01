@@ -321,7 +321,7 @@ class _Fold extends StatelessWidget {
         label: Text(
           [
             l.mobile_chat_list_helpers(helpers.length),
-            if (needs > 0) l.mobile_agents_tab_count_waiting(needs),
+            if (needs > 0) l.mobile_chat_list_need_you(needs),
             if (working > 0) l.mobile_agents_tab_count_working(working),
           ].join(' · '),
         ),

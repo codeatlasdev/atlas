@@ -432,14 +432,20 @@ class _TabItemState extends State<_TabItem> {
                 ),
                 const SizedBox(height: 2),
                 ExcludeSemantics(
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textScaler: MediaQuery.textScalerOf(context)
-                        .clamp(maxScaleFactor: 1.3),
-                    style: Theme.of(context).textTheme.labelSmall!
-                        .copyWith(color: fg, height: 1.2),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    // A name longer than its square is written smaller, never cut.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.3),
+                        style: Theme.of(context).textTheme.labelSmall!
+                            .copyWith(color: fg, height: 1.2),
+                      ),
+                    ),
                   ),
                 ),
               ],

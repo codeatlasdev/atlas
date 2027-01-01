@@ -377,11 +377,14 @@ void main() {
       await _wait(t, 2);
     }
 
-    final button = find.text('Load older messages');
-    for (var i = 0; i < 20 && button.hitTestable().evaluate().isEmpty; i++) {
+    // No tap: nearing the oldest message held reads the ones before it.
+    for (
+      var i = 0;
+      i < 20 && pc.sent('agent_history').every((a) => !a.containsKey('before'));
+      i++
+    ) {
       await up();
     }
-    await t.tap(button);
     await _wait(t, 1);
     for (var i = 0; i < 3; i++) {
       await up();

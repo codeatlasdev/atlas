@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
@@ -95,7 +96,9 @@ class AgentRowTile extends ConsumerWidget {
     final theme = Theme.of(context).textTheme;
     final act = rowAct(l, row);
     final needs = row.group == AgentGroup.needsYou && !away;
-    final approval = away ? null : row.approval;
+    final canApprove =
+        ref.watch(hostInfoProvider(row.device)).value?.canApprove ?? true;
+    final approval = away || !canApprove ? null : row.approval;
     final answer = needs && approval == null;
     // Read as one thing: who, where, what it does and since when. The answer buttons stay their own.
     final spoken = [

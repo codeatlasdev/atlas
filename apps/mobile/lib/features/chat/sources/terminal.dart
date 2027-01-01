@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -518,8 +519,12 @@ class TerminalChatSource extends ChatSource {
     final working = status.state == 'working';
     // Only omp relays a line addressed to one of its subagents.
     final relays = _sub == null || status.agent == 'omp';
+    final host = ref.watch(hostInfoProvider(device)).value;
+    final canAct = host?.canAct ?? true;
+    final canApprove = host?.canApprove ?? true;
     final composer = ComposerSpec(
-      enabled: canType,
+      enabled: canType && canAct,
+      note: canAct ? null : l.mobile_chat_view_only,
       steer: steer,
       focus: _composerFocus,
       shown: relays,
@@ -542,10 +547,11 @@ class TerminalChatSource extends ChatSource {
                 l.mobile_agents_chat_chat_composer_agent_asked_something_its,
               _ => l.mobile_agents_chat_chat_composer_agent_cannot_take_message,
             },
-      onCommands: status.agent == 'omp' && _sub == null && canSendChat(status)
+      onCommands:
+          canAct && status.agent == 'omp' && _sub == null && canSendChat(status)
           ? _command
           : null,
-      onStop: working ? _stop : null,
+      onStop: working && canAct ? _stop : null,
       stopping: _stopping,
     );
 
@@ -621,7 +627,12 @@ class TerminalChatSource extends ChatSource {
           : null,
       onRefresh: _reload,
       footer: [
-        if (approval != null)
+        if (approval != null && !canApprove)
+          Padding(
+            padding: const EdgeInsets.all(Space.md),
+            child: Text(l.mobile_chat_ask_no_approve),
+          )
+        else if (approval != null)
           ApprovalBanner(
             approval: approval,
             onAnswer: (allow) =>

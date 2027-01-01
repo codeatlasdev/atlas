@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -443,6 +444,9 @@ class CrewChatSource extends ChatSource {
     final pa = crewmate?.pendingApproval;
     if (pa != null) _held[pa.req] = pa;
     final queued = crewmate?.queued ?? 0;
+    final host = ref.watch(hostInfoProvider(device)).value;
+    final canAct = host?.canAct ?? true;
+    final canApprove = host?.canApprove ?? true;
 
     // Derive approval task id from pane key.
     String? approvalTaskId;
@@ -469,7 +473,7 @@ class CrewChatSource extends ChatSource {
       final day =
           i == tasks.length - 1 ||
           crewDayOf(task.ts) != crewDayOf(tasks[i + 1].ts);
-      final asks = approvalTaskId == task.id && pa != null;
+      final asks = canApprove && approvalTaskId == task.id && pa != null;
       final recent = i < 5;
       entries.add(
         ThreadEntry(
@@ -524,7 +528,7 @@ class CrewChatSource extends ChatSource {
       onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
       actions: [
         // While it works: stop it. Otherwise nothing; the name opens the profile.
-        if (running != null)
+        if (running != null && canAct)
           IconButton(
             icon: const Icon(Icons.stop_rounded),
             tooltip: l.mobile_crew_chat_header_stop(name),
@@ -614,7 +618,12 @@ class CrewChatSource extends ChatSource {
       refusal: (r) => r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
       footer: [
         // The approval that matches no task of the thread.
-        if (pa != null && approvalTaskId == null)
+        if (pa != null && !canApprove)
+          Padding(
+            padding: const EdgeInsets.all(Space.md),
+            child: Text(l.mobile_chat_ask_no_approve),
+          )
+        else if (pa != null && approvalTaskId == null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.md),
             child: CrewmateApprovalBubble(
@@ -651,7 +660,8 @@ class CrewChatSource extends ChatSource {
         SpeakingIndicator(speech: speech),
       ],
       composer: ComposerSpec(
-        enabled: !(crewmate?.isArchived ?? false),
+        enabled: canAct && !(crewmate?.isArchived ?? false),
+        note: canAct ? null : l.mobile_chat_view_only,
         photos: true,
         maxPictures: maxAttachments,
         needsText: true,

@@ -36,6 +36,7 @@
 	"mobile_chat_helper_tell": "Mensagem para {name}",
 	"mobile_chat_hint_queues": "Será lida depois deste turno",
 	"mobile_chat_list_helpers": "Ajudantes: {count}",
+	"mobile_chat_list_need_you": "{count} esperando por você",
 	"mobile_chat_list_none_running": "Conectado a {computers}. Não há nada rodando nem recente lá.",
 	"mobile_chat_list_pair": "Parear um computador",
 	"mobile_chat_list_unreachable": "Sem acesso a {computers}",

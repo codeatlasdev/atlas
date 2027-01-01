@@ -383,6 +383,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
       },
     );
+    // Nearing the oldest message held reads the ones before it. They arrive beyond the far end of the reversed
+    // list, so nothing on screen moves.
     Widget body = GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: model.onSwipe == null
@@ -390,7 +392,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           : (d) => model.onSwipe!(d.primaryVelocity ?? 0),
       child: Align(
         alignment: model.fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-        child: list,
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            if (n.metrics.extentAfter < 200) model.onOlder?.call();
+            return false;
+          },
+          child: list,
+        ),
       ),
     );
     if (model.onRefresh != null) {

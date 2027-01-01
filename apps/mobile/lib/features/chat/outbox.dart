@@ -22,6 +22,7 @@ import 'package:atlas_mobile/core/protocol/image_rules.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_updating.dart';
 
 /// Where a message goes.
@@ -279,10 +280,17 @@ class Outbox extends Notifier<List<Outgoing>> {
       return;
     }
     if (state.isEmpty) return;
-    final paired = await ref.read(pairedDevicesProvider.future);
-    for (final d in [...paired, demoDevice]) {
-      if (state.any((o) => o.to.node == d.nodeId)) _watch(d);
-    }
+    // The paired computers, and the crew servers behind them once those answer.
+    ref.listen(crewDevicesProvider, fireImmediately: true, (_, next) {
+      for (final d in [...?next.value, demoDevice]) {
+        if (_devices.containsKey(d.nodeId) ||
+            !state.any((o) => o.to.node == d.nodeId)) {
+          continue;
+        }
+        _watch(d);
+        Future.microtask(() => _pump(d.nodeId));
+      }
+    });
   }
 
   void _save() {

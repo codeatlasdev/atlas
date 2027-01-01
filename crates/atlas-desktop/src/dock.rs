@@ -586,7 +586,7 @@ pub fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
-/// Atlas on Settings → Agents, at the dock's group.
+/// Atlas on Settings → Agent dock.
 fn open_settings(app: &AppHandle) {
     tell_main(
         app,

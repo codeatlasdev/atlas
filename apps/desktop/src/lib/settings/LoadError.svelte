@@ -7,7 +7,8 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	/** What failed to load: an id, because the sentence is one message per page (a noun phrase cannot be translated alone). */
-	type LoadWhat = "agents" | "capture" | "git" | "workspace" | "phones" | "ssh" | "computers" | "hygiene";
+	type LoadWhat =
+		"agents" | "capture" | "dock" | "git" | "workspace" | "phones" | "ssh" | "computers" | "hygiene";
 
 	let { what, error, onretry }: { what: LoadWhat; error: string; onretry?: (() => unknown) | undefined } =
 		$props();
@@ -17,6 +18,8 @@
 				return m.settings_general_load_error_agents();
 			case "capture":
 				return m.settings_general_load_error_capture();
+			case "dock":
+				return m.settings_general_load_error_dock();
 			case "git":
 				return m.settings_general_load_error_git();
 			case "workspace":

@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** Settings ▸ Agents ▸ Agent dock: where the bar is, what it lists and its hotkeys. */
+	/** Settings ▸ Agent dock: where the bar is, what it lists and its hotkeys. */
 	import { holdKeys } from "#lib/modalOpen.ts";
 	import { Button, SegmentedControl, Switch, toast } from "@codeatlasdev/ui";
 	import { invoke } from "@tauri-apps/api/core";
@@ -10,6 +10,7 @@
 	import type { DockPrefs } from "#lib/dock.ts";
 	import { dockKeyFrom } from "#lib/dockKey.ts";
 	import { IS_MAC, kbd } from "#lib/keys.ts";
+	import LoadError from "#lib/settings/LoadError.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -18,15 +19,17 @@
 
 	let prefs = $state<DockPrefs | null>(null);
 	let recording = $state<Field | null>(null);
+	let loadError = $state<string | null>(null);
+
+	const load = () =>
+		invoke<DockPrefs>("dock_prefs").then(
+			(p) => ((prefs = p), (loadError = null)),
+			(e) => (loadError = errText(e)),
+		);
 
 	const hold = useHold();
 	onMount(() => {
-		hold(
-			invoke<DockPrefs>("dock_prefs").then(
-				(p) => (prefs = p),
-				(e) => toast.error(errText(e)),
-			),
-		);
+		hold(load());
 		// The bar was dragged, or hidden by its menu or key, while this page is open.
 		const off = listen<DockPrefs>("dock://prefs", (e) => (prefs = e.payload));
 		return () => void off.then((f) => f());
@@ -66,7 +69,9 @@
 	/>
 {/snippet}
 
-<Group title={m.settings_general_dock_agent_dock()} description={m.settings_general_dock_a_bar_on_the_edge()}>
+{#if loadError}<LoadError what="dock" error={loadError} onretry={load} />{/if}
+
+<Group title={m.settings_general_dock_agent_dock()}>
 	{#if prefs}
 		<Row
 			id="dock-enabled"
@@ -116,6 +121,11 @@
 		>
 			{@render flag(m.settings_general_dock_auto_hide(), "autoHide")}
 		</Row>
+	{/if}
+</Group>
+
+<Group title={m.settings_general_dock_who()}>
+	{#if prefs}
 		<Row
 			id="dock-lists-chats"
 			label={m.settings_general_dock_list_chats()}
@@ -130,6 +140,11 @@
 		>
 			{@render flag(m.settings_general_dock_list_crewmates(), "listCrewmates")}
 		</Row>
+	{/if}
+</Group>
+
+<Group title={m.settings_capture_group_hotkeys()}>
+	{#if prefs}
 		<Row
 			id="dock-hotkey"
 			label={m.settings_general_dock_message_an_agent()}

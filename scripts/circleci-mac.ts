@@ -1,10 +1,12 @@
-// The macOS binaries CircleCI compiled for a commit (.circleci/config.yml): waits for them and downloads them, or says why
-// there are none, and then release.yml's `build` job compiles them on GitHub's own Mac. A release never fails because of
-// CircleCI. No token on either side: the project is public, so its API answers anybody.
+// What a macOS job of CircleCI (.circleci/config.yml) has for a commit: waits for it and downloads the release's binaries,
+// or (`--job`) says whether a test job passed. With nothing to use it says why, and GitHub's own Mac does the work: a
+// release never fails because of CircleCI. No token on either side: the project is public, so its API answers anybody.
 // What it accepts: the job of a push webhook of this repository, not of a fork and not one started by hand with another
 // configuration, on exactly this commit. release.yml then compares the commit inside the archive before it signs.
-// Usage: bun scripts/circleci-mac.ts <sha> --out <dir> [--minutes 45] [--json]
-//   exit 0 the archive is in <dir>; 3 nothing to use, the reason is on stdout; 2 usage
+// Usage: bun scripts/circleci-mac.ts <sha> --out <dir> | --job <name> [--grace 180] [--minutes 45] [--json]
+//   --grace: seconds until a commit with no job there is given up
+//   exit 0 the archive is in <dir>, or the job passed; 1 the job failed (`--job` only); 3 nothing to use, the reason is on
+//   stdout; 2 usage
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,7 +35,7 @@ export interface Job {
   job_number?: number;
   started_at?: string | null;
 }
-export type Verdict = { state: "wait"; why: string } | { state: "ready"; job: number } | { state: "none"; why: string };
+export type Verdict = { state: "wait"; why: string } | { state: "ready"; job: number } | { state: "failed"; job: number } | { state: "none"; why: string };
 
 /** The pipelines a push of this commit to this repository started. */
 export function ours(pipelines: Pipeline[], sha: string): Pipeline[] {
@@ -41,21 +43,24 @@ export function ours(pipelines: Pipeline[], sha: string): Pipeline[] {
   return pipelines.filter((p) => p.trigger.type === "webhook" && p.vcs?.revision === sha && p.vcs.origin_repository_url === here && p.vcs.target_repository_url === here);
 }
 
-/** What the jobs of those pipelines say. `waited` counts from the start of this script. */
-export function verdict(pipelines: Pipeline[], jobs: Job[], waited: number): Verdict {
-  const mine = jobs.filter((j) => j.name === JOB);
+/** What the job `name` of those pipelines says. `waited` counts from the start of this script. */
+export function verdict(pipelines: Pipeline[], jobs: Job[], waited: number, name = JOB, grace = NO_PIPELINE_MS): Verdict {
+  const mine = jobs.filter((j) => j.name === name);
   const done = mine.find((j) => j.status === "success" && j.job_number);
   if (done) return { state: "ready", job: done.job_number! };
   if (!mine.length) {
     const error = pipelines.flatMap((p) => p.errors)[0]?.message;
     if (error) return { state: "none", why: `its configuration was refused: ${error}` };
-    if (waited > NO_PIPELINE_MS) return { state: "none", why: pipelines.length ? "the push started no macOS job (branch filter)" : "it saw no push of this commit" };
+    if (waited >= grace) return { state: "none", why: pipelines.length ? "the push started no macOS job (branch filter)" : "it saw no push of this commit" };
     return { state: "wait", why: "no job yet" };
   }
   const running = mine.find((j) => j.status === "running");
   if (running) return { state: "wait", why: `job ${running.job_number} is running` };
   const queued = mine.find((j) => ["queued", "not_running", "blocked", "not_run", "retried"].includes(j.status));
   if (queued) return waited > NOT_STARTED_MS ? { state: "none", why: `no machine after ${NOT_STARTED_MS / 60_000} minutes (${queued.status})` } : { state: "wait", why: queued.status };
+  // Only a job that ran to its own end says something about the commit; a lost machine or a refused run does not.
+  const failed = mine.find((j) => j.status === "failed" && j.job_number);
+  if (failed) return { state: "failed", job: failed.job_number! };
   return { state: "none", why: `its job ended ${mine.map((j) => j.status).join(", ")}` };
 }
 
@@ -81,12 +86,12 @@ async function pipelinesOf(sha: string): Promise<Pipeline[]> {
   return all;
 }
 
-async function look(sha: string, waited: number): Promise<Verdict> {
+async function look(sha: string, waited: number, job: string, grace: number): Promise<Verdict> {
   const pipelines = await pipelinesOf(sha);
   const jobs: Job[] = [];
   for (const p of pipelines)
     for (const w of (await get<{ items: Workflow[] }>(`pipeline/${p.id}/workflow`)).items) jobs.push(...(await get<{ items: Job[] }>(`workflow/${w.id}/job`)).items);
-  return verdict(pipelines, jobs, waited);
+  return verdict(pipelines, jobs, waited, job, grace);
 }
 
 async function download(job: number, dir: string): Promise<string> {
@@ -106,24 +111,32 @@ async function main(args: string[]): Promise<number> {
     return at < 0 ? undefined : args.splice(at, 2)[1];
   };
   const out = flag("--out");
+  const job = flag("--job");
+  const grace = Number(flag("--grace") ?? NO_PIPELINE_MS / 1000) * 1000;
   const minutes = Number(flag("--minutes") ?? 45);
   const json = args.includes("--json");
   const sha = args[0] ?? "";
-  if (!out || !/^[0-9a-f]{40}$/.test(sha) || !(minutes >= 0)) {
-    console.error("usage: bun scripts/circleci-mac.ts <full sha> --out <dir> [--minutes 45] [--json]");
+  if (!out === !job || !(grace >= 0) || !/^[0-9a-f]{40}$/.test(sha) || !(minutes >= 0)) {
+    console.error("usage: bun scripts/circleci-mac.ts <full sha> --out <dir> | --job <name> [--grace 180] [--minutes 45] [--json]");
     return 2;
   }
   const say = (r: { ready: boolean; job?: number; file?: string; why?: string }) => {
-    console.log(json ? JSON.stringify(r) : r.ready ? `CircleCI compiled ${sha} in job ${r.job}: ${r.file}` : `nothing from CircleCI: ${r.why}`);
+    console.log(json ? JSON.stringify(r) : r.ready ? r.file ? `CircleCI compiled ${sha} in job ${r.job}: ${r.file}` : `passed: ${page(r.job!)}` : `nothing from CircleCI: ${r.why}`);
     return r.ready ? 0 : 3;
   };
+  const page = (n: number) => `https://circleci.com/gh/${REPO}/${n}`;
   const start = Date.now();
   const poll = Number(process.env.CIRCLECI_POLL_SECS ?? 15) * 1000;
   for (let last = ""; ; await Bun.sleep(poll)) {
     const waited = Date.now() - start;
     try {
-      const v = await look(sha, waited);
-      if (v.state === "ready") return say({ ready: true, job: v.job, file: await download(v.job, out) });
+      const v = await look(sha, waited, job ?? JOB, grace);
+      if (v.state === "ready") return say({ ready: true, job: v.job, file: out && (await download(v.job, out)) });
+      if (v.state === "failed") {
+        if (out) return say({ ready: false, why: `its job ${v.job} failed` });
+        console.log(json ? JSON.stringify({ ready: false, failed: true, job: v.job }) : `failed: ${page(v.job)}`);
+        return 1;
+      }
       if (v.state === "none") return say({ ready: false, why: v.why });
       if (v.why !== last) console.error((last = v.why));
     } catch (e) {

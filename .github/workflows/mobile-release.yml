@@ -38,22 +38,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Nothing reaches testers or the stores from a commit CI did not pass (#311), the same gate as
-  # release.yml. `github.sha` is the tagged commit on a tag push and the chosen ref on a dispatch.
-  rehearsal:
-    name: Rehearsal (${{ matrix.platform }})
+  rehearsal-android:
+    name: Rehearsal (android)
     if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ios
-            os: macos-latest
-            targets: aarch64-apple-ios
-          - platform: android
-            os: ubuntu-latest
-            targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,14 +50,59 @@ jobs:
 
       - uses: ./.github/actions/mobile-store-setup
         with:
-          targets: ${{ matrix.targets }}
+          targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 
       - name: Store build, unsigned
         working-directory: apps/mobile
-        env:
-          LANE: ${{ matrix.platform }}_rehearse
-        run: bundle exec fastlane "$LANE"
+        run: bundle exec fastlane android_rehearse
 
+  # When GitHub has no Mac free, a push of the same commit to `ci/mac-ios-…` builds it on CircleCI and a rerun of this run
+  # takes that answer (docs/contributing.md, "macOS jobs on CircleCI"). Every push building there would use up its credits.
+  rehearsal-ios-circleci:
+    name: Rehearsal (ios) on CircleCI
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    outputs:
+      answer: ${{ steps.ask.outputs.answer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Ask CircleCI
+        id: ask
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/circleci-answer.sh ios-rehearsal "$SHA" 0
+
+  rehearsal-ios:
+    name: Rehearsal (ios)
+    needs: rehearsal-ios-circleci
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !contains(fromJSON('["passed", "failed"]'), needs.rehearsal-ios-circleci.outputs.answer) }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/mobile-store-setup
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Store build, unsigned
+        working-directory: apps/mobile
+        run: bundle exec fastlane ios_rehearse
+
+  # Nothing reaches testers or the stores from a commit CI did not pass (#311), the same gate as
+  # release.yml. `github.sha` is the tagged commit on a tag push and the chosen ref on a dispatch.
   gate:
     name: CI gate
     if: github.event_name != 'pull_request'

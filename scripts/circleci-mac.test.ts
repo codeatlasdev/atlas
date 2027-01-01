@@ -53,8 +53,20 @@ describe("when to stop waiting", () => {
 	});
 
 	test("a failed, cancelled or refused job, and a configuration it does not accept, are not waited for", () => {
-		for (const s of ["failed", "canceled", "unauthorized", "infrastructure_fail", "timedout", "terminated-unknown"]) expect(at([job(s)]).state, s).toBe("none");
+		for (const s of ["failed", "canceled", "unauthorized", "infrastructure_fail", "timedout", "terminated-unknown"]) expect(at([job(s)]).state, s).toBe(s === "failed" ? "failed" : "none");
 		expect(at([], 0, [pipeline({ errors: [{ message: "xcode 1 is not available" }] })])).toEqual({ state: "none", why: "its configuration was refused: xcode 1 is not available" });
+	});
+
+	test("a test job that failed is an answer; one that lost its machine is not", () => {
+		const of = (status: string) => verdict([pipeline()], [job(status, { name: "rust-macos" })], 0, "rust-macos");
+		expect(of("failed")).toEqual({ state: "failed", job: 7 });
+		expect(of("success")).toEqual({ state: "ready", job: 7 });
+		for (const s of ["canceled", "unauthorized", "infrastructure_fail", "timedout"]) expect(of(s).state, s).toBe("none");
+	});
+
+	test("without grace, a commit nobody asked about is given up at once, and one that was is waited for", () => {
+		expect(verdict([pipeline()], [], 0, "ios-rehearsal", 0).state).toBe("none");
+		expect(verdict([pipeline()], [job("queued", { name: "ios-rehearsal" })], 0, "ios-rehearsal", 0).state).toBe("wait");
 	});
 
 	test("another job of the pipeline says nothing", () => {
@@ -108,14 +120,90 @@ describe("the command release.yml runs", () => {
 	});
 });
 
+describe("the step that decides where a macOS job runs", () => {
+	const servers: ReturnType<typeof Bun.serve>[] = [];
+	afterAll(() => servers.forEach((s) => void s.stop(true)));
+
+	async function answer(jobs: Job[]) {
+		const server = Bun.serve({
+			port: 0,
+			fetch(req): Response {
+				const path = new URL(req.url).pathname;
+				if (path.endsWith("/pipeline")) return Response.json({ items: [pipeline()], next_page_token: null });
+				if (path.endsWith("/workflow")) return Response.json({ items: [{ id: "w1", status: "x" }] });
+				return Response.json({ items: jobs });
+			},
+		});
+		servers.push(server);
+		const output = join(mkdtempSync(join(tmpdir(), "circleci-")), "output");
+		const p = Bun.spawn(["bash", join(root, "scripts/circleci-answer.sh"), "rust-macos", SHA, "0"], {
+			env: { ...process.env, CIRCLECI_API: server.url.href.replace(/\/$/, ""), GITHUB_OUTPUT: output },
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+		const [text, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+		return { code, text, output: readFileSync(output, "utf8").trim() };
+	}
+
+	test.each<[string, string, number, string]>([
+		["success", "passed", 0, "::notice"],
+		["failed", "failed", 1, "::error"],
+		["infrastructure_fail", "none", 0, "GitHub's Mac"],
+	])("a job that ended %s: %s", async (status, said, code, text) => {
+		const r = await answer([job(status, { name: "rust-macos" })]);
+		expect({ code: r.code, output: r.output }).toEqual({ code, output: `answer=${said}` });
+		expect(r.text).toContain(text);
+	});
+}, 20_000);
+
 describe("both sides agree", () => {
 	const circleci = Bun.YAML.parse(readFileSync(join(root, ".circleci/config.yml"), "utf8")) as any;
 	const release = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/release.yml"), "utf8")) as any;
 
+	const filters = (name: string) => (Object.values(circleci.workflows) as any[]).flatMap((w) => w.jobs).find((j) => j[name])[name].filters;
+	const hits = (only: string | string[], name: string) => [only].flat().some((r) => new RegExp(`^(?:${r.slice(1, -1)})$`).test(name));
+	const ci = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as any;
+	const mobile = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/mobile-release.yml"), "utf8")) as any;
+
+	test("the tests run for a candidate and on request, the iOS build only on request", () => {
+		for (const [name, branch, candidate] of [
+			["rust-macos", "ci/mac-tests-x", true],
+			["ui-gallery", "ci/mac-tests-x", true],
+			["ios-rehearsal", "ci/mac-ios-x", false],
+		] as const) {
+			const { tags, branches } = filters(name);
+			expect(tags, name).toBeUndefined();
+			expect(hits(branches.only, branch), name).toBe(true);
+			expect(hits(branches.only, `release-candidate/${SHA}`), name).toBe(candidate);
+			for (const b of ["main", "feat/x", "ci/mac-build"]) expect(hits(branches.only, b), `${name} ${b}`).toBe(false);
+		}
+	});
+
+	test("GitHub's Mac runs exactly when CircleCI has no answer, and asks for a job that exists there", () => {
+		for (const [jobs, mac, there] of [
+			[ci.jobs, "rust-macos", "rust-macos"],
+			[ci.jobs, "ui-gallery", "ui-gallery"],
+			[mobile.jobs, "rehearsal-ios", "ios-rehearsal"],
+		] as const) {
+			const ask = `${mac}-circleci`;
+			expect([jobs[mac].needs].flat()).toContain(ask);
+			expect(jobs[mac].if).toContain("!cancelled()");
+			expect(jobs[mac].if).toContain(`!contains(fromJSON('["passed", "failed"]'), needs.${ask}.outputs.answer)`);
+			expect(jobs[ask].steps.at(-1).run).toContain(`scripts/circleci-answer.sh ${there} `);
+			expect(circleci.jobs[there]).toBeDefined();
+		}
+	});
+
+	test("both Macs run the same Rust commands with the same requirements", () => {
+		const script = readFileSync(join(root, "scripts/mac-ci.sh"), "utf8");
+		const gate = readFileSync(join(root, ".github/actions/rust-gate/action.yml"), "utf8");
+		for (const c of gate.match(/cargo (clippy|nextest run|test) .*/g)!.filter((l) => !l.includes("--no-run"))) expect(script).toContain(c.replace(/ --partition .*/, ""));
+		for (const name of Object.keys(ci.jobs["rust-macos"].env)) expect(script, name).toContain(`${name}=1`);
+		for (const lane of ["ui:check", "fastlane ios_rehearse"]) expect(script).toContain(lane);
+	});
+
 	test("CircleCI runs for a release, a candidate and a rehearsal, never for another push", () => {
-		const [entry] = circleci.workflows["macos-release"].jobs;
-		const { tags, branches } = entry[JOB].filters;
-		const hits = (only: string | string[], name: string) => [only].flat().some((r) => new RegExp(`^(?:${r.slice(1, -1)})$`).test(name));
+		const { tags, branches } = filters(JOB);
 		expect(hits(tags.only, "v1.5.0-alpha.34")).toBe(true);
 		expect(hits(tags.only, "mobile-v1.2.0")).toBe(false);
 		for (const b of [`release-candidate/${SHA}`, "ci/mac-build"]) expect(hits(branches.only, b), b).toBe(true);

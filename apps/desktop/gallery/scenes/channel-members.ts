@@ -26,7 +26,7 @@ export default scene({
 								agent: "codex",
 								state: "idle",
 							},
-							{ item: "chat:c-gone", name: "Old plan", handle: "Old", agent: "claude", state: "ended" },
+							{ item: "chat:c-gone", name: "Checkout v2", handle: "Checkout", agent: "claude", state: "ended" },
 						],
 						last: [],
 						waiting: 0,

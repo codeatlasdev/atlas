@@ -212,7 +212,7 @@
 		padding: 4px 6px;
 		border-radius: 6px;
 		font-size: 11px;
-		color: #ef4444;
+		color: var(--ca-semantic-error);
 		background: color-mix(in oklab, var(--ca-surface-raised) 92%, transparent);
 	}
 	@media (prefers-reduced-motion: no-preference) {

@@ -661,14 +661,14 @@
 	}
 	.item.danger,
 	.confirm {
-		color: #ef4444;
+		color: var(--ca-semantic-error);
 	}
 	.confirm {
 		padding: 4px 8px;
 		border: 0;
 		border-radius: 6px;
 		font: inherit;
-		background: color-mix(in oklab, #ef4444 14%, transparent);
+		background: color-mix(in oklab, var(--ca-semantic-error) 14%, transparent);
 		cursor: pointer;
 	}
 	.err {
@@ -676,7 +676,7 @@
 		align-items: flex-start;
 		gap: 4px;
 		margin: 0;
-		color: #ef4444;
+		color: var(--ca-semantic-error);
 		line-height: 1.35;
 		user-select: text;
 		-webkit-user-select: text;

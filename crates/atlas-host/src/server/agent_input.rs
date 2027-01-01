@@ -18,12 +18,29 @@ pub(super) async fn agent_send(
     steer: bool,
 ) -> Result<Value, String> {
     let st = hub.agents.status_of(pane).ok_or("unknown agent pane")?;
+    if st.ended {
+        return Err(ENDED.into());
+    }
     crate::agents::send_allowed(st.state, &st.agent, steer).map_err(str::to_string)?;
     let s = agent_pty(hub, pane)?;
+    still_there(hub, pane, &s)?;
     s.write(text.as_bytes()).map_err(|e| format!("{e:#}"))?;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // It may have left while the words were typed: Enter would run them in the shell.
+    still_there(hub, pane, &s)?;
     s.write(b"\r").map_err(|e| format!("{e:#}"))?;
     Ok(json!({}))
+}
+
+const ENDED: &str = "that agent has ended";
+
+/// The agent is still the one that reads: its session goes on, and the terminal is not back at its shell (an agent
+/// that was killed says nothing).
+fn still_there(hub: &Hub, pane: &str, s: &Session) -> Result<(), String> {
+    if hub.agents.ended(pane) || crate::close::at_shell_prompt(s) {
+        return Err(ENDED.into());
+    }
+    Ok(())
 }
 
 /// The live terminal of an agent pane.

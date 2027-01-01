@@ -30,6 +30,7 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         return Ok(json!({}));
     }
     let chat = chat(hub, conversation)?;
+    super::delegate::stop_helpers(hub, conversation, "closed");
     // It stays in the map, refusing commands, until its engine is gone.
     chat.closing.store(true, Ordering::Release);
     let engine = chat.with(hub, |inner, cx, out| {
@@ -72,7 +73,9 @@ pub(super) fn list(hub: &Hub, cwd: Option<PathBuf>) -> Value {
 
 /// Read every chat whose turn or engine a hostd that is gone left behind.
 pub(super) fn sweep(hub: &Arc<Hub>) {
-    for record in record::all(&hub.dir) {
+    let all = record::all(&hub.dir);
+    super::delegate::sweep(hub, &all);
+    for record in all {
         if let Some(dir) = record::dir(&hub.dir, &record.conversation) {
             // No client is left to finish them.
             upload::drop_unfinished(&dir, 0);

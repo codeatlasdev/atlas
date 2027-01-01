@@ -271,7 +271,7 @@ impl Hub {
         })
     }
 
-    fn info(&self) -> Value {
+    pub(crate) fn info(&self) -> Value {
         let all = self.sessions.lock();
         let mut info = json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -603,6 +603,10 @@ pub(crate) fn hostname() -> String {
 /// How `serve` starts: fresh, or as the successor of a running daemon.
 #[derive(Debug, Clone, Default)]
 pub struct ServeOpts {
+    /// Tests: a folder of fake engines the project chats run instead of the installed ones (`<folder>/<agent>`, the
+    /// person's home `<folder>/home`).
+    #[cfg(test)]
+    pub(crate) chat_fakes: Option<PathBuf>,
     /// The old daemon's handoff socket (`atlas hostd --takeover <sock>`).
     pub takeover: Option<PathBuf>,
     /// Atlas Mobile without n0's public relays: direct addresses only (tests, a
@@ -912,6 +916,10 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         care: care.clone(),
     });
     hub.chat.keep_in(held.chats_in());
+    #[cfg(test)]
+    if let Some(dir) = &opts.chat_fakes {
+        hub.chat.fake(dir.clone());
+    }
     // A lab is seeded from main before anything can ask it (the phone link below, the socket's accept loop), so its
     // first answer is never an empty list of agents. A failed seed is retried by `follow`, as after any drop.
     let lab_first = match &lab {
@@ -936,6 +944,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             .agent_push
             .clone()
             .unwrap_or_else(|| crate::agents::push::relay_sender(Arc::downgrade(&hub)));
+        let _ = hub.chat.push.set(send.clone());
         crate::agents::push::observe(&hub, send);
     }
     {
@@ -1771,8 +1780,7 @@ async fn answer(
         }
         // A project chat's failures carry a code and the next step (`chat.*`).
         HostCmd::Chat(cmd) => {
-            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
-            crate::chat::handle_coded(hub, cmd, &origin).await
+            crate::chat::handle_conn(hub, cmd, conn_id).await
         }
         // The people of the server and their roles (`crew.member.*`), owner only.
         cmd @ (HostCmd::MemberList {}
@@ -2127,8 +2135,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
         HostCmd::Chat(cmd) => {
-            let origin = hub.chat.origin(conn_id, hub.origin_of(conn_id));
-            crate::chat::handle(hub, cmd, &origin).await
+            crate::chat::handle_conn(hub, cmd, conn_id)
+                .await
+                .map_err(String::from)
         }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))

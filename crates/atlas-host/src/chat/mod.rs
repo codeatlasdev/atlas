@@ -14,10 +14,12 @@ mod acp_frames;
 mod acp_host;
 mod adapter;
 mod aside;
+pub(crate) mod delegate;
 mod cards;
 mod claude;
 mod codex;
 mod commands;
+mod crewmate;
 pub(crate) mod driver;
 mod engine;
 pub(crate) mod error;
@@ -31,8 +33,10 @@ mod midway;
 mod models;
 mod omp;
 mod opencode;
+pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
+mod profile;
 mod record;
 mod request;
 mod servers;
@@ -57,6 +61,8 @@ mod tests_faults;
 mod tests_helpers;
 #[cfg(all(test, unix))]
 mod tests_marks;
+#[cfg(all(test, unix))]
+mod tests_one_agent;
 #[cfg(all(test, unix))]
 mod tests_real;
 
@@ -132,6 +138,12 @@ pub enum Cmd {
         /// Only read it: a session a terminal has is not taken back.
         #[serde(default)]
         peek: bool,
+        /// Where a new chat works, by registry id instead of `cwd`: a project (`project_list`) and, of it, a worktree
+        /// (`worktree_list`). The only way a phone names a folder.
+        #[serde(default)]
+        project: Option<String>,
+        #[serde(default)]
+        worktree: Option<String>,
     },
     /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
     /// queued. What the text marks with `@` is told to the engine with it: `@changes`, `@mcp:<server>`, and another
@@ -230,6 +242,13 @@ pub enum Cmd {
         r#gen: u64,
         #[serde(default)]
         seq: u64,
+        /// Only events older than this `seq`, for scrolling back.
+        #[serde(default)]
+        before: Option<u64>,
+        /// At most this many events. With `before` or `limit`, and always for a phone, the reply is the newest that
+        /// fit one line and says `first_seq` and `more`.
+        #[serde(default)]
+        limit: Option<usize>,
     },
     /// A picture of the chat by the hash its event carried, or its thumbnail.
     ChatPicture {
@@ -246,6 +265,57 @@ pub enum Cmd {
         data: String,
         #[serde(default)]
         last: bool,
+    },
+    /// A piece of a file to send, as `chat_picture_put`; the last answers `{path}`: the file in the chat's own folder,
+    /// which the message then names on a line of its own (`@/path`, `@"/a path"`).
+    ChatFilePut {
+        conversation: String,
+        upload: String,
+        seq: u32,
+        data: String,
+        #[serde(default)]
+        last: bool,
+        name: String,
+    },
+    /// Another agent as a helper: a chat of `agent` that is given `task`, shown in the thread of the asking agent as
+    /// one `child` event, its result written back once. `conversation` names the parent for a person; an agent is the
+    /// one hostd proves. Replies `{id, conversation, name}`.
+    ChatDelegate {
+        agent: String,
+        task: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        worktree: bool,
+        client_id: String,
+        #[serde(default)]
+        conversation: Option<String>,
+    },
+    /// The name, look and instructions of the agent of a chat; an empty one clears. Replies `{profile}`.
+    ChatProfile {
+        conversation: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        look: Option<Value>,
+        #[serde(default)]
+        instructions: Option<String>,
+    },
+    /// A crewmate of this host with the chat's engine, model, folder, look and instructions, handed the conversation as
+    /// its first memory. The chat stays. Replies `{crewmate}`.
+    ChatToCrewmate {
+        conversation: String,
+        name: String,
+        #[serde(default)]
+        role: Option<String>,
+        #[serde(default)]
+        look: Option<Value>,
+        #[serde(default)]
+        group: Option<String>,
     },
     /// The raw engine frames of the chat, secrets scrubbed.
     ChatDebug {
@@ -306,6 +376,12 @@ pub(crate) struct Chats {
     idle: Mutex<Option<std::time::Duration>>,
     /// The connections that named themselves an agent's (`agent:…`).
     agents: Mutex<std::collections::HashSet<u64>>,
+    /// Which change of a chat was already notified to the phones.
+    tracker: Mutex<crate::agents::push::Tracker>,
+    /// Where those notifications go; unset where nothing is sent.
+    pub(crate) push: std::sync::OnceLock<crate::agents::push::Sender>,
+    /// One report of a helper to its parent at a time, and one helper started at a time.
+    delegating: tokio::sync::Mutex<()>,
     /// hostd is handing over, taking over or stopping: no command runs.
     held: std::sync::atomic::AtomicBool,
     /// The dir of the keeper engines are started in, so that they outlive this daemon.
@@ -321,6 +397,12 @@ impl Chats {
     pub(crate) fn keeper(&self) -> Option<PathBuf> {
         self.keeper.lock().clone()
     }
+    #[cfg(test)]
+    pub(crate) fn fake(&self, dir: PathBuf) {
+        *self.home.lock() = Some(dir.join("home"));
+        *self.bins.lock() = Some(Arc::new(move |agent: &str| Ok(dir.join(agent))));
+    }
+
     pub(crate) fn name_agent(&self, connection: u64) {
         self.agents.lock().insert(connection);
     }
@@ -379,6 +461,8 @@ fn for_a_person(cmd: &Cmd) -> bool {
             | Cmd::ChatDebug { .. }
             | Cmd::ChatClose { delete: true, .. }
             | Cmd::ChatRelease { .. }
+            | Cmd::ChatProfile { .. }
+            | Cmd::ChatToCrewmate { .. }
     )
 }
 
@@ -458,19 +542,68 @@ pub(crate) async fn handle_coded(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Resu
         ));
     }
     if hub.chat.held() {
-        return Err(error::fail(
-            error::UPGRADING,
-            Value::Object(Map::new()),
-            "atlas chat list",
-            "hostd is being upgraded or stopped: ask again in a moment",
-        ));
+        return Err(upgrading());
     }
     commands::run(hub, cmd, origin).await
 }
 
-/// [`handle_coded`] for a caller that only takes the message.
-pub(crate) async fn handle(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Result<Value, String> {
-    handle_coded(hub, cmd, origin).await.map_err(String::from)
+/// [`handle_coded`] for the connection `conn`, which for `chat_delegate` is proved to be an agent or the person.
+pub(crate) async fn handle_conn(hub: &Arc<Hub>, cmd: Cmd, conn: u64) -> Result<Value, Failure> {
+    let origin = hub.chat.origin(conn, hub.origin_of(conn));
+    let Cmd::ChatDelegate {
+        agent,
+        task,
+        name,
+        model,
+        effort,
+        worktree,
+        client_id,
+        conversation,
+    } = cmd
+    else {
+        return handle_coded(hub, cmd, &origin).await;
+    };
+    let forbidden = |why: &str| {
+        error::fail(
+            error::FORBIDDEN,
+            Value::Object(Map::new()),
+            "atlas agent ls",
+            why,
+        )
+    };
+    if origin.starts_with("crewmate:") || origin.starts_with("phone:") {
+        return Err(forbidden("only an agent or the person here starts a helper"));
+    }
+    if hub.chat.held() {
+        return Err(upgrading());
+    }
+    let asker = match crate::mail::caller(hub, conn).await {
+        crate::mail::Caller::Person => delegate::Asker::Person,
+        crate::mail::Caller::Agent(a) => delegate::Asker::Agent(a),
+        crate::mail::Caller::Unknown => {
+            return Err(forbidden("Atlas cannot tell which agent this is"));
+        }
+    };
+    let ask = delegate::Request {
+        agent,
+        task,
+        name,
+        model,
+        effort,
+        worktree,
+        client_id,
+        conversation,
+    };
+    delegate::start(hub, asker, ask).await
+}
+
+fn upgrading() -> Failure {
+    error::fail(
+        error::UPGRADING,
+        Value::Object(Map::new()),
+        "atlas chat list",
+        "hostd is being upgraded or stopped: ask again in a moment",
+    )
 }
 
 /// What the messages between agents (`crate::mail`) read of a chat. It changes nothing: what they do to one goes
@@ -503,6 +636,12 @@ fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Fact
             .and_then(|id| record.state_of(id))
             .map(record::SendState::name),
     }
+}
+
+/// Whether the card `ask` that waits in `conversation` is a question.
+pub(crate) fn asks_a_question(hub: &Hub, conversation: &str, ask: &str) -> bool {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    open.is_some_and(|c| c.inner.lock().asks.get(ask).is_some_and(|a| a.question))
 }
 
 pub(crate) fn facts(hub: &Hub, conversation: &str, client_id: Option<&str>) -> Option<Facts> {

@@ -118,6 +118,15 @@ pub(crate) struct Record {
     pub asides: Vec<Aside>,
     #[serde(default)]
     pub updated_ms: u64,
+    /// The end of the last thing the engine said, for lists that must not read the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// The name, look and instructions the person gave this agent (`chat_profile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<super::profile::Profile>,
+    /// This chat is another agent's helper (`chat_delegate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<super::delegate::Delegation>,
     /// What a later build of the same version wrote and this one does not know.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

@@ -22,7 +22,9 @@ use super::journal::{self, Input};
 use super::marks;
 use super::menu;
 use super::models;
+use super::overview;
 use super::pictures;
+use super::profile;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
 use crate::engine_events::{ItemState, RunEvent};
@@ -81,6 +83,8 @@ pub(super) struct Inner {
     /// The engine that was given the side question.
     pub(super) aside_epoch: u64,
     pub(super) bins: Arc<Bins>,
+    /// What clients were last told of this chat (`overview::signature`).
+    pub(super) shown: (u64, overview::Status),
 }
 
 /// `known`: the commands to offer until the engine says its own.
@@ -113,6 +117,17 @@ fn secrets() -> &'static [String] {
             .collect()
     });
     &SECRETS
+}
+
+/// The most of the engine's last words a record keeps, in bytes.
+const LAST_MAX: usize = 6000;
+
+fn clip_last(text: &str) -> &str {
+    let mut at = text.len().min(LAST_MAX);
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    &text[..at]
 }
 
 pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
@@ -154,7 +169,10 @@ impl Chat {
             background: Default::default(),
             shells: Default::default(),
             bins,
+            shown: (0, overview::Status::Idle),
         };
+        let mut inner = inner;
+        inner.shown = overview::signature(&inner);
         let chat = Arc::new(Self {
             inner: Mutex::new(inner),
             ended: watch::channel(0).0,
@@ -176,6 +194,7 @@ impl Chat {
         let result = f(&mut inner, &cx, &mut out);
         inner.drain(&cx, out);
         inner.settle_asides(&cx);
+        overview::notice(hub, &mut inner);
         // What the person did is applied, the frames it made in the journal.
         if let Some(journal) = inner.journal() {
             journal.lock().done();
@@ -327,6 +346,9 @@ impl Inner {
             };
             self.emit(hub, phase, prompt);
         }
+        if let Some(d) = &mut self.record.delegation {
+            d.ended(&Outcome::Failed("Atlas was restarted while it worked".into()));
+        }
         self.say(hub, "session_restarted", &[], Map::new());
         // What the engine asked died with it.
         for req in self.feed.open_cards() {
@@ -372,6 +394,12 @@ impl Inner {
         message.about = marks::about(cx.hub, &message.text);
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
+        if let Some(words) = profile::tell(&mut self.record) {
+            message.about = Some(match message.about.take() {
+                Some(about) => format!("{words}\n\n{about}"),
+                None => words,
+            });
+        }
         self.turns += 1;
         self.warmed = false;
         self.stopping = false;
@@ -493,7 +521,15 @@ impl Inner {
     pub(super) fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
-            if let Some(args) = self.adapter.args(&session, self.record.resumable) {
+            if let Some(mut args) = self.adapter.args(&session, self.record.resumable) {
+                // omp asks only what its own settings say: a helper of an agent that asks is told to ask too.
+                let cap = self.record.delegation.as_ref().map(|d| d.cap);
+                if let Some(cap @ 0..=1) = cap
+                    && self.record.agent == "omp"
+                {
+                    let mode = if cap == 0 { "always-ask" } else { "write" };
+                    args.extend(["--approval-mode".into(), mode.into()]);
+                }
                 let known = self.options().commands.clone();
                 self.driver = driver_for(self.adapter.as_ref(), &self.record, known);
                 self.spawn(cx, &args, true)?;
@@ -586,6 +622,7 @@ impl Inner {
                     if let RunEvent::Child { id, state, .. } = &event {
                         self.child(id, *state);
                     }
+                    self.hears(&event);
                     self.emit(cx.hub, event, Map::new());
                 }
                 Out::Detail(event, detail) => {
@@ -614,6 +651,7 @@ impl Inner {
                 Out::Read(client) => {
                     self.record.resumable = true;
                     self.record.carry = None;
+                    profile::taken(&mut self.record);
                     if self.steering.contains(&client) {
                         self.taken(cx.hub, &client);
                     }
@@ -636,6 +674,26 @@ impl Inner {
                 Out::Aside(id, told) => self.aside_told(cx, &id, told, &mut out),
                 Out::Turn(outcome) => self.finish(cx, outcome, &mut out),
             }
+        }
+    }
+
+    /// What the record keeps of an event: the engine's last words, and the provider limit a helper waits out.
+    fn hears(&mut self, event: &RunEvent) {
+        match event {
+            RunEvent::Message {
+                parent: None, text, ..
+            } => self.record.last = Some(clip_last(text).into()),
+            RunEvent::Retrying { why, .. } => {
+                if let Some(d) = &mut self.record.delegation {
+                    d.limit = Some(why.clone());
+                }
+                return;
+            }
+            RunEvent::Phase { .. } => return,
+            _ => {}
+        }
+        if let Some(d) = &mut self.record.delegation {
+            d.limit = None;
         }
     }
 
@@ -826,6 +884,9 @@ impl Inner {
             self.record.state_of(&running),
             Some(SendState::Accepted | SendState::NotSent | SendState::Unknown)
         );
+        if let Some(d) = &mut self.record.delegation {
+            d.ended(&outcome);
+        }
         let phase = match &outcome {
             Outcome::Done => "done",
             Outcome::Stopped => {

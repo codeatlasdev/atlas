@@ -13,9 +13,8 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
 
 import 'support/demo_harness.dart';
 import 'support/fake_permissions.dart';
@@ -26,6 +25,7 @@ import 'support/fake_permissions.dart';
 // stays, and nothing is marked sent. The online path still sends exactly one call.
 
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
+const _waits = 'Waiting for';
 const _offline = 'Demo MacBook is offline';
 
 /// The demo computer's transport, recording every command the app sends.
@@ -254,7 +254,7 @@ void main() {
 
   group('crewmate chat', () {
     Widget chat({String id = 'crewmate-1'}) =>
-        CrewmateChatScreen(device: _mac, crewmateId: id);
+        ChatScreen.crewmate(device: _mac, crewmateId: id);
 
     testWidgets('Allow offline says so; the approval stays, nothing is sent', (
       t,
@@ -273,7 +273,7 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('Send offline says so and keeps the draft', (t) async {
+    testWidgets('Send offline keeps the message, waiting for the computer', (t) async {
       final handle = t.ensureSemantics();
       final link = await _pump(t, chat());
       await link.goOffline(t);
@@ -283,12 +283,8 @@ void main() {
       await t.tap(find.bySemanticsLabel('Send'));
       await settle(t);
 
-      expect(find.text(_offline), findsOneWidget);
-      expect(
-        t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Review this PR',
-        reason: 'the draft must stay',
-      );
+      expect(find.textContaining(_waits), findsOneWidget);
+      expect(find.text('Review this PR'), findsOneWidget, reason: 'never lost');
       expect(link.calls('crewmate_task'), isEmpty);
       handle.dispose();
       await _unmount(t);
@@ -314,7 +310,7 @@ void main() {
   });
 
   group('agent chat', () {
-    Widget chat(String pane, String agent, String state) => AgentChatScreen(
+    Widget chat(String pane, String agent, String state) => ChatScreen.terminal(
       device: _mac,
       paneKey: pane,
       initial: AgentStatus(
@@ -327,20 +323,18 @@ void main() {
     );
     Widget omp() => chat('demo-omp', 'omp', 'done');
 
-    testWidgets('Send offline says so and keeps the draft', (t) async {
+    testWidgets('Send offline keeps the message, waiting for the computer', (t) async {
       final link = await _pump(t, omp());
       await link.goOffline(t);
 
       await t.enterText(find.byType(TextField), 'use z-60');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await settle(t);
 
-      expect(find.text(_offline), findsOneWidget);
-      expect(
-        t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'use z-60',
-        reason: 'the draft must stay',
-      );
+      expect(find.textContaining(_waits), findsOneWidget);
+      expect(find.text('use z-60'), findsOneWidget, reason: 'never lost');
       expect(link.calls('agent_send'), isEmpty);
       await _unmount(t);
     });
@@ -366,6 +360,8 @@ void main() {
       final link = await _pump(t, omp());
 
       await t.enterText(find.byType(TextField), 'use z-60');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await settle(t);
 

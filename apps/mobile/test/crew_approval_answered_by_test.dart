@@ -14,8 +14,8 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart' show Space;
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/composer.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 
 import 'support/demo_harness.dart';
@@ -120,7 +120,7 @@ Future<_Server> _open(WidgetTester t, {double scale = 1}) async {
   addTearDown(t.platformDispatcher.clearAllTestValues);
   final server = _Server();
   await t.pumpWidget(
-    demoWrap(const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-1'), [
+    demoWrap(ChatScreen.crewmate(device: _mac, crewmateId: 'crewmate-1'), [
       _mac,
     ], transport: () => server),
   );

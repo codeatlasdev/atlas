@@ -461,7 +461,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                 builder: (_, value, _) {
                   final ready =
                       spec.enabled &&
-                      (value.text.trim().isNotEmpty || _files.isNotEmpty);
+                      (value.text.trim().isNotEmpty ||
+                          !spec.needsText && _files.isNotEmpty);
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -484,12 +485,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       if (spec.onCommands != null)
                         Padding(
                           padding: const EdgeInsets.only(right: Space.sm),
-                          child: GlassRoundButton(
-                            icon: Icons.code_rounded,
-                            label: context
+                          child: _Tip(
+                            context
                                 .l10n
                                 .mobile_agents_chat_chat_composer_commands,
-                            onTap: spec.onCommands!,
+                            GlassRoundButton(
+                              icon: Icons.code_rounded,
+                              label: context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_commands,
+                              onTap: spec.onCommands!,
+                            ),
                           ),
                         ),
                       Expanded(
@@ -556,7 +562,15 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       _SendSlot(
                         shown: ready,
                         fieldColor: c.overlay.withValues(alpha: .82),
-                        child: Semantics(
+                        child: _Tip(
+                          spec.steer
+                              ? context
+                                    .l10n
+                                    .mobile_agents_chat_chat_composer_steer
+                              : context
+                                    .l10n
+                                    .mobile_agents_chat_chat_composer_send_message,
+                          Semantics(
                           button: true,
                           label: spec.steer
                               ? context
@@ -588,16 +602,20 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                             ),
                           ),
                         ),
+                        ),
                       ),
                       if (spec.onStop case final stop?)
                         Padding(
                           padding: const EdgeInsets.only(left: Space.sm),
                           child: _Disabled(
                             off: spec.stopping,
-                            child: GlassRoundButton(
-                              icon: Icons.stop_rounded,
-                              label: context.l10n.mobile_projects_stack_stop,
-                              onTap: stop,
+                            child: _Tip(
+                              context.l10n.mobile_projects_stack_stop,
+                              GlassRoundButton(
+                                icon: Icons.stop_rounded,
+                                label: context.l10n.mobile_projects_stack_stop,
+                                onTap: stop,
+                              ),
                             ),
                           ),
                         ),
@@ -647,6 +665,17 @@ class _ReadOnlySwitch extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The name of a button, shown on a long press.
+class _Tip extends StatelessWidget {
+  const _Tip(this.message, this.child);
+  final String message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Tooltip(message: message, child: child);
 }
 
 /// [child] dimmed and untouchable while [off].

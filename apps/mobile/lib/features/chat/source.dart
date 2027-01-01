@@ -19,11 +19,14 @@ class ThreadEntry {
 /// What the composer offers. A thing the conversation cannot do is not drawn.
 class ComposerSpec {
   const ComposerSpec({
+    this.shown = true,
     this.enabled = true,
     this.hint,
     this.photos = false,
     this.files = false,
     this.maxPictures = 8,
+    this.needsText = false,
+    this.share = .5,
     this.attachNote,
     this.steer = false,
     this.onStop,
@@ -34,6 +37,8 @@ class ComposerSpec {
     this.focus,
     this.note,
   });
+  /// False where nothing can ever be written: no composer at all.
+  final bool shown;
   final bool enabled;
 
   /// The line in the empty field; null for the usual one.
@@ -43,6 +48,12 @@ class ComposerSpec {
   final bool photos;
   final bool files;
   final int maxPictures;
+
+  /// Attachments alone are not a message here.
+  final bool needsText;
+
+  /// The most of the screen's body the composer takes before it scrolls.
+  final double share;
 
   /// Said in the attach sheet when something cannot be taken here.
   final String? attachNote;
@@ -77,6 +88,7 @@ class ChatModel {
     this.below,
     this.entries = const [],
     this.older = false,
+    this.firstHeld = 0,
     this.onOlder,
     this.loading = false,
     this.error,
@@ -111,6 +123,9 @@ class ChatModel {
 
   /// There are earlier messages than these; [onOlder] reads them, null when they cannot be.
   final bool older;
+
+  /// Where the first entry sits in the whole conversation: lower than before means older ones arrived.
+  final int firstHeld;
   final VoidCallback? onOlder;
   final bool loading;
 
@@ -161,4 +176,7 @@ abstract class ChatSource extends ChangeNotifier {
 
   /// The composer's words changed.
   void typed(String text) {}
+
+  /// The screen is going away, while `ref` can still be read.
+  void leave() {}
 }

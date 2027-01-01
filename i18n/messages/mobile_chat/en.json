@@ -28,7 +28,6 @@
 	"mobile_chat_error_untrusted": "This folder has not been trusted yet. Do it on the computer.",
 	"mobile_chat_error_updating": "Atlas is updating on the computer. Try again in a moment.",
 	"mobile_chat_error_upload": "The upload did not arrive whole. Try again.",
-	"mobile_chat_helper_cannot_be_written": "This helper cannot be written to.",
 	"mobile_chat_helper_tell": "Message to {name}",
 	"mobile_chat_hint_queues": "It is read after this turn",
 	"mobile_chat_make_crewmate": "Make it a crewmate",

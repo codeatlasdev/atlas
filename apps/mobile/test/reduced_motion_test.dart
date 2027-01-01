@@ -14,7 +14,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/typing_dots.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 import 'package:atlas_mobile/features/projects/project_detail_screen.dart';
 
@@ -193,7 +193,7 @@ void main() {
               data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
               child: home!,
             ),
-            home: AgentChatScreen(
+            home: ChatScreen.terminal(
               device: const MacDevice(nodeId: 'n1', name: 'My Mac'),
               paneKey: 'p1',
               initial: AgentStatus.fromJson({

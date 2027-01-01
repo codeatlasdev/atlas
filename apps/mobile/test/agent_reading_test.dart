@@ -10,9 +10,9 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/chat/assignment_card.dart';
-import 'package:atlas_mobile/features/agents/chat/thread_skeleton.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 import 'support/demo_harness.dart';
 import 'support/scripted_computer.dart';
@@ -54,7 +54,7 @@ Future<void> _open(
   addTearDown(() => t.binding.setSurfaceSize(null));
   await t.pumpWidget(
     demoWrap(
-      AgentChatScreen(
+      ChatScreen.terminal(
         device: _mac,
         paneKey: 'p1',
         initial: AgentStatus.fromJson(_status(state)),
@@ -87,7 +87,7 @@ void main() {
       final pc = ScriptedComputer(_scripts((_) => Completer<Answer>().future));
       await _open(t, pc, sub: 'CartReader');
       expect(find.textContaining(_parentPrompt), findsNothing);
-      expect(find.byType(ThreadSkeleton), findsOneWidget);
+      expect(find.byType(ListSkeleton), findsOneWidget);
       await _close(t);
     },
   );
@@ -325,7 +325,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: atlasTheme(),
-          home: AgentChatScreen(
+          home: ChatScreen.terminal(
             device: _mac,
             paneKey: 'p1',
             initial: AgentStatus.fromJson(_status('done')),

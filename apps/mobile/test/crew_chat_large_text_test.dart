@@ -2,13 +2,14 @@
 // their text, the steps row of a working task fits, a call another person answered keeps a card as wide as the screen, and
 // the composer's hint is the app's language.
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/composer.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
@@ -85,13 +86,7 @@ void main() {
             home: Scaffold(
               body: Align(
                 alignment: Alignment.bottomCenter,
-                child: ChatComposer(
-                  controller: TextEditingController(),
-                  sending: false,
-                  online: online,
-                  queued: 0,
-                  onSend: (_, _, _) async => true,
-                ),
+                child: testComposer(controller: TextEditingController(), online: online),
               ),
             ),
           ),

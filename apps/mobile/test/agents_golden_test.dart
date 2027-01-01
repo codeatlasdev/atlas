@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/agents/session_feed.dart';
 
@@ -256,7 +256,7 @@ Future<void> _sub(
   final state = status == 'running' ? 'working' : 'done';
   return _pump(
     t,
-    AgentChatScreen(
+    ChatScreen.terminal(
       device: _mac,
       paneKey: 'p1',
       initial: AgentStatus(

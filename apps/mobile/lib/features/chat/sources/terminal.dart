@@ -93,8 +93,17 @@ class TerminalChatSource extends ChatSource {
   (String, int)? _parsed;
   bool _toolRunning = false;
 
+  /// Where the thread on screen is anchored, decided by the first thing shown of this conversation: one that
+  /// opened on the hooks' last answer stays at the end, so that answer does not jump when the history arrives
+  /// above it; every other starts under the header.
+  (String, bool)? _anchor;
+
   List<TimelineBlock>? _grouped;
   (AgentHistory, bool, Duration?)? _groupedOf;
+
+  /// The widget built for each block of [_grouped], so a rebuild for another reason skips them.
+  final _built = <TimelineBlock, Widget>{};
+  String? _builtParent;
 
   /// A subagent's blocks without its first message, and the blocks they were cut from.
   (List<TimelineBlock>, List<TimelineBlock>)? _withoutTask;
@@ -357,6 +366,7 @@ class TerminalChatSource extends ChatSource {
         lastDuration: lastDuration,
       );
       _groupedOf = of;
+      _built.clear();
     }
     var blocks = _grouped!;
     // A subagent's first message is what it was asked: folded on top, not a wall of text in the thread.
@@ -400,6 +410,19 @@ class TerminalChatSource extends ChatSource {
       if (title != null && title.trim().isNotEmpty) return title.trim();
     }
     return agentLabel(_context.l10n, status.agent);
+  }
+
+  /// The same block after the history is read again has the same key, so what was opened in it stays open.
+  static Object _keyOf(TimelineBlock b, Map<Object, int> seen) {
+    final what = switch (b) {
+      ToolGroup(:final calls) => (ToolGroup, calls.first.id),
+      SubagentsBlock(:final call) => (SubagentsBlock, call.id),
+      ItemBlock(item: UserItem(:final text)) => (UserItem, text),
+      ItemBlock(item: AssistantItem(:final text)) => (AssistantItem, text),
+      ItemBlock(:final item) => item.runtimeType,
+      RecapBlock() => RecapBlock,
+    };
+    return (what, seen.update(what, (n) => n + 1, ifAbsent: () => 0));
   }
 
   @override
@@ -459,6 +482,11 @@ class TerminalChatSource extends ChatSource {
         : null;
 
     final parentId = _tree.value.node(_focus)?.parent;
+    if (parentId != _builtParent) {
+      _built.clear();
+      _builtParent = parentId;
+    }
+    final seen = <Object, int>{};
     final entries = [
       if (assignment != null && assignment.isNotEmpty)
         ThreadEntry(
@@ -467,13 +495,15 @@ class TerminalChatSource extends ChatSource {
         ),
       for (final b in blocks)
         ThreadEntry(
-          b,
-          (context) => timelineBlock(
-            context,
-            b,
-            history: _history,
-            onOpenSubagent: _focusNode,
-            parentId: parentId,
+          _keyOf(b, seen),
+          (_) => _built[b] ??= Builder(
+            builder: (context) => timelineBlock(
+              context,
+              b,
+              history: _history,
+              onOpenSubagent: _focusNode,
+              parentId: parentId,
+            ),
           ),
         ),
     ];
@@ -494,10 +524,10 @@ class TerminalChatSource extends ChatSource {
     // Only omp relays a line addressed to one of its subagents.
     final relays = _sub == null || status.agent == 'omp';
     final composer = ComposerSpec(
-      enabled: canType && relays,
+      enabled: canType,
       steer: steer,
       focus: _composerFocus,
-      note: relays ? null : l.mobile_chat_helper_cannot_be_written,
+      shown: relays,
       attachNote: l.mobile_chat_attach_not_in_terminal,
       hint: _sub != null && canType
           ? (steer
@@ -524,6 +554,14 @@ class TerminalChatSource extends ChatSource {
       onStop: working ? _stop : null,
       stopping: _stopping,
     );
+
+    if (_anchor?.$1 != _focus && entries.isNotEmpty) {
+      final answerFirst =
+          feed.data == null &&
+          blocks.lastOrNull is ItemBlock &&
+          (blocks.last as ItemBlock).item is AssistantItem;
+      _anchor = (_focus, !answerFirst);
+    }
 
     return ChatModel(
       thread: _focus,
@@ -565,6 +603,7 @@ class TerminalChatSource extends ChatSource {
       ),
       entries: entries,
       older: _history.truncated || feed.start > 0,
+      firstHeld: feed.start,
       onOlder: feed.canLoadOlder ? feed.loadOlder : null,
       loading: unread,
       error: unread && failure != null
@@ -606,11 +645,7 @@ class TerminalChatSource extends ChatSource {
       canPop: _focus == (sub ?? ''),
       onBack: () => _focusNode(_parentOfFocus),
       onSwipe: _swipe,
-      // A thread that opened on the hooks' last answer stays at the end; every other starts under the header.
-      fromTop:
-          !(feed.data == null &&
-              blocks.lastOrNull is ItemBlock &&
-              (blocks.last as ItemBlock).item is AssistantItem),
+      fromTop: _anchor?.$2 ?? true,
     );
   }
 }

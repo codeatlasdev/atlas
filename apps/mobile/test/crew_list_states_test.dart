@@ -14,7 +14,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
@@ -230,7 +230,7 @@ void main() {
       final gate = Completer<List<CrewmateTask>>();
       await t.pumpWidget(
         demoWrap(
-          const CrewmateChatScreen(
+          ChatScreen.crewmate(
             device: _mac,
             crewmateId: 'crewmate-working',
           ),
@@ -416,7 +416,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: atlasTheme(),
-            home: const CrewmateChatScreen(
+            home: ChatScreen.crewmate(
               device: _mac,
               crewmateId: 'crewmate-working',
             ),
@@ -440,7 +440,7 @@ void main() {
       });
       await _pump(
         t,
-        const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-working'),
+        ChatScreen.crewmate(device: _mac, crewmateId: 'crewmate-working'),
         () => computer,
       );
       await _settleShort(t);
@@ -462,7 +462,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: atlasTheme(),
-            home: const CrewmateChatScreen(
+            home: ChatScreen.crewmate(
               device: _mac,
               crewmateId: 'crewmate-working',
             ),

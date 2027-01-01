@@ -15,7 +15,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 
 import 'support/demo_harness.dart';
@@ -61,7 +61,7 @@ Future<void> _open(
           locale: locale,
           localizationsDelegates: atlasLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const CrewmateChatScreen(device: _mac, crewmateId: _id),
+          home: ChatScreen.crewmate(device: _mac, crewmateId: _id),
         ),
       ),
     ),

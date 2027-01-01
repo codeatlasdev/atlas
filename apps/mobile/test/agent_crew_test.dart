@@ -17,7 +17,7 @@ import 'package:atlas_mobile/core/protocol/turn_recap.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/helpers_line.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
@@ -110,7 +110,7 @@ AgentStatus _st(String agent, String state) => AgentStatus.fromJson({
   'title': 'T',
 });
 
-Widget _chat(String pane, AgentStatus s, {String? sub}) => AgentChatScreen(
+Widget _chat(String pane, AgentStatus s, {String? sub}) => ChatScreen.terminal(
   device: _mac,
   paneKey: pane,
   initial: s,
@@ -514,6 +514,8 @@ void main() {
       );
       expect(find.text('Message about Deep'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'also check the lock');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
       expect(pc.sent('agent_send').single, {
@@ -524,7 +526,7 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('words given back are sent again as the same send', (t) async {
+    testWidgets('a refused message stays and Retry sends the same one', (t) async {
       var lost = true;
       final pc = _Spy(
         demoTransport(),
@@ -534,11 +536,13 @@ void main() {
       );
       await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
       await t.enterText(find.byType(TextField), 'ship it');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
-      expect(find.text('ship it'), findsOneWidget, reason: 'the draft is kept');
+      expect(find.text('ship it'), findsOneWidget, reason: 'it stays on screen');
       lost = false;
-      await t.tap(find.byTooltip('Send message'));
+      await t.tap(find.text('Try again'));
       await _settle(t, 400);
       final sent = pc.sent('agent_send').toList();
       expect(sent, hasLength(2));
@@ -652,6 +656,8 @@ void main() {
         reason: 'Stop stays apart',
       );
       await t.enterText(find.byType(TextField), 'use the other API');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Steer'));
       await _settle(t, 400);
       expect(pc.sent('agent_send').single, {
@@ -699,6 +705,8 @@ void main() {
       );
       await _pump(t, pc, _chat('p', _st('omp', 'done')));
       await t.enterText(find.byType(TextField), 'next');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
       expect(pc.sent('agent_send').single, {

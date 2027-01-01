@@ -22,6 +22,7 @@ import 'package:atlas_mobile/core/protocol/image_rules.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/features/crew/crew_updating.dart';
 
 /// Where a message goes.
 enum TargetKind { chat, terminal, crew }
@@ -413,6 +414,11 @@ class Outbox extends Notifier<List<Outgoing>> {
         }
         o.state = SendState.sending;
         _changed();
+        // Held while a crew server is being updated: the daemon going down takes nothing new.
+        if (o.to.kind == TargetKind.crew) {
+          await ref.read(crewUpdatingProvider(device).notifier).whenBack();
+          if (!ref.mounted || !state.contains(o)) continue;
+        }
         final reply = await _send(mux, o);
         if (!ref.mounted) return;
         // Taken back while it was on its way.

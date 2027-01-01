@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 import 'package:atlas_mobile/features/crew/run/run_pictures.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
@@ -287,7 +287,7 @@ void main() {
         nav.currentState!.push(
           MaterialPageRoute<void>(
             builder: (_) =>
-                const CrewmateChatScreen(device: demoDevice, crewmateId: 'c1'),
+                ChatScreen.crewmate(device: demoDevice, crewmateId: 'c1'),
           ),
         ),
       );

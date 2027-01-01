@@ -10,7 +10,7 @@ import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/approval_banner.dart';
 import 'package:atlas_mobile/features/home/dashboard.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
@@ -150,7 +150,7 @@ void _expectNoOwnFade(FrameProbe p, String child, String parent) {
   }
 }
 
-final _chat = find.byType(AgentChatScreen);
+final _chat = find.byType(ChatScreen);
 
 /// The thread: the one reversed list (the crew rail above it is a horizontal one).
 final _chatList = find.descendant(
@@ -312,6 +312,7 @@ void main() {
         final probe = FrameProbe(t, {'scout': scout});
         await t.enterText(find.byType(TextField), 'hello there');
         await t.pump();
+        await t.pump(const Duration(seconds: 1));
         await t.tap(find.byIcon(Icons.arrow_upward_rounded));
         // The agent works for 2.6 s, then answers.
         await probe.record(
@@ -346,6 +347,7 @@ void main() {
         final probe = FrameProbe(t, {'chat': _chat});
         await t.enterText(find.byType(TextField), 'hello there');
         await t.pump();
+        await t.pump(const Duration(seconds: 1));
         await t.tap(find.byIcon(Icons.arrow_upward_rounded));
         await probe.record(
           const Duration(milliseconds: 4500),

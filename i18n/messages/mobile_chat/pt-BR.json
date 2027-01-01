@@ -28,7 +28,6 @@
 	"mobile_chat_error_untrusted": "Esta pasta ainda não foi marcada como confiável. Faça isso no computador.",
 	"mobile_chat_error_updating": "O Atlas está atualizando no computador. Tente de novo em instantes.",
 	"mobile_chat_error_upload": "O envio não chegou completo. Tente de novo.",
-	"mobile_chat_helper_cannot_be_written": "Não dá para escrever para este ajudante.",
 	"mobile_chat_helper_tell": "Mensagem para {name}",
 	"mobile_chat_hint_queues": "Será lida depois deste turno",
 	"mobile_chat_make_crewmate": "Transformar em crewmate",

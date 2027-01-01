@@ -192,14 +192,16 @@ class CrewChatSource extends ChatSource {
     }
   }
 
+  /// The run stops being followed once the chat is gone.
+  @override
+  void leave() {
+    final run = crewRunProvider(device);
+    if (_ref.read(run.exists)) _ref.read(run.notifier).leave();
+  }
+
   @override
   void dispose() {
     _disposed = true;
-    // The run stops being followed once the chat is gone.
-    final run = crewRunProvider(device);
-    if (_ref.context.mounted && _ref.read(run.exists)) {
-      _ref.read(run.notifier).leave();
-    }
     _life.dispose();
     _arrivedTimer?.cancel();
     _presence.close();
@@ -653,8 +655,13 @@ class CrewChatSource extends ChatSource {
                   .copyWith(color: c.muted),
             ),
           ),
-        if (crewmate != null && running != null && !saysItself)
-          CrewmateWorkingRow(crewmate: crewmate, since: running.startedAt),
+        // Its room is kept whether it shows or not: the thread does not move under the reader.
+        SizedBox(
+          height: workingRowHeight(context),
+          child: crewmate != null && running != null && !saysItself
+              ? CrewmateWorkingRow(crewmate: crewmate, since: running.startedAt)
+              : null,
+        ),
         // A speaker, while a reply is being read.
         SpeakingIndicator(speech: speech),
       ],
@@ -662,6 +669,9 @@ class CrewChatSource extends ChatSource {
         enabled: !(crewmate?.isArchived ?? false),
         photos: true,
         maxPictures: maxAttachments,
+        needsText: true,
+        // No strips above this thread: the read-only switch stays in sight at the largest text sizes.
+        share: .65,
         attachNote: l.mobile_chat_attach_crewmate_images_only,
         voice: voiceOn,
         readOnlySwitch: true,

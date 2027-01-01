@@ -16,7 +16,7 @@ import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_launcher.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
@@ -141,7 +141,7 @@ Widget _chat({
   String pane = 'p1',
   String agent = 'omp',
   String? sub,
-}) => AgentChatScreen(
+}) => ChatScreen.terminal(
   device: _mac,
   paneKey: pane,
   initial: _initial(agent, state),
@@ -367,6 +367,8 @@ void main() {
         reason: 'the hint names who it goes to',
       );
       await t.enterText(find.byType(TextField), 'use z-60');
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
       expect(pc.sent('agent_send').single, {
@@ -487,7 +489,7 @@ void main() {
     );
     await _pump(t, pc, _chat(agent: 'claude'));
     expect(find.byTooltip('Commands'), findsNothing);
-    expect(find.byTooltip('Send message'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     await _unmount(t);
   });
 
@@ -765,7 +767,7 @@ void main() {
         'prompt': 'Audit the auth flow',
       });
       // The chat of the returned pane is open and asked for its own history.
-      expect(find.byType(AgentChatScreen), findsOneWidget);
+      expect(find.byType(ChatScreen), findsOneWidget);
       expect(pc.sent('agent_history').any((a) => a['pane'] == 'fresh'), isTrue);
       await _unmount(t);
     });

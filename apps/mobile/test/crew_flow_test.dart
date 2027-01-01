@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/models.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 
 import 'support/demo_harness.dart';
@@ -30,12 +30,12 @@ void main() {
     await settle(t);
   });
 
-  testWidgets('CrewmateChatScreen: send task shows queued then done', (
+  testWidgets('ChatScreen: send task shows queued then done', (
     t,
   ) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     await t.pumpWidget(
-      demoWrap(CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'), [
+      demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
         mac,
       ]),
     );
@@ -64,11 +64,11 @@ void main() {
   });
 
   testWidgets(
-    'CrewmateChatScreen: clearing the text takes the send button back',
+    'ChatScreen: clearing the text takes the send button back',
     (t) async {
       await t.binding.setSurfaceSize(const Size(393, 852));
       await t.pumpWidget(
-        demoWrap(CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'), [
+        demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
           mac,
         ]),
       );

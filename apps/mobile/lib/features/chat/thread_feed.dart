@@ -31,6 +31,9 @@ class ChatFeed extends ChangeNotifier {
   /// The computer holds earlier events than these.
   bool more = false;
 
+  /// The `seq` of the oldest line held.
+  int get firstSeq => _firstSeq;
+
   /// The lines held, oldest first: older pages are put in front and the thread is built again.
   var _lines = <Map<String, dynamic>>[];
   int _firstSeq = 0;

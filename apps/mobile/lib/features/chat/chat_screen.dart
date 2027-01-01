@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/core/ui/text_scale.dart';
@@ -85,8 +86,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   );
   String? _thread;
 
-  /// The first entry at the last build: another one above it means older messages arrived.
-  Object? _first;
+  int? _firstHeld;
 
   @override
   void initState() {
@@ -99,6 +99,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  @override
+  void deactivate() {
+    _source.leave();
+    super.deactivate();
   }
 
   @override
@@ -134,7 +140,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ),
         );
-    _reader.jumpToEnd();
   }
 
   /// A message that did not go, back in the field to be written again.
@@ -168,14 +173,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ];
     if (_thread != model.thread) {
       _thread = model.thread;
-      _first = null;
+      _firstHeld = null;
       _reader.reset();
     }
     // Older messages are what the reader asked for: drawn although they are away from the end.
-    final first = model.entries.firstOrNull?.key;
-    if (_first != null && first != _first) _reader.takeNext();
-    _first = first;
-    final shown = _reader.view(model.entries, model.entries.length);
+    final held = _firstHeld;
+    if (held != null && model.firstHeld < held) _reader.takeNext();
+    _firstHeld = model.firstHeld;
+    // What is not at the computer yet is part of the thread: a reader above the end is not moved by it.
+    final entries = [
+      ...model.entries,
+      for (final o in waiting)
+        ThreadEntry(
+          o.id,
+          (context) => _Unsent(
+            o,
+            computer: device.name,
+            refusal: model.refusal,
+            onRetry: () => ref.read(outboxProvider.notifier).retry(o.id),
+            onEdit: () => _edit(o),
+            onDelete: () => ref.read(outboxProvider.notifier).remove(o.id),
+          ),
+        ),
+    ];
+    final shown = _reader.view(entries, entries.length);
     final c = AtlasColors.of(context);
 
     return Listener(
@@ -193,27 +214,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           builder: (context, body) => Column(
             children: [
               ?model.banner?.call(body.maxHeight),
-              Expanded(child: _threadView(context, model, shown, waiting)),
+              Expanded(child: _threadView(context, model, shown)),
               // What waits for an answer: it scrolls inside its share, so the composer never leaves the screen.
-              if (model.footer.isNotEmpty)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: body.maxHeight * .35),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: model.footer,
-                    ),
-                  ),
-                ),
+              // Arriving or leaving, it grows from the composer's edge instead of shoving the thread in one frame.
+              MotionSize(
+                duration: Motion.slow,
+                alignment: Alignment.bottomCenter,
+                child: model.footer.isEmpty
+                    ? const SizedBox(width: double.infinity)
+                    : ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: body.maxHeight * .25,
+                        ),
+                        child: SingleChildScrollView(
+                          reverse: true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: model.footer,
+                          ),
+                        ),
+                      ),
+              ),
+              if (model.composer.shown)
               ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: body.maxHeight * .5),
+                constraints: BoxConstraints(
+                  maxHeight: body.maxHeight * model.composer.share,
+                ),
                 child: SingleChildScrollView(
                   reverse: true,
-                  child: SafeArea(
-                    top: false,
-                    // The home indicator is under the keyboard when it is up.
-                    bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
-                    child: ChatComposer(
+                  child: ChatComposer(
                       key: ValueKey(_generation),
                       controller: _text,
                       spec: model.composer,
@@ -221,7 +250,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       chat: key,
                       onSend: _send,
                     ),
-                  ),
                 ),
               ),
             ],
@@ -307,17 +335,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     BuildContext context,
     ChatModel model,
     List<ThreadEntry> entries,
-    List<Outgoing> waiting,
   ) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
-    if (entries.isEmpty && waiting.isEmpty) {
+    if (entries.isEmpty) {
       if (model.error case final error?) return error;
       if (model.loading) return const ListSkeleton();
     }
     final older = model.older || model.onOlder != null;
-    // Bottom up: what is not at the computer yet, the entries, the way to older ones.
-    final count = waiting.length + entries.length + (older ? 1 : 0);
+    // Bottom up: the entries, then the way to older ones.
+    final count = entries.length + (older ? 1 : 0);
     // A helper of the thread does not outlive a swipe: sideways goes to its neighbour.
     final list = ListView.builder(
       shrinkWrap: model.fromTop,
@@ -329,24 +356,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       findChildIndexCallback: (key) {
         final value = (key as ValueKey<Object>).value;
         final i = entries.indexWhere((e) => e.key == value);
-        return i < 0 ? null : waiting.length + entries.length - 1 - i;
+        return i < 0 ? null : entries.length - 1 - i;
       },
       itemBuilder: (context, i) {
-        if (i < waiting.length) {
-          final o = waiting[waiting.length - 1 - i];
-          return _Unsent(
-            o,
-            key: ValueKey<Object>(o.id),
-            computer: _source.device.name,
-            refusal: model.refusal,
-            onRetry: () => ref.read(outboxProvider.notifier).retry(o.id),
-            onEdit: () => _edit(o),
-            onDelete: () => ref.read(outboxProvider.notifier).remove(o.id),
-          );
-        }
-        final at = i - waiting.length;
-        if (at < entries.length) {
-          final e = entries[entries.length - 1 - at];
+        if (i < entries.length) {
+          final e = entries[entries.length - 1 - i];
           return KeyedSubtree(
             key: ValueKey<Object>(e.key),
             child: Padding(
@@ -391,7 +405,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Stack(
       children: [
         body,
-        if (entries.isEmpty && waiting.isEmpty) ?model.empty,
+        if (entries.isEmpty) ?model.empty,
         if (_reader.hasNew)
           Positioned(
             bottom: Space.md,
@@ -410,7 +424,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 class _Unsent extends StatelessWidget {
   const _Unsent(
     this.message, {
-    super.key,
     required this.computer,
     required this.onRetry,
     required this.onEdit,
@@ -431,9 +444,7 @@ class _Unsent extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall!;
     final failed = message.state == SendState.failed;
     final files = message.files.map((f) => f.name).join(', ');
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.md),
-      child: Column(
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (message.text.isNotEmpty) UserBubble(message.text),
@@ -480,7 +491,6 @@ class _Unsent extends StatelessWidget {
               ],
             ),
         ],
-      ),
     );
   }
 }

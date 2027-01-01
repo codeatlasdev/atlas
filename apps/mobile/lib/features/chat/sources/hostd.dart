@@ -559,6 +559,7 @@ class HostdChatSource extends ChatSource {
           : const SizedBox.shrink(),
       entries: entries,
       older: _feed.more,
+      firstHeld: _feed.firstSeq,
       onOlder: _feed.more ? _feed.loadOlder : null,
       loading: !_feed.loaded && feedError == null,
       error: !_feed.loaded && feedError != null

@@ -14,7 +14,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_launcher.dart';
 import 'package:atlas_mobile/features/agents/agent_switcher.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
@@ -277,7 +277,7 @@ void main() {
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       stateStartedAt: DateTime.now().millisecondsSinceEpoch,
     );
-    Widget chat(BuildContext _, String pane) => AgentChatScreen(
+    Widget chat(BuildContext _, String pane) => ChatScreen.terminal(
       device: device,
       paneKey: pane,
       initial: status,
@@ -302,7 +302,7 @@ void main() {
 
   group('agent hub, launcher, switcher', () {
     testWidgets('hub and detail sheet, long names', (t) async {
-      Widget hub(BuildContext _) => AgentChatScreen(
+      Widget hub(BuildContext _) => ChatScreen.terminal(
         device: device,
         paneKey: 'demo-omp',
         initial: AgentStatus(

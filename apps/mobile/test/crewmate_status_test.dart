@@ -20,7 +20,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
@@ -357,13 +357,13 @@ void main() {
     Future<ProviderContainer> open(WidgetTester t) async {
       await t.pumpWidget(
         demoWrap(
-          const CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'),
+          ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'),
           [mac],
         ),
       );
       await settle(t);
       return ProviderScope.containerOf(
-        t.element(find.byType(CrewmateChatScreen)),
+        t.element(find.byType(ChatScreen)),
       );
     }
 

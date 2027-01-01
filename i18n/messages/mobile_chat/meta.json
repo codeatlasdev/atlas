@@ -28,7 +28,6 @@
 	"mobile_chat_error_untrusted": "Refusal",
 	"mobile_chat_error_updating": "Refusal",
 	"mobile_chat_error_upload": "Refusal",
-	"mobile_chat_helper_cannot_be_written": "Composer of a focused helper",
 	"mobile_chat_helper_tell": "Dialog: write to a helper",
 	"mobile_chat_hint_queues": "Composer hint while an engine that cannot steer works",
 	"mobile_chat_make_crewmate": "Chat menu item and button",

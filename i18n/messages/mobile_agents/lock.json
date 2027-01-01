@@ -42,13 +42,17 @@
     "mobile_agents_tab_count_working": "70ba798794b6",
     "mobile_agents_tab_doing_read": "946e661b44e8",
     "mobile_agents_tab_no_computer": "44213a0705e6",
+    "mobile_agents_tab_no_match": "826e578ccb68",
     "mobile_agents_tab_not_updated": "36984515f748",
     "mobile_agents_tab_older": "1b6ecec19cc4",
     "mobile_agents_tab_pair_first": "55b4f88e1f03",
+    "mobile_agents_tab_pin": "0f360267a242",
     "mobile_agents_tab_reading": "c020be7ee9df",
     "mobile_agents_tab_reconnecting": "30d190a73cec",
+    "mobile_agents_tab_search": "0ce40c8b78d6",
     "mobile_agents_tab_subagent_of": "a4340fe3695d",
     "mobile_agents_tab_subagents": "40b770b5e2d8",
-    "mobile_agents_tab_title": "21cf98a292e9"
+    "mobile_agents_tab_title": "21cf98a292e9",
+    "mobile_agents_tab_unpin": "4920a6efba8c"
   }
 }

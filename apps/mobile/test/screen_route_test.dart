@@ -1,8 +1,12 @@
 import 'dart:io';
 
+import 'dart:async';
+
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
@@ -78,9 +82,14 @@ class _Site {
   final Future<void> Function(WidgetTester) open;
 }
 
-Future<void> _toProject(WidgetTester t) async {
-  await t.tap(find.byIcon(Icons.folder_outlined));
+/// Opens a screen of the drawer.
+Future<void> _go(WidgetTester t, String path) async {
+  unawaited(GoRouter.of(t.element(find.byType(AgentsScreen))).push<void>(path));
   await settle(t);
+}
+
+Future<void> _toProject(WidgetTester t) async {
+  await _go(t, '/');
   await t.tap(find.text('orbit-shop'));
   await settle(t);
 }
@@ -101,8 +110,7 @@ final _sites = [
   _Site('inbox -> agent chat (root navigator)', find.byType(ChatScreen), (
     t,
   ) async {
-    await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
-    await settle(t);
+    await _go(t, '/inbox');
   }, (t) => t.tap(find.byType(AttentionHero))),
 ];
 

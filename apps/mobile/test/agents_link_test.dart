@@ -28,8 +28,11 @@ Map<String, Object?> _status(String state, int at) => {
 
 Answer _panes(Map<String, Object?> panes) => Answer({'panes': panes});
 
-Answer _info(List<String> caps) =>
-    Answer({'proto': kAppProto, 'caps': caps, 'scopes': ['read', 'act']});
+Answer _info(List<String> caps) => Answer({
+  'proto': kAppProto,
+  'caps': caps,
+  'scopes': ['read', 'act'],
+});
 
 Answer _overview(List<Map<String, Object?>> agents, String rev) =>
     Answer({'agents': agents, 'rev': rev});
@@ -45,7 +48,8 @@ Map<String, Object?> _chat(String id, String state) => {
 
 ProviderContainer _phone(ScriptedComputer pc) {
   // Nothing of the demo computer's own: only what the test says.
-  pc.scripts['crewmate_list'] ??= (_) => const Answer({'crewmates': <Object>[]});
+  pc.scripts['crewmate_list'] ??= (_) =>
+      const Answer({'crewmates': <Object>[]});
   pc.scripts['project_list'] ??= (_) => const Answer({'projects': <Object>[]});
   pc.scripts['agent_status_all'] ??= (_) => _panes({});
   final c = ProviderContainer(
@@ -61,7 +65,8 @@ ProviderContainer _phone(ScriptedComputer pc) {
   return c;
 }
 
-Future<void> _wait([int ms = 100]) => Future.delayed(Duration(milliseconds: ms));
+Future<void> _wait([int ms = 100]) =>
+    Future.delayed(Duration(milliseconds: ms));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -76,27 +81,43 @@ void main() {
     expect(c.read(computerAgentsProvider(_mac)).failed, isTrue);
   });
 
-  test('what is pushed while the list is read is not lost, the newest wins', () async {
-    final answer = Completer<Answer>();
-    final pc = ScriptedComputer({'agent_status_all': (_) => answer.future});
-    final c = _phone(pc);
-    await _wait();
-    pc.push({'ev': 'agent_status', 'pane_key': 'new', 'status': _status('working', 30)});
-    pc.push({'ev': 'agent_status', 'pane_key': 'old', 'status': _status('done', 30)});
-    pc.push({'ev': 'agent_approval', 'pane_key': 'new', 'request_id': 'r1', 'tool': 'Bash'});
-    await _wait();
-    answer.complete(
-      _panes({'old': _status('working', 20), 'kept': _status('idle', 10)}),
-    );
-    await _wait();
-    final map = c.read(agentStatusMapNotifierProvider(_mac)).requireValue;
-    expect(map.keys.toSet(), {'new', 'old', 'kept'});
-    expect(map['old']!.state, 'done', reason: 'the push is newer');
-    expect(
-      c.read(agentStatusMapNotifierProvider(_mac).notifier).approvals.keys,
-      ['new'],
-    );
-  });
+  test(
+    'what is pushed while the list is read is not lost, the newest wins',
+    () async {
+      final answer = Completer<Answer>();
+      final pc = ScriptedComputer({'agent_status_all': (_) => answer.future});
+      final c = _phone(pc);
+      await _wait();
+      pc.push({
+        'ev': 'agent_status',
+        'pane_key': 'new',
+        'status': _status('working', 30),
+      });
+      pc.push({
+        'ev': 'agent_status',
+        'pane_key': 'old',
+        'status': _status('done', 30),
+      });
+      pc.push({
+        'ev': 'agent_approval',
+        'pane_key': 'new',
+        'request_id': 'r1',
+        'tool': 'Bash',
+      });
+      await _wait();
+      answer.complete(
+        _panes({'old': _status('working', 20), 'kept': _status('idle', 10)}),
+      );
+      await _wait();
+      final map = c.read(agentStatusMapNotifierProvider(_mac)).requireValue;
+      expect(map.keys.toSet(), {'new', 'old', 'kept'});
+      expect(map['old']!.state, 'done', reason: 'the push is newer');
+      expect(
+        c.read(agentStatusMapNotifierProvider(_mac).notifier).approvals.keys,
+        ['new'],
+      );
+    },
+  );
 
   test('an approval answered while it is read does not come back', () async {
     final answer = Completer<Answer>();
@@ -151,15 +172,17 @@ void main() {
     await _wait(800);
     first.complete(_overview([_chat('a', 'idle')], '1'));
     await _wait(900);
-    expect(c.read(agentsOverviewProvider(_mac))!.agents.keys, ['chat:a', 'chat:b']);
+    expect(c.read(agentsOverviewProvider(_mac))!.agents.keys, [
+      'chat:a',
+      'chat:b',
+    ]);
   });
 
   test('a change pushed to a quiet list is read at once; a burst is read once more', () async {
     var reads = 0;
     final pc = ScriptedComputer({
       'info': (_) => _info(['one_agent']),
-      'agents_overview': (_) =>
-          _overview([_chat('a', 'idle')], '${++reads}'),
+      'agents_overview': (_) => _overview([_chat('a', 'idle')], '${++reads}'),
     });
     _phone(pc);
     await _wait(400);
@@ -203,7 +226,9 @@ void main() {
     expect(c.read(computerAgentsProvider(_mac)).rows, isEmpty);
     info.complete(_info(['one_agent']));
     await _wait(300);
-    expect(c.read(computerAgentsProvider(_mac)).rows.map((r) => r.pane), ['chat:a']);
+    expect(c.read(computerAgentsProvider(_mac)).rows.map((r) => r.pane), [
+      'chat:a',
+    ]);
   });
 
   Future<ScriptedComputer> screen(
@@ -228,14 +253,15 @@ void main() {
     await t.pump(const Duration(seconds: 30));
   }
 
-  testWidgets('a computer whose Atlas has no chats yet is not said to be empty', (
-    t,
-  ) async {
-    await screen(t, {'info': (_) => _info([])});
-    expect(find.textContaining('No agents'), findsNothing);
-    expect(find.textContaining('Update Atlas on Mac'), findsOneWidget);
-    await close(t);
-  });
+  testWidgets(
+    'a computer whose Atlas has no chats yet is not said to be empty',
+    (t) async {
+      await screen(t, {'info': (_) => _info([])});
+      expect(find.textContaining('No agents'), findsNothing);
+      expect(find.textContaining('Update Atlas on Mac'), findsOneWidget);
+      await close(t);
+    },
+  );
 
   testWidgets('a read that failed is said, with a way to try again', (t) async {
     var up = false;

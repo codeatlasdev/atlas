@@ -6,7 +6,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/bottom_bar.dart';
+import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/home/onboarding.dart';
@@ -54,22 +54,22 @@ Future<_Storage> _launch(
   return storage;
 }
 
-/// The tab bar is on screen (offstage widgets are skipped by default finders).
-bool _barShown(WidgetTester t) =>
-    find.byType(AtlasBottomBar).evaluate().isNotEmpty;
+/// The list is on screen, not covered (offstage widgets are skipped by default finders).
+bool _listShown(WidgetTester t) =>
+    find.byType(AgentsScreen).evaluate().isNotEmpty;
 
 ProviderContainer _container(WidgetTester t) =>
     ProviderScope.containerOf(t.element(find.byType(MaterialApp)));
 
 void main() {
   testWidgets(
-    'with nothing paired the onboarding is the whole screen, no tab bar',
+    'with nothing paired the onboarding is the whole screen, no list',
     (t) async {
       await _launch(t);
 
       expect(find.byType(Onboarding), findsOneWidget);
       expect(
-        _barShown(t),
+        _listShown(t),
         isFalse,
         reason: 'the tab bar must not float over the onboarding',
       );
@@ -81,7 +81,7 @@ void main() {
         expect(button.hitTestable(), findsOneWidget);
         await t.tap(button);
         await settle(t);
-        expect(_barShown(t), isFalse);
+        expect(_listShown(t), isFalse);
       }
       expect(
         find.widgetWithText(FilledButton, 'Scan pairing code'),
@@ -101,7 +101,7 @@ void main() {
     await settle(t);
 
     expect(find.byType(Onboarding), findsNothing);
-    expect(_barShown(t), isTrue);
+    expect(_listShown(t), isTrue);
     expect(find.byType(AgentsScreen), findsOneWidget);
   });
 
@@ -112,7 +112,7 @@ void main() {
   ) async {
     await _launch(t, paired: [_mac]);
     expect(find.byType(Onboarding), findsOneWidget);
-    expect(_barShown(t), isFalse);
+    expect(_listShown(t), isFalse);
     for (var i = 0; i < 3; i++) {
       await t.tap(find.widgetWithText(FilledButton, 'Continue'));
       await settle(t);
@@ -120,12 +120,12 @@ void main() {
     await t.tap(find.widgetWithText(FilledButton, 'Open my computer'));
     await settle(t);
     expect(find.byType(Onboarding), findsNothing);
-    expect(_barShown(t), isTrue);
-    expect(find.text('My Mac'), findsWidgets);
+    expect(_listShown(t), isTrue);
+    expect(find.byType(AgentRowTile), findsWidgets);
   });
 
-  // App Review reaches the app through "Explore a demo": the demo shows the tabs; leaving it with nothing
-  // paired is the first run again, not an empty Home under a tab bar.
+  // App Review reaches the app through "Explore a demo": the demo shows the list; leaving it with nothing
+  // paired is the first run again, not an empty list.
   testWidgets(
     'leaving the demo with nothing paired returns to the onboarding',
     (t) async {
@@ -133,13 +133,13 @@ void main() {
       _container(t).read(demoModeProvider.notifier).state = true;
       await settle(t);
       expect(find.byType(Onboarding), findsNothing);
-      expect(_barShown(t), isTrue);
-      expect(find.textContaining('orbit-shop'), findsWidgets);
+      expect(_listShown(t), isTrue);
+      expect(find.byType(AgentRowTile), findsWidgets);
 
       _container(t).read(demoModeProvider.notifier).state = false;
       await settle(t);
       expect(find.byType(Onboarding), findsOneWidget);
-      expect(_barShown(t), isFalse);
+      expect(_listShown(t), isFalse);
     },
   );
 }

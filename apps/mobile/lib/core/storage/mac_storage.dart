@@ -12,6 +12,7 @@ const _kSecretKeyKey = 'atlas_mobile.secret_key';
 
 /// When the Inbox was last opened (ms since the epoch).
 const _kInboxSeenKey = 'atlas_mobile.inbox_seen';
+const _kPinsKey = 'atlas_mobile.pins';
 
 /// Read/write paired [MacDevice]s to [FlutterSecureStorage].
 class MacStorage {
@@ -73,4 +74,13 @@ class MacStorage {
     key: _kInboxSeenKey,
     value: '${at.millisecondsSinceEpoch}',
   );
+
+  /// The agents kept as big faces on top of the list, each as `node id/row id`.
+  Future<Set<String>> loadPins() async {
+    final v = await _storage.read(key: _kPinsKey);
+    return v == null ? {} : {...(jsonDecode(v) as List).cast<String>()};
+  }
+
+  Future<void> savePins(Set<String> pins) =>
+      _storage.write(key: _kPinsKey, value: jsonEncode([...pins]));
 }

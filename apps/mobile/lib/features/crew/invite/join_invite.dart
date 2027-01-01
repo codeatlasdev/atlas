@@ -214,7 +214,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/');
+      context.go('/agents');
     }
   }
 

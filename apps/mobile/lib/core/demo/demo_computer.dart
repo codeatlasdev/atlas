@@ -149,7 +149,14 @@ class _DemoComputer implements Transport {
       case 'info':
         data = {
           'proto': kAppProto,
-          'caps': ['mobile', 'crew', 'crewmate_status', 'one_agent', 'pane_files', 'crew_files'],
+          'caps': [
+            'mobile',
+            'crew',
+            'crewmate_status',
+            'one_agent',
+            'pane_files',
+            'crew_files',
+          ],
           'scopes': ['read', 'act', 'approve'],
           'version': '1.0.0',
           'hostname': 'Demo MacBook',

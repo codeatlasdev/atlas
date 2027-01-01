@@ -64,10 +64,10 @@ class HomeHeader extends ConsumerWidget {
         Space.sm,
         Space.sm,
       ),
-      // From the top, so the gear sits where the other tabs have it.
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
           const AtlasLogo(size: 34),
           const SizedBox(width: Space.md),
           Expanded(
@@ -113,7 +113,6 @@ class HomeHeader extends ConsumerWidget {
               ],
             ),
           ),
-          const SettingsButton(),
         ],
       ),
     );

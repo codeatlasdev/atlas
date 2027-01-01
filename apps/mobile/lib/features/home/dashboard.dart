@@ -339,17 +339,10 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                   ),
                 )
               else if (list.isEmpty)
-                const SliverFillRemaining(
-                  child: HomeNoProjects(),
-                )
+                const SliverFillRemaining(child: HomeNoProjects())
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    0,
-                    Space.xs,
-                    0,
-                    Space.xxl,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(0, Space.xs, 0, Space.xxl),
                   sliver: SliverList.list(
                     children: _rows(list, agentsOf, flagged),
                   ),

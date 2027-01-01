@@ -125,4 +125,3 @@ class _ShipFlagPainter extends CustomPainter {
   bool shouldRepaint(_ShipFlagPainter old) =>
       old.color != color || old.accentColor != accentColor;
 }
-

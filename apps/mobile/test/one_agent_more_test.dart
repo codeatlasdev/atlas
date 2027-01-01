@@ -15,7 +15,6 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
@@ -193,76 +192,84 @@ void main() {
     final put = pc.sent('pane_file_put').single;
     expect(put['pane'], 'p1');
     expect(put['name'], 'notes.txt');
-    expect(pc.sent('agent_send').single['text'], 'read this\n\n@/tmp/notes.txt');
+    expect(
+      pc.sent('agent_send').single['text'],
+      'read this\n\n@/tmp/notes.txt',
+    );
     await _close(t);
   });
 
-  testWidgets('an older Atlas says at the pick that a terminal takes text only', (
-    t,
-  ) async {
-    final pc = ScriptedComputer(_computer(more: _terminal()));
-    await _pump(t, _pane(), pc, overrides: _files([_notes]));
-    await _pickFile(t);
-    expect(find.textContaining('only takes text'), findsOneWidget);
-    expect(find.textContaining('Update Atlas there'), findsOneWidget);
-    expect(find.text('notes.txt'), findsNothing);
-    await _close(t);
-  });
+  testWidgets(
+    'an older Atlas says at the pick that a terminal takes text only',
+    (t) async {
+      final pc = ScriptedComputer(_computer(more: _terminal()));
+      await _pump(t, _pane(), pc, overrides: _files([_notes]));
+      await _pickFile(t);
+      expect(find.textContaining('only takes text'), findsOneWidget);
+      expect(find.textContaining('Update Atlas there'), findsOneWidget);
+      expect(find.text('notes.txt'), findsNothing);
+      await _close(t);
+    },
+  );
 
   testWidgets('a crewmate takes any file where its server says so', (t) async {
-    final pc = ScriptedComputer(
-      _computer(caps: ['crew_files'], more: _crew()),
-    );
+    final pc = ScriptedComputer(_computer(caps: ['crew_files'], more: _crew()));
     await _pump(t, _mate(), pc, overrides: _files([_notes]));
     await _pickFile(t);
     expect(find.text('notes.txt'), findsOneWidget);
     await _write(t, 'read this');
     await t.tap(find.byTooltip('Send message'));
     await _settle(t);
-    final sent = (pc.sent('crewmate_task').single['attachments'] as List).single;
+    final sent =
+        (pc.sent('crewmate_task').single['attachments'] as List).single;
     expect(sent['name'], 'notes.txt');
     expect(utf8.decode(base64.decode(sent['data_b64'] as String)), 'notes');
     await _close(t);
   });
 
-  testWidgets('an older crew server says at the pick that it takes pictures only', (
-    t,
-  ) async {
-    final pc = ScriptedComputer(_computer(more: _crew()));
-    await _pump(t, _mate(), pc, overrides: _files([_notes]));
-    await _pickFile(t);
-    expect(find.textContaining('only takes pictures'), findsOneWidget);
-    expect(find.text('notes.txt'), findsNothing);
-    await _close(t);
-  });
+  testWidgets(
+    'an older crew server says at the pick that it takes pictures only',
+    (t) async {
+      final pc = ScriptedComputer(_computer(more: _crew()));
+      await _pump(t, _mate(), pc, overrides: _files([_notes]));
+      await _pickFile(t);
+      expect(find.textContaining('only takes pictures'), findsOneWidget);
+      expect(find.text('notes.txt'), findsNothing);
+      await _close(t);
+    },
+  );
 
-  testWidgets('a view-only phone reads a terminal chat and can do nothing in it', (
-    t,
-  ) async {
-    final pc = ScriptedComputer(
-      _computer(
-        scopes: ['read'],
-        more: _terminal(state: 'working'),
-      ),
-    );
-    await _pump(t, _pane(state: 'working'), pc);
-    expect(find.textContaining('look only'), findsOneWidget);
-    expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
-    expect(find.byTooltip('Stop'), findsNothing);
-    expect(find.byTooltip('Commands'), findsNothing);
-    await _close(t);
-  });
+  testWidgets(
+    'a view-only phone reads a terminal chat and can do nothing in it',
+    (t) async {
+      final pc = ScriptedComputer(
+        _computer(
+          scopes: ['read'],
+          more: _terminal(state: 'working'),
+        ),
+      );
+      await _pump(t, _pane(state: 'working'), pc);
+      expect(find.textContaining('look only'), findsOneWidget);
+      expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      expect(find.byTooltip('Stop'), findsNothing);
+      expect(find.byTooltip('Commands'), findsNothing);
+      await _close(t);
+    },
+  );
 
-  testWidgets('a view-only phone reads a crewmate chat and can do nothing in it', (
-    t,
-  ) async {
-    final pc = ScriptedComputer(_computer(scopes: ['read'], more: _crew(fromChat: true)));
-    await _pump(t, _mate(), pc);
-    expect(find.textContaining('look only'), findsOneWidget);
-    expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
-    expect(find.text('Go on from where we stopped'), findsNothing);
-    await _close(t);
-  });
+  testWidgets(
+    'a view-only phone reads a crewmate chat and can do nothing in it',
+    (t) async {
+      final pc = ScriptedComputer(
+        _computer(scopes: ['read'], more: _crew(fromChat: true)),
+      );
+      await _pump(t, _mate(), pc);
+      expect(find.textContaining('look only'), findsOneWidget);
+      expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      expect(find.text('Go on from where we stopped'), findsNothing);
+      await _close(t);
+    },
+  );
 
   testWidgets('a crewmate made from a chat says it knows it and can go on', (
     t,
@@ -279,7 +286,9 @@ void main() {
     await _close(t);
   });
 
-  testWidgets('without from_chat an empty crewmate chat is as it was', (t) async {
+  testWidgets('without from_chat an empty crewmate chat is as it was', (
+    t,
+  ) async {
     final pc = ScriptedComputer(_computer(more: _crew()));
     await _pump(t, _mate(), pc);
     expect(find.textContaining('I know the conversation'), findsNothing);
@@ -301,10 +310,7 @@ void main() {
     // Gone: nothing about it can be read any more.
     pc.scripts['agent_history'] = (_) =>
         const Answer.refused('unknown agent pane');
-    pc.push({
-      'ev': 'agent_session',
-      'pane': 'p1',
-    });
+    pc.push({'ev': 'agent_session', 'pane': 'p1'});
     await _write(t, 'one more thing');
     await t.tap(find.byTooltip('Send message'));
     await _settle(t);
@@ -322,71 +328,74 @@ void main() {
     await _close(t);
   });
 
-  test('an unsent message to a crew server behind a computer goes after the app '
-      'starts again', () async {
-    final dir = Directory.systemTemp.createTempSync('outbox-relay');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    var up = false;
-    final relayed = <Map<String, dynamic>>[];
-    ScriptedComputer dial() => ScriptedComputer({
-      'info': (_) => const Answer({'proto': kAppProto, 'caps': <String>[]}),
-      'crew_servers': (_) => const Answer({
-        'servers': [
-          {'id': 's1', 'name': 'box'},
-        ],
-      }),
-      'crew_call': (args) {
-        if (!up) return const Answer.refused('the server did not answer');
-        if (args['cmd'] == 'crewmate_task') {
-          relayed.add((args['args'] as Map).cast());
-        }
-        return Answer(
-          args['cmd'] == 'info'
-              ? {'proto': kAppProto, 'caps': <String>[]}
-              : <String, Object?>{},
+  test(
+    'an unsent message to a crew server behind a computer goes after the app '
+    'starts again',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('outbox-relay');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      var up = false;
+      final relayed = <Map<String, dynamic>>[];
+      ScriptedComputer dial() => ScriptedComputer({
+        'info': (_) => const Answer({'proto': kAppProto, 'caps': <String>[]}),
+        'crew_servers': (_) => const Answer({
+          'servers': [
+            {'id': 's1', 'name': 'box'},
+          ],
+        }),
+        'crew_call': (args) {
+          if (!up) return const Answer.refused('the server did not answer');
+          if (args['cmd'] == 'crewmate_task') {
+            relayed.add((args['args'] as Map).cast());
+          }
+          return Answer(
+            args['cmd'] == 'info'
+                ? {'proto': kAppProto, 'caps': <String>[]}
+                : <String, Object?>{},
+          );
+        },
+      });
+      ProviderContainer app({required bool online}) {
+        final container = ProviderContainer(
+          overrides: [
+            macStorageProvider.overrideWithValue(DemoStorage([_mac])),
+            transportFactoryProvider.overrideWithValue((_, _) async {
+              if (!online) throw Exception('away');
+              return dial();
+            }),
+            permissionsProvider.overrideWithValue(FakePermissions()),
+            outboxDirProvider.overrideWith((_) async => dir),
+          ],
         );
-      },
-    });
-    ProviderContainer app({required bool online}) {
-      final container = ProviderContainer(
-        overrides: [
-          macStorageProvider.overrideWithValue(DemoStorage([_mac])),
-          transportFactoryProvider.overrideWithValue((_, _) async {
-            if (!online) throw Exception('away');
-            return dial();
-          }),
-          permissionsProvider.overrideWithValue(FakePermissions()),
-          outboxDirProvider.overrideWith((_) async => dir),
-        ],
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      final server = MacDevice.crew(_mac, 's1', 'box');
+      final first = app(online: false);
+      final outbox = first.read(outboxProvider.notifier);
+      await outbox.ready;
+      await outbox.add(
+        server,
+        Outgoing(
+          id: newClientId(),
+          to: (kind: TargetKind.crew, node: server.nodeId, id: 'c1'),
+          text: 'ship it',
+        ),
       );
-      addTearDown(container.dispose);
-      return container;
-    }
+      expect(first.read(outboxProvider).single.state, SendState.waiting);
+      first.dispose();
 
-    final server = MacDevice.crew(_mac, 's1', 'box');
-    final first = app(online: false);
-    final outbox = first.read(outboxProvider.notifier);
-    await outbox.ready;
-    await outbox.add(
-      server,
-      Outgoing(
-        id: newClientId(),
-        to: (kind: TargetKind.crew, node: server.nodeId, id: 'c1'),
-        text: 'ship it',
-      ),
-    );
-    expect(first.read(outboxProvider).single.state, SendState.waiting);
-    first.dispose();
-
-    up = true;
-    final second = app(online: true);
-    second.read(outboxProvider);
-    for (var i = 0; i < 400 && relayed.isEmpty; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    expect(relayed.single['prompt'], 'ship it');
-    expect(second.read(outboxProvider), isEmpty);
-  });
+      up = true;
+      final second = app(online: true);
+      second.read(outboxProvider);
+      for (var i = 0; i < 400 && relayed.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(relayed.single['prompt'], 'ship it');
+      expect(second.read(outboxProvider), isEmpty);
+    },
+  );
 
   group('a question', () {
     Map<String, Object?> view(List<Map<String, Object?>> questions) => {
@@ -421,11 +430,17 @@ void main() {
     );
     ChatScreen chat() => ChatScreen.chat(device: _mac, conversation: 'k');
 
-    testWidgets('one with one answer is answered by the press on it', (t) async {
+    testWidgets('one with one answer is answered by the press on it', (
+      t,
+    ) async {
       final computer = pc();
       await _pump(t, chat(), computer);
       expect(find.byType(Checkbox), findsNothing);
-      expect(find.byType(TextField), findsOneWidget, reason: 'one place to type');
+      expect(
+        find.byType(TextField),
+        findsOneWidget,
+        reason: 'one place to type',
+      );
       expect(find.text('shop'), findsOneWidget, reason: 'the project, whole');
       await t.tap(find.text('Yes'));
       await _settle(t);
@@ -491,11 +506,7 @@ void main() {
     await _pump(t, const AgentsScreen(), pc);
     expect(find.text('Bash: bun run deploy'), findsOneWidget);
     expect(find.text('Answer'), findsNothing);
-    final card = find.descendant(
-      of: find.byType(AgentRowTile),
-      matching: find.byType(AtlasCard),
-    );
-    expect(t.getSize(card).height, lessThanOrEqualTo(96));
+    expect(t.getSize(find.byType(AgentRowTile)).height, lessThanOrEqualTo(96));
     await _close(t);
   });
 }

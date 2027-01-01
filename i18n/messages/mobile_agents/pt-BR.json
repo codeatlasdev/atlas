@@ -41,12 +41,16 @@
 	"mobile_agents_tab_count_working": "{count} trabalhando",
 	"mobile_agents_tab_doing_read": "ler esta conversa",
 	"mobile_agents_tab_no_computer": "Nenhum computador pareado",
+	"mobile_agents_tab_no_match": "Nada corresponde a \"{query}\"",
 	"mobile_agents_tab_not_updated": "Não deu para atualizar. O que está na tela pode estar antigo.",
 	"mobile_agents_tab_older": "Carregar mensagens anteriores",
 	"mobile_agents_tab_pair_first": "Pareie um computador e os agentes dele aparecem aqui.",
+	"mobile_agents_tab_pin": "Fixar",
 	"mobile_agents_tab_reading": "Ainda lendo esta sessão…",
 	"mobile_agents_tab_reconnecting": "Reconectando a {computer}…",
+	"mobile_agents_tab_search": "Buscar, ou @ para nova conversa",
 	"mobile_agents_tab_subagent_of": "de: {parent}",
 	"mobile_agents_tab_subagents": "Subagentes",
-	"mobile_agents_tab_title": "Agentes"
+	"mobile_agents_tab_title": "Agentes",
+	"mobile_agents_tab_unpin": "Desafixar"
 }

@@ -153,6 +153,7 @@ class AgentRow {
     this.project,
     this.worktree,
     this.now,
+    this.said,
     this.ask,
     this.approval,
     this.question = false,
@@ -190,6 +191,9 @@ class AgentRow {
 
   /// What it is doing, in the computer's words.
   final String? now;
+
+  /// The last thing it said.
+  final String? said;
 
   /// What it waits for the person to answer, where the row already knows it.
   final String? ask;
@@ -372,7 +376,8 @@ List<AgentRow> agentRows(
           worktree:
               o?['worktree'] as String? ??
               (project?.worktree == true ? project?.branch : null),
-          now: o?['now'] as String? ?? o?['last'] as String?,
+          now: o?['now'] as String?,
+          said: o?['last'] as String? ?? status.lastMessage,
           approval: approvals[pane],
           question:
               o?['needs'] == 'question' ||

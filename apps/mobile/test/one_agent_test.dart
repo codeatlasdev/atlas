@@ -740,7 +740,6 @@ void main() {
         expect(find.text('Marina'), findsOneWidget);
         // The helper waits for an approval: its family is open, and says so.
         expect(find.byTooltip(RegExp('^Helpers: 1')), findsOneWidget);
-        expect(find.text('Waiting for you'), findsOneWidget);
 
         await t.tap(find.text('Marina'));
         await _settle(t);
@@ -788,7 +787,8 @@ void main() {
 
         await t.tap(find.text('Start an agent'));
         await _settle(t);
-        await t.enterText(find.byType(TextField), 'fix the footer');
+        // The sheet's field; the list's box is under it.
+        await t.enterText(find.byType(TextField).last, 'fix the footer');
         await t.tap(find.text('Start'));
         await _settle(t);
         final opened = pc.sent('chat_open').first;

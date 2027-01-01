@@ -12,8 +12,6 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/bottom_bar.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/main.dart';
 
@@ -99,8 +97,6 @@ class _LongLists implements Transport {
   }
 }
 
-Finder get _bar => find.byType(AtlasBottomBar);
-
 Future<void> _launch(WidgetTester t) async {
   await t.binding.setSurfaceSize(const Size(393, 852));
   addTearDown(() => t.binding.setSurfaceSize(null));
@@ -123,13 +119,8 @@ Future<void> _launch(WidgetTester t) async {
 }
 
 Future<void> _openCrew(WidgetTester t) async {
-  await t.tap(find.byType(SettingsButton));
+  await t.tap(find.byType(DrawerButton));
   await settle(t);
-  await t.scrollUntilVisible(
-    find.text('Atlas Crew'),
-    200,
-    scrollable: find.byType(Scrollable).hitTestable().first,
-  );
   await t.tap(find.text('Atlas Crew'));
   await settle(t);
   // The demo computer offers a crew server once; not part of this.
@@ -170,8 +161,6 @@ Future<void> _lastControlIsReachable(WidgetTester t, String screen) async {
     position.jumpTo(position.maxScrollExtent);
     await settle(t);
   }
-  expect(_bar.hitTestable(), findsNothing, reason: '$screen: the bar is on it');
-
   final route = ModalRoute.of(t.element(find.byType(Scaffold).last))!;
   Element? lowest;
   var bottom = 0.0;
@@ -198,7 +187,7 @@ Future<void> _lastControlIsReachable(WidgetTester t, String screen) async {
 }
 
 void main() {
-  testWidgets('every screen of the crew menu ends clear of the tab bar', (
+  testWidgets('every screen of the crew menu can reach its last control', (
     t,
   ) async {
     await _launch(t);
@@ -218,7 +207,6 @@ void main() {
       await _lastControlIsReachable(t, name);
       await t.pageBack();
       await settle(t);
-      expect(_bar.hitTestable(), findsNothing, reason: 'back from $name');
     }
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 30));
@@ -250,29 +238,6 @@ void main() {
     await t.tap(find.byKey(const Key('crew-settings-people')));
     await settle(t);
     await _lastControlIsReachable(t, 'People from Crew settings');
-    await t.pumpWidget(const SizedBox());
-    await t.pump(const Duration(seconds: 30));
-  });
-
-  testWidgets('any new screen a tab pushes hides the bar without asking', (
-    t,
-  ) async {
-    await _launch(t);
-    await t.tap(find.byIcon(Icons.folder_outlined));
-    await settle(t);
-    final home = t.element(find.byType(HomeScreen));
-    unawaited(
-      Navigator.of(home).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const Scaffold(body: Text('a new screen')),
-        ),
-      ),
-    );
-    await settle(t);
-    expect(_bar.hitTestable(), findsNothing);
-    Navigator.of(t.element(find.text('a new screen'))).pop();
-    await settle(t);
-    expect(_bar.hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 30));
   });

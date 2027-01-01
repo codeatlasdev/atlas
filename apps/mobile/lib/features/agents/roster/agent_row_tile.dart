@@ -1,6 +1,5 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
@@ -8,11 +7,10 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
-import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
-import 'package:atlas_mobile/features/agents/helpers_line.dart';
 import 'package:atlas_mobile/features/agents/now.dart';
+import 'package:atlas_mobile/features/agents/roster/pins.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
@@ -59,8 +57,102 @@ String rowTitle(AppLocalizations l, AgentRow row) =>
     ? row.name!
     : agentTitle(l, row.status, historyTitle: row.title ?? row.name);
 
-/// One agent in a few lines: who and since when, what it does now or what it asks, and where. The whole row opens
-/// it; a question or a permission is answered there.
+/// A row's key among every computer's: how it is pinned.
+String rowKey(AgentRow row) => '${row.device.nodeId}/${row.pane}';
+
+/// Opens the chat of [row].
+void openRow(BuildContext context, AgentRow row) =>
+    pushScreen<void>(context, switch (row.kind) {
+      AgentKind.chat => ChatScreen.chat(
+        device: row.device,
+        conversation: row.conversation!,
+        title: rowTitle(context.l10n, row),
+      ),
+      AgentKind.crew => ChatScreen.crewmate(
+        device: row.device,
+        crewmateId: row.crewmate!,
+      ),
+      AgentKind.terminal => ChatScreen.terminal(
+        device: row.device,
+        paneKey: row.pane,
+        initial: row.status,
+        title: rowTitle(context.l10n, row),
+      ),
+    }, root: true);
+
+/// Who it is, with a small mark while it works or waits for the person.
+class AgentFace extends StatelessWidget {
+  const AgentFace(this.row, {super.key, required this.size, this.away = false});
+  final AgentRow row;
+  final double size;
+  final bool away;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final tone = away
+        ? null
+        : switch (row.group) {
+            AgentGroup.needsYou => c.warning,
+            AgentGroup.working => c.accent,
+            _ => null,
+          };
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Center(
+            child: row.kind == AgentKind.crew || row.look != null
+                ? Crewmate(
+                    seed: row.crewmate ?? row.pane,
+                    look: row.look,
+                    state: CrewState.idle,
+                    size: size,
+                  )
+                : AgentLogo(row.status.agent, size: size),
+          ),
+          if (tone != null)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                key: const ValueKey('face-mark'),
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: c.ground,
+                  shape: BoxShape.circle,
+                ),
+                child: StatusDot(
+                  color: tone,
+                  pulse: row.group == AgentGroup.working,
+                  size: size / 4,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What a screen reader hears of a row: who, where, what it does or asks and since when.
+String _spoken(AppLocalizations l, AgentRow row, String said, bool away) {
+  final act = rowAct(l, row);
+  return [
+    agentLabel(l, row.status.agent),
+    rowTitle(l, row),
+    ?row.project,
+    ?row.worktree,
+    row.device.name,
+    if (said != act.text) act.text,
+    said,
+    if (!away) nowSince(l, act),
+  ].where((s) => s.isNotEmpty).join(', ');
+}
+
+/// One agent in one row: its face, its name, the last thing said and when. The whole row opens it; a question
+/// or a permission is answered there. A long press pins it.
 class AgentRowTile extends ConsumerWidget {
   const AgentRowTile(this.row, {super.key, required this.away, this.trailing});
   final AgentRow row;
@@ -70,25 +162,6 @@ class AgentRowTile extends ConsumerWidget {
 
   /// The button that folds the agents it started.
   final Widget? trailing;
-
-  void _open(BuildContext context) =>
-      pushScreen<void>(context, switch (row.kind) {
-        AgentKind.chat => ChatScreen.chat(
-          device: row.device,
-          conversation: row.conversation!,
-          title: rowTitle(context.l10n, row),
-        ),
-        AgentKind.crew => ChatScreen.crewmate(
-          device: row.device,
-          crewmateId: row.crewmate!,
-        ),
-        AgentKind.terminal => ChatScreen.terminal(
-          device: row.device,
-          paneKey: row.pane,
-          initial: row.status,
-          title: rowTitle(context.l10n, row),
-        ),
-      }, root: true);
 
   /// The question or the call itself; null where nothing says it.
   String? _asked(WidgetRef ref) {
@@ -116,132 +189,150 @@ class AgentRowTile extends ConsumerWidget {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final theme = Theme.of(context).textTheme;
-    final act = rowAct(l, row);
     final needs = row.group == AgentGroup.needsYou && !away;
-    final asked = row.group == AgentGroup.needsYou ? _asked(ref) : null;
-    final said = asked?.trim().isNotEmpty ?? false
-        ? asked!.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ')
-        : row.status.state == 'done' && row.status.lastMessage != null
-        ? '${act.text} · ${row.status.lastMessage!.replaceAll('\n', ' ')}'
-        : act.text;
-    final since = away ? '' : nowSince(l, act);
-    final where = [?row.project, ?row.worktree, row.device.name].join(' · ');
-    // Read as one thing: who, where, what it does or asks and since when.
-    final spoken = [
-      agentLabel(l, row.status.agent),
-      rowTitle(l, row),
-      ...where.split(' · '),
-      if (said != act.text) act.text,
-      said,
-      since,
-    ].where((s) => s.isNotEmpty).join(', ');
-    final small = theme.bodySmall!;
-    // The dot sits in the middle of its line's height, whatever the text size.
-    final line =
-        MediaQuery.textScalerOf(context).scale(small.fontSize ?? 12) *
-        (small.height ?? 1.25);
+    // What it asks, else what it is doing, else the last thing it said.
+    final words = [
+      if (row.group == AgentGroup.needsYou) _asked(ref),
+      if (row.group == AgentGroup.needsYou) rowAct(l, row).text,
+      if (row.group == AgentGroup.working) row.now,
+      row.said,
+      row.status.prompt,
+    ].map((s) => s?.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim() ?? '');
+    final said = words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final since = away ? '' : nowSince(l, rowAct(l, row));
+    final key = rowKey(row);
+    final pinned = ref.watch(pinsProvider).contains(key);
     return Opacity(
       opacity: away ? .6 : 1,
-      child: AtlasCard(
-        onTap: () => _open(context),
-        padding: EdgeInsets.fromLTRB(
-          Space.md,
-          Space.sm,
-          trailing == null ? Space.md : 0,
-          Space.sm,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                container: true,
-                button: true,
-                label: spoken,
-                onTap: () => _open(context),
-                excludeSemantics: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (row.kind == AgentKind.crew || row.look != null)
-                      Crewmate(
-                        seed: row.crewmate ?? row.pane,
-                        look: row.look,
-                        state: CrewState.idle,
-                        size: 24,
-                      )
-                    else
-                      AgentLogo(row.status.agent, size: 24),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            // The time stays on the title's first line.
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  rowTitle(l, row),
-                                  maxLines: isLargeText(context) ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.bodyMedium!.copyWith(
-                                    fontWeight: FontWeight.w600,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              container: true,
+              button: true,
+              label: _spoken(l, row, said, away),
+              onTap: () => openRow(context, row),
+              onLongPressHint: pinned
+                  ? l.mobile_agents_tab_unpin
+                  : l.mobile_agents_tab_pin,
+              onLongPress: () => ref.read(pinsProvider.notifier).toggle(key),
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: () => openRow(context, row),
+                onLongPress: () {
+                  HapticFeedback.mediumImpact();
+                  ref.read(pinsProvider.notifier).toggle(key);
+                },
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    Space.lg,
+                    Space.md,
+                    trailing == null ? Space.lg : Space.xs,
+                    Space.md,
+                  ),
+                  child: Row(
+                    children: [
+                      AgentFace(row, size: 40, away: away),
+                      const SizedBox(width: Space.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    rowTitle(l, row),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.titleSmall,
                                   ),
                                 ),
-                              ),
-                              if (since.isNotEmpty) ...[
-                                const SizedBox(width: Space.sm),
-                                Text(
-                                  since,
-                                  style: small.copyWith(color: c.muted),
-                                ),
+                                if (since.isNotEmpty) ...[
+                                  const SizedBox(width: Space.sm),
+                                  Text(
+                                    since,
+                                    style: theme.bodySmall!.copyWith(
+                                      color: c.muted,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
-                          ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  top: math.max(0, (line - 7) / 2),
-                                  right: Space.xs,
-                                ),
-                                child: StatusDot(
-                                  color: nowColor(c, act.tone),
-                                  pulse: act.running && !away,
-                                  size: 7,
+                            ),
+                            if (said.isNotEmpty)
+                              Text(
+                                said,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.bodyMedium!.copyWith(
+                                  color: needs ? c.warning : c.muted,
                                 ),
                               ),
-                              Expanded(
-                                child: Text(
-                                  said,
-                                  maxLines: needs ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: small.copyWith(
-                                    color: needs ? c.warning : c.text,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            where,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: small.copyWith(color: c.muted),
-                          ),
-                          if (!row.helpers.isEmpty) HelpersLine(row.helpers),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-            ?trailing,
-          ],
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// A pinned agent: its face, big, over its name.
+class PinnedFace extends ConsumerWidget {
+  const PinnedFace(this.row, {super.key, required this.away});
+  final AgentRow row;
+  final bool away;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final key = rowKey(row);
+    void unpin() => ref.read(pinsProvider.notifier).toggle(key);
+    return Opacity(
+      opacity: away ? .6 : 1,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: _spoken(l, row, rowAct(l, row).text, away),
+        onTap: () => openRow(context, row),
+        onLongPressHint: l.mobile_agents_tab_unpin,
+        onLongPress: unpin,
+        excludeSemantics: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Space.radiusSm),
+          onTap: () => openRow(context, row),
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            unpin();
+          },
+          child: SizedBox(
+            width: 84 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.sm),
+              child: Column(
+                children: [
+                  AgentFace(row, size: 56, away: away),
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    rowTitle(l, row),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -280,9 +280,13 @@ final inboxSeenProvider = NotifierProvider<InboxSeen, DateTime?>(InboxSeen.new);
 class InboxSeen extends Notifier<DateTime?> {
   @override
   DateTime? build() {
-    ref.read(macStorageProvider).loadInboxSeen().then((v) {
-      if (v != null && (state == null || v.isAfter(state!))) state = v;
-    });
+    ref
+        .read(macStorageProvider)
+        .loadInboxSeen()
+        .then((v) {
+          if (v != null && (state == null || v.isAfter(state!))) state = v;
+        })
+        .catchError((Object _) {}); // no platform storage: never seen
     return null;
   }
 

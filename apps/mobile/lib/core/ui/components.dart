@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/links.dart';
 import 'package:atlas_mobile/core/ui/motion_loop.dart';
@@ -144,17 +142,9 @@ class _StatusDotState extends State<StatusDot>
 /// A tab's title ("Crew", "Inbox", "Settings") with its controls on the same line: every tab opens the same
 /// way, at the same height. It sits at the top of the tab's scroll view, under the status bar.
 class TabTitle extends StatelessWidget {
-  const TabTitle(
-    this.title, {
-    super.key,
-    this.actions = const [],
-    this.gear = false,
-  });
+  const TabTitle(this.title, {super.key, this.actions = const []});
 
   final String title;
-
-  /// Ends the first line with the way to Settings: the tabs' root screens have it.
-  final bool gear;
 
   /// Small controls at the end of the line (a pill button, an options menu).
   final List<Widget> actions;
@@ -164,57 +154,37 @@ class TabTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.sm, Space.sm),
-    // The gear stands outside what wraps, so it keeps its corner at any text size.
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: _line(context)),
-        if (gear) const SettingsButton(),
-      ],
-    ),
+    child: _line(context),
   );
 
   Widget _line(BuildContext context) => ConstrainedBox(
-      constraints: const BoxConstraints(
-        minWidth: double.infinity,
-        minHeight: kMinInteractiveDimension,
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          // A tab's screen opened over another says how to leave it.
-          if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
-          Semantics(
-            header: true,
-            // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line
-            // instead of breaking inside the word.
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-            ),
+    constraints: const BoxConstraints(
+      minWidth: double.infinity,
+      minHeight: kMinInteractiveDimension,
+    ),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        // A tab's screen opened over another says how to leave it.
+        if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
+        Semantics(
+          header: true,
+          // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line
+          // instead of breaking inside the word.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
-          if (actions.isNotEmpty)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
-            ),
-        ],
-      ),
-    );
-}
-
-/// The gear at the top right of each tab's root screen.
-class SettingsButton extends StatelessWidget {
-  const SettingsButton({super.key});
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: context.l10n.mobile_app_settings,
-    icon: const Icon(Icons.settings_rounded),
-    color: AtlasColors.of(context).muted,
-    onPressed: () => context.push('/settings'),
+        ),
+        if (actions.isNotEmpty)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
+      ],
+    ),
   );
 }
 

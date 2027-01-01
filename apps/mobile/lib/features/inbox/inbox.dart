@@ -34,14 +34,13 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     });
   }
 
-  /// A state with nothing to list, still under the tab's title and its gear.
+  /// A state with nothing to list, still under the tab's title and the way back.
   Widget _titled(BuildContext context, Widget child) => Scaffold(
     body: SafeArea(
-      bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TabTitle(context.l10n.mobile_ui_floating_tab_bar_inbox, gear: true),
+          TabTitle(context.l10n.mobile_ui_floating_tab_bar_inbox),
           Expanded(child: child),
         ],
       ),
@@ -93,11 +92,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.only(
-            bottom: Space.xxl,
-          ),
+          padding: const EdgeInsets.only(bottom: Space.xxl),
           children: [
-            TabTitle(context.l10n.mobile_ui_floating_tab_bar_inbox, gear: true),
+            TabTitle(context.l10n.mobile_ui_floating_tab_bar_inbox),
             if (items.isNotEmpty) ...[
               // The section header brings its own space above; the title line already ends with one.
               Padding(

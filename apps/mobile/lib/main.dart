@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/src/rust/frb_generated.dart';
@@ -12,9 +11,6 @@ import 'package:atlas_mobile/core/push/push_tap.dart';
 import 'package:atlas_mobile/core/push/push_service.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
-import 'package:atlas_mobile/core/ui/fade_branches.dart';
-import 'package:atlas_mobile/core/ui/bottom_bar.dart';
-import 'package:atlas_mobile/core/ui/bar_cover_watch.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
@@ -37,54 +33,40 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final _router = buildRouter();
 
-/// The app's routes. Tests build their own router to drive the real shell (one at a time: the root navigator's
+/// The app's routes. Tests build their own router to drive the real app (one at a time: the root navigator's
 /// key is shared).
 @visibleForTesting
 GoRouter buildRouter() {
-  // Every tab navigator reports its sheets, dialogs and pushed screens, so the shell hides the bar under them.
-  final cover = BarCoverWatch();
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/agents',
-    // Where the crew was a tab of its own.
+    // Where the crew was a screen of its own.
     redirect: (_, state) => state.uri.path == '/crew' ? '/agents/crew' : null,
     routes: [
-      // ── Shell: one branch per tab; the bar is visible here ─────────────────
-      StatefulShellRoute(
-        builder: (context, state, shell) =>
-            ShellScaffold(shell: shell, covered: cover.covered),
-        navigatorContainerBuilder: (context, shell, children) =>
-            FadeBranches(index: shell.currentIndex, children: children),
-        branches: [
-          // The branches are in the order of [AtlasTab].
-          StatefulShellBranch(
-            observers: [cover.observer()],
-            routes: [
-              GoRoute(
-                path: '/agents',
-                builder: (_, _) => const AgentsScreen(),
-                // The crew servers: where crewmates are made and set up.
-                routes: [
-                  GoRoute(
-                    parentNavigatorKey: _rootNavigatorKey,
-                    path: 'crew',
-                    builder: (_, _) => const CrewScreen(),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            observers: [cover.observer()],
-            routes: [GoRoute(path: '/', builder: (_, _) => const HomeScreen())],
-          ),
-          StatefulShellBranch(
-            observers: [cover.observer()],
-            routes: [
-              GoRoute(path: '/inbox', builder: (_, _) => const InboxScreen()),
-            ],
+      // The list of agents is the app; on the first run the onboarding covers it.
+      GoRoute(
+        path: '/agents',
+        builder: (_, _) => const FirstRunGate(child: AgentsScreen()),
+        // The crew servers: where crewmates are made and set up.
+        routes: [
+          GoRoute(
+            path: 'crew',
+            pageBuilder: (context, state) =>
+                routePage(context, state, const CrewScreen()),
           ),
         ],
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/',
+        pageBuilder: (context, state) =>
+            routePage(context, state, const HomeScreen()),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/inbox',
+        pageBuilder: (context, state) =>
+            routePage(context, state, const InboxScreen()),
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
@@ -186,74 +168,30 @@ GoRouter buildRouter() {
   );
 }
 
-// ── Shell scaffold ─────────────────────────────────────────────────────────
+// ── First run ──────────────────────────────────────────────────────────────
 
-/// The tabs' frame: the branch stack and the floating bar, or, on the first run, the onboarding full screen.
-/// The tabs stay mounted underneath (offstage, tickers off), so finishing the onboarding reveals a home that
-/// has already started connecting, and nothing of the tabs (the bar, a tab's content) ever shows through it.
-/// Its only provider is [firstRunProvider], which changes once; the Inbox count lives in
-/// [_InboxBadgedTabBar] so a crew push does not rebuild the shell.
-class ShellScaffold extends ConsumerWidget {
-  const ShellScaffold({super.key, required this.shell, required this.covered});
-  final StatefulNavigationShell shell;
-
-  /// True while a sheet, dialog or pushed screen is open on a tab: the bar steps out of the way (see
-  /// [BarCoverWatch]).
-  final ValueListenable<bool> covered;
+/// [child], or on the first run the onboarding full screen over it. The child stays mounted underneath
+/// (offstage, tickers off), so finishing the onboarding reveals a list that has already started connecting.
+class FirstRunGate extends ConsumerWidget {
+  const FirstRunGate({super.key, required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final firstRun = ref.watch(firstRunProvider) ?? false;
-    final body = Stack(
-      // Expand: the tabs' Offstage is zero-sized while hidden, and a loose Stack would shrink to it and lay
+    return Stack(
+      // Expand: the child's Offstage is zero-sized while hidden, and a loose Stack would shrink to it and lay
       // the onboarding out at width 0.
       fit: StackFit.expand,
       children: [
         TickerMode(
           enabled: !firstRun,
-          child: Offstage(offstage: firstRun, child: shell),
+          child: Offstage(offstage: firstRun, child: child),
         ),
-        // Opaque: the app's backdrop, so nothing of the tabs underneath shows through.
+        // Opaque: the app's backdrop, so nothing underneath shows through.
         if (firstRun)
           const Positioned.fill(child: AtlasBackdrop(child: Onboarding())),
       ],
-    );
-    // The screens end above the bar, and the keyboard covers it. With something open over a tab the bar
-    // steps out and the tab takes the whole height, so a sheet or a screen ends at the bottom edge.
-    return ValueListenableBuilder<bool>(
-      valueListenable: covered,
-      child: body,
-      builder: (context, hidden, child) => Scaffold(
-        body: child,
-        bottomNavigationBar: firstRun || hidden
-            ? null
-            : _BadgedTabBar(shell: shell),
-      ),
-    );
-  }
-}
-
-/// The tab bar with its counts: the one widget that follows the inbox providers. What waits for the person is
-/// counted on Agents, where it is listed; the Inbox counts only news and what broke.
-class _BadgedTabBar extends ConsumerWidget {
-  const _BadgedTabBar({required this.shell});
-  final StatefulNavigationShell shell;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final attention = ref.watch(inboxProvider);
-    final broken = attention.whereType<ServiceAttention>().length;
-    return AtlasBottomBar(
-      currentIndex: shell.currentIndex,
-      onTabSelected: (i) =>
-          shell.goBranch(i, initialLocation: i == shell.currentIndex),
-      agentsCount: attention.length - broken,
-      inboxCount:
-          broken +
-          unreadCount(
-            ref.watch(recentActivityProvider),
-            ref.watch(inboxSeenProvider),
-          ),
     );
   }
 }

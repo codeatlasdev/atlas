@@ -13,12 +13,14 @@ import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_drawer.dart';
+import 'package:atlas_mobile/features/agents/roster/pins.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
-/// The Agents tab: every agent of every paired computer, whatever its project. Who needs you first,
-/// then who works, who is idle and who finished.
+/// Where the app opens: every agent of every paired computer. Who needs you first, then who works, then the
+/// rest, newest first; the pinned ones as faces on top. Everything else is in the drawer.
 class AgentsScreen extends ConsumerStatefulWidget {
   const AgentsScreen({super.key});
 
@@ -33,6 +35,14 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
 
   /// Families the person opened or closed, by computer and row.
   final _open = <String, bool>{};
+
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh(List<MacDevice> devices) async {
     for (final d in devices) {
@@ -94,7 +104,30 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
               r.kind == AgentKind.crew)
             r,
     ]..sort(compareRows);
-    final all = families(rows);
+    final query = _search.text.trim().toLowerCase();
+    final pins = ref.watch(pinsProvider);
+    final found = [
+      for (final r in rows)
+        if (query.isEmpty ||
+            [
+              rowTitle(l, r),
+              ?r.said,
+              ?r.now,
+              ?r.project,
+              r.device.name,
+            ].any((s) => s.toLowerCase().contains(query)))
+          r,
+    ];
+    // A search looks at every row; else the pinned ones are faces and not rows too.
+    final pinned = [
+      if (query.isEmpty)
+        for (final r in found)
+          if (pins.contains(rowKey(r))) r,
+    ];
+    final all = families([
+      for (final r in found)
+        if (!pinned.contains(r)) r,
+    ]);
     // A computer whose Atlas predates the one list: its chats are not here, and an update brings them.
     final old = [
       for (final m in shown)
@@ -117,33 +150,19 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     final loading = !listed.hasValue || shown.any((m) => m.loading);
 
     final children = <Widget>[
-      // The filters sit in the title's line: no band of their own between the title and the list.
-      TabTitle(
-        l.mobile_agents_tab_title,
-        gear: true,
-        actions: [
-          if (live.isNotEmpty)
-            IconButton(
-              tooltip: l.mobile_chat_start_title,
-              icon: const Icon(Icons.add_rounded),
-              onPressed: () => startAgent(context, live),
-            ),
-          if (devices.length > 1)
-            _FilterMenu(
-              all: l.mobile_agents_tab_all_computers,
-              selected: computer,
-              options: {for (final d in devices) d.nodeId: d.name},
-              onSelected: (v) => setState(() => _computer = v),
-            ),
-          if (projects.length > 1)
-            _FilterMenu(
-              all: l.mobile_agents_tab_all_projects,
-              selected: project,
-              options: {for (final p in projects) p: p},
-              onSelected: (v) => setState(() => _project = v),
-            ),
-        ],
-      ),
+      if (pinned.isNotEmpty)
+        _pad(
+          Wrap(
+            children: [
+              for (final r in pinned)
+                PinnedFace(
+                  r,
+                  key: ValueKey('pin-${rowKey(r)}'),
+                  away: away.contains(r.device.nodeId),
+                ),
+            ],
+          ),
+        ),
       for (final m in shown)
         if (m.away)
           _pad(
@@ -205,12 +224,6 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
           ),
         ),
     ];
-    AgentGroup? group;
-    // A family is filed where its most urgent member stands.
-    AgentGroup groupOf((AgentRow, List<AgentRow>) f) =>
-        f.$2.isNotEmpty && f.$2.first.group.index < f.$1.group.index
-        ? f.$2.first.group
-        : f.$1.group;
     Widget tile(AgentRow row, [Widget? trailing]) => AgentRowTile(
       row,
       key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
@@ -219,36 +232,21 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     );
     for (final family in all) {
       final (row, helpers) = family;
-      if (groupOf(family) != group) {
-        group = groupOf(family);
-        children.add(
-          _pad(
-            SectionHeader(switch (group) {
-              AgentGroup.needsYou => l.mobile_crew_run_needs_you,
-              AgentGroup.working => l.mobile_agents_agent_info_working,
-              AgentGroup.idle => l.mobile_agents_agent_info_idle,
-              AgentGroup.done => l.mobile_agents_agent_info_done,
-            }, count: all.where((f) => groupOf(f) == group).length),
-          ),
-        );
-      }
       if (helpers.isEmpty) {
-        children.add(_pad(tile(row)));
+        children.add(tile(row));
         continue;
       }
-      final key = '${row.device.nodeId}/${row.pane}';
+      final key = rowKey(row);
       final waiting = helpers.any((h) => h.group == AgentGroup.needsYou);
-      // Folded, unless one of them waits for the person.
-      final open = _open[key] ?? waiting;
+      // Folded, unless one of them waits for the person or the search found it.
+      final open = query.isNotEmpty || (_open[key] ?? waiting);
       children.add(
-        _pad(
-          tile(
-            row,
-            _Fold(
-              helpers,
-              open: open,
-              onTap: () => setState(() => _open[key] = !open),
-            ),
+        tile(
+          row,
+          _Fold(
+            helpers,
+            open: open,
+            onTap: () => setState(() => _open[key] = !open),
           ),
         ),
       );
@@ -256,11 +254,26 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         children.addAll([
           for (final helper in helpers)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.lg, 0),
+              padding: const EdgeInsets.only(left: Space.xxl),
               child: tile(helper),
             ),
         ]);
       }
+    }
+    if (query.isNotEmpty && found.isEmpty && rows.isNotEmpty) {
+      children.add(
+        _pad(
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xl),
+            child: Text(
+              l.mobile_agents_tab_no_match(_search.text.trim()),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium!
+                  .copyWith(color: c.muted),
+            ),
+          ),
+        ),
+      );
     }
     final Widget? state = rows.isNotEmpty
         ? null
@@ -287,9 +300,8 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         : allOld
         ? EmptyState(
             title: l.mobile_chat_list_update_title,
-            message: [
-              for (final d in old) l.mobile_chat_list_update(d.name),
-            ].join('\n'),
+            message: [for (final d in old) l.mobile_chat_list_update(d.name)]
+                .join('\n'),
             action: FilledButton(
               onPressed: () => startAgent(context, live),
               child: Text(l.mobile_chat_start_title),
@@ -318,21 +330,62 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
             ),
           );
     return Scaffold(
+      drawer: AgentsDrawer(
+        computers: {for (final d in devices) d.nodeId: d.name},
+        computer: computer,
+        onComputer: (v) => setState(() => _computer = v),
+        projects: projects,
+        project: project,
+        onProject: (v) => setState(() => _project = v),
+      ),
       body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
-          color: c.accent,
-          onRefresh: () => _refresh(devices),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: Space.xxl + MediaQuery.paddingOf(context).bottom,
+        child: Column(
+          children: [
+            const AgentsHeader(),
+            Expanded(
+              child: RefreshIndicator(
+                color: c.accent,
+                onRefresh: () => _refresh(devices),
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: Space.lg),
+                  itemCount: children.length + (state == null ? 0 : 1),
+                  itemBuilder: (_, i) => i < children.length
+                      ? children[i]
+                      : SizedBox(height: 420, child: state),
+                ),
+              ),
             ),
-            itemCount: children.length + (state == null ? 0 : 1),
-            itemBuilder: (_, i) => i < children.length
-                ? children[i]
-                : SizedBox(height: 420, child: state),
-          ),
+            _pad(
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Space.sm),
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (v) {
+                    // @ is "start a chat", not a word to look for.
+                    if (v == '@' && live.isNotEmpty) {
+                      _search.clear();
+                      FocusScope.of(context).unfocus();
+                      startAgent(context, live);
+                    }
+                    setState(() {});
+                  },
+                  decoration: InputDecoration(
+                    hintText: l.mobile_agents_tab_search,
+                    hintMaxLines: 2,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(28),
+                      borderSide: BorderSide(color: c.border),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -389,56 +442,6 @@ class _Fold extends StatelessWidget {
                       .copyWith(color: color),
                 ),
               ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A filter as one chip that opens its choices; [selected] null means [all].
-class _FilterMenu extends StatelessWidget {
-  const _FilterMenu({
-    required this.all,
-    required this.selected,
-    required this.options,
-    required this.onSelected,
-  });
-
-  final String all;
-  final String? selected;
-
-  /// Value to label.
-  final Map<String, String> options;
-  final void Function(String? value) onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AtlasColors.of(context);
-    final label = options[selected] ?? all;
-    return PopupMenuButton<String>(
-      tooltip: label,
-      // A menu cannot return null as a choice: the empty string is "all".
-      onSelected: (v) => onSelected(v.isEmpty ? null : v),
-      itemBuilder: (_) => [
-        PopupMenuItem(value: '', child: Text(all)),
-        for (final e in options.entries)
-          PopupMenuItem(value: e.key, child: Text(e.value)),
-      ],
-      // As wide as its chip (it shares the title's line), as tall as a finger needs.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-        child: Center(
-          widthFactor: 1,
-          child: Padding(
-            padding: const EdgeInsets.only(left: Space.sm),
-            child: AtlasChip(
-              label,
-              leading: const ChipIcon(Icons.expand_more_rounded),
-              tone: selected == null ? c.muted : c.accent,
-              outlined: true,
-              selected: selected != null,
             ),
           ),
         ),

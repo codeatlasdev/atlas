@@ -516,7 +516,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                       ),
                       SliverToBoxAdapter(
                         child: SizedBox(
-                          height: Space.xl + MediaQuery.paddingOf(context).bottom,
+                          height:
+                              Space.xl + MediaQuery.paddingOf(context).bottom,
                         ),
                       ),
                     ],

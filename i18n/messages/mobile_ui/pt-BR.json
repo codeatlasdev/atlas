@@ -7,6 +7,5 @@
 	"mobile_ui_computer_state_reach": "conectar a ele",
 	"mobile_ui_computer_state_reaching": "Conectando a {name}…",
 	"mobile_ui_floating_tab_bar_computers": "Computadores",
-	"mobile_ui_floating_tab_bar_inbox": "Avisos",
-	"mobile_ui_floating_tab_bar_waiting": "{label}, {count} aguardando"
+	"mobile_ui_floating_tab_bar_inbox": "Avisos"
 }

@@ -41,12 +41,16 @@
 	"mobile_agents_tab_count_working": "{count} working",
 	"mobile_agents_tab_doing_read": "read this conversation",
 	"mobile_agents_tab_no_computer": "No computer paired yet",
+	"mobile_agents_tab_no_match": "Nothing matches \"{query}\"",
 	"mobile_agents_tab_not_updated": "Couldn't refresh. What you see may be old.",
 	"mobile_agents_tab_older": "Load older messages",
 	"mobile_agents_tab_pair_first": "Pair a computer and its agents show up here.",
+	"mobile_agents_tab_pin": "Pin",
 	"mobile_agents_tab_reading": "Still reading this session…",
 	"mobile_agents_tab_reconnecting": "Reconnecting to {computer}…",
+	"mobile_agents_tab_search": "Search, or @ to start a chat",
 	"mobile_agents_tab_subagent_of": "from: {parent}",
 	"mobile_agents_tab_subagents": "Subagents",
-	"mobile_agents_tab_title": "Agents"
+	"mobile_agents_tab_title": "Agents",
+	"mobile_agents_tab_unpin": "Unpin"
 }

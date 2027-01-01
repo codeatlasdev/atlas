@@ -20,6 +20,7 @@ import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
+import 'package:atlas_mobile/features/chat/outbox.dart';
 import 'package:atlas_mobile/core/protocol/invite_link.dart';
 import 'package:atlas_mobile/features/crew/invite/join_invite.dart';
 import 'package:atlas_mobile/features/crew/org/org_screen.dart';
@@ -336,6 +337,8 @@ class _AtlasMobileAppState extends ConsumerState<AtlasMobileApp> {
   void initState() {
     super.initState();
     _life;
+    // What was written and not sent goes as soon as its computer answers, whatever screen is open.
+    ref.read(outboxProvider);
     // Push is optional: without Firebase config this is a no-op and the token stays null. It never asks for
     // notifications: that happens after the first pairing or in Settings, with an explanation.
     PushService.init(ref);

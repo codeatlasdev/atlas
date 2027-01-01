@@ -310,6 +310,44 @@ void main() {
       await _close(t);
     });
 
+    testWidgets('the menu edits the profile and makes a crewmate of the chat', (
+      t,
+    ) async {
+      final pc = ScriptedComputer(
+        _chat(view: () => {..._open(), 'asks': [], 'queue': {}}),
+      );
+      pc.scripts['chat_profile'] = (_) => const Answer(<String, Object?>{});
+      pc.scripts['chat_to_crewmate'] = (_) =>
+          const Answer.refused('no', code: 'chat.unsupported');
+      await _pump(t, screen(), pc);
+      Future<void> pick(String item) async {
+        await t.tap(find.byTooltip('Chat menu'));
+        await _settle(t);
+        await t.tap(find.text(item).last);
+        await _settle(t);
+      }
+
+      await pick('Profile');
+      await t.enterText(find.widgetWithText(TextField, 'Name'), 'Nina');
+      await t.ensureVisible(find.text('Save'));
+      await t.tap(find.text('Save'));
+      await _settle(t);
+      final profile = pc.sent('chat_profile').single;
+      expect(profile['name'], 'Nina');
+      expect(profile['instructions'], 'Be brief.');
+      expect(profile['conversation'], _conversation);
+
+      await pick('Make it a crewmate');
+      final make = find.widgetWithText(FilledButton, 'Make it a crewmate');
+      await t.ensureVisible(make);
+      await t.tap(make);
+      await _settle(t);
+      expect(pc.sent('chat_to_crewmate').single['name'], 'Marina');
+      // Refused: the sheet stays and says why.
+      expect(find.textContaining('cannot do that'), findsOneWidget);
+      await _close(t);
+    });
+
     testWidgets('a long thread builds only what is near the screen, and older '
         'messages are asked for by their number', (t) async {
       final all = [
@@ -472,6 +510,40 @@ void main() {
         );
       },
     );
+
+    test('the copies are found again where the app\'s folder moved, and a lost one fails the send', () async {
+      var up = false;
+      final pc = computer({
+        'chat_file_put': (_) => const Answer({'path': '/h/n.txt'}),
+        'chat_send': (_) => const Answer(<String, Object?>{}),
+      });
+      final first = app(() => pc, up: () => up);
+      final outbox = first.read(outboxProvider.notifier);
+      await outbox.ready;
+      Attachment kept(String name) => outbox.keep(
+        name: name,
+        mime: 'application/octet-stream',
+        image: false,
+        bytes: Uint8List.fromList([1]),
+      );
+      final gone = kept('gone.txt');
+      await outbox.add(_mac, message('moved', [kept('n.txt')]));
+      await outbox.add(_mac, message('lost', [gone]));
+      first.dispose();
+      File(gone.path!).deleteSync();
+      // An update of the app: the same folder under another path.
+      dir = dir.renameSync('${dir.path}-updated');
+
+      up = true;
+      final second = app(() => pc);
+      second.read(outboxProvider);
+      await until(
+        () =>
+            second.read(outboxProvider).any((o) => o.state == SendState.failed),
+      );
+      expect(pc.sent('chat_send').single['text'], 'moved\n\n@/h/n.txt');
+      expect(second.read(outboxProvider).single.text, 'lost');
+    });
 
     test(
       'a link lost in the middle of a send sends it again with the same id',

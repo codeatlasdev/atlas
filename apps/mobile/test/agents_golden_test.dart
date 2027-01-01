@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -70,6 +71,28 @@ Map<String, Object?> _agent(
   'subs': {'running': 0, 'waiting': 0, 'done': 0, 'failed': 0, ...subs},
 };
 
+Map<String, Object?> _chatRow(
+  String id,
+  String title,
+  String state,
+  String agent, {
+  String? parent,
+  String? needs,
+}) => {
+  'id': 'chat:$id',
+  'kind': 'chat',
+  'conversation': id,
+  'agent': agent,
+  'name': 'market/$agent',
+  'title': title,
+  'project': 'market',
+  'state': state,
+  'needs': needs,
+  'parent': ?parent,
+  'since_ms': _since(const Duration(minutes: 5, seconds: 30)),
+  'subs': {'running': 0, 'waiting': 0, 'done': 0, 'failed': 0},
+};
+
 Map<String, Script> _computer(
   List<Map<String, Object?>> agents, {
   List<Map<String, Object?>> approvals = const [],
@@ -89,7 +112,47 @@ Map<String, Script> _computer(
     'pending_approvals': approvals,
   }),
   'project_list': (_) => const Answer({'projects': <Object>[]}),
-  'agents_overview': (_) => Answer({'rev': 'r1', 'agents': agents}),
+  'agents_overview': (_) => Answer({
+    'rev': 'r1',
+    'agents': [
+      ...agents,
+      if (agents.length > 1) ...[
+        _chatRow('lead', 'Welcome discount', 'working', 'claude'),
+        _chatRow(
+          'reader',
+          'Check the price list',
+          'blocked',
+          'codex',
+          parent: 'chat:lead',
+          needs: 'approval',
+        ),
+      ],
+    ],
+  }),
+  'info': (_) => const Answer({
+    'proto': kAppProto,
+    'caps': ['mobile', 'one_agent', 'agent_sessions', 'crew'],
+    'version': '1.0.0',
+  }),
+  // A crewmate in the same list, its times in whole minutes so the recording does not depend on the clock.
+  'crewmate_list': (_) => Answer({
+    'crewmates': agents.isEmpty
+        ? <Object>[]
+        : [
+            {
+              'id': 'reviewer',
+              'name': 'Reviewer',
+              'role': 'Reviews pull requests',
+              'agent': 'claude',
+              'state': 'idle',
+              'last': {
+                'text': 'Reviewed the checkout change',
+                'state': 'done',
+                'ts': _since(const Duration(minutes: 40, seconds: 30)) ~/ 1000,
+              },
+            },
+          ],
+  }),
 };
 
 List<Map<String, Object?>> _many() => [

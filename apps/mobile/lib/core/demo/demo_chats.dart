@@ -86,7 +86,11 @@ class DemoChats {
       'last': true,
     });
     _event(helper, 'h1', {'type': 'phase', 'phase': 'done'});
+    _seeding = false;
   }
+
+  /// What is there when the demo opens began a while ago.
+  bool _seeding = true;
 
   final DemoBus bus;
   final _chats = <String, _Chat>{};
@@ -106,7 +110,7 @@ class DemoChats {
       'turn': turn,
       'seq': chat.events.length + 1,
       'gen': 1,
-      'ts': demoNow() ~/ 1000,
+      'ts': demoNow() ~/ 1000 - (_seeding ? 150 : 0),
       'event': event,
       ...extra,
     };

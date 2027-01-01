@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: f100d71ee33aa249717b2b52e33c3ab3acc4d8d2
+source_sha: 644ecd3d42a324c958be0380d56d63a120649713
 translation: machine
 ---
 
@@ -95,7 +95,13 @@ Um prompt de ferramenta se responde com um toque: **Permitir uma vez** (o princi
 
 ## Agentes no celular
 
-A aba **Agentes** lista todos os agentes de todos os computadores pareados, de qualquer projeto: primeiro quem precisa de você (a espera mais longa no topo), depois quem está trabalhando, quem está ocioso e quem terminou. Uma linha diz quem é, onde, o que faz agora e desde quando, e conta os subagentes; um pedido de permissão é permitido ou negado na própria linha. Filtros escolhem um computador ou um projeto. Um computador desconectado avisa em uma linha e mantém as últimas linhas, com a data da leitura.
+O app tem quatro abas, cada uma com o seu nome: **Projetos**, **Agentes**, **Caixa de entrada** e **Configurações**. Os crew servers ficam em **Agentes** (o botão da bandeira) e em Configurações.
+
+A aba **Agentes** lista todos os agentes de todos os computadores pareados numa lista só: chats, agentes de terminal e crewmates. Primeiro quem precisa de você (a espera mais longa no topo), depois quem está trabalhando, quem está parado e quem terminou. Uma linha diz quem, onde, o que faz agora e desde quando; o pedido de permissão de um agente de terminal é permitido ou negado na própria linha. Ajudantes que são agentes próprios ficam recolhidos abaixo de quem os iniciou, com quantos são e o que fazem (abrem sozinhos quando um espera por você). Filtros escolhem um computador ou um projeto. Um computador desconectado avisa e mantém as últimas linhas, com a data. **+** inicia um agente: computador, projeto, engine e primeira mensagem. Uma lista vazia diz quais computadores responderam, ou quais não foi possível alcançar, e oferece o próximo passo. Um computador com um Atlas antigo mostra o que sempre mostrou, e a lista avisa que uma atualização traz os chats dele.
+
+Uma só tela de chat serve os três. O cabeçalho diz quem é, a conversa mostra o que foi dito e feito, e acima do campo de mensagem ficam os cards para responder, as mensagens na fila (se chegam ao agente no próximo passo, ou o lugar na fila) e os ajudantes para quem dá para escrever. O que você envia fica na tela até o computador receber: offline, espera e vai quando o computador responder, e nunca é enviado duas vezes. O que você digita e anexa é mantido quando você sai do chat ou fecha o app. O menu de um chat edita o nome, a aparência e as instruções, e o transforma em crewmate. Um celular pareado só para ver é avisado e não recebe botões que seriam recusados.
+
+**Imagens e arquivos.** O botão de anexar tira uma foto, pega várias da galeria, cola uma imagem da área de transferência e, num chat do computador, qualquer arquivo. Imagens têm no máximo 5 MiB cada (fotos são reduzidas antes, e HEIC é convertido); arquivos, no máximo 50 MiB. Os limites aparecem antes de você escolher. Um crewmate só recebe imagens, e um agente em terminal só recebe texto. Receber conteúdo compartilhado por outros apps ainda não é suportado.
 
 No chat, uma linha abaixo da barra diz o que o agente está fazendo e desde quando, e outra conta os subagentes (um toque abre o hub). Um subagente tem a tela dele: a barra diz de quem ele é, a tarefa fica recolhida no topo, e voltar leva ao pai. Nada do pai aparece ali: enquanto a transcrição não chega a tela é um esqueleto, e uma leitura que falhou diz o motivo, com **Tentar de novo**.
 

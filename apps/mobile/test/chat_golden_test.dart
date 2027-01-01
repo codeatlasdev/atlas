@@ -36,11 +36,14 @@ Future<void> _fonts() async {
     await loader.load();
   }
 
-  await load('Roboto', [
-    'Roboto-Regular.ttf',
-    'Roboto-Medium.ttf',
-    'Roboto-Bold.ttf',
-  ]);
+  // A style with no family is the phone's own font on a device, which a test would draw as black bars.
+  for (final family in const ['Roboto', 'FlutterTest']) {
+    await load(family, [
+      'Roboto-Regular.ttf',
+      'Roboto-Medium.ttf',
+      'Roboto-Bold.ttf',
+    ]);
+  }
   await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
 }
 

@@ -78,13 +78,16 @@ class Attachment {
     'mime': mime,
     'size': size,
     'image': image,
-    'path': path,
+    // Its name only: iOS moves the app's folder on every update.
+    'file': path?.split('/').last,
     'remote': remote,
   };
 
-  static Attachment? fromJson(Map<String, dynamic> j) {
-    final path = j['path'] as String?;
-    if (path == null || !File(path).existsSync()) return null;
+  /// [dir]: where the outbox keeps its copies now.
+  static Attachment? fromJson(Map<String, dynamic> j, Directory dir) {
+    final file = j['file'] as String?;
+    if (file == null) return null;
+    final path = '${dir.path}/$file';
     return Attachment(
       name: j['name'] as String? ?? '',
       mime: j['mime'] as String? ?? '',
@@ -157,7 +160,7 @@ class Outgoing {
     'at': at,
   };
 
-  static Outgoing fromJson(Map<String, dynamic> j) {
+  static Outgoing fromJson(Map<String, dynamic> j, Directory dir) {
     final failed = j['failed'] as Map?;
     return Outgoing(
       id: j['id'] as String,
@@ -169,7 +172,8 @@ class Outgoing {
       text: j['text'] as String? ?? '',
       files: [
         for (final f in (j['files'] as List?) ?? const [])
-          ?Attachment.fromJson((f as Map).cast()),
+          // A copy that is gone stays listed: the send then fails and says so, it never goes without it.
+          ?Attachment.fromJson((f as Map).cast(), dir),
       ],
       steer: j['steer'] == true,
       helper: j['helper'] as String?,
@@ -260,13 +264,15 @@ class Outbox extends Notifier<List<Outgoing>> {
           text: d['text'] as String? ?? '',
           files: [
             for (final f in (d['files'] as List?) ?? const [])
-              ?Attachment.fromJson((f as Map).cast()),
+              if (Attachment.fromJson((f as Map).cast(), _dir!) case final a?
+                  when File(a.path!).existsSync())
+                a,
           ],
         );
       }
       state = [
         for (final o in (j['messages'] as List?) ?? const [])
-          Outgoing.fromJson((o as Map).cast()),
+          Outgoing.fromJson((o as Map).cast(), _dir!),
       ];
     } on Object {
       // A file this build cannot read is left where it is; nothing is overwritten until something is written.

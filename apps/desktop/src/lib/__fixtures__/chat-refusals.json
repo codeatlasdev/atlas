@@ -1,0 +1,54 @@
+[
+  {
+    "cmd": "chat_release",
+    "reply": {
+      "args": {
+        "next": "atlas chat list",
+        "reason": "phone"
+      },
+      "code": "chat.forbidden",
+      "error": "this is done on the computer the chat is on",
+      "id": 10,
+      "ok": false
+    }
+  },
+  {
+    "cmd": "chat_since",
+    "reply": {
+      "args": {
+        "conversation": "0000",
+        "next": "atlas chat list"
+      },
+      "code": "chat.unknown_conversation",
+      "error": "there is no such chat",
+      "id": 11,
+      "ok": false
+    }
+  },
+  {
+    "cmd": "chat_open",
+    "reply": {
+      "args": {
+        "next": "atlas chat open --agent <agent> --cwd <folder>"
+      },
+      "code": "chat.bad_folder",
+      "error": "unknown project none",
+      "id": 12,
+      "ok": false
+    }
+  },
+  {
+    "cmd": "chat_file_put",
+    "reply": {
+      "args": {
+        "next": "atlas chat send <conversation> <text> --image <file>",
+        "seq": 0,
+        "upload": "f2"
+      },
+      "code": "chat.bad_upload",
+      "error": "pieces go in order, from seq 0",
+      "id": 13,
+      "ok": false
+    }
+  }
+]

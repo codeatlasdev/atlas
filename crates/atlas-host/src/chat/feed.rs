@@ -21,6 +21,36 @@ const INPUT_TEXT: usize = 20_000;
 const INPUT_MAX: usize = 64 * 1024;
 
 /// The message being written.
+/// Which part of the thread a reply carries, so it fits one line.
+#[derive(Clone, Copy)]
+pub(crate) struct Page {
+    /// Only what came before this `seq`.
+    pub before: Option<u64>,
+    pub limit: usize,
+    pub bytes: usize,
+}
+
+impl Page {
+    /// Keep the newest of `events` that fit, and say whether older ones were left out. Text being written has no `seq`
+    /// and belongs to the newest page.
+    fn cut(self, events: &mut Vec<&Value>) -> bool {
+        if let Some(before) = self.before {
+            events.retain(|v| v["seq"].as_u64().is_some_and(|s| s < before));
+        }
+        let (mut bytes, mut kept) = (0, 0);
+        for v in events.iter().rev() {
+            bytes += v.to_string().len() + 1;
+            if kept >= self.limit || (bytes > self.bytes && kept > 0) {
+                break;
+            }
+            kept += 1;
+        }
+        let left = events.len() - kept;
+        events.drain(..left);
+        left > 0
+    }
+}
+
 struct Live {
     id: String,
     turn: String,
@@ -388,7 +418,7 @@ impl Feed {
 
     /// The events after `seq` of numbering `generation` (another, or 0: all there is), and the text of the messages
     /// that never settled.
-    pub(crate) fn since(&self, generation: u64, seq: u64) -> Value {
+    pub(crate) fn since(&self, generation: u64, seq: u64, page: Option<Page>) -> Value {
         let after = if generation == self.generation {
             seq
         } else {
@@ -402,7 +432,7 @@ impl Feed {
             .filter_map(|v| Some((v["turn"].as_str()?, v["event"]["id"].as_str()?)))
             .collect();
         let first = all.iter().find_map(|v| v["seq"].as_u64());
-        let events: Vec<&Value> = all
+        let mut events: Vec<&Value> = all
             .iter()
             .filter(|v| match v["seq"].as_u64() {
                 Some(s) => s > after,
@@ -415,10 +445,21 @@ impl Feed {
                 }
             })
             .collect();
-        json!({
+        let paged = page.map(|p| p.cut(&mut events));
+        let mut reply = json!({
             "gen": self.generation, "seq": self.seq, "events": events,
             "truncated": first.is_some_and(|f| after + 1 < f),
-        })
+        });
+        if let Some(more) = paged {
+            reply["more"] = more.into();
+            if let Some(first) = reply["events"]
+                .as_array()
+                .and_then(|e| e.iter().find_map(|v| v["seq"].as_u64()))
+            {
+                reply["first_seq"] = first.into();
+            }
+        }
+        reply
     }
 
     /// What was said, as (the person's turn?, text), oldest first: what another engine is handed.

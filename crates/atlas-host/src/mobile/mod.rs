@@ -17,6 +17,7 @@
 //! (`ATLAS_MOBILE_LOOPBACK=1`) binds loopback only: tests, so a Mac's firewall never asks about them.
 
 mod addrs;
+mod chats;
 pub mod dial;
 mod gateway;
 mod link;
@@ -609,7 +610,10 @@ fn redact(v: &mut Value) {
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
                     ("data", Value::String(d)) => *x = json!(format!("<{} bytes base64>", d.len())),
-                    ("text" | "message" | "title" | "body" | "value", Value::String(t)) => {
+                    (
+                        "text" | "message" | "title" | "body" | "value" | "instructions" | "task" | "question",
+                        Value::String(t),
+                    ) => {
                         *x = json!(format!("<{} chars>", t.chars().count()));
                     }
                     _ => redact(x),
@@ -638,6 +642,8 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         // The prompt carries the tool input (a shell command, a file path).
         "agent_approval" | "agent_approval_done" => Scope::Approve,
         "agent_status" | "agent_session" => Scope::Read,
+        // The thread of a chat. What an approval would run is left out for a phone without `approve` (`chats`).
+        "chat_run" | "chat_text" | "chat_peek" | "chat_aside" => Scope::Read,
         "atlas_update" => Scope::Read,
         // Says only that something changed: a crew that was off is back, so read again.
         "hostd_health" => Scope::Read,
@@ -681,6 +687,9 @@ fn is_bypass(mode: Option<&str>) -> bool {
 /// already so is not a change, and needs what the rest of the save needs.
 pub(crate) fn scope_here(hub: &Hub, cmd: &HostCmd) -> Result<Scope, &'static str> {
     let scope = required_scope(cmd)?;
+    if let HostCmd::Chat(chat) = cmd {
+        return Ok(chats::scope_here(hub, chat, scope));
+    }
     if let HostCmd::CrewSettingsSet {
         default_approval,
         allow_bypass,
@@ -710,6 +719,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::AgentTree { .. }
         | C::AgentHistory { .. }
         | C::AgentsOverview { .. } => Scope::Read,
+        C::Chat(chat) => chats::scope(chat)?,
         C::ProjectList {} | C::ProjectDetail { .. } | C::ProjectLogs { .. } | C::Info {} => {
             Scope::Read
         }

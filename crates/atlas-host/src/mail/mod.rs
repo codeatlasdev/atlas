@@ -177,6 +177,113 @@ impl Mail {
     }
 }
 
+pub(crate) use who::chat_key;
+pub(crate) use who::pane_key;
+
+/// The directory's name of each `(key, folder, engine)`, given now to one that has none. Never call it while a chat is
+/// locked: the directory reads the chats.
+pub(crate) fn names(hub: &Hub, of: &[(String, std::path::PathBuf, String)]) -> Vec<String> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, None);
+        let mut new = false;
+        let names = of
+            .iter()
+            .map(|(key, cwd, engine)| {
+                let (name, given) = directory::name_for(store, key, cwd, engine);
+                new |= given;
+                name
+            })
+            .collect();
+        if new {
+            store.save_names();
+        }
+        names
+    })
+}
+
+/// The name a person gave the session `key`, made unique, or with `None` a default one again. Answers the name it has.
+pub(crate) fn rename(
+    hub: &Hub,
+    key: &str,
+    cwd: &std::path::Path,
+    engine: &str,
+    name: Option<&str>,
+) -> String {
+    hub.mail.with(hub, |store| {
+        let given = directory::rename(store, key, cwd, engine, name);
+        store.save_names();
+        given
+    })
+}
+
+/// What a helper of an agent ends with, written to the agent that asked for it as mail. The same `client_id` is kept
+/// once, also across a restart.
+pub(crate) fn report(
+    hub: &Hub,
+    from: (String, String),
+    to: &str,
+    client_id: &str,
+    text: &str,
+) -> std::io::Result<()> {
+    hub.mail.with(hub, |store| {
+        if store
+            .messages
+            .values()
+            .any(|m| m.client_id.as_deref() == Some(client_id))
+        {
+            return Ok(());
+        }
+        let to_name = store
+            .names
+            .get(to)
+            .map_or_else(|| to.to_string(), |n| n.name.clone());
+        let now = now_ms();
+        let m = Message {
+            id: atlas_core::sys::random_hex(4)?,
+            client_id: Some(client_id.to_string()),
+            depth: 1,
+            from: store::Party {
+                name: from.1,
+                key: Some(from.0),
+            },
+            to: store::Party {
+                name: to_name,
+                key: Some(to.to_string()),
+            },
+            kind: Kind::Say,
+            text: text.to_string(),
+            reply_to: None,
+            sent_at: now,
+            expires_at: now.saturating_add(WAITS_MS),
+            state: State::Waiting,
+            reason: None,
+            nudged: false,
+            delivered_at: None,
+            read_at: None,
+            tries: 0,
+            task: None,
+            read_only: false,
+        };
+        store.put(m.clone())?;
+        push(hub, store, &m);
+        Ok(())
+    })
+}
+
+/// How much the agent of a connection-proven session may do without asking, and where it works. `None`: it is not
+/// listed.
+pub(crate) fn standing(hub: &Hub, agent: &who::Agent) -> Option<(u8, std::path::PathBuf)> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, Some(agent))
+            .into_iter()
+            .find(|r| r.key == agent.key)
+            .map(|r| (r.level, r.cwd.into()))
+    })
+}
+
+pub(crate) use directory::level;
+pub(crate) use who::Agent;
+
 /// Who connection `id` is. A connection hostd does not hold (a phone's session) is the person's.
 pub(crate) async fn caller(hub: &Arc<Hub>, id: u64) -> Caller {
     let (peer, client) = {

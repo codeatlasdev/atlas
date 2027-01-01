@@ -29,6 +29,10 @@ pub(crate) const MODELS_FAILED: &str = "chat.models_failed";
 pub(crate) const FORBIDDEN: &str = "chat.forbidden";
 pub(crate) const BAD_ANSWER: &str = "chat.bad_answer";
 pub(crate) const BAD_UPLOAD: &str = "chat.bad_upload";
+pub(crate) const BAD_PROFILE: &str = "chat.bad_profile";
+pub(crate) const BAD_FILE: &str = "chat.bad_file";
+pub(crate) const HELPER_LIMIT: &str = "chat.helper_limit";
+pub(crate) const NO_CREW: &str = "chat.crew_off";
 pub(crate) const NOT_TRUSTED: &str = "chat.folder_not_trusted";
 
 pub(crate) fn fail(code: &'static str, args: Value, next: &str, why: impl Into<String>) -> Failure {

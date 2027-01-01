@@ -112,6 +112,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "agents",
         "agent_sessions", // `rev`, `before`, `agents_overview`, `agent_session`, coded `agent.*` (`agents::serve`).
         "term_return",
+        // One agent on every surface: chats in `agents_overview`, `chat_delegate`, `chat_profile`, `chat_to_crewmate`.
+        "one_agent",
         // `from_agent` on `pty_write` (#1558): a client that writes for an agent sends nothing to a hostd without this.
         TERM_AGENT_GUARD,
         "short_code", // Beside `code` in pairing, invite and share replies (`mobile::short_code`).
@@ -739,6 +741,10 @@ pub enum HostCmd {
     AgentsOverview {
         #[serde(default)]
         rev: Option<String>,
+        /// Also list the chats of this host, and give every row `{id, kind: terminal|chat, name, conversation?,
+        /// parent?, look?, profile?, queued?}` (cap `one_agent`).
+        #[serde(default)]
+        chats: bool,
     },
     /// Interrupt the agent's running turn: Escape into its terminal, as a person would.
     AgentInterrupt {

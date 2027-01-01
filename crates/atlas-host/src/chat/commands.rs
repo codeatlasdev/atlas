@@ -15,7 +15,8 @@ use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{
-    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, midway, models, sessions, upload,
+    Answer, Cmd, QueueOp, aside, crewmate, delegate, feed, handoff, lifecycle, menu, midway, models,
+    profile, sessions, upload,
 };
 use crate::server::Hub;
 use atlas_core::progress::Failure;
@@ -94,6 +95,13 @@ async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) 
     }
 }
 
+/// Refused for an engine that has no chat here or is not installed.
+pub(super) fn startable(hub: &Hub, agent: &str) -> Result<(), Failure> {
+    adapter_of(hub, agent)?;
+    bins(hub)(agent).map_err(|why| error::missing(agent, &why))?;
+    Ok(())
+}
+
 /// The chat of `conversation`, read from its record the first time.
 pub(super) fn chat(hub: &Arc<Hub>, conversation: &str) -> Result<Arc<Chat>, Failure> {
     let mut open = hub.chat.open.lock();
@@ -128,8 +136,27 @@ pub(super) fn summary(record: &Record) -> Value {
     v
 }
 
+/// `parent` and `children` of a chat's view, as `agents_overview` names them.
+fn family(hub: &Hub, view: &mut Value, conversation: &str) {
+    let key = crate::mail::chat_key(conversation);
+    let children: Vec<String> = record::all(&hub.dir)
+        .into_iter()
+        .filter(|r| r.delegation.as_ref().is_some_and(|d| d.parent == key))
+        .map(|r| crate::mail::chat_key(&r.conversation))
+        .collect();
+    if !children.is_empty() {
+        view["children"] = children.into();
+    }
+}
+
 fn view(inner: &Inner) -> Value {
     let mut v = summary(&inner.record);
+    if let Some(p) = &inner.record.profile {
+        v["profile"] = p.wire();
+    }
+    if let Some(d) = &inner.record.delegation {
+        v["parent"] = crate::agents::serve::row_id(&d.parent).into();
+    }
     v["capabilities"] = json!(inner.adapter.capabilities());
     v["options"] = inner.options_value();
     v["queue"] = inner.queue_value();
@@ -182,8 +209,53 @@ fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
     })
 }
 
-fn since(hub: &Arc<Hub>, conversation: &str, r#gen: u64, seq: u64) -> Answered {
-    Ok(chat(hub, conversation)?.inner.lock().feed.since(r#gen, seq))
+/// The most of a paged `chat_since` reply's events, in bytes: a phone drops a line over 1 MiB.
+const PAGE_BYTES: usize = 600 * 1024;
+
+fn since(
+    hub: &Arc<Hub>,
+    conversation: &str,
+    r#gen: u64,
+    seq: u64,
+    page: Option<(Option<u64>, Option<usize>)>,
+) -> Answered {
+    let chat = chat(hub, conversation)?;
+    let inner = chat.inner.lock();
+    let page = page.map(|(before, limit)| feed::Page {
+        before,
+        limit: limit.unwrap_or(usize::MAX).max(1),
+        bytes: PAGE_BYTES,
+    });
+    Ok(inner.feed.since(r#gen, seq, page))
+}
+
+fn bad_project(why: &str) -> Failure {
+    fail(
+        error::BAD_FOLDER,
+        json!({}),
+        "atlas chat open --agent <agent> --cwd <folder>",
+        why.to_string(),
+    )
+}
+
+/// The folder of a project, or of one of its worktrees, by the registry's ids.
+async fn folder_of(hub: &Hub, project: &str, worktree: Option<&str>) -> Result<PathBuf, Failure> {
+    let dir = hub.data_dir();
+    match worktree.filter(|w| !w.is_empty()) {
+        Some(w) => {
+            let listed = atlas_work::worktrees::local::list(dir, project)
+                .await
+                .map_err(|e| bad_project(&e))?;
+            let here = listed["worktrees"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|r| r["id"] == w));
+            if !here {
+                return Err(bad_project("that worktree is not of this project"));
+            }
+            atlas_work::worktrees::local::dir_of(dir, w).map_err(|e| bad_project(&e))
+        }
+        None => crate::projects::root_of(dir, project).map_err(|e| bad_project(&e)),
+    }
 }
 
 fn frames(hub: &Arc<Hub>, conversation: &str) -> Answered {
@@ -217,7 +289,18 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             cwd,
             session_id,
             peek,
-        } => open_blocking(hub, conversation, agent, cwd, session_id, peek, origin).await,
+            project,
+            worktree,
+        } => {
+            let cwd = match project {
+                Some(project) if cwd.is_none() && conversation.is_none() => {
+                    Some(folder_of(hub, &project, worktree.as_deref()).await?)
+                }
+                Some(_) => return Err(bad_project("say the chat, a folder or a project, one of them")),
+                None => cwd,
+            };
+            open_blocking(hub, conversation, agent, cwd, session_id, peek, origin).await
+        }
         Cmd::ChatTrust {
             dir,
             agent,
@@ -243,7 +326,11 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             text,
         } => midway::tell(hub, &conversation, [client_id, helper, text]).await,
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
-        Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
+        Cmd::ChatStop { conversation } => {
+            let stopped = stop(hub, &conversation, origin)?;
+            delegate::stop_helpers(hub, &conversation, origin);
+            Ok(stopped)
+        }
         Cmd::ChatAside {
             conversation,
             id,
@@ -278,7 +365,47 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             r#gen,
             seq,
-        } => since(hub, &conversation, r#gen, seq),
+            before,
+            limit,
+        } => {
+            let paged = before.is_some() || limit.is_some() || origin.starts_with("phone:");
+            since(hub, &conversation, r#gen, seq, paged.then_some((before, limit)))
+        }
+        Cmd::ChatFilePut {
+            conversation,
+            upload,
+            seq,
+            data,
+            last,
+            name,
+        } => upload::put_file(hub, &conversation, &upload, seq, &data, last, &name),
+        Cmd::ChatDelegate { .. } => Err(fail(
+            error::FORBIDDEN,
+            json!({}),
+            "atlas agent start <engine> <task>",
+            "a helper is started by a client's own request",
+        )),
+        Cmd::ChatProfile {
+            conversation,
+            name,
+            look,
+            instructions,
+        } => profile::set(hub, &conversation, name, look, instructions),
+        Cmd::ChatToCrewmate {
+            conversation,
+            name,
+            role,
+            look,
+            group,
+        } => {
+            let ask = crewmate::Request {
+                name,
+                role,
+                look,
+                group,
+            };
+            crewmate::make(hub, &conversation, ask, origin)
+        }
         Cmd::ChatPicture {
             conversation,
             hash,
@@ -331,7 +458,7 @@ fn open(
         None => create(hub, agent, cwd, session_id, origin)?,
     };
     let chat = chat(hub, &conversation)?;
-    chat.with(hub, |inner, cx, _| {
+    let mut view = chat.with(hub, |inner, cx, _| {
         if !peek {
             // The person stays: a release still waiting for the turn is over.
             if std::mem::take(&mut inner.releasing) {
@@ -339,11 +466,13 @@ fn open(
             }
             take_back(cx.hub, inner)?;
         }
-        Ok(view(inner))
-    })
+        Ok::<_, Failure>(view(inner))
+    })?;
+    family(hub, &mut view, &conversation);
+    Ok(view)
 }
 
-fn create(
+pub(super) fn create(
     hub: &Hub,
     agent: Option<String>,
     cwd: Option<PathBuf>,
@@ -409,7 +538,10 @@ fn create(
         model: last(|r| &r.model),
         effort: last(|r| &r.effort),
         // The mode is a person's word: an agent does not open a chat that is let do more than it is.
-        mode: last(|r| &r.mode).filter(|_| !origin.starts_with("agent:")),
+        mode: last(|r| &r.mode)
+            .filter(|_| !origin.starts_with("agent:"))
+            // A phone without `approve` must not open a chat that asks nothing.
+            .filter(|m| !(origin.starts_with("phone:") && m == BYPASS)),
         conversation: crate::paths::new_id(),
         agent,
         cwd,

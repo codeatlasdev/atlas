@@ -1,0 +1,194 @@
+[
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "agent_session",
+    "rev": "f2213420cf8b1b4e-Idle"
+  },
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "gen": 1798765078055,
+    "pictures": [
+      {
+        "alt": "",
+        "bytes": 70,
+        "hash": "945dba2847bc13365c1882827bd42bb2e3ecaa65ccb3d912d1afd4f97f05c068",
+        "height": 1,
+        "media": "image/png",
+        "origin": "person",
+        "state": "ready",
+        "width": 1
+      }
+    ],
+    "prompt": {
+      "client_id": "m1",
+      "steer": false,
+      "text": "go\n@\"/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmpcPRN6Y/hostd/chat/9d6fc13a-280d-6e9f-79db-f8b68dc54938/files/notes of today.txt\""
+    },
+    "seq": 1,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "code": "message",
+      "params": {
+        "id": "m1",
+        "state": "accepted"
+      },
+      "type": "notice"
+    },
+    "gen": 1798765078055,
+    "seq": 2,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "detail": {
+      "input": {
+        "command": "touch made.txt",
+        "description": "make a file"
+      }
+    },
+    "ev": "chat_run",
+    "event": {
+      "call_id": "toolu_0",
+      "summary": "touch made.txt",
+      "tool": "Bash",
+      "type": "tool_started",
+      "verb": "run"
+    },
+    "gen": 1798765078055,
+    "seq": 5,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "ask": {
+      "always": true,
+      "call_id": "toolu_0",
+      "id": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "input": {
+        "command": "touch made.txt",
+        "description": "make a file"
+      },
+      "kind": "approval",
+      "rules": [
+        "Bash(touch made.txt)"
+      ],
+      "takes_reason": true,
+      "title": "make a file",
+      "tool": "Bash"
+    },
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "expires_at": 0,
+      "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "tool": "Bash",
+      "type": "approval_held"
+    },
+    "gen": 1798765078055,
+    "seq": 6,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "chat": "a63cfb49-9e76-a819-9630-576d0bf582ae",
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "agent": "omp",
+      "brief": "go",
+      "id": "a63cfb49-9e76-a819-9630-576d0bf582ae",
+      "kind": "delegation",
+      "name": "work/omp",
+      "state": "running",
+      "title": "go",
+      "type": "child"
+    },
+    "gen": 1798765078055,
+    "seq": 8,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "conversation": "a63cfb49-9e76-a819-9630-576d0bf582ae",
+    "ev": "chat_run",
+    "event": {
+      "max": 200000,
+      "type": "context",
+      "used": 10363
+    },
+    "gen": 1798765078655,
+    "seq": 4,
+    "ts": 1798765078,
+    "turn": "d1"
+  },
+  {
+    "by": "desktop",
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "decision": "allow",
+      "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "source": "person",
+      "type": "approval_resolved"
+    },
+    "gen": 1798765078055,
+    "seq": 11,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "detail": {
+      "output": "(Bash completed with no output)"
+    },
+    "ev": "chat_run",
+    "event": {
+      "call_id": "toolu_0",
+      "duration_ms": 212,
+      "ok": true,
+      "summary": "touch made.txt",
+      "tool": "Bash",
+      "type": "tool_ended"
+    },
+    "gen": 1798765078055,
+    "seq": 13,
+    "ts": 1798765078,
+    "turn": "m1"
+  },
+  {
+    "after_seq": 13,
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "end": true,
+    "ev": "chat_text",
+    "message_id": "m2",
+    "offset": 0,
+    "text": "done",
+    "turn": "m1"
+  },
+  {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "id": "m2",
+      "last": true,
+      "text": "done",
+      "truncated": false,
+      "type": "message"
+    },
+    "gen": 1798765078055,
+    "seq": 14,
+    "ts": 1798765078,
+    "turn": "m1"
+  }
+]

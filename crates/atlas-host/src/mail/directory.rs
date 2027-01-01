@@ -109,7 +109,7 @@ fn omp_level(home: &Path) -> u8 {
         })
 }
 
-fn level(engine: &str, mode: Option<&str>, argv: &[String]) -> u8 {
+pub(crate) fn level(engine: &str, mode: Option<&str>, argv: &[String]) -> u8 {
     if let Some(mode) = mode {
         return level_of(mode);
     }
@@ -137,6 +137,42 @@ pub(super) fn clip(s: &str) -> String {
         Some((at, _)) => format!("{}…", &line[..at]),
         None => line.to_string(),
     }
+}
+
+/// [`name_of`] for a session that works in `cwd`.
+pub(crate) fn name_for(store: &mut Store, key: &str, cwd: &Path, engine: &str) -> (String, bool) {
+    let worktree = worktree_of(&cwd.to_string_lossy());
+    name_of(store, key, &worktree, engine)
+}
+
+/// `name` for `key` (made unique), or its default name again.
+pub(crate) fn rename(
+    store: &mut Store,
+    key: &str,
+    cwd: &Path,
+    engine: &str,
+    name: Option<&str>,
+) -> String {
+    let Some(name) = name else {
+        store.names.remove(key);
+        return name_for(store, key, cwd, engine).0;
+    };
+    let taken = |n: &str| {
+        n == super::PERSON || store.names.iter().any(|(k, held)| k != key && held.name == n)
+    };
+    let name = std::iter::once(name.to_string())
+        .chain((2..).map(|i| format!("{name} {i}")))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| name.to_string());
+    store.names.insert(
+        key.to_string(),
+        Named {
+            name: name.clone(),
+            ended_day: None,
+            session: None,
+        },
+    );
+    name
 }
 
 /// The name of `key`, given now if it has none.

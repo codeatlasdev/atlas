@@ -93,16 +93,19 @@ pub(super) fn drop_unfinished(chat_dir: &Path, keep: usize) {
     }
 }
 
-/// One piece of a picture too large for one request, in order from `seq` 0; the last answers its reference. The file's
-/// name holds the piece it waits for, so one said twice is taken once.
-pub(super) fn put(
+/// The pieces of a file too large for one request, in order from `seq` 0. The file's name holds the piece it waits for,
+/// so one said twice is taken once. With `last`: the whole file, which the caller moves or removes, and its size; else
+/// `Err` of the answer to this piece.
+#[allow(clippy::too_many_arguments)]
+fn piece(
     hub: &Arc<Hub>,
     conversation: &str,
     upload: &str,
     seq: u32,
     data: &str,
     last: bool,
-) -> Answered {
+    (max, too_big): (u64, &str),
+) -> Result<Result<(PathBuf, u64), Value>, Failure> {
     let refused = |why: &str, expected: u32| {
         fail(
             error::BAD_UPLOAD,
@@ -141,7 +144,7 @@ pub(super) fn put(
         // Said again: it is already there.
         Some((path, ..)) if seq + 1 == expected && !last => {
             let size = std::fs::metadata(path).map_or(0, |m| m.len());
-            return Ok(json!({ "bytes": size }));
+            return Ok(Err(json!({ "bytes": size })));
         }
         _ => return Err(refused("pieces go in order, from seq 0", expected)),
     };
@@ -159,23 +162,122 @@ pub(super) fn put(
     })
     .map_err(|e| refused(&e.to_string(), expected))?
     .len();
-    if size > UPLOAD_MAX {
+    if size > max {
         let _ = std::fs::remove_file(&path);
-        return Err(refused("a picture is at most 20 MB", 0));
+        return Err(refused(too_big, 0));
     }
     let next = chat_dir.join(format!("upload-{upload}.{}", seq + 1));
     std::fs::rename(&path, &next).map_err(|e| refused(&e.to_string(), expected))?;
-    if !last {
-        return Ok(json!({ "bytes": size }));
-    }
-    let all = std::fs::read(&next).map_err(|e| refused(&e.to_string(), 0))?;
-    let _ = std::fs::remove_file(&next);
+    Ok(if last {
+        Ok((next, size))
+    } else {
+        Err(json!({ "bytes": size }))
+    })
+}
+
+/// One piece of a picture; the last answers its reference.
+pub(super) fn put(
+    hub: &Arc<Hub>,
+    conversation: &str,
+    upload: &str,
+    seq: u32,
+    data: &str,
+    last: bool,
+) -> Answered {
+    let limit = (UPLOAD_MAX, "a picture is at most 20 MB");
+    let (whole, size) = match piece(hub, conversation, upload, seq, data, last, limit)? {
+        Ok(whole) => whole,
+        Err(answer) => return Ok(answer),
+    };
+    let refused = |why: &str| {
+        fail(
+            error::BAD_UPLOAD,
+            json!({ "upload": upload, "seq": 0 }),
+            "atlas chat send <conversation> <text> --image <file>",
+            why.to_string(),
+        )
+    };
+    let all = std::fs::read(&whole).map_err(|e| refused(&e.to_string()))?;
+    let _ = std::fs::remove_file(&whole);
+    let chat_dir = record::dir(&hub.dir, conversation).unwrap_or_default();
     let mut kept = pictures::keep_bytes(&chat_dir, &all, "person", "");
     if !kept["hash"].is_string() {
-        return Err(refused("that is not a picture that can be kept", 0));
+        return Err(refused("that is not a picture that can be kept"));
     }
     kept["bytes"] = size.into();
     Ok(kept)
+}
+
+/// The most of a file sent to a chat.
+const FILE_MAX: u64 = 50 * 1024 * 1024;
+
+/// `name` as a file of one folder: its last part, nothing a path or a terminal reads otherwise.
+fn safe_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last
+        .chars()
+        .map(|c| if c.is_control() || r#":*?"<>|"#.contains(c) { '_' } else { c })
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').trim_end_matches(['.', ' ']);
+    // 200 bytes leaves room for ` (999)` under every file system's limit.
+    let mut at = clean.len().min(200);
+    while !clean.is_char_boundary(at) {
+        at -= 1;
+    }
+    match &clean[..at] {
+        "" => "file".into(),
+        name => name.into(),
+    }
+}
+
+/// One piece of a file; the last answers `{path}`: the file in the chat's own folder, which never overwrites another.
+pub(super) fn put_file(
+    hub: &Arc<Hub>,
+    conversation: &str,
+    upload: &str,
+    seq: u32,
+    data: &str,
+    last: bool,
+    name: &str,
+) -> Answered {
+    let limit = (FILE_MAX, "a file is at most 50 MB");
+    let (whole, size) = match piece(hub, conversation, upload, seq, data, last, limit)? {
+        Ok(whole) => whole,
+        Err(answer) => return Ok(answer),
+    };
+    let dir = record::dir(&hub.dir, conversation)
+        .unwrap_or_default()
+        .join("files");
+    let kept = (|| {
+        std::fs::create_dir_all(&dir)?;
+        let name = safe_name(name);
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
+            _ => (name.clone(), String::new()),
+        };
+        let mut path = dir.join(&name);
+        let mut i = 2;
+        // A hard link fails where the name is taken, so two uploads never overwrite each other.
+        loop {
+            match std::fs::hard_link(&whole, &path) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    path = dir.join(format!("{stem} ({i}){ext}"));
+                    i += 1;
+                }
+                done => break done.map(|()| path),
+            }
+        }
+    })();
+    let _ = std::fs::remove_file(&whole);
+    let path: PathBuf = kept.map_err(|e: std::io::Error| {
+        fail(
+            error::BAD_FILE,
+            json!({ "name": name }),
+            "atlas doctor",
+            format!("cannot keep the file: {e}"),
+        )
+    })?;
+    Ok(json!({ "path": path, "bytes": size }))
 }
 
 /// Keep what is typed and not sent.

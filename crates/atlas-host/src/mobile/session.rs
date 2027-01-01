@@ -148,6 +148,11 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 // The phone's own queue is full: it is not reading. Stop draining `push`, so
                 // that fills to its cap too and the pty drops this phone (`pty_dropped`; the
                 // phone reattaches with replay) instead of hostd buffering for it.
+                let line = if dev.scopes.contains(&Scope::Approve) {
+                    line
+                } else {
+                    super::chats::hide_in_line(line)
+                };
                 while tx.send(line.clone()).is_err() {
                     if tx.is_closed() {
                         return;
@@ -184,7 +189,10 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 // role refuses nothing).
                 let refusal = crate::crew::members::authorize(&hub, conn_id, &req.cmd)
                     .err()
-                    .unwrap_or_else(|| e.to_string().into());
+                    .unwrap_or_else(|| match req.cmd {
+                        HostCmd::Chat(_) => super::chats::refused(e),
+                        _ => e.to_string().into(),
+                    });
                 let _ = tx.force(protocol::reply_failure(id, Err(refusal)));
                 continue;
             }
@@ -237,10 +245,37 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 _ => {}
             }
         }
-        match req.cmd {
+        let mut cmd = req.cmd;
+        // The chats here are the owner's: a member of a crew server reaches none, whatever their role.
+        if dev.member.is_some() {
+            if matches!(cmd, HostCmd::Chat(_)) {
+                let _ = tx.force(protocol::reply_failure(id, Err(super::chats::refused("member"))));
+                continue;
+            }
+            if let HostCmd::AgentsOverview { chats, .. } = &mut cmd {
+                *chats = false;
+            }
+        }
+        match cmd {
+            // A phone is told its own scopes, so a view-only one shows no dead buttons.
+            HostCmd::Info {} => {
+                let mut info = hub.info();
+                info["scopes"] = json!(dev.scopes);
+                let _ = tx.force(protocol::reply(id, Ok(info)));
+            }
+            HostCmd::Chat(chat) if !dev.scopes.contains(&Scope::Approve) => {
+                let (hub, tx) = (hub.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let mut reply = crate::chat::handle_conn(&hub, chat, conn_id).await;
+                    if let Ok(v) = &mut reply {
+                        super::chats::hide_inputs(v);
+                    }
+                    let _ = tx.force(protocol::reply_failure(id, reply));
+                });
+            }
             // Answered here and not by `server::answer_for`, so its member is asked about here too.
             HostCmd::PtyAttach { .. }
-                if let Err(f) = crate::crew::members::authorize(&hub, conn_id, &req.cmd) =>
+                if let Err(f) = crate::crew::members::authorize(&hub, conn_id, &cmd) =>
             {
                 let _ = tx.force(protocol::reply_failure(id, Err(f)));
             }
@@ -257,7 +292,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 let _ = tx.force(protocol::reply(id, res));
             }
             HostCmd::AgentSend { .. } if raw["args"]["command_id"].is_string() => {
-                super::sends::spawn(&hub, &node, req.cmd, conn_id, id, &tx, line);
+                super::sends::spawn(&hub, &node, cmd, conn_id, id, &tx, line);
             }
             cmd => {
                 tokio::spawn(crate::care::daemon::answer_guarded(

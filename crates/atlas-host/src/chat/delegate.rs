@@ -1,0 +1,419 @@
+//! One agent's helper of any engine (`chat_delegate`): a chat of its own whose parent is the agent that asked. The
+//! parent's thread shows it as one `child` event that follows it, and its result is written to the parent once, as
+//! mail, which a restart of hostd does not lose.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use super::commands::{self, Answered, chat};
+use super::driver::{BYPASS, MANUAL, Outcome};
+use super::error::{self, fail};
+use super::overview::{self, Status};
+use super::record::{self, Record};
+use crate::engine_events::{ChildKind, ItemState, RunEvent};
+use crate::mail::Agent;
+use crate::server::Hub;
+
+/// A helper's helper's helper is the last.
+const DEPTH_MAX: u8 = 3;
+/// The most helpers of one agent that may be at work at once.
+const LIVE_MAX: usize = 8;
+
+/// What makes a chat a helper.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Delegation {
+    /// The session that asked: `chat:<conversation>` or `pane:<pane>:<engine>`.
+    pub parent: String,
+    pub client_id: String,
+    pub brief: String,
+    pub depth: u8,
+    /// What the parent could do without asking when it asked: 0 asks, 1 edits, 2 everything.
+    pub cap: u8,
+    /// How many turns of the helper have ended, and how many of them the parent heard of.
+    #[serde(default)]
+    pub ends: u32,
+    #[serde(default)]
+    reported: u32,
+    /// The parent has the result of a turn that was done: later turns are the person's own talk with the helper.
+    #[serde(default)]
+    delivered: bool,
+    /// How the last turn ended: `done`, `failed` or `cancelled`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+    /// The provider limit it waits out now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
+    /// The last state the parent's thread was given.
+    #[serde(default)]
+    told: String,
+}
+
+impl Delegation {
+    pub(super) fn ended(&mut self, outcome: &Outcome) {
+        let (word, why) = match outcome {
+            Outcome::Done => ("done", None),
+            Outcome::Stopped => ("cancelled", None),
+            Outcome::Failed(why) => ("failed", Some(why.clone())),
+        };
+        self.ends += 1;
+        self.outcome = Some(word.into());
+        self.why = why;
+        self.limit = None;
+    }
+}
+
+fn refused(code: &'static str, args: Value, why: &str) -> atlas_core::progress::Failure {
+    fail(code, args, "atlas agent ls", why.to_string())
+}
+
+/// Who asks: a proven agent, or the person, who then says for which chat.
+pub(super) enum Asker {
+    Agent(Agent),
+    Person,
+}
+
+#[derive(Debug)]
+pub(super) struct Request {
+    pub agent: String,
+    pub task: String,
+    pub name: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub worktree: bool,
+    pub client_id: String,
+    pub conversation: Option<String>,
+}
+
+struct Parent {
+    key: String,
+    cwd: PathBuf,
+    level: u8,
+    depth: u8,
+}
+
+fn parent_of(hub: &Arc<Hub>, asker: Asker, conversation: Option<String>) -> Result<Parent, atlas_core::progress::Failure> {
+    let conversation = match &asker {
+        Asker::Agent(a) => a.key.strip_prefix("chat:").map(str::to_string),
+        Asker::Person => Some(conversation.ok_or_else(|| {
+            refused(
+                error::FORBIDDEN,
+                json!({}),
+                "say which chat the helper is for (conversation)",
+            )
+        })?),
+    };
+    if let Some(conversation) = conversation {
+        let chat = chat(hub, &conversation)?;
+        let inner = chat.inner.lock();
+        let r = &inner.record;
+        return Ok(Parent {
+            key: crate::mail::chat_key(&conversation),
+            cwd: r.cwd.clone(),
+            level: crate::mail::level(&r.agent, r.mode.as_deref(), &[]),
+            depth: r.delegation.as_ref().map_or(0, |d| d.depth),
+        });
+    }
+    let Asker::Agent(agent) = asker else {
+        unreachable!("a person names a chat");
+    };
+    let (level, cwd) = crate::mail::standing(hub, &agent).ok_or_else(|| {
+        refused(error::FORBIDDEN, json!({}), "Atlas cannot tell which agent this is")
+    })?;
+    Ok(Parent {
+        key: agent.key,
+        cwd,
+        level,
+        depth: 0,
+    })
+}
+
+/// The mode of a helper that may do at most `cap`. Never left to the engine's own settings when that could be more.
+fn mode_for(engine: &str, cap: u8) -> &'static str {
+    match cap {
+        2 => BYPASS,
+        1 if engine == "claude" => "acceptEdits",
+        _ => MANUAL,
+    }
+}
+
+/// A new worktree of the project `cwd` is in.
+async fn new_worktree(hub: &Hub, cwd: &Path) -> Result<PathBuf, atlas_core::progress::Failure> {
+    let dir = hub.data_dir();
+    let bad = |why: String| refused(error::BAD_FOLDER, json!({ "cwd": cwd }), &why);
+    let root = crate::agents::place::checkout(cwd).unwrap_or_else(|| cwd.to_path_buf());
+    let main = crate::agents::place::main_checkout(&root).unwrap_or(root);
+    let project = crate::projects::entries(dir)
+        .map_err(bad)?
+        .into_iter()
+        .find(|e| Path::new(&e.root) == main)
+        .ok_or_else(|| bad("this folder is not a project Atlas knows: no worktree can be made".into()))?;
+    let made = atlas_work::worktrees::local::create(
+        dir,
+        &project.id,
+        atlas_work::worktrees::local::CreateReq::default(),
+    )
+    .await
+    .map_err(bad)?;
+    let path = made["path"]
+        .as_str()
+        .or_else(|| made["worktree"]["path"].as_str())
+        .ok_or_else(|| bad("the worktree was made without a folder".into()))?;
+    Ok(path.into())
+}
+
+/// `chat_delegate`.
+pub(super) async fn start(
+    hub: &Arc<Hub>,
+    asker: Asker,
+    ask: Request,
+) -> Answered {
+    commands::check_message(&ask.client_id, &ask.task, 0)?;
+    let parent = parent_of(hub, asker, ask.conversation.clone())?;
+    let _one = hub.chat.delegating.lock().await;
+    let mine: Vec<Record> = record::all(&hub.dir)
+        .into_iter()
+        .filter(|r| r.delegation.as_ref().is_some_and(|d| d.parent == parent.key))
+        .collect();
+    let answer = |conversation: &str, cwd: &Path, agent: &str| {
+        let key = crate::mail::chat_key(conversation);
+        let name = crate::mail::names(hub, &[(key.clone(), cwd.to_path_buf(), agent.to_string())])
+            .pop()
+            .unwrap_or_default();
+        json!({"id": key, "conversation": conversation, "name": name})
+    };
+    // Asked twice, started once.
+    if let Some(r) = mine.iter().find(|r| {
+        r.delegation
+            .as_ref()
+            .is_some_and(|d| d.client_id == ask.client_id)
+    }) {
+        return Ok(answer(&r.conversation, &r.cwd, &r.agent));
+    }
+    if parent.depth >= DEPTH_MAX {
+        return Err(refused(
+            error::HELPER_LIMIT,
+            json!({"what": "depth", "max": DEPTH_MAX}),
+            "a helper of a helper of a helper starts no more",
+        ));
+    }
+    if mine.iter().filter(|r| r.running.is_some()).count() >= LIVE_MAX {
+        return Err(refused(
+            error::HELPER_LIMIT,
+            json!({"what": "live", "max": LIVE_MAX}),
+            "this agent has as many helpers at work as it may: wait for one, or stop one",
+        ));
+    }
+    commands::startable(hub, &ask.agent)?;
+    let cwd = if ask.worktree {
+        new_worktree(hub, &parent.cwd).await?
+    } else {
+        parent.cwd.clone()
+    };
+    let conversation = commands::create(
+        hub,
+        Some(ask.agent.clone()),
+        Some(cwd.clone()),
+        None,
+        "agent:delegate",
+    )?;
+    if let Some(name) = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        super::profile::set(hub, &conversation, Some(name.into()), None, None)
+            .inspect_err(|_| record::remove(&hub.dir, &conversation))?;
+    }
+    let helper = chat(hub, &conversation)?;
+    let sent = helper.with(hub, |inner, cx, out| {
+        inner.record.mode = Some(mode_for(&ask.agent, parent.level).into());
+        if ask.model.is_some() {
+            inner.record.model = ask.model.clone();
+            inner.record.effort = None;
+        }
+        if ask.effort.is_some() {
+            inner.record.effort = ask.effort.clone();
+        }
+        inner.record.delegation = Some(Delegation {
+            parent: parent.key.clone(),
+            client_id: ask.client_id.clone(),
+            brief: ask.task.clone(),
+            depth: parent.depth + 1,
+            cap: parent.level,
+            ..Delegation::default()
+        });
+        commands::may_start(cx.hub, inner)?;
+        let message = super::driver::Message {
+            client_id: ask.client_id.clone(),
+            text: ask.task.clone(),
+            images: Vec::new(),
+            about: None,
+        };
+        inner.start_turn(cx, message, out)
+    });
+    if let Err(failure) = sent {
+        hub.chat.open.lock().remove(&conversation);
+        record::remove(&hub.dir, &conversation);
+        return Err(failure);
+    }
+    Ok(answer(&conversation, &cwd, &ask.agent))
+}
+
+/// Report what changed of the helper `conversation` to its parent, soon: the caller may hold the chat.
+pub(super) fn settle_soon(hub: &Arc<Hub>, conversation: String) {
+    let hub = hub.clone();
+    tokio::spawn(async move { settle(&hub, &conversation).await });
+}
+
+fn snapshot(hub: &Arc<Hub>, conversation: &str) -> Option<(Record, Status)> {
+    let chat = chat(hub, conversation).ok()?;
+    let inner = chat.inner.lock();
+    Some((inner.record.clone(), overview::status(&inner)))
+}
+
+/// Tell the parent what its helper `conversation` is doing, and once a turn of it ends, how it ended.
+pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
+    // A hostd that hands over or takes over tells nothing: one of the two owns the mail.
+    if hub.chat.held() {
+        return;
+    }
+    let _one = hub.chat.delegating.lock().await;
+    let Some((record, status)) = snapshot(hub, conversation) else {
+        return;
+    };
+    let Some(d) = record.delegation.clone() else {
+        return;
+    };
+    let state = match status {
+        Status::Approval | Status::Question => ItemState::Waiting,
+        Status::Working if d.limit.is_some() => ItemState::Waiting,
+        Status::Working => ItemState::Running,
+        Status::Idle => match d.outcome.as_deref() {
+            Some("done") => ItemState::Done,
+            Some("failed") => ItemState::Failed,
+            Some(_) => ItemState::Cancelled,
+            None => return,
+        },
+    };
+    let ended = matches!(
+        state,
+        ItemState::Done | ItemState::Failed | ItemState::Cancelled
+    );
+    let result = match state {
+        ItemState::Done => record.last.clone(),
+        ItemState::Failed => d.why.clone(),
+        ItemState::Waiting => d.limit.clone(),
+        _ => None,
+    };
+    let key = crate::mail::chat_key(conversation);
+    let name = crate::mail::names(
+        hub,
+        &[(key.clone(), record.cwd.clone(), record.agent.clone())],
+    )
+    .pop()
+    .unwrap_or_default();
+    let told = format!("{state:?}:{}", result.as_deref().unwrap_or_default());
+    let news = d.told != told;
+    if news && let Some(parent) = d.parent.strip_prefix("chat:").and_then(|c| chat(hub, c).ok()) {
+        let event = RunEvent::Child {
+            id: conversation.to_string(),
+            parent: None,
+            kind: ChildKind::Delegation,
+            name: name.clone(),
+            title: record.title.clone(),
+            brief: Some(d.brief.chars().take(crate::engine_events::MAX_BRIEF).collect()),
+            agent: Some(record.agent.clone()),
+            task: None,
+            state,
+            result: result.clone(),
+        };
+        let extra = Map::from_iter([("chat".to_string(), conversation.into())]);
+        parent.with(hub, |inner, cx, _| inner.emit(cx.hub, event, extra));
+    }
+    let report = ended && d.ends > d.reported && !d.delivered;
+    if report {
+        let text = match state {
+            ItemState::Done => format!(
+                "Your helper {name} ({}) finished.\n\n{}",
+                record.agent,
+                result.as_deref().unwrap_or("(it said nothing)")
+            ),
+            ItemState::Failed => format!(
+                "Your helper {name} ({}) failed: {}",
+                record.agent,
+                result.as_deref().unwrap_or("no reason was given")
+            ),
+            _ => format!("Your helper {name} ({}) was stopped.", record.agent),
+        };
+        let id = format!("delegate-{conversation}-{}", d.ends);
+        if let Err(e) = crate::mail::report(hub, (key, name), &d.parent, &id, &text) {
+            // i18n-ignore: log
+            eprintln!("atlas chat {conversation}: cannot report to the parent: {e}");
+            return;
+        }
+    }
+    if !news && !report {
+        return;
+    }
+    if let Ok(helper) = chat(hub, conversation) {
+        helper.with(hub, |inner, cx, _| {
+            if let Some(now) = &mut inner.record.delegation {
+                now.told = told;
+                if report {
+                    now.reported = d.ends;
+                    now.delivered = state == ItemState::Done;
+                }
+                inner.save(cx.hub);
+            }
+        });
+    }
+}
+
+/// The helpers of the chat `conversation`, and theirs.
+fn helpers(all: &[Record], conversation: &str) -> Vec<String> {
+    let mut parents = vec![crate::mail::chat_key(conversation)];
+    let mut out = Vec::new();
+    while let Some(parent) = parents.pop() {
+        for r in all {
+            if r.delegation.as_ref().is_some_and(|d| d.parent == parent)
+                && !out.contains(&r.conversation)
+            {
+                out.push(r.conversation.clone());
+                parents.push(crate::mail::chat_key(&r.conversation));
+            }
+        }
+    }
+    out
+}
+
+/// The parent was stopped: its helpers at work are too, and say nothing back, which would start it again.
+pub(super) fn stop_helpers(hub: &Arc<Hub>, conversation: &str, by: &str) {
+    for id in helpers(&record::all(&hub.dir), conversation) {
+        let Ok(helper) = chat(hub, &id) else { continue };
+        helper.with(hub, |inner, cx, out| {
+            if inner.record.running.is_none() && inner.record.queue.is_empty() {
+                return;
+            }
+            inner.record.paused = !inner.record.queue.is_empty();
+            if let Some(d) = &mut inner.record.delegation {
+                // Its next end is the one this stop makes.
+                d.reported = d.ends + 1;
+            }
+            inner.stop(cx, Some(by), out);
+            inner.save(cx.hub);
+        });
+    }
+}
+
+/// The helpers a hostd that is gone left unreported.
+pub(super) fn sweep(hub: &Arc<Hub>, all: &[Record]) {
+    for r in all {
+        if r.delegation
+            .as_ref()
+            .is_some_and(|d| d.ends > d.reported && !d.delivered)
+        {
+            settle_soon(hub, r.conversation.clone());
+        }
+    }
+}

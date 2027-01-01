@@ -557,8 +557,16 @@ impl AgentHub {
     }
 }
 
+/// The id of the overview row of the session `key` (`pane:<pane>:<engine>` or `chat:<conversation>`).
+pub(crate) fn row_id(key: &str) -> &str {
+    match key.strip_prefix("pane:") {
+        Some(rest) => rest.rsplit_once(':').map_or(rest, |(pane, _)| pane),
+        None => key,
+    }
+}
+
 /// The repository (its main checkout's folder) and, in a linked worktree, the worktree's folder.
-fn place_of(dir: &str) -> (Option<String>, Option<String>) {
+pub(crate) fn place_of(dir: &str) -> (Option<String>, Option<String>) {
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
     let dir = Path::new(dir);
     let Some(root) = place::checkout(dir) else {
@@ -706,6 +714,7 @@ pub(crate) async fn answer(
     }
     let agents = hub.agents.clone();
     let crew_server = hub.crew_host;
+    let shared = hub.clone();
     let done = tokio::task::spawn_blocking(move || {
         let sessions = &agents.sessions;
         match &cmd {
@@ -736,15 +745,16 @@ pub(crate) async fn answer(
                     watch.map(|_| (pane.clone(), sub.map(str::to_string), false)),
                 )
             }
-            HostCmd::AgentsOverview { rev } => (
-                Ok(overview_reply(
-                    sessions,
-                    &agents,
-                    rev.as_deref(),
-                    crew_server,
-                )),
-                None,
-            ),
+            HostCmd::AgentsOverview { rev, chats } => {
+                let rev = rev.as_deref();
+                let v = if *chats {
+                    let terminals = overview_reply(sessions, &agents, None, crew_server);
+                    crate::chat::overview::merge(&shared, terminals, rev)
+                } else {
+                    overview_reply(sessions, &agents, rev, crew_server)
+                };
+                (Ok(v), None)
+            }
             _ => (Err("not a session command".into()), None),
         }
     })

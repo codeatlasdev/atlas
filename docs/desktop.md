@@ -41,9 +41,9 @@ The release is decided the instant your fingers lift (not after a quiet gap), th
 | Open a symbol in the current editor   | ⌘⇧O       |
 | See every shortcut                    | ⌘/ or `?` |
 
-**First run.** With no projects, Atlas shows a welcome in three short beats (projects become spaces, terminals and agents per worktree, one key to go anywhere) and one action: **Add your first project**. **Or find projects on this machine** scans the usual folders. **Skip for now** closes it; it does not come back once you add a project or skip.
+**First run.** With no projects, Atlas asks two things. **Find my projects** scans the usual folders and lists what it finds (**Add a folder…** picks one yourself); then you choose the agent new chats use, among those installed. The next screen is the message box of the project. Nothing is started or written by itself. **Skip for now** closes it; it does not come back once you add a project or skip.
 
-**The tour.** After your first project, a guided tour spotlights the sidebar, spaces, header breadcrumb, the project panel, a service card and the jump palette. → or Enter next, ← back, Esc skip. Steps whose part of the screen is not visible are skipped. Run it again from ⌘⇧P → _Take the tour_ or Settings → _Help & onboarding_.
+**The tour.** A guided tour spotlights the sidebar, spaces, header breadcrumb, the project panel, a service card and the jump palette. → or Enter next, ← back, Esc skip. Steps whose part of the screen is not visible are skipped. Take it from ⌘⇧P → _Take the tour_ or Settings → _Help & onboarding_.
 
 **Files in a chat.** Drop files from anywhere on a project chat, paste them, or press the paperclip. A picture goes with the message; any other file is linked from the folder it is in and shows as its name, never its path (point at it to see the path, press it to open it). What is dropped outside a chat still opens in Atlas. In a chat that runs on another computer, and with a crewmate, only pictures can be sent. A picture on this computer that an agent shows is drawn in the answer; one from the web is a link, and is not loaded.
 
@@ -576,7 +576,7 @@ atlas app debug state                         # projects + service states, workt
 atlas app debug logs [--level csp|error|warn] [--since N]   # console, uncaught errors, CSP violations
 atlas app debug eval 'document.title'         # expression, or a body with `return`; awaits promises
 atlas app debug shot x.png [--selector css | --rect x,y,w,h | --full | --window]
-atlas app debug record x.mov --seconds 5 | --until '[data-testid="welcome-up"]' [--fps 30]
+atlas app debug record x.mov --seconds 5 | --until '[data-testid="welcome-agent"]' [--fps 30]
 atlas app debug wait '.ready' [--timeout ms] | wait 'window.__atlas.ws.loaded' --expr
 atlas app debug click 'button.go' | type 'input' 'text' [--delay ms]
 atlas app debug resize 1100 720                # main window, logical px (320..5120); prints the page view size

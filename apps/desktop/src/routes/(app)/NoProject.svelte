@@ -7,7 +7,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 
 	// The standing state is a fresh start: after "Skip for now" the flow sits at `done`, which renders no steps,
-	// and the pane showed a bare globe with nothing to click (Windows first-run pass, 1.5.0-alpha.24).
+	// and the pane had nothing to click (Windows first-run pass, 1.5.0-alpha.24).
 	$effect(() => {
 		if (showStanding(onboarding.state, onboarding.ready, store.projects.length) && welcome.phase === "done")
 			welcome.reset();
@@ -27,8 +27,10 @@
 	{:else if store.projects.length === 0}
 		<!-- First run: the full-window overlay owns the screen; this pane waits for it to be over. -->
 		{#if showStanding(onboarding.state, onboarding.ready, store.projects.length)}
-			<!-- Only a machine with no project draws the globe: it is not in the first load of everyone else. -->
-			<Lazy load={() => import("#lib/onboarding/Hero.svelte")} props={{ onfinish: () => welcome.reset() }} />
+			<Lazy
+				load={() => import("#lib/onboarding/Welcome.svelte")}
+				props={{ onfinish: () => welcome.reset() }}
+			/>
 		{:else if showFirstProject(onboarding.state, onboarding.ready, store.projects.length, onboarding.firstRun)}
 			<!-- No overlay and no Hero (agent instances, a dismissed welcome): never a blank pane for a new user. -->
 			<Lazy load={() => import("./NoProjectState.svelte")} props={{ first: true }} />

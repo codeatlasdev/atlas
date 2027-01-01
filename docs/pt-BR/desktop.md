@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "dfdfc8508077f44cfa8720e1b3efb4180c4b4566"
+source_sha: "ce7d3704d3edce6b8cda96cefcf8d417b697667f"
 translation: machine
 ---
 
@@ -43,9 +43,9 @@ A soltura se decide no instante em que os dedos saem (não depois de uma pausa),
 | Abrir um símbolo no editor atual      | ⌘⇧O       |
 | Ver todos os atalhos                  | ⌘/ ou `?` |
 
-**Primeira execução.** Sem projetos, o Atlas mostra uma boas-vindas em três passos curtos (projetos viram espaços, terminais e agentes por worktree, uma tecla para ir a qualquer lugar) e uma ação: **Adicione seu primeiro projeto**. **Encontrar projetos nesta máquina** varre as pastas de costume. **Pular por enquanto** fecha a tela; ela não volta depois que você adiciona um projeto ou pula.
+**Primeira execução.** Sem projetos, o Atlas pergunta duas coisas. **Encontrar meus projetos** varre as pastas de costume e lista o que achou (**Adicionar uma pasta…** deixa você escolher uma); depois você escolhe, entre os agentes instalados, o que as novas conversas usam. A tela seguinte é a caixa de mensagem do projeto. Nada é iniciado nem gravado sozinho. **Pular por enquanto** fecha a tela; ela não volta depois que você adiciona um projeto ou pula.
 
-**O tour.** Depois do primeiro projeto, um tour guiado destaca a barra lateral, os espaços, o breadcrumb do cabeçalho, o painel do projeto, um card de serviço e a paleta de busca. →/Enter avança, ← volta, ⎋ pula. Passos cuja parte da tela não está visível são ignorados. Rode o tour de novo com ⌘⇧P → _Fazer o tour_ ou em Configurações → _Ajuda e primeiros passos_.
+**O tour.** Um tour guiado destaca a barra lateral, os espaços, o breadcrumb do cabeçalho, o painel do projeto, um card de serviço e a paleta de busca. →/Enter avança, ← volta, ⎋ pula. Passos cuja parte da tela não está visível são ignorados. Faça o tour com ⌘⇧P → _Fazer o tour_ ou em Configurações → _Ajuda e primeiros passos_.
 
 **Arquivos em um chat.** Solte arquivos de qualquer lugar em um chat de projeto, cole ou use o clipe de papel. Uma imagem vai junto com a mensagem; qualquer outro arquivo é vinculado da pasta onde está e aparece pelo nome, nunca pelo caminho (aponte para ver o caminho, clique para abrir). O que é solto fora de um chat continua abrindo no Atlas. Em um chat que roda em outro computador, e com um crewmate, só é possível enviar imagens. Uma imagem deste computador que um agente mostra é desenhada na resposta; uma da web é um link e não é carregada.
 
@@ -578,7 +578,7 @@ atlas app debug state                         # projetos + estados dos serviços
 atlas app debug logs [--level csp|error|warn] [--since N]   # console, erros não tratados, violações de CSP
 atlas app debug eval 'document.title'         # uma expressão, ou um corpo com `return`; aguarda promises
 atlas app debug shot x.png [--selector css | --rect x,y,w,h | --full | --window]
-atlas app debug record x.mov --seconds 5 | --until '[data-testid="welcome-up"]' [--fps 30]
+atlas app debug record x.mov --seconds 5 | --until '[data-testid="welcome-agent"]' [--fps 30]
 atlas app debug wait '.ready' [--timeout ms] | wait 'window.__atlas.ws.loaded' --expr
 atlas app debug click 'button.go' | type 'input' 'text' [--delay ms]
 atlas app debug resize 1100 720                # janela principal, px lógicos (320..5120); imprime o tamanho da view da página

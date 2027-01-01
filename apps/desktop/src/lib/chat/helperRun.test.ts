@@ -44,3 +44,12 @@ test("its result is said once, and a failure is its reason", () => {
 	const failed = blocks(helperRun(turns(child("a", "failed", { result: "No access" })), "a", "omp"));
 	expect(failed.find((b) => b.kind === "error").error.title).toBe("No access");
 });
+
+test("the call that started a helper is the helper's row, whatever the engine names the helper", () => {
+	const [{ turn }] = turns(
+		{ type: "tool_started", call_id: "call1", tool: "task", summary: "" },
+		child("Reader", "running", { parent: "call1" }),
+		{ type: "tool_ended", call_id: "call1", tool: "task", ok: true },
+	);
+	expect(viewTurn(turn, { id: "t" }).blocks.map((b) => b.kind)).toEqual(["child"]);
+});

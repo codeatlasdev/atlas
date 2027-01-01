@@ -15,5 +15,6 @@
 		}
 	],
 	"chat_queue_going": "Reaches the agent at its next step",
+	"chat_queue_resume_hint": "Enter sends what waits",
 	"chat_queue_title": "Messages the agent has not read"
 }

@@ -21,6 +21,7 @@
 	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
 	import Dock, { type Decisions } from "./Dock.svelte";
+	import { isLoose, pastOf, writes } from "./composer.ts";
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
@@ -133,6 +134,9 @@
 		void box?.link([e.dataTransfer!.getData(PATH_TYPE)], true).then(() => box?.focus());
 	}
 
+	/** Typed or pasted with the focus on the conversation: it is for the box, which takes the key that is under way. */
+	const forBox = (e: Event) => takes() && isLoose(e.target);
+
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
 	const pictures = $derived(viewing === undefined ? [] : conversationPictures(turns));
@@ -238,6 +242,8 @@
 	{ondragover}
 	{ondragleave}
 	{ondrop}
+	onkeydown={(e) => forBox(e) && writes(e) && box?.focus()}
+	onpaste={(e) => forBox(e) && box?.paste(e)}
 	{@attach taker}
 >
 	{#if over}
@@ -290,6 +296,7 @@
 			<Composer
 				bind:this={box}
 				{...composer}
+				past={() => pastOf(turns)}
 				onfile={files?.openAny}
 				onsend={send}
 				onsendnow={composer.onsendnow &&

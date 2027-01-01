@@ -99,6 +99,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 
 // Imported after the mock: a static import would bind the real Tauri API first.
+const { m } = await import("#lib/i18n/m.ts");
 const ChatTab = (await import("./ChatTab.svelte")).default;
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { hostHealth } = await import("#lib/hostHealth.svelte.ts");
@@ -602,4 +603,68 @@ test("a conversation that could not be opened says so, takes no message, and ope
 	await until(() => !target.textContent.includes("Could not open"), "the conversation");
 	press("Enter");
 	await until(() => sentTexts().length, "the message");
+});
+
+// The box, 2026-12-31: what a person does without waiting for it.
+test("Enter while a dropped picture is still being read sends both together, once", async () => {
+	disk = { "/tmp/shot.png": PNG };
+	await open(done);
+	const { box, write, press } = boxOf();
+	copied = ["/tmp/shot.png"];
+	write("look at this");
+	paste(box, "shot.png", [new File([PNG], "shot.png", { type: "image/png" })]);
+	press("Enter");
+	expect(sentTexts()).toEqual([]);
+	await until(() => sentTexts().length, "the message");
+	expect(sentTexts()).toEqual([["look at this", [{ mime: "image/png", hash: "h1" }]]]);
+	expect([box.value, target.querySelector(".thumb")]).toEqual(["", null]);
+});
+
+test("the up arrow brings back what was said in this conversation, also after the tab was opened again", async () => {
+	await open([
+		...done,
+		line(3, "u", { type: "phase", phase: "running" }, { prompt: { client_id: "u", text: "second" } }),
+		line(4, "u", { type: "phase", phase: "done" }),
+	]);
+	const { box, press } = boxOf();
+	press("ArrowUp");
+	expect(box.value).toBe("second");
+	press("ArrowUp");
+	expect(box.value).toBe("go");
+	press("ArrowDown");
+	press("ArrowDown");
+	expect(box.value).toBe("");
+});
+
+test("typing or pasting with the focus on the conversation writes in the box; a shortcut or a button does not", async () => {
+	await open(done);
+	const { box } = boxOf();
+	const chat = target.querySelector("[data-chat]");
+	const key = (on, init) =>
+		on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+	chat.focus();
+	key(chat, { key: "c", metaKey: true });
+	key(chat, { key: " " });
+	expect(document.activeElement).toBe(chat);
+	const press = target.querySelector(".composer button");
+	press.focus();
+	key(press, { key: "a" });
+	expect(document.activeElement).toBe(press);
+	chat.focus();
+	key(chat, { key: "a" });
+	expect(document.activeElement).toBe(box);
+	chat.focus();
+	paste(chat, "pasted words");
+	await until(() => box.value === "pasted words", "the words");
+});
+
+test("Enter in an empty box sends what waits after a stop, and the line under it says so", async () => {
+	const waits = { items: [{ client_id: "q", text: "then this" }], paused: true };
+	await open([...done, line(3, "", { type: "notice", code: "queue", params: {} }, { queue: waits })]);
+	const { press } = boxOf();
+	expect(target.querySelector(".under").textContent).toContain(m.chat_queue_resume_hint());
+	press("Enter");
+	await until(() => calls.some((c) => c[0] === "chat_queue"), "the queue");
+	expect(calls.find((c) => c[0] === "chat_queue")[1].op).toEqual({ do: "resume" });
+	expect(sentTexts()).toEqual([]);
 });

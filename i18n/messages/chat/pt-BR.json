@@ -196,6 +196,7 @@
 	"chat_send_hint": "Enter envia",
 	"chat_send_now": "Enviar agora",
 	"chat_send_queues": "Enter põe na fila, depois desta resposta",
+	"chat_send_reading": "Lendo o arquivo. Sua mensagem vai junto com ele.",
 	"chat_sent_failed": "Não enviada",
 	"chat_sent_queued": "Na fila, lida em seguida",
 	"chat_sent_sending": "Enviando",

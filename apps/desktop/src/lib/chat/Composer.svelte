@@ -85,6 +85,7 @@
 		says,
 		busy,
 		onescape,
+		past,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -150,6 +151,8 @@
 		busy?: string | undefined;
 		/** Closes what the place has open over the box; `false`: nothing is, and Escape stops the turn. */
 		onescape?: (() => boolean) | undefined;
+		/** What was said in the conversation, newest first: the up arrow goes through it. */
+		past?: (() => string[]) | undefined;
 	} = $props();
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
@@ -171,6 +174,9 @@
 	let dismissed = $state("");
 	let history: string[] = [];
 	let recalled = -1;
+	/** Files being read into the box, and the Enter that waits for them. */
+	let reading = $state(0);
+	let asked = $state<{ of: string; queued: boolean }>();
 	let gone = false;
 	onDestroy(() => (gone = true));
 	const listId = $props.id();
@@ -215,7 +221,16 @@
 	);
 	/** Atlas's own command, written whole: it is done here and now, and nothing is sent. */
 	const mine = $derived(images.length || linked.length ? undefined : ownIn(text, own));
-	const said = $derived(mine?.own.says ?? says?.(whole, images.length));
+	const empty = $derived(!text.trim() && !images.length && !linked.length);
+	/** What waits since a stop or a failure: Enter on nothing written lets it go. */
+	const resumes = $derived(
+		empty && paused && !working && !answering && !blocked && !!onresume && queue.length > 0,
+	);
+	const said = $derived(
+		mine?.own.says ??
+			says?.(whole, images.length) ??
+			(asked?.of === key ? m.chat_send_reading() : resumes ? m.chat_queue_resume_hint() : undefined),
+	);
 	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
 	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
@@ -289,7 +304,24 @@
 		void put(next.text, next.cursor);
 	}
 
+	/** Reads files into the box. An Enter pressed meanwhile sends once they are in, not if one could not be taken. */
+	async function reads<T>(work: () => Promise<T>): Promise<T> {
+		const held = images.length + linked.length;
+		reading++;
+		try {
+			return await work();
+		} finally {
+			if (!--reading && asked) {
+				const { of, queued } = asked;
+				asked = undefined;
+				if (!gone && of === key && images.length + linked.length > held) void send(queued);
+			}
+		}
+	}
+
 	async function send(queued = false) {
+		if (reading && !blocked?.readOnly && !blocked?.held) return void (asked = { of: key, queued });
+		if (resumes) return onresume!();
 		if (!ready) return;
 		if (mine) {
 			const { own, words } = mine;
@@ -299,7 +331,7 @@
 		}
 		const deliver = steers && !queued ? onsteer! : onsend;
 		const [of, sent, pictures] = [key, withFiles(text.trim(), linked), images];
-		history = pushHistory(history, sent);
+		if (sent) history = pushHistory(history, sent);
 		recalled = -1;
 		((text = ""), (images = []), (linked = []));
 		try {
@@ -311,7 +343,8 @@
 	}
 
 	/** Pictures dropped, pasted or taken from the conversation. */
-	export async function attach(list: Iterable<File> | null | undefined) {
+	export const attach = (list: Iterable<File> | null | undefined) => reads(() => attached(list));
+	async function attached(list: Iterable<File> | null | undefined) {
 		const picked = [...(list ?? [])];
 		if (!picked.length) return;
 		if (!takesPictures) return void toast.error(m.chat_no_pictures());
@@ -329,12 +362,13 @@
 	 * Files by their path, from any folder: a picture goes with the message, anything else is linked where it is.
 	 * `there`: the path is one of the conversation's own computer.
 	 */
-	export async function link(paths: readonly string[], there = false) {
+	export const link = (paths: readonly string[], there = false) => reads(() => linkedTo(paths, there));
+	async function linkedTo(paths: readonly string[], there: boolean) {
 		const of = key;
 		const read = await Promise.all(
 			paths.map(async (path) => ({ path, picture: takesPictures ? await pictureAt(path) : undefined })),
 		);
-		await attach(read.flatMap((r) => r.picture ?? []));
+		await attached(read.flatMap((r) => r.picture ?? []));
 		const others = read.filter((r) => !r.picture).map((r) => r.path);
 		if (!others.length) return;
 		if (nolinks && !there) return void toast.error(nolinks);
@@ -367,13 +401,28 @@
 			// adds the files' names or paths, which are never wanted as words.
 			if (words.trim() && !files.some((f) => f.name && words.includes(f.name))) return;
 			e.preventDefault();
-			void clipboardFiles().then((paths) => (paths.length ? link(paths) : attach(files)));
+			void reads(async () => {
+				const paths = await clipboardFiles();
+				await (paths.length ? linkedTo(paths, false) : attached(files));
+			});
 			return;
 		}
 		const paths = nolinks ? [] : pastedPaths(words);
 		if (!paths.length) return;
 		e.preventDefault();
-		void Promise.all(paths.map(exists)).then((there) => (there.every(Boolean) ? link(paths) : insert(words)));
+		void reads(async () => {
+			const there = await Promise.all(paths.map(exists));
+			if (there.every(Boolean)) await linkedTo(paths, false);
+			else insert(words);
+		});
+	}
+	/** Pasted outside the box, and meant for it. */
+	export function paste(e: ClipboardEvent) {
+		box?.focus();
+		onpaste(e);
+		if (e.defaultPrevented) return;
+		e.preventDefault();
+		insert(e.clipboardData?.getData("text/plain") ?? "");
 	}
 
 	/** A message sent before, as it was: its files are chips again. */
@@ -449,7 +498,9 @@
 		} else if (e.key === "Escape" && working && onstop) {
 			e.preventDefault();
 			onstop();
-		} else if (e.key === "ArrowUp" && (text === "" || recalled >= 0) && recalled + 1 < history.length) {
+		} else if (e.key === "ArrowUp" && (recalled >= 0 || empty)) {
+			if (recalled < 0) history = [...new Set([...history, ...(past?.() ?? [])])].filter(Boolean);
+			if (recalled + 1 >= history.length) return;
 			e.preventDefault();
 			recall(history[++recalled]!);
 		} else if (e.key === "ArrowDown" && recalled >= 0) {
@@ -546,6 +597,7 @@
 				oninput={() => {
 					// Edited, it is a draft again and not a message recalled.
 					recalled = -1;
+					asked = undefined;
 					writing = true;
 					look();
 					oninput?.(box!.value);

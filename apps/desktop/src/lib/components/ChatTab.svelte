@@ -524,6 +524,7 @@
 				actions={{
 					openChild: (child) => (opened = child.id),
 					retry: (turn) => void c.retry(turn),
+					edit: (turn) => void c.takeBack(turn).then((back) => back && chat?.write(back.text, back.images)),
 					continue: () => void c.send(m.common_action_continue()),
 					terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 					trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),

@@ -113,6 +113,7 @@
 	"chat_send_hint": "Under the message box",
 	"chat_send_now": "Steers the running turn with a queued message",
 	"chat_send_queues": "Under the message box while the agent works",
+	"chat_send_reading": "Under the message box: Enter was pressed while an attached file is still being read; the message is sent as soon as it is",
 	"chat_sent_failed": "Under a message that failed",
 	"chat_sent_queued": "Under a message the agent has not read",
 	"chat_sent_sending": "Under a message on its way",

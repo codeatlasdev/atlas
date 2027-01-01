@@ -196,6 +196,7 @@
 	"chat_send_hint": "Enter sends",
 	"chat_send_now": "Send now",
 	"chat_send_queues": "Enter puts it in the queue, after this answer",
+	"chat_send_reading": "Reading the file. Your message goes with it.",
 	"chat_sent_failed": "Not sent",
 	"chat_sent_queued": "Queued, read next",
 	"chat_sent_sending": "Sending",

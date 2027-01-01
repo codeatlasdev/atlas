@@ -485,6 +485,8 @@
 	}
 	.folders {
 		flex: none;
+		display: flex;
+		flex-direction: column;
 	}
 	/* Dropped here, a thing leaves its folder: a little room under the last row takes it. */
 	.unfiled {

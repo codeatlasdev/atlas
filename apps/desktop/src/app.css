@@ -575,11 +575,12 @@ html[data-resting] *::after {
 .ca-floating {
 	--ca-radius-lg: 14px;
 }
-.ca-btn--outlined:not(:disabled, [aria-disabled="true"]) {
-	box-shadow: inset 0 1px 0 var(--atlas-light);
-}
-.ca-btn--outlined:not(:disabled, [aria-disabled="true"], :hover, :active) {
-	background: var(--atlas-glass);
+/* In the kit's layer and one class stronger than its resting look, so its own hover, press and disabled still decide. */
+@layer ca.components {
+	.ca-btn.ca-btn--outlined {
+		background: var(--atlas-glass);
+		box-shadow: inset 0 1px 0 var(--atlas-light);
+	}
 }
 .ca-btn--danger.ca-btn--outlined {
 	border-color: color-mix(in srgb, var(--ca-semantic-error) 24%, transparent);

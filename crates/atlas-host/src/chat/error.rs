@@ -126,6 +126,10 @@ pub(crate) fn samples() -> Vec<Coded> {
         UPGRADING,
         BAD_ANSWER,
         BAD_UPLOAD,
+        BAD_PROFILE,
+        BAD_FILE,
+        HELPER_LIMIT,
+        NO_CREW,
     ]
     .map(|code| {
         let args = json!({"agent": "codex", "root": "/work/shop"});

@@ -51,6 +51,10 @@
 		"hostd.request_too_large",
 		"chat.bad_answer",
 		"chat.bad_upload",
+		"chat.bad_profile",
+		"chat.bad_file",
+		"chat.helper_limit",
+		"chat.crew_off",
 		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
@@ -1020,6 +1024,42 @@
 				"root": "/work/shop"
 			},
 			"code": "chat.bad_upload",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.bad_profile",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.bad_file",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.helper_limit",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.crew_off",
 			"message": "a chat failed"
 		},
 		{

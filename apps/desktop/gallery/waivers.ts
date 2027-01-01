@@ -59,6 +59,13 @@ export const WAIVERS: Waiver[] = [
 		reason: "a product name, the same in every language",
 	},
 	{
+		scene: "notices-deck",
+		rule: "way-out",
+		file: "",
+		reason:
+			"the scene is toasts alone, which the runner leaves out of what can be pressed: each has its close button",
+	},
+	{
 		scene: "code-invite",
 		rule: "moved",
 		file: "InviteDialog.svelte",

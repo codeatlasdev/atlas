@@ -1574,7 +1574,10 @@ fn fake_desktop(socket: &Path, reply: Value) -> std::sync::Arc<parking_lot::Mute
 
 /// A project with one worktree in a hostd dir; returns (project id, worktree id, worktree path).
 #[cfg(unix)]
-async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, std::path::PathBuf) {
+pub(crate) async fn project_with_worktree(
+    hostd: &Path,
+    repo: &Path,
+) -> (String, String, std::path::PathBuf) {
     let git = |dir: &Path, args: &[&str]| {
         let o = std::process::Command::new("git")
             .arg("-C")

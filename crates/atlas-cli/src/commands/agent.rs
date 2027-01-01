@@ -152,7 +152,11 @@ impl Refused {
             return Self::new("mail.failed", &e.to_string(), "atlas hostd --reconcile");
         };
         if c.code.starts_with("chat.") {
-            let next = c.args.get("next").and_then(Value::as_str).unwrap_or("atlas agent ls");
+            let next = c
+                .args
+                .get("next")
+                .and_then(Value::as_str)
+                .unwrap_or("atlas agent ls");
             let mut refused = Self::new("chat.refused", &c.message, next);
             refused.reason = c.code.to_string();
             return refused;

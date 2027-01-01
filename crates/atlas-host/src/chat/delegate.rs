@@ -96,7 +96,11 @@ struct Parent {
     depth: u8,
 }
 
-fn parent_of(hub: &Arc<Hub>, asker: Asker, conversation: Option<String>) -> Result<Parent, atlas_core::progress::Failure> {
+fn parent_of(
+    hub: &Arc<Hub>,
+    asker: Asker,
+    conversation: Option<String>,
+) -> Result<Parent, atlas_core::progress::Failure> {
     let conversation = match &asker {
         Asker::Agent(a) => a.key.strip_prefix("chat:").map(str::to_string),
         Asker::Person => Some(conversation.ok_or_else(|| {
@@ -122,7 +126,11 @@ fn parent_of(hub: &Arc<Hub>, asker: Asker, conversation: Option<String>) -> Resu
         unreachable!("a person names a chat");
     };
     let (level, cwd) = crate::mail::standing(hub, &agent).ok_or_else(|| {
-        refused(error::FORBIDDEN, json!({}), "Atlas cannot tell which agent this is")
+        refused(
+            error::FORBIDDEN,
+            json!({}),
+            "Atlas cannot tell which agent this is",
+        )
     })?;
     Ok(Parent {
         key: agent.key,
@@ -151,7 +159,9 @@ async fn new_worktree(hub: &Hub, cwd: &Path) -> Result<PathBuf, atlas_core::prog
         .map_err(bad)?
         .into_iter()
         .find(|e| Path::new(&e.root) == main)
-        .ok_or_else(|| bad("this folder is not a project Atlas knows: no worktree can be made".into()))?;
+        .ok_or_else(|| {
+            bad("this folder is not a project Atlas knows: no worktree can be made".into())
+        })?;
     let made = atlas_work::worktrees::local::create(
         dir,
         &project.id,
@@ -167,17 +177,17 @@ async fn new_worktree(hub: &Hub, cwd: &Path) -> Result<PathBuf, atlas_core::prog
 }
 
 /// `chat_delegate`.
-pub(super) async fn start(
-    hub: &Arc<Hub>,
-    asker: Asker,
-    ask: Request,
-) -> Answered {
+pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answered {
     commands::check_message(&ask.client_id, &ask.task, 0)?;
     let parent = parent_of(hub, asker, ask.conversation.clone())?;
     let _one = hub.chat.delegating.lock().await;
     let mine: Vec<Record> = record::all(&hub.dir)
         .into_iter()
-        .filter(|r| r.delegation.as_ref().is_some_and(|d| d.parent == parent.key))
+        .filter(|r| {
+            r.delegation
+                .as_ref()
+                .is_some_and(|d| d.parent == parent.key)
+        })
         .collect();
     let answer = |conversation: &str, cwd: &Path, agent: &str| {
         let key = crate::mail::chat_key(conversation);
@@ -315,14 +325,24 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     .unwrap_or_default();
     let told = format!("{state:?}:{}", result.as_deref().unwrap_or_default());
     let news = d.told != told;
-    if news && let Some(parent) = d.parent.strip_prefix("chat:").and_then(|c| chat(hub, c).ok()) {
+    if news
+        && let Some(parent) = d
+            .parent
+            .strip_prefix("chat:")
+            .and_then(|c| chat(hub, c).ok())
+    {
         let event = RunEvent::Child {
             id: conversation.to_string(),
             parent: None,
             kind: ChildKind::Delegation,
             name: name.clone(),
             title: record.title.clone(),
-            brief: Some(d.brief.chars().take(crate::engine_events::MAX_BRIEF).collect()),
+            brief: Some(
+                d.brief
+                    .chars()
+                    .take(crate::engine_events::MAX_BRIEF)
+                    .collect(),
+            ),
             agent: Some(record.agent.clone()),
             task: None,
             state,

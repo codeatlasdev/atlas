@@ -611,7 +611,8 @@ fn redact(v: &mut Value) {
                 match (k.as_str(), &*x) {
                     ("data", Value::String(d)) => *x = json!(format!("<{} bytes base64>", d.len())),
                     (
-                        "text" | "message" | "title" | "body" | "value" | "instructions" | "task" | "question",
+                        "text" | "message" | "title" | "body" | "value" | "instructions" | "task"
+                        | "question",
                         Value::String(t),
                     ) => {
                         *x = json!(format!("<{} chars>", t.chars().count()));

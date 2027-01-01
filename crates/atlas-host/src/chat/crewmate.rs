@@ -35,7 +35,11 @@ pub(super) fn make(hub: &Arc<Hub>, conversation: &str, ask: Request, origin: &st
     if !["claude", "codex", "omp", "opencode"].contains(&record.agent.as_str()) {
         return Err(error::unsupported(&record.agent, "become a crewmate"));
     }
-    let profile = record.profile.as_ref().map(|p| p.wire()).unwrap_or_default();
+    let profile = record
+        .profile
+        .as_ref()
+        .map(|p| p.wire())
+        .unwrap_or_default();
     let instructions = profile["instructions"].as_str();
     let role = [ask.role.as_deref(), instructions]
         .into_iter()

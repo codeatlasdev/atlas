@@ -15,8 +15,8 @@ use super::session::{Bins, Chat, Inner, STOP_GRACE};
 use super::terminal::{release, take_back};
 use super::trust;
 use super::{
-    Answer, Cmd, QueueOp, aside, crewmate, delegate, feed, handoff, lifecycle, menu, midway, models,
-    profile, sessions, upload,
+    Answer, Cmd, QueueOp, aside, crewmate, delegate, feed, handoff, lifecycle, menu, midway,
+    models, profile, sessions, upload,
 };
 use crate::server::Hub;
 use atlas_core::progress::Failure;
@@ -296,7 +296,11 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
                 Some(project) if cwd.is_none() && conversation.is_none() => {
                     Some(folder_of(hub, &project, worktree.as_deref()).await?)
                 }
-                Some(_) => return Err(bad_project("say the chat, a folder or a project, one of them")),
+                Some(_) => {
+                    return Err(bad_project(
+                        "say the chat, a folder or a project, one of them",
+                    ));
+                }
                 None => cwd,
             };
             open_blocking(hub, conversation, agent, cwd, session_id, peek, origin).await
@@ -369,7 +373,13 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             limit,
         } => {
             let paged = before.is_some() || limit.is_some() || origin.starts_with("phone:");
-            since(hub, &conversation, r#gen, seq, paged.then_some((before, limit)))
+            since(
+                hub,
+                &conversation,
+                r#gen,
+                seq,
+                paged.then_some((before, limit)),
+            )
         }
         Cmd::ChatFilePut {
             conversation,

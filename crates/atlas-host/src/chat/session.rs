@@ -347,7 +347,9 @@ impl Inner {
             self.emit(hub, phase, prompt);
         }
         if let Some(d) = &mut self.record.delegation {
-            d.ended(&Outcome::Failed("Atlas was restarted while it worked".into()));
+            d.ended(&Outcome::Failed(
+                "Atlas was restarted while it worked".into(),
+            ));
         }
         self.say(hub, "session_restarted", &[], Map::new());
         // What the engine asked died with it.

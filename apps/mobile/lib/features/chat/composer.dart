@@ -321,6 +321,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       context,
       photos: spec.photos,
       files: spec.files,
+      note: spec.files && spec.noFiles == null && spec.noAttach == null
+          ? context.l10n.mobile_chat_attach_limit(
+              spec.maxFiles,
+              spec.maxFileBytes ~/ (1024 * 1024),
+            )
+          : null,
       more: _more(),
     );
     if (source == null || !mounted) return;
@@ -333,6 +339,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       _outbox,
       _files,
       maxPictures: spec.maxPictures,
+      maxPictureBytes: spec.maxPictureBytes,
       maxBytes: spec.maxFileBytes,
       max: spec.maxFiles,
       noFiles: spec.noFiles,
@@ -578,8 +585,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
   Widget _row(BuildContext context, TextEditingValue value) {
     final l = context.l10n;
     final ready =
-        spec.enabled &&
-        (value.text.trim().isNotEmpty || !spec.needsText && _files.isNotEmpty);
+        spec.enabled && (value.text.trim().isNotEmpty || _files.isNotEmpty);
     final send = spec.steer
         ? l.mobile_agents_chat_chat_composer_steer
         : l.mobile_agents_chat_chat_composer_send_message;

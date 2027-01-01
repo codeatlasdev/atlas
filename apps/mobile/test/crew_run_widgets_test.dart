@@ -18,6 +18,8 @@ import 'package:atlas_mobile/features/crew/run/crew_run_strip.dart';
 import 'support/demo_harness.dart';
 import 'support/golden_frame.dart';
 
+import 'support/fonts.dart';
+
 // The tool rows, the attention list and the working strip as a person sees them (N2, #696), drawn from the payloads
 // hostd's own serializer wrote (testdata/crew/crew_run_*.json, crew_attention_*.json), never from hand-made ones.
 List<dynamic> list(String name) =>
@@ -57,6 +59,7 @@ Widget scaffold(Widget child, {List<Override> overrides = const []}) =>
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets(
     'a headless claude task shows a row per call with status and time',
     (t) async {

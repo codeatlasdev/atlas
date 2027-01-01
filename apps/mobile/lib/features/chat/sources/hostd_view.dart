@@ -192,6 +192,13 @@ extension _HostdView on HostdChatSource {
               .where((a) => a.question && !a.questions.any((q) => q.secret))
               .firstOrNull
         : null;
+    // A call waits and no question: a written yes is the answer to it, never a message left behind it.
+    final held = asked == null && canApprove && !released
+        ? [
+            for (final a in state.asks.values)
+              if (!a.question) a,
+          ]
+        : const <ChatAsk>[];
     return ComposerSpec(
       enabled: canAct && !released,
       voice: true,
@@ -199,9 +206,13 @@ extension _HostdView on HostdChatSource {
       note: canAct ? null : l.mobile_chat_view_only,
       photos: caps.images,
       files: true,
+      maxFiles: (host?.limits ?? const HostLimits()).files,
+      maxFileBytes: (host?.limits ?? const HostLimits()).fileBytes,
       steer: asked == null && running && caps.steer,
-      onAnswer: asked == null
+      onAnswer: asked == null && held.isEmpty
           ? null
+          : asked == null
+          ? (text) => _written(l, held, text, steer: running && caps.steer)
           : (text) async {
               final answers = answersOf(asked, _chosen, text);
               return answers != null &&
@@ -227,5 +238,58 @@ extension _HostdView on HostdChatSource {
       onStop: running && canAct ? () => _call('chat_stop', const {}) : null,
       onCommands: canAct && !released ? _commands : null,
     );
+  }
+
+  /// How old what is on screen is.
+  Widget _banner(
+    AppLocalizations l, {
+    required bool away,
+    required bool connected,
+  }) => away
+      ? StaleLine(l.mobile_chat_away_banner(device.name))
+      : !connected
+      ? StaleLine(l.mobile_agents_tab_reconnecting(device.name))
+      : _feed.error != null && _feed.loaded
+      ? StaleLine(l.mobile_agents_tab_not_updated, onRetry: _feed.load)
+      : const SizedBox.shrink();
+
+  /// What the person said at the head of a turn.
+  List<Widget> _said(
+    BuildContext context,
+    ChatTurn t,
+    Said prompt, {
+    required bool running,
+  }) {
+    final c = AtlasColors.of(context);
+    final small = Theme.of(context).textTheme.bodySmall!;
+    final said = cutFiles(prompt.text);
+    return [
+      if (said.text.isNotEmpty) UserBubble(said.text),
+      if (said.files.isNotEmpty)
+        Text(
+          said.files.join(', '),
+          textAlign: TextAlign.end,
+          style: small.copyWith(color: c.muted),
+        ),
+      if (prompt.pictures.isNotEmpty)
+        Align(
+          alignment: Alignment.centerRight,
+          child: _thumbs(prompt.pictures, end: true),
+        ),
+      if (_feed.state.sends[prompt.clientId] case final send?
+          // Read, and nothing came yet: "got it".
+          when send != 'read' || running && t.run.items.isEmpty)
+        Text(
+          switch (send) {
+            'accepted' => context.l10n.mobile_chat_send_accepted,
+            'read' => context.l10n.mobile_chat_send_got,
+            'unknown' => context.l10n.mobile_chat_send_unconfirmed,
+            _ => context.l10n.mobile_chat_send_not_taken,
+          },
+          textAlign: TextAlign.end,
+          style: small.copyWith(color: c.muted),
+        ),
+      const SizedBox(height: Space.sm),
+    ];
   }
 }

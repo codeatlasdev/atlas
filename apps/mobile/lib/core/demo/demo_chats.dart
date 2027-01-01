@@ -178,6 +178,10 @@ class DemoChats {
     }
     if (cmd == 'push_wants') return const DemoReply(data: <String, Object?>{});
     if (!cmd.startsWith('chat_')) return null;
+    // The demo computer keeps no session files of its own.
+    if (cmd == 'chat_sessions') {
+      return const DemoReply(data: {'sessions': <Object>[]});
+    }
     if (cmd == 'chat_list') {
       return DemoReply(
         data: {

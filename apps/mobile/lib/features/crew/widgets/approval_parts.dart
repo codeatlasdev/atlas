@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/chat/approval_title.dart';
+import 'package:atlas_mobile/features/chat/risk_lines.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -151,7 +152,16 @@ class ApprovalInputPreview extends StatelessWidget {
       // Every argument, in a box that scrolls: nobody allows what they have not seen.
       return toolInput == null
           ? const SizedBox.shrink()
-          : ApprovalCommandPreview(approvalFullText(toolInput), maxHeight: 240);
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ApprovalCommandPreview(
+                  approvalFullText(toolInput),
+                  maxHeight: 240,
+                ),
+                RiskLines(toolInput),
+              ],
+            );
     }
     final c = AtlasColors.of(context);
     final l = context.l10n;
@@ -165,9 +175,10 @@ class ApprovalInputPreview extends StatelessWidget {
           style: note,
         ),
         const SizedBox(height: Space.xs),
-        if (input.loaded)
-          ApprovalCommandPreview(approvalFullText(input.full), maxHeight: 240)
-        else if (failed) ...[
+        if (input.loaded) ...[
+          ApprovalCommandPreview(approvalFullText(input.full), maxHeight: 240),
+          RiskLines(input.full),
+        ] else if (failed) ...[
           Text(l.mobile_crew_approval_input_failed, style: note),
           TextButton(
             onPressed: retry,

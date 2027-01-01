@@ -1,17 +1,14 @@
 // Goldens of the Agents tab and of a subagent's screen. Record with:
 // atlas run --heavy -- flutter test --no-pub --update-goldens test/agents_golden_test.dart
 import 'dart:async';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
@@ -21,31 +18,9 @@ import 'package:atlas_mobile/features/agents/session_feed.dart';
 import 'support/demo_harness.dart';
 import 'support/scripted_computer.dart';
 
+import 'support/fonts.dart';
+
 const _mac = MacDevice(nodeId: 'mac-1', name: 'MacBook of Ana');
-
-/// Real glyphs: with the test font every letter is a square.
-Future<void> _fonts() async {
-  final root = Platform.environment['FLUTTER_ROOT']!;
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final file in files) {
-      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
-          .readAsBytesSync();
-      loader.addFont(Future.value(bytes.buffer.asByteData()));
-    }
-    await loader.load();
-  }
-
-  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
-  // Also for the families a test machine does not have: the monospace and styles that name none.
-  for (final family in ['Roboto', 'Menlo', 'FlutterTest']) {
-    await load(family, [
-      'Roboto-Regular.ttf',
-      'Roboto-Medium.ttf',
-      'Roboto-Bold.ttf',
-    ]);
-  }
-}
 
 /// [ago] before now, so "4m" reads the same on every run.
 int _since(Duration ago) =>
@@ -213,25 +188,6 @@ Future<void> _wait(WidgetTester t, [int tenths = 15]) async {
   }
 }
 
-/// The app's theme, its filled button naming the test's font: the theme gives that label a weight and
-/// no family (the phone's own font on a device), which a test draws as black bars.
-ThemeData _theme() {
-  final theme = atlasTheme();
-  final style = theme.filledButtonTheme.style!;
-  return theme.copyWith(
-    filledButtonTheme: FilledButtonThemeData(
-      style: style.copyWith(
-        textStyle: WidgetStatePropertyAll(
-          theme.textTheme.labelLarge!.copyWith(
-            fontFamily: 'Roboto',
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /// The screen under test as the app shows it: [pushed] on a parent route when it has one.
 class _Parent extends StatefulWidget {
   const _Parent(this.child);
@@ -276,7 +232,7 @@ Future<void> _pump(
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: _theme(),
+        theme: goldenTheme(),
         locale: locale,
         localizationsDelegates: atlasLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -390,7 +346,7 @@ Answer _transcript(Map<String, dynamic> _) => const Answer({
 });
 
 void main() {
-  setUpAll(_fonts);
+  setUpAll(loadFonts);
 
   for (final (name, locale, scale) in [
     ('', const Locale('en'), 1.0),

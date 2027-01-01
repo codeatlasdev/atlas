@@ -21,7 +21,6 @@
 	"mobile_crew_chat_composer_send": "Screen reader label of the send button in the message bar",
 	"mobile_crew_chat_composer_source_camera": "The camera, named in the sentence that says it could not be opened",
 	"mobile_crew_chat_composer_source_library": "The photo library, named in the sentence that says it could not be opened i18n-distinct: pt-BR carries its article (a biblioteca de fotos) because it follows 'abrir' in a sentence; the sheet option is the bare noun.",
-	"mobile_crew_chat_composer_tasks_queued": "Under the message bar: tasks waiting; plural",
 	"mobile_crew_chat_composer_too_many": "Shown when the user tries to attach more images than a task takes",
 	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Text returned or tabled in crewmate_chat_screen",
 	"mobile_crew_chat_crewmate_chat_screen_history_shown": "Text returned or tabled in crewmate_chat_screen",

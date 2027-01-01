@@ -112,6 +112,8 @@ extension _CrewView on CrewChatSource {
     BuildContext context,
     WidgetRef ref,
     CrewmateEntry? crewmate, {
+    required List<CrewmateTask> tasks,
+    required bool canAct,
     required bool canApprove,
     required bool inThread,
     required CrewPeople? people,
@@ -119,10 +121,14 @@ extension _CrewView on CrewChatSource {
     required bool voiceOn,
   }) {
     final l = context.l10n;
-    final c = AtlasColors.of(context);
     final pa = crewmate?.pendingApproval;
     final name = crewmate?.name ?? '';
-    final queued = crewmate?.queued ?? 0;
+    // Newest first in the server's list: the queue runs oldest first.
+    final queued = [
+      for (final t in tasks.reversed)
+        if (waitsInLine(t, tasks)) t,
+    ];
+    final updating = ref.watch(crewUpdatingProvider(device));
     return [
       // The approval that matches no task of the thread.
       if (pa != null && !canApprove)
@@ -146,14 +152,18 @@ extension _CrewView on CrewChatSource {
         ),
       if (people?.shared ?? false)
         PresenceRow(others: othersOf(_here, people!.me), people: people),
-      if (queued > 0)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-          child: Text(
-            l.mobile_crew_chat_composer_tasks_queued(queued),
-            style: Theme.of(context).textTheme.bodySmall!
-                .copyWith(color: c.muted),
-          ),
+      for (final (i, t) in queued.indexed)
+        QueueCard(
+          message: QueuedMessage(t.id, t.prompt),
+          position: i + 1,
+          count: queued.length,
+          status: updating
+              ? l.mobile_crew_status_waits_update(device.name)
+              : t.preparing != null
+              ? l.mobile_crew_chat_task_downloading(t.preparing!)
+              : t.queuedLabel(l),
+          onEdit: canAct ? () => _editQueued(t) : null,
+          onRemove: canAct ? () => _cancel(t.id) : null,
         ),
       // A speaker, while a reply is being read.
       SpeakingIndicator(speech: speech),
@@ -168,19 +178,23 @@ extension _CrewView on CrewChatSource {
     required bool online,
     required bool voiceOn,
   }) {
+    final held = (host?.canApprove ?? true) ? crewmate?.pendingApproval : null;
     final canAct = host?.canAct ?? true;
+    final limits = host?.limits ?? const HostLimits();
     return ComposerSpec(
       enabled: canAct && !(crewmate?.isArchived ?? false),
       note: canAct ? null : l.mobile_chat_view_only,
       photos: true,
       files: true,
-      maxPictures: maxAttachments,
-      maxFiles: maxAttachments,
-      maxFileBytes: maxImageBytes,
+      maxPictures: limits.crewFiles,
+      maxFiles: limits.crewFiles,
+      maxFileBytes: limits.crewFileBytes,
+      maxPictureBytes: limits.crewFileBytes,
+      // A call waits: a written yes answers it instead of queueing behind it.
+      onAnswer: held == null ? null : (text) => _written(l, held, text),
       noFiles: host != null && !host.caps.contains('crew_files')
           ? l.mobile_chat_attach_crewmate_pictures_only(device.name)
           : null,
-      needsText: true,
       // No strips above this thread: the read-only switch stays in sight at the largest text sizes.
       share: .65,
       voice: voiceOn,
@@ -193,4 +207,14 @@ extension _CrewView on CrewChatSource {
       },
     );
   }
+
+  Widget _threadProblem(AppLocalizations l, WidgetRef ref, Object error) =>
+      AsyncView<void>(
+        value: AsyncError<void>(error, StackTrace.empty),
+        data: (_) => const SizedBox.shrink(),
+        errorTitle:
+            l.mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
+        onRetry: () =>
+            ref.invalidate(crewmateTasksProvider((device, crewmateId))),
+      );
 }

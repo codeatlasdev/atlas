@@ -3,10 +3,8 @@
 // Goldens: flutter test --update-goldens test/agents_home_test.dart
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +13,6 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -28,6 +25,8 @@ import 'package:atlas_mobile/main.dart';
 
 import 'support/demo_harness.dart';
 import 'support/scripted_computer.dart';
+
+import 'support/fonts.dart';
 
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
@@ -177,7 +176,7 @@ Future<void> _launch(
       ],
       child: MaterialApp.router(
         debugShowCheckedModeBanner: false,
-        theme: atlasTheme(),
+        theme: goldenTheme(),
         locale: locale,
         localizationsDelegates: atlasLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -203,47 +202,8 @@ Future<void> _close(WidgetTester t) async {
 Finder _row(String title) =>
     find.ancestor(of: find.text(title), matching: find.byType(AgentRowTile));
 
-Future<void> _fonts() async {
-  final root =
-      [
-        Platform.environment['FLUTTER_ROOT'],
-        '/opt/homebrew/share/flutter',
-        '/usr/local/share/flutter',
-        '${Platform.environment['HOME']}/.flutter',
-      ].nonNulls.firstWhere(
-        (c) => Directory('$c/bin/cache/artifacts/material_fonts').existsSync(),
-        orElse: () => '',
-      );
-  if (root.isEmpty) return;
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final file in files) {
-      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
-          .readAsBytesSync();
-      loader.addFont(Future.value(bytes.buffer.asByteData()));
-    }
-    await loader.load();
-  }
-
-  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
-  // Also for the styles that name no family.
-  for (final family in [
-    'Roboto',
-    'Menlo',
-    'FlutterTest',
-    'Ahem',
-    'monospace',
-  ]) {
-    await load(family, [
-      'Roboto-Regular.ttf',
-      'Roboto-Medium.ttf',
-      'Roboto-Bold.ttf',
-    ]);
-  }
-}
-
 void main() {
-  setUpAll(_fonts);
+  setUpAll(loadFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   testWidgets('golden: cached first frame', (t) async {

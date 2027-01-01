@@ -17,6 +17,7 @@ import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
+import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
@@ -168,6 +169,15 @@ class _StartState extends ConsumerState<_Start> {
       ],
     );
 
+    // The computer's own crewmates and those of the crew servers behind it.
+    final crew = [
+      for (final d in ref.watch(crewDevicesProvider).value ?? [_device])
+        if (d == _device || d.via == _device)
+          for (final m
+              in ref.watch(crewProvider(d)).value?.crewmates ?? const [])
+            if (!m.isArchived) (d, m),
+    ];
+
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -189,6 +199,22 @@ class _StartState extends ConsumerState<_Start> {
                   (id) => _device = widget.devices.firstWhere(
                     (d) => d.nodeId == id,
                   ),
+                ),
+              ],
+              if (crew.isNotEmpty) ...[
+                heading(l.mobile_chat_start_crewmate),
+                Wrap(
+                  spacing: Space.sm,
+                  runSpacing: Space.sm,
+                  children: [
+                    for (final (d, m) in crew)
+                      ActionChip(
+                        label: Text(m.name),
+                        onPressed: () => Navigator.of(
+                          context,
+                        ).pop(ChatScreen.crewmate(device: d, crewmateId: m.id)),
+                      ),
+                  ],
                 ),
               ],
               heading(l.mobile_chat_start_project),

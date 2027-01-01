@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/chat/approval_title.dart';
+import 'package:atlas_mobile/features/chat/risk_lines.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
@@ -56,6 +57,7 @@ class ChatApprovalCard extends StatelessWidget {
               ),
             ),
           ],
+          RiskLines(input),
           if (ask.always && canApprove && ask.rules.isNotEmpty) ...[
             const SizedBox(height: Space.xs),
             Text(
@@ -315,6 +317,7 @@ class QueueCard extends StatelessWidget {
     required this.message,
     required this.position,
     required this.count,
+    this.status,
     this.onNow,
     this.onEdit,
     this.onRemove,
@@ -322,6 +325,9 @@ class QueueCard extends StatelessWidget {
   final QueuedMessage message;
   final int position;
   final int count;
+
+  /// Why it waits, where that is more than its place in line.
+  final String? status;
   final VoidCallback? onNow;
   final VoidCallback? onEdit;
   final VoidCallback? onRemove;
@@ -348,9 +354,10 @@ class QueueCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  message.going
-                      ? l.mobile_chat_queue_next_step
-                      : l.mobile_chat_queue_waiting(position, count),
+                  status ??
+                      (message.going
+                          ? l.mobile_chat_queue_next_step
+                          : l.mobile_chat_queue_waiting(position, count)),
                   style: small.copyWith(color: c.muted),
                 ),
               ),

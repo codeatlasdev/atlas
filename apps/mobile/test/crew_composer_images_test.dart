@@ -224,20 +224,6 @@ void main() {
         expect(find.bySemanticsLabel('Remove a.png'), findsNothing);
       },
     );
-
-    testWidgets('an image alone cannot be sent: a task needs a prompt', (
-      t,
-    ) async {
-      final sent = <(String, List<Attachment>)>[];
-      final picker = _FakePicker(galleryShots: [_shot('a.png')]);
-      await t.pumpWidget(_composer(picker, sent: sent));
-      await t.tap(find.bySemanticsLabel('Add'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Photo library'));
-      await t.pumpAndSettle();
-      expect(find.bySemanticsLabel('Send'), findsNothing);
-      expect(sent, isEmpty);
-    });
   });
 
   group('the chat against the demo computer', () {

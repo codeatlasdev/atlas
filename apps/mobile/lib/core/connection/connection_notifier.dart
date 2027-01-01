@@ -86,6 +86,16 @@ final upgradeUntilProvider = StateProvider.family<DateTime?, MacDevice>(
 
 /// A computer that has not answered for two seconds: what a screen says, over what it still shows. A link that
 /// hiccups for less, or is replaced in time, is never said.
+/// The computer is off or has stopped answering: what a screen shows of it is from before.
+final computerAwayProvider = Provider.autoDispose.family<bool, MacDevice>((
+  ref,
+  device,
+) {
+  final link = ref.watch(connectionNotifierProvider(device));
+  return ref.watch(linkStalledProvider(device)) ||
+      !link.isLoading && link.value == null;
+});
+
 final linkStalledProvider = StateProvider.family<bool, MacDevice>(
   (ref, device) => false,
 );

@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,11 +14,12 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/pair/pair_screen.dart';
 
 import 'support/fake_permissions.dart';
+
+import 'support/fonts.dart';
 
 // The pairing screen is where the camera, the local network and (after it worked) notifications are asked
 // for. Each one is explained before the system prompt, and a refusal always leaves a way to pair.
@@ -135,7 +134,7 @@ Future<_Rig> _pump(
       ],
       child: MaterialApp.router(
         debugShowCheckedModeBanner: false,
-        theme: atlasTheme(),
+        theme: goldenTheme(),
         builder: atlasGround,
         routerConfig: router,
       ),
@@ -171,48 +170,9 @@ Future<void> _settle(WidgetTester t) async {
 
 final _scannerView = find.byKey(const ValueKey('scanner'));
 
-Future<void> _fonts() async {
-  final root =
-      [
-        Platform.environment['FLUTTER_ROOT'],
-        '/opt/homebrew/share/flutter',
-        '/usr/local/share/flutter',
-        '${Platform.environment['HOME']}/.flutter',
-      ].nonNulls.firstWhere(
-        (c) => Directory('$c/bin/cache/artifacts/material_fonts').existsSync(),
-        orElse: () => '',
-      );
-  if (root.isEmpty) return;
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final file in files) {
-      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
-          .readAsBytesSync();
-      loader.addFont(Future.value(bytes.buffer.asByteData()));
-    }
-    await loader.load();
-  }
-
-  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
-  // Also for the styles that name no family.
-  for (final family in [
-    'Roboto',
-    'Menlo',
-    'FlutterTest',
-    'Ahem',
-    'monospace',
-  ]) {
-    await load(family, [
-      'Roboto-Regular.ttf',
-      'Roboto-Medium.ttf',
-      'Roboto-Bold.ttf',
-    ]);
-  }
-}
-
 void main() {
   _test('golden: connected', (t) async {
-    await t.runAsync(_fonts);
+    await t.runAsync(loadFonts);
     await _pump(t, FakePermissions());
     t.widget<TextButton>(_scannerView).onPressed!();
     await t.runAsync(

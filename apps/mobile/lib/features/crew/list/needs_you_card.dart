@@ -119,7 +119,10 @@ class NeedsYouCard extends StatelessWidget {
                     )
                   else ...[
                     Expanded(child: name),
-                    if (pa != null) ...[const SizedBox(width: Space.sm), mode!],
+                    if (pa != null) ...[
+                      const SizedBox(width: Space.sm),
+                      Flexible(child: mode!),
+                    ],
                   ],
                 ],
               ),

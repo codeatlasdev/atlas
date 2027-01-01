@@ -16,8 +16,18 @@ import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 
 /// What [row] is doing, in words. With nothing told about the act, its state is all that is said.
-NowAct rowAct(AppLocalizations l, AgentRow row) {
+NowAct rowAct(AppLocalizations l, AgentRow row, {bool away = false}) {
   final since = row.status.stateStartedAt;
+  if (row.group == AgentGroup.ended) {
+    return NowAct(l.mobile_chat_list_ended, NowTone.quiet, sinceMs: since);
+  }
+  if (away && row.status.state == 'working') {
+    return NowAct(
+      l.mobile_chat_last_seen_working,
+      NowTone.quiet,
+      sinceMs: since,
+    );
+  }
   if (row.needsApproval) {
     return NowAct(
       l.mobile_inbox_attention_cards_waiting_approval,
@@ -161,7 +171,7 @@ Color nameColor(AtlasColors c) => Color.lerp(c.text, Colors.white, .65)!;
 
 /// What a screen reader hears of a row: who, where, what it does or asks and since when.
 String _spoken(AppLocalizations l, AgentRow row, String said, bool away) {
-  final act = rowAct(l, row);
+  final act = rowAct(l, row, away: away);
   return [
     agentLabel(l, row.status.agent),
     rowTitle(l, row),
@@ -218,10 +228,14 @@ class AgentRowTile extends ConsumerWidget {
 
   /// What it asks, else what it is doing, else the last thing it said.
   String _lastWords(WidgetRef ref, AppLocalizations l) {
+    // Never what it "is doing" when that cannot be known.
+    final stale = away && row.status.state == 'working';
     final words = [
+      if (row.group == AgentGroup.ended || stale)
+        rowAct(l, row, away: away).text,
       if (row.group == AgentGroup.needsYou) _asked(ref),
       if (row.group == AgentGroup.needsYou) rowAct(l, row).text,
-      if (row.group == AgentGroup.working) row.now,
+      if (row.group == AgentGroup.working && !stale) row.now,
       row.said,
       row.status.prompt,
     ].map((s) => s?.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim() ?? '');

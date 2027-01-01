@@ -9,6 +9,8 @@ import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_drawer.dart';
+import 'package:atlas_mobile/features/agents/roster/old_chats.dart';
+import 'package:atlas_mobile/features/agents/roster/start_agent.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/agents/roster/roster_view.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
@@ -70,11 +72,23 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         : v.loading
         ? const ListSkeleton()
         : RosterEmpty(v, onRetry: () => _refresh(v.devices));
+    final old = oldChatResults(
+      context,
+      ref,
+      devices: v.live,
+      rows: v.rows,
+      query: query,
+    );
     final children = <Widget>[
       ...rosterNotices(context, v, onRetry: () => _refresh(v.devices)),
       ..._families(v, searching: query.isNotEmpty),
-      if (query.isNotEmpty && v.found.isEmpty && v.rows.isNotEmpty)
+      if (query.isNotEmpty &&
+          v.found.isEmpty &&
+          old.found.isEmpty &&
+          v.rows.isNotEmpty)
         NoMatch(query),
+      ...old.found,
+      ...old.notes,
     ];
     return Scaffold(
       drawer: AgentsDrawer(
@@ -88,7 +102,9 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const AgentsHeader(),
+            AgentsHeader(
+              onNew: v.live.isEmpty ? null : () => startAgent(context, v.live),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: c.accent,

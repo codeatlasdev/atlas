@@ -45,6 +45,10 @@ import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
 import 'package:atlas_mobile/features/chat/source.dart';
+import 'package:atlas_mobile/features/chat/cards.dart';
+import 'package:atlas_mobile/features/agents/chat/ask_dialog.dart';
+import 'package:atlas_mobile/core/protocol/chat_wire.dart' show QueuedMessage;
+import 'package:atlas_mobile/core/protocol/command_risk.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/chat/read_aloud_toggle.dart';
 import 'package:atlas_mobile/features/crew/chat/task_thread.dart';
@@ -61,6 +65,12 @@ import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 
 part 'crew_view.dart';
+
+/// A queued task behind one under way: a card over the box. With nothing before it, it is the next one and stays
+/// in the thread, so a message never jumps out of sight and back.
+bool waitsInLine(CrewmateTask task, List<CrewmateTask> tasks) =>
+    task.state == 'queued' &&
+    tasks.any((t) => t.state == 'running' || t.state == 'waiting_action');
 
 class CrewChatSource extends ChatSource {
   CrewChatSource(this.device, this.crewmateId, {this.scrollToTaskId});
@@ -223,9 +233,67 @@ class CrewChatSource extends ChatSource {
     );
   }
 
+  /// hostd takes no empty prompt: files alone are sent with the words that say to look at them.
+  @override
+  Outgoing prepare(Outgoing message) =>
+      message.text.isNotEmpty || message.files.isEmpty
+      ? message
+      : Outgoing(
+          id: message.id,
+          to: message.to,
+          text: _context.l10n.mobile_chat_send_files_prompt,
+          files: message.files,
+          dictated: message.dictated,
+          readOnly: message.readOnly,
+          at: message.at,
+        );
+
+  /// Words written while [pa] waits: as in every chat, a yes allows and never piles up behind the call.
+  Future<bool> _written(
+    AppLocalizations l,
+    CrewmatePendingApproval pa,
+    String text,
+  ) async {
+    final yes = readsAsYes(text);
+    if (yes == null) {
+      await _ref
+          .read(outboxProvider.notifier)
+          .add(
+            device,
+            prepare(Outgoing(id: newClientId(), to: key, text: text)),
+          );
+      return true;
+    }
+    final command = pa.toolInput is Map
+        ? (pa.toolInput as Map)['command']
+        : null;
+    if (yes == Yes.yes &&
+        pa.inputOmitted == null &&
+        !(command is String && graveCommand(command))) {
+      await _approve(pa, const ApprovalDecision(allow: true));
+      return true;
+    }
+    ScaffoldMessenger.of(_context)
+        .showSnackBar(SnackBar(content: Text(l.mobile_chat_yes_button)));
+    return false;
+  }
+
+  /// A queued task written again: the new one takes its place at the end of the queue.
+  Future<void> _editQueued(CrewmateTask t) async {
+    final context = _context;
+    final text = await askText(
+      context,
+      context.l10n.common_action_edit,
+      initial: t.prompt,
+    );
+    if (text == null || text.isEmpty || text == t.prompt || _disposed) return;
+    // Gone from the queue first: never both run.
+    if (await _cancel(t.id)) await _runAgain(t, text: text);
+  }
+
   /// A read-only task's card: the same request as a new task that may change things, with the images the owner
   /// sent. Never the old task upgraded: it is a new one, and the owner pressed the button.
-  Future<void> _runAgain(CrewmateTask t) async {
+  Future<void> _runAgain(CrewmateTask t, {String? text}) async {
     final outbox = _ref.read(outboxProvider.notifier);
     final files = <Attachment>[];
     try {
@@ -237,12 +305,13 @@ class CrewChatSource extends ChatSource {
           crewmateId: crewmateId,
           taskId: t.id,
           name: a.name,
+          maxBytes: a.bytesLen,
         );
         files.add(
           outbox.keep(
             name: a.name,
             mime: got.mime,
-            image: true,
+            image: got.mime.startsWith('image/'),
             bytes: got.bytes,
           ),
         );
@@ -261,7 +330,14 @@ class CrewChatSource extends ChatSource {
     }
     await outbox.add(
       device,
-      Outgoing(id: newClientId(), to: key, text: t.prompt, files: files),
+      Outgoing(
+        id: newClientId(),
+        to: key,
+        text: text ?? t.prompt,
+        files: files,
+        // An edited task that only looked still only looks; "run again" is the press that lifts it.
+        readOnly: text != null && t.readOnly,
+      ),
     );
   }
 
@@ -353,7 +429,7 @@ class CrewChatSource extends ChatSource {
     unawaited(_ref.read(speechControllerProvider).speak(text, tag));
   }
 
-  Future<void> _cancel(String taskId) async {
+  Future<bool> _cancel(String taskId) async {
     HapticFeedback.mediumImpact();
     final Multiplexer mux;
     try {
@@ -363,9 +439,9 @@ class CrewChatSource extends ChatSource {
         ScaffoldMessenger.of(_context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
-      return;
+      return false;
     }
-    await withCommandId(
+    final reply = await withCommandId(
       'cancel:$crewmateId:$taskId',
       (commandId) => mux.call('crewmate_cancel', {
         'id': crewmateId,
@@ -374,6 +450,13 @@ class CrewChatSource extends ChatSource {
       }),
     );
     _ref.invalidate(crewmateTasksProvider((device, crewmateId)));
+    if (reply['ok'] == true) return true;
+    if (_context.mounted) {
+      ScaffoldMessenger.of(_context).showSnackBar(
+        problemSnackBar(HostRefusal.fromReply(reply, computer: true)),
+      );
+    }
+    return false;
   }
 
   void _openProfile(CrewmateEntry crewmate, String hostName) {
@@ -441,7 +524,9 @@ class CrewChatSource extends ChatSource {
     final loading = tasksAsync.isLoading && !tasksAsync.hasValue;
     if (tasksAsync.hasValue) _noteArrivals(tasks);
     final error = tasksAsync.hasValue ? null : tasksAsync.error;
-    final online = ref.watch(connectionNotifierProvider(device)).value != null;
+    final away = ref.watch(computerAwayProvider(device));
+    final online =
+        !away && ref.watch(connectionNotifierProvider(device)).value != null;
     final pa = crewmate?.pendingApproval;
     if (pa != null) _held[pa.req] = pa;
     final host = ref.watch(hostInfoProvider(device)).value;
@@ -473,7 +558,10 @@ class CrewChatSource extends ChatSource {
       avatar: _face(crewmate, state),
       onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
       needs: _needs(l, pa),
-      working: crewmate != null && running != null && !saysItself
+      subtitle: away && running != null
+          ? l.mobile_chat_last_seen_working
+          : null,
+      working: crewmate != null && running != null && !saysItself && !away
           ? _workingLine(ref, running)
           : null,
       below: crewmate == null
@@ -482,16 +570,7 @@ class CrewChatSource extends ChatSource {
       banner: (_) => _banner(context, ref),
       entries: entries,
       loading: loading,
-      error: error == null
-          ? null
-          : AsyncView<void>(
-              value: AsyncError<void>(error, StackTrace.empty),
-              data: (_) => const SizedBox.shrink(),
-              errorTitle:
-                  l.mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
-              onRetry: () =>
-                  ref.invalidate(crewmateTasksProvider((device, crewmateId))),
-            ),
+      error: error == null ? null : _threadProblem(l, ref, error),
       empty: tasks.isNotEmpty || loading || error != null
           ? null
           : _empty(context, ref, crewmate, state, canAct: canAct),
@@ -500,6 +579,8 @@ class CrewChatSource extends ChatSource {
         context,
         ref,
         crewmate,
+        tasks: tasks,
+        canAct: canAct,
         canApprove: canApprove,
         inThread: approvalTaskId != null,
         people: people,
@@ -579,6 +660,8 @@ class CrewChatSource extends ChatSource {
     final pa = approval;
     for (var i = tasks.length - 1; i >= 0; i--) {
       final task = tasks[i];
+      // What waits its turn is a card over the box, as in every chat.
+      if (waitsInLine(task, tasks)) continue;
       // A day's label goes above its oldest message.
       final day =
           i == tasks.length - 1 ||

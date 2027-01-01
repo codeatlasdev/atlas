@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -173,7 +174,16 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     }
     final got = picked;
     if (!mounted || got == null) return;
-    setState(() => _error = takePicked(context.l10n, _images, got));
+    setState(
+      () => _error = takePicked(
+        context.l10n,
+        _images,
+        got,
+        limits:
+            ref.read(hostInfoProvider(widget.device)).value?.limits ??
+            const HostLimits(),
+      ),
+    );
   }
 
   void _submitText() {

@@ -57,6 +57,7 @@ Future<AttachSource?> askAttachSource(
   BuildContext context, {
   required bool photos,
   required bool files,
+  String? note,
   List<(IconData, String, VoidCallback)> more = const [],
 }) {
   final l = context.l10n;
@@ -76,6 +77,20 @@ Future<AttachSource?> askAttachSource(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (note != null && (photos || files))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.lg,
+                    Space.md,
+                    Space.lg,
+                    0,
+                  ),
+                  child: Text(
+                    note,
+                    style: Theme.of(ctx).textTheme.bodySmall!
+                        .copyWith(color: AtlasColors.of(ctx).muted),
+                  ),
+                ),
               if (photos) ...[
                 tile(
                   Icons.photo_camera_outlined,
@@ -123,11 +138,13 @@ class AttachIntake {
     this.outbox,
     this.held, {
     required this.maxPictures,
+    this.maxPictureBytes = maxImageBytes,
     this.maxBytes = maxFileBytes,
     this.max = maxFiles,
     this.noFiles,
   });
   final int maxBytes;
+  final int maxPictureBytes;
   final int max;
 
   /// Why a file that is not a picture is refused here; null where it is taken.
@@ -154,11 +171,11 @@ class AttachIntake {
       );
       return;
     }
-    if (bytes.length > maxImageBytes) {
+    if (bytes.length > maxPictureBytes) {
       errors.add(
         l.mobile_crew_chat_attachments_over_mib(
           shown,
-          maxImageBytes ~/ (1024 * 1024),
+          maxPictureBytes ~/ (1024 * 1024),
         ),
       );
       return;
@@ -204,7 +221,7 @@ class AttachIntake {
         errors.add(l.mobile_chat_attach_empty(f.name));
         continue;
       }
-      if (f.size <= maxImageBytes &&
+      if (f.size <= maxPictureBytes &&
           RegExp(
             r'\.(png|jpe?g|gif|webp)$',
             caseSensitive: false,

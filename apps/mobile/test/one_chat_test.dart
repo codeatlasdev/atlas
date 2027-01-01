@@ -3,10 +3,9 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/chat/attach.dart';
@@ -22,6 +20,8 @@ import 'package:atlas_mobile/features/chat/chat_screen.dart';
 
 import 'support/demo_harness.dart';
 import 'support/scripted_computer.dart';
+
+import 'support/fonts.dart';
 
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
@@ -88,45 +88,6 @@ class _Files extends AttachPort {
   ];
 }
 
-Future<void> _fonts() async {
-  final root =
-      [
-        Platform.environment['FLUTTER_ROOT'],
-        '/opt/homebrew/share/flutter',
-        '/usr/local/share/flutter',
-        '${Platform.environment['HOME']}/.flutter',
-      ].nonNulls.firstWhere(
-        (c) => Directory('$c/bin/cache/artifacts/material_fonts').existsSync(),
-        orElse: () => '',
-      );
-  if (root.isEmpty) return;
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final file in files) {
-      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
-          .readAsBytesSync();
-      loader.addFont(Future.value(bytes.buffer.asByteData()));
-    }
-    await loader.load();
-  }
-
-  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
-  // Also for the styles that name no family.
-  for (final family in [
-    'Roboto',
-    'Menlo',
-    'FlutterTest',
-    'Ahem',
-    'monospace',
-  ]) {
-    await load(family, [
-      'Roboto-Regular.ttf',
-      'Roboto-Medium.ttf',
-      'Roboto-Bold.ttf',
-    ]);
-  }
-}
-
 Future<void> _golden(WidgetTester t, String name) async {
   expect(t.takeException(), isNull);
   await expectLater(
@@ -152,15 +113,7 @@ Future<void> _open(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         // The theme's button words name no family: a test would draw them as squares.
-        theme: atlasTheme().copyWith(
-          filledButtonTheme: FilledButtonThemeData(
-            style: atlasTheme().filledButtonTheme.style!.copyWith(
-              textStyle: const WidgetStatePropertyAll(
-                TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ),
+        theme: goldenTheme(),
         locale: locale,
         localizationsDelegates: atlasLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -177,7 +130,7 @@ Future<void> _close(WidgetTester t) async {
 }
 
 void main() {
-  setUpAll(_fonts);
+  setUpAll(loadFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   const pt = Locale('pt', 'BR');

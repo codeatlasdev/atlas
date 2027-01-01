@@ -166,7 +166,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final model = _source.watch(context, ref);
     final device = _source.device;
-    final online = ref.watch(connectionNotifierProvider(device)).value != null;
+    final away = ref.watch(computerAwayProvider(device));
+    final online =
+        !away && ref.watch(connectionNotifierProvider(device)).value != null;
     final key = _source.key;
     final waiting = [
       for (final o in ref.watch(outboxProvider))
@@ -190,6 +192,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           (context) => _Unsent(
             o,
             computer: device.name,
+            away: away,
             refusal: model.refusal,
             onRetry: () => ref.read(outboxProvider.notifier).retry(o.id),
             onEdit: () => _edit(o),
@@ -523,6 +526,7 @@ class _Unsent extends StatelessWidget {
   const _Unsent(
     this.message, {
     required this.computer,
+    required this.away,
     required this.onRetry,
     required this.onEdit,
     required this.onDelete,
@@ -530,6 +534,9 @@ class _Unsent extends StatelessWidget {
   });
   final Outgoing message;
   final String computer;
+
+  /// Nothing is on its way: it is kept until the computer answers.
+  final bool away;
   final Object? Function(HostRefusal)? refusal;
   final VoidCallback onRetry;
   final VoidCallback onEdit;
@@ -553,7 +560,7 @@ class _Unsent extends StatelessWidget {
             style: small.copyWith(color: c.muted),
           ),
         const SizedBox(height: Space.xs),
-        if (!failed && message.progress != null)
+        if (!failed && !away && message.progress != null)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
             child: SizedBox(
@@ -563,7 +570,7 @@ class _Unsent extends StatelessWidget {
           ),
         if (!failed)
           Text(
-            message.state == SendState.waiting
+            message.state == SendState.waiting || away
                 ? l.mobile_chat_send_waiting(computer)
                 : l.mobile_chat_send_sending,
             textAlign: TextAlign.end,
@@ -576,7 +583,7 @@ class _Unsent extends StatelessWidget {
             style: small.copyWith(color: c.error),
           ),
         ],
-        if (failed || message.state == SendState.waiting)
+        if (failed || message.state == SendState.waiting || away)
           Wrap(
             alignment: WrapAlignment.end,
             spacing: Space.sm,

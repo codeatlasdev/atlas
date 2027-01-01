@@ -138,7 +138,7 @@ class AgentsOverview extends Notifier<Overview?> {
 enum AgentKind { terminal, chat, crew }
 
 /// The order of the list.
-enum AgentGroup { needsYou, working, idle, done }
+enum AgentGroup { needsYou, working, idle, done, ended }
 
 class AgentRow {
   const AgentRow({
@@ -220,6 +220,7 @@ class AgentRow {
     'state': status.state,
     'agent': status.agent,
     'since': status.stateStartedAt,
+    'ended': status.ended,
     'helpers': [helpers.running, helpers.waiting, helpers.done, helpers.failed],
   };
 
@@ -244,6 +245,7 @@ class AgentRow {
         agent: j['agent'] as String,
         updatedAt: j['since'] as int,
         stateStartedAt: j['since'] as int,
+        ended: j['ended'] == true,
       ),
       helpers: HelperCounts(
         running: helpers[0],
@@ -257,6 +259,8 @@ class AgentRow {
   bool get needsApproval => approval != null || status.state == 'blocked';
 
   AgentGroup get group {
+    // Whatever it was doing, it left: nothing of it is waited for.
+    if (status.ended) return AgentGroup.ended;
     if (needsApproval || question) return AgentGroup.needsYou;
     return switch (status.state) {
       'working' => AgentGroup.working,
@@ -463,6 +467,9 @@ final computerAgentsProvider = Provider.autoDispose
       ref.watch(rosterLoadedProvider);
       final cache = ref.read(rosterCacheProvider);
       final last = cache.of(device);
+      // Held but silent for two seconds: what is known of it is from before.
+      final stalled = ref.watch(linkStalledProvider(device));
+      if (stalled && last != null) return last.asAway();
       if (!live || connection.isLoading) {
         final loading = connection.isLoading;
         if (last != null) return loading ? last : last.asAway();
@@ -497,5 +504,5 @@ final computerAgentsProvider = Provider.autoDispose
         failed: failed,
       );
       if (!unread) cache.put(mine);
-      return mine;
+      return stalled ? mine.asAway() : mine;
     });

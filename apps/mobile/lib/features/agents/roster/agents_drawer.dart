@@ -17,7 +17,10 @@ int _unseen(WidgetRef ref) =>
 
 /// The one line over the list: the drawer's button and the name of the screen.
 class AgentsHeader extends StatelessWidget {
-  const AgentsHeader({super.key});
+  const AgentsHeader({super.key, this.onNew});
+
+  /// Starts a chat; null while no computer is connected.
+  final VoidCallback? onNew;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -40,6 +43,18 @@ class AgentsHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (onNew != null)
+            Flexible(
+              child: TextButton.icon(
+                onPressed: onNew,
+                icon: const Icon(Icons.edit_square, size: 18),
+                label: Text(
+                  context.l10n.mobile_chat_list_new,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
         ],
       ),
     ),

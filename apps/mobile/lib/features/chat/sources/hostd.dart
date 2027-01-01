@@ -13,6 +13,7 @@ import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart';
+import 'package:atlas_mobile/core/protocol/command_risk.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -33,6 +34,7 @@ import 'package:atlas_mobile/features/chat/outbox.dart';
 import 'package:atlas_mobile/features/chat/profile.dart';
 import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/chat/thread_feed.dart';
+import 'package:atlas_mobile/features/chat/viewer.dart';
 import 'package:atlas_mobile/features/crew/run/run_activity.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 
@@ -157,6 +159,35 @@ class HostdChatSource extends ChatSource {
     final went = await _call('chat_answer', {'ask': ask.id, 'answer': answer});
     if (went) _chosen.clear();
     return went;
+  }
+
+  /// Words written while [held] calls wait. A yes allows the one call that is safe to allow by a word; one that
+  /// says more, or a call that must be read, is left for its button.
+  Future<bool> _written(
+    AppLocalizations l,
+    List<ChatAsk> held,
+    String text, {
+    required bool steer,
+  }) async {
+    final yes = readsAsYes(text);
+    if (yes == null) {
+      await _ref
+          .read(outboxProvider.notifier)
+          .add(
+            device,
+            prepare(Outgoing(id: newClientId(), to: key, text: text)),
+          );
+      return true;
+    }
+    final command = held.first.input?['command'];
+    if (yes == Yes.yes &&
+        held.length == 1 &&
+        !(command is String && graveCommand(command))) {
+      return _answer(held.first, {'allow': true});
+    }
+    _error = l.mobile_chat_yes_button;
+    _changed();
+    return false;
   }
 
   Future<void> _commands() async {
@@ -314,6 +345,22 @@ class HostdChatSource extends ChatSource {
     return null;
   }();
 
+  /// The picture as it was sent, not the thumbnail of the thread.
+  Future<({Uint8List bytes, String mime})?> _whole(String hash) async {
+    final reply = await _link()?.call('chat_picture', {
+      'conversation': conversation,
+      'hash': hash,
+    });
+    final data = reply?['ok'] == true ? (reply!['data'] as Map) : null;
+    final encoded = data?['data'];
+    return encoded is String
+        ? (
+            bytes: base64.decode(encoded),
+            mime: data!['media'] as String? ?? 'image/png',
+          )
+        : null;
+  }
+
   Widget _thumbs(List<String> hashes, {bool end = false}) => Wrap(
     alignment: end ? WrapAlignment.end : WrapAlignment.start,
     spacing: Space.sm,
@@ -335,19 +382,22 @@ class HostdChatSource extends ChatSource {
                         color: AtlasColors.of(context).overlay,
                         child: const Icon(Icons.image_outlined),
                       )
-                    : GestureDetector(
-                        onTap: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => Dialog(
-                            child: InteractiveViewer(
-                              child: Image.memory(bytes),
-                            ),
+                    : Semantics(
+                        button: true,
+                        image: true,
+                        label: context.l10n.mobile_chat_picture,
+                        child: GestureDetector(
+                          onTap: () => openPicture(
+                            context,
+                            name: context.l10n.mobile_chat_picture,
+                            small: bytes,
+                            full: () => _whole(hash),
                           ),
-                        ),
-                        child: Image.memory(
-                          bytes,
-                          fit: BoxFit.cover,
-                          cacheWidth: 360,
+                          child: Image.memory(
+                            bytes,
+                            fit: BoxFit.cover,
+                            cacheWidth: 360,
+                          ),
                         ),
                       ),
               ),
@@ -358,7 +408,12 @@ class HostdChatSource extends ChatSource {
   );
 
   /// One turn: what was asked and what came of it.
-  Widget _turn(BuildContext context, ChatTurn t, bool running) {
+  Widget _turn(
+    BuildContext context,
+    ChatTurn t,
+    bool running, {
+    required bool away,
+  }) {
     final c = AtlasColors.of(context);
     final small = Theme.of(context).textTheme.bodySmall!;
     final state = switch (t.ended) {
@@ -372,15 +427,20 @@ class HostdChatSource extends ChatSource {
     final live = t.live.values.join('\n\n');
     final started = t.startedAt == 0 ? null : t.startedAt ~/ 1000;
     final finished = t.endedAt == 0 ? null : t.endedAt ~/ 1000;
-    final view = viewRun(
+    var view = viewRun(
       t.run,
       state,
       liveText: live.isNotEmpty,
       asked: running && _feed.state.asks.isNotEmpty,
       startedAt: t.startedAt == 0 ? null : t.startedAt,
     );
+    // A turn of a computer that does not answer has no "now": only what it was doing when last seen.
+    final unseen =
+        away && (state == TurnState.running || state == TurnState.waiting);
+    if (unseen) {
+      view = RunView(view.blocks, null, unfinished: view.unfinished);
+    }
     final prompt = t.prompt;
-    final said = prompt == null ? null : cutFiles(prompt.text);
     // A settled turn's answer is its last message, drawn whole under the fold.
     final answer = state == TurnState.done
         ? t.run.items
@@ -391,34 +451,7 @@ class HostdChatSource extends ChatSource {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (prompt != null) ...[
-          if (said!.text.isNotEmpty) UserBubble(said.text),
-          if (said.files.isNotEmpty)
-            Text(
-              said.files.join(', '),
-              textAlign: TextAlign.end,
-              style: small.copyWith(color: c.muted),
-            ),
-          if (prompt.pictures.isNotEmpty)
-            Align(
-              alignment: Alignment.centerRight,
-              child: _thumbs(prompt.pictures, end: true),
-            ),
-          if (_feed.state.sends[prompt.clientId] case final send?
-              // Read, and nothing came yet: "got it".
-              when send != 'read' || running && t.run.items.isEmpty)
-            Text(
-              switch (send) {
-                'accepted' => context.l10n.mobile_chat_send_accepted,
-                'read' => context.l10n.mobile_chat_send_got,
-                'unknown' => context.l10n.mobile_chat_send_unconfirmed,
-                _ => context.l10n.mobile_chat_send_not_taken,
-              },
-              textAlign: TextAlign.end,
-              style: small.copyWith(color: c.muted),
-            ),
-          const SizedBox(height: Space.sm),
-        ],
+        if (prompt != null) ..._said(context, t, prompt, running: running),
         RunBlocks(
           view: view,
           run: t.run,
@@ -445,6 +478,11 @@ class HostdChatSource extends ChatSource {
                   );
           },
         ),
+        if (unseen)
+          Text(
+            context.l10n.mobile_chat_last_seen_working,
+            style: small.copyWith(color: c.muted),
+          ),
         if (answer != null && answer.text.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),
@@ -490,9 +528,11 @@ class HostdChatSource extends ChatSource {
     _context = context;
     final l = context.l10n;
     _listen(ref);
+    final away = ref.watch(computerAwayProvider(device));
     final connection = ref.watch(connectionNotifierProvider(device));
-    final online = connection.value != null;
-    if (online && !_feed.loaded && _feed.error == null) {
+    final connected = connection.value != null;
+    final online = connected && !away;
+    if (connected && !_feed.loaded && _feed.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_disposed && !_feed.loaded) unawaited(_feed.load());
       });
@@ -520,7 +560,8 @@ class HostdChatSource extends ChatSource {
       for (final t in state.turns)
         ThreadEntry(
           t.id,
-          (context) => _turn(context, t, running && t == state.turns.last),
+          (context) =>
+              _turn(context, t, running && t == state.turns.last, away: away),
           at: t.startedAt == 0 ? null : t.startedAt ~/ 1000,
         ),
     ];
@@ -529,7 +570,8 @@ class HostdChatSource extends ChatSource {
     return ChatModel(
       thread: conversation,
       title: name,
-      working: running && state.turns.isNotEmpty
+      subtitle: away && running ? l.mobile_chat_last_seen_working : null,
+      working: running && !away && state.turns.isNotEmpty
           ? (l) => _working(l, state.turns.last)
           : null,
       needs: state.asks.isEmpty
@@ -548,11 +590,7 @@ class HostdChatSource extends ChatSource {
             ),
       onTitle: _feed.loaded && canAct ? () => _profile(profile) : null,
       menu: _menu(l, profile, canAct: canAct, host: host),
-      banner: (_) => !online
-          ? StaleLine(l.mobile_agents_tab_reconnecting(device.name))
-          : feedError != null && _feed.loaded
-          ? StaleLine(l.mobile_agents_tab_not_updated, onRetry: _feed.load)
-          : const SizedBox.shrink(),
+      banner: (_) => _banner(l, away: away, connected: connected),
       entries: entries,
       older: _feed.more,
       firstHeld: _feed.firstSeq,

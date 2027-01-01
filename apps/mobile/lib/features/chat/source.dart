@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/image_rules.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
@@ -46,7 +47,7 @@ class ComposerSpec {
     this.onModel,
     this.onAnswer,
     this.maxPictures = 8,
-    this.needsText = false,
+    this.maxPictureBytes = maxImageBytes,
     this.share = .5,
     this.steer = false,
     this.onStop,
@@ -73,8 +74,7 @@ class ComposerSpec {
   final bool files;
   final int maxPictures;
 
-  /// Attachments alone are not a message here.
-  final bool needsText;
+  final int maxPictureBytes;
 
   /// The most of the screen's body the composer takes before it scrolls.
   final double share;

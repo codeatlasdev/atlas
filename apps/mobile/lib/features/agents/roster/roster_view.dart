@@ -27,6 +27,7 @@ class RosterView {
     required this.pinned,
     required this.families,
     required this.old,
+    required this.versions,
     required this.live,
     required this.listed,
   });
@@ -102,6 +103,13 @@ class RosterView {
         for (final r in found)
           if (!pinned.contains(r)) r,
       ]),
+      versions: {
+        for (final m in shown)
+          m.device.nodeId: ?ref
+              .watch(hostInfoProvider(m.device))
+              .value
+              ?.version,
+      },
       // A computer whose Atlas predates the one list: its chats are not here, and an update brings them.
       old: [
         for (final m in shown)
@@ -129,6 +137,7 @@ class RosterView {
   final List<AgentRow> pinned;
   final List<(AgentRow, List<AgentRow>)> families;
   final List<MacDevice> old;
+  final Map<String, String> versions;
   final List<MacDevice> live;
   final bool listed;
 
@@ -150,6 +159,10 @@ Widget _pad(Widget child) => Padding(
   padding: const EdgeInsets.symmetric(horizontal: Space.lg),
   child: child,
 );
+
+/// What a computer with an older Atlas does not have, which version it has and what to do.
+String _missing(AppLocalizations l, RosterView v, MacDevice d) =>
+    l.mobile_chat_list_missing(d.name, v.versions[d.nodeId] ?? '?');
 
 /// Over the rows: the pinned faces, who is away, what may be old and what needs an update.
 List<Widget> rosterNotices(
@@ -220,7 +233,7 @@ List<Widget> rosterNotices(
         ),
       ),
     for (final d in v.rows.isEmpty && v.allOld ? const <MacDevice>[] : v.old)
-      line(Text(l.mobile_chat_list_update(d.name), style: small)),
+      line(Text(_missing(l, v, d), style: small)),
   ];
 }
 
@@ -260,7 +273,7 @@ class RosterEmpty extends StatelessWidget {
     if (v.allOld) {
       return _state(
         l.mobile_chat_list_update_title,
-        [for (final d in v.old) l.mobile_chat_list_update(d.name)].join('\n'),
+        [for (final d in v.old) _missing(l, v, d)].join('\n'),
         l.mobile_chat_start_title,
         () => startAgent(context, v.live),
       );

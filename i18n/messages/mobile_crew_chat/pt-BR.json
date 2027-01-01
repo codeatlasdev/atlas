@@ -21,24 +21,6 @@
 	"mobile_crew_chat_composer_send": "Enviar",
 	"mobile_crew_chat_composer_source_camera": "a câmera",
 	"mobile_crew_chat_composer_source_library": "a biblioteca de fotos",
-	"mobile_crew_chat_composer_tasks_queued": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma tarefa na fila",
-				"countExact=*, countPlural=one": "{count} tarefa na fila",
-				"countExact=*, countPlural=*": "{count} tarefas na fila"
-			}
-		}
-	],
 	"mobile_crew_chat_composer_too_many": "Uma tarefa aceita no máximo {count} imagens",
 	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Não foi possível ler a conversa",
 	"mobile_crew_chat_crewmate_chat_screen_history_shown": " · histórico exibido",

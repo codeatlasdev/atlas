@@ -29,7 +29,6 @@ Widget testComposer({
   spec: ComposerSpec(
     photos: true,
     maxPictures: 4,
-    needsText: true,
     voice: voice,
     readOnlySwitch: true,
   ),

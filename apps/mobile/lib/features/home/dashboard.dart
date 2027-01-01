@@ -168,7 +168,8 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
     final agentsOf = <String, List<(String, AgentStatus)>>{};
     for (final p in list) {
       for (final (pane, s0) in p.agents) {
-        (agentsOf[p.id] ??= []).add((pane, live[pane] ?? s0));
+        final status = live[pane] ?? s0;
+        if (!status.ended) (agentsOf[p.id] ??= []).add((pane, status));
       }
     }
     final attention = attentionFor(

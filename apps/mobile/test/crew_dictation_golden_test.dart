@@ -11,7 +11,6 @@ import 'support/composer.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/permissions/permissions.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
@@ -19,6 +18,8 @@ import 'package:atlas_mobile/core/voice/platform_dictation.dart';
 
 import 'support/fake_dictation.dart';
 import 'support/fake_permissions.dart';
+
+import 'support/fonts.dart';
 
 Widget _frame(
   FakeDictation fake,
@@ -30,7 +31,7 @@ Widget _frame(
     permissionsProvider.overrideWithValue(FakePermissions()),
   ],
   child: MaterialApp(
-    theme: atlasTheme(),
+    theme: goldenTheme(),
     locale: locale,
     localizationsDelegates: atlasLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -72,6 +73,7 @@ Future<void> _open(
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('idle: the mic next to the field', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 260));
     await t.pumpWidget(_frame(FakeDictation(), TextEditingController()));

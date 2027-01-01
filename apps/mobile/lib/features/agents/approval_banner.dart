@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/chat/approval_title.dart';
+import 'package:atlas_mobile/features/chat/risk_lines.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
@@ -105,6 +106,7 @@ class ApprovalBanner extends StatelessWidget {
                 ),
               ),
             ),
+            RiskLines(omitted == null ? approval.toolInput : input.full),
             const SizedBox(height: Space.sm),
             Align(
               alignment: Alignment.centerRight,

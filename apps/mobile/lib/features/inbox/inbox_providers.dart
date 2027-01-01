@@ -76,7 +76,7 @@ class CrewmateAttention extends Attention {
 
 /// Whether a project agent is waiting on the user.
 bool agentNeedsYou(AgentStatus s) =>
-    s.state == 'blocked' || s.state == 'waiting';
+    !s.ended && (s.state == 'blocked' || s.state == 'waiting');
 
 /// Whether a crewmate is waiting on the user. Either signal counts: a crewmate can say
 /// `needs_you` without a pending approval, and the reverse.

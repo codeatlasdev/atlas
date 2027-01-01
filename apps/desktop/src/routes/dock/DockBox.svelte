@@ -108,7 +108,7 @@
 	{#if sent !== undefined}<p class="mine">{sent}</p>{/if}
 </div>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-<div class="box">
+<div class="atlas-field chat-box box">
 	{#if attached.length}
 		<ul aria-label={m.tray_dock_page_attached_captures()}>
 			{#each attached as path (path)}
@@ -127,7 +127,6 @@
 	{/if}
 	<div class="row">
 		<textarea
-			class="atlas-field"
 			bind:this={input}
 			bind:value={text}
 			rows="2"
@@ -169,12 +168,13 @@
 		background: color-mix(in oklab, var(--ca-text-primary) 7%, transparent);
 	}
 	.error {
-		margin: 0;
-		padding: 6px 12px;
+		margin: 0 10px 8px;
+		padding: 8px 12px;
+		border-radius: 12px;
 		background: color-mix(in oklab, var(--ca-semantic-error) 10%, transparent);
 	}
 	.box {
-		margin: 0 10px 10px;
+		margin: 0 10px 12px;
 	}
 	ul {
 		display: flex;
@@ -199,8 +199,13 @@
 		flex: 1;
 		min-width: 0;
 		resize: none;
-		padding: 8px 10px;
+		padding: 4px 8px;
+		border: 0;
+		outline: none;
+		background: none;
 		font: inherit;
+		line-height: 1.5;
+		color: inherit;
 	}
 	button {
 		padding: 0;

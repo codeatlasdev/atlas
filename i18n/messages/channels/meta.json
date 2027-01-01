@@ -48,5 +48,12 @@
 	"channels_why_more_power": "reason",
 	"channels_why_other": "reason",
 	"channels_why_quiet": "reason",
+	"channels_wire_bad_member": "A channel member was refused.",
+	"channels_wire_bad_name": "A channel name was refused.",
+	"channels_wire_forbidden": "A channel command refused to an agent, shown to the person.",
+	"channels_wire_limit": "A channel limit was met.",
+	"channels_wire_message": "A channel message was refused.",
+	"channels_wire_not_found": "A channel command named a channel that is not there or not the caller's.",
+	"channels_wire_store": "hostd failed to write a channel to disk.",
 	"channels_words_only": "a file was dropped"
 }

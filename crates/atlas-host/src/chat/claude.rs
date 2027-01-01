@@ -47,6 +47,9 @@ pub(crate) struct Claude {
     stop_reason: String,
     #[serde(skip)]
     thinking: Option<(i64, String, Instant)>,
+    /// A prober: how many answers are still to come.
+    #[serde(skip)]
+    asking: Option<u8>,
     messages: u64,
     requests: u64,
     /// Settings asked and not yet confirmed, by request id.
@@ -114,7 +117,14 @@ impl Adapter for ClaudeAdapter {
         let mut a = args("", false);
         a.truncate(a.len() - 2);
         a.push("--no-session-persistence".into());
+        a.extend(["--settings".into(), r#"{"disableAllHooks":true}"#.into()]);
         a
+    }
+
+    fn prober(&self, folder: PathBuf) -> Box<dyn Driver> {
+        let mut asks = Claude::new(folder);
+        asks.asking = Some(2);
+        Box::new(asks)
     }
 }
 
@@ -200,6 +210,9 @@ impl Claude {
         let id = text(&r["request_id"]);
         let ok = r["subtype"] == "success";
         let body = &r["response"];
+        if let Some(left) = &mut self.asking {
+            *left = left.saturating_sub(1);
+        }
         if let Some((_, aside)) = self.aside.take_if(|(request, _)| request == id) {
             out.push_back(Out::Aside(aside, answered(ok, r)));
         } else if let Some(models) = body["models"].as_array() {
@@ -210,6 +223,7 @@ impl Claude {
                     label: text(&m["displayName"]).into(),
                     resolved: m["resolvedModel"].as_str().map(Into::into),
                     efforts: strings(&m["supportedEffortLevels"]),
+                    roles: Vec::new(),
                 })
                 .collect();
             self.options.list(menu::of_claude(&body["commands"]));
@@ -220,6 +234,10 @@ impl Claude {
                 self.options.signed_in = Some(!account["email"].is_null());
             }
             out.push_back(Out::Options);
+        } else if let Some(applied) = body["applied"].as_object() {
+            // The settings of the person, the project and the organisation, already put together.
+            let said = |k: &str| applied.get(k)?.as_str().map(String::from);
+            (self.options.model, self.options.effort) = (said("model"), said("effort"));
         } else if body["mcpServers"].is_array() {
             self.servers(&body["mcpServers"], out);
         } else if let Some(max) = body["maxTokens"].as_u64() {
@@ -622,7 +640,12 @@ fn background(out: &mut Outs, v: &Value, state: ItemState) {
 impl Driver for Claude {
     fn hello(&mut self, out: &mut Outs) {
         self.control(out, json!({"subtype": "initialize", "hooks": null}));
-        self.control(out, json!({"subtype": "mcp_status"}));
+        let next = if self.asking.is_some() {
+            "get_settings"
+        } else {
+            "mcp_status"
+        };
+        self.control(out, json!({"subtype": next}));
     }
 
     fn line(&mut self, v: &Value, out: &mut Outs) {
@@ -765,6 +788,10 @@ impl Driver for Claude {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn told(&self) -> bool {
+        self.asking == Some(0)
     }
 
     fn expect(&mut self, commands: Vec<menu::CommandInfo>) {

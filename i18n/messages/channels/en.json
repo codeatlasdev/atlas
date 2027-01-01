@@ -48,5 +48,12 @@
 	"channels_why_more_power": "it may do more without asking than who named it",
 	"channels_why_other": "it could not take the message",
 	"channels_why_quiet": "agents are not writing to each other now",
+	"channels_wire_bad_member": "One of the agents cannot be in this channel",
+	"channels_wire_bad_name": "The channel's name was not accepted",
+	"channels_wire_forbidden": "Only you can do that to a channel",
+	"channels_wire_limit": "A limit of channels or of agents in one was reached",
+	"channels_wire_message": "The message is empty or too long",
+	"channels_wire_not_found": "This channel does not exist",
+	"channels_wire_store": "Atlas could not save the channel",
 	"channels_words_only": "A channel takes words only."
 }

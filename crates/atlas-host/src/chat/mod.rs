@@ -232,6 +232,9 @@ pub enum Cmd {
     ChatModels {
         #[serde(default)]
         refresh: bool,
+        /// For a chat in this folder: an engine's settings may be the project's (`default`, and its models).
+        #[serde(default)]
+        cwd: Option<PathBuf>,
     },
     /// Another engine for this chat: a new session of `agent` that is handed the conversation with the next message.
     ChatSwitch {

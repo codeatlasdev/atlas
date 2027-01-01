@@ -1,0 +1,22 @@
+{
+	"cmd_channel_created": "Channel {name} created: {id}",
+	"cmd_channel_deleted": "Channel deleted",
+	"cmd_channel_err_bad_member": "One of them is no agent this computer knows",
+	"cmd_channel_err_bad_name": "Give the channel a name of up to 60 characters",
+	"cmd_channel_err_empty": "A message needs a text of 8 KB at most",
+	"cmd_channel_err_forbidden": "Only your person can do that to this channel",
+	"cmd_channel_err_limit": "Limit reached: a channel has 1 to 8 agents, an agent makes 5 channels at most, and there are 100 channels at most",
+	"cmd_channel_err_not_found": "There is no such channel",
+	"cmd_channel_left": "You left the channel",
+	"cmd_channel_none": "No channels",
+	"cmd_channel_note_failed": "{name} could not answer",
+	"cmd_channel_note_not_delivered": "{name} did not get it: {why}",
+	"cmd_channel_note_silent": "{name} finished without saying anything",
+	"cmd_channel_note_stopped": "{name} was stopped",
+	"cmd_channel_note_wake_limit": "The agents stopped answering each other: send a message to go on",
+	"cmd_channel_person": "You",
+	"cmd_channel_posted": "Posted",
+	"cmd_channel_stopped": "Stopped",
+	"cmd_channel_woke": "Woke {names}",
+	"cmd_channel_woke_none": "Nobody was woken: write @name to wake one"
+}

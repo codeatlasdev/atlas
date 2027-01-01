@@ -148,7 +148,7 @@ fn no_such_name(who: &str) -> Failure {
     )
 }
 
-fn members_now() -> Failure {
+pub(super) fn members_now() -> Failure {
     refusal(
         "members",
         "atlas agent ls",
@@ -156,7 +156,7 @@ fn members_now() -> Failure {
     )
 }
 
-fn quiet_now() -> Failure {
+pub(super) fn quiet_now() -> Failure {
     refusal(
         "quiet",
         "atlas agent quiet off",
@@ -378,6 +378,12 @@ fn person_spoke(hub: &Hub, to: Option<&str>, now: u64) {
 pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure> {
     let now = now_ms();
     let from = sender.party();
+    // The answer to a channel's message goes in the channel, not to whoever the message says it is from.
+    if let (Sender::Agent(me), Some(id)) = (&sender, &put.reply_to)
+        && let Some(channel) = super::channel_of(hub, id, &me.key)
+    {
+        return crate::channels::replied(hub, &channel, id, &me.key, &put.text);
+    }
     // An answer of a chat to the one that asked it: (that one's key, the chat).
     let mut answered = None;
     let out = hub.mail.with(hub, |store| {

@@ -1,7 +1,7 @@
 ---
 title: "Conceitos"
 source: concepts.md
-source_sha: "704eabfbb90398f7afb406e6474548ab2c22ba6f"
+source_sha: "112df9555a59454b0ee79261e910398f5db6a6bf"
 translation: machine
 ---
 
@@ -67,6 +67,10 @@ atlas dev stop           stop everything gracefully
 ## hostd
 
 O `atlas hostd` é um daemon por usuário que o Atlas Desktop inicia. Ele controla os PTYs, a execução de comandos one-shot, o acesso a arquivos e o scrollback dos terminais, por isso os terminais e os agentes continuam rodando quando você fecha, derruba ou atualiza o app. Ele escuta em `~/.atlas/hostd.sock` (token em `~/.atlas/hostd.token`) e também roda em um host SSH, então uma worktree remota se comporta como uma local. Veja a [Arquitetura](architecture.md#hostd).
+
+## Canal
+
+Uma conversa de vários agentes de um projeto, e de você. Cada membro lê o que foi dito desde a última vez; `@nome` acorda um. Veja [Agentes em canais](agents.md#agentes-em-canais).
 
 ## Skill
 

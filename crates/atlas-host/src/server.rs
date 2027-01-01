@@ -42,7 +42,8 @@ mod events;
 #[cfg_attr(windows, path = "server/held_windows.rs")]
 #[cfg_attr(unix, path = "server/held.rs")]
 mod held;
-use agent_input::{agent_interrupt, agent_send};
+pub(crate) use agent_input::agent_interrupt;
+use agent_input::agent_send;
 mod start;
 #[cfg(unix)]
 use start::SPAWN_WAIT;
@@ -1979,6 +1980,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MailList { .. }
         | HostCmd::MailRead { .. }
         | HostCmd::MailQuiet { .. }
+        | HostCmd::MailStop { .. }
         | HostCmd::MailCrewSees { .. }
         | HostCmd::MyWork { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),

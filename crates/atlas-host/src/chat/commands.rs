@@ -268,7 +268,10 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             effort,
             mode,
         } => options(hub, &conversation, model, effort, mode),
-        Cmd::ChatModels { refresh } => Ok(models::list(hub, refresh, &*bins(hub))),
+        Cmd::ChatModels { refresh, cwd } => {
+            let hub = hub.clone();
+            off_runtime(move || Ok(models::list(&hub, refresh, cwd.as_deref(), &*bins(&hub)))).await
+        }
         Cmd::ChatSwitch {
             conversation,
             agent,
@@ -734,6 +737,9 @@ fn options(
         }
         if inner.bypasses() {
             inner.allow_waiting(cx.hub, out);
+        }
+        if inner.record.running.is_some() && inner.held_otherwise() {
+            inner.say(cx.hub, "mode_next_turn", &[], Map::new());
         }
         Ok(json!({"options": inner.options_value(), "capabilities": inner.adapter.capabilities()}))
     })

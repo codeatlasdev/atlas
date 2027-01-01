@@ -192,6 +192,28 @@ pub(crate) struct ModelInfo {
     pub resolved: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// What the person uses it for, where the engine has roles (omp's `smol`, `plan`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+}
+
+/// The name of the model `id` for an engine that builds its own (`said`) from the id: "Claude Opus 5.6".
+pub(crate) fn model_label(id: &str, said: &str) -> String {
+    let tail = id.rsplit('/').next().unwrap_or_default();
+    let read = || {
+        let (family, version) = tail.strip_prefix("claude-")?.split_once('-')?;
+        let mut parts: Vec<&str> = version.split(['-', '.']).collect();
+        // The day it was made.
+        if parts.len() > 1 && parts.last().is_some_and(|p| p.len() == 8) {
+            parts.pop();
+        }
+        let number = |p: &&str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        let mut family = family.chars();
+        let first = family.next()?.to_ascii_uppercase();
+        (parts.len() <= 2 && parts.iter().all(number))
+            .then(|| format!("Claude {first}{} {}", family.as_str(), parts.join(".")))
+    };
+    read().unwrap_or_else(|| said.into())
 }
 
 /// Only what the engine reports: an empty list means the client shows no pill.
@@ -227,8 +249,10 @@ impl Options {
 /// The mode in which no action waits for the person: hostd says yes to every permission the engine asks for
 /// (`session::Inner::ask`). Named as claude names it, the engine whose modes a client already knows.
 pub(crate) const BYPASS: &str = "bypassPermissions";
-/// The mode in which the engine asks as it does in its terminal.
+/// The mode in which the engine asks before it acts.
 pub(crate) const MANUAL: &str = "manual";
+/// The mode that edits the project's files without asking.
+pub(crate) const EDITS: &str = "acceptEdits";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Setting {
@@ -275,6 +299,10 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn options(&self) -> &Options;
+    /// A driver that only asks ([`super::adapter::Adapter::prober`]) has every answer it waited for.
+    fn told(&self) -> bool {
+        !self.options().models.is_empty()
+    }
     /// The commands known before the engine says its own.
     fn expect(&mut self, _commands: Vec<CommandInfo>) {}
     /// Somebody looks at the list: ask again what was still starting when it was last said.

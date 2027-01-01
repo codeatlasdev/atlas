@@ -417,6 +417,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::MailList { .. }
         | C::MailRead { .. }
         | C::MailQuiet { .. }
+        | C::MailStop { .. }
         | C::MailCrewSees { .. }
         | C::MyWork { .. }
         | C::PtyOpen { .. }

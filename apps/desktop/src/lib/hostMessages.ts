@@ -227,6 +227,20 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_term_agent_refused();
 		case "mail.refused":
 			return m.hostd_wire_mail_refused();
+		case "channel.not_found":
+			return m.channels_wire_not_found();
+		case "channel.bad_name":
+			return m.channels_wire_bad_name();
+		case "channel.bad_member":
+			return m.channels_wire_bad_member();
+		case "channel.empty_message":
+			return m.channels_wire_message();
+		case "channel.limit":
+			return m.channels_wire_limit();
+		case "channel.store_failed":
+			return m.channels_wire_store();
+		case "channel.forbidden":
+			return m.channels_wire_forbidden();
 		case "hostd.updating":
 			return m.hostd_wire_updating();
 		case "hostd.upgrade_failed": {

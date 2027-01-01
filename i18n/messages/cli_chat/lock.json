@@ -33,6 +33,7 @@
     "cli_chat_list_about": "af45232f31c0",
     "cli_chat_list_arg_cwd": "d22fd94413be",
     "cli_chat_models_about": "064f5dbf5071",
+    "cli_chat_models_arg_cwd": "d129b55766a4",
     "cli_chat_models_arg_refresh": "a481126f13a2",
     "cli_chat_models_arg_wait": "962c9e898a9d",
     "cli_chat_open_about": "8e226164958f",

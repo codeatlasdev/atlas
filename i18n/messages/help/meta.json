@@ -62,6 +62,7 @@
 		"description": "atlas help screens: cmd_app_record",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_channel": "One line of atlas --help: what the command atlas channel does",
 	"help_cmd_chat": {
 		"description": "atlas help screens: cmd_chat",
 		"distinct": "a line of the help screens"

@@ -95,6 +95,9 @@ pub(crate) struct Record {
     /// Words given to a helper that the engine has not answered for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tells: Vec<Tell>,
+    /// What held the engine's process to its mode when it started ([`super::adapter::Adapter::mode_args`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_to: Vec<String>,
     /// The engine process, so a later hostd can end one that outlived this one.
     #[serde(default)]
     pub pid: Option<u32>,

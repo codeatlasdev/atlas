@@ -289,17 +289,11 @@ async fn what_an_agent_chose_for_its_helper_is_not_the_persons_default() {
     let rig = Rig::new();
     rig.script("claude", &answers());
     let mine = rig.open("claude").await;
-    rig.ok(
-        "chat_options",
-        json!({"conversation": mine, "model": "mine"}),
-    )
-    .await;
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     let (h, _) = delegate(&rig, &mine, "claude", "h", Some("the-helpers")).await;
     rig.settled(&h, "done").await;
     let next = rig.open("claude").await;
     let view = rig.ok("chat_open", json!({"conversation": next})).await;
-    assert_eq!(view["options"]["model"], "mine", "{view}");
+    assert_eq!(view["options"]["model"], Value::Null, "{view}");
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) {

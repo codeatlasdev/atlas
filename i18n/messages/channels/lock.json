@@ -49,6 +49,13 @@
     "channels_why_more_power": "2c577515a5a9",
     "channels_why_other": "5fa4e51a0365",
     "channels_why_quiet": "d60ff0966a64",
+    "channels_wire_bad_member": "6811036de6bc",
+    "channels_wire_bad_name": "f9d64e3955c0",
+    "channels_wire_forbidden": "a25dca290504",
+    "channels_wire_limit": "33b9c3f86397",
+    "channels_wire_message": "6037bf60811f",
+    "channels_wire_not_found": "66566b45b2a7",
+    "channels_wire_store": "976d1728e1e5",
     "channels_words_only": "bf8d8de810fe"
   }
 }

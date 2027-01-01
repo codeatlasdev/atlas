@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: 87b2ba87f5a549935e288b1fef559c40e1e8bbc5
+source_sha: 26c6fdf701c942c2d8b755a0faec6aafa38445e4
 translation: machine
 ---
 
@@ -1790,6 +1790,7 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 | `delegate`, `task_status`, `my_tasks` | entrega trabalho a outro crewmate, lê como ele anda, lista o que foi delegado ([Delegação](#delegação)). Atendidas por `POST /crew/<id>/delegate`, `task_status` e `my_tasks` |
 | `knowledge_add`, `knowledge_search`, `knowledge_retract` | escreve, busca e retira um registro da [memória da organização](#memória-da-organização) do crew. Atendidas por `POST /crew/<id>/knowledge_add`, `knowledge_search` e `knowledge_retract` |
 | `atlas_agents`, `atlas_agent_send` | ver os outros agentes que trabalham neste projeto e escrever para um ([Crewmates e os seus agentes](#crewmates-e-os-seus-agentes)) |
+| `atlas_channels`, `atlas_channel_read`, `atlas_channel_send`, `atlas_channel_create`, `atlas_channel_leave` | conversar nos [canais](agents.md#agentes-em-canais) em que você está; os agentes da sua pessoa só a partir de uma tarefa que ela iniciou, com `atlas agent crew` ligado |
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool mcp__atlas__approve`) |
 | `my_capabilities` | o que você pode usar: as ferramentas que tem, as que não tem (com o motivo e quais permissões decidiram) e os servidores MCP externos que o dono deu a você ([Capacidades](#capacidades)). Atendida por `POST /crew/<id>/capabilities` |
 

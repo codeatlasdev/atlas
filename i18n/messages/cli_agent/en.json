@@ -32,7 +32,10 @@
 	"cli_agent_start_arg_role": "A role of this repository: .atlas/agents/<name>.md",
 	"cli_agent_start_arg_words": "The engine of the helper (claude, codex, omp or opencode), then what it is to do. With --role, the engine may be left to the role",
 	"cli_agent_start_arg_worktree": "Work in a new worktree of the project",
-	"cli_agent_wait_about": "Wait for the answer to a message, or for an agent to finish its turn",
-	"cli_agent_wait_arg_target": "A message id, or an agent's name",
+	"cli_agent_stop_about": "Stop the turn of an agent; an agent stops only the helpers it started",
+	"cli_agent_stop_arg_who": "The agent's name, from `atlas agent ls`",
+	"cli_agent_wait_about": "Wait for answers to messages, or for agents to finish their turns",
+	"cli_agent_wait_arg_any": "Stop at the first one that is ready, not at the last",
+	"cli_agent_wait_arg_targets": "Message ids or agents' names",
 	"cli_agent_wait_arg_timeout": "Seconds to wait at most"
 }

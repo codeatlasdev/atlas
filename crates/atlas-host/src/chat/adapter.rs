@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use serde::Serialize;
+use serde_json::Value;
 
-use super::driver::{Driver, ModelInfo};
+use super::driver::{Driver, ModelInfo, Options};
 use super::trust::Source;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -66,8 +67,21 @@ pub(crate) trait Adapter: Send + Sync {
     /// The arguments of the process that stays for the chat. `None`: one process per turn ([`Driver::turn_args`]).
     fn args(&self, session: &str, resume: bool) -> Option<Vec<String>>;
     fn driver(&self, cwd: PathBuf, resume: Option<String>) -> Box<dyn Driver>;
-    /// The arguments of a process that only says which models the engine has: no turn, no saved session.
+    /// The arguments of a process that only says which models the engine has: no turn, no saved session, no hook.
     fn probe_args(&self) -> Vec<String>;
+    /// The driver of that process: it also asks what a new chat in `folder` would run, by the engine's own settings.
+    fn prober(&self, folder: PathBuf) -> Box<dyn Driver> {
+        self.driver(folder, None)
+    }
+    /// The arguments that print settings of the engine its prober cannot ask for ([`Adapter::read_settings`]).
+    fn settings_args(&self) -> Option<Vec<String>> {
+        None
+    }
+    fn read_settings(&self, _printed: &Value, _own: &mut Options) {}
+    /// The arguments that hold the engine to `mode`, for one that only takes it at its start.
+    fn mode_args(&self, _mode: Option<&str>) -> Vec<String> {
+        Vec::new()
+    }
     /// The models, for a probe that prints a list instead of speaking its protocol.
     fn listed_models(&self, _stdout: &str) -> Option<Vec<ModelInfo>> {
         None

@@ -13,9 +13,9 @@ mod helpers;
 use super::adapter::{Adapter, Capabilities, HelperWay};
 use super::aside::{Asked, Told};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Held, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, printed, text,
-    tool_ended, tool_started, write,
+    Answer, Ask, BYPASS, Driver, EDITS, Ended, Held, MANUAL, Message, ModelInfo, Options, Out,
+    Outcome, Outs, Setting, Unsupported, delta, diff_counts, kept, message, model_label, notice,
+    num, pictures, printed, text, tool_ended, tool_started, write,
 };
 use super::menu;
 use super::record::Tell;
@@ -58,6 +58,12 @@ pub(crate) struct Omp {
     aside: Option<String>,
     #[serde(default)]
     aside_waits: Option<Asked>,
+    /// A prober: how many answers are still to come.
+    #[serde(skip)]
+    asking: Option<u8>,
+    /// The rows of its picker, until the models came.
+    #[serde(skip)]
+    picker: Value,
 }
 
 pub(crate) struct OmpAdapter;
@@ -152,6 +158,44 @@ impl Adapter for OmpAdapter {
             .map(String::from)
             .to_vec()
     }
+
+    fn prober(&self, folder: PathBuf) -> Box<dyn Driver> {
+        let mut asks = Omp::new(folder);
+        asks.asking = Some(3);
+        Box::new(asks)
+    }
+
+    fn settings_args(&self) -> Option<Vec<String>> {
+        Some(
+            ["config", "get", "tools.approvalMode", "--json"]
+                .map(String::from)
+                .to_vec(),
+        )
+    }
+
+    fn read_settings(&self, printed: &Value, own: &mut Options) {
+        own.mode = match text(&printed["value"]) {
+            "yolo" => Some(BYPASS.into()),
+            "write" => Some(EDITS.into()),
+            "always-ask" | "always-ask-cached" => Some(MANUAL.into()),
+            _ => None,
+        };
+    }
+
+    /// Without one, omp asks what its own settings say: nothing, as it comes. In Bypass hostd says yes to what it asks.
+    fn mode_args(&self, mode: Option<&str>) -> Vec<String> {
+        let asks = match mode {
+            Some(MANUAL) => "always-ask",
+            Some(EDITS) => "write",
+            _ => return Vec::new(),
+        };
+        vec!["--approval-mode".into(), asks.into()]
+    }
+}
+
+fn words(list: &Value) -> Vec<String> {
+    let all = list.as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).map(Into::into).collect()
 }
 
 /// The arguments after the program.
@@ -171,10 +215,39 @@ fn images(m: &Message) -> Vec<Value> {
 
 impl Omp {
     pub(crate) fn new(cwd: PathBuf) -> Self {
-        Self {
+        let mut new = Self {
             cwd,
             ..Self::default()
+        };
+        new.options.modes = [MANUAL, EDITS, BYPASS].map(String::from).to_vec();
+        new
+    }
+
+    /// omp's picker: its models in the order a person sees in the terminal, with the roles given to each.
+    fn ranked(&mut self) {
+        let Some(rows) = self.picker.as_array() else {
+            return;
+        };
+        let at = |id: &str| {
+            rows.iter()
+                .position(|r| id == format!("{}/{}", text(&r["provider"]), text(&r["id"])))
+        };
+        for m in &mut self.options.models {
+            let Some(row) = at(&m.id).map(|i| &rows[i]) else {
+                continue;
+            };
+            m.roles = row["roles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["auto"] != true)
+                .filter_map(|r| r["label"].as_str().map(Into::into))
+                .collect();
+            m.efforts = words(&row["thinking"]);
         }
+        self.options
+            .models
+            .sort_by_key(|m| at(&m.id).unwrap_or(usize::MAX));
     }
 
     fn command(&mut self, out: &mut Outs, mut frame: Value) -> String {
@@ -187,6 +260,12 @@ impl Omp {
 
     fn start(&mut self, out: &mut Outs) {
         self.ready = true;
+        if self.asking.is_some() {
+            self.command(out, json!({"type": "get_state"}));
+            self.command(out, json!({"type": "get_model_picker", "limit": 500}));
+            self.command(out, json!({"type": "get_available_models"}));
+            return;
+        }
         for frame in [
             json!({"type": "negotiate_protocol", "protocolVersion": 2}),
             json!({"type": "get_state"}),
@@ -258,6 +337,9 @@ impl Omp {
         let id = text(&v["id"]);
         let ok = v["success"] == true;
         let data = &v["data"];
+        if let Some(left) = &mut self.asking {
+            *left = left.saturating_sub(1);
+        }
         match text(&v["command"]) {
             "prompt" => {
                 if !ok {
@@ -295,6 +377,10 @@ impl Omp {
             }
             "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
             "get_state" if ok => self.state(data, out),
+            "get_model_picker" if ok => {
+                self.picker = data["rows"].clone();
+                self.ranked();
+            }
             "get_available_models" if ok => {
                 self.options.models = data["models"]
                     .as_array()
@@ -302,15 +388,17 @@ impl Omp {
                     .flatten()
                     .map(|m| {
                         let id = format!("{}/{}", text(&m["provider"]), text(&m["id"]));
-                        let label = m["name"].as_str().map_or_else(|| id.clone(), Into::into);
+                        let label = model_label(&id, m["name"].as_str().unwrap_or(&id));
                         ModelInfo {
                             resolved: None,
                             id,
                             label,
-                            efforts: Vec::new(),
+                            efforts: words(&m["thinking"]["efforts"]),
+                            roles: Vec::new(),
                         }
                     })
                     .collect();
+                self.ranked();
                 out.push_back(Out::Options);
             }
             "set_model" | "set_thinking_level" => {
@@ -368,12 +456,8 @@ impl Omp {
             ));
         }
         self.options.effort = data["thinkingLevel"].as_str().map(Into::into);
-        if let Some(levels) = data["thinkingLevels"].as_array() {
-            self.options.efforts = levels
-                .iter()
-                .filter_map(Value::as_str)
-                .map(Into::into)
-                .collect();
+        if data["thinkingLevels"].is_array() {
+            self.options.efforts = words(&data["thinkingLevels"]);
         }
         out.push_back(Out::Options);
         let usage = &data["contextUsage"];
@@ -822,7 +906,7 @@ impl Driver for Omp {
                 json!({"type": "set_model", "provider": provider, "modelId": model})
             }
             Setting::Effort => json!({"type": "set_thinking_level", "level": value}),
-            // hostd answers what omp asks (`Inner::ask`): omp has nothing to be told.
+            // Taken at its start ([`OmpAdapter::mode_args`]); in Bypass hostd answers what it asks (`Inner::ask`).
             Setting::Mode => return Ok(()),
         };
         let id = self.command(out, frame);
@@ -834,6 +918,10 @@ impl Driver for Omp {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn told(&self) -> bool {
+        self.asking == Some(0)
     }
 
     fn expect(&mut self, commands: Vec<menu::CommandInfo>) {

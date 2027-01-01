@@ -167,6 +167,12 @@
         "id"
       ]
     },
+    "channel_leave": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "channel_list": {
       "optional": [
         "project"
@@ -191,6 +197,7 @@
     },
     "channel_update": {
       "optional": [
+        "add",
         "members",
         "name"
       ],
@@ -288,6 +295,7 @@
     },
     "chat_models": {
       "optional": [
+        "cwd",
         "refresh"
       ],
       "required": []
@@ -1783,6 +1791,12 @@
       ],
       "required": [
         "id"
+      ]
+    },
+    "mail_stop": {
+      "optional": [],
+      "required": [
+        "who"
       ]
     },
     "member_add": {

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::directory::{self, Row};
 use super::send::{Sender, put};
 use super::store::{Kind, Message, Party, State, Store};
-use super::{Put, TEXT_MAX, WAITS_MS, end, read, update, wire};
+use super::{Put, TEXT_MAX, WAITS_MS, end, read, refusal, update, wire};
 use crate::crew::handlers::tasks::{Marks, send_task};
 use crate::crew::members::OWNER;
 use crate::crew::policy::Origin;
@@ -198,6 +198,45 @@ fn visible(store: &Store, rows: &[Row], c: &Crewmate, open: bool) -> Vec<String>
         .collect()
 }
 
+/// Why the crewmate of `from` may not wake `to` from a channel: the person's agents are reached only where it may see
+/// them, and only from a task that is `open`, which could also wake another crewmate.
+pub(super) fn may_name(
+    hub: &Hub,
+    store: &Store,
+    rows: &[Row],
+    from: &Row,
+    to: &Row,
+    open: bool,
+) -> Result<(), Failure> {
+    // Between crewmates the person's channel is the switch.
+    let (Some(id), None) = (&from.crewmate, &to.crewmate) else {
+        return Ok(());
+    };
+    if others(hub) {
+        return Err(super::send::members_now());
+    }
+    if !open {
+        return Err(refusal(
+            "crew_closed",
+            "atlas agent crew",
+            "your person did not start this task here: it does not reach their agents",
+        ));
+    }
+    let seen = hub
+        .crew
+        .store
+        .load_crewmate(id)
+        .is_ok_and(|c| visible(store, rows, &c, true).contains(&to.key));
+    if !seen {
+        return Err(refusal(
+            "crew_closed",
+            "atlas agent crew on",
+            "your crewmates do not see your person's agents in this project: `atlas agent crew on` opens it",
+        ));
+    }
+    Ok(())
+}
+
 /// The files a checkout has changed, by name. A file that reads like a secret is not named.
 fn changed(dir: &str) -> Vec<String> {
     let out = std::process::Command::new("git")
@@ -334,6 +373,52 @@ pub(crate) fn route(
     put(hub, Sender::Crewmate(Box::new(me), sees), message)
         .map(|v| json!({"id": v["id"], "state": v["state"], "to": v["to"]}))
         .map_err(String::from)
+}
+
+/// `atlas_channel*` of a crewmate: the channel commands as it, from the task that calls.
+pub(crate) fn channel_route(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    body: &Value,
+    tool: &str,
+    bound: bool,
+) -> Result<Value, String> {
+    let c = calling(hub, crewmate_id, body)?;
+    let open = bound && opens_for(&c.task) && !others(hub);
+    let args = &body["args"];
+    let (cmd, args) = match tool {
+        "atlas_channels" => ("channel_list", json!({})),
+        "atlas_channel_read" => ("channel_get", json!({"id": args["id"]})),
+        "atlas_channel_leave" => ("channel_leave", json!({"id": args["id"]})),
+        "atlas_channel_send" => {
+            let client_id = match args["client_id"].as_str() {
+                Some(id) => id.to_string(),
+                None => atlas_core::sys::random_hex(8).map_err(|e| e.to_string())?,
+            };
+            (
+                "channel_send",
+                json!({"id": args["id"], "client_id": client_id, "text": args["text"]}),
+            )
+        }
+        _ => {
+            let Some(ProjectRef::Path { path }) = &c.crewmate.project else {
+                return Err(
+                    "you have no project folder here: your person makes the channel".into(),
+                );
+            };
+            (
+                "channel_create",
+                json!({"project": path, "name": args["name"], "members": args["members"]}),
+            )
+        }
+    };
+    let cmd = serde_json::from_value(json!({"cmd": cmd, "args": args}))
+        .map_err(|e| format!("bad arguments: {e}"))?;
+    let by = crate::channels::By::Crewmate {
+        id: crewmate_id.to_string(),
+        open,
+    };
+    crate::channels::handle_as(hub, by, cmd).map_err(String::from)
 }
 
 /// The line of a task's prompt that says other agents work in its project now; none when there are none.

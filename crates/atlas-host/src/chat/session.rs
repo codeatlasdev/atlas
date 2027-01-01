@@ -13,7 +13,9 @@ use tokio::sync::{Notify, watch};
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
 use super::commands;
-use super::driver::{Answer, Ask, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid};
+use super::driver::{
+    Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
+};
 use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
@@ -482,6 +484,11 @@ impl Inner {
         out: &mut Outs,
     ) -> Result<(), String> {
         let sent = self.sent(cx.hub, &message, carry.as_deref());
+        if self.held_otherwise()
+            && let Some(engine) = self.take_engine()
+        {
+            engine.kill();
+        }
         self.start_engine(cx, out)?;
         if let Some(args) = self.driver.turn_args(&sent) {
             // Its input is what `prompt` says, then the end.
@@ -490,6 +497,15 @@ impl Inner {
         self.log(Input::Prompt(message, carry));
         self.driver.prompt(&sent, out);
         Ok(())
+    }
+
+    /// The engine runs, and was started for another mode than the chat is in now: it takes one only at its start. Held to
+    /// more than Bypass it may stay, as hostd says yes to what it asks.
+    pub(super) fn held_otherwise(&self) -> bool {
+        let mode = self.record.mode.as_deref();
+        self.engine.is_some()
+            && mode.is_some_and(|m| m != BYPASS)
+            && self.adapter.mode_args(mode) != self.record.held_to
     }
 
     /// The engine that stays between turns, when there is none.
@@ -501,14 +517,8 @@ impl Inner {
                     let overlay = super::engine::omp_overlay(&cx.hub.dir)?;
                     args.push(format!("--config={}", overlay.display()));
                 }
-                // omp asks only what its own settings say: a helper of an agent that asks is told to ask too.
-                let cap = self.record.delegation.as_ref().map(|d| d.cap);
-                if let Some(cap @ 0..=1) = cap
-                    && self.record.agent == "omp"
-                {
-                    let mode = if cap == 0 { "always-ask" } else { "write" };
-                    args.extend(["--approval-mode".into(), mode.into()]);
-                }
+                self.record.held_to = self.adapter.mode_args(self.record.mode.as_deref());
+                args.extend(self.record.held_to.iter().cloned());
                 let known = self.options().commands.clone();
                 self.driver = driver_for(self.adapter.as_ref(), &self.record, known);
                 self.spawn(cx, &args, true)?;

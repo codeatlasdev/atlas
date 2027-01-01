@@ -33,8 +33,11 @@
     "cli_agent_start_arg_role": "ada2382895f9",
     "cli_agent_start_arg_words": "ce3f87ace492",
     "cli_agent_start_arg_worktree": "f2bc0c16d09b",
-    "cli_agent_wait_about": "f9b40364c6d4",
-    "cli_agent_wait_arg_target": "24c237acfe19",
+    "cli_agent_stop_about": "76f29689c027",
+    "cli_agent_stop_arg_who": "e1a7b56175df",
+    "cli_agent_wait_about": "99bc456fc71c",
+    "cli_agent_wait_arg_any": "ac9b448d884b",
+    "cli_agent_wait_arg_targets": "930608c6c386",
     "cli_agent_wait_arg_timeout": "82c33bf50784"
   }
 }

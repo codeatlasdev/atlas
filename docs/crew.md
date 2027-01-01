@@ -1802,6 +1802,7 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 | `delegate`, `task_status`, `my_tasks` | hand work to another crewmate, read how it stands, list what was delegated ([Delegation](#delegation)). Backed by `POST /crew/<id>/delegate`, `task_status` and `my_tasks` |
 | `knowledge_add`, `knowledge_search`, `knowledge_retract` | write, find and withdraw a record of the crew's [organization memory](#organization-memory). Backed by `POST /crew/<id>/knowledge_add`, `knowledge_search` and `knowledge_retract` |
 | `atlas_agents`, `atlas_agent_send` | see the other agents working in this project and write to one ([Crewmates and your agents](#crewmates-and-your-agents)) |
+| `atlas_channels`, `atlas_channel_read`, `atlas_channel_send`, `atlas_channel_create`, `atlas_channel_leave` | talk in the [channels](agents.md#agents-in-channels) you are a member of; your person's agents only from a task they started, where `atlas agent crew` is on |
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool mcp__atlas__approve`) |
 | `my_capabilities` | what you may use: the tools you have, the ones you do not (with the reason and which grants decided) and the external MCP servers the owner gave you ([Capabilities](#capabilities)). Backed by `POST /crew/<id>/capabilities` |
 

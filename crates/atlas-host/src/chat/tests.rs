@@ -911,6 +911,8 @@ fn every_adapter_is_an_agent_of_the_registry() {
 
 #[path = "tests_bypass.rs"]
 mod bypass;
+#[path = "tests_defaults.rs"]
+mod defaults;
 #[path = "tests_menu.rs"]
 mod menu;
 

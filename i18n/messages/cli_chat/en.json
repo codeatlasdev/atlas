@@ -32,6 +32,7 @@
 	"cli_chat_list_about": "The chats of this computer, newest first",
 	"cli_chat_list_arg_cwd": "Only the chats of this folder",
 	"cli_chat_models_about": "The models of every engine of this computer",
+	"cli_chat_models_arg_cwd": "A project's folder: its own settings of an engine count",
 	"cli_chat_models_arg_refresh": "Ask the engines again",
 	"cli_chat_models_arg_wait": "How long to wait for the engines, in seconds",
 	"cli_chat_open_about": "Show a chat, start a new one, or hand it to a terminal",

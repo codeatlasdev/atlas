@@ -5,9 +5,9 @@ use atlas_core::heavy::now_ms;
 use atlas_core::progress::Failure;
 
 use super::directory::{self, Row};
-use super::send::may_write;
-use super::store::{Kind, Message, Party, State};
-use super::{WAITS_MS, end, read, refusal};
+use super::send::{may_write, quiet_now, receiver};
+use super::store::{Kind, Message, Party, State, Store};
+use super::{Agent, WAITS_MS, crewmates, end, read, refusal};
 use crate::server::Hub;
 
 /// The row of the crewmate `id`, here or on a server of the person's.
@@ -19,31 +19,128 @@ pub(crate) fn crewmate_row(hub: &Hub, id: &str) -> Option<Row> {
     })
 }
 
-/// Keep a message of the channel `channel` for `to` (`(key, name)`), from the person or from the agent `from`. Replies
-/// its id; the mail's tick delivers it.
+/// The directory.
+pub(crate) fn rows(hub: &Hub) -> Vec<Row> {
+    hub.mail
+        .with(hub, |store| directory::rows(hub, store, None))
+}
+
+/// The row of the session `key`.
+pub(crate) fn row_of(hub: &Hub, key: &str) -> Option<Row> {
+    rows(hub).into_iter().find(|r| r.key == key)
+}
+
+/// The row of the agent that is calling, listed even before a hook of it.
+pub(crate) fn calling_row(hub: &Hub, agent: &Agent) -> Option<Row> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, Some(agent))
+            .into_iter()
+            .find(|r| r.key == agent.key)
+    })
+}
+
+/// The agent of this computer named `who`, or why there is none.
+pub(crate) fn named(hub: &Hub, who: &str) -> Result<Row, Failure> {
+    hub.mail.with(hub, |store| {
+        let rows = directory::rows(hub, store, None);
+        receiver(hub, store, &rows, who)
+    })
+}
+
+/// Refused while a person keeps the agents from writing to each other.
+pub(crate) fn talking(hub: &Hub) -> Result<(), Failure> {
+    match hub.mail.with(hub, |store| store.quiet) {
+        true => Err(quiet_now()),
+        false => Ok(()),
+    }
+}
+
+/// Why the crewmate of `from` may not be in one conversation with the agent of `to`; any other agent may.
+pub(crate) fn may_meet(hub: &Hub, from: &str, to: &str, open: bool) -> Result<(), Failure> {
+    hub.mail.with(hub, |store| {
+        let rows = directory::rows(hub, store, None);
+        let row = |key: &str| rows.iter().find(|r| r.key == key);
+        match (row(from), row(to)) {
+            (Some(from), Some(to)) => crewmates::may_name(hub, store, &rows, from, to, open),
+            // One that ended says nothing and reads nothing.
+            _ => Ok(()),
+        }
+    })
+}
+
+/// Why the agent of the session `from` may not wake the one of `to`; `open`: a crewmate's task may reach the person's
+/// agents.
+pub(crate) fn may_name(hub: &Hub, from: &str, to: &str, open: bool) -> Result<(), Failure> {
+    hub.mail.with(hub, |store| {
+        let rows = directory::rows(hub, store, None);
+        allowed(hub, store, &rows, (from, to), open)
+    })
+}
+
+fn allowed(
+    hub: &Hub,
+    store: &Store,
+    rows: &[Row],
+    (from, to): (&str, &str),
+    open: bool,
+) -> Result<(), Failure> {
+    let row = |key: &str| rows.iter().find(|r| r.key == key);
+    let (Some(from), Some(to)) = (row(from), row(to)) else {
+        return Err(refusal(
+            "ended",
+            "atlas agent ls",
+            "that agent's session ended",
+        ));
+    };
+    crewmates::may_name(hub, store, rows, from, to, open)?;
+    may_write(store, from, to)
+}
+
+/// Whether the task behind the crewmate's answer to the message `id` may reach the person's agents.
+pub(crate) fn channel_opened(hub: &Hub, id: &str) -> bool {
+    hub.mail.with(hub, |store| {
+        let m = store.messages.get(id);
+        m.and_then(|m| {
+            let crewmate = m.to.key.as_deref()?.strip_prefix("crewmate:")?;
+            hub.crew.store.task(crewmate, m.task.as_deref()?)
+        })
+        .is_some_and(|t| crewmates::opens_for(&t))
+    })
+}
+
+/// The channel of the message `id`, when it was sent to the session `key`.
+pub(crate) fn channel_of(hub: &Hub, id: &str, key: &str) -> Option<String> {
+    hub.mail.with(hub, |store| {
+        let m = store.messages.get(id)?;
+        (m.to.key.as_deref() == Some(key)).then(|| m.channel.clone())?
+    })
+}
+
+/// Its receiver answered the message `id` in the channel.
+pub(crate) fn channel_answered(hub: &Hub, id: &str) {
+    hub.mail.with(hub, |store| {
+        end(hub, store, id, State::Answered, None);
+    });
+}
+
+/// Keep a message of the channel `channel` for `to` (`(key, name)`), from the person or from the agent `from`
+/// (`(key, name, open)`). Replies its id; the mail's tick delivers it.
 pub(crate) fn channel_send(
     hub: &Hub,
     channel: &str,
     to: (&str, &str),
-    from: Option<(&str, &str)>,
+    from: Option<(&str, &str, bool)>,
     text: String,
     client_id: &str,
 ) -> Result<String, Failure> {
     let now = now_ms();
     hub.mail.with(hub, |store| {
         let mut read_only = false;
-        if let Some((from_key, _)) = from {
+        if let Some((from_key, _, open)) = from {
             let rows = directory::rows(hub, store, None);
-            let row = |key: &str| rows.iter().find(|r| r.key == key);
-            let (Some(from), Some(to)) = (row(from_key), row(to.0)) else {
-                return Err(refusal(
-                    "ended",
-                    "atlas agent ls",
-                    "that agent's session ended",
-                ));
-            };
-            may_write(store, from, to)?;
-            read_only = to.crewmate.is_some() && from.level < to.level;
+            allowed(hub, store, &rows, (from_key, to.0), open)?;
+            let level = |key: &str| rows.iter().find(|r| r.key == key).map(|r| r.level);
+            read_only = to.0.starts_with("crewmate:") && level(from_key) < level(to.0);
         }
         let party = |(key, name): (&str, &str)| Party {
             name: name.into(),
@@ -53,7 +150,7 @@ pub(crate) fn channel_send(
             id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
             channel: Some(channel.into()),
             client_id: Some(client_id.into()),
-            from: from.map_or_else(Party::person, party),
+            from: from.map_or_else(Party::person, |(key, name, _)| party((key, name))),
             to: party(to),
             kind: Kind::Say,
             text,

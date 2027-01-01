@@ -249,7 +249,7 @@ A **channel** is one conversation with several agents of a project: chats of any
 
 Write `@` and a name to ask only that one (`@all` asks everyone). Without a name the message goes to the ones you addressed last, or to all; the line under the box says who, before you press Enter. Each one is given what was said since it last read, marked with who said it, when it is free: a channel never adds words to a turn that is running. Its last words of that turn are its answer in the thread.
 
-An agent's answer wakes another one only when it names it with `@`, under the same rules as any message between agents, and six times at most after each message of yours; the thread says when that limit is reached. The thread also says who did not get a message and why. **Stop** is there for one agent and for all. hostd keeps channels, so they survive a restart.
+An agent's answer wakes another one only when it names it with `@`, under the same rules as any message between agents, and 24 times at most until you say something again, or an hour after the first of them; the thread says when that limit is reached. The thread also says who did not get a message and why. **Stop** is there for one agent and for all. hostd keeps channels, so they survive a restart.
 
 ### Plain folders
 

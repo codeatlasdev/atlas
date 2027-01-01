@@ -60,7 +60,7 @@ atlas dev stop           stop everything gracefully
 
 **Agent.** A coding agent CLI (omp, Claude Code, Codex) running in a worktree terminal. Hooks report its state to the app: working, waiting for you, done.
 
-**Dock.** A side or bottom region around the panes: the left dock holds the explorer, search and source control; the right dock holds agent history and listening ports; the bottom dock is a terminal tab group.
+**Dock.** A side or bottom region around the panes: the left dock holds the explorer, search and source control; the bottom dock is a terminal tab group.
 
 ## hostd
 

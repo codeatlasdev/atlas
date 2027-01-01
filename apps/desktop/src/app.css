@@ -144,7 +144,7 @@ html.custom-chrome.tiling-wm {
 }
 
 /* The pinned sidebar's column. It snaps (no width transition: that lays the content out on every frame, and native
-   terminals follow each step); the sidebar itself is the left `.peek-panel.pinned`, which only slides. */
+   terminals follow each step); the sidebar itself is `.peek-panel.pinned`, which only slides. */
 .sidebar-slot {
 	flex: none;
 	width: var(--sidebar-w);
@@ -162,6 +162,7 @@ html.custom-chrome.tiling-wm {
 	/* Below the traffic lights (they stay clickable above the panel). */
 	top: calc(var(--title-pad) + var(--title-row));
 	bottom: 8px;
+	left: 8px;
 	z-index: 40;
 	width: var(--sidebar-w);
 	border-radius: 14px;
@@ -183,6 +184,7 @@ html.custom-chrome.tiling-wm {
 	opacity: 0;
 	visibility: hidden;
 	pointer-events: none;
+	transform: translate3d(calc(-100% - 16px), 0, 0);
 }
 .peek-glass {
 	position: absolute;
@@ -204,14 +206,6 @@ html.custom-chrome.tiling-wm {
 	flex-direction: column;
 	height: 100%;
 }
-.peek-panel.left {
-	left: 8px;
-	transform: translate3d(calc(-100% - 16px), 0, 0);
-}
-.peek-panel.right {
-	right: 8px;
-	transform: translate3d(calc(100% + 16px), 0, 0);
-}
 .peek-panel.shown {
 	transform: translate3d(0, 0, 0);
 	opacity: 1;
@@ -223,7 +217,7 @@ html.custom-chrome.tiling-wm {
 		visibility 0s;
 }
 /* The same panel pinned as the column beside the content: flush, unframed, and under whatever the page floats. */
-.peek-panel.left.pinned {
+.peek-panel.pinned {
 	top: 0;
 	bottom: 0;
 	left: 0;
@@ -249,14 +243,9 @@ html.custom-chrome.tiling-wm {
 	position: absolute;
 	top: 0;
 	bottom: 0;
+	left: 0;
 	width: 6px;
 	z-index: 39;
-}
-.edge-zone.left {
-	left: 0;
-}
-.edge-zone.right {
-	right: 0;
 }
 
 .content {

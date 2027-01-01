@@ -132,7 +132,6 @@
 	"shell_commands_toggle_left_dock": "Toggle left dock",
 	"shell_commands_toggle_pane_zoom": "Zoom pane",
 	"shell_commands_toggle_project_panel": "Toggle Files",
-	"shell_commands_toggle_right_sidebar": "Toggle right sidebar",
 	"shell_commands_toggle_sidebar": "Toggle sidebar",
 	"shell_commands_toggle_terminal_panel": "Toggle terminal",
 	"shell_commands_unsaved_body": "Not saved to disk: {names}",

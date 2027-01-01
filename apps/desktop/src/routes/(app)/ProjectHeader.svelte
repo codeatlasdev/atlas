@@ -29,7 +29,6 @@
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import RightToggle from "#lib/shell/RightToggle.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -150,7 +149,6 @@
 					</Tip>
 				{/each}
 				{#if docks.centered}{@render layoutChip()}{/if}
-				<RightToggle />
 			</div>
 		{/if}
 		{#if !folder}

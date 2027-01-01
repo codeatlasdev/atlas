@@ -23,7 +23,7 @@
 	} from "#lib/dock.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import { STATE_LABEL } from "#lib/shell/rightPanel.ts";
+	import { agentStateLabel } from "#lib/agentState.ts";
 
 	let snap = $state<DockSnapshot>(EMPTY_DOCK_SNAPSHOT);
 	let prefs = $state<DockPrefs>({ enabled: true, summon: "ctrl-alt-space", toggle: "ctrl-alt-d" });
@@ -312,7 +312,7 @@
 			<div class="to">
 				<span class="dot" data-state={reply.busy ? "working" : "idle"} aria-hidden="true"></span>
 				<strong>{replying ? agentLabel(replying) : m.tray_dock_page_agent()}</strong>
-				<span class="state">{replying ? STATE_LABEL[reply.busy ? "working" : replying.state] : ""}</span>
+				<span class="state">{replying ? agentStateLabel(reply.busy ? "working" : replying.state) : ""}</span>
 				<button class="link" onclick={() => dispatch({ type: "openInAtlas" })}>
 					{m.tray_dock_page_open_in_atlas()}
 					<ArrowUpRight size={12} aria-hidden="true" />

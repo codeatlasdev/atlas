@@ -1,11 +1,10 @@
 /**
  * Zed-style docks around the worktree's pane tree: left (project / git panels),
- * right (context sidebar), bottom (a terminal tab group). Also pane zoom and the
+ * bottom (a terminal tab group). Also pane zoom and the
  * centered layout. Persisted per app in localStorage.
  *
- * Two Arc-style shell sidebars sit outside the worktree: the spaces `sidebar` (left,
- * pinned by default) and the `right` context sidebar (hidden by default). When one is
- * not pinned, `peek` slides it over the content from its window edge.
+ * The Arc-style spaces `sidebar` sits outside the worktree, pinned by default. When it is not,
+ * `peek` slides it over the content from the window's left edge.
  */
 import { clampSize, DOCK_DEFAULTS, type DockSide } from "#lib/docksize.ts";
 
@@ -16,12 +15,9 @@ export type LeftPanel = "explorer" | "scm" | "search";
 interface DockState {
 	left: boolean;
 	leftPanel: LeftPanel;
-	right: boolean;
 	bottom: boolean;
 	/** Left dock width in px. */
 	leftSize: number;
-	/** Right dock width in px. */
-	rightSize: number;
 	/** Bottom dock height in px. */
 	bottomSize: number;
 	/** The focused pane fills the worktree area (docks hidden). */
@@ -38,10 +34,8 @@ interface DockState {
 const defaults: DockState = {
 	left: false,
 	leftPanel: "explorer",
-	right: false,
 	bottom: false,
 	leftSize: DOCK_DEFAULTS.left,
-	rightSize: DOCK_DEFAULTS.right,
 	bottomSize: DOCK_DEFAULTS.bottom,
 	zoomed: false,
 	centered: false,
@@ -57,7 +51,6 @@ function load(): DockState {
 			...defaults,
 			...saved,
 			leftSize: clampSize("left", saved.leftSize ?? defaults.leftSize),
-			rightSize: clampSize("right", saved.rightSize ?? defaults.rightSize),
 			zoomed: false,
 		};
 	} catch {
@@ -68,7 +61,7 @@ function load(): DockState {
 export const docks = $state<DockState>(load());
 
 /** Transient edge-peek of a hidden sidebar; never persisted. */
-export const peek = $state<{ left: boolean; right: boolean }>({ left: false, right: false });
+export const peek = $state({ left: false });
 
 $effect.root(() => {
 	$effect(() => {
@@ -113,12 +106,11 @@ export function showExplorerOnce(worktreeId: string) {
 	showLeftPanel("explorer");
 }
 
-/** Toggle one dock (and leave pane zoom). Pinning or hiding drops any peek. */
+/** Toggle one dock (and leave pane zoom). */
 export function toggleDock(side: DockSide) {
 	// Zoom hides every dock: the button brings its own back, whatever was open under it.
 	docks[side] = docks.zoomed || !docks[side];
 	docks.zoomed = false;
-	if (side === "right") peek.right = false;
 }
 
 /** Pin / hide the spaces sidebar. Hiding from a peek keeps it visible until the pointer leaves. */
@@ -129,7 +121,7 @@ export function toggleSidebar() {
 
 /** All docks: if any is open, close all; else open all. */
 export function toggleAllDocks() {
-	const any = docks.left || docks.right || docks.bottom;
-	docks.left = docks.right = docks.bottom = !any;
+	const any = docks.left || docks.bottom;
+	docks.left = docks.bottom = !any;
 	docks.zoomed = false;
 }

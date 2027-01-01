@@ -33,13 +33,7 @@ import { crewView } from "#lib/crew/crewView.svelte.ts";
 import { crewNav, openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
 import { showView } from "#lib/crew/crewViews.ts";
 import { goProject } from "#lib/place/go.ts";
-import {
-	docks,
-	toggleAllDocks,
-	toggleDock,
-	toggleLeftPanel,
-	toggleSidebar,
-} from "#lib/stores/docks.svelte.ts";
+import { docks, toggleAllDocks, toggleLeftPanel, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 import { commitMessages, generateForSelected } from "#lib/stores/commitMessage.svelte.ts";
 import { openBranchPicker } from "#lib/stores/branch.svelte.ts";
 import { openDiff } from "#lib/stores/files.svelte.ts";
@@ -88,12 +82,6 @@ function dockCommands(): Command[] {
 			on: PROJECTS,
 			label: () => m.shell_commands_toggle_left_dock(),
 			run: () => ((docks.left = !docks.left), (docks.zoomed = false)),
-		},
-		{
-			id: "workspace::ToggleRightDock",
-			on: PROJECTS,
-			label: () => m.shell_commands_toggle_right_sidebar(),
-			run: () => toggleDock("right"),
 		},
 		{
 			id: "workspace::ToggleBottomDock",

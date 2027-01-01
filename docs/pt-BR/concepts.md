@@ -1,7 +1,7 @@
 ---
 title: "Conceitos"
 source: concepts.md
-source_sha: 3ab1a6f1c22081e6300cb242c5a43fe5ccd6cb64
+source_sha: "704eabfbb90398f7afb406e6474548ab2c22ba6f"
 translation: machine
 ---
 
@@ -62,7 +62,7 @@ atlas dev stop           stop everything gracefully
 
 **Agente.** Uma CLI de agente de código (omp, Claude Code, Codex) rodando em um terminal da worktree. Os hooks informam o estado dele ao app: trabalhando, esperando por você, concluído.
 
-**Dock.** Uma região lateral ou inferior em volta dos painéis: o dock da esquerda reúne o explorador, a pesquisa e o controle de versão; o da direita reúne o histórico dos agentes e as portas em escuta; o inferior é um grupo de abas de terminal.
+**Dock.** Uma região lateral ou inferior em volta dos painéis: o dock da esquerda reúne o explorador, a pesquisa e o controle de versão; o inferior é um grupo de abas de terminal.
 
 ## hostd
 

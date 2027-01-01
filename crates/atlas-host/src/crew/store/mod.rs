@@ -543,6 +543,9 @@ pub struct Crewmate {
     /// Whether its tasks start a conversation of their own or carry on the last one (`SessionMode`). Default `fresh`.
     #[serde(default, skip_serializing_if = "SessionMode::is_fresh")]
     pub session: SessionMode,
+    /// The chat it was made from (`chat_to_crewmate`), by conversation id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_chat: Option<String>,
 }
 
 /// Structured action a crewmate task is waiting for before it can continue.

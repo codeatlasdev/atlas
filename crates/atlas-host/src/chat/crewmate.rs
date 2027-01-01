@@ -79,7 +79,20 @@ pub(super) fn make(hub: &Arc<Hub>, conversation: &str, ask: Request, origin: &st
         None,
         origin,
     )?;
+    let mut made = made;
     let id = made["id"].as_str().unwrap_or_default().to_string();
+    {
+        let _update = hub.crew.store.lock_crewmate_update();
+        let kept = hub.crew.store.load_crewmate(&id).and_then(|mut c| {
+            c.from_chat = Some(conversation.into());
+            hub.crew.store.save_crewmate(&c)
+        });
+        match kept {
+            Ok(()) => made["from_chat"] = conversation.into(),
+            // i18n-ignore: log
+            Err(e) => eprintln!("atlas chat {conversation}: crewmate {id} forgot the chat: {e}"),
+        }
+    }
     if !words.is_empty() {
         let memory = carried(&words).0;
         if let Err(e) = hub.crew.store.write_memory(&id, &memory) {

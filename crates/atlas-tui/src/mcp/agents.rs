@@ -17,6 +17,39 @@ fn who() -> Value {
     json!({"type": "string", "description": "the agent's name, from atlas_agents"})
 }
 
+pub(super) fn schema_start() -> Value {
+    schema(
+        &["engine", "task"],
+        json!({"engine": {"type": "string", "description": "the helper's engine: claude, codex, omp or opencode"},
+            "task": {"type": "string", "description": "what the helper is to do, with all it needs to know: it does not see your conversation"},
+            "name": {"type": "string", "description": "a name for it"},
+            "model": {"type": "string", "description": "the model it uses"},
+            "effort": {"type": "string", "description": "how hard it thinks"},
+            "worktree": {"type": "boolean", "description": "work in a new worktree of the project"},
+            "client_id": {"type": "string", "description": "your id for this helper: the same one is never started twice"}}),
+    )
+}
+
+pub(super) async fn start(args: &Value) -> ToolResult {
+    let (engine, task) = (required(args, "engine")?, required(args, "task")?);
+    let mut argv = vec!["start".to_string()];
+    for (key, flag) in [
+        ("name", "--name"),
+        ("model", "--model"),
+        ("effort", "--effort"),
+        ("client_id", "--client-id"),
+    ] {
+        if let Some(value) = opt_str(args, key)? {
+            argv.push(format!("{flag}={value}"));
+        }
+    }
+    if args.get("worktree").and_then(Value::as_bool) == Some(true) {
+        argv.push("--worktree".into());
+    }
+    argv.extend(["--".into(), engine.into(), task.into()]);
+    atlas(&argv.iter().map(String::as_str).collect::<Vec<_>>()).await
+}
+
 pub(super) fn schema_send() -> Value {
     schema(
         &["to", "text"],

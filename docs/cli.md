@@ -586,6 +586,7 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
 
 ```bash
+atlas agent start codex "review the last commit"  # another engine as your helper (`--name`, `--model`, `--effort`, `--worktree`)
 atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
 atlas agent send feat-cli/claude "main is red: do not land yet"
 atlas agent ask api/omp "which port does the API use?" --wait=300
@@ -596,6 +597,8 @@ atlas agent wait <id>                         # or a name: until its turn ends
 atlas agent crew off                          # this project's crewmates stop seeing your agents
 atlas agent quiet on                          # stop all messages between agents; only a person turns it off
 ```
+
+`start` makes a chat of that engine whose parent is you: it never has more permission than you, its result is written to you once when it ends (or why it failed), and stopping you stops it. An agent starts at most 8 at a time, three levels deep. A person says for which chat with `--chat <conversation>`; stop one alone with `atlas chat stop <conversation>`.
 
 Who sends is told by the terminal host from the process that calls, never by a flag: a command in your own shell is yours, a command an agent runs is that agent's. An agent cannot write to one that may do more than it without asking, send the same text to the same one twice in 10 minutes, send more than 30 messages an hour to one, or answer more than 5 times in a row with no person in between. A message holds 8 KB and waits 24 hours.
 

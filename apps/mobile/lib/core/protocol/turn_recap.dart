@@ -1,6 +1,7 @@
 /// What one finished turn did, for the recap card.
 library;
 
+import 'package:atlas_mobile/core/protocol/crew_run.dart' show isFilePath;
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 
 /// What one turn did, computed from its items alone.
@@ -36,7 +37,7 @@ class Recap {
       if (i is ToolItem) {
         if (_writers.contains(i.name) && i.status != 'error') {
           final p = i.detail?.trim();
-          if (p != null && p.isNotEmpty) files.add(p);
+          if (p != null && p.isNotEmpty && isFilePath(p)) files.add(p);
         } else if (i.name == 'bash') {
           commands++;
         }

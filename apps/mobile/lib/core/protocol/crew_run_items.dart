@@ -13,6 +13,11 @@ sealed class RunItem {
   final String? parent;
 }
 
+/// Whether a "changed file" is one: `agent://…`, `local://…` and any other URL scheme but `file://` are not.
+bool isFilePath(String path) =>
+    path.startsWith('file://') || !_scheme.hasMatch(path);
+final _scheme = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://');
+
 /// One file a call changed.
 class FileDelta {
   const FileDelta(this.path, this.op, this.added, this.removed);

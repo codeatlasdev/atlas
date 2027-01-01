@@ -4,6 +4,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../atlas_theme.dart';
+import 'agent_blocks.dart';
 import 'code_block.dart';
 import 'markdown_table.dart';
 
@@ -25,6 +26,8 @@ class MarkdownRenderer {
   final List<TapGestureRecognizer> taps;
 
   static const _gap = 10.0;
+  static const _smallScale = .85;
+  static const _scriptScale = .75;
 
   MarkdownRenderer withTaps(List<TapGestureRecognizer> t) =>
       MarkdownRenderer(context: context, colors: colors, base: base, taps: t);
@@ -100,6 +103,16 @@ class MarkdownRenderer {
         return list(e, style, 0);
       case 'table':
         return MarkdownTable(table: e, renderer: this, style: style);
+      case 'details':
+        return MarkdownDetails(details: e, renderer: this, style: style);
+      case 'tagged':
+        return markdownTagged(this, e, style);
+      case 'group':
+        return blocks(e.children!, style: style);
+      case 'div'
+          when e.attributes['class']?.startsWith('markdown-alert ') ?? false:
+        final kind = e.attributes['class']!.split('-').last;
+        return markdownCallout(this, e, kind, style);
       default:
         // Raw HTML and anything unknown: show the text, never drop content.
         final t = e.textContent.trim();
@@ -130,7 +143,7 @@ class MarkdownRenderer {
               padding: const EdgeInsets.only(top: 2),
               child: Icon(
                 task ? Icons.check_box : Icons.check_box_outline_blank,
-                size: TextSize.title,
+                size: MediaQuery.textScalerOf(context).scale(TextSize.title),
                 color: task ? colors.success : colors.faint,
               ),
             )
@@ -148,7 +161,8 @@ class MarkdownRenderer {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: ordered ? 26 : 20,
+                width: MediaQuery.textScalerOf(context)
+                    .scale(ordered ? 26 : 20),
                 child: Align(alignment: Alignment.topLeft, child: marker),
               ),
               Expanded(child: listItem(item, style, depth)),
@@ -227,6 +241,13 @@ class MarkdownRenderer {
     'br',
     'img',
     'span',
+    'kbd',
+    'sub',
+    'sup',
+    'mark',
+    'u',
+    'ins',
+    'small',
   }.contains(tag);
 
   // ---- inline -------------------------------------------------------------
@@ -264,30 +285,28 @@ class MarkdownRenderer {
           children: sub(style),
         );
       case 'code':
-        return WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Space.xs,
-              vertical: 1,
-            ),
-            decoration: BoxDecoration(
-              color: colors.raised,
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: colors.borderSubtle),
-            ),
-            child: Text(
-              e.textContent,
-              style: style.copyWith(
-                fontFamily: monoFamily,
-                fontFamilyFallback: monoFallback,
-                fontSize: TextSize.small,
-                height: 1.2,
-                color: colors.text,
-              ),
-            ),
+        return _pill(e.textContent, style);
+      case 'kbd':
+        return _pill(e.textContent, style, key: true);
+      case 'sub' || 'sup':
+        return _script(e.textContent, style, up: e.tag == 'sup');
+      case 'mark':
+        return TextSpan(
+          style: TextStyle(
+            backgroundColor: colors.warning.withValues(alpha: .3),
           ),
+          children: sub(style),
+        );
+      case 'u' || 'ins':
+        return TextSpan(
+          style: const TextStyle(decoration: TextDecoration.underline),
+          children: sub(style),
+        );
+      case 'small':
+        final small = style.copyWith(fontSize: style.fontSize! * _smallScale);
+        return TextSpan(
+          style: TextStyle(fontSize: small.fontSize),
+          children: sub(small),
         );
       case 'a':
         final href = e.attributes['href'] ?? '';
@@ -313,6 +332,61 @@ class MarkdownRenderer {
       default:
         return TextSpan(text: e.textContent);
     }
+  }
+
+  /// A widget sitting on the text's baseline. The paragraph already scales it with the phone's text size, so its
+  /// own text must not scale a second time.
+  InlineSpan _inlineWidget(Widget child) => WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: MediaQuery.withNoTextScaling(child: child),
+  );
+
+  static const _plain = '0123456789+-=()ni';
+  static const _above = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ';
+  static const _below = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢ';
+
+  /// `<sup>` and `<sub>`. A widget may wrap apart from what it belongs to, so digits and signs are Unicode's own
+  /// script characters; anything else is drawn small, raised or lowered.
+  InlineSpan _script(String text, TextStyle style, {required bool up}) {
+    final chars = up ? _above : _below;
+    if (text.split('').every(_plain.contains)) {
+      return TextSpan(
+        text: text.split('').map((c) => chars[_plain.indexOf(c)]).join(),
+      );
+    }
+    final size = style.fontSize! * _scriptScale;
+    return _inlineWidget(
+      Transform.translate(
+        offset: Offset(0, up ? -size * .5 : size * .25),
+        child: Text(text, style: style.copyWith(fontSize: size, height: 1)),
+      ),
+    );
+  }
+
+  /// Inline code, or a keyboard key (`<kbd>`).
+  InlineSpan _pill(String text, TextStyle style, {bool key = false}) {
+    final side = BorderSide(color: key ? colors.border : colors.borderSubtle);
+    return _inlineWidget(
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 1),
+        decoration: BoxDecoration(
+          color: colors.raised,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.fromBorderSide(side),
+        ),
+        child: Text(
+          text,
+          style: style.copyWith(
+            fontFamily: monoFamily,
+            fontFamilyFallback: monoFallback,
+            fontSize: TextSize.small,
+            height: 1.2,
+            color: colors.text,
+          ),
+        ),
+      ),
+    );
   }
 
   /// Opens [href] outside the app. A link with no scheme is not a link (nothing to open); one the

@@ -1,0 +1,817 @@
+/// The chat's composer: a floating pill whose send dot buds out of its right end once there is text.
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:atlas_mobile/core/explained.dart';
+import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/voice/dictation.dart';
+import 'package:atlas_mobile/core/voice/dictation_controller.dart';
+import 'package:atlas_mobile/core/voice/platform_dictation.dart';
+import 'package:atlas_mobile/core/voice/platform_speech.dart';
+import 'package:atlas_mobile/core/voice/speech.dart';
+import 'package:atlas_mobile/features/chat/attach.dart';
+import 'package:atlas_mobile/features/chat/outbox.dart';
+import 'package:atlas_mobile/features/chat/source.dart';
+import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/features/crew/chat/dictation_bar.dart';
+import 'package:atlas_mobile/features/crew/chat/dictation_flow.dart';
+import 'package:atlas_mobile/features/crew/chat/image_source.dart';
+import 'package:atlas_mobile/features/crew/chat_motion.dart';
+
+// ── Composer: a floating pill, like the desktop's ────────────────────────────
+
+class ChatComposer extends ConsumerStatefulWidget {
+  const ChatComposer({
+    super.key,
+    required this.controller,
+    required this.spec,
+    required this.online,
+    required this.chat,
+    required this.onSend,
+  });
+
+  final TextEditingController controller;
+
+  /// What this conversation offers.
+  final ComposerSpec spec;
+  final bool online;
+
+  /// Whose draft this is.
+  final ChatKey chat;
+
+  /// Takes the words and the attachments; they are the outbox's from here on.
+  final void Function(
+    String text,
+    List<Attachment> files, {
+    required bool dictated,
+    required bool readOnly,
+  })
+  onSend;
+
+  @override
+  ConsumerState<ChatComposer> createState() => _ChatComposerState();
+}
+
+class _ChatComposerState extends ConsumerState<ChatComposer>
+    with WidgetsBindingObserver {
+  List<Attachment> _files = [];
+
+  final _focus = FocusNode();
+
+  /// The keyboard was brought up for this empty chat; not again after the person puts it away.
+  bool _asked = false;
+
+  void _autofocus() {
+    if (_asked || !spec.autofocus || !spec.enabled) return;
+    _asked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) (spec.focus ?? _focus).requestFocus();
+    });
+  }
+
+  late final Outbox _outbox = ref.read(outboxProvider.notifier);
+
+  /// The chat whose draft is in the field.
+  ChatKey? _draftOf;
+  Object? _error;
+
+  late final DictationController _dictation = DictationController(
+    ref.read(dictationProvider),
+  );
+  StreamSubscription<DictationNote>? _notes;
+
+  /// The app's voice, kept: `ref` must not be read once the widget is going away.
+  late final SpeechController _speech;
+
+  /// The message as it was when dictation started: the words are drawn into it, and the X puts it back.
+  TextEditingValue _draft = TextEditingValue.empty;
+
+  /// Any of the message was dictated; hostd gets `dictated: true` with the task.
+  bool _dictated = false;
+
+  /// The next message only looks (`crewmate_task {read_only}`); back off after a send, so a task that may change things is
+  /// always the one you meant.
+  bool _readOnly = false;
+
+  /// The tap on the mic is being answered (support, permissions, opt-in): a second tap does nothing.
+  bool _preparing = false;
+  DictationFailure? _shownFailure;
+  bool _shownNothing = false;
+
+  /// The announcement for a screen reader that has no announce event (the live region says it instead).
+  String _live = '';
+
+  /// The app left the foreground while dictating: said when it comes back, a screen reader cannot hear it before.
+  bool _backgroundedWhileListening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _speech = ref.read(speechControllerProvider);
+    WidgetsBinding.instance.addObserver(this);
+    _dictation.addListener(_onDictation);
+    _notes = _dictation.notes.listen(_onNote);
+    controller.addListener(_forgetDictated);
+    _autofocus();
+    controller.addListener(_keepDraft);
+    unawaited(_restore());
+  }
+
+  /// What was typed and attached here before, once the outbox is read.
+  Future<void> _restore() async {
+    final chat = widget.chat;
+    await _outbox.ready;
+    if (!mounted || chat != widget.chat) return;
+    final draft = _outbox.draft(chat);
+    if (controller.text.isEmpty) controller.text = draft.text;
+    setState(() => _files = [...draft.files]);
+    _draftOf = chat;
+  }
+
+  void _keepDraft() {
+    final chat = _draftOf;
+    // While dictating the field shows words that are not the person's yet.
+    if (chat == null || _dictation.active) return;
+    _outbox.saveDraft(chat, Draft(text: controller.text, files: [..._files]));
+  }
+
+  @override
+  void didUpdateWidget(ChatComposer old) {
+    super.didUpdateWidget(old);
+    _autofocus();
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_forgetDictated);
+      widget.controller.addListener(_forgetDictated);
+    }
+    if (old.chat != widget.chat) {
+      _draftOf = null;
+      _files = [];
+      unawaited(_restore());
+    }
+    // The crew switched voice off while the mic was live: it must not keep listening to a hidden control.
+    if (old.spec.voice && !widget.spec.voice) _dictation.discard();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    controller.removeListener(_forgetDictated);
+    controller.removeListener(_keepDraft);
+    _notes?.cancel();
+    _dictation.removeListener(_onDictation);
+    _dictation.dispose();
+    _focus.dispose();
+    _speech.releaseMic(this);
+    super.dispose();
+  }
+
+  /// An empty message has nothing dictated in it.
+  void _forgetDictated() {
+    if (_dictated && controller.text.isEmpty && !_dictation.active) {
+      _dictated = false;
+    }
+  }
+
+  /// The microphone is released the moment the app is not on screen (`inactive` is only a system prompt or the
+  /// control center: it keeps going); what was said waits for the check or the X.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden ||
+          AppLifecycleState.paused ||
+          AppLifecycleState.detached:
+        _dictation.background();
+      case AppLifecycleState.resumed:
+        if (_backgroundedWhileListening) {
+          _backgroundedWhileListening = false;
+          _say(context.l10n.mobile_voice_announce_background);
+        }
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  /// What the session reports, said to a screen reader; failures and "nothing heard" also show as the line above
+  /// the field.
+  void _onDictation() {
+    final l = context.l10n;
+    final failure = _dictation.failure;
+    final nothing = _dictation.nothingHeard;
+    if (failure != null && failure != _shownFailure) {
+      _error = dictationFailureText(l, failure);
+    } else if (nothing && !_shownNothing) {
+      _error = l.mobile_voice_nothing_heard;
+    }
+    _shownFailure = failure;
+    _shownNothing = nothing;
+    // The microphone is closed for good: the voice may read again.
+    if (!_dictation.active && !_preparing) {
+      _speech.releaseMic(this);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onNote(DictationNote note) {
+    final l = context.l10n;
+    switch (note) {
+      case DictationNote.started:
+        _say(l.mobile_voice_announce_started);
+      case DictationNote.stopped:
+        _say(l.mobile_voice_announce_stopped);
+      case DictationNote.discarded:
+        _say(l.mobile_voice_announce_discarded);
+      case DictationNote.capReached:
+        _say(l.mobile_voice_announce_cap);
+      case DictationNote.backgrounded:
+        _backgroundedWhileListening = true;
+    }
+  }
+
+  void _say(String message) {
+    if (!mounted) return;
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      );
+    } else {
+      setState(() => _live = message);
+    }
+  }
+
+  /// The mic: what this phone can do for the app's language, the permissions in context, then the session. The
+  /// voice that reads replies goes quiet at once, on the tap, and stays quiet while the microphone is open.
+  Future<void> _dictate() async {
+    if (_preparing || _dictation.active) return;
+    final speech = _speech;
+    if (!speech.claimMic(this)) return;
+    _preparing = true;
+    try {
+      final plan = await prepareDictation(context, ref);
+      if (plan == null || !mounted) return;
+      setState(() => _error = null);
+      _draft = controller.value;
+      await _dictation.begin(localeTag: plan.tag, engine: plan.engine);
+    } finally {
+      _preparing = false;
+      if (!_dictation.active) speech.releaseMic(this);
+    }
+  }
+
+  /// The check: ends the recognizer if it still listens, then puts the words at the cursor (or over the
+  /// selection) of the message as it was. Never sends.
+  Future<void> _insertDictation() async {
+    final words = _dictation.phase == DictationPhase.listening
+        ? await _dictation.finish()
+        : _dictation.take();
+    if (!mounted || words.isEmpty) return;
+    controller.value = insertDictation(_draft, words);
+    setState(() => _dictated = true);
+    _say(context.l10n.mobile_voice_announce_inserted);
+  }
+
+  /// The X: the message goes back as it was and nothing of the words stays.
+  Future<void> _discardDictation() async {
+    await _dictation.discard();
+    if (!mounted) return;
+    controller.value = _draft;
+  }
+
+  TextEditingController get controller => widget.controller;
+  ComposerSpec get spec => widget.spec;
+  bool get online => widget.online;
+
+  void _fail(Object message) => setState(() => _error = message);
+
+  /// What else "+" offers: the commands, the model and how it is run, and the read-only switch.
+  List<(IconData, String, VoidCallback)> _more() {
+    final l = context.l10n;
+    return [
+      if (spec.onCommands case final commands?)
+        (
+          Icons.code_rounded,
+          l.mobile_agents_chat_chat_composer_commands,
+          commands,
+        ),
+      if (spec.onModel case final model?)
+        (Icons.tune_rounded, spec.model ?? l.mobile_chat_options, model),
+      if (spec.readOnlySwitch && !_readOnly)
+        (
+          Icons.visibility_outlined,
+          l.mobile_crew_chat_read_only,
+          () => setState(() => _readOnly = true),
+        ),
+    ];
+  }
+
+  Future<void> _attach() async {
+    final source = await askAttachSource(
+      context,
+      photos: spec.photos,
+      files: spec.files,
+      more: _more(),
+    );
+    if (source == null || !mounted) return;
+    if (spec.noAttach case final why?) return _fail(why);
+    await _outbox.ready;
+    if (!mounted) return;
+    final l = context.l10n;
+    final intake = AttachIntake(
+      l,
+      _outbox,
+      _files,
+      maxPictures: spec.maxPictures,
+      maxBytes: spec.maxFileBytes,
+      max: spec.maxFiles,
+      noFiles: spec.noFiles,
+    );
+    try {
+      switch (source) {
+        case AttachSource.camera || AttachSource.gallery:
+          final got = await pickPhotos(
+            context,
+            ref,
+            source == AttachSource.camera
+                ? PhotoSource.camera
+                : PhotoSource.gallery,
+          );
+          if (!mounted || got == null) return;
+          intake.pictures(got);
+        case AttachSource.files:
+          intake.files(await ref.read(attachPortProvider).files());
+        case AttachSource.paste:
+          final bytes = await ref.read(attachPortProvider).pasteImage();
+          if (bytes == null) {
+            if (mounted) _fail(l.mobile_chat_attach_nothing_to_paste);
+            return;
+          }
+          intake.pictures([PickedImage(name: '', bytes: bytes)]);
+      }
+    } on Object catch (e) {
+      // No camera, or a picker that failed: say so, never a silent nothing.
+      if (mounted) {
+        _fail(
+          Explained(
+            l.mobile_crew_chat_composer_picker_failed(switch (source) {
+              AttachSource.camera => l.mobile_crew_chat_composer_source_camera,
+              AttachSource.gallery =>
+                l.mobile_crew_chat_composer_source_library,
+              AttachSource.files => l.mobile_chat_attach_file,
+              AttachSource.paste => l.mobile_chat_attach_paste,
+            }, l.mobile_problem_no_words),
+            '$e',
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _error = intake.error);
+    _keepDraft();
+  }
+
+  void _remove(Attachment a) {
+    setState(() => _files.remove(a));
+    _outbox.forget(a);
+    _keepDraft();
+  }
+
+  void _send() {
+    final files = [..._files];
+    final text = controller.text.trim();
+    if (text.isEmpty && files.isEmpty) return;
+    final dictated = _dictated;
+    final readOnly = _readOnly;
+    setState(() {
+      _files = [];
+      _error = null;
+      _dictated = false;
+      _readOnly = false;
+    });
+    controller.clear();
+    _keepDraft();
+    // A question waits and only words were written: they answer it.
+    if (spec.onAnswer case final answer? when files.isEmpty) {
+      unawaited(
+        answer(text).then((went) {
+          if (!went && mounted && controller.text.isEmpty) {
+            controller.text = text;
+          }
+        }),
+      );
+      return;
+    }
+    widget.onSend(text, files, dictated: dictated, readOnly: readOnly);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Space.md,
+          Space.xs,
+          Space.md,
+          Space.sm,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (spec.note case final note?)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: Space.lg,
+                  bottom: Space.sm,
+                ),
+                child: Text(
+                  note,
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: c.muted),
+                ),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: Space.lg,
+                  bottom: Space.sm,
+                ),
+                child: ProblemLine(
+                  _error!,
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: c.error),
+                ),
+              ),
+            if (_readOnly && spec.readOnlySwitch && !_dictation.active)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: Space.sm,
+                  bottom: Space.sm,
+                ),
+                child: _ReadOnlySwitch(
+                  on: _readOnly,
+                  onChanged: (v) => setState(() => _readOnly = v),
+                ),
+              ),
+            if (_files.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.sm),
+                child: SizedBox(
+                  height: spec.chipNote == null
+                      ? 64
+                      : math.max(
+                          64,
+                          MediaQuery.textScalerOf(context).scale(12) * 4.5 + 16,
+                        ),
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    itemCount: _files.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: Space.sm),
+                    itemBuilder: (_, i) {
+                      final file = _files[i];
+                      return _PendingThumb(
+                        key: ObjectKey(file),
+                        file: file,
+                        note: spec.chipNote,
+                        onRemove: () => _remove(file),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            // For a screen reader with no announce event: the last thing dictation said, as a live region.
+            if (_live.isNotEmpty)
+              Semantics(
+                liveRegion: true,
+                label: _live,
+                child: const SizedBox.shrink(),
+              ),
+            if (_dictation.active)
+              DictationBar(
+                controller: _dictation,
+                draft: _draft,
+                onInsert: _insertDictation,
+                onDiscard: _discardDictation,
+              )
+            // One box: the words on top, what goes with them in a row below, as on the desktop.
+            else
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.overlay.withValues(alpha: .82),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: controller,
+                      enabled: spec.enabled,
+                      focusNode: spec.focus ?? _focus,
+                      minLines: 1,
+                      maxLines: 6,
+                      cursorColor: c.text,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                        color: c.text,
+                        height: 1.35,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      decoration: InputDecoration(
+                        hintText:
+                            spec.hint ??
+                            (online
+                                ? context.l10n.mobile_crew_chat_composer_hint
+                                : context
+                                      .l10n
+                                      .mobile_crew_chat_composer_hint_offline),
+                        hintMaxLines: 2,
+                        hintStyle: Theme.of(context).textTheme.titleMedium!
+                            .copyWith(
+                              color: c.faint,
+                              fontWeight: FontWeight.w400,
+                            ),
+                        border: InputBorder.none,
+                        isCollapsed: true,
+                        // The app theme gives every field a filled box; this box is it.
+                        filled: false,
+                        enabledBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          Space.lg,
+                          14,
+                          Space.lg,
+                          Space.xs,
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (_, value, _) => _row(context, value),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// "+" on the left; dictation, then send or stop, on the right.
+  Widget _row(BuildContext context, TextEditingValue value) {
+    final l = context.l10n;
+    final ready =
+        spec.enabled &&
+        (value.text.trim().isNotEmpty || !spec.needsText && _files.isNotEmpty);
+    final send = spec.steer
+        ? l.mobile_agents_chat_chat_composer_steer
+        : l.mobile_agents_chat_chat_composer_send_message;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
+      child: Row(
+        children: [
+          if (spec.photos || spec.files || _more().isNotEmpty)
+            _BarButton(
+              icon: Icons.add_rounded,
+              label: l.common_action_add,
+              onTap: spec.enabled ? _attach : null,
+            ),
+          const Spacer(),
+          if (spec.voice)
+            _BarButton(
+              icon: Icons.mic_none_rounded,
+              label: l.mobile_voice_dictate,
+              onTap: spec.enabled ? _dictate : null,
+            ),
+          if (ready)
+            _BarButton(
+              icon: spec.steer
+                  ? Icons.send_rounded
+                  : Icons.arrow_upward_rounded,
+              label: spec.steer ? send : l.mobile_crew_chat_composer_send,
+              tip: send,
+              filled: true,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _send();
+              },
+            )
+          else if (spec.onStop case final stop?)
+            _BarButton(
+              icon: Icons.stop_rounded,
+              label: l.mobile_projects_stack_stop,
+              onTap: spec.stopping ? null : stop,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One round button of the composer's row, 48 to the finger.
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.tip,
+    this.filled = false,
+  });
+  final IconData icon;
+  final String label;
+  final String? tip;
+  final VoidCallback? onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Tooltip(
+      message: tip ?? label,
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        label: label,
+        child: Pressable(
+          onTap: onTap,
+          child: Opacity(
+            opacity: onTap == null ? .4 : 1,
+            child: SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: filled
+                      ? BoxDecoration(color: c.accent, shape: BoxShape.circle)
+                      : null,
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: filled ? c.onAccent : c.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The chip above the field that makes the next message read-only: a switch, announced as one.
+class _ReadOnlySwitch extends StatelessWidget {
+  const _ReadOnlySwitch({required this.on, required this.onChanged});
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    return Semantics(
+      toggled: on,
+      hint: l.mobile_crew_chat_read_only_tip,
+      label: l.mobile_crew_chat_read_only,
+      excludeSemantics: true,
+      child: FilterChip(
+        key: const ValueKey('read-only-switch'),
+        avatar: Icon(
+          Icons.visibility_outlined,
+          size: 16,
+          color: on ? c.onAccent : c.muted,
+        ),
+        label: Text(
+          l.mobile_crew_chat_read_only,
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: on ? c.onAccent : c.muted),
+        ),
+        selected: on,
+        showCheckmark: false,
+        selectedColor: c.accent,
+        onSelected: onChanged,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+      ),
+    );
+  }
+}
+
+/// One attachment above the field: a picture or a file's name, with a remove button.
+class _PendingThumb extends StatelessWidget {
+  const _PendingThumb({
+    super.key,
+    required this.file,
+    required this.onRemove,
+    this.note,
+  });
+  final Attachment file;
+  final String? note;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return SizedBox(
+      width: file.image && note == null ? 64 : 160,
+      child: Stack(
+        children: [
+          if (file.image && note == null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                file.bytes,
+                width: 64,
+                height: 64,
+                cacheWidth: 192,
+                fit: BoxFit.cover,
+                // A truncated file passes the signature check; it must not break the composer.
+                errorBuilder: (_, _, _) => Container(
+                  width: 64,
+                  height: 64,
+                  color: c.overlay,
+                  child: Icon(Icons.broken_image_outlined, color: c.faint),
+                ),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 28, 0),
+              alignment: Alignment.topLeft,
+              decoration: BoxDecoration(
+                color: c.overlay,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    file.name,
+                    maxLines: note == null ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (note != null)
+                    Flexible(
+                      child: Text(
+                        note!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall!
+                            .copyWith(color: c.muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          // Inside the thumbnail, never poking out of the list: a badge half outside its slot lost half its
+          // taps. A 32 px target around the 24 px dot.
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Semantics(
+              container: true,
+              button: true,
+              label: context.l10n.mobile_crew_chat_remove_image(file.name),
+              child: Pressable(
+                onTap: onRemove,
+                child: SizedBox.square(
+                  dimension: 32,
+                  child: Center(
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: c.overlay,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Icon(Icons.close_rounded, size: 14, color: c.text),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

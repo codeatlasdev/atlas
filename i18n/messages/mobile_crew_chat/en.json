@@ -15,7 +15,6 @@
 	"mobile_crew_chat_attachments_over_mib": "{shown} is over {value} MB",
 	"mobile_crew_chat_attachments_task_takes_at_most": "A task takes at most {maxAttachments} images: {shown} was not added",
 	"mobile_crew_chat_choose_action_choose_option": "Choose an option",
-	"mobile_crew_chat_composer_attach": "Attach image",
 	"mobile_crew_chat_composer_hint": "Message",
 	"mobile_crew_chat_composer_hint_offline": "Offline: queued until you are back",
 	"mobile_crew_chat_composer_picker_failed": "Could not open the {source}: {error}",
@@ -129,6 +128,5 @@
 	"mobile_crew_chat_trigger_github": "GitHub: {repo} ({events})",
 	"mobile_crew_chat_trigger_schedule": "Schedule: {cron}",
 	"mobile_crew_chat_trigger_service": "Service {service} ({on})",
-	"mobile_crew_chat_trigger_webhook": "Webhook",
-	"mobile_crew_chat_working_row_working": "{name} is working{elapsed}"
+	"mobile_crew_chat_trigger_webhook": "Webhook"
 }

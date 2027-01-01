@@ -7,6 +7,5 @@
 	"mobile_ui_computer_state_reach": "connect to it",
 	"mobile_ui_computer_state_reaching": "Reaching {name}…",
 	"mobile_ui_floating_tab_bar_computers": "Computers",
-	"mobile_ui_floating_tab_bar_inbox": "Inbox",
-	"mobile_ui_floating_tab_bar_waiting": "{label}, {count} waiting"
+	"mobile_ui_floating_tab_bar_inbox": "Inbox"
 }

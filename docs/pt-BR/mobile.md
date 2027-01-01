@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: d1cfbc447be1668a11bdade4f70fa3372c057d2a
+source_sha: 3971fe7d03b6257c7774791e33d9ebe4ce1cc30f
 translation: machine
 ---
 
@@ -95,7 +95,17 @@ Um prompt de ferramenta se responde com um toque: **Permitir uma vez** (o princi
 
 ## Agentes no celular
 
-A aba **Agentes** lista todos os agentes de todos os computadores pareados, de qualquer projeto: primeiro quem precisa de você (a espera mais longa no topo), depois quem está trabalhando, quem está ocioso e quem terminou. Uma linha diz quem é, onde, o que faz agora e desde quando, e conta os subagentes; um pedido de permissão é permitido ou negado na própria linha. Filtros escolhem um computador ou um projeto. Um computador desconectado avisa em uma linha e mantém as últimas linhas, com a data da leitura.
+O app abre na lista de agentes; não há barra de abas. O botão no canto superior esquerdo abre uma gaveta com **Projetos**, **Avisos** (o botão leva a contagem do que você ainda não viu), **Atlas Crew**, **Configurações** e, com mais de um computador ou projeto, o filtro da lista. A caixa de baixo busca na lista; digitar **@** começa uma conversa.
+
+A lista mostra todos os agentes de todos os computadores pareados: conversas, agentes de terminal e crewmates. Quem precisa de você vem primeiro (a espera mais longa no topo), depois quem trabalha, depois o resto, do mais novo ao mais antigo. Uma linha é o rosto, o nome, a última coisa dita (o que faz enquanto trabalha, o que pergunta quando espera) e quando; uma marca pequena no rosto diz que trabalha ou espera por você. Um toque longo fixa um agente como um rosto grande no topo (só neste celular), e outro o devolve. Ajudantes que são agentes por si ficam recolhidos sob quem os iniciou, com a quantidade (abertos quando um espera por você). Um computador desconectado é dito e mantém as últimas linhas, datadas. Uma lista vazia diz quais computadores responderam, ou quais não puderam ser alcançados; um computador com o Atlas antigo demais para listar conversas é dito que precisa atualizar.
+
+Uma conversa é igual para qualquer agente: voltar, uma pílula no meio com o rosto e o nome (toque para o perfil) e um menu **...**. Enquanto trabalha, o que está fazendo é uma linha sob o nome; uma resposta pronta recolhe os passos numa linha que abre uma folha. Suas mensagens vêm na cor do agente. A caixa tem **+** (imagens, arquivos, comandos, modelo, somente leitura), o campo, o ditado e um botão que envia, ou para enquanto ele trabalha. Uma conversa vazia pergunta o que você quer fazer, já com o teclado aberto.
+
+Ler o código do computador mostra **Conectado** e em seguida a lista. A lista aparece na hora com as linhas que o celular guardou da última vez, antes de o computador responder, e elas ficam enquanto ele é lido; desparear um computador apaga o que foi guardado dele. Um cartão que pede permissão diz o quê pelo tipo (**Executar este comando?**, **Editar cart.ts?**), e uma conversa que espera por você diz isso em âmbar no cabeçalho. Uma linha só mostra o projeto quando a lista tem vários.
+
+Uma só tela de chat serve os três. O cabeçalho diz quem é, a conversa mostra o que foi dito e feito, e acima do campo de mensagem ficam os cards para responder, as mensagens na fila (se chegam ao agente no próximo passo, ou o lugar na fila) e os ajudantes para quem dá para escrever. O que você envia fica na tela até o computador receber: offline, espera e vai quando o computador responder, e nunca é enviado duas vezes. O que você digita e anexa é mantido quando você sai do chat ou fecha o app. O menu de um chat edita o nome, a aparência e as instruções, e o transforma em crewmate. Um celular pareado só para ver é avisado e não recebe botões que seriam recusados.
+
+**Imagens e arquivos.** O botão de anexar tira uma foto, pega várias da galeria, cola uma imagem da área de transferência e, num chat do computador, qualquer arquivo. Imagens têm no máximo 5 MiB cada (fotos são reduzidas antes, e HEIC é convertido); arquivos, no máximo 50 MiB. Os limites aparecem antes de você escolher. Um crewmate só recebe imagens, e um agente em terminal só recebe texto. Receber conteúdo compartilhado por outros apps ainda não é suportado.
 
 No chat, uma linha abaixo da barra diz o que o agente está fazendo e desde quando, e outra conta os subagentes (um toque abre o hub). Um subagente tem a tela dele: a barra diz de quem ele é, a tarefa fica recolhida no topo, e voltar leva ao pai. Nada do pai aparece ali: enquanto a transcrição não chega a tela é um esqueleto, e uma leitura que falhou diz o motivo, com **Tentar de novo**.
 
@@ -410,6 +420,8 @@ Os testes de screenshot comparam com `apps/mobile/test/goldens/<os>/`: o Flutter
 Leva cerca de dois minutos, a maior parte no build do iOS. `bun run mobile:watch` (`--watch`) é o que serve para acompanhar: ele abre o Simulator.app no dispositivo de teste quando o app está compilado, pausa em cada etapa e a nomeia num banner sobre o app (1/6 pareamento … 6/6 o terminal do agente), a única opção que mostra uma janela; `--record <file.mov>` filma a tela do simulador, sem mostrar nada. `--keep` deixa o hostd, o diretório dele e o simulador no ar para você olhar; `--device "<model>"` escolhe o modelo do simulador (padrão iPhone 15 Pro). Só macOS com Xcode; não faz parte do `bun run check`.
 
 Android: `bun run mobile:e2e:android` / `bun run mobile:watch:android` (`--android`) rodam o mesmo teste num emulador `atlas-e2e` dedicado (o AVD dele é criado a partir da imagem Google APIs arm64 completa mais nova; os seus AVDs nunca são tocados), apagado a cada execução e iniciado sem janela, a menos que você acompanhe (um emulador não pode ser mostrado depois de um início sem interface, então `--watch` o mostra desde o começo). Ele alcança o loopback do computador como `10.0.2.2`. Precisa do Android SDK e dos targets Android do Rust (`rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android`). O `flutter test` recebe `--timeout 5m`, então uma etapa travada falha com uma mensagem.
+
+**Só o cliente, sem emulador.** `bun run mobile:client` (`scripts/mobile-client-e2e.ts`) roda os providers reais do app e a crate iroh nativa dele em `flutter test` neste computador (`apps/mobile/test_e2e/`), contra um `atlas hostd` real numa home própria em `/tmp`. Os chats são o `claude` real contra um modelo servido pelo script: sem login e sem chamada paga. Ele confere que três chats feitos como o desktop os faz (livre, trabalhando, esperando uma aprovação) aparecem na lista e imprime a mediana e o pior tempo, em 20 execuções (`--runs`), da conexão à primeira lista, para um agente novo e uma mudança de estado aparecerem, do envio à leitura, e da volta depois de 5 s de silêncio, de um reinício do hostd e de 60 s em segundo plano. Precisa do `claude` no `PATH`; `ATLAS_BIN` usa um `atlas` já compilado em vez de compilar. Não cobre um computador que muda de endereço: com relays e descoberta desligados não há como encontrá-lo.
 
 ## Versões (testers primeiro, depois as lojas)
 

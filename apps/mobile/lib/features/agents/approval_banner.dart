@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/chat/approval_title.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
@@ -64,11 +65,11 @@ class ApprovalBanner extends StatelessWidget {
                 const SizedBox(width: Space.sm),
                 Expanded(
                   child: Text(
-                    approval.toolName == null
-                        ? context.l10n.mobile_crew_approval_wants_to_run_unknown
-                        : context.l10n.mobile_crew_approval_wants_to_run(
-                            approval.toolName!,
-                          ),
+                    approvalTitle(
+                      context.l10n,
+                      approval.toolName,
+                      approval.toolInput,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),

@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/chat/approval_title.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -309,9 +310,7 @@ class ApprovalToolLine extends StatelessWidget {
     final l = context.l10n;
     final tool = approval?.toolName;
     final text = Text(
-      tool == null
-          ? l.mobile_crew_approval_wants_to_run_unknown
-          : l.mobile_crew_approval_wants_to_run(tool),
+      approvalTitle(l, tool, approval?.toolInput),
       style: Theme.of(context).textTheme.bodyMedium!
           .copyWith(color: c.warning, fontWeight: weight),
     );

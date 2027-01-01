@@ -66,8 +66,25 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
     // The link is down: what was last known stays, the screens say it is old.
     if (mux == null) return state.value ?? {};
 
+    // Listened before the read: what is pushed while it is under way is applied over its answer.
+    List<Map<String, dynamic>>? early = [];
+    ref.listen<AsyncValue<Map<String, dynamic>>>(
+      devicePushEventsProvider(device),
+      (_, next) => next.whenData((event) {
+        if (early != null) {
+          early.add(event);
+          return;
+        }
+        final map = {...?state.value};
+        if (_apply(map, event)) state = AsyncData(map);
+      }),
+    );
+
     final resp = await mux.call('agent_status_all');
-    if (resp['ok'] != true) return {};
+    // Never an empty map: that says the computer has no agent. What was read before stays with the error.
+    if (resp['ok'] != true) {
+      throw HostRefusal.fromReply(resp, computer: true);
+    }
     final raw = resp['data']['panes'] as Map<String, dynamic>;
     final map = raw.map(
       (k, v) => MapEntry(k, AgentStatus.fromJson(v as Map<String, dynamic>)),
@@ -78,33 +95,34 @@ class AgentStatusMapNotifier extends AsyncNotifier<Map<String, AgentStatus>> {
       final pane = m['pane_key'] as String?;
       if (pane != null) approvals[pane] = AgentApproval.fromJson(m);
     }
-
-    // Keep state live via push events.
-    ref.listen<AsyncValue<Map<String, dynamic>>>(
-      devicePushEventsProvider(device),
-      (_, next) {
-        next.whenData((event) {
-          final pane = event['pane_key'] as String?;
-          final asked = event['ev'] == 'agent_approval';
-          if (pane != null && (asked || event['ev'] == 'agent_approval_done')) {
-            asked
-                ? approvals[pane] = AgentApproval.fromJson(event)
-                : approvals.remove(pane);
-            // Whoever lists who waits for an answer reads [approvals] again.
-            state = AsyncData({...?state.value});
-          }
-          if (event['ev'] != 'agent_status') return;
-          final paneKey = event['pane_key'] as String;
-          final status = AgentStatus.fromJson(
-            event['status'] as Map<String, dynamic>,
-          );
-          final current = state.value ?? {};
-          state = AsyncData({...current, paneKey: status});
-        });
-      },
-    );
-
+    for (final event in early) {
+      _apply(map, event);
+    }
+    early = null;
     return map;
+  }
+
+  /// A push over [map] and [approvals]; false when it changes neither. The newest status wins.
+  bool _apply(Map<String, AgentStatus> map, Map<String, dynamic> event) {
+    final pane = event['pane_key'] as String?;
+    if (pane == null) return false;
+    switch (event['ev']) {
+      case 'agent_approval':
+        approvals[pane] = AgentApproval.fromJson(event);
+        // Whoever lists who waits for an answer reads [approvals] again.
+        return true;
+      case 'agent_approval_done':
+        approvals.remove(pane);
+        return true;
+      case 'agent_status':
+        final status = AgentStatus.fromJson(
+          event['status'] as Map<String, dynamic>,
+        );
+        if ((map[pane]?.updatedAt ?? 0) > status.updatedAt) return false;
+        map[pane] = status;
+        return true;
+    }
+    return false;
   }
 }
 
@@ -123,9 +141,13 @@ class PendingApprovalNotifier extends Notifier<AgentApproval?> {
   MacDevice get device => arg.$1;
   String get paneKey => arg.$2;
 
+  /// A push about this pane arrived: it is newer than anything a read under way can say.
+  bool _pushed = false;
+
   @override
   AgentApproval? build() {
     ref.watch(connectionNotifierProvider(device));
+    _pushed = false;
     ref.listen<AsyncValue<Map<String, dynamic>>>(
       devicePushEventsProvider(device),
       (_, next) {
@@ -134,8 +156,10 @@ class PendingApprovalNotifier extends Notifier<AgentApproval?> {
           final pk = event['pane_key'] as String?;
           if (pk != paneKey) return;
           if (ev == 'agent_approval') {
+            _pushed = true;
             state = AgentApproval.fromJson(event);
           } else if (ev == 'agent_approval_done') {
+            _pushed = true;
             state = null;
           }
         });
@@ -153,7 +177,7 @@ class PendingApprovalNotifier extends Notifier<AgentApproval?> {
     final mux = await ref.read(connectionNotifierProvider(device).future);
     if (mux == null || !ref.mounted) return;
     final resp = await mux.call('agent_status_all');
-    if (!ref.mounted || resp['ok'] != true || state != null) return;
+    if (!ref.mounted || resp['ok'] != true || _pushed) return;
     for (final e in (resp['data']['pending_approvals'] as List?) ?? const []) {
       final m = (e as Map).cast<String, dynamic>();
       if (m['pane_key'] == paneKey) state = AgentApproval.fromJson(m);

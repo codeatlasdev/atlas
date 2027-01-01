@@ -11,7 +11,7 @@ import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
@@ -228,7 +228,7 @@ void main() {
       await t.tap(find.textContaining('migrate the firestore data'));
       await _settle(t);
       expect(find.text('overview'), findsOneWidget);
-      expect(find.byType(AgentChatScreen), findsNothing);
+      expect(find.byType(ChatScreen), findsNothing);
 
       await t.pumpWidget(const SizedBox());
       await _settle(t);

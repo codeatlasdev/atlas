@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -27,6 +28,24 @@ class AttentionHero extends StatelessWidget {
             ? context.l10n.mobile_inbox_attention_cards_review
             : context.l10n.mobile_inbox_attention_cards_answer,
       ),
+      ChatAttention(
+        :final title,
+        :final agent,
+        :final project,
+        :final approval,
+      ) =>
+        (
+          c.warning,
+          Icons.front_hand_rounded,
+          [agentLabel(context.l10n, agent), ?project].join(' · '),
+          approval
+              ? context.l10n.mobile_inbox_attention_cards_waiting_approval
+              : context.l10n.mobile_inbox_attention_cards_asked_something,
+          title,
+          approval
+              ? context.l10n.mobile_inbox_attention_cards_review
+              : context.l10n.mobile_inbox_attention_cards_answer,
+        ),
       ServiceAttention(:final project, :final service) => (
         c.error,
         Icons.error_outline_rounded,
@@ -133,6 +152,13 @@ class AttentionMore extends StatelessWidget {
       CrewmateAttention(:final crewmate) => (
         c.warning,
         context.l10n.mobile_inbox_attention_cards_needs_crew(crewmate.name),
+      ),
+      ChatAttention(:final title, :final agent, :final project) => (
+        c.warning,
+        context.l10n.mobile_inbox_attention_cards_needs(
+          title.isEmpty ? agentLabel(context.l10n, agent) : title,
+          project ?? '',
+        ),
       ),
       ServiceAttention(:final project, :final service) => (
         c.error,

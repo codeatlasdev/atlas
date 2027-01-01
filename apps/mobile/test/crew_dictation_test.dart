@@ -5,6 +5,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/composer.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/permissions/permissions.dart';
@@ -12,8 +15,6 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
-import 'package:atlas_mobile/features/crew/chat/attachments.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
 
 import 'support/fake_dictation.dart';
 import 'support/fake_permissions.dart';
@@ -49,22 +50,10 @@ class _Rig {
       home: Scaffold(
         body: Align(
           alignment: Alignment.bottomCenter,
-          child: ChatComposer(
+          child: testComposer(
             controller: controller,
-            sending: false,
-            online: true,
-            queued: 0,
             voice: voiceOn && voice,
-            onSend:
-                (
-                  List<PendingImage> images,
-                  bool dictated,
-                  bool readOnly,
-                ) async {
-                  sends.add((text: controller.text, dictated: dictated));
-                  controller.clear();
-                  return true;
-                },
+            onSend: (s) => sends.add((text: s.text, dictated: s.dictated)),
           ),
         ),
       ),

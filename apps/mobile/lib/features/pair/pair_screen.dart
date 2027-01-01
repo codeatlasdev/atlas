@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'package:atlas_mobile/features/home/home_screen.dart'
+    show onboardingSeenProvider;
 import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
@@ -148,10 +151,25 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     ref.read(pairNotifierProvider.notifier).pair(url);
   }
 
+  /// How long "Connected" stays before the list.
+  static const _moment = Duration(milliseconds: 900);
+  Timer? _leaving;
+  bool _left = false;
+
+  @override
+  void dispose() {
+    _leaving?.cancel();
+    super.dispose();
+  }
+
   Future<void> _done() async {
+    if (_left) return;
+    _left = true;
+    _leaving?.cancel();
     // Home lists paired Macs from storage: reload it. A real computer replaces the demo.
     ref.invalidate(pairedDevicesProvider);
     ref.read(demoModeProvider.notifier).state = false;
+    ref.read(onboardingSeenProvider.notifier).state = true;
     // The first pairing is when approvals reaching the phone start to matter: ask, with the why.
     await offerNotifications(context, ref);
     if (mounted) context.pop();
@@ -201,6 +219,13 @@ class _PairScreenState extends ConsumerState<PairScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(pairNotifierProvider, (_, next) {
+      if (next.status == PairStatus.success) {
+        _leaving ??= Timer(_moment, () {
+          if (mounted) _done();
+        });
+      }
+    });
     final st = ref.watch(pairNotifierProvider);
     final c = AtlasColors.of(context);
     final camera = ref.watch(permissionStateProvider(AtlasPermission.camera));
@@ -216,34 +241,42 @@ class _PairScreenState extends ConsumerState<PairScreen> {
       child: Scaffold(
         backgroundColor: live ? Colors.black : null,
         extendBodyBehindAppBar: live,
-        appBar: AppBar(
-          // Shrinks before it cuts: a long translation beside the back button and Paste.
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(context.l10n.mobile_pairing_pair_screen_pair_computer),
-          ),
-          backgroundColor: live ? Colors.transparent : null,
-          foregroundColor: live ? Colors.white : null,
-          actions: [
-            // No camera (a simulator) or the code is on screen elsewhere: paste the link
-            // printed under the QR.
-            if (barPaste && isNarrow(context))
-              IconButton(
-                tooltip: context.l10n.mobile_pairing_pair_screen_paste_link,
-                icon: const Icon(Icons.content_paste_rounded),
-                onPressed: _paste,
-              )
-            else if (barPaste)
-              TextButton.icon(
-                style: live
-                    ? TextButton.styleFrom(foregroundColor: Colors.white)
-                    : null,
-                icon: const Icon(Icons.content_paste_rounded, size: 18),
-                label: Text(context.l10n.mobile_pairing_pair_screen_paste_link),
-                onPressed: _paste,
+        // "Connected" is the whole screen.
+        appBar: st.status == PairStatus.success
+            ? null
+            : AppBar(
+                // Shrinks before it cuts: a long translation beside the back button and Paste.
+                title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    context.l10n.mobile_pairing_pair_screen_pair_computer,
+                  ),
+                ),
+                backgroundColor: live ? Colors.transparent : null,
+                foregroundColor: live ? Colors.white : null,
+                actions: [
+                  // No camera (a simulator) or the code is on screen elsewhere: paste the link
+                  // printed under the QR.
+                  if (barPaste && isNarrow(context))
+                    IconButton(
+                      tooltip:
+                          context.l10n.mobile_pairing_pair_screen_paste_link,
+                      icon: const Icon(Icons.content_paste_rounded),
+                      onPressed: _paste,
+                    )
+                  else if (barPaste)
+                    TextButton.icon(
+                      style: live
+                          ? TextButton.styleFrom(foregroundColor: Colors.white)
+                          : null,
+                      icon: const Icon(Icons.content_paste_rounded, size: 18),
+                      label: Text(
+                        context.l10n.mobile_pairing_pair_screen_paste_link,
+                      ),
+                      onPressed: _paste,
+                    ),
+                ],
               ),
-          ],
-        ),
         body: AnimatedSwitcher(
           duration: Motion.slow,
           child: switch (st.status) {
@@ -285,15 +318,26 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                 onDemo: _demo,
               ),
             ),
-            PairStatus.success => EmptyState(
+            // One moment, then the list, by itself; a tap does not wait.
+            PairStatus.success => GestureDetector(
               key: const ValueKey('ok'),
-              icon: _Burst(color: c.success),
-              title: context.l10n.mobile_pairing_pair_screen_paired,
-              message:
-                  context.l10n.mobile_pairing_pair_screen_phone_can_now_reach,
-              action: FilledButton(
-                onPressed: _done,
-                child: Text(context.l10n.common_action_open),
+              behavior: HitTestBehavior.opaque,
+              onTap: _done,
+              child: Semantics(
+                liveRegion: true,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _Burst(color: c.success),
+                      const SizedBox(height: Space.lg),
+                      Text(
+                        context.l10n.mobile_home_header_connected,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
             PairStatus.error => EmptyState(

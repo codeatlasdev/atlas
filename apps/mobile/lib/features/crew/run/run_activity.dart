@@ -13,16 +13,17 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
 import 'package:atlas_mobile/features/crew/run/crew_text_provider.dart';
 import 'package:atlas_mobile/features/crew/run/run_pictures.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 import 'package:atlas_mobile/features/crew/run/run_words.dart';
+import 'package:atlas_mobile/core/protocol/chat_wire.dart' show saidNotice;
+import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 
 TurnState turnStateOf(CrewmateTask t) => switch (t.state) {
   'done' => TurnState.done,
@@ -74,9 +75,6 @@ class RunActivity extends ConsumerStatefulWidget {
 }
 
 class _RunActivityState extends ConsumerState<RunActivity> {
-  /// The sentences, folds and helpers the person opened.
-  final _open = <String>{};
-
   bool get _running => const {
     TurnState.running,
     TurnState.waiting,
@@ -98,9 +96,6 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       );
     });
   }
-
-  void _toggle(String key) =>
-      setState(() => _open.remove(key) || _open.add(key));
 
   @override
   Widget build(BuildContext context) {
@@ -139,19 +134,131 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       picture: p,
       call: calls[p.callId],
     );
-    final header = _header(context, view, run);
-    final away = _running ? run.away : null;
+    return RunBlocks(
+      view: view,
+      run: run,
+      running: _running,
+      live: live,
+      from: task.startedAt,
+      to: task.finishedAt,
+      state: turnStateOf(task),
+      pictures: (pictures, {required stage}) => stage
+          ? PictureStage(shots: [...pictures.map(shot)])
+          : PictureStrip(shots: [...pictures.map(shot)]),
+      openChild: (child) => child.crewmateId == null || child.taskId == null
+          ? null
+          : () => pushScreen<void>(
+              context,
+              ChatScreen.crewmate(
+                device: widget.device,
+                crewmateId: child.crewmateId!,
+                scrollToTaskId: child.taskId,
+              ),
+            ),
+    );
+  }
+}
+
+/// A turn's run as it is drawn, a crewmate's task and a chat's turn alike: what it says, what it did, its helpers
+/// and the one live row.
+class RunBlocks extends StatefulWidget {
+  const RunBlocks({
+    super.key,
+    required this.view,
+    required this.run,
+    required this.running,
+    required this.state,
+    required this.pictures,
+    required this.openChild,
+    this.live,
+    this.from,
+    this.to,
+  });
+
+  final RunView view;
+  final RunState run;
+  final bool running;
+  final TurnState state;
+
+  /// The words of a message still being written.
+  final String? live;
+
+  /// Seconds since the epoch.
+  final int? from;
+  final int? to;
+  final Widget Function(List<PictureItem> pictures, {required bool stage})
+  pictures;
+
+  /// Opens a helper's own run; null when it has none to open.
+  final VoidCallback? Function(ChildItem child) openChild;
+
+  @override
+  State<RunBlocks> createState() => _RunBlocksState();
+}
+
+class _RunBlocksState extends State<RunBlocks> {
+  /// The sentences, folds and helpers the person opened.
+  final _open = <String>{};
+
+  /// Redraws the sheet of steps while it is open.
+  StateSetter? _sheet;
+
+  void _toggle(String key) {
+    setState(() => _open.remove(key) || _open.add(key));
+    _sheet?.call(() {});
+  }
+
+  Future<void> _openSteps(String line, FoldBlock fold, RunView view) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) {
+          _sheet = setSheet;
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+            children: [
+              Text(line, style: Theme.of(context).textTheme.titleSmall),
+              for (final b in fold.blocks)
+                Padding(
+                  padding: const EdgeInsets.only(top: Space.sm),
+                  // Their pictures are in the strip under the fold.
+                  child: _block(
+                    context,
+                    b is StepsBlock ? StepsBlock(b.calls, const []) : b,
+                    view,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    _sheet = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.view;
+    final live = widget.live;
+    final header = _header(context, view);
+    final away = widget.running ? widget.run.away : null;
     return MotionSize(
       alignment: Alignment.topLeft,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?header,
+          // While it runs, its steps are the one line under its name.
           for (final b in view.blocks)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.sm),
-              child: _block(context, b, view, shot),
-            ),
+            if (!widget.running || b is! StepsBlock || b.pictures.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.sm),
+                child: _block(context, b, view),
+              ),
           if (live != null)
             Padding(
               padding: const EdgeInsets.only(top: Space.sm),
@@ -161,11 +268,6 @@ class _RunActivityState extends ConsumerState<RunActivity> {
             Padding(
               padding: const EdgeInsets.only(top: Space.sm),
               child: _muted(context, _awayText(context.l10n, away)),
-            ),
-          if (view.live != null)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.sm),
-              child: _LiveRow(live: view.live!),
             ),
         ],
       ),
@@ -188,66 +290,38 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       ? l.mobile_crew_activity_away_pictures(a.pictures)
       : l.mobile_crew_activity_away_both(a.steps, a.pictures);
 
-  /// "Working for 12s", or how the turn ended; no time when either end was not seen, and none twice with the fold.
-  Widget? _header(BuildContext context, RunView view, RunState run) {
+  /// How the turn ended; no time when either end was not seen, and none twice with the fold.
+  Widget? _header(BuildContext context, RunView view) {
     final l = context.l10n;
-    final task = widget.task;
-    final full = run.context;
-    String? percent;
-    if (full != null && full.max > 0) {
-      percent = l.mobile_crew_activity_context(
-        (full.used * 100 / full.max).round(),
-      );
-    }
-    if (_running) {
-      final since = task.startedAt;
-      if (since == null) {
-        return percent == null ? null : _muted(context, percent);
-      }
-      return _Clock(
-        builder: (context) => _muted(
-          context,
-          [
-            l.mobile_crew_activity_working_for(
-              crewElapsed(since, DateTime.now()),
-            ),
-            ?percent,
-          ].join(' · '),
-        ),
-      );
-    }
+    if (widget.running) return null;
     if (view.blocks.any((b) => b is FoldBlock)) return null;
-    final from = task.startedAt, to = task.finishedAt;
+    final from = widget.from, to = widget.to;
     if (from == null || to == null) return null;
     final time = crewElapsed(
       from,
       DateTime.fromMillisecondsSinceEpoch(to * 1000),
     );
-    return _muted(context, switch (turnStateOf(task)) {
+    return _muted(context, switch (widget.state) {
       TurnState.failed => l.mobile_crew_activity_failed_after(time),
       TurnState.cancelled => l.mobile_crew_activity_stopped_after(time),
       _ => l.mobile_crew_activity_worked_for(time),
     });
   }
 
-  Widget _block(
-    BuildContext context,
-    Block block,
-    RunView view,
-    Shot Function(PictureItem) shot,
-  ) {
+  Widget _block(BuildContext context, Block block, RunView view) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     switch (block) {
       case MessageBlock(:final message):
-        return AtlasMarkdown(
+        return AssistantText(
           message.truncated ? '${message.text}…' : message.text,
-          style: _body(context),
         );
       case StepsBlock():
-        return _steps(context, block, view, shot);
+        return _steps(context, block, view);
       case ChildBlock():
         return _child(context, block, view);
+      case NoticeBlock(:final notice) when notice.code == saidNotice:
+        return UserBubble(notice.params['text'] ?? '');
       case NoticeBlock(:final notice):
         return _muted(context, switch (notice.code) {
           'compaction' => l.mobile_crew_activity_notice_compaction,
@@ -258,11 +332,11 @@ class _RunActivityState extends ConsumerState<RunActivity> {
           _ => l.mobile_crew_activity_notice_dialog,
         });
       case StripBlock(:final pictures):
-        return PictureStrip(shots: [...pictures.map(shot)]);
+        return widget.pictures(pictures, stage: false);
       case StageBlock(:final pictures):
-        return PictureStage(shots: [...pictures.map(shot)]);
+        return widget.pictures(pictures, stage: true);
       case FoldBlock():
-        final from = widget.task.startedAt, to = widget.task.finishedAt;
+        final from = widget.from, to = widget.to;
         final line = [
           from == null || to == null
               ? l.mobile_crew_activity_worked
@@ -276,24 +350,10 @@ class _RunActivityState extends ConsumerState<RunActivity> {
           if (block.files > 0)
             '${l.mobile_crew_activity_files(block.files)} +${block.added} −${block.removed}',
         ].join(' · ');
-        final open = _open.contains('fold');
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Press(line: line, open: open, onTap: () => _toggle('fold')),
-            if (open)
-              for (final b in block.blocks)
-                Padding(
-                  padding: const EdgeInsets.only(left: Space.md),
-                  // Their pictures are in the strip under the fold.
-                  child: _block(
-                    context,
-                    b is StepsBlock ? StepsBlock(b.calls, const []) : b,
-                    view,
-                    shot,
-                  ),
-                ),
-          ],
+        return _Press(
+          line: line,
+          open: false,
+          onTap: () => _openSteps(line, block, view),
         );
       case CutBlock():
         return _muted(context, l.mobile_crew_activity_cut, color: c.warning);
@@ -329,12 +389,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
     );
   }
 
-  Widget _steps(
-    BuildContext context,
-    StepsBlock b,
-    RunView view,
-    Shot Function(PictureItem) shot,
-  ) {
+  Widget _steps(BuildContext context, StepsBlock b, RunView view) {
     final first = b.calls.first;
     final key = 's:${first.callId}:${first.seq}';
     final open = _open.contains(key);
@@ -361,7 +416,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
         if (b.pictures.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: Space.xs),
-            child: PictureStrip(shots: [...b.pictures.map(shot)]),
+            child: widget.pictures(b.pictures, stage: false),
           ),
       ],
     );
@@ -373,7 +428,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
     final child = b.child;
     final now = b.now;
     // A helper does not outlive its turn: one the events left open ended unseen.
-    final gone = child.alive && !_running && child.kind != 'background';
+    final gone = child.alive && !widget.running && child.kind != 'background';
     final state = switch (gone ? 'unknown' : child.state) {
       'running' => l.mobile_crew_activity_child_running,
       'waiting' => l.mobile_crew_activity_child_waiting,
@@ -385,7 +440,8 @@ class _RunActivityState extends ConsumerState<RunActivity> {
     final doing = child.alive && now != null
         ? doingText(l, now)
         : child.title ?? child.agent;
-    final ownRun = child.crewmateId != null && child.taskId != null;
+    final open_ = widget.openChild(child);
+    final ownRun = open_ != null;
     final key = 'c:${child.id}';
     final open = _open.contains(key);
     // While it runs the mark says so: no word for it.
@@ -404,14 +460,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       color: child.state == 'failed' ? c.error : null,
       label: ownRun ? l.mobile_crew_activity_child_open(child.name) : null,
       onTap: ownRun
-          ? () => pushScreen<void>(
-              context,
-              CrewmateChatScreen(
-                device: widget.device,
-                crewmateId: child.crewmateId!,
-                scrollToTaskId: child.taskId,
-              ),
-            )
+          ? open_
           : b.calls.isEmpty
           ? null
           : () => _toggle(key),
@@ -427,7 +476,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (child.alive && !gone)
-          _Clock(
+          EverySecond(
             builder: (_) => line(took(DateTime.now().millisecondsSinceEpoch)),
           )
         else
@@ -514,115 +563,46 @@ class _Press extends StatelessWidget {
 
 /// The one live row: a still mark (nothing loops), what is being done, and its own clock after three seconds. Calls
 /// that run at once each have a line, three at most.
-class _LiveRow extends StatelessWidget {
-  const _LiveRow({required this.live});
-  final Live live;
+/// What [live] is doing, in one line.
+String liveWords(AppLocalizations l, Live live) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final since = live.since;
+  return switch (live.kind) {
+    LiveKind.needsYou => l.mobile_crew_activity_needs_you,
+    LiveKind.queued => l.mobile_crew_activity_queued,
+    LiveKind.child => l.mobile_crew_activity_child,
+    LiveKind.retrying => _retrying(l, live.retry!, now),
+    LiveKind.compacting => l.mobile_crew_activity_compacting,
+    LiveKind.call =>
+      since == null || now - since < 3000
+          ? doingText(l, live.calls.first)
+          : '${doingText(l, live.calls.first)} · ${crewElapsed(since ~/ 1000, DateTime.fromMillisecondsSinceEpoch(now))}',
+    LiveKind.writing => l.mobile_crew_activity_writing,
+    LiveKind.quiet => l.mobile_crew_activity_quiet(
+      crewElapsed(since! ~/ 1000, DateTime.fromMillisecondsSinceEpoch(now)),
+    ),
+    LiveKind.thinking => l.mobile_crew_activity_thinking,
+    LiveKind.working => l.mobile_crew_activity_working,
+  };
+}
 
-  static const _lines = 3;
-
-  String _words(AppLocalizations l, int now) {
-    final since = live.since;
-    return switch (live.kind) {
-      LiveKind.needsYou => l.mobile_crew_activity_needs_you,
-      LiveKind.queued => l.mobile_crew_activity_queued,
-      LiveKind.child => l.mobile_crew_activity_child,
-      LiveKind.retrying => _retrying(l, live.retry!, now),
-      LiveKind.compacting => l.mobile_crew_activity_compacting,
-      LiveKind.call => doingText(l, live.calls.first),
-      LiveKind.writing => l.mobile_crew_activity_writing,
-      LiveKind.quiet => l.mobile_crew_activity_quiet(
-        crewElapsed(since! ~/ 1000, DateTime.fromMillisecondsSinceEpoch(now)),
-      ),
-      LiveKind.thinking => l.mobile_crew_activity_thinking,
-      LiveKind.working => l.mobile_crew_activity_working,
-    };
-  }
-
-  static String _retrying(
-    AppLocalizations l,
-    ({RunRetrying event, int at}) r,
-    int now,
-  ) {
-    final secs = (r.at + r.event.delayMs - now) ~/ 1000;
-    return secs > 0
-        ? l.mobile_crew_activity_retrying_in(secs, r.event.attempt, r.event.max)
-        : l.mobile_crew_activity_retrying(r.event.attempt, r.event.max);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AtlasColors.of(context);
-    final style = Theme.of(context).textTheme.bodyMedium!.copyWith(
-      color: live.kind == LiveKind.needsYou ? c.warning : c.accent,
-      fontWeight: FontWeight.w600,
-    );
-    return _Clock(
-      builder: (context) {
-        final l = context.l10n;
-        final now = DateTime.now().millisecondsSinceEpoch;
-        String clock(int? since) => since == null || now - since < 3000
-            ? ''
-            : ' · ${crewElapsed(since ~/ 1000, DateTime.fromMillisecondsSinceEpoch(now))}';
-        // The quiet row already says its time; calls, thought, compaction and helpers add theirs after three seconds.
-        const timed = {
-          LiveKind.call,
-          LiveKind.thinking,
-          LiveKind.compacting,
-          LiveKind.child,
-        };
-        final own = timed.contains(live.kind) ? clock(live.since) : '';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.circle, size: 8, color: style.color),
-                const SizedBox(width: Space.sm),
-                Expanded(
-                  child: Text(
-                    '${_words(l, now)}$own',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: style,
-                  ),
-                ),
-              ],
-            ),
-            for (final r in live.calls.skip(1).take(_lines - 1))
-              Padding(
-                padding: const EdgeInsets.only(left: Space.lg),
-                child: Text(
-                  '${doingText(l, r)}${clock(r.startedAt)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
-            if (live.calls.length > _lines)
-              Padding(
-                padding: const EdgeInsets.only(left: Space.lg),
-                child: Text(
-                  l.mobile_crew_activity_more(live.calls.length - _lines),
-                  style: style,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
+String _retrying(AppLocalizations l, ({RunRetrying event, int at}) r, int now) {
+  final secs = (r.at + r.event.delayMs - now) ~/ 1000;
+  return secs > 0
+      ? l.mobile_crew_activity_retrying_in(secs, r.event.attempt, r.event.max)
+      : l.mobile_crew_activity_retrying(r.event.attempt, r.event.max);
 }
 
 /// Builds again once a second while on screen (not while another route covers it).
-class _Clock extends StatefulWidget {
-  const _Clock({required this.builder});
+class EverySecond extends StatefulWidget {
+  const EverySecond({super.key, required this.builder});
   final WidgetBuilder builder;
 
   @override
-  State<_Clock> createState() => _ClockState();
+  State<EverySecond> createState() => _EverySecondState();
 }
 
-class _ClockState extends State<_Clock> {
+class _EverySecondState extends State<EverySecond> {
   Timer? _tick;
 
   @override

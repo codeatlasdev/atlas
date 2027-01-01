@@ -7,6 +7,5 @@
 	"mobile_ui_computer_state_reach": "Text returned or tabled in computer_state",
 	"mobile_ui_computer_state_reaching": "Title in computer_state",
 	"mobile_ui_floating_tab_bar_computers": "Text returned or tabled in floating_tab_bar",
-	"mobile_ui_floating_tab_bar_inbox": "Text returned or tabled in floating_tab_bar",
-	"mobile_ui_floating_tab_bar_waiting": "Text returned or tabled in floating_tab_bar"
+	"mobile_ui_floating_tab_bar_inbox": "Text returned or tabled in floating_tab_bar"
 }

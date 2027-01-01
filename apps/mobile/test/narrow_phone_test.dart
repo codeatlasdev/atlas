@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
@@ -24,9 +23,7 @@ import 'package:atlas_mobile/features/pair/pair_screen.dart';
 import 'package:atlas_mobile/features/projects/detail/service_card.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 import 'package:atlas_mobile/features/settings/settings_screen.dart';
-import 'package:atlas_mobile/core/protocol/agent_history.dart';
-import 'package:atlas_mobile/features/agents/chat/chat_app_bar.dart';
-import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/projects/detail/kpis.dart';
 
 import 'support/demo_harness.dart';
@@ -229,31 +226,22 @@ void main() {
       state: 'blocked',
       agent: 'claude',
       model: 'claude-sonnet',
+      title: 'Index orders.created_at',
       updatedAt: 0,
       stateStartedAt: 0,
     );
     await _pump(
       t,
-      Builder(
-        builder: (context) => Scaffold(
-          appBar: agentChatAppBar(
-            context,
-            status: status,
-            history: const AgentHistory(title: 'Index orders.created_at'),
-            sub: null,
-            onSwitch: () {},
-            onHub: () {},
-            onTerminal: () {},
-          ),
-          body: const NowStrip(
-            act: NowAct('Esperando por você: aprovação', NowTone.needsYou),
-          ),
-        ),
+      ChatScreen.terminal(
+        device: _mac,
+        paneKey: 'demo-narrow',
+        initial: status,
+        title: 'Index orders.created_at',
       ),
     );
     for (final text in [
       find.text('Index orders.created_at'),
-      find.textContaining('Esperando por'),
+      find.textContaining('provação'),
     ]) {
       expect(_cut(t, text), isFalse, reason: '$text');
     }

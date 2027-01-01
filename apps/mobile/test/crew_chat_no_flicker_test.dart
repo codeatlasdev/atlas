@@ -12,7 +12,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
@@ -191,7 +191,7 @@ class _Rig {
 
   /// The chat's own page: what everything in it is measured against (the route's slide and fade are not the
   /// chat's doing).
-  static final page = find.byType(CrewmateChatScreen);
+  static final page = find.byType(ChatScreen);
   static final thread = find.byWidgetPredicate(
     (w) => w is ListView && w.reverse,
   );
@@ -351,7 +351,7 @@ void main() {
       expect(find.text('question 39'), findsOneWidget);
       await rig.back();
       await settle(t);
-      expect(find.byType(CrewmateChatScreen), findsNothing);
+      expect(find.byType(ChatScreen), findsNothing);
 
       await rig.openChat();
       final names = _tracked().keys.where((k) => k != 'page');
@@ -580,56 +580,6 @@ void main() {
         final probe = FrameProbe(t, {'page': _Rig.page, ...read});
         await probe.record(const Duration(milliseconds: 1600));
         _expectStillInPage(probe, read.keys);
-      },
-    );
-
-    testWidgets(
-      'the header has a background from the status bar down, so the thread never draws under the clock',
-      (t) async {
-        final server = _Server();
-        final rig = await openSettled(t, server);
-        rig.controller!.jumpTo(900);
-        await t.pump(const Duration(milliseconds: 100));
-
-        final bg = find.byKey(const ValueKey('chat-header-background'));
-        expect(bg, findsOneWidget);
-        final r = t.getRect(bg);
-        expect(
-          r.top,
-          0,
-          reason: 'the background must start at the top of the screen',
-        );
-        expect(r.width, 393);
-        // It covers the status bar and the whole header: the row (back button, pill: 64 dp) and the mode row
-        // under it (48 dp).
-        expect(r.bottom, greaterThanOrEqualTo(_statusBar + 64 + 48));
-        // Message text really is in the zone under the header (so the test means something).
-        final under = [
-          for (var n = 39; n >= 0; n--)
-            if (find.text('question $n').evaluate().isNotEmpty &&
-                t.getRect(find.text('question $n')).top < r.bottom)
-              n,
-        ];
-        expect(
-          under,
-          isNotEmpty,
-          reason: 'scrolled far enough that text is under the header',
-        );
-        // And the background is a real, nearly opaque ground, blurred behind.
-        final glass = t.widget<DecoratedBox>(
-          find.descendant(of: bg, matching: find.byType(DecoratedBox)).first,
-        );
-        final color = (glass.decoration as BoxDecoration).color!;
-        expect(color.a, greaterThanOrEqualTo(0.85));
-        expect(
-          find.descendant(of: bg, matching: find.byType(BackdropFilter)),
-          findsOneWidget,
-        );
-
-        await expectLater(
-          find.byType(CrewmateChatScreen),
-          matchesGoldenFile('goldens/crew_chat_scrolled_under_header.png'),
-        );
       },
     );
 

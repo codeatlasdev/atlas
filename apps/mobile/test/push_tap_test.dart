@@ -13,7 +13,8 @@ import 'package:atlas_mobile/core/push/push_tap.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
+import 'package:atlas_mobile/features/chat/sources/terminal.dart';
 
 // Tapping a push opens that agent's chat. The push says only which pane (and a title); the phone
 // finds the computer that has it, so these run against computers that answer `agent_status_all` the
@@ -105,7 +106,7 @@ void main() {
           (await resolvePushTarget(c, _agent('pane-7')) as PushFound).target;
       expect(t.device.nodeId, 'mac-2');
       expect(t.paneKey, 'pane-7');
-      expect(t.status.state, 'done');
+      expect(t.status!.state, 'done');
     },
   );
 
@@ -134,7 +135,7 @@ void main() {
       final t =
           (await resolvePushTarget(c, _agent('pane-7')) as PushFound).target;
       expect(t.device.nodeId, 'mac-2');
-      expect(t.status.state, 'blocked');
+      expect(t.status!.state, 'blocked');
     },
   );
 
@@ -211,17 +212,18 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(AgentChatScreen), findsNothing);
+    expect(find.byType(ChatScreen), findsNothing);
 
     container.read(pushTapProvider.notifier).state = _agent('pane-7');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
 
-    final screen = tester.widget<AgentChatScreen>(find.byType(AgentChatScreen));
-    expect(screen.device.nodeId, 'mac-2');
-    expect(screen.paneKey, 'pane-7');
-    expect(screen.title, 'omp · atlas');
+    final screen = tester.widget<ChatScreen>(find.byType(ChatScreen));
+    final source = screen.create() as TerminalChatSource;
+    expect(source.device.nodeId, 'mac-2');
+    expect(source.paneKey, 'pane-7');
+    expect(source.title, 'omp · atlas');
     // Consumed: a rebuild does not open it a second time.
     expect(container.read(pushTapProvider), isNull);
 
@@ -269,7 +271,7 @@ void main() {
     final c = _container({'mac-1': _Computer({}), 'mac-2': _Computer({})});
     await hostWith(tester, c);
     await tap(tester, c, _agent('pane-7'));
-    expect(find.byType(AgentChatScreen), findsNothing);
+    expect(find.byType(ChatScreen), findsNothing);
     expect(find.text('That agent has finished'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -288,7 +290,7 @@ void main() {
     addTearDown(c.dispose);
     await hostWith(tester, c);
     await tap(tester, c, _agent('pane-7'));
-    expect(find.byType(AgentChatScreen), findsNothing);
+    expect(find.byType(ChatScreen), findsNothing);
     expect(find.text('Studio is not reachable'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

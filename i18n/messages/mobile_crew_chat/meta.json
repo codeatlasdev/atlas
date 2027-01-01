@@ -15,7 +15,6 @@
 	"mobile_crew_chat_attachments_over_mib": "Text returned or tabled in attachments",
 	"mobile_crew_chat_attachments_task_takes_at_most": "Text returned or tabled in attachments",
 	"mobile_crew_chat_choose_action_choose_option": "Text returned or tabled in choose_action",
-	"mobile_crew_chat_composer_attach": "Screen reader label of the attach button in the message bar",
 	"mobile_crew_chat_composer_hint": "Hint in the empty message field of a crewmate's chat",
 	"mobile_crew_chat_composer_hint_offline": "Hint in the message field while the phone cannot reach the crew server",
 	"mobile_crew_chat_composer_picker_failed": "Shown when the camera or photo library fails to open; source is the camera or the photo library",
@@ -90,6 +89,5 @@
 	"mobile_crew_chat_trigger_github": "Automation offered by a crewmate: GitHub events of a repository",
 	"mobile_crew_chat_trigger_schedule": "Automation offered by a crewmate: a cron schedule",
 	"mobile_crew_chat_trigger_service": "Automation offered by a crewmate: a service state",
-	"mobile_crew_chat_trigger_webhook": "Automation offered by a crewmate: a webhook",
-	"mobile_crew_chat_working_row_working": "Text in working_row"
+	"mobile_crew_chat_trigger_webhook": "Automation offered by a crewmate: a webhook"
 }

@@ -212,6 +212,12 @@ Docs used: [MCP](https://developers.openai.com/codex/mcp), [skills](https://deve
 | Codex does not run the atlas hooks | Trust them once: `/hooks` in Codex. They are skipped until reviewed. |
 | Codex ignores `<project>/.codex/` | The project must be trusted in Codex (`projects.<path>.trust_level = "trusted"`). |
 
+## Helpers of any engine, and one agent everywhere
+
+An agent starts a helper of another engine with `atlas_agent_start` (`atlas agent start`). The helper is an ordinary project chat, so you can open it, answer its cards and talk to it. In the parent's thread it is one delegation that says running, waiting for you, done or failed with the reason; when a turn of it ends the result reaches the parent once, also if the terminal host restarted in between. It works in the parent's folder (or a new worktree) and never with more permission than the parent; an omp helper of an agent that asks is started with `--approval-mode`.
+
+A chat can be given a name, a look and instructions (`chat_profile`). The engine is told the instructions with the next message after a change, and again after a switch of engine or a new session. `chat_to_crewmate` makes a crewmate from a chat, with its engine, model, folder and the conversation as its first memory; the chat stays.
+
 ## Agents that talk to each other
 
 [`atlas agent`](cli.md#atlas-agent) and the MCP tools `atlas_agent*` send a message to an agent by name. The receiver is told it comes from another agent, not from its person, and that it approves nothing. The road it takes, first that fits:

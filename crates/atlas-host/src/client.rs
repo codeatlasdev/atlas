@@ -137,11 +137,9 @@ const QUICK: &[&str] = &[
     "chat_aside",
     "chat_aside_stop",
     "chat_debug",
-    "chat_delegate",
     "chat_draft",
     "chat_file_put",
     "chat_profile",
-    "chat_to_crewmate",
     "chat_list",
     "chat_open",
     "chat_options",
@@ -362,6 +360,9 @@ const LONG: &[&str] = &[
     // A project chat's: each waits for an engine to start or to end.
     "chat_close",
     "chat_commands",
+    // A new worktree runs the project's setup; a crewmate may need its own Linux user.
+    "chat_delegate",
+    "chat_to_crewmate",
     "chat_models",
     "chat_release",
     "chat_switch",

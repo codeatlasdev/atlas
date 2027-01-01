@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "e89d0b8c953d410976b3738cdd0068981b37a781"
+source_sha: 1d757a7bba5259ea0c4c7b16a43d8b9ba0458c04
 translation: machine
 ---
 
@@ -588,6 +588,7 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 Os agentes de código vivos neste computador e as mensagens entre eles. Cada um tem um nome, `<worktree>/<engine>` (`feat-cli/claude`, um segundo `feat-cli/claude-2`), mantido até a sessão terminar e não dado a outro no mesmo dia. Como a mensagem chega a cada engine, e o que se sabe disso, está em [Agentes que conversam entre si](agents.md#agentes-que-conversam-entre-si).
 
 ```bash
+atlas agent start codex "revise o último commit"  # outro engine como seu ajudante (`--name`, `--model`, `--effort`, `--worktree`)
 atlas agent ls                                # quem está aí e o que cada um faz agora (`atlas agent` sozinho também)
 atlas agent send feat-cli/claude "a main está vermelha: não faça land ainda"
 atlas agent ask api/omp "em que porta a API roda?" --wait=300
@@ -598,6 +599,8 @@ atlas agent wait <id>                         # ou um nome: até o turno dele ac
 atlas agent crew off                          # os crewmates deste projeto deixam de ver seus agentes
 atlas agent quiet on                          # parar todas as mensagens entre agentes; só uma pessoa religa
 ```
+
+`start` cria um chat daquele engine cujo pai é você: ele nunca tem mais permissão que você, o resultado é escrito para você uma vez quando termina (ou por que falhou), e parar você para ele. Um agente inicia no máximo 8 ao mesmo tempo, em três níveis. Uma pessoa diz para qual chat com `--chat <conversation>`; pare só um com `atlas chat stop <conversation>`.
 
 Quem envia é determinado pelo host de terminais a partir do processo que chama, nunca por uma opção: um comando no seu shell é seu, um comando que um agente roda é daquele agente. Um agente não pode escrever para outro que pode fazer mais que ele sem perguntar, mandar o mesmo texto para o mesmo agente duas vezes em 10 minutos, mandar mais de 30 mensagens por hora para um, nem responder mais de 5 vezes seguidas sem uma pessoa no meio. Uma mensagem leva até 8 KB e espera 24 horas.
 

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "1072d80f1469cf12800a4cfb0565f969b9d3c0e2"
+source_sha: f100d71ee33aa249717b2b52e33c3ab3acc4d8d2
 translation: machine
 ---
 
@@ -133,6 +133,10 @@ O celular envia ids, nunca um caminho nem um programa (`pty_create`, que aceita 
 O audit log (`audit.log`) registra `pty_created {project, worktree, crewmate, cwd}` com o node id do celular assim que o shell existe (a pasta que o hostd resolveu, para comparar o que foi pedido com o destino), junto da própria linha da requisição; o que se digita depois é registrado só como tamanho, como antes.
 
 Um crew server alcançado **por um Mac** não recebe o botão: a saída de um terminal vai para a conexão que o anexou, que seria o relay do Mac e não o celular (o mesmo limite do login do engine), então `pty_open` é recusado dentro de `crew_call`. Pareie o celular com o próprio crew server para abrir um terminal lá. A resposta é lida do payload real do hostd (`apps/mobile/test/fixtures/pty_open.json`, gerado por `UPDATE_FIXTURES=1 cargo test -p atlas-host --lib -- mobile::tests::a_phone_opens_a_shell`). `pty_open` é um comando novo com argumentos opcionais: aditivo, sem aumento de `PROTO`.
+
+## Chats no celular
+
+Um celular que pede (`agents_overview {chats: true}`, cap `one_agent`) vê os chats do computador ao lado dos terminais: os que trabalham ou esperam, e os usados nos últimos 7 dias. Com `read` ele acompanha a conversa (`chat_since` pagina, do mais novo) e vê que uma permissão espera, não o que ela rodaria. Com `act` ele abre um chat por projeto e worktree (nunca um caminho), envia, enfileira, direciona e para, responde perguntas, envia imagens e arquivos (até 50 MB, na pasta do próprio chat) e dá nome ao agente. Com `approve` ele responde cards de permissão e muda o modo de permissão. Confiar em uma pasta, apagar um chat e passá-lo a um terminal ficam no computador. Um membro de um crew server não alcança nenhum chat do dono.
 
 ## Crew no celular
 

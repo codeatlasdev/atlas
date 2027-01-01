@@ -34,6 +34,31 @@ pub struct AgentArgs {
 pub enum AgentCommand {
     /// The agents running on this computer
     Ls,
+    /// Start another agent as your helper
+    Start {
+        /// The engine of the helper: claude, codex, omp or opencode
+        engine: String,
+        /// What the helper is to do
+        task: String,
+        /// A name for it
+        #[arg(long)]
+        name: Option<String>,
+        /// The model it uses
+        #[arg(long)]
+        model: Option<String>,
+        /// How hard it thinks
+        #[arg(long)]
+        effort: Option<String>,
+        /// Work in a new worktree of the project
+        #[arg(long)]
+        worktree: bool,
+        /// For a person: the chat the helper is for
+        #[arg(long, value_name = "CONVERSATION")]
+        chat: Option<String>,
+        /// Your id for this helper: the same one is never started twice
+        #[arg(long)]
+        client_id: Option<String>,
+    },
     /// Send a message to an agent
     Send {
         /// The agent's name, from `atlas agent ls`
@@ -126,6 +151,12 @@ impl Refused {
         let Some(c) = e.downcast_ref::<atlas_core::progress::Coded>() else {
             return Self::new("mail.failed", &e.to_string(), "atlas hostd --reconcile");
         };
+        if c.code.starts_with("chat.") {
+            let next = c.args.get("next").and_then(Value::as_str).unwrap_or("atlas agent ls");
+            let mut refused = Self::new("chat.refused", &c.message, next);
+            refused.reason = c.code.to_string();
+            return refused;
+        }
         if c.code != "mail.refused" {
             return Self::new("mail.failed", &c.message, "atlas hostd --reconcile");
         }
@@ -452,6 +483,33 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
         AgentCommand::Ls => {
             let v = host.call("agents", json!({})).await?;
             done(out, json_out, v, print_agents);
+        }
+        AgentCommand::Start {
+            engine,
+            task,
+            name,
+            model,
+            effort,
+            worktree,
+            chat,
+            client_id,
+        } => {
+            let client_id = match client_id {
+                Some(id) => id,
+                None => atlas_core::sys::random_hex(8)
+                    .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?,
+            };
+            let args = json!({"agent": engine, "task": task, "name": name, "model": model,
+                "effort": effort, "worktree": worktree, "client_id": client_id, "conversation": chat});
+            let v = host.call("chat_delegate", args).await?;
+            done(out, json_out, v, |out, v| {
+                let line = t!("cmd_agent_started", agent = text_of(v, "name"));
+                println!("{}", out.line(Mark::Done, &line));
+                println!(
+                    "{}",
+                    out.next(&format!("atlas agent wait \"{}\"", text_of(v, "name")), "")
+                );
+            });
         }
         AgentCommand::Send {
             who,

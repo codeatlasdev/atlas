@@ -42,6 +42,7 @@
 	"cmd_agent_server_older": "Nada é contado a {server}: atualize o Atlas nele",
 	"cmd_agent_server_on": "{server} sabe o que seus agentes fazem neste projeto",
 	"cmd_agent_server_unreachable": "{server} não responde agora: o Atlas continua tentando",
+	"cmd_agent_started": "{agent} iniciado",
 	"cmd_agent_state_ended": "terminou",
 	"cmd_agent_state_idle": "parado",
 	"cmd_agent_state_needs_you": "esperando por você",

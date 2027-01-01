@@ -103,6 +103,7 @@
     },
     "agents_overview": {
       "optional": [
+        "chats",
         "rev"
       ],
       "required": []
@@ -190,6 +191,20 @@
         "conversation"
       ]
     },
+    "chat_delegate": {
+      "optional": [
+        "conversation",
+        "effort",
+        "model",
+        "name",
+        "worktree"
+      ],
+      "required": [
+        "agent",
+        "client_id",
+        "task"
+      ]
+    },
     "chat_draft": {
       "optional": [
         "images",
@@ -197,6 +212,18 @@
       ],
       "required": [
         "conversation"
+      ]
+    },
+    "chat_file_put": {
+      "optional": [
+        "last"
+      ],
+      "required": [
+        "conversation",
+        "data",
+        "name",
+        "seq",
+        "upload"
       ]
     },
     "chat_list": {
@@ -217,7 +244,9 @@
         "conversation",
         "cwd",
         "peek",
-        "session_id"
+        "project",
+        "session_id",
+        "worktree"
       ],
       "required": []
     },
@@ -249,6 +278,16 @@
         "data",
         "seq",
         "upload"
+      ]
+    },
+    "chat_profile": {
+      "optional": [
+        "instructions",
+        "look",
+        "name"
+      ],
+      "required": [
+        "conversation"
       ]
     },
     "chat_queue": {
@@ -286,7 +325,9 @@
     },
     "chat_since": {
       "optional": [
+        "before",
         "gen",
+        "limit",
         "seq"
       ],
       "required": [
@@ -326,6 +367,17 @@
         "conversation",
         "helper",
         "text"
+      ]
+    },
+    "chat_to_crewmate": {
+      "optional": [
+        "group",
+        "look",
+        "role"
+      ],
+      "required": [
+        "conversation",
+        "name"
       ]
     },
     "chat_trust": {

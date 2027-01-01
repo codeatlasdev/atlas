@@ -610,7 +610,7 @@ input:is([type="checkbox"], [type="radio"]) {
 input::placeholder,
 textarea::placeholder {
 	color: var(--ca-text-hint);
-	opacity: 0.8;
+	opacity: 0.88;
 }
 /* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
 input,
@@ -665,7 +665,8 @@ textarea {
 
 /* The message box floats over its conversation. It has the focus for as long as the person talks: the caret and a little
    more edge say it, not a bright frame. */
-.atlas-field.chat-box {
+.atlas-field.chat-box,
+.atlas-field.chat-box:focus-within {
 	border-radius: 20px;
 	background: var(--ca-surface-raised);
 	box-shadow:

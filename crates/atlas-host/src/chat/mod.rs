@@ -63,7 +63,7 @@ mod tests_helpers;
 #[cfg(all(test, unix))]
 mod tests_marks;
 #[cfg(all(test, unix))]
-mod tests_one_agent;
+pub(crate) mod tests_one_agent;
 #[cfg(all(test, unix))]
 mod tests_one_agent_edges;
 #[cfg(all(test, unix))]

@@ -147,7 +147,7 @@ impl Phone {
     }
 
     /// Dial as a given identity (the same phone reconnecting).
-    async fn dial_as(info: &Value, key: iroh::SecretKey) -> Self {
+    pub(crate) async fn dial_as(info: &Value, key: iroh::SecretKey) -> Self {
         let builder = Endpoint::builder(iroh::endpoint::presets::Minimal).secret_key(key);
         let ep = super::loopback_only(builder).unwrap().bind().await.unwrap();
         assert_all_loopback(&ep.bound_sockets());

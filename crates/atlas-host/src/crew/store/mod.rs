@@ -785,8 +785,23 @@ pub struct Stage {
     pub after: Option<String>,
 }
 
+/// The folder of a task as its run found it (`runner::start`): what was there is not the agent's work.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkStart {
+    /// The commit checked out; absent where there was none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The tree of the files, committed or not. Empty: none was kept, and none is to be taken any more.
+    #[serde(default)]
+    pub tree: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
+    /// Taken at the first run. Absent or with no tree: measured from the branch's upstream, as a task that ran before
+    /// hostd kept it, or in a folder no tree can be written of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_start: Option<WorkStart>,
     pub id: String,
     pub ts: u64,
     pub source: String,
@@ -1036,6 +1051,7 @@ impl Task {
         }
         if let Some(o) = v.as_object_mut() {
             o.remove("command_id");
+            o.remove("work_start");
         }
         // The end user the card is a question to, so a client draws it read-only (computed, never stored: it is gone with the card).
         if let Some(who) = self.end_user_card() {
@@ -1082,6 +1098,7 @@ impl Task {
 
     pub fn new(source: impl Into<String>, prompt: impl Into<String>) -> Self {
         Self {
+            work_start: None,
             id: paths::new_id(),
             ts: now_s(),
             source: source.into(),

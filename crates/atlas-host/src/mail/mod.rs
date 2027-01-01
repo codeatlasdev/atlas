@@ -194,7 +194,12 @@ pub(crate) use who::pane_key;
 /// locked: the directory reads the chats.
 pub(crate) fn names(hub: &Hub, of: &[(String, std::path::PathBuf, String)]) -> Vec<String> {
     hub.mail.with(hub, |store| {
-        directory::rows(hub, store, None);
+        // The whole directory reads every terminal's processes and every chat's record: only when one here has no name
+        // yet, so that it is numbered after the sessions that were there first.
+        let named = |key: &String| store.names.get(key).is_some_and(|n| n.ended_day.is_none());
+        if !of.iter().all(|(key, ..)| named(key)) {
+            directory::rows(hub, store, None);
+        }
         let mut new = false;
         let names = of
             .iter()

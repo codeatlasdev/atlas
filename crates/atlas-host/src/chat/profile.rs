@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use super::commands::{Answered, chat};
 use super::error::{self, fail};
+use super::overview;
 use super::record::Record;
 use crate::server::Hub;
 
@@ -169,6 +170,8 @@ pub(super) fn set(
             &agent,
             shown,
         );
+        // The row's name is the directory's, which has it only now.
+        overview::changed(hub, conversation, "renamed");
         let mut profile = profile;
         if profile.get("name").is_some() {
             profile["name"] = given.into();

@@ -32,6 +32,8 @@ pub mod short_code;
 #[cfg(all(test, unix))]
 mod dial_tests;
 #[cfg(all(test, unix))]
+mod ended_tests;
+#[cfg(all(test, unix))]
 mod invite_tests;
 #[cfg(all(test, unix))]
 mod one_agent_tests;

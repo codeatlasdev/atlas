@@ -165,7 +165,7 @@ void main() {
       ]);
       expect(
         find.text(
-          'Reviewer is now in Edits without asking mode. It applies from the next tool call.',
+          'Reviewer: Edits without asking. It applies from the next tool call.',
         ),
         findsOneWidget,
       );

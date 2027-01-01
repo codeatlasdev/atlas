@@ -318,11 +318,11 @@ fn heard(hub: &Arc<Hub>, parent: &str) {
     });
 }
 
-/// `chat_delegate`.
-pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answered {
-    commands::check_message(&ask.client_id, &ask.task, 0)?;
-    let parent = parent_of(hub, asker, ask.conversation.clone())?;
-    let mut ask = ask;
+/// What the role of `ask` says and the caller left open; the most the helper may do without asking.
+fn by_role(
+    parent: &Parent,
+    ask: &mut Request,
+) -> Result<(Option<super::roles::Role>, u8), atlas_core::progress::Failure> {
     let role = ask
         .role
         .as_deref()
@@ -348,6 +348,34 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
             "say which engine: claude, codex, omp or opencode (or an `engine:` line in the role)",
         ));
     }
+    Ok((role, level))
+}
+
+/// May `parent`, with the helpers it has, start one more?
+fn room(parent: &Parent, mine: &[Record]) -> Result<(), atlas_core::progress::Failure> {
+    if parent.depth >= DEPTH_MAX {
+        return Err(refused(
+            error::HELPER_LIMIT,
+            json!({"what": "depth", "max": DEPTH_MAX}),
+            "a helper of a helper of a helper starts no more",
+        ));
+    }
+    if mine.iter().filter(|r| r.running.is_some()).count() >= LIVE_MAX {
+        return Err(refused(
+            error::HELPER_LIMIT,
+            json!({"what": "live", "max": LIVE_MAX}),
+            "this agent has as many helpers at work as it may: wait for one, or stop one",
+        ));
+    }
+    Ok(())
+}
+
+/// `chat_delegate`.
+pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answered {
+    commands::check_message(&ask.client_id, &ask.task, 0)?;
+    let parent = parent_of(hub, asker, ask.conversation.clone())?;
+    let mut ask = ask;
+    let (role, level) = by_role(&parent, &mut ask)?;
     let _one = hub.chat.delegating.lock().await;
     let mine: Vec<Record> = record::all(&hub.dir)
         .into_iter()
@@ -372,20 +400,7 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
     }) {
         return Ok(answer(&r.conversation, &r.cwd, &r.agent));
     }
-    if parent.depth >= DEPTH_MAX {
-        return Err(refused(
-            error::HELPER_LIMIT,
-            json!({"what": "depth", "max": DEPTH_MAX}),
-            "a helper of a helper of a helper starts no more",
-        ));
-    }
-    if mine.iter().filter(|r| r.running.is_some()).count() >= LIVE_MAX {
-        return Err(refused(
-            error::HELPER_LIMIT,
-            json!({"what": "live", "max": LIVE_MAX}),
-            "this agent has as many helpers at work as it may: wait for one, or stop one",
-        ));
-    }
+    room(&parent, &mine)?;
     commands::startable(hub, &ask.agent)?;
     let (cwd, left) = if ask.worktree {
         new_worktree(hub, &parent.cwd).await?

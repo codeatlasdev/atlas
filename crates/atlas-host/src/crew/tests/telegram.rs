@@ -97,7 +97,7 @@ async fn mode_replies_on_telegram_speak_the_server_language() {
         (
             "en",
             [
-                "Revisor: Ask",
+                "Revisor: Asks before acting",
                 "Revisor: Bypass. It applies from the next tool call.",
                 "Revisor: Bypass",
                 "Crewmate 'Nobody' not found.",

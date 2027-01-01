@@ -102,32 +102,6 @@ pub(super) fn driver_for(
     driver
 }
 
-/// The values of the environment a debug view must not show.
-fn secrets() -> &'static [String] {
-    static SECRETS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        atlas_core::login_env::vars()
-            .into_iter()
-            .filter(|(k, v)| {
-                v.len() >= 8
-                    && ["KEY", "TOKEN", "SECRET", "PASSWORD"]
-                        .iter()
-                        .any(|m| k.contains(m))
-            })
-            .map(|(_, v)| v)
-            .collect()
-    });
-    &SECRETS
-}
-
-/// omp runs its MCP servers in a daemon of its own by default, which is nobody's child: hostd could not tell which
-/// chat calls it (`mail::who`, so `atlas_agent_*` was refused). Each chat's omp keeps them as its children.
-fn omp_overlay(hostd: &std::path::Path) -> Result<PathBuf, String> {
-    let path = hostd.join("omp-chat.yml");
-    std::fs::write(&path, "mcp:\n  shared: false\n")
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(path)
-}
-
 pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value)])
 }
@@ -252,7 +226,7 @@ impl Inner {
             .nth(FRAME_MAX)
             .map_or(line.len(), |(at, _)| at);
         let mut line = std::borrow::Cow::Borrowed(&line[..cut]);
-        for secret in secrets() {
+        for secret in super::engine::secrets() {
             if line.contains(secret.as_str()) {
                 line = line.replace(secret.as_str(), "***").into();
             }
@@ -524,7 +498,7 @@ impl Inner {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(mut args) = self.adapter.args(&session, self.record.resumable) {
                 if self.record.agent == "omp" {
-                    let overlay = omp_overlay(&cx.hub.dir)?;
+                    let overlay = super::engine::omp_overlay(&cx.hub.dir)?;
                     args.push(format!("--config={}", overlay.display()));
                 }
                 // omp asks only what its own settings say: a helper of an agent that asks is told to ask too.

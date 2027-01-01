@@ -5,7 +5,7 @@
 	"mobile_crew_mode_bypass": "Bypass",
 	"mobile_crew_mode_bypass_detail": "Never asks for permission. It only asks when it wants your opinion, such as a design choice.",
 	"mobile_crew_mode_change": "Change permission mode",
-	"mobile_crew_mode_changed": "{name} is now in {mode} mode. It applies from the next tool call.",
+	"mobile_crew_mode_changed": "{name}: {mode}. It applies from the next tool call.",
 	"mobile_crew_mode_edits": "Edits without asking",
 	"mobile_crew_mode_edits_detail": "File edits in its worktree run without asking. Everything else asks.",
 	"mobile_crew_mode_error_bypass_disabled": "Bypass is turned off for this crew. Turn it on in the crew settings to use it.",

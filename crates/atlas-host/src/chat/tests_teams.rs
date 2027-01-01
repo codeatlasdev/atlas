@@ -139,9 +139,8 @@ async fn helper(rig: &Rig, parent: &str, agent: &str, id: &str) -> (String, Stri
 }
 
 fn says(rig: &Rig, turns: usize) {
-    for agent in ["claude", "codex"] {
-        rig.script(agent, &answers_each(turns));
-    }
+    rig.script("claude", &answers_each(turns));
+    rig.script("codex", &answers_each(turns));
 }
 
 // A lead that says "waiting for my worker" had that reported as its result.

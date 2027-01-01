@@ -21,6 +21,32 @@ const LINE_MAX: usize = 32 * 1024 * 1024;
 /// How long the pipes of an engine that has ended are still read.
 const PIPES: Duration = Duration::from_secs(2);
 
+/// The values of the environment a debug view must not show.
+pub(super) fn secrets() -> &'static [String] {
+    static SECRETS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        atlas_core::login_env::vars()
+            .into_iter()
+            .filter(|(k, v)| {
+                v.len() >= 8
+                    && ["KEY", "TOKEN", "SECRET", "PASSWORD"]
+                        .iter()
+                        .any(|m| k.contains(m))
+            })
+            .map(|(_, v)| v)
+            .collect()
+    });
+    &SECRETS
+}
+
+/// omp runs its MCP servers in a daemon of its own by default, which is nobody's child: hostd could not tell which
+/// chat calls it (`mail::who`, so `atlas_agent_*` was refused). Each chat's omp keeps them as its children.
+pub(super) fn omp_overlay(hostd: &Path) -> Result<PathBuf, String> {
+    let path = hostd.join("omp-chat.yml");
+    std::fs::write(&path, "mcp:\n  shared: false\n")
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
 pub(crate) struct Engine {
     pub pid: Option<u32>,
     /// Which spawn of the chat this is: news of an older one is ignored.

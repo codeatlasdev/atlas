@@ -1168,7 +1168,7 @@ async fn telegram_mode_shows_and_switches_for_the_owners_chat_only() {
 
     super::attachments::wait_for("the replies", || (sent.lock().len() >= 4).then_some(())).await;
     let sent = sent.lock().clone();
-    assert_eq!(sent[0], "Revisor: Ask", "{sent:?}");
+    assert_eq!(sent[0], "Revisor: Asks before acting", "{sent:?}");
     assert_eq!(
         sent[1], "Revisor: Bypass. It applies from the next tool call.",
         "{sent:?}"

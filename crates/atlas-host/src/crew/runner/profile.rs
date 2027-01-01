@@ -331,8 +331,12 @@ pub(super) async fn note_changes(
     dir: &Path,
     result: &mut String,
 ) {
-    let base = guard::base_of(guard::Tree { dir, git }).await;
-    let Some(change) = profile::evidence::changed(git, dir, &base).await else {
+    let tree = guard::Tree { dir, git };
+    let Ok(span) = super::start::span(tree, task.work_start.as_ref()).await else {
+        return;
+    };
+    let Some(change) = profile::evidence::changed(git, dir, &span.from, span.to.as_deref()).await
+    else {
         return;
     };
     result.push_str(&change.note());

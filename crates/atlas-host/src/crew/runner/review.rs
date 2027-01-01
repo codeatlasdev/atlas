@@ -3,7 +3,7 @@
 //! pull request, the files and their lines, the gate's exit code, the captures, and a change to the profile.
 //!
 //! * **files, additions, deletions**: committed and uncommitted changes since the base the work is measured against
-//!   (`guard::base_of`, where the branch left its upstream), plus the files the agent made and did not add;
+//!   (`start::span`: where the branch left its upstream, or the folder as the task found it), plus the files the agent made and did not add;
 //! * **pull request**: the URL `gh pr create` printed, as the command tape kept it, else the open pull request
 //!   whose head is the branch, asked of GitHub when the journal says the task ran `gh pr create` (a restart loses
 //!   the tape, never the journal);
@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use super::guard::{self, Tree};
+use super::start::{self, Span};
 use crate::crew::attachments::SOURCE_AGENT;
 use crate::crew::journal;
 use crate::crew::profile;
@@ -78,10 +79,17 @@ async fn gather(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> 
     if !guard::in_work_tree(tree).await {
         return review;
     }
-    let base = guard::base_of(tree).await;
+    // A start that cannot be read shows no files here; the guards refuse the task for it.
+    let span = start::span(tree, task.work_start.as_ref()).await.ok();
     review.branch = project::current_branch(dir, &git).await;
-    let mut files = diff_files(tree, &base).await;
-    files.extend(new_files(tree, dir).await);
+    let mut files = match &span {
+        Some(span) => diff_files(tree, span).await,
+        None => Vec::new(),
+    };
+    if span.as_ref().is_some_and(|s| s.to.is_none()) {
+        files.extend(new_files(tree, dir).await);
+    }
+    files.retain(|f| !f.path.starts_with(".atlas/attachments/"));
     files.sort_by(|a, b| {
         (b.additions + b.deletions)
             .cmp(&(a.additions + a.deletions))
@@ -92,32 +100,24 @@ async fn gather(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> 
     review.deletions = files.iter().map(|f| f.deletions).sum();
     files.truncate(MAX_FILES);
     review.files = files;
-    review.profile = profile::evidence::changed(&git, dir, &base)
-        .await
-        .map(|c| ReviewProfile {
-            status: c.status.to_string(),
-            fields: c.fields,
-        });
+    if let Some(span) = &span {
+        review.profile = profile::evidence::changed(&git, dir, &span.from, span.to.as_deref())
+            .await
+            .map(|c| ReviewProfile {
+                status: c.status.to_string(),
+                fields: c.fields,
+            });
+    }
     review.pr_url = pr_url(hub, crewmate, task, &git, dir, review.branch.as_deref()).await;
     review
 }
 
-/// `git diff --numstat` of the work since `base`: path and lines. A binary file counts 0 and 0.
-async fn diff_files(tree: Tree<'_>, base: &str) -> Vec<ReviewFile> {
-    let out = guard::git(
-        tree,
-        &[
-            "diff",
-            "--numstat",
-            "-z",
-            "--no-renames",
-            "--no-ext-diff",
-            base,
-            "--",
-        ],
-    )
-    .await
-    .unwrap_or_default();
+/// `git diff --numstat` of the task's work: path and lines. A binary file counts 0 and 0.
+async fn diff_files(tree: Tree<'_>, span: &Span) -> Vec<ReviewFile> {
+    let mut args = vec!["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff"];
+    args.extend(span.ends());
+    args.push("--");
+    let out = guard::git(tree, &args).await.unwrap_or_default();
     parse_numstat(&out)
 }
 

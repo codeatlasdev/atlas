@@ -44,12 +44,14 @@
 		</Tip>
 	{/if}
 	<SpaceDots />
-	<SidePlace
-		icon={Server}
-		label={m.place_computers_title()}
-		active={ws.view === "computers"}
-		onclick={() => (ws.view = "computers")}
-	/>
+	{#snippet place()}
+		<SidePlace
+			icon={Server}
+			label={m.place_computers_title()}
+			active={ws.view === "computers"}
+			onclick={() => (ws.view = "computers")}
+		/>
+	{/snippet}
 </SideFooter>
 
 <style>

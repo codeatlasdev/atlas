@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
+	/** Left sidebar: filter, fixed views, the open project and what is open in it. The other projects are in the strip below. */
 	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
 	import {
@@ -76,10 +76,6 @@
 	let unused = $derived(rest.filter((x) => x.place === "unused").map((x) => x.r));
 	/** Projects whose folder is not there; the open one stays where it is, and its worktrees are in its page. */
 	let gone = $derived(repos.filter((p) => p.missing && p.id !== shell.activeId && sidebar.matchesProject(p)));
-	/** "Other projects" is collapsed by default; a filter opens it so matches are never hidden. */
-	let allOpen = $state(false);
-
-	let listOpen = $derived(allOpen || filtering);
 	const needing = $derived(open.filter((a) => a.state === "blocked" || a.state === "waiting").length);
 	const working = $derived(open.filter((a) => a.state === "working").length);
 	const waiting = $derived(needing + crewWaiting.count);
@@ -275,16 +271,10 @@
 			{/if}
 			{@render creating(activeRepo.id)}
 		{/if}
-		{#if others.length}
-			<SideSection
-				label={activeRepo ? m.sidebar_other_projects() : m.shell_chrome_space_dots_projects()}
-				count={others.length}
-				open={listOpen}
-				ontoggle={() => (allOpen = !allOpen)}
-			/>
-			{#if listOpen}
-				{#each others as r (r.id)}{@render project(r)}{/each}
-			{/if}
+		<!-- The strip at the bottom has every project in use; here they are only when they are looked for. -->
+		{#if filtering && others.length}
+			<span class="side-title side-head">{m.sidebar_other_projects()}</span>
+			{#each others as r (r.id)}{@render project(r)}{/each}
 		{/if}
 		{#if unused.length}
 			{@render group("unused", m.sidebar_group_unused(), unused.length)}

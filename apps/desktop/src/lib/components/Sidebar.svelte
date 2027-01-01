@@ -250,7 +250,7 @@
 				count={working}
 				onclick={() => (ws.view = "agents")}
 			/>
-			{#if crewWaiting.mates.length}
+			{#if crewWaiting.any}
 				<SidePlace
 					icon={Columns3}
 					label={m.crew_workspace_view_bar_board()}

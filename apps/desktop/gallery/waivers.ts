@@ -20,6 +20,22 @@ export const WAIVERS: Waiver[] = [
 	{
 		scene: "sidebar-folders",
 		rule: "moved",
+		file: "WorkItem.svelte",
+		sometimes: true,
+		reason:
+			'"Waiting for you" is there only when something waits: here it arrives with the crewmate that asks',
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "WorkItem.svelte",
+		sometimes: true,
+		reason:
+			'"Waiting for you" is there only when something waits: here it arrives with the crewmate that asks',
+	},
+	{
+		scene: "sidebar-folders",
+		rule: "moved",
 		file: "CrewmateListRow.svelte",
 		sometimes: true,
 		reason: "a crewmate's row slides in as it arrives",
@@ -30,36 +46,6 @@ export const WAIVERS: Waiver[] = [
 		file: "CrewmateListRow.svelte",
 		sometimes: true,
 		reason: "a crewmate's row slides in as it arrives",
-	},
-	{
-		scene: "sidebar-folders",
-		rule: "moved",
-		file: "ChannelList.svelte",
-		reason:
-			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
-	},
-	{
-		scene: "sidebar-folders",
-		rule: "moved",
-		file: "FolderRow.svelte",
-		sometimes: true,
-		reason:
-			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
-	},
-	{
-		scene: "sidebar-folder-menu",
-		rule: "moved",
-		file: "ChannelList.svelte",
-		reason:
-			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
-	},
-	{
-		scene: "sidebar-folder-menu",
-		rule: "moved",
-		file: "FolderRow.svelte",
-		sometimes: true,
-		reason:
-			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
 	},
 	{
 		scene: "channel-new",

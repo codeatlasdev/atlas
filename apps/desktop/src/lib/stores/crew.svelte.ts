@@ -4,7 +4,7 @@
  * Every hostd crewmate/crew command routes through `hostCall` with the server's host key in args; the local
  * daemon (key `""`) takes no host arg.
  */
-import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
+import { crewWaiting, keepCrewAny } from "#lib/stores/crewWaiting.svelte.ts";
 import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 import type { CrewNotice } from "#lib/crew/notify.ts";
 import { shouldNotify } from "#lib/termNotice.ts";
@@ -1946,6 +1946,10 @@ export const crew = new CrewStore();
 $effect.root(() => {
 	$effect(() => {
 		crewWaiting.count = crew.waitingCount;
+	});
+	$effect(() => {
+		const any = crew.activeCrewmates.length > 0;
+		if (any || crew.settled) keepCrewAny(any);
 	});
 	$effect(() => {
 		const asks = crew.attentionEntries;

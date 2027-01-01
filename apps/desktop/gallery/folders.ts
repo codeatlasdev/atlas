@@ -32,6 +32,9 @@ const release = { id: "a1b2", name: "Release", members: [], last: [], waiting: 1
 // What the app remembers of last time, there before anything is drawn: rows have their place before hostd answers.
 localStorage.setItem("atlas.folders.seen", JSON.stringify({ [root]: list }));
 localStorage.setItem("atlas.channels.seen", JSON.stringify({ [root]: [release] }));
+localStorage.setItem("atlas.crew.had", "1");
+for (const [part, px] of Object.entries({ "": 86, "channels:": 56, "folders:": 197 }))
+	localStorage.setItem(`atlas.place.peopleRoom.${part}shop`, String(px));
 
 const answer = withTeam.backend.host_call;
 

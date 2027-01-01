@@ -134,6 +134,62 @@ function renderRequest(code: string, s: (k: string) => string | undefined): stri
 	}
 }
 
+/** Files a person gives to an agent. */
+function renderFile(code: string, args: Record<string, unknown>): string | undefined {
+	const s = (k: string) => str(args[k]);
+	switch (code) {
+		case "pane.crewmate":
+			return m.hostd_wire_pane_crewmate();
+		case "pane.ended":
+			return m.hostd_wire_pane_ended();
+		case "crew.attachment.too_big": {
+			const name = s("name");
+			return name === undefined || typeof args.max_bytes !== "number"
+				? undefined
+				: m.chat_file_too_big({ name, mb: Math.floor(args.max_bytes / (1024 * 1024)) });
+		}
+		case "crew.attachment.too_many":
+			return typeof args.max === "number" ? m.chat_file_too_many({ count: args.max }) : undefined;
+		default:
+			return undefined;
+	}
+}
+
+/** An invite that cannot be used or made. */
+function renderInvite(code: string, s: (k: string) => string | undefined): string | undefined {
+	switch (code) {
+		case "crew.invite.invalid":
+			return m.hostd_wire_invite_invalid();
+		case "crew.invite.expired":
+			return s("owner")
+				? m.hostd_wire_invite_expired_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_expired();
+		case "crew.invite.used":
+			return s("owner") ? m.hostd_wire_invite_used_owner({ owner: s("owner")! }) : m.hostd_wire_invite_used();
+		case "crew.invite.revoked":
+			return s("owner")
+				? m.hostd_wire_invite_revoked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_revoked();
+		case "crew.invite.locked":
+			return s("owner")
+				? m.hostd_wire_invite_locked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_locked();
+		case "crew.invite.not_found":
+			return m.hostd_wire_invite_not_found();
+		case "crew.invite.not_pending":
+			return m.hostd_wire_invite_not_pending();
+		case "crew.invite.github": {
+			const login = s("login");
+			if (login === undefined) return undefined;
+			return s("why") === "unknown"
+				? m.hostd_wire_invite_github_unknown({ login })
+				: m.hostd_wire_invite_github_unreachable({ login });
+		}
+		default:
+			return undefined;
+	}
+}
+
 /** The catalog text of `code`, or `undefined` when the code is unknown or an argument it needs is missing. */
 export function render(code: string, args: Record<string, unknown> = {}): string | undefined {
 	const s = (k: string) => str(args[k]);
@@ -247,18 +303,6 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_approval_stale();
 		case "crew.approval.input_unseen":
 			return m.hostd_wire_approval_input_unseen();
-		case "pane.crewmate":
-			return m.hostd_wire_pane_crewmate();
-		case "pane.ended":
-			return m.hostd_wire_pane_ended();
-		case "crew.attachment.too_big": {
-			const name = s("name");
-			return name === undefined || typeof args.max_bytes !== "number"
-				? undefined
-				: m.chat_file_too_big({ name, mb: Math.floor(args.max_bytes / (1024 * 1024)) });
-		}
-		case "crew.attachment.too_many":
-			return typeof args.max === "number" ? m.chat_file_too_many({ count: args.max }) : undefined;
 		case "crew.crewmate.archived":
 			return m.hostd_wire_crewmate_archived();
 		case "crew.voice.off":
@@ -418,33 +462,6 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		}
 		case "crew.member.unknown":
 			return m.hostd_wire_member_unknown();
-		case "crew.invite.invalid":
-			return m.hostd_wire_invite_invalid();
-		case "crew.invite.expired":
-			return s("owner")
-				? m.hostd_wire_invite_expired_owner({ owner: s("owner")! })
-				: m.hostd_wire_invite_expired();
-		case "crew.invite.used":
-			return s("owner") ? m.hostd_wire_invite_used_owner({ owner: s("owner")! }) : m.hostd_wire_invite_used();
-		case "crew.invite.revoked":
-			return s("owner")
-				? m.hostd_wire_invite_revoked_owner({ owner: s("owner")! })
-				: m.hostd_wire_invite_revoked();
-		case "crew.invite.locked":
-			return s("owner")
-				? m.hostd_wire_invite_locked_owner({ owner: s("owner")! })
-				: m.hostd_wire_invite_locked();
-		case "crew.invite.not_found":
-			return m.hostd_wire_invite_not_found();
-		case "crew.invite.not_pending":
-			return m.hostd_wire_invite_not_pending();
-		case "crew.invite.github": {
-			const login = s("login");
-			if (login === undefined) return undefined;
-			return s("why") === "unknown"
-				? m.hostd_wire_invite_github_unknown({ login })
-				: m.hostd_wire_invite_github_unreachable({ login });
-		}
 		case "worktree.locked": {
 			const path = s("path");
 			const reason = s("reason");
@@ -503,7 +520,13 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 					return undefined;
 			}
 		default:
-			return renderRequest(code, s) ?? renderChat(code, s) ?? renderComputer(code, s);
+			return (
+				renderRequest(code, s) ??
+				renderChat(code, s) ??
+				renderComputer(code, s) ??
+				renderInvite(code, s) ??
+				renderFile(code, args)
+			);
 	}
 }
 

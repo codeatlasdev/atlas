@@ -195,7 +195,8 @@ export function turnOf(task: CrewmateTask, events: Turn | undefined, ctx: CrewCo
 	};
 }
 
-export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
+/** What the person gave with the task: pictures to look at, and the names of the other files. */
+function given(task: CrewmateTask) {
 	const theirs = (task.attachments ?? []).filter((a) => a.source !== "agent");
 	const files = theirs.filter((a) => !isPicture(a.mime)).map((a) => a.name);
 	const images = theirs
@@ -207,6 +208,11 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 			bytes: a.bytes_len,
 			origin: "person",
 		}));
+	return { files, images };
+}
+
+export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
+	const { files, images } = given(task);
 	const { stage, note } = heldBy(task);
 	const updating =
 		task.state === "queued" && ctx.updating

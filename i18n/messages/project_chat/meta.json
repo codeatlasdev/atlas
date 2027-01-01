@@ -29,7 +29,6 @@
 	"project_chat_parent_about": "Tooltip of the button that opens the chat which started this one",
 	"project_chat_place_project": "Tooltip of the project chip in the message box of an empty chat; it opens the list of projects",
 	"project_chat_profile": "Button in a chat's header: opens the name, face and instructions of this agent",
-	"project_chat_profile_about": "Tooltip of the Customize button of a chat",
 	"project_chat_profile_crewmate": "Button: this agent becomes a crewmate that works by itself",
 	"project_chat_profile_crewmate_about": "Beside the button that turns the agent of a chat into a crewmate",
 	"project_chat_profile_instructions": "Field: instructions the agent of this chat follows",

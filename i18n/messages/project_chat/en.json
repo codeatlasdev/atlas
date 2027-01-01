@@ -27,7 +27,6 @@
 	"project_chat_parent_about": "This chat is a helper of another one",
 	"project_chat_place_project": "Project this chat works in",
 	"project_chat_profile": "Customize",
-	"project_chat_profile_about": "Name, face and how it should work",
 	"project_chat_profile_crewmate": "Make it a crewmate",
 	"project_chat_profile_crewmate_about": "A crewmate goes on by itself, with a memory and tasks of its own. It starts knowing this conversation.",
 	"project_chat_profile_instructions": "How it should work",

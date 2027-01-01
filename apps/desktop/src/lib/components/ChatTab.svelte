@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 	import { onDestroy, onMount, untrack, type ComponentProps } from "svelte";
-	import { Button } from "@codeatlasdev/ui";
-	import { CornerLeftUp, SquareTerminal, UserPen } from "@lucide/svelte";
+	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
+	import { CornerLeftUp, Ellipsis, SquareTerminal, UserPen } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import Helpers from "#lib/projectChat/Helpers.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
@@ -500,35 +500,29 @@
 			<span class="name"
 				>{[profile.name, about ?? (profile.name ? undefined : label)].filter(Boolean).join(" · ")}</span
 			>
-			<span class="grow"></span>
 			{#if helpers.length}<Helpers {helpers} {agent} onopen={openHelper} />{/if}
-			<!-- First: what the engine can do is known later, and nothing here moves when it is. -->
-			{#if v(() => c.capabilities.terminal)}
-				<Button
-					size="sm"
-					variant="ghost"
-					tone="neutral"
-					title={shortcutFor("atlas::ToggleChatTerminal")}
-					disabled={offline}
-					onclick={leave}
-				>
-					{#snippet leading()}<SquareTerminal size={13} />{/snippet}
-					{m.project_chat_open_terminal()}
-				</Button>
-			{/if}
-			{#if !offline && !chatOff && !unopened}
-				<Button
-					size="sm"
-					variant="ghost"
-					tone="neutral"
-					title={m.project_chat_profile_about()}
-					onclick={() => (profiling = true)}
-				>
-					{#snippet leading()}<UserPen size={13} />{/snippet}
-					{m.project_chat_profile()}
-				</Button>
-			{/if}
 			<SessionPicker {from} self={c.id} bind:open={picking} />
+			<DropdownMenu align="end">
+				{#snippet triggerChild(props)}
+					<button type="button" {...props} class="more" aria-label={m.capture_quick_page_more_actions()}>
+						<Ellipsis size={15} />
+					</button>
+				{/snippet}
+				<DropdownMenuItem disabled={offline || chatOff || unopened} onclick={() => (profiling = true)}>
+					{#snippet icon()}<UserPen size={14} />{/snippet}
+					{m.project_chat_profile()}
+				</DropdownMenuItem>
+				{#if v(() => c.capabilities.terminal)}
+					<DropdownMenuItem
+						disabled={offline}
+						shortcut={shortcutFor("atlas::ToggleChatTerminal")}
+						onclick={leave}
+					>
+						{#snippet icon()}<SquareTerminal size={14} />{/snippet}
+						{m.project_chat_open_terminal()}
+					</DropdownMenuItem>
+				{/if}
+			</DropdownMenu>
 		</header>
 		<HostNotice part="chat" />
 		{#if leaving}
@@ -766,22 +760,34 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 8px;
-		padding: 4px 12px;
-		border-bottom: 0.5px solid var(--ca-outline-subtle);
-		font-size: 12px;
+		padding: 6px 12px;
+		font-size: 13px;
 	}
 	.name {
+		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 		font-weight: 600;
 	}
-	.grow {
-		flex: 1;
-	}
 	header :global(button) {
 		flex: none;
+	}
+	.more {
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		color: var(--ca-text-secondary);
+	}
+	.more:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
 	}
 	.error {
 		padding: 6px 10px;

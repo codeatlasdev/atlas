@@ -188,10 +188,6 @@
 	.new-chat > :global(:not(.land)) {
 		position: relative;
 	}
-	/* The lines pass behind the box, not through it. */
-	.box :global(.atlas-field) {
-		background: linear-gradient(var(--ca-field-bg), var(--ca-field-bg)), var(--ca-surface-base);
-	}
 	.top {
 		display: flex;
 		justify-content: flex-end;

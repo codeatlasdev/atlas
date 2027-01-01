@@ -170,6 +170,14 @@ async function open(events, shown = "go", focused = false) {
 const button = (text) =>
 	[...target.querySelectorAll("button")].find((b) => b.textContent.trim().includes(text));
 
+/** One line of the header's "…" menu. */
+function choose(text) {
+	target.querySelector("header .more").click();
+	flushSync();
+	[...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes(text)).click();
+	flushSync();
+}
+
 const helperTurn = [
 	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
 	line(2, "t", {
@@ -242,16 +250,13 @@ test("the live row names the engine", async () => {
 test("F6: Cancel of After this turn tells hostd, and the release it stops is not a fault", async () => {
 	capabilities = { terminal: true };
 	await open(helperTurn);
-	button("Open in terminal").click();
-	flushSync();
+	choose("Open in terminal");
 	button("After this turn").click();
 	await until(() => calls.some((c) => c[0] === "chat_release"), "the release");
 	calls.length = 0;
 	button("Cancel").click();
 	await until(() => calls.some((c) => c[0] === "chat_open"), "hostd told");
-	expect(calls.find((c) => c[0] === "chat_open")[1]).toMatchObject({
-		peek: false,
-	});
+	expect(calls.find((c) => c[0] === "chat_open")[1]).toMatchObject({ peek: false });
 	release.reject({ code: "chat.release_cancelled", message: "cancelled" });
 	await Promise.resolve();
 	flushSync();
@@ -307,13 +312,7 @@ test("an empty chat says the mode and what is true of the folder; pressing a row
 	options = { modes: ["manual", "plan"] };
 	target = document.createElement("div");
 	document.body.append(target);
-	const tab = {
-		id: "empty",
-		kind: "chat",
-		agent: "claude",
-		conversation: "empty",
-		worktreeId: "w",
-	};
+	const tab = { id: "empty", kind: "chat", agent: "claude", conversation: "empty", worktreeId: "w" };
 	log = [];
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(() => target.textContent.includes("2 commits not pushed"), "the fact");
@@ -330,13 +329,7 @@ test("a chat that is off in the terminal host says so once", async () => {
 	partsOff = [{ part: "chat", code: "crash_loop" }];
 	target = document.createElement("div");
 	document.body.append(target);
-	const tab = {
-		id: "off",
-		kind: "chat",
-		agent: "claude",
-		conversation: "off",
-		worktreeId: "w",
-	};
+	const tab = { id: "off", kind: "chat", agent: "claude", conversation: "off", worktreeId: "w" };
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(
 		() => calls.some(([c]) => c === "chat_open") && /comes back by itself/.test(target.textContent),
@@ -760,15 +753,17 @@ test("the chat says the name it was given, and leads back to who started it", as
 test("Customize keeps the name and the instructions, and nothing is sent to the engine", async () => {
 	await open(done);
 	calls.length = 0;
-	button("Customize").click();
+	choose("Customize");
 	await until(() => (flushSync(), document.querySelector(".profile textarea")), "the dialog");
-	const write = (field, text) => {
-		field.value = text;
-		field.dispatchEvent(new Event("input", { bubbles: true }));
-		flushSync();
-	};
-	write(document.querySelector(".profile input"), "Marina");
-	write(document.querySelector(".profile textarea"), "Be brief.");
+	for (const [field, text] of [
+		["input", "Marina"],
+		["textarea", "Be brief."],
+	]) {
+		const box = document.querySelector(`.profile ${field}`);
+		box.value = text;
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+	}
+	flushSync();
 	[...document.querySelectorAll("dialog button, [role=dialog] button")]
 		.find((b) => b.textContent.trim() === "Save")
 		.click();
@@ -785,21 +780,16 @@ test("Customize keeps the name and the instructions, and nothing is sent to the 
 });
 
 test("a chat that comes to the front takes the next key, and never from where the person types", async () => {
-	await open(
-		[line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } })],
-		"go",
-		true,
-	);
+	const turn = [
+		line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+	];
+	await open(turn, "go", true);
 	const box = () => target.querySelector("textarea");
 	await until(() => document.activeElement === box(), "the cursor in the box");
 	unmount(mounted);
 	const search = document.body.appendChild(document.createElement("input"));
 	search.focus();
-	await open(
-		[line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } })],
-		"go",
-		true,
-	);
+	await open(turn, "go", true);
 	await until(box, "the box");
 	await new Promise((r) => setTimeout(r, 30));
 	expect(document.activeElement).toBe(search);

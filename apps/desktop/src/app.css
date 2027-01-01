@@ -663,6 +663,24 @@ textarea {
 	padding-block: var(--ca-space-2);
 }
 
+/* The message box floats over its conversation. It has the focus for as long as the person talks: the caret and a little
+   more edge say it, not a bright frame. */
+.atlas-field.chat-box {
+	border-radius: 20px;
+	background: var(--ca-surface-raised);
+	box-shadow:
+		inset 0 1px 0 var(--atlas-light),
+		0 12px 32px -16px rgb(0 0 0 / 0.35);
+}
+.atlas-field.chat-box:focus-within {
+	border-color: color-mix(in srgb, var(--ca-text-primary) 24%, transparent);
+}
+@media (prefers-contrast: more) {
+	.atlas-field.chat-box:focus-within {
+		border-color: var(--ca-edge-focus);
+	}
+}
+
 /* Button sides follow the height and the label (codeatlasdev/ui#3104): 1.3 times the space above the capitals
    (their height is 0.705 of the size). A card's buttons are 28px, rounded as the card minus the 8px between them. */
 :root {

@@ -78,7 +78,7 @@
 		</DropdownMenu>
 	{/if}
 	{#if where === "new"}
-		<label class="chip branch">
+		<label class="atlas-field branch">
 			<GitBranch size={13} aria-hidden="true" />
 			<input
 				aria-label={m.project_chat_where_branch()}
@@ -126,8 +126,7 @@
 		flex: none;
 	}
 	button.chip:hover,
-	button.chip[aria-expanded="true"],
-	.branch:focus-within {
+	button.chip[aria-expanded="true"] {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
@@ -148,15 +147,25 @@
 		text-overflow: ellipsis;
 	}
 	.branch {
+		display: inline-flex;
 		flex: 1 1 180px;
+		align-items: center;
+		gap: 6px;
 		max-width: 320px;
+		height: 26px;
+		box-sizing: border-box;
+		padding: 0 8px;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
 	}
-	input {
+	.branch :global(svg) {
+		flex: none;
+	}
+	.branch input {
 		flex: 1;
 		min-width: 0;
 		padding: 0;
 		border: 0;
-		outline: none;
 		background: none;
 		font: inherit;
 		color: var(--ca-text-primary);

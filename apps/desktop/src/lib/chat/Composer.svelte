@@ -5,8 +5,8 @@
 	stop. A signed-out engine or a read-only conversation is said above the box, with the way out, before anything is sent.
 -->
 <script lang="ts">
-	import { ArrowUp, Paperclip, Square, X } from "@lucide/svelte";
-	import { Button, Dialog, toast } from "@codeatlasdev/ui";
+	import { ArrowUp, Paperclip, Square } from "@lucide/svelte";
+	import { Button, toast } from "@codeatlasdev/ui";
 	import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import ComposerMenu from "./ComposerMenu.svelte";
 	import { pushHistory } from "./composer.ts";
@@ -30,8 +30,8 @@
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { hydrateDraft, loadDraft, saveDraft, type Attachment, type Draft } from "./draft.ts";
-	import FileChip from "./FileChip.svelte";
-	import { chips, cutFiles, pastedPaths, withFiles } from "./files.ts";
+	import BoxFiles from "./BoxFiles.svelte";
+	import { cutFiles, pastedPaths, withFiles } from "./files.ts";
 	import type { Queued } from "./queue.ts";
 	import { asDataUrls } from "./asPictures.ts";
 	import { clipboardFiles, exists, pickFiles, pictureAt } from "./reach.ts";
@@ -170,8 +170,6 @@
 	/** The files linked, by their whole path: chips here, lines after the words on the wire. */
 	let linked = $derived(held.files);
 	const whole = $derived(withFiles(text, linked));
-	/** The picture open large. */
-	let seeing = $state<Attachment>();
 	let box = $state<HTMLTextAreaElement>();
 	let behind = $state<HTMLElement>();
 	let dismissed = $state("");
@@ -549,33 +547,7 @@
 		{/if}
 		{@render place?.()}
 		{#if images.length || linked.length}
-			<div class="images">
-				{#each images as image (image.id)}
-					<span class="thumb">
-						<button
-							type="button"
-							class="see"
-							aria-label={m.chat_file_preview({ name: image.name })}
-							title={image.name}
-							onclick={() => (seeing = image)}><img src={image.url || undefined} alt={image.name} /></button
-						>
-						<button
-							type="button"
-							class="off"
-							aria-label={m.chat_remove_image()}
-							title={m.chat_remove_image()}
-							onclick={() => (images = images.filter((x) => x.id !== image.id))}><X size={11} /></button
-						>
-					</span>
-				{/each}
-				{#each chips(linked) as file (file.path)}
-					<FileChip
-						{...file}
-						onopen={onfile}
-						onremove={() => (linked = linked.filter((path) => path !== file.path))}
-					/>
-				{/each}
-			</div>
+			<BoxFiles bind:images bind:linked onopen={onfile} onclosed={() => box?.focus()} />
 		{/if}
 		<div class="write">
 			<!-- Behind the letters: a mark on what the engine will take as a command, a skill or a file. -->
@@ -661,15 +633,6 @@
 				: m.chat_send_hint())}
 	</div>
 </div>
-{#if seeing}
-	<Dialog
-		bind:open={() => true, (open) => !open && ((seeing = undefined), box?.focus())}
-		title={seeing.name}
-		size="lg"
-	>
-		<img class="large" src={seeing.url} alt={seeing.name} />
-	</Dialog>
-{/if}
 
 <style>
 	.composer {
@@ -800,55 +763,5 @@
 		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
 		background: color-mix(in oklab, var(--ca-semantic-warning) 8%, var(--ca-surface-raised));
 		font-size: 13px;
-	}
-	.images {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 8px;
-		max-height: 168px;
-		overflow-y: auto;
-		padding: 4px 6px 4px 4px;
-	}
-	.large {
-		display: block;
-		max-width: 100%;
-		max-height: 70vh;
-		margin: 0 auto;
-		object-fit: contain;
-	}
-	.thumb .see {
-		display: block;
-		padding: 0;
-		border: 0;
-		border-radius: 10px;
-		background: none;
-		cursor: zoom-in;
-	}
-	.thumb {
-		position: relative;
-	}
-	.thumb img {
-		display: block;
-		width: 64px;
-		height: 64px;
-		object-fit: cover;
-		border-radius: 10px;
-		box-shadow: 0 0 0 0.5px var(--ca-outline-subtle);
-	}
-	.thumb .off {
-		position: absolute;
-		top: -4px;
-		right: -4px;
-		display: grid;
-		place-items: center;
-		width: 18px;
-		height: 18px;
-		padding: 0;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 50%;
-		background: var(--ca-surface-raised);
-		color: var(--ca-text-primary);
-		cursor: default;
 	}
 </style>

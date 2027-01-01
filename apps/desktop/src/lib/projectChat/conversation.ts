@@ -7,10 +7,11 @@ import { HelperWords } from "./helperWords.ts";
 import { applyPeek } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Attachment } from "#lib/chat/draft.ts";
-import type { Queued } from "#lib/chat/queue.ts";
+import { changesOf, type Queued } from "#lib/chat/queue.ts";
 import type { TurnInput } from "#lib/chat/view.ts";
 import { parsePeek } from "#lib/chat/wire.ts";
 import { placed, type Aside } from "./aside.ts";
+import type { Profile, View } from "./opened.ts";
 import { keepCopy, readCopy } from "./cache.ts";
 import type { Menu } from "./chatMenu.svelte.ts";
 import {
@@ -34,32 +35,6 @@ import {
 	type Raw,
 	type Words,
 } from "./thread.ts";
-
-interface View {
-	conversation: string;
-	agent: string;
-	cwd: string;
-	session_id?: string | null;
-	running: boolean;
-	released: boolean;
-	capabilities: Capabilities;
-	options: Options;
-	queue: { items: WireMessage[]; paused: boolean; steering?: string[] };
-	draft: WireMessage | null;
-	asks: Ask[];
-	/** An older hostd has none. */
-	asides?: Aside[];
-	profile?: Profile;
-	/** `chat:<conversation>` of the one that started it. */
-	parent?: string;
-}
-
-/** The name, look and instructions the person gave this agent, whatever engine it runs. */
-export interface Profile {
-	name?: string;
-	look?: unknown;
-	instructions?: string;
-}
 
 /** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
 export const QUIET_MS = 15_000;
@@ -603,27 +578,7 @@ export class Conversation extends ConversationThread {
 
 	/** What the queue cards changed, one hostd operation per change. */
 	async requeue(wanted: Queued[]): Promise<void> {
-		const held = this.queue;
-		// One still on its way to hostd has no place there to change.
-		const next = wanted.filter((n) => held.some((q) => q.id === n.id));
-		for (const q of held)
-			if (!next.some((n) => n.id === q.id))
-				await this.#do("chat_queue", { op: { do: "remove", client_id: q.id } });
-		const order = held.filter((q) => next.some((n) => n.id === q.id)).map((q) => q.id);
-		for (const [to, n] of next.entries()) {
-			const was = held.find((q) => q.id === n.id);
-			if (was && was.text !== n.text)
-				await this.#do("chat_queue", {
-					op: { do: "edit", client_id: n.id, text: n.text },
-				});
-			if (order[to] !== n.id) {
-				order.splice(order.indexOf(n.id), 1);
-				order.splice(to, 0, n.id);
-				await this.#do("chat_queue", {
-					op: { do: "move", client_id: n.id, to },
-				});
-			}
-		}
+		for (const op of changesOf(this.queue, wanted)) await this.#do("chat_queue", { op });
 	}
 
 	/** A queued message back to be rewritten: its pictures first, and only then is hostd's copy removed. */

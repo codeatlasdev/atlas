@@ -485,10 +485,11 @@ mod tests {
         let three = rig.create("Three", &[]);
         rig.call("project_folder_update", json!({"id": three, "position": 0}))
             .unwrap();
-        let again = Rig {
-            hub: Hub::scratch(&rig.dir.path().join("hostd")).unwrap(),
-            dir: rig.dir,
-        };
+        let Rig { dir, hub } = rig;
+        // The daemon ends before the next one starts: Windows holds its lock against the same process too.
+        drop(hub);
+        let hub = Hub::scratch(&dir.path().join("hostd")).unwrap();
+        let again = Rig { dir, hub };
         let names: Vec<String> = again.names().into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["Three", "One", "Two"]);
     }

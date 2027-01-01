@@ -406,6 +406,20 @@ class Agents {
 	}
 
 	/**
+	 * A new chat in a worktree of this computer: the screen that asks. A plain folder's first screen is its files, so
+	 * there the chat opens at once; with no agent that can chat, the page where one is installed.
+	 */
+	async newChat(worktreeId: string, groupId?: string) {
+		const agent = this.first(true);
+		if (!agent) {
+			const { updates } = await import("#lib/stores/updates.svelte.ts");
+			return updates.show("agents");
+		}
+		if (!ws.worktree(worktreeId)?.plain) return ws.ask(worktreeId, groupId);
+		await this.launch(worktreeId, agent.id, { chat: true, ...(groupId ? { groupId } : {}) });
+	}
+
+	/**
 	 * Open an agent in the worktree (focused group unless `groupId`): its chat or its terminal, as `chat` says, else
 	 * as the person chose. A crew server's worktree has no chat here.
 	 */

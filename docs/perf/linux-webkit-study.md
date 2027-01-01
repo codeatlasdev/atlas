@@ -192,7 +192,8 @@ Bench changes this follow-up needed, all in this PR: fixture ports are picked pe
 | state | CI samples | worst | budget | local (llvmpipe, this machine) |
 |---|---|---|---|---|
 | `welcome` | 0.1-0.3 | 0.3 | 3 | 0.2 |
-| `workspace` | 1.3-2.2 | 2.2 | 4 | 0.6 |
+| `workspace` (nothing has the focus) | 1.3-2.2 | 2.2 | 4 | 0.6 |
+| `new-chat` (an empty project, its message box with the caret) | 14.3, 14.3 | 14.3 | 22 | 25.6 |
 | `stack-running` | 7.2, 6.9, 9.3, 8.4, 8.3 | 9.3 | 15 | 5.0 |
 | `terminal-idle` | 1.4, 1.5, 0.5, 0.6, 0.5 (3.0 and 2.2 in the two builds below with the terminal path changed) | 1.5 | 6 | 1.0 |
 | `chat-stream` | 68.8, 70.1, 88.5, 88.1, 89.0 | 89.0 | 140 | 24.9 |

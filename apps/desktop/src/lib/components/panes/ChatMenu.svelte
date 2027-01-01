@@ -43,7 +43,7 @@
 
 	function start() {
 		const at = target ?? worktreeId;
-		ws.ask(at, ws.home(at) === ws.home(worktreeId) ? groupId : undefined);
+		void agents.newChat(at, ws.home(at) === ws.home(worktreeId) ? groupId : undefined);
 	}
 </script>
 

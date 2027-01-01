@@ -199,7 +199,7 @@ function chatCommands(): Command[] {
 			id: "atlas::NewAgentChat",
 			on: PROJECTS,
 			label: () => m.project_chat_new(),
-			run: () => ws.ask(ws.selected!.id),
+			run: () => void agents.newChat(ws.selected!.id),
 			when: hasLocalWt,
 		},
 		{

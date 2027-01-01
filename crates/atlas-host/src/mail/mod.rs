@@ -178,6 +178,16 @@ impl Mail {
 }
 
 pub(crate) use who::chat_key;
+
+/// The terminal (pty id) of the live agent of the person's in pane `pane`.
+pub(crate) fn agent_terminal(hub: &Hub, pane: &str) -> Option<String> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, None)
+            .into_iter()
+            .find(|r| r.pane.as_deref() == Some(pane) && r.crewmate.is_none())
+            .and_then(|r| r.pty)
+    })
+}
 pub(crate) use who::pane_key;
 
 /// The directory's name of each `(key, folder, engine)`, given now to one that has none. Never call it while a chat is

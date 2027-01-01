@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: f100d71ee33aa249717b2b52e33c3ab3acc4d8d2
+source_sha: d1cfbc447be1668a11bdade4f70fa3372c057d2a
 translation: machine
 ---
 
@@ -137,6 +137,10 @@ Um crew server alcançado **por um Mac** não recebe o botão: a saída de um te
 ## Chats no celular
 
 Um celular que pede (`agents_overview {chats: true}`, cap `one_agent`) vê os chats do computador ao lado dos terminais: os que trabalham ou esperam, e os usados nos últimos 7 dias. Com `read` ele acompanha a conversa (`chat_since` pagina, do mais novo) e vê que uma permissão espera, não o que ela rodaria. Com `act` ele abre um chat por projeto e worktree (nunca um caminho), envia, enfileira, direciona e para, responde perguntas, envia imagens e arquivos (até 50 MB, na pasta do próprio chat) e dá nome ao agente. Com `approve` ele responde cards de permissão e muda o modo de permissão. Confiar em uma pasta, apagar um chat e passá-lo a um terminal ficam no computador. Um membro de um crew server não alcança nenhum chat do dono.
+
+## Arquivos do celular
+
+Um arquivo pode ir para um chat, para um agente em um terminal ou junto com a tarefa de um crewmate. Para um agente de terminal (`pane_file_put`, cap `pane_files`, exige `act`) ele vai em partes, no máximo 50 MB, para uma pasta daquele terminal nos dados do próprio Atlas, legível só por você, nunca no projeto, e é removido junto com o registro do terminal. O terminal de um crewmate não recebe (`pane.crewmate`), nem um sem agente rodando (`pane.ended`). A tarefa de um crewmate aceita até 4 arquivos de 5 MB cada (cap `crew_files`): o que os bytes mostram ser imagem aparece como imagem, o resto é um arquivo na pasta da tarefa cujo caminho o agente recebe.
 
 ## Crew no celular
 

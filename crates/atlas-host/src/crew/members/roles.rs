@@ -401,6 +401,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PtyAttachRaw { .. }
         | C::PtyDetach { .. }
         | C::PtyWrite { .. }
+        | C::PaneFilePut { .. }
         | C::PtyResize { .. }
         | C::PtySignal { .. }
         | C::PtyKill { .. }

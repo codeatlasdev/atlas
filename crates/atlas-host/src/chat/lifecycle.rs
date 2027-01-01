@@ -11,7 +11,7 @@ use super::commands::{chat, summary};
 use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
-use super::{handoff, journal, record, upload};
+use super::{handoff, journal, record};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -78,7 +78,7 @@ pub(super) fn sweep(hub: &Arc<Hub>) {
     for record in all {
         if let Some(dir) = record::dir(&hub.dir, &record.conversation) {
             // No client is left to finish them.
-            upload::drop_unfinished(&dir, 0);
+            crate::uploads::drop_unfinished(&dir, 0);
         }
         let left = record::dir(&hub.dir, &record.conversation)
             .is_some_and(|d| d.join("engine.pid").is_file() || journal::exists(&d));

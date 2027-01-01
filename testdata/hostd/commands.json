@@ -1861,6 +1861,18 @@
         "computer"
       ]
     },
+    "pane_file_put": {
+      "optional": [
+        "last"
+      ],
+      "required": [
+        "data",
+        "name",
+        "pane",
+        "seq",
+        "upload"
+      ]
+    },
     "project_action": {
       "optional": [
         "confirmed"

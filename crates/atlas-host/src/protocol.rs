@@ -114,6 +114,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "term_return",
         // One agent on every surface: chats in `agents_overview`, `chat_delegate`, `chat_profile`, `chat_to_crewmate`.
         "one_agent",
+        // `pane_file_put`.
+        "pane_files",
+        // A crewmate's task takes any file, not only pictures.
+        "crew_files",
         // `from_agent` on `pty_write` (#1558): a client that writes for an agent sends nothing to a hostd without this.
         TERM_AGENT_GUARD,
         "short_code", // Beside `code` in pairing, invite and share replies (`mobile::short_code`).
@@ -734,6 +738,18 @@ pub enum HostCmd {
         /// The `limit` items before this index, for scrolling back.
         #[serde(default)]
         before: Option<usize>,
+    },
+    /// A piece of a file for the agent of terminal `pane` (cap `pane_files`), as `chat_file_put`: the last answers
+    /// `{path}` in Atlas's own folder of that terminal, removed with its record. Refused `pane.crewmate`, and
+    /// `pane.ended` where no agent of the person's runs.
+    PaneFilePut {
+        pane: String,
+        upload: String,
+        seq: u32,
+        data: String,
+        #[serde(default)]
+        last: bool,
+        name: String,
     },
     /// Every live agent of this computer (cap `agent_sessions`): `{rev, agents: [{pane, agent, title, project,
     /// worktree, state, since_ms, model, now, last, needs, subs: {running, waiting, done, failed}, figures?,
@@ -2566,6 +2582,10 @@ pub const REPLY_CODES: &[&str] = &[
     crate::chat::error::BAD_FILE,
     crate::chat::error::HELPER_LIMIT,
     crate::chat::error::NO_CREW,
+    crate::pane_files::CREWMATE,
+    crate::pane_files::ENDED,
+    crate::crew::attachments::TOO_BIG,
+    crate::crew::attachments::TOO_MANY,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,

@@ -55,6 +55,10 @@
 		"chat.bad_file",
 		"chat.helper_limit",
 		"chat.crew_off",
+		"pane.crewmate",
+		"pane.ended",
+		"crew.attachment.too_big",
+		"crew.attachment.too_many",
 		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
@@ -1089,6 +1093,37 @@
 			},
 			"code": "agent.busy",
 			"message": "too many sessions are being read: ask again"
+		},
+		{
+			"args": {
+				"next": "atlas agent ls",
+				"pane": "p1"
+			},
+			"code": "pane.crewmate",
+			"message": "that terminal is a crewmate's: send it a task"
+		},
+		{
+			"args": {
+				"next": "atlas agent ls",
+				"pane": "p1"
+			},
+			"code": "pane.ended",
+			"message": "no agent of yours runs in that terminal any more"
+		},
+		{
+			"args": {
+				"max_bytes": 5242880,
+				"name": "notes.pdf"
+			},
+			"code": "crew.attachment.too_big",
+			"message": "\"notes.pdf\" is over 5 MiB"
+		},
+		{
+			"args": {
+				"max": 4
+			},
+			"code": "crew.attachment.too_many",
+			"message": "a task takes at most 4 files, got 5"
 		},
 		{
 			"args": {

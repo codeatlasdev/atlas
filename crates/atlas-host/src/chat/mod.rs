@@ -65,6 +65,10 @@ mod tests_marks;
 #[cfg(all(test, unix))]
 mod tests_one_agent;
 #[cfg(all(test, unix))]
+mod tests_one_agent_edges;
+#[cfg(all(test, unix))]
+mod tests_one_agent_fixtures;
+#[cfg(all(test, unix))]
 mod tests_real;
 #[cfg(all(test, unix))]
 mod tests_trust;

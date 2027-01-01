@@ -13,11 +13,11 @@ use crate::client::HostClient;
 use crate::mobile::tests::{Phone, pair_start, project_with_worktree};
 use crate::server::ServeOpts;
 
-const APPROVAL: &str = include_str!("testdata/claude-approval.jsonl");
-const OMP_APPROVAL: &str = include_str!("testdata/omp-approval.jsonl");
+pub(super) const APPROVAL: &str = include_str!("testdata/claude-approval.jsonl");
+pub(super) const OMP_APPROVAL: &str = include_str!("testdata/omp-approval.jsonl");
 
 /// claude answering one message with "done": the recorded turn without its tool call.
-fn answers() -> String {
+pub(super) fn answers() -> String {
     let lines: Vec<&str> = APPROVAL.lines().collect();
     let text = lines
         .iter()
@@ -52,7 +52,7 @@ fn fails() -> String {
 }
 
 /// A turn that starts and never ends.
-fn hangs() -> String {
+pub(super) fn hangs() -> String {
     let all = answers();
     let head: Vec<&str> = all.lines().take(7).collect();
     format!("{}\n!hang", head.join("\n"))
@@ -61,9 +61,9 @@ fn hangs() -> String {
 /// The phone notifications hostd would send.
 static PUSHED: parking_lot::Mutex<Vec<(String, String)>> = parking_lot::Mutex::new(Vec::new());
 
-struct Host {
+pub(super) struct Host {
     dir: tempfile::TempDir,
-    c: HostClient,
+    pub(super) c: HostClient,
 }
 
 /// An engine that ignores a closed stdin (`!hang`) would outlive the suite (`crate::testbed` fails it).
@@ -77,7 +77,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = dir.path().join("fakes");
         for folder in ["fakes/home", "work", "hostd"] {
@@ -107,12 +107,26 @@ impl Host {
     }
 
     async fn serve(root: &Path) -> HostClient {
+        Self::serve_as(root, true).await
+    }
+
+    /// A computer with no crew.
+    pub(super) async fn computer() -> Self {
+        let host = Self::new().await;
+        host.c.call("shutdown", json!({})).await.ok();
+        let mut host = host;
+        host.stopped().await;
+        host.c = Self::serve_as(host.dir.path(), false).await;
+        host
+    }
+
+    async fn serve_as(root: &Path, crew_host: bool) -> HostClient {
         let dir = root.join("hostd");
         let socket = root.join("no-desktop.sock");
         let opts = ServeOpts {
             no_mobile_relay: true,
             mobile_loopback: true,
-            crew_host: true,
+            crew_host,
             chat_fakes: Some(root.join("fakes")),
             agent_push: Some(crate::agents::push::Sender(std::sync::Arc::new(
                 |_, msg| {
@@ -136,8 +150,7 @@ impl Host {
         panic!("hostd did not start");
     }
 
-    async fn restart(&mut self) {
-        self.c.call("shutdown", json!({})).await.ok();
+    async fn stopped(&self) {
         for _ in 0..600 {
             if HostClient::connect_dir(&self.dir.path().join("hostd"), "probe")
                 .await
@@ -147,29 +160,34 @@ impl Host {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    pub(super) async fn restart(&mut self) {
+        self.c.call("shutdown", json!({})).await.ok();
+        self.stopped().await;
         self.c = Self::serve(self.dir.path()).await;
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
-    fn script(&self, agent: &str, recording: &str) {
+    pub(super) fn script(&self, agent: &str, recording: &str) {
         std::fs::write(self.path(&format!("fakes/{agent}.jsonl")), recording).unwrap();
     }
 
-    fn log(&self, name: &str) -> String {
+    pub(super) fn log(&self, name: &str) -> String {
         std::fs::read_to_string(self.path(&format!("fakes/{name}"))).unwrap_or_default()
     }
 
-    async fn ok(&self, cmd: &str, args: Value) -> Value {
+    pub(super) async fn ok(&self, cmd: &str, args: Value) -> Value {
         self.c
             .call(cmd, args)
             .await
             .unwrap_or_else(|e| panic!("{cmd}: {e}"))
     }
 
-    async fn open(&self, agent: &str) -> String {
+    pub(super) async fn open(&self, agent: &str) -> String {
         let v = self
             .ok(
                 "chat_open",
@@ -179,7 +197,7 @@ impl Host {
         v["conversation"].as_str().unwrap().into()
     }
 
-    async fn send(&self, chat: &str, id: &str, text: &str) -> Value {
+    pub(super) async fn send(&self, chat: &str, id: &str, text: &str) -> Value {
         self.ok(
             "chat_send",
             json!({"conversation": chat, "client_id": id, "text": text}),
@@ -187,14 +205,14 @@ impl Host {
         .await
     }
 
-    async fn thread(&self, chat: &str) -> Vec<Value> {
+    pub(super) async fn thread(&self, chat: &str) -> Vec<Value> {
         self.ok("chat_since", json!({"conversation": chat})).await["events"]
             .as_array()
             .unwrap()
             .clone()
     }
 
-    async fn until(&self, chat: &str, is: impl Fn(&Value) -> bool) -> Vec<Value> {
+    pub(super) async fn until(&self, chat: &str, is: impl Fn(&Value) -> bool) -> Vec<Value> {
         for _ in 0..600 {
             let thread = self.thread(chat).await;
             if thread.iter().any(&is) {
@@ -205,11 +223,11 @@ impl Host {
         panic!("not in {:#?}", self.thread(chat).await);
     }
 
-    async fn done(&self, chat: &str) -> Vec<Value> {
+    pub(super) async fn done(&self, chat: &str) -> Vec<Value> {
         self.until(chat, |l| l["event"]["phase"] == "done").await
     }
 
-    async fn card(&self, chat: &str) -> String {
+    pub(super) async fn card(&self, chat: &str) -> String {
         let thread = self
             .until(chat, |l| l["event"]["type"] == "approval_held")
             .await;
@@ -220,7 +238,7 @@ impl Host {
         held["ask"]["id"].as_str().unwrap().into()
     }
 
-    async fn delegate(&self, parent: &str, agent: &str, id: &str) -> Value {
+    pub(super) async fn delegate(&self, parent: &str, agent: &str, id: &str) -> Value {
         self.ok(
             "chat_delegate",
             json!({"conversation": parent, "agent": agent, "task": "go", "client_id": id}),
@@ -229,14 +247,14 @@ impl Host {
     }
 
     /// The states the parent's thread gave the helper, without the repeats.
-    async fn helper_until(&self, parent: &str, state: &str) -> Value {
+    pub(super) async fn helper_until(&self, parent: &str, state: &str) -> Value {
         let is = |l: &Value| l["event"]["type"] == "child" && l["event"]["state"] == state;
         let thread = self.until(parent, is).await;
         thread.iter().rfind(|l| is(l)).unwrap().clone()
     }
 
     /// The prompts of the parent that are a helper's report.
-    async fn reports(&self, parent: &str) -> Vec<String> {
+    pub(super) async fn reports(&self, parent: &str) -> Vec<String> {
         // Delivery ticks twice a second: a second report would have come by now.
         tokio::time::sleep(Duration::from_millis(1600)).await;
         self.thread(parent)
@@ -248,14 +266,14 @@ impl Host {
             .collect()
     }
 
-    async fn overview(&self) -> Vec<Value> {
+    pub(super) async fn overview(&self) -> Vec<Value> {
         self.ok("agents_overview", json!({"chats": true})).await["agents"]
             .as_array()
             .unwrap()
             .clone()
     }
 
-    async fn phone(&self, scopes: &[&str]) -> Phone {
+    pub(super) async fn phone(&self, scopes: &[&str]) -> Phone {
         let info = pair_start(&self.c).await;
         let mut phone = Phone::dial(&info).await;
         let r = phone
@@ -274,13 +292,13 @@ impl Host {
     }
 }
 
-async fn phone_ok(phone: &mut Phone, cmd: &str, args: Value) -> Value {
+pub(super) async fn phone_ok(phone: &mut Phone, cmd: &str, args: Value) -> Value {
     let r = phone.call(cmd, args).await.unwrap();
     assert_eq!(r["ok"], true, "{cmd}: {r}");
     r["data"].clone()
 }
 
-async fn phone_code(phone: &mut Phone, cmd: &str, args: Value) -> String {
+pub(super) async fn phone_code(phone: &mut Phone, cmd: &str, args: Value) -> String {
     let r = phone.call(cmd, args).await.unwrap();
     assert_eq!(r["ok"], false, "{cmd} was taken: {r}");
     r["code"]
@@ -728,159 +746,6 @@ async fn a_chat_becomes_a_crewmate_that_asks_as_the_chat_did() {
             .any(|l| l["event"]["code"] == "became_crewmate" && l["crewmate"] == id),
         "{thread:#?}"
     );
-}
-
-/// Every path of `v` with the type found there.
-fn shape(v: &Value, at: &str, out: &mut std::collections::BTreeSet<String>) {
-    match v {
-        Value::Object(m) => {
-            for (k, v) in m {
-                shape(v, &format!("{at}.{k}"), out);
-            }
-        }
-        Value::Array(a) => a.iter().for_each(|v| shape(v, &format!("{at}[]"), out)),
-        Value::Null => {}
-        Value::Bool(_) => drop(out.insert(format!("{at}:bool"))),
-        Value::Number(_) => drop(out.insert(format!("{at}:number"))),
-        Value::String(_) => drop(out.insert(format!("{at}:string"))),
-    }
-}
-
-/// Real payloads for the phone and the desktop: `UPDATE_FIXTURES=1` writes them again; else every field they hold must
-/// still be said.
-fn fixture(names: &[&str], real: &Value) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in names {
-        let path = root.join(name);
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            std::fs::write(&path, serde_json::to_string_pretty(real).unwrap() + "\n").unwrap();
-            continue;
-        }
-        let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let (mut was, mut is) = Default::default();
-        shape(&kept, "", &mut was);
-        shape(real, "", &mut is);
-        let gone: Vec<_> = was.difference(&is).collect();
-        assert!(
-            gone.is_empty(),
-            "{name}: no longer said, run with UPDATE_FIXTURES=1: {gone:#?}"
-        );
-    }
-}
-
-/// One refusal of each kind, as the phone gets it.
-async fn refusals(phone: &mut Phone, parent: &str) -> Vec<Value> {
-    let mut refusals = Vec::new();
-    for (cmd, args) in [
-        ("chat_release", json!({"conversation": parent})),
-        ("chat_since", json!({"conversation": "0000"})),
-        ("chat_open", json!({"agent": "claude", "project": "none"})),
-        (
-            "chat_file_put",
-            json!({"conversation": parent, "upload": "f2", "seq": 3, "data": "", "name": "a"}),
-        ),
-    ] {
-        let r = phone.call(cmd, args).await.unwrap();
-        assert_eq!(r["ok"], false, "{cmd}: {r}");
-        refusals.push(json!({"cmd": cmd, "reply": r}));
-    }
-    refusals
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_payloads_of_one_agent_are_the_ones_the_apps_read() {
-    let h = Host::new().await;
-    h.script("omp", OMP_APPROVAL);
-    h.script("claude", APPROVAL);
-    let parent = h.open("claude").await;
-    let mut phone = h.phone(&["read", "act", "approve"]).await;
-    // A second phone only listens: a call skips the pushes that come before its reply.
-    let mut listener = h.phone(&["read", "act", "approve"]).await;
-    phone_ok(&mut listener, "push_wants", json!({"caps": ["chat_run"]})).await;
-    let png = STANDARD.encode(include_bytes!("testdata/dot.png"));
-    let picture = phone_ok(
-        &mut phone,
-        "chat_picture_put",
-        json!({"conversation": parent, "upload": "p1", "seq": 0, "last": true, "data": png}),
-    )
-    .await;
-    let file = phone_ok(
-        &mut phone,
-        "chat_file_put",
-        json!({"conversation": parent, "upload": "f1", "seq": 0, "last": true, "name": "notes of today.txt",
-            "data": STANDARD.encode("notes")}),
-    )
-    .await;
-    phone_ok(
-        &mut phone,
-        "chat_profile",
-        json!({"conversation": parent, "name": "Marina", "instructions": "Be brief.",
-            "look": {"color": "blue", "eyes": "round", "hat": "none"}}),
-    )
-    .await;
-    let text = format!("go\n@\"{}\"", file["path"].as_str().unwrap());
-    phone_ok(
-        &mut phone,
-        "chat_send",
-        json!({"conversation": parent, "client_id": "m1", "text": text,
-            "images": [{"mime": "image/png", "data": "", "hash": picture["hash"]}]}),
-    )
-    .await;
-    let card = h.card(&parent).await;
-    h.delegate(&parent, "omp", "d1").await;
-    h.helper_until(&parent, "waiting").await;
-    h.send(&parent, "m2", "and then?").await;
-    let open = phone_ok(
-        &mut phone,
-        "chat_open",
-        json!({"conversation": parent, "peek": true}),
-    )
-    .await;
-    let overview = phone_ok(&mut phone, "agents_overview", json!({"chats": true})).await;
-    h.ok(
-        "chat_answer",
-        json!({"conversation": parent, "ask": card, "answer": {"allow": true}}),
-    )
-    .await;
-    h.done(&parent).await;
-
-    h.script("claude", include_str!("testdata/claude-question.jsonl"));
-    let asking = h.open("claude").await;
-    h.send(&asking, "q1", "go").await;
-    h.card(&asking).await;
-    let mut since = phone_ok(&mut phone, "chat_since", json!({"conversation": parent})).await;
-    let question = phone_ok(&mut phone, "chat_since", json!({"conversation": asking})).await;
-    since["events"]
-        .as_array_mut()
-        .unwrap()
-        .extend(question["events"].as_array().unwrap().iter().cloned());
-    let pushes = listener.pushes(500).await;
-    let mut seen = std::collections::BTreeSet::new();
-    let pushes: Vec<Value> = pushes
-        .into_iter()
-        .filter(|p| seen.insert(format!("{} {}", p["ev"], p["event"]["type"])))
-        .collect();
-    let refusals = refusals(&mut phone, &parent).await;
-
-    let phone_dir = "apps/mobile/test/fixtures";
-    let desktop_dir = "apps/desktop/src/lib/__fixtures__";
-    let both = |name: &str| {
-        [
-            format!("{phone_dir}/{}.json", name.replace('-', "_")),
-            format!("{desktop_dir}/{name}.json"),
-        ]
-    };
-    for (name, real) in [
-        ("agents-overview-chats", &overview),
-        ("chat-open", &open),
-        ("chat-since", &since),
-        ("chat-pushes", &json!(pushes)),
-        ("chat-file-put", &file),
-        ("chat-refusals", &json!(refusals)),
-    ] {
-        let [a, b] = both(name);
-        fixture(&[&a, &b], real);
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,0 +1,16 @@
+{
+	"cli_folder_about": "Keep chats and crewmates of a project in folders",
+	"cli_folder_arg_json": "Print one JSON document",
+	"cli_folder_arg_project": "The project: any folder inside it (default: where you are)",
+	"cli_folder_create_about": "Make a folder",
+	"cli_folder_create_arg_color": "gray, red, orange, yellow, green, blue or purple",
+	"cli_folder_create_arg_icon": "folder, star, bug, rocket, flask, book, bolt or heart",
+	"cli_folder_delete_about": "Delete a folder; what is in it goes back to the list",
+	"cli_folder_delete_arg_folder": "Its name or id",
+	"cli_folder_list_about": "The folders of the project and what is in each",
+	"cli_folder_move_about": "Put a chat or a crewmate in a folder",
+	"cli_folder_move_arg_item": "chat:<conversation> or crewmate:<server>/<id>",
+	"cli_folder_move_arg_to": "The folder's name or id; left out, it goes back to the list",
+	"cli_folder_rename_about": "Give a folder another name",
+	"cli_folder_rename_arg_folder": "Its name or id"
+}

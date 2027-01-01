@@ -81,6 +81,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::AgentLaunch { .. }
         // The chats and their processes live in the main hostd.
         | C::Chat(_)
+        | C::Folder(_)
         | C::PtyOpen { .. }
         | C::WorktreeCreate { .. }
         | C::WorktreeRemove { .. } => Route::Main,

@@ -42,6 +42,9 @@ enum Commands {
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
     Term(commands::term::TermArgs),
 
+    /// Keep chats and crewmates of a project in folders
+    Folder(commands::folder::FolderArgs),
+
     /// The other agents of this computer, and messages to them
     Agent(commands::agent::AgentArgs),
 
@@ -455,6 +458,7 @@ async fn run() -> Result<()> {
             | Commands::Term(_)
             | Commands::Chat(_)
             | Commands::Agent(_)
+            | Commands::Folder(_)
             | Commands::Work { .. }
             | Commands::Machine { .. }
     ) || matches!(&command, Commands::Dev(a) if a.command.as_ref().is_some_and(|c| c.is_quiet()))
@@ -470,6 +474,7 @@ async fn run() -> Result<()> {
         Commands::Deploy(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
         Commands::Agent(args) => args.run().await?,
+        Commands::Folder(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Crew(args) => args.run().await?,
         Commands::Setup(args) => args.run().await?,

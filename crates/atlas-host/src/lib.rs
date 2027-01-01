@@ -24,6 +24,7 @@ pub mod close;
 pub mod computers;
 pub mod crew;
 mod engine_events;
+pub mod folders;
 mod fs;
 mod git;
 #[cfg(unix)]

@@ -27,6 +27,7 @@ pub(crate) mod doctor_bundle;
 pub(crate) mod doctor_checks;
 pub(crate) mod doctor_winpath;
 pub mod down;
+pub mod folder;
 pub mod heavy;
 mod heavy_detach;
 pub mod hook;

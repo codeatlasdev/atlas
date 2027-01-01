@@ -1888,6 +1888,56 @@
         "id"
       ]
     },
+    "project_folder_create": {
+      "optional": [
+        "color",
+        "icon",
+        "items"
+      ],
+      "required": [
+        "name",
+        "project"
+      ]
+    },
+    "project_folder_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "project_folder_list": {
+      "optional": [
+        "project"
+      ],
+      "required": []
+    },
+    "project_folder_put": {
+      "optional": [
+        "folder"
+      ],
+      "required": [
+        "item"
+      ]
+    },
+    "project_folder_restore": {
+      "optional": [],
+      "required": [
+        "folder",
+        "position"
+      ]
+    },
+    "project_folder_update": {
+      "optional": [
+        "collapsed",
+        "color",
+        "icon",
+        "name",
+        "position"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "project_list": {
       "optional": [],
       "required": []

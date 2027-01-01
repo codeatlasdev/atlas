@@ -1,0 +1,16 @@
+{
+	"cli_folder_about": "Short description of `atlas folder` in `--help`.",
+	"cli_folder_arg_json": "Help line of the `json` argument of `atlas folder`.",
+	"cli_folder_arg_project": "Help line of the `project` argument of `atlas folder`.",
+	"cli_folder_create_about": "Short description of `atlas folder create` in `--help`.",
+	"cli_folder_create_arg_color": "Help line of the `color` argument of `atlas folder create`.",
+	"cli_folder_create_arg_icon": "Help line of the `icon` argument of `atlas folder create`.",
+	"cli_folder_delete_about": "Short description of `atlas folder delete` in `--help`.",
+	"cli_folder_delete_arg_folder": "Help line of the `folder` argument of `atlas folder delete`.",
+	"cli_folder_list_about": "Short description of `atlas folder list` in `--help`.",
+	"cli_folder_move_about": "Short description of `atlas folder move` in `--help`.",
+	"cli_folder_move_arg_item": "Help line of the `item` argument of `atlas folder move`.",
+	"cli_folder_move_arg_to": "Help line of the `to` argument of `atlas folder move`.",
+	"cli_folder_rename_about": "Short description of `atlas folder rename` in `--help`.",
+	"cli_folder_rename_arg_folder": "Help line of the `folder` argument of `atlas folder rename`."
+}

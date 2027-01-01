@@ -7,9 +7,9 @@ version: 2.1
 #   ui-gallery      ci.yml's job of that name
 #   ios-rehearsal   mobile-release.yml's iOS store build, unsigned
 #
-# A release's candidate runs the first three. Any other commit runs one on request, with a push to a branch named
-# `ci/mac-build*`, `ci/mac-tests*` or `ci/mac-ios*`, never by itself: the organization has 30,000 free credits a month for
-# all its projects and a minute takes 200 (docs/contributing.md, "macOS jobs on CircleCI").
+# A release's candidate runs the first two. Anything else runs on request, with a push to a branch named `ci/mac-build*`,
+# `ci/mac-tests*`, `ci/mac-gallery*` or `ci/mac-ios*`, never by itself: the organization has 30,000 free credits a month
+# for all its projects and a minute takes 200 (docs/contributing.md, "macOS jobs on CircleCI").
 
 commands:
   toolchain:
@@ -112,13 +112,19 @@ workflows:
 
   macos-tests:
     jobs:
-      - rust-macos: &tests
+      - rust-macos:
           filters:
             branches:
               only:
                 - /^release-candidate\/.*/
                 - /^ci\/mac-tests.*/
-      - ui-gallery: *tests
+
+  gallery:
+    jobs:
+      - ui-gallery:
+          filters:
+            branches:
+              only: /^ci\/mac-gallery.*/
 
   ios:
     jobs:

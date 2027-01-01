@@ -422,15 +422,16 @@ Before you open it: make the change with its tests and doc updates, run `bun run
 
 GitHub's free Macs are scarce, so CircleCI's M4 Pro does the macOS work that needs no secret (`.circleci/config.yml`): `rust-macos` and `ui-gallery` of CI, the unsigned iOS store build of a pull request (`ios-rehearsal`) and a release's [binaries](release.md#where-the-macos-binaries-are-compiled). A Linux job waits for the answer (`scripts/circleci-answer.sh`). Passed: GitHub's Mac is not used. Failed: the run fails, with the link. No answer (no machine, no credits, an outage): the same job runs on GitHub's Mac.
 
-A release's candidate starts its jobs by itself. For any other commit, ask with a push of that commit, and only then start or rerun the GitHub run:
+A release's candidate starts its binaries and `rust-macos` by itself. For anything else, ask with a push of that commit, and only then start or rerun the GitHub run:
 
 ```bash
-git push origin HEAD:refs/heads/ci/mac-tests-<topic>   # rust-macos and ui-gallery, before `gh workflow run CI --ref <branch>`
+git push origin HEAD:refs/heads/ci/mac-tests-<topic>   # rust-macos, before `gh workflow run CI --ref <branch>`
+git push origin HEAD:refs/heads/ci/mac-gallery-<topic> # ui-gallery, only when GitHub has no Mac at all
 git push origin HEAD:refs/heads/ci/mac-ios-<topic>     # the iOS build, then `gh run rerun <run> --failed`
 bun scripts/circleci-mac.ts <full sha> --job rust-macos --grace 0 --json   # 0 passed, 1 failed, 3 no answer
 ```
 
-Asking is deliberate: the free plan has 30,000 credits a month for the whole organization and a minute takes 200, so a build on every push would use them up in days. What reads a secret (signing, TestFlight) stays on GitHub.
+Asking is deliberate: the free plan has 30,000 credits a month for the whole organization and a minute takes 200, with one Mac at a time. `rust-macos` takes about 17 minutes (3,400 credits) and the binaries 8 (1,660), so a candidate costs about 5,000; the gallery takes most of an hour, about 10,000, which is why it stays on GitHub unless asked for. What reads a secret (signing, TestFlight) stays on GitHub.
 
 ### Batch flow
 

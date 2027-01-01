@@ -73,7 +73,11 @@ export async function registerCommands() {
 export const hostd =
 	(named: Record<string, unknown>) =>
 	({ cmd }: { cmd: string }) => {
-		const answers: Record<string, unknown> = { info: { parts_off: [] }, ...named };
+		const answers: Record<string, unknown> = {
+			info: { parts_off: [] },
+			fs_read: { data: "", truncated: false },
+			...named,
+		};
 		if (!(cmd in answers)) throw new Error(`gallery: no answer for hostd ${cmd}`);
 		return answers[cmd];
 	};

@@ -43,7 +43,7 @@
 		toTerminal,
 		waitingElsewhere,
 	} from "#lib/projectChat/chats.svelte.ts";
-	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import { defaultMode, modeMeaning } from "#lib/chat/modes.ts";
 	import Asides from "#lib/projectChat/Asides.svelte";
 	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
@@ -58,8 +58,17 @@
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { proposeName, typedNames } from "#lib/branchName.ts";
-	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
-	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
+	import Moving from "#lib/projectChat/Moving.svelte";
+	import PlaceChips from "#lib/projectChat/PlaceChips.svelte";
+	import { shell } from "#lib/shell/shell.svelte.ts";
+	import {
+		keepWhere,
+		moveToProject,
+		moveToWorktree,
+		whereOf,
+		type Held,
+		type Where,
+	} from "#lib/projectChat/where.ts";
 
 	let { tab }: { tab: Tab } = $props();
 
@@ -222,10 +231,7 @@
 	/** The folder and the sessions both answered: they are shown in one go, so neither pushes the other down. */
 	const known = $derived(!!folder?.settled && !!recent);
 	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
-	const rules = $derived.by(() => {
-		const meaning = modeNow && modeMeaning(modeNow);
-		return meaning ? { name: modeName(modeNow!), meaning } : undefined;
-	});
+	const rules = $derived(modeNow && modeMeaning(modeNow));
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
 	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
@@ -504,10 +510,7 @@
 				options={{ offline, folder: c.cwd }}
 				empty={talk.length ? mailOnly : undefined}
 				project={{
-					name: ws.worktree(tab.worktreeId)?.name ?? label,
-					detail: ws.worktree(tab.worktreeId)?.branch,
 					facts: known ? facts : [],
-					quiet: known && !recent?.length,
 					recent: known && recent?.length ? recentList : undefined,
 					rules,
 				}}
@@ -578,7 +581,8 @@
 						written = d.text;
 						keep(d);
 					},
-					above: offersWhere || moving ? whereChoice : undefined,
+					above: moving ? creating : undefined,
+					place: ready && !unopened && !turns.length && !moving ? chips : undefined,
 					onstop: () => void c.stop(),
 					onescape: () => asides?.escape() ?? false,
 					onqueue: (q) => void c.requeue(q),
@@ -622,17 +626,22 @@
 	<RecentSessions sessions={recent!} {from} onall={() => (picking = true)} />
 {/snippet}
 
-{#snippet whereChoice()}
-	<WhereChoice
-		{where}
-		name={moving?.name ?? proposed}
-		folder={ws.worktree(tab.worktreeId)?.branch}
-		creating={moving?.held.map((h) => h.text)}
+{#snippet creating()}<Moving name={moving!.name} held={moving!.held.map((h) => h.text)} />{/snippet}
+
+{#snippet chips()}
+	<PlaceChips
+		worktreeId={tab.worktreeId}
+		where={offersWhere ? where : undefined}
+		name={proposed}
 		onwhere={(next) => {
 			chosen = next;
 			keepWhere(repo, next);
 		}}
 		onname={(next) => typedNames.set(c.id, (branch = next))}
+		onproject={(id) => {
+			shell.select(id);
+			void moveToProject(tab, agent, id);
+		}}
 	/>
 {/snippet}
 

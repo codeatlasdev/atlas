@@ -25,6 +25,8 @@
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
+	import StartMore from "./StartMore.svelte";
+	import StartTitle from "./StartTitle.svelte";
 	import Strips from "./Strips.svelte";
 	import Thread from "./Thread.svelte";
 	import { viewTurn } from "./view.ts";
@@ -59,7 +61,7 @@
 		/** The crew place: its face fills a conversation with no messages yet. */
 		crewmate?: ComponentProps<typeof Start>["crewmate"];
 		/** The project place, for a conversation with no messages yet. */
-		project?: ComponentProps<typeof Start>["project"];
+		project?: ComponentProps<typeof StartMore> | undefined;
 		/** True things to start from, given by the place. */
 		starters?: ComponentProps<typeof Start>["starters"];
 		onstopchild?: ((child: ChildItem) => void) | undefined;
@@ -267,7 +269,7 @@
 		{#if turns.length === 0 && empty}
 			{@render empty()}
 		{:else if turns.length === 0}
-			<Start {crewmate} {project} {starters} offline={options.offline} />
+			{#if project}<StartTitle />{:else}<Start {crewmate} {starters} offline={options.offline} />{/if}
 		{:else}
 			<Thread
 				bind:transcript
@@ -319,6 +321,8 @@
 				working={composer.working && !latest?.input.trust}
 			/>
 		</div>
+		<!-- After the box, which stays the same one when the first message leaves. -->
+		{#if turns.length === 0 && project && !empty}<StartMore {...project} />{/if}
 	</div>
 	{#if viewing !== undefined && pictures[viewing]}
 		<PictureViewer

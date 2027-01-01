@@ -76,6 +76,7 @@
 		onresume,
 		placeholder: words,
 		above,
+		place,
 		onkey,
 		oninput,
 		accept = asDataUrls,
@@ -134,6 +135,8 @@
 		placeholder?: string | undefined;
 		/** Inside the composer, over the box. */
 		above?: Snippet | undefined;
+		/** The first line inside the box: where what is written will work. */
+		place?: Snippet | undefined;
 		/** Asked about every key first; `true` takes it. */
 		onkey?: ((e: KeyboardEvent) => boolean) | undefined;
 		oninput?: ((text: string) => void) | undefined;
@@ -522,7 +525,7 @@
 			onedit={(q) => void edit(q)}
 		/>
 	{/if}
-	{#if blocked}
+	{#if blocked?.title}
 		<div class="blocked" role="status">
 			<span>{blocked.title}</span>
 			{#if blocked.action && blocked.onaction}<Button size="sm" onclick={blocked.onaction}
@@ -544,6 +547,7 @@
 				onpick={take}
 			/>
 		{/if}
+		{@render place?.()}
 		{#if images.length || linked.length}
 			<div class="images">
 				{#each images as image (image.id)}

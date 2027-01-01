@@ -9,4 +9,4 @@
 	export const set = (next: TurnData[]) => (turns = next);
 </script>
 
-<Chat {turns} project={{ name: "x" }} composer={{ draftKey: "h", onsend: () => {} }} />
+<Chat {turns} project={{}} composer={{ draftKey: "h", onsend: () => {} }} />

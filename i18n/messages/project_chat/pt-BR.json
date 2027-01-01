@@ -7,12 +7,7 @@
 	"project_chat_effort_minimal": "Mínimo",
 	"project_chat_effort_xhigh": "Muito alto",
 	"project_chat_first_chat": "Chat",
-	"project_chat_first_chat_about": "Mudanças como diffs, imagens e botões para responder.",
-	"project_chat_first_description": "Os dois usam a mesma sessão. Mude em Configurações, em Agentes.",
-	"project_chat_first_switch": "{key} leva a mesma sessão de um para o outro a qualquer momento.",
 	"project_chat_first_terminal": "Terminal",
-	"project_chat_first_terminal_about": "A tela do próprio agente e todos os comandos dele.",
-	"project_chat_first_title": "Como você quer usar {agent}?",
 	"project_chat_helper_no_stop": "Um ajudante não pode ser parado sozinho, e não há turno em andamento.",
 	"project_chat_helper_stop_description": "Um ajudante não pode ser parado sozinho. Parar encerra o turno inteiro.",
 	"project_chat_helper_stop_title": "Parar o turno para parar {name}?",
@@ -27,6 +22,7 @@
 	"project_chat_open_terminal": "Abrir no terminal",
 	"project_chat_opens_as": "{agent} abre como",
 	"project_chat_opens_description": "Como uma nova sessão deste agente abre. O menu Nova aba tem os dois.",
+	"project_chat_place_project": "Projeto em que este chat trabalha",
 	"project_chat_recent": "Chats recentes",
 	"project_chat_services": "Serviços",
 	"project_chat_session_gone": "A pasta dela não existe mais: continua aqui",
@@ -59,6 +55,5 @@
 	"project_chat_where_creating": "Criando o worktree {name}. Sua mensagem vai para lá quando ele estiver pronto.",
 	"project_chat_where_here": "Nesta pasta",
 	"project_chat_where_new": "Nova worktree",
-	"project_chat_where_on": "em {branch}",
 	"project_chat_working_choice": "O agente está trabalhando."
 }

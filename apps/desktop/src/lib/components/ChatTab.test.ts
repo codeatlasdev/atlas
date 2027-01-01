@@ -312,7 +312,7 @@ test("an empty chat says the mode and what is true of the folder; pressing a row
 	log = [];
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(() => target.textContent.includes("2 commits not pushed"), "the fact");
-	expect(target.textContent).toContain("Asks before acting.");
+	expect(target.textContent).toContain("It asks before it edits a file");
 	button("Ask it to push").click();
 	await until(() => target.querySelector("textarea").value.includes("feat/x"), "the words in the box");
 	expect(calls.map((c) => c[0])).not.toContain("chat_send");

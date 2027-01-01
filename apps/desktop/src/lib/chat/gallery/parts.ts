@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ComponentProps } from "svelte";
 import type Chat from "../Chat.svelte";
 import * as fx from "../fixtures.ts";
-import { modeMeaning, modeName } from "../modes.ts";
+import { modeMeaning } from "../modes.ts";
 import { factsOf, type Folder } from "../../projectChat/facts.ts";
 import type { Engine, Selection } from "../picker.ts";
 import type { PictureRef } from "../wire.ts";
@@ -253,15 +253,10 @@ export const folderStatus = (paths: string[], ahead: number) => ({
 
 /** The first screen of a project chat, its rows made by the app's own rules; read late, so they follow the language. */
 export const firstScreen = (folder: Folder) => ({
-	name: "loja-orbita",
-	detail: "feat/coupon",
 	get facts() {
 		return factsOf(folder, said("write"));
 	},
-	get quiet() {
-		return !factsOf(folder, said("write")).length;
-	},
 	get rules() {
-		return { name: modeName("manual"), meaning: modeMeaning("manual")! };
+		return modeMeaning("manual")!;
 	},
 });

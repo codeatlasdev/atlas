@@ -12,6 +12,7 @@
 	import { pending } from "#lib/actions.svelte.ts";
 	import ProjectHeader from "./ProjectHeader.svelte";
 	import Workbench from "./Workbench.svelte";
+	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { dismissedKey, promptFor } from "#lib/stores/agentIntegration.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
@@ -32,6 +33,10 @@
 			(id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1",
 			focused?.kind === "chat" ? (focused.agent ?? "") : undefined,
 		),
+	);
+	/** Before the first words the screen asks one thing: the offer waits until something was said, or a terminal is up. */
+	let asked = $derived(
+		focused && !(focused.kind === "chat" && focused.label === builtinAgent(focused.agent ?? "")?.label),
 	);
 	function dismiss(id: string) {
 		localStorage.setItem(dismissedKey(id), "1");
@@ -64,7 +69,7 @@
 	<!-- A suggestion in the corner column: it waits behind errors and toasts, one at a time, and sits in the column
 	     instead of pushing the workbench (and the native terminal views laid over it) down. Only the space on screen
 	     may offer it, or every mounted space adds its own copy (three projects open = three identical cards). -->
-	{#if offer && space.current}
+	{#if offer && asked && space.current}
 		{@const o = offer}
 		{#snippet act()}
 			<Button size="sm" variant="ghost" onclick={() => dismiss(o.id)}>

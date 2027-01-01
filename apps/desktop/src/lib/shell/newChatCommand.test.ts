@@ -31,7 +31,10 @@ test("in a project, the screen that asks", async () => {
 });
 
 test("with no agent that can chat, where one is installed", async () => {
-	agents.list = [{ ...omp, installed: false }, { ...omp, id: "aider", chat: false }];
+	agents.list = [
+		{ ...omp, installed: false },
+		{ ...omp, id: "aider", chat: false },
+	];
 	await agents.newChat("w");
 	expect([ws.asked, launched, shown]).toEqual([asked, [], ["agents"]]);
 });

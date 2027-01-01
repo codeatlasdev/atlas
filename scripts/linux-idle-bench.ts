@@ -315,6 +315,13 @@ function openChat(c: Ctx): () => void {
 	return () => c.run(JS.closeChats);
 }
 
+/** The empty project's message box with the caret in it; returns what takes the caret away. */
+function writeNewChat(c: Ctx): () => void {
+	c.run(JS.write);
+	Object.assign(c.probe, { name: "the message box with the caret", kind: "level", want: 1, read: () => c.run(JS.writing) as number });
+	return () => c.run(JS.leave);
+}
+
 /** Puts the app in the state `name` measures and returns what undoes it. `welcome` needs an instance with no project: start it that way. */
 async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => void> {
 	const rpc = (argv: string[]) => c.run(JS.terminal(c.wt, argv)) as string;
@@ -323,13 +330,10 @@ async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => vo
 		case "welcome":
 			return () => {};
 		case "workspace":
-			c.run(JS.chord("KeyG"));
-			c.run(JS.leave);
+			for (const js of [JS.chord("KeyG"), JS.leave]) c.run(js);
 			return () => {};
 		case "new-chat":
-			c.run(JS.write);
-			Object.assign(c.probe, { name: "the message box with the caret", kind: "level", want: 1, read: () => c.run(JS.writing) as number });
-			return () => c.run(JS.leave);
+			return writeNewChat(c);
 		case "stack-running":
 			// The Panel with two services. They are real listeners, so their dots turn from "starting" (pulsing) to ok.
 			c.run(JS.start(c.wt));

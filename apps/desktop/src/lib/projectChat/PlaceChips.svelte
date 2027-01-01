@@ -124,6 +124,8 @@
 	}
 	.chip :global(svg) {
 		flex: none;
+		/* Level with the middle of the capitals beside it. */
+		margin-top: 1px;
 	}
 	button.chip:hover,
 	button.chip[aria-expanded="true"] {

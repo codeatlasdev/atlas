@@ -39,6 +39,7 @@
 	"chat_decision_push": "Enviar seus commits?",
 	"chat_decision_push_branch": "Enviar {branch} para {remote}?",
 	"chat_decision_push_remote": "Enviar para {remote}?",
+	"chat_decision_read": "Ler {file}?",
 	"chat_decision_reason": "Para negar e dizer o motivo, escreva abaixo e tecle {key}.",
 	"chat_decision_reason_follows": "{engine} não recebe o motivo: o que você escrever vai como sua próxima mensagem.",
 	"chat_decision_reason_plan": "Para pedir mudanças, escreva abaixo e tecle {key}.",

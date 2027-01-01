@@ -127,6 +127,7 @@
 			return first!.op === "write" ? m.chat_decision_write({ file }) : m.chat_decision_edit({ file });
 		}
 		if (a.kind === "web") return m.chat_decision_web({ host: a.host });
+		if (a.kind === "read") return m.chat_decision_read({ file: a.path });
 		if (a.kind === "plan") return m.chat_decision_plan();
 		if (a.kind === "run") return m.chat_decision_run();
 		return m.chat_approval_title({ tool });
@@ -157,9 +158,11 @@
 			? act.command
 			: act.kind === "web"
 				? act.url
-				: act.kind === "other"
-					? act.detail
-					: "",
+				: act.kind === "read"
+					? act.full
+					: act.kind === "other"
+						? act.detail
+						: "",
 	);
 	/** What else the call asks for: an argument may change everything the command says. */
 	const more = $derived(
@@ -215,7 +218,7 @@
 						<pre class="ca-selectable" title={seen(change.full)}>{seen(change.path)}</pre>
 					{/if}
 				{/each}
-			{:else if act.kind === "web"}
+			{:else if act.kind === "web" || act.kind === "read"}
 				<pre class="ca-selectable">{shownText}</pre>
 			{:else if act.kind === "plan"}
 				<MessageText text={act.text} />

@@ -25,6 +25,7 @@
 	"chat_decision_push": "Title: a plain git push",
 	"chat_decision_push_branch": "Title of an approval card: a git push of a branch",
 	"chat_decision_push_remote": "Title: git push to a remote",
+	"chat_decision_read": "Title of a card that waits for the person: the agent wants to read one file",
 	"chat_decision_reason": "Hint on an approval card",
 	"chat_decision_reason_follows": "Hint on an approval card of an engine without a reason field",
 	"chat_decision_reason_plan": "Hint on a plan approval card",

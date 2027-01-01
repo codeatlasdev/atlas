@@ -52,6 +52,13 @@ export const WAIVERS: Waiver[] = [
 		sometimes: true,
 	},
 	{
+		scene: "new-chat",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+	},
+	{
 		scene: "code-invite",
 		rule: "moved",
 		file: "InviteDialog.svelte",

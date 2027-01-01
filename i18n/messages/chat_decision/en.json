@@ -39,6 +39,7 @@
 	"chat_decision_push": "Push your commits?",
 	"chat_decision_push_branch": "Push {branch} to {remote}?",
 	"chat_decision_push_remote": "Push to {remote}?",
+	"chat_decision_read": "Read {file}?",
 	"chat_decision_reason": "To say no and why, write it below and press {key}.",
 	"chat_decision_reason_follows": "{engine} takes no reason: what you write goes as your next message.",
 	"chat_decision_reason_plan": "To ask for changes, write them below and press {key}.",

@@ -65,6 +65,7 @@
 	p {
 		margin: 0;
 		max-width: 520px;
+		text-wrap: wrap;
 		font-size: 14px;
 		line-height: 1.5;
 		color: var(--ca-text-secondary);

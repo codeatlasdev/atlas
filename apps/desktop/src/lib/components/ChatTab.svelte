@@ -502,18 +502,7 @@
 			>
 			<span class="grow"></span>
 			{#if helpers.length}<Helpers {helpers} {agent} onopen={openHelper} />{/if}
-			{#if !offline && !chatOff && !unopened}
-				<Button
-					size="sm"
-					variant="ghost"
-					tone="neutral"
-					title={m.project_chat_profile_about()}
-					onclick={() => (profiling = true)}
-				>
-					{#snippet leading()}<UserPen size={13} />{/snippet}
-					{m.project_chat_profile()}
-				</Button>
-			{/if}
+			<!-- First: what the engine can do is known later, and nothing here moves when it is. -->
 			{#if v(() => c.capabilities.terminal)}
 				<Button
 					size="sm"
@@ -527,7 +516,18 @@
 					{m.project_chat_open_terminal()}
 				</Button>
 			{/if}
-			<!-- Last: what the engine can do is known later, and nothing here moves when it is. -->
+			{#if !offline && !chatOff && !unopened}
+				<Button
+					size="sm"
+					variant="ghost"
+					tone="neutral"
+					title={m.project_chat_profile_about()}
+					onclick={() => (profiling = true)}
+				>
+					{#snippet leading()}<UserPen size={13} />{/snippet}
+					{m.project_chat_profile()}
+				</Button>
+			{/if}
 			<SessionPicker {from} self={c.id} bind:open={picking} />
 		</header>
 		<HostNotice part="chat" />

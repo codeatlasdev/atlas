@@ -97,14 +97,11 @@
 			rows={5}
 		/>
 		<div class="alone">
-			<p>{m.project_chat_profile_crewmate_about()}</p>
-			<Button
-				size="sm"
-				variant="outlined"
-				disabled={busy || !name.trim()}
-				title={name.trim() ? undefined : m.project_chat_profile_name_first()}
-				onclick={() => void promote()}
-			>
+			<p>
+				{m.project_chat_profile_crewmate_about()}
+				{#if !name.trim()}<b>{m.project_chat_profile_name_first()}</b>{/if}
+			</p>
+			<Button size="sm" variant="outlined" disabled={busy || !name.trim()} onclick={() => void promote()}>
 				{m.project_chat_profile_crewmate()}
 			</Button>
 		</div>

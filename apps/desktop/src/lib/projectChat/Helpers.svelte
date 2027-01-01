@@ -29,9 +29,9 @@
 	const rows = $derived(helpers.toReversed().toSorted((a, b) => Number(alive(b)) - Number(alive(a))));
 </script>
 
-<Popover bind:open align="end">
+<Popover bind:open align="end" density="compact" class="chat-helpers">
 	{#snippet triggerChild(props)}
-		<Button {...props} size="sm" variant="ghost">
+		<Button {...props} size="sm" variant="ghost" tone="neutral">
 			{#snippet leading()}<Bot size={13} />{/snippet}
 			{m.project_chat_helpers()}
 			<span class="count" data-working={working > 0 || undefined}>{working || helpers.length}</span>
@@ -48,7 +48,10 @@
 					</span>
 					<span class="state">
 						{childState(c.state)}
-						<small>{duration((c.endedAt ?? clock.now) - c.startedAt)}</small>
+						<!-- One event only: how long it ran is not known. -->
+						{#if (c.endedAt ?? clock.now) > c.startedAt}
+							<small>{duration((c.endedAt ?? clock.now) - c.startedAt)}</small>
+						{/if}
 					</span>
 				</button>
 			</li>
@@ -57,13 +60,17 @@
 </Popover>
 
 <style>
+	:global(.chat-helpers) {
+		--ca-popover-max-width: min(420px, 92vw);
+	}
 	ul {
 		display: flex;
 		flex-direction: column;
-		width: min(380px, 90vw);
+		width: 380px;
+		max-width: 100%;
 		max-height: 60vh;
 		margin: 0;
-		padding: 4px;
+		padding: 0;
 		box-sizing: border-box;
 		overflow-y: auto;
 		list-style: none;

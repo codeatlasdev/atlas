@@ -479,6 +479,7 @@
 				<Button
 					size="sm"
 					variant="ghost"
+					tone="neutral"
 					title={m.project_chat_parent_about()}
 					onclick={() => void goChat(parent, tab)}
 				>
@@ -502,6 +503,7 @@
 				<Button
 					size="sm"
 					variant="ghost"
+					tone="neutral"
 					title={m.project_chat_profile_about()}
 					onclick={() => (profiling = true)}
 				>
@@ -513,6 +515,7 @@
 				<Button
 					size="sm"
 					variant="ghost"
+					tone="neutral"
 					title={shortcutFor("atlas::ToggleChatTerminal")}
 					disabled={offline}
 					onclick={leave}

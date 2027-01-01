@@ -183,6 +183,15 @@ export interface Opts {
 	free?: (path: string) => number;
 }
 
+/** Says so, and how to free some, when a heavy check of `cmds` would start on a disk too full for a build. */
+function diskFull(cmds: Planned[], { cwd, env = process.env, free = freeBytes }: Opts): boolean {
+	if (env.GITHUB_ACTIONS === "true" || !cmds.some((c) => c.heavy)) return false;
+	const left = free(cwd);
+	if (left >= MIN_FREE_HEAVY) return false;
+	console.error(`nothing ran: ${gb(left)} free on the disk, a build needs ${gb(MIN_FREE_HEAVY)}. Run \`bun run sweep\` in a worktree of yours that is done (\`bun run status\` lists them): it deletes only what the next build makes again.`);
+	return true;
+}
+
 /** Runs `cmds` (printing each; with `dry` only printing) and reports every result. */
 export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const { cwd, gate, only } = opts;
@@ -200,12 +209,7 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 		for (const c of selected) console.log(`▶ ${c.id}: ${c.cmd}${queued(c)}`);
 		return report;
 	}
-	const free = selected.some((c) => c.heavy) && env.GITHUB_ACTIONS !== "true" ? (opts.free ?? freeBytes)(cwd) : Infinity;
-	if (free < MIN_FREE_HEAVY) {
-		console.error(`nothing ran: ${gb(free)} free on the disk, a build needs ${gb(MIN_FREE_HEAVY)}. Run \`bun run sweep\` in a worktree of yours that is done (\`bun run status\` lists them): it deletes only what the next build makes again.`);
-		report.code = 1;
-		return report;
-	}
+	if (diskFull(selected, opts)) return { ...report, code: 1 };
 
 	const tree = treeOf(cwd);
 	report.tree = tree;

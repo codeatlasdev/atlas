@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "f7d50534b9545931fb8af4cc1681d8d49a0c6ad0"
+source_sha: "e302047f464c9b866b4e589731e37a5c1158db24"
 translation: machine
 ---
 
@@ -290,7 +290,7 @@ export default scene({
 - As respostas vêm das fixtures de protocolo que os testes em Rust escrevem (`src/lib/__fixtures__`), então o falso não se afasta do real. Dados escritos na cena só para o que não tem fixture.
 - `props` pode ser uma função de `derive`: `derive.text(arquivo)` e `derive.data(valor)` deixam os estados mudarem também um arquivo ou a pergunta de um agente. Passe pelo parser do próprio app.
 - `setup` carrega o que o app já teria carregado antes de a tela abrir. `open` é para sobreposições. `registerCommands()` (`scenes/common.ts`) registra os comandos do app quando a tela tem botões ligados a eles.
-- Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado.
+- Um comando que a cena não responde faz a execução falhar (saída 2) e é nomeado. Saída 3: nada foi encontrado, mas o próprio navegador parou de responder nos estados que ela nomeia; rode esses de novo.
 - Um achado que não é defeito vai para `gallery/waivers.ts` com o motivo. Uma exceção que não casa com nada faz a execução falhar, então a lista só diminui. `--no-waivers` mostra tudo.
 - `bunx vite --config gallery/vite.config.ts` serve as cenas em `/gallery/` para olhar uma no navegador.
 

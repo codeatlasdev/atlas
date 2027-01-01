@@ -289,7 +289,7 @@ export default scene({
 - Answers come from the wire fixtures the Rust tests write (`src/lib/__fixtures__`), so the fake cannot drift. Inline data only for what has no fixture.
 - `props` may be a function of `derive`: `derive.text(file)` and `derive.data(value)` let the states change a file or an agent's question too. Pass it through the app's own parser.
 - `setup` loads what the app would have loaded before the screen opens. `open` is for overlays. `registerCommands()` (`scenes/common.ts`) registers the app's commands when the screen has buttons bound to them.
-- A command the scene does not answer fails the run (exit 2) and is named.
+- A command the scene does not answer fails the run (exit 2) and is named. Exit 3: nothing was found, but the browser itself stopped answering on the states it names; run those again.
 - A finding that is not a defect goes to `gallery/waivers.ts` with its reason. A waiver that matches nothing fails the run, so the list only shrinks. `--no-waivers` shows everything.
 - `bunx vite --config gallery/vite.config.ts` serves the scenes at `/gallery/` to look at one in a browser.
 

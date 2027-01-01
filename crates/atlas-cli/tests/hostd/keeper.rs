@@ -499,7 +499,13 @@ async fn probe(sb: &Sandbox, with_keeper: bool) -> String {
         .as_str()
         .unwrap()
         .to_string();
-    wait_for("the probe", || scrollback(sb.dir(), &pty).contains("END")).await;
+    // The whole line: a variable of whoever runs the test may have it in its name (`DEBIAN_FRONTEND`).
+    wait_for("the probe", || {
+        scrollback(sb.dir(), &pty)
+            .lines()
+            .any(|l| l.trim_end() == "END")
+    })
+    .await;
     assert_eq!(sb.check()["keeper"]["running"], with_keeper);
     let out = scrollback(sb.dir(), &pty);
     c.call("pty_kill", json!({"pty": pty})).await.unwrap();

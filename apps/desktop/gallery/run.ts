@@ -2,7 +2,7 @@
  * `bun run ui:check [scene...|--changed] [--shard i/n] [--resume] [--json] [--dry-run]`: every scene in every state, in headless
  * WebKit, against the same rules. Says each scene as it ends; writes `ui-out/report.json` and a picture per finding
  * (`GALLERY_PICTURES=1`: per state too). `--resume` leaves out the scenes that passed on the same built page (`resume.ts`).
- * Exit 0 clean, 1 findings, 2 could not run.
+ * Exit 0 clean, 1 findings, 2 could not run, 3 nothing found but the browser stopped answering on some state.
  *
  * What the layout rules do NOT see, kept short so that a scene stays cheap:
  * - layers are not opened in `happy` (English): only in `pt-BR`, `long`, `pseudo` (wide) and `narrow` (pt-BR);
@@ -769,7 +769,8 @@ async function main() {
 		}
 	}
 	const { open, waived } = applyWaivers(findings, scenes, { waive: !values["no-waivers"], retina }, failed);
-	const status = failed.length ? 2 : open.length ? 1 : 0;
+	const silent = failed.every((f) => f.includes("the browser did not answer ("));
+	const status = open.length ? 1 : failed.length ? (silent ? 3 : 2) : 0;
 	const seconds = Math.round((Date.now() - started) / 1000);
 	const report = { status, seconds, scenes, findings: open, waived, failed };
 	writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, "\t")}\n`);

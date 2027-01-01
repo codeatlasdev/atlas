@@ -4,6 +4,13 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Atlas UI gallery</title>
+		<style>
+			/* A Mac with a mouse draws scrollbars that take room, and WebKit says so only after the page is up: a block
+			   then grows while it is watched. The same page on every Mac. Linux has the app's own bars. */
+			html:not(.linux) * {
+				scrollbar-width: none !important;
+			}
+		</style>
 	</head>
 	<body>
 		<script type="module" src="./main.ts"></script>

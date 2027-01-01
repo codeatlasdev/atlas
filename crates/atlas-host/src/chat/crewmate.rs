@@ -32,10 +32,15 @@ pub(super) fn make(hub: &Arc<Hub>, conversation: &str, ask: Request, origin: &st
         let inner = chat.inner.lock();
         (inner.record.clone(), inner.feed.words())
     };
-    if !["claude", "codex", "omp", "opencode"].contains(&record.agent.as_str()) {
+    // A crewmate runs the model its owner picks: only the engines hostd drives headless do.
+    if !atlas_core::agents::get(&record.agent).is_some_and(|a| a.takes_model) {
         return Err(error::unsupported(&record.agent, "become a crewmate"));
     }
-    let profile = record.profile.as_ref().map(|p| p.wire()).unwrap_or_default();
+    let profile = record
+        .profile
+        .as_ref()
+        .map(|p| p.wire())
+        .unwrap_or_default();
     let instructions = profile["instructions"].as_str();
     let role = [ask.role.as_deref(), instructions]
         .into_iter()

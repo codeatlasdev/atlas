@@ -14,12 +14,12 @@ mod acp_frames;
 mod acp_host;
 mod adapter;
 mod aside;
-pub(crate) mod delegate;
 mod cards;
 mod claude;
 mod codex;
 mod commands;
 mod crewmate;
+pub(crate) mod delegate;
 pub(crate) mod driver;
 mod engine;
 pub(crate) mod error;
@@ -33,6 +33,7 @@ mod midway;
 mod models;
 mod omp;
 mod opencode;
+mod opening;
 pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
@@ -65,6 +66,8 @@ mod tests_marks;
 mod tests_one_agent;
 #[cfg(all(test, unix))]
 mod tests_real;
+#[cfg(all(test, unix))]
+mod tests_trust;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -572,7 +575,9 @@ pub(crate) async fn handle_conn(hub: &Arc<Hub>, cmd: Cmd, conn: u64) -> Result<V
         )
     };
     if origin.starts_with("crewmate:") || origin.starts_with("phone:") {
-        return Err(forbidden("only an agent or the person here starts a helper"));
+        return Err(forbidden(
+            "only an agent or the person here starts a helper",
+        ));
     }
     if hub.chat.held() {
         return Err(upgrading());

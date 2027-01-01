@@ -129,14 +129,15 @@ fn notify(hub: &Hub, inner: &Inner, status: Status) {
     if kind == push::KIND_DONE && inner.record.delegation.is_some() {
         return;
     }
-    let tokens = push::audience(
-        &hub.crew.push_tokens.lock(),
-        &hub.mobile.live_node_ids(),
-    );
+    let tokens = push::audience(&hub.crew.push_tokens.lock(), &hub.mobile.live_node_ids());
     if tokens.is_empty() {
         return;
     }
-    let name = inner.record.profile.as_ref().and_then(|p| p.name.as_deref());
+    let name = inner
+        .record
+        .profile
+        .as_ref()
+        .and_then(|p| p.name.as_deref());
     let title = push::title_for(
         name.unwrap_or(&inner.record.agent),
         Some(&inner.record.cwd.to_string_lossy()),
@@ -168,7 +169,10 @@ fn see(hub: &Hub) -> Vec<Seen> {
         let Ok(conversation) = entry.file_name().into_string() else {
             continue;
         };
-        if let Some(inner) = open.get(&conversation).and_then(|c| c.inner.try_lock_for(GLANCE)) {
+        if let Some(inner) = open
+            .get(&conversation)
+            .and_then(|c| c.inner.try_lock_for(GLANCE))
+        {
             out.push(Seen {
                 status: status(&inner),
                 native: inner.background.len(),

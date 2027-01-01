@@ -158,7 +158,11 @@ pub(crate) fn rename(
         return name_for(store, key, cwd, engine).0;
     };
     let taken = |n: &str| {
-        n == super::PERSON || store.names.iter().any(|(k, held)| k != key && held.name == n)
+        n == super::PERSON
+            || store
+                .names
+                .iter()
+                .any(|(k, held)| k != key && held.name == n)
     };
     let name = std::iter::once(name.to_string())
         .chain((2..).map(|i| format!("{name} {i}")))

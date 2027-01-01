@@ -152,7 +152,11 @@ impl Refused {
             return Self::new("mail.failed", &e.to_string(), "atlas hostd --reconcile");
         };
         if c.code.starts_with("chat.") {
-            let next = c.args.get("next").and_then(Value::as_str).unwrap_or("atlas agent ls");
+            let next = c
+                .args
+                .get("next")
+                .and_then(Value::as_str)
+                .unwrap_or("atlas agent ls");
             let mut refused = Self::new("chat.refused", &c.message, next);
             refused.reason = c.code.to_string();
             return refused;
@@ -499,17 +503,9 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                 None => atlas_core::sys::random_hex(8)
                     .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?,
             };
-            let args = json!({"agent": engine, "task": task, "name": name, "model": model,
+            let ask = json!({"agent": engine, "task": task, "name": name, "model": model,
                 "effort": effort, "worktree": worktree, "client_id": client_id, "conversation": chat});
-            let v = host.call("chat_delegate", args).await?;
-            done(out, json_out, v, |out, v| {
-                let line = t!("cmd_agent_started", agent = text_of(v, "name"));
-                println!("{}", out.line(Mark::Done, &line));
-                println!(
-                    "{}",
-                    out.next(&format!("atlas agent wait \"{}\"", text_of(v, "name")), "")
-                );
-            });
+            start(&host, out, json_out, ask).await?;
         }
         AgentCommand::Send {
             who,
@@ -559,48 +555,10 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
             });
         }
         AgentCommand::Wait { target, timeout } => {
-            // A message id is 8 hex digits; anything else is a name.
-            if target.len() != 8 || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
-                let state = host.turn_end(&target, timeout).await?;
-                let v = json!({"name": target, "state": state});
-                done(out, json_out, v, |out, v| {
-                    let line = format!(
-                        "{}  {}",
-                        out.strong(text_of(v, "name")),
-                        state_word(text_of(v, "state"))
-                    );
-                    println!("{}", out.line(Mark::Done, &line));
-                });
-            } else {
-                let v = host.answer(&target, timeout).await?;
-                done(out, json_out, v, print_answer);
-            }
+            wait(&host, out, json_out, target, timeout).await?;
         }
         AgentCommand::Crew { state, server } => {
-            let on = state.map(|s| matches!(s, Switch::On));
-            let cwd = std::env::current_dir()
-                .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
-            let v = host
-                .call(
-                    "mail_crew_sees",
-                    json!({ "cwd": cwd, "on": on, "server": server }),
-                )
-                .await?;
-            done(out, json_out, v, |out, v| {
-                let Some(project) = v["project"].as_str() else {
-                    println!("{}", out.line(Mark::Off, &t!("cmd_agent_crew_no_project")));
-                    return;
-                };
-                let line = if v["on"] == true {
-                    out.line(Mark::Done, &t!("cmd_agent_crew_on", project = project))
-                } else {
-                    out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
-                };
-                println!("{line}");
-                for s in v["servers"].as_array().into_iter().flatten() {
-                    println!("{}", server_line(&out, s));
-                }
-            });
+            crew(&host, out, json_out, state, server).await?;
         }
         AgentCommand::Quiet { state } => {
             let on = state.map(|s| matches!(s, Switch::On));
@@ -615,6 +573,79 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
             });
         }
     }
+    Ok(())
+}
+
+async fn start(host: &Host, out: Out, json_out: bool, ask: Value) -> Result<(), Refused> {
+    let v = host.call("chat_delegate", ask).await?;
+    done(out, json_out, v, |out, v| {
+        let line = t!("cmd_agent_started", agent = text_of(v, "name"));
+        println!("{}", out.line(Mark::Done, &line));
+        println!(
+            "{}",
+            out.next(&format!("atlas agent wait \"{}\"", text_of(v, "name")), "")
+        );
+    });
+    Ok(())
+}
+
+async fn wait(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    target: String,
+    timeout: u64,
+) -> Result<(), Refused> {
+    // A message id is 8 hex digits; anything else is a name.
+    if target.len() != 8 || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let state = host.turn_end(&target, timeout).await?;
+        let v = json!({"name": target, "state": state});
+        done(out, json_out, v, |out, v| {
+            let line = format!(
+                "{}  {}",
+                out.strong(text_of(v, "name")),
+                state_word(text_of(v, "state"))
+            );
+            println!("{}", out.line(Mark::Done, &line));
+        });
+    } else {
+        let v = host.answer(&target, timeout).await?;
+        done(out, json_out, v, print_answer);
+    }
+    Ok(())
+}
+
+async fn crew(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    state: Option<Switch>,
+    server: Option<String>,
+) -> Result<(), Refused> {
+    let on = state.map(|s| matches!(s, Switch::On));
+    let cwd = std::env::current_dir()
+        .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
+    let v = host
+        .call(
+            "mail_crew_sees",
+            json!({ "cwd": cwd, "on": on, "server": server }),
+        )
+        .await?;
+    done(out, json_out, v, |out, v| {
+        let Some(project) = v["project"].as_str() else {
+            println!("{}", out.line(Mark::Off, &t!("cmd_agent_crew_no_project")));
+            return;
+        };
+        let line = if v["on"] == true {
+            out.line(Mark::Done, &t!("cmd_agent_crew_on", project = project))
+        } else {
+            out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
+        };
+        println!("{line}");
+        for s in v["servers"].as_array().into_iter().flatten() {
+            println!("{}", server_line(&out, s));
+        }
+    });
     Ok(())
 }
 

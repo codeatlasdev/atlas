@@ -121,6 +121,20 @@ impl Inner {
         }
     }
 
+    /// The turn is over: no card of it waits any more.
+    pub(super) fn expire_asks(&mut self, hub: &Hub) {
+        let waiting: Vec<String> = self.asks.keys().cloned().collect();
+        for id in waiting {
+            self.asks.remove(&id);
+            let gone = RunEvent::ApprovalResolved {
+                req: id,
+                decision: "timeout".into(),
+                source: "none".into(),
+            };
+            self.emit(hub, gone, Map::new());
+        }
+    }
+
     /// `by`: the client whose person answered, or [`BYPASS`].
     pub(super) fn answer(
         &mut self,

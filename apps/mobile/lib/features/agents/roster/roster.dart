@@ -24,7 +24,10 @@ import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
 /// The last `agents_overview` of a computer: its rows by pane, and the revision they are.
 class Overview {
-  const Overview(this.agents, this.rev);
+  const Overview(this.agents, this.rev, {this.failed = false});
+
+  /// The last read did not answer: [agents] are the ones from before.
+  final bool failed;
 
   /// By row id: a terminal's pane, or `chat:<conversation>`.
   final Map<String, Map<String, dynamic>> agents;
@@ -42,7 +45,15 @@ class AgentsOverview extends Notifier<Overview?> {
 
   Timer? _net;
   Timer? _soon;
+
+  /// The least time between two reads asked for by pushes: one to a quiet list is read at once, a burst of
+  /// them at most this often.
+  static const _gap = Duration(milliseconds: 150);
+  DateTime _readAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _inFlight = false;
+
+  /// A change was pushed while a read was under way: that read may not have it.
+  bool _again = false;
   Overview? _last;
 
   @override
@@ -50,10 +61,7 @@ class AgentsOverview extends Notifier<Overview?> {
     final mux = ref.watch(connectionNotifierProvider(device)).value;
     ref.listen(devicePushEventsProvider(device), (_, next) {
       final ev = next.value?['ev'];
-      // At most one read per half second, however many sessions move.
-      if (ev == 'agent_session' || ev == 'agent_status') {
-        _soon ??= Timer(const Duration(milliseconds: 500), _read);
-      }
+      if (ev == 'agent_session' || ev == 'agent_status') _readSoon();
     });
     ref.onDispose(() {
       _net?.cancel();
@@ -71,22 +79,40 @@ class AgentsOverview extends Notifier<Overview?> {
 
   Future<void> refresh() => _read();
 
+  void _readSoon() {
+    final wait = _gap - DateTime.now().difference(_readAt);
+    _soon ??= Timer(wait.isNegative ? Duration.zero : wait, _read);
+  }
+
   Future<void> _read() async {
     _soon?.cancel();
     _soon = null;
     final mux = ref.read(connectionNotifierProvider(device)).value;
-    if (_inFlight || mux == null) return;
+    if (mux == null) return;
+    if (_inFlight) {
+      _again = true;
+      return;
+    }
     final chats = mux.caps.contains(oneAgentCap);
     if (!chats && !mux.caps.contains(agentSessionsCap)) return;
     _inFlight = true;
+    _readAt = DateTime.now();
     try {
       final resp = await mux.call('agents_overview', {
         'rev': _last?.rev ?? '',
         if (chats) 'chats': true,
       });
-      if (!ref.mounted || resp['ok'] != true) return;
+      if (!ref.mounted) return;
+      if (resp['ok'] != true) {
+        state = Overview(_last?.agents ?? const {}, _last?.rev, failed: true);
+        _soon ??= Timer(const Duration(seconds: 2), _read);
+        return;
+      }
       final data = (resp['data'] as Map).cast<String, dynamic>();
-      if (data['unchanged'] == true) return;
+      if (data['unchanged'] == true) {
+        if (state?.failed ?? false) state = _last;
+        return;
+      }
       final next = Overview({
         for (final a in (data['agents'] as List?) ?? const [])
           ((a as Map)['id'] ?? a['pane']) as String: a.cast<String, dynamic>(),
@@ -99,6 +125,10 @@ class AgentsOverview extends Notifier<Overview?> {
       }
     } finally {
       _inFlight = false;
+      if (_again && ref.mounted) {
+        _again = false;
+        _readSoon();
+      }
     }
   }
 }
@@ -188,8 +218,12 @@ class ComputerAgents {
     this.readAt,
     this.away = false,
     this.loading = false,
+    this.failed = false,
   });
   final MacDevice device;
+
+  /// Connected, but a read did not answer: [rows] may be old or not all of them.
+  final bool failed;
   final List<AgentRow> rows;
   final DateTime? readAt;
   final bool away;
@@ -373,25 +407,32 @@ final computerAgentsProvider = Provider.autoDispose
       final overview = ref.watch(agentsOverviewProvider(device));
       final cache = ref.read(rosterCacheProvider);
       final last = cache[device.nodeId];
-      if (!live || connection.isLoading || !statuses.hasValue) {
-        final loading = connection.isLoading || (live && !statuses.hasError);
+      if (!live || connection.isLoading) {
+        final loading = connection.isLoading;
         if (last != null) return loading ? last : last.asAway();
         return ComputerAgents(device, loading: loading, away: !loading);
       }
-      return cache[device.nodeId] = ComputerAgents(
+      // Each source adds its rows by itself: one that fails or is slow hides nothing of the others.
+      final failed = statuses.hasError || (overview?.failed ?? false);
+      final unread = !statuses.hasValue && (overview?.rev == null);
+      final rows = agentRows(
         device,
-        rows: agentRows(
-          device,
-          statuses: statuses.value!,
-          approvals: ref
-              .read(agentStatusMapNotifierProvider(device).notifier)
-              .approvals,
-          projects: projects ?? const [],
-          overview: overview,
-          // A computer with no crew, or one this phone may not read, adds no rows.
-          crewmates:
-              ref.watch(crewProvider(device)).value?.crewmates ?? const [],
-        ),
-        readAt: DateTime.now(),
+        statuses: statuses.value ?? const {},
+        approvals: ref
+            .read(agentStatusMapNotifierProvider(device).notifier)
+            .approvals,
+        projects: projects ?? const [],
+        overview: overview,
+        // A computer with no crew, or one this phone may not read, adds no rows.
+        crewmates: ref.watch(crewProvider(device)).value?.crewmates ?? const [],
       );
+      final mine = ComputerAgents(
+        device,
+        // Nothing of the computer's own read yet: what was known before stays.
+        rows: unread && rows.isEmpty ? last?.rows ?? const [] : rows,
+        readAt: unread ? last?.readAt : DateTime.now(),
+        loading: unread && !failed,
+        failed: failed,
+      );
+      return unread ? mine : cache[device.nodeId] = mine;
     });

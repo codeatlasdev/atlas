@@ -318,27 +318,9 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                 onDemo: _demo,
               ),
             ),
-            // One moment, then the list, by itself; a tap does not wait.
-            PairStatus.success => GestureDetector(
+            PairStatus.success => _Connected(
               key: const ValueKey('ok'),
-              behavior: HitTestBehavior.opaque,
               onTap: _done,
-              child: Semantics(
-                liveRegion: true,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _Burst(color: c.success),
-                      const SizedBox(height: Space.lg),
-                      Text(
-                        context.l10n.mobile_home_header_connected,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ),
             PairStatus.error => EmptyState(
               key: const ValueKey('err'),
@@ -682,6 +664,34 @@ class _FramePainter extends CustomPainter {
 }
 
 /// Success mark: a check that scales in over a soft glow.
+/// One moment, then the list, by itself; a tap does not wait.
+class _Connected extends StatelessWidget {
+  const _Connected({super.key, required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Semantics(
+      liveRegion: true,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Burst(color: AtlasColors.of(context).success),
+            const SizedBox(height: Space.lg),
+            Text(
+              context.l10n.mobile_home_header_connected,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _Burst extends StatelessWidget {
   const _Burst({required this.color});
   final Color color;

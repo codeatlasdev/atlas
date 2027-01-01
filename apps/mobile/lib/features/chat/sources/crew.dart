@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
@@ -30,6 +31,7 @@ import 'package:atlas_mobile/core/ui/protocol_banner.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
+import 'package:atlas_mobile/core/voice/speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 import 'package:atlas_mobile/features/crew/run/run_activity.dart';
@@ -57,6 +59,8 @@ import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
+
+part 'crew_view.dart';
 
 class CrewChatSource extends ChatSource {
   CrewChatSource(this.device, this.crewmateId, {this.scrollToTaskId});
@@ -379,13 +383,142 @@ class CrewChatSource extends ChatSource {
     );
   }
 
+  /// The task of the thread an approval belongs to, from its pane key.
+  static String? _taskOf(CrewmatePendingApproval? approval) {
+    final parts = approval?.paneKey.split(':') ?? const <String>[];
+    return parts.length >= 3 ? parts[2] : null;
+  }
+
+  /// A run drawn in words has its own live row: one, not two.
+  bool _saysItself(WidgetRef ref, CrewmateTask? running) =>
+      running != null &&
+      ref.watch(
+        crewRunProvider(device).select((m) => m[running.id]?.rich ?? false),
+      );
+
+  static String _titleSemantics(
+    AppLocalizations l,
+    CrewState state,
+    String name,
+  ) => switch (state) {
+    CrewState.working => l.mobile_crew_chat_header_state_working(name),
+    CrewState.needsYou => l.mobile_crew_chat_header_state_needs_you(name),
+    CrewState.offline => l.mobile_crew_chat_header_state_offline(name),
+    CrewState.idle => l.mobile_crew_chat_header_state_idle(name),
+  };
+
+  Widget _face(CrewmateEntry? crewmate, CrewState state) =>
+      Crewmate(seed: crewmateId, look: crewmate?.look, state: state, size: 34);
+
+  static String? _needs(
+    AppLocalizations l,
+    CrewmatePendingApproval? approval,
+  ) =>
+      approval == null ? null : l.mobile_inbox_attention_cards_waiting_approval;
+
   @override
   ChatModel watch(BuildContext context, WidgetRef ref) {
     _ref = ref;
     _context = context;
-    final c = AtlasColors.of(context);
     final l = context.l10n;
 
+    _listen(ref);
+    // A tap anywhere silences the voice that reads replies.
+    final people = ref.watch(crewPeopleProvider(device)).value;
+    final readAloud = ref.watch(readAloudProvider);
+    final speech = ref.watch(speechControllerProvider);
+    final canSpeak = _canSpeak(context, ref);
+    final voiceOn =
+        ref.watch(crewVoiceProvider(device)).value?.enabled ?? false;
+    final crewData = ref.watch(crewProvider(device)).value;
+    final crewmate = crewData?.crewmates
+        .where((b) => b.id == crewmateId)
+        .firstOrNull;
+    final tasksAsync = ref.watch(crewmateTasksProvider((device, crewmateId)));
+    // `value` keeps the last answer while the thread reloads or fails to refresh: the history stays, under the
+    // offline strip. Without one yet it is a spinner or an error, never "Say hi".
+    final tasks = tasksAsync.value ?? const <CrewmateTask>[];
+    final loading = tasksAsync.isLoading && !tasksAsync.hasValue;
+    if (tasksAsync.hasValue) _noteArrivals(tasks);
+    final error = tasksAsync.hasValue ? null : tasksAsync.error;
+    final online = ref.watch(connectionNotifierProvider(device)).value != null;
+    final pa = crewmate?.pendingApproval;
+    if (pa != null) _held[pa.req] = pa;
+    final host = ref.watch(hostInfoProvider(device)).value;
+    final canAct = host?.canAct ?? true;
+    final canApprove = host?.canApprove ?? true;
+
+    final approvalTaskId = _taskOf(pa);
+    final name = crewmate?.name ?? '';
+    final hostName = crewData?.hostName ?? device.name;
+    final state = CrewState.of(crewmate?.state ?? 'idle', online: online);
+    final running = tasks.where((t) => t.state == 'running').firstOrNull;
+    final saysItself = _saysItself(ref, running);
+
+    final entries = _entries(
+      ref,
+      tasks,
+      approval: canApprove ? pa : null,
+      approvalTask: approvalTaskId,
+      crewmate: crewmate,
+      crewmates: crewData?.crewmates ?? const [],
+      people: people,
+      voiceOn: voiceOn,
+    );
+
+    return ChatModel(
+      onTouch: () => unawaited(ref.read(speechControllerProvider).stop()),
+      title: name,
+      titleSemantics: _titleSemantics(l, state, name),
+      avatar: _face(crewmate, state),
+      onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
+      needs: _needs(l, pa),
+      working: crewmate != null && running != null && !saysItself
+          ? _workingLine(ref, running)
+          : null,
+      below: crewmate == null
+          ? null
+          : _below(context, crewmate, canSpeak: canSpeak, readAloud: readAloud),
+      banner: (_) => _banner(context, ref),
+      entries: entries,
+      loading: loading,
+      error: error == null
+          ? null
+          : AsyncView<void>(
+              value: AsyncError<void>(error, StackTrace.empty),
+              data: (_) => const SizedBox.shrink(),
+              errorTitle:
+                  l.mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
+              onRetry: () =>
+                  ref.invalidate(crewmateTasksProvider((device, crewmateId))),
+            ),
+      empty: tasks.isNotEmpty || loading || error != null
+          ? null
+          : _empty(context, ref, crewmate, state, canAct: canAct),
+      refusal: (r) => r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
+      footer: _footer(
+        context,
+        ref,
+        crewmate,
+        canApprove: canApprove,
+        inThread: approvalTaskId != null,
+        people: people,
+        speech: speech,
+        voiceOn: voiceOn,
+      ),
+      composer: _composer(
+        l,
+        crewmate,
+        host: host,
+        running: running,
+        online: online,
+        voiceOn: voiceOn,
+      ),
+    );
+  }
+
+  /// Follows what the crew server pushes of this crewmate and what it takes from the outbox.
+  void _listen(WidgetRef ref) {
     // Task pushes are handled by crewmateTasksProvider itself (isTaskPushFor); an answered approval changes the
     // crewmate row (its pending approval), so the list reloads.
     ref.listen(devicePushEventsProvider(device), (_, next) {
@@ -416,12 +549,11 @@ class CrewChatSource extends ChatSource {
         ref.invalidate(crewmateTasksProvider((device, crewmateId)));
       }
     });
-    // A tap anywhere silences the voice that reads replies.
-    final people = ref.watch(crewPeopleProvider(device)).value;
-    final readAloud = ref.watch(readAloudProvider);
-    final speech = ref.watch(speechControllerProvider);
-    final canSpeak =
-        ref
+  }
+
+  /// Whether this phone has a voice for the app's language.
+  bool _canSpeak(BuildContext context, WidgetRef ref) {
+    return ref
             .watch(
               speechAvailableProvider(
                 dictationLocaleTag(Localizations.localeOf(context)),
@@ -429,53 +561,29 @@ class CrewChatSource extends ChatSource {
             )
             .value ??
         false;
-    final voiceOn =
-        ref.watch(crewVoiceProvider(device)).value?.enabled ?? false;
-    final crewData = ref.watch(crewProvider(device)).value;
-    final crewmate = crewData?.crewmates
-        .where((b) => b.id == crewmateId)
-        .firstOrNull;
-    final tasksAsync = ref.watch(crewmateTasksProvider((device, crewmateId)));
-    // `value` keeps the last answer while the thread reloads or fails to refresh: the history stays, under the
-    // offline strip. Without one yet it is a spinner or an error, never "Say hi".
-    final tasks = tasksAsync.value ?? const <CrewmateTask>[];
-    final loading = tasksAsync.isLoading && !tasksAsync.hasValue;
-    if (tasksAsync.hasValue) _noteArrivals(tasks);
-    final error = tasksAsync.hasValue ? null : tasksAsync.error;
-    final online = ref.watch(connectionNotifierProvider(device)).value != null;
-    final pa = crewmate?.pendingApproval;
-    if (pa != null) _held[pa.req] = pa;
-    final queued = crewmate?.queued ?? 0;
-    final host = ref.watch(hostInfoProvider(device)).value;
-    final canAct = host?.canAct ?? true;
-    final canApprove = host?.canApprove ?? true;
+  }
 
-    // Derive approval task id from pane key.
-    String? approvalTaskId;
-    if (pa != null) {
-      final parts = pa.paneKey.split(':');
-      if (parts.length >= 3) approvalTaskId = parts[2];
-    }
-    final name = crewmate?.name ?? '';
-    final hostName = crewData?.hostName ?? device.name;
-    final state = CrewState.of(crewmate?.state ?? 'idle', online: online);
-    final running = tasks.where((t) => t.state == 'running').firstOrNull;
-    // A run drawn in words has its own live row: one, not two.
-    final saysItself =
-        running != null &&
-        ref.watch(
-          crewRunProvider(device).select((m) => m[running.id]?.rich ?? false),
-        );
-
+  List<ThreadEntry> _entries(
+    WidgetRef ref,
+    List<CrewmateTask> tasks, {
+    required CrewmatePendingApproval? approval,
+    required String? approvalTask,
+    required CrewmateEntry? crewmate,
+    required List<CrewmateEntry> crewmates,
+    required CrewPeople? people,
+    required bool voiceOn,
+  }) {
     final entries = <ThreadEntry>[];
     // Newest first in the list the server sends.
+    final name = crewmate?.name ?? '';
+    final pa = approval;
     for (var i = tasks.length - 1; i >= 0; i--) {
       final task = tasks[i];
       // A day's label goes above its oldest message.
       final day =
           i == tasks.length - 1 ||
           crewDayOf(task.ts) != crewDayOf(tasks[i + 1].ts);
-      final asks = canApprove && approvalTaskId == task.id && pa != null;
+      final asks = pa != null && approvalTask == task.id;
       final recent = i < 5;
       entries.add(
         ThreadEntry(
@@ -499,7 +607,7 @@ class CrewChatSource extends ChatSource {
             },
             crewmateName: name,
             recent: recent,
-            crewmates: crewData?.crewmates ?? const [],
+            crewmates: crewmates,
             onRunAgain: _runAgain,
             people: people,
             onAnswer: asks ? (d) => _approve(pa, d) : null,
@@ -511,204 +619,23 @@ class CrewChatSource extends ChatSource {
         ),
       );
     }
+    return entries;
+  }
 
-    return ChatModel(
-      onTouch: () => unawaited(ref.read(speechControllerProvider).stop()),
-      title: name,
-      titleSemantics: switch (state) {
-        CrewState.working => l.mobile_crew_chat_header_state_working(name),
-        CrewState.needsYou => l.mobile_crew_chat_header_state_needs_you(name),
-        CrewState.offline => l.mobile_crew_chat_header_state_offline(name),
-        CrewState.idle => l.mobile_crew_chat_header_state_idle(name),
-      },
-      avatar: Crewmate(
-        seed: crewmateId,
-        look: crewmate?.look,
-        state: state,
-        size: 34,
-      ),
-      onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
-      needs: pa != null
-          ? l.mobile_inbox_attention_cards_waiting_approval
-          : null,
-      working: crewmate != null && running != null && !saysItself
-          ? (l) {
-              final live = viewRun(
-                ref.read(crewRunProvider(device))[running.id] ??
-                    const RunState(),
-                turnStateOf(running),
-                startedAt: running.startedAt == null
-                    ? null
-                    : running.startedAt! * 1000,
-              ).live;
-              return live == null
-                  ? l.mobile_agents_agent_info_working
-                  : liveWords(l, live);
-            }
-          : null,
-      below: crewmate == null
-          ? null
-          : Stack(
-              children: [
-                Center(
-                  child: ModeButton(
-                    crewmate: crewmate,
-                    onTap: () => showModeSheet(
-                      context,
-                      device: device,
-                      crewmateId: crewmateId,
-                    ),
-                  ),
-                ),
-                // Only on a phone that has a voice for the app's language.
-                if (canSpeak)
-                  Positioned(
-                    right: Space.md,
-                    top: 0,
-                    child: ReadAloudButton(
-                      on: readAloud,
-                      onChanged: (v) => _setReadAloud(v, crewmate),
-                    ),
-                  ),
-              ],
-            ),
-      banner: (_) => ColoredBox(
-        color: c.ground,
-        child: Column(
-          children: [
-            ProtocolBanner(devices: [device]),
-            if (ref.watch(crewUpdatingProvider(device)))
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Space.lg,
-                  vertical: Space.sm,
-                ),
-                child: Text(
-                  // A message held for the server says what it waits for.
-                  ref.read(outboxProvider).any((o) => o.to == key)
-                      ? l.mobile_crew_status_waits_update(device.name)
-                      : l.mobile_crew_status_updating(device.name),
-                  style: Theme.of(context).textTheme.bodySmall!
-                      .copyWith(color: c.muted),
-                ),
-              )
-            else
-              OfflineStrip(
-                device: device,
-                suffix: l.mobile_crew_chat_crewmate_chat_screen_history_shown,
-              ),
-          ],
-        ),
-      ),
-      entries: entries,
-      loading: loading,
-      error: error == null
-          ? null
-          : AsyncView<void>(
-              value: AsyncError<void>(error, StackTrace.empty),
-              data: (_) => const SizedBox.shrink(),
-              errorTitle:
-                  l.mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
-              onRetry: () =>
-                  ref.invalidate(crewmateTasksProvider((device, crewmateId))),
-            ),
-      empty: tasks.isNotEmpty || loading || error != null
-          ? null
-          : EmptyState(
-              icon: Crewmate(
-                seed: crewmateId,
-                look: crewmate?.look,
-                state: state,
-                size: 96,
-              ),
-              title: name.isEmpty
-                  ? l.mobile_crew_chat_empty_title_new
-                  : l.mobile_crew_chat_empty_title(name),
-              // Made from a chat, it already knows that conversation: one press goes on from it.
-              message: crewmate?.fromChat ?? false
-                  ? l.mobile_chat_crew_knows
-                  : l.mobile_crew_chat_empty_message,
-              action:
-                  (crewmate?.fromChat ?? false) &&
-                      canAct &&
-                      !crewmate!.isArchived
-                  ? FilledButton(
-                      onPressed: () => ref
-                          .read(outboxProvider.notifier)
-                          .add(
-                            device,
-                            prepare(
-                              Outgoing(
-                                id: newClientId(),
-                                to: key,
-                                text: l.mobile_chat_crew_go_on,
-                              ),
-                            ),
-                          ),
-                      child: Text(l.mobile_chat_crew_go_on),
-                    )
-                  : null,
-            ),
-      refusal: (r) => r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
-      footer: [
-        // The approval that matches no task of the thread.
-        if (pa != null && !canApprove)
-          Padding(
-            padding: const EdgeInsets.all(Space.md),
-            child: Text(l.mobile_chat_ask_no_approve),
-          )
-        else if (pa != null && approvalTaskId == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.md),
-            child: CrewmateApprovalBubble(
-              look: crewmate?.look,
-              approval: pa,
-              crewmateName: name,
-              onAnswer: (d) => _approve(pa, d),
-              loadInput: (pane, req) =>
-                  loadApprovalInput(ref, device, pane, req),
-              voiceAnswer: voiceOn
-                  ? (words, lang) => _byVoice(pa, words, lang)
-                  : null,
-            ),
-          ),
-        if (people?.shared ?? false)
-          PresenceRow(others: othersOf(_here, people!.me), people: people),
-        if (queued > 0)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-            child: Text(
-              l.mobile_crew_chat_composer_tasks_queued(queued),
-              style: Theme.of(context).textTheme.bodySmall!
-                  .copyWith(color: c.muted),
-            ),
-          ),
-        // A speaker, while a reply is being read.
-        SpeakingIndicator(speech: speech),
-      ],
-      composer: ComposerSpec(
-        enabled: canAct && !(crewmate?.isArchived ?? false),
-        note: canAct ? null : l.mobile_chat_view_only,
-        photos: true,
-        files: true,
-        maxPictures: maxAttachments,
-        maxFiles: maxAttachments,
-        maxFileBytes: maxImageBytes,
-        noFiles: host != null && !host.caps.contains('crew_files')
-            ? l.mobile_chat_attach_crewmate_pictures_only(device.name)
-            : null,
-        needsText: true,
-        // No strips above this thread: the read-only switch stays in sight at the largest text sizes.
-        share: .65,
-        voice: voiceOn,
-        readOnlySwitch: true,
-        onStop: running != null && canAct ? () => _cancel(running.id) : null,
-        hint: switch (crewmate?.status) {
-          'archived' => l.mobile_crew_status_composer_archived,
-          'paused' => l.mobile_crew_status_composer_paused,
-          _ => online ? null : l.mobile_crew_chat_composer_hint_offline,
-        },
-      ),
-    );
+  /// What the task under way does, in one line.
+  String Function(AppLocalizations) _workingLine(
+    WidgetRef ref,
+    CrewmateTask running,
+  ) {
+    return (l) {
+      final live = viewRun(
+        ref.read(crewRunProvider(device))[running.id] ?? const RunState(),
+        turnStateOf(running),
+        startedAt: running.startedAt == null ? null : running.startedAt! * 1000,
+      ).live;
+      return live == null
+          ? l.mobile_agents_agent_info_working
+          : liveWords(l, live);
+    };
   }
 }

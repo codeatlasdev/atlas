@@ -353,7 +353,7 @@ AgentRow crewRow(MacDevice device, CrewmateEntry m) {
 
 /// The list as it is drawn: who has no parent in it, each with its helpers, both in [compareRows] order. A family
 /// stands where its most urgent member would.
-List<(AgentRow, List<AgentRow>)> families(List<AgentRow> rows) {
+List<(AgentRow, List<AgentRow>)> familiesOf(List<AgentRow> rows) {
   final ids = {for (final r in rows) (r.device.nodeId, r.pane)};
   final children = <(String, String), List<AgentRow>>{};
   final roots = <AgentRow>[];

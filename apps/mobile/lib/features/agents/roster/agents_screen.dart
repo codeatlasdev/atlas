@@ -1,22 +1,16 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:atlas_mobile/features/agents/roster/start_agent.dart';
-import 'package:atlas_mobile/core/protocol/host_info.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
-import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_drawer.dart';
-import 'package:atlas_mobile/features/agents/roster/pins.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
-import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/agents/roster/roster_view.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
 /// Where the app opens: every agent of every paired computer. Who needs you first, then who works, then the
@@ -63,281 +57,33 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final c = AtlasColors.of(context);
-    final listed = ref.watch(crewDevicesProvider);
-    final devices = [
-      for (final d in listed.value ?? const <MacDevice>[])
-        if (d.via == null) d,
-    ];
-    final computers = [
-      for (final d in devices) ref.watch(computerAgentsProvider(d)),
-    ];
-    final projects = {
-      for (final m in computers)
-        for (final r in m.rows) ?r.project,
-    }.toList()..sort();
-    // A filter whose computer or project is gone says nothing: it is dropped.
-    final computer = devices.any((d) => d.nodeId == _computer)
-        ? _computer
-        : null;
-    final project = projects.contains(_project) ? _project : null;
-    final shown = [
-      for (final m in computers)
-        if (computer == null || m.device.nodeId == computer) m,
-    ];
-    final away = {
-      for (final m in shown)
-        if (m.away) m.device.nodeId,
-    };
-    // A crew server reached through a computer has crewmates and nothing else.
-    final servers = [
-      for (final d in listed.value ?? const <MacDevice>[])
-        if (d.via != null && (computer == null || d.via?.nodeId == computer)) d,
-    ];
-    final rows = [
-      for (final d in servers)
-        for (final m in ref.watch(crewProvider(d)).value?.crewmates ?? const [])
-          if (!m.isArchived) crewRow(d, m),
-      for (final m in shown)
-        for (final r in m.rows)
-          if (project == null ||
-              r.project == project ||
-              r.kind == AgentKind.crew)
-            r,
-    ]..sort(compareRows);
-    final query = _search.text.trim().toLowerCase();
-    final pins = ref.watch(pinsProvider);
-    final found = [
-      for (final r in rows)
-        if (query.isEmpty ||
-            [
-              rowTitle(l, r),
-              ?r.said,
-              ?r.now,
-              ?r.project,
-              r.device.name,
-            ].any((s) => s.toLowerCase().contains(query)))
-          r,
-    ];
-    // A search looks at every row; else the pinned ones are faces and not rows too.
-    final pinned = [
-      if (query.isEmpty)
-        for (final r in found)
-          if (pins.contains(rowKey(r))) r,
-    ];
-    final all = families([
-      for (final r in found)
-        if (!pinned.contains(r)) r,
-    ]);
-    // A computer whose Atlas predates the one list: its chats are not here, and an update brings them.
-    final old = [
-      for (final m in shown)
-        if (!m.away &&
-            (ref.watch(hostInfoProvider(m.device)).value?.hasOneAgent ??
-                    true) ==
-                false)
-          m.device,
-    ];
-    final live = [
-      for (final m in shown)
-        if (!m.away && !m.loading) m.device,
-    ];
-    // Nothing listed because no computer connected can list its chats: never "no agents".
-    final allOld = old.isNotEmpty && old.length == live.length;
-    final unread = [
-      for (final m in shown)
-        if (m.failed) m.device.name,
-    ];
-    final loading = !listed.hasValue || shown.any((m) => m.loading);
-
-    final children = <Widget>[
-      if (pinned.isNotEmpty)
-        _pad(
-          Wrap(
-            children: [
-              for (final r in pinned)
-                PinnedFace(
-                  r,
-                  key: ValueKey('pin-${rowKey(r)}'),
-                  away: away.contains(r.device.nodeId),
-                ),
-            ],
-          ),
-        ),
-      for (final m in shown)
-        if (m.away)
-          _pad(
-            Padding(
-              padding: const EdgeInsets.only(top: Space.sm),
-              child: Row(
-                children: [
-                  Icon(Icons.cloud_off_rounded, size: 14, color: c.warning),
-                  const SizedBox(width: Space.sm),
-                  Expanded(
-                    child: Text(
-                      m.readAt == null
-                          ? l.mobile_agents_tab_away(m.device.name)
-                          : l.mobile_agents_tab_away_since(
-                              m.device.name,
-                              agoText(l, m.readAt!.millisecondsSinceEpoch),
-                            ),
-                      style: Theme.of(context).textTheme.bodySmall!
-                          .copyWith(color: c.muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      // Connected and a read did not answer: what is listed may be old. With nothing listed the middle says it.
-      if (rows.isNotEmpty && shown.any((m) => m.failed))
-        _pad(
-          Padding(
-            padding: const EdgeInsets.only(top: Space.sm),
-            child: Row(
-              children: [
-                Icon(Icons.sync_problem_rounded, size: 14, color: c.warning),
-                const SizedBox(width: Space.sm),
-                Expanded(
-                  child: Text(
-                    l.mobile_agents_tab_not_updated,
-                    style: Theme.of(context).textTheme.bodySmall!
-                        .copyWith(color: c.muted),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _refresh(devices),
-                  child: Text(l.mobile_crew_run_retry),
-                ),
-              ],
-            ),
-          ),
-        ),
-      for (final d in rows.isEmpty && allOld ? const <MacDevice>[] : old)
-        _pad(
-          Padding(
-            padding: const EdgeInsets.only(top: Space.sm),
-            child: Text(
-              l.mobile_chat_list_update(d.name),
-              style: Theme.of(context).textTheme.bodySmall!
-                  .copyWith(color: c.muted),
-            ),
-          ),
-        ),
-    ];
-    Widget tile(AgentRow row, [Widget? trailing]) => AgentRowTile(
-      row,
-      key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
-      away: away.contains(row.device.nodeId),
-      showProject: projects.length > 1 && project == null,
-      trailing: trailing,
+    final query = _search.text.trim();
+    final v = RosterView.watch(
+      ref,
+      l,
+      computer: _computer,
+      project: _project,
+      query: query.toLowerCase(),
     );
-    for (final family in all) {
-      final (row, helpers) = family;
-      if (helpers.isEmpty) {
-        children.add(tile(row));
-        continue;
-      }
-      final key = rowKey(row);
-      final waiting = helpers.any((h) => h.group == AgentGroup.needsYou);
-      // Folded, unless one of them waits for the person or the search found it.
-      final open = query.isNotEmpty || (_open[key] ?? waiting);
-      children.add(
-        tile(
-          row,
-          _Fold(
-            helpers,
-            open: open,
-            onTap: () => setState(() => _open[key] = !open),
-          ),
-        ),
-      );
-      if (open) {
-        children.addAll([
-          for (final helper in helpers)
-            Padding(
-              padding: const EdgeInsets.only(left: Space.xxl),
-              child: tile(helper),
-            ),
-        ]);
-      }
-    }
-    if (query.isNotEmpty && found.isEmpty && rows.isNotEmpty) {
-      children.add(
-        _pad(
-          Padding(
-            padding: const EdgeInsets.only(top: Space.xl),
-            child: Text(
-              l.mobile_agents_tab_no_match(_search.text.trim()),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium!
-                  .copyWith(color: c.muted),
-            ),
-          ),
-        ),
-      );
-    }
-    final Widget? state = rows.isNotEmpty
+    final Widget? state = v.rows.isNotEmpty
         ? null
-        : loading
+        : v.loading
         ? const ListSkeleton()
-        : devices.isEmpty
-        ? EmptyState(
-            title: l.mobile_agents_tab_no_computer,
-            message: l.mobile_agents_tab_pair_first,
-            action: FilledButton(
-              onPressed: () => context.push('/pair'),
-              child: Text(l.mobile_chat_list_pair),
-            ),
-          )
-        : unread.isNotEmpty
-        ? EmptyState(
-            title: l.mobile_agents_tab_not_updated,
-            message: listAnd(l, unread),
-            action: FilledButton(
-              onPressed: () => _refresh(devices),
-              child: Text(l.mobile_crew_run_retry),
-            ),
-          )
-        : allOld
-        ? EmptyState(
-            title: l.mobile_chat_list_update_title,
-            message: [for (final d in old) l.mobile_chat_list_update(d.name)]
-                .join('\n'),
-            action: FilledButton(
-              onPressed: () => startAgent(context, live),
-              child: Text(l.mobile_chat_start_title),
-            ),
-          )
-        : EmptyState(
-            title: live.isEmpty
-                ? l.mobile_chat_list_unreachable(
-                    listAnd(l, [for (final d in devices) d.name]),
-                  )
-                : l.mobile_agents_agent_hub_screen_no_agents_yet,
-            message: live.isEmpty
-                ? l.mobile_chat_list_unreachable_message
-                : l.mobile_chat_list_none_running(
-                    listAnd(l, [for (final d in live) d.name]),
-                  ),
-            action: FilledButton(
-              onPressed: live.isEmpty
-                  ? () => _refresh(devices)
-                  : () => startAgent(context, live),
-              child: Text(
-                live.isEmpty
-                    ? l.mobile_crew_run_retry
-                    : l.mobile_chat_start_title,
-              ),
-            ),
-          );
+        : RosterEmpty(v, onRetry: () => _refresh(v.devices));
+    final children = <Widget>[
+      ...rosterNotices(context, v, onRetry: () => _refresh(v.devices)),
+      ..._families(v, searching: query.isNotEmpty),
+      if (query.isNotEmpty && v.found.isEmpty && v.rows.isNotEmpty)
+        NoMatch(query),
+    ];
     return Scaffold(
       drawer: AgentsDrawer(
-        computers: {for (final d in devices) d.nodeId: d.name},
-        computer: computer,
-        onComputer: (v) => setState(() => _computer = v),
-        projects: projects,
-        project: project,
-        onProject: (v) => setState(() => _project = v),
+        computers: {for (final d in v.devices) d.nodeId: d.name},
+        computer: v.computer,
+        onComputer: (d) => setState(() => _computer = d),
+        projects: v.projects,
+        project: v.project,
+        onProject: (p) => setState(() => _project = p),
       ),
       body: SafeArea(
         child: Column(
@@ -346,7 +92,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
             Expanded(
               child: RefreshIndicator(
                 color: c.accent,
-                onRefresh: () => _refresh(devices),
+                onRefresh: () => _refresh(v.devices),
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
                   keyboardDismissBehavior:
@@ -359,32 +105,10 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                 ),
               ),
             ),
-            _pad(
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Space.sm),
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (v) {
-                    // @ is "start a chat", not a word to look for.
-                    if (v == '@' && live.isNotEmpty) {
-                      _search.clear();
-                      FocusScope.of(context).unfocus();
-                      startAgent(context, live);
-                    }
-                    setState(() {});
-                  },
-                  decoration: InputDecoration(
-                    hintText: l.mobile_agents_tab_search,
-                    hintMaxLines: 2,
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(28),
-                      borderSide: BorderSide(color: c.border),
-                    ),
-                  ),
-                ),
-              ),
+            RosterSearch(
+              controller: _search,
+              live: v.live,
+              onChanged: () => setState(() {}),
             ),
           ],
         ),
@@ -392,13 +116,47 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     );
   }
 
-  static Widget _pad(Widget child) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-    child: child,
-  );
+  /// Each agent's row, its helpers under it.
+  List<Widget> _families(RosterView v, {required bool searching}) {
+    Widget tile(AgentRow row, [Widget? trailing]) => AgentRowTile(
+      row,
+      key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
+      away: v.away.contains(row.device.nodeId),
+      showProject: v.projects.length > 1 && v.project == null,
+      trailing: trailing,
+    );
+    return [
+      for (final (row, helpers) in v.families)
+        if (helpers.isEmpty)
+          tile(row)
+        else ...[
+          tile(
+            row,
+            _Fold(
+              helpers,
+              open: _isOpen(row, helpers, searching),
+              onTap: () => setState(
+                () => _open[rowKey(row)] = !_isOpen(row, helpers, searching),
+              ),
+            ),
+          ),
+          if (_isOpen(row, helpers, searching))
+            for (final helper in helpers)
+              Padding(
+                padding: const EdgeInsets.only(left: Space.xxl),
+                child: tile(helper),
+              ),
+        ],
+    ];
+  }
+
+  /// Folded, unless one of them waits for the person or a search found it.
+  bool _isOpen(AgentRow row, List<AgentRow> helpers, bool searching) =>
+      searching ||
+      (_open[rowKey(row)] ??
+          helpers.any((h) => h.group == AgentGroup.needsYou));
 }
 
-/// How many agents this one started, which opens them. Said in full to a screen reader and on a long press.
 class _Fold extends StatelessWidget {
   const _Fold(this.helpers, {required this.open, required this.onTap});
   final List<AgentRow> helpers;

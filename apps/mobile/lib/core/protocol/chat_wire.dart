@@ -304,6 +304,36 @@ class ChatThreadState {
     return t;
   }();
 
+  /// What the person said: the turn's prompt, else a line inside it.
+  void _said(Map<String, dynamic> line, Map prompt, String turnId, int at) {
+    final said = Said(
+      '${prompt['client_id'] ?? ''}',
+      prompt['text'] as String? ?? '',
+      steer: prompt['steer'] == true,
+      pictures: [
+        for (final p in (line['pictures'] as List?) ?? const [])
+          if (p is Map && p['hash'] != null) '${p['hash']}',
+      ],
+    );
+    final t = _turn(turnId, at);
+    if (t.prompt == null && !said.steer && t.run.items.isEmpty) {
+      t.prompt = said;
+    } else {
+      t.run = t.run.copyWith(
+        items: [
+          ...t.run.items,
+          NoticeItem(
+            code: saidNotice,
+            params: {'id': said.clientId, 'text': said.text},
+            seq: t.run.seq,
+            at: at,
+          ),
+        ],
+        rich: true,
+      );
+    }
+  }
+
   /// [line] applied. False when lines are missing before it: the caller reads `chat_since` from [seq].
   bool apply(Map<String, dynamic> line) {
     if (line['ev'] == 'chat_text') return _text(line);
@@ -327,35 +357,7 @@ class ChatThreadState {
     };
     final type = event['type'];
     final turnId = line['turn'] as String? ?? '';
-    final prompt = line['prompt'];
-    if (prompt is Map) {
-      final said = Said(
-        '${prompt['client_id'] ?? ''}',
-        prompt['text'] as String? ?? '',
-        steer: prompt['steer'] == true,
-        pictures: [
-          for (final p in (line['pictures'] as List?) ?? const [])
-            if (p is Map && p['hash'] != null) '${p['hash']}',
-        ],
-      );
-      final t = _turn(turnId, at);
-      if (t.prompt == null && !said.steer && t.run.items.isEmpty) {
-        t.prompt = said;
-      } else {
-        t.run = t.run.copyWith(
-          items: [
-            ...t.run.items,
-            NoticeItem(
-              code: saidNotice,
-              params: {'id': said.clientId, 'text': said.text},
-              seq: t.run.seq,
-              at: at,
-            ),
-          ],
-          rich: true,
-        );
-      }
-    }
+    if (line['prompt'] case final Map prompt) _said(line, prompt, turnId, at);
     final ask = line['ask'];
     if (ask is Map) {
       final card = ChatAsk.fromJson(ask.cast());

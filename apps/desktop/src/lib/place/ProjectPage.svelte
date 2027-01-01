@@ -21,7 +21,6 @@
 		MessageSquare,
 		Network,
 		UserPlus,
-		X,
 	} from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
@@ -29,8 +28,7 @@
 	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import AddMenu from "#lib/place/AddMenu.svelte";
 	import { peopleOf } from "#lib/place/people.ts";
-	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
-	import { hostingPlaces } from "#lib/place/places.ts";
+	import FirstCrewmate, { inviteDismissed } from "#lib/place/FirstCrewmate.svelte";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { runOn } from "#lib/computers/runOn.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -265,19 +263,7 @@
 	});
 	const people = $derived(peopleOf(serverKeys, team.groups));
 
-	const DISMISSED = "atlas.place.inviteDismissed";
-	let dismissed = $state(localStorage.getItem(DISMISSED) === "1");
-	function dismiss() {
-		localStorage.setItem(DISMISSED, "1");
-		dismissed = true;
-	}
-	/** On this computer when it can host one, else on the first server that can; with neither, a server comes first. */
-	async function firstCrewmate() {
-		const [first] = await hostingPlaces();
-		if (!first) return crewOnboarding.openAt("connect");
-		if (project)
-			await recruit.start({ hostKey: first.id, project: { name: project.name, path: project.root } });
-	}
+	let dismissed = $state(inviteDismissed());
 	const addCrewmate = () =>
 		project && void recruit.start({ project: { name: project.name, path: project.root } });
 </script>
@@ -459,16 +445,7 @@
 
 					<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
 					{#if crew.settled && !anyCrew && !dismissed}
-						<aside class="invite">
-							<FaceMark seed="nami" state="idle" size={28} />
-							<p>{m.place_invite_body()}</p>
-							<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
-								{m.crew_workspace_sidebar_header_new_crewmate()}
-							</Button>
-							<button class="dismiss" aria-label={m.common_action_close()} onclick={dismiss}>
-								<X size={14} />
-							</button>
-						</aside>
+						<FirstCrewmate {project} ondismiss={() => (dismissed = true)} />
 					{/if}
 
 					{#if rows.next.length}
@@ -619,22 +596,6 @@
 		background: var(--ca-brand-fill);
 		color: var(--ca-brand-contrast);
 	}
-	.invite {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		padding: 8px 10px;
-		border-radius: 12px;
-		border: 0.5px solid var(--ca-outline-subtle);
-	}
-	.invite p {
-		flex: 1;
-		min-width: 0;
-		margin: 0;
-		font-size: 12.5px;
-		color: var(--ca-text-secondary);
-	}
-	.dismiss,
 	.more {
 		display: inline-flex;
 		flex: none;
@@ -647,7 +608,6 @@
 		background: none;
 		color: var(--ca-text-secondary);
 	}
-	.dismiss:hover,
 	.more:hover {
 		background: var(--ca-action-hover);
 		color: var(--ca-text-primary);

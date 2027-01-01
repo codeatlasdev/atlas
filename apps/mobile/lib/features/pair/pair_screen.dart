@@ -241,34 +241,42 @@ class _PairScreenState extends ConsumerState<PairScreen> {
       child: Scaffold(
         backgroundColor: live ? Colors.black : null,
         extendBodyBehindAppBar: live,
-        appBar: AppBar(
-          // Shrinks before it cuts: a long translation beside the back button and Paste.
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(context.l10n.mobile_pairing_pair_screen_pair_computer),
-          ),
-          backgroundColor: live ? Colors.transparent : null,
-          foregroundColor: live ? Colors.white : null,
-          actions: [
-            // No camera (a simulator) or the code is on screen elsewhere: paste the link
-            // printed under the QR.
-            if (barPaste && isNarrow(context))
-              IconButton(
-                tooltip: context.l10n.mobile_pairing_pair_screen_paste_link,
-                icon: const Icon(Icons.content_paste_rounded),
-                onPressed: _paste,
-              )
-            else if (barPaste)
-              TextButton.icon(
-                style: live
-                    ? TextButton.styleFrom(foregroundColor: Colors.white)
-                    : null,
-                icon: const Icon(Icons.content_paste_rounded, size: 18),
-                label: Text(context.l10n.mobile_pairing_pair_screen_paste_link),
-                onPressed: _paste,
+        // "Connected" is the whole screen.
+        appBar: st.status == PairStatus.success
+            ? null
+            : AppBar(
+                // Shrinks before it cuts: a long translation beside the back button and Paste.
+                title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    context.l10n.mobile_pairing_pair_screen_pair_computer,
+                  ),
+                ),
+                backgroundColor: live ? Colors.transparent : null,
+                foregroundColor: live ? Colors.white : null,
+                actions: [
+                  // No camera (a simulator) or the code is on screen elsewhere: paste the link
+                  // printed under the QR.
+                  if (barPaste && isNarrow(context))
+                    IconButton(
+                      tooltip:
+                          context.l10n.mobile_pairing_pair_screen_paste_link,
+                      icon: const Icon(Icons.content_paste_rounded),
+                      onPressed: _paste,
+                    )
+                  else if (barPaste)
+                    TextButton.icon(
+                      style: live
+                          ? TextButton.styleFrom(foregroundColor: Colors.white)
+                          : null,
+                      icon: const Icon(Icons.content_paste_rounded, size: 18),
+                      label: Text(
+                        context.l10n.mobile_pairing_pair_screen_paste_link,
+                      ),
+                      onPressed: _paste,
+                    ),
+                ],
               ),
-          ],
-        ),
         body: AnimatedSwitcher(
           duration: Motion.slow,
           child: switch (st.status) {

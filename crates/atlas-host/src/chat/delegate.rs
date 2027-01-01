@@ -42,8 +42,15 @@ impl Inner {
             RunEvent::Message {
                 parent: None, text, ..
             } => self.record.last = Some(clip_last(text).into()),
-            RunEvent::Retrying { why, .. } => {
+            RunEvent::Retrying {
+                why,
+                delay_ms,
+                resets_at,
+                ..
+            } => {
                 if let Some(d) = &mut self.record.delegation {
+                    d.limit_long =
+                        why == "usage_limit" || resets_at.is_some() || *delay_ms >= LONG_WAIT_MS;
                     d.limit = Some(why.clone());
                 }
                 return;
@@ -56,6 +63,9 @@ impl Inner {
         }
     }
 }
+
+/// A provider wait of this long is news to the agent that asked; a shorter one passes by itself.
+const LONG_WAIT_MS: u64 = 60_000;
 
 /// What makes a chat a helper.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -83,6 +93,12 @@ pub(crate) struct Delegation {
     /// The provider limit it waits out now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<String>,
+    /// That wait is long (a usage limit, a reset time, a minute or more): the parent's model is told, once a turn.
+    #[serde(default)]
+    limit_long: bool,
+    /// The turn whose long wait the parent was told of.
+    #[serde(default)]
+    warned: u32,
     /// The last state the parent's thread was given.
     #[serde(default)]
     told: String,
@@ -357,6 +373,11 @@ fn words(name: &str, agent: &str, state: ItemState, result: Option<&str>) -> Str
             "Your helper {name} ({agent}) failed: {}",
             result.unwrap_or("no reason was given")
         ),
+        ItemState::Waiting => format!(
+            "Your helper {name} ({agent}) is waiting at its provider's limit ({}). It goes on by itself; stop it if you \
+             cannot wait.",
+            result.unwrap_or("no reason was given")
+        ),
         _ => format!("Your helper {name} ({agent}) was stopped."),
     }
 }
@@ -408,22 +429,28 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
         show(hub, &record, &d, &name, (state, result.clone()));
     }
     let report = ended && d.ends > d.reported && !d.delivered;
-    if report {
+    let warn =
+        state == ItemState::Waiting && d.limit.is_some() && d.limit_long && d.warned <= d.ends;
+    if report || warn {
         let text = words(&name, &record.agent, state, result.as_deref());
-        let id = format!("delegate-{conversation}-{}", d.ends);
+        let waits = if warn { "-waiting" } else { "" };
+        let id = format!("delegate-{conversation}-{}{waits}", d.ends);
         if let Err(e) = crate::mail::report(hub, (key, name), &d.parent, &id, &text) {
             // i18n-ignore: log
             eprintln!("atlas chat {conversation}: cannot report to the parent: {e}");
             return;
         }
     }
-    if !news && !report {
+    if !news && !report && !warn {
         return;
     }
     if let Ok(helper) = chat(hub, conversation) {
         helper.with(hub, |inner, cx, _| {
             if let Some(now) = &mut inner.record.delegation {
                 now.told = told;
+                if warn {
+                    now.warned = d.ends + 1;
+                }
                 if report {
                     now.reported = d.ends;
                     now.delivered = state == ItemState::Done;

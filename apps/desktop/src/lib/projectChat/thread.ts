@@ -439,13 +439,16 @@ export function questionsOf(ask: Ask): AskQuestion[] {
 	const by = new Map<string, AskQuestion>();
 	for (const el of doc.querySelectorAll<HTMLInputElement>("input[name], select[name], textarea[name]")) {
 		if (el.type === "hidden") continue;
+		// A choice's label names the choice; what is asked is its group's legend.
+		const choice = el.type === "radio" || el.type === "checkbox";
+		const asked = choice ? el.closest("fieldset")?.querySelector("legend") : el.closest("label");
 		const q = by.get(el.name) ?? {
 			id: el.name,
-			question: el.closest("label")?.textContent?.trim() || el.name,
+			question: asked?.textContent?.trim() || el.name,
 			options: [],
 		};
 		by.set(el.name, q);
-		if (el.type === "radio" || el.type === "checkbox") q.options!.push({ label: el.value });
+		if (choice) q.options!.push({ label: el.value });
 		for (const o of el.querySelectorAll("option")) q.options!.push({ label: o.value });
 	}
 	return [...by.values()];

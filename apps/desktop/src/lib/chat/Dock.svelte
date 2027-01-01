@@ -290,7 +290,7 @@
 									...(o.description ? { detail: o.description } : {}),
 								})),
 							}}
-							boxed={{ takes, write: head.options_only ? undefined : back }}
+							boxed={{ takes }}
 							initial={picked[at.id]}
 							onpick={head.locked ? undefined : (k) => choose([k])}
 							onpickmany={head.locked ? undefined : choose}

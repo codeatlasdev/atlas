@@ -24,7 +24,6 @@
 	"chat_decision_delete_all": "Delete {target} and everything in it?",
 	"chat_decision_delete_many": "Delete {count} items?",
 	"chat_decision_edit": "Edit {file}?",
-	"chat_decision_else": "Something else: write it below",
 	"chat_decision_every": "Replaces every occurrence, not only this one.",
 	"chat_decision_force": "Force-push your commits?",
 	"chat_decision_force_branch": "Force-push {branch} to {remote}?",

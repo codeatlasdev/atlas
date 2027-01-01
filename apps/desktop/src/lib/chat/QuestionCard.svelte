@@ -33,8 +33,8 @@
 		/** For a question that takes several options. */
 		onpickmany?: ((keys: string[]) => void) | undefined;
 		actions?: Snippet | undefined;
-		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there. */
-		boxed?: { takes: (e: KeyboardEvent) => boolean; write?: (() => void) | undefined } | undefined;
+		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there, and the box says so. */
+		boxed?: { takes: (e: KeyboardEvent) => boolean } | undefined;
 		/** What was chosen before, when the person goes back to it. */
 		initial?: string[] | undefined;
 	} = $props();
@@ -123,9 +123,7 @@
 					</li>
 				{/each}
 			</ol>
-			{#if boxed?.write}
-				<button type="button" class="else" onclick={boxed.write}>{m.chat_decision_else()}</button>
-			{:else if onpick && !boxed}
+			{#if onpick && !boxed}
 				<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
 			{/if}
 			{#if several}
@@ -206,10 +204,6 @@
 		font-family: var(--mono);
 		font-size: 11px;
 		opacity: 0.7;
-	}
-	button.else {
-		border-style: dashed;
-		color: var(--ca-text-secondary);
 	}
 	p {
 		margin: 0;

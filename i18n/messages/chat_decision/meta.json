@@ -10,7 +10,6 @@
 	"chat_decision_delete_all": "Title: recursive deletion",
 	"chat_decision_delete_many": "Title: several deletions; count is 2 or more (i18n-allow pt-zero: only for 2+, ApprovalCard.titleOf)",
 	"chat_decision_edit": "Title: a file edit",
-	"chat_decision_else": "Last row of a question card",
 	"chat_decision_every": "Note above the diff of an edit",
 	"chat_decision_force": "Title: forced git push",
 	"chat_decision_force_branch": "Title: forced git push of a branch",

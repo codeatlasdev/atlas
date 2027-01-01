@@ -24,7 +24,6 @@
 	"chat_decision_delete_all": "Excluir {target} e tudo o que há dentro?",
 	"chat_decision_delete_many": "Excluir {count} itens?",
 	"chat_decision_edit": "Editar {file}?",
-	"chat_decision_else": "Outra coisa: escreva abaixo",
 	"chat_decision_every": "Substitui todas as ocorrências, não só esta.",
 	"chat_decision_force": "Forçar o envio dos seus commits?",
 	"chat_decision_force_branch": "Forçar o envio de {branch} para {remote}?",

@@ -525,8 +525,9 @@ function blocksOf(
 		if (i.kind === "message") {
 			if (i.text) out.push({ kind: "message", key: `m:${i.id}`, item: i });
 		} else if (i.kind === "said") {
-			const sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
-			out.push({ kind: "sent", key: `s:${i.id}`, sent, joined: true });
+			const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
+			if (i.state) sent.state = i.state;
+			out.push({ kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) });
 		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });

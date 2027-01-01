@@ -122,6 +122,8 @@ export abstract class ConversationThread {
 	protected unconfirmed = new Set<string>();
 	/** The pictures of the queued messages, by client id. */
 	protected queuedImages = new Map<string, WireImage[]>();
+	/** Words for a helper that its model has not had: what became of them changes their line. */
+	#unheard = new Map<string, { turn: string; event: Line["event"] }>();
 	#order: string[] = [];
 	/** Lines applied per turn: the fold numbers a turn's own lines, the wire numbers the conversation's. */
 	#local = new Map<string, number>();
@@ -145,6 +147,7 @@ export abstract class ConversationThread {
 		this.inputs.clear();
 		this.#asked.clear();
 		this.#askTurn.clear();
+		this.#unheard.clear();
 		this.cursor = { gen, seq: 0 };
 	}
 
@@ -175,7 +178,7 @@ export abstract class ConversationThread {
 		const event = o.event as Raw;
 		if (event.type === "notice" && this.#notice(o, line)) return;
 		const prompt = o.prompt as
-			{ client_id: string; text: string; steer?: boolean; parent?: string } | undefined;
+			{ client_id: string; text: string; steer?: boolean; parent?: string; held?: boolean } | undefined;
 		// Words said to a helper stand in the turn that started it, whichever turn runs now.
 		if (prompt?.parent) {
 			const by = this.thread.turns.find((t) =>
@@ -196,6 +199,10 @@ export abstract class ConversationThread {
 					images,
 					...to,
 				};
+				if (prompt.held) {
+					this.#unheard.set(prompt.client_id, { turn, event: line.event });
+					line.event = { ...line.event, state: "queued" };
+				}
 			} else this.#prompt(turn, prompt, o.pictures, line.ts);
 			if (o.terminal) this.patch(turn, { terminal: true });
 		}
@@ -227,6 +234,14 @@ export abstract class ConversationThread {
 			code: string;
 			params?: Record<string, string>;
 		};
+		const told = code === "message" ? this.#unheard.get(params.id!) : undefined;
+		if (told) {
+			this.#unheard.delete(params.id!);
+			line.turn = told.turn;
+			line.event =
+				params.state === "read" ? told.event : ({ ...told.event, state: "unknown" } as Line["event"]);
+			return false;
+		}
 		if (code === "message") this.said(params.id!, params.state!);
 		else if (code === "queue") this.applyQueue(o.queue as Parameters<typeof this.applyQueue>[0]);
 		else if (code === "options") this.options = listed(o.options as Options);

@@ -539,6 +539,32 @@ test("words on a running helper's page go to that helper and stand in its thread
 	expect([...target.querySelectorAll(".sent .bubble")].map((b) => b.textContent)).toEqual(["go"]);
 });
 
+test("words a helper's model has not had say they wait, then that it got them, in the same place", async () => {
+	capabilities = { helpers: "direct", steer: true };
+	told = () => ({ state: "accepted", held: true });
+	await open(helperTurn);
+	const { pane, write, press } = helperPage();
+	write("use the old parser");
+	press("Enter");
+	await until(() => messages().length, "the command");
+	const { client_id, text } = messages()[0][1];
+	const conversation = `tab${n}`;
+	const push = (seq, event, extra) =>
+		liveChat(conversation).conversation.push(line(seq, "t", event, { conversation, ...extra }));
+	push(
+		6,
+		{ type: "notice", code: "told", params: { helper: "k" } },
+		{ prompt: { client_id, text, steer: true, parent: "k", held: true } },
+	);
+	await until(() => pane.querySelector('.sent [data-state="queued"]'), "it waits");
+	expect(pane.querySelector(".sent [data-receipt]")).toBeNull();
+	expect(pane.querySelector('[role="status"]')?.textContent ?? "").not.toContain("no confirmation");
+	push(7, { type: "notice", code: "message", params: { id: client_id, state: "read" } });
+	await until(() => pane.querySelector('.sent [data-receipt="joined"]'), "it was read");
+	expect(pane.querySelectorAll(".sent [data-state]")).toHaveLength(0);
+	expect([...pane.querySelectorAll(".sent .bubble")].filter((b) => b.textContent === text)).toHaveLength(1);
+});
+
 test("a helper that is over refuses: the words stay, and go through the main agent", async () => {
 	capabilities = { helpers: "direct", steer: true };
 	told = () => {

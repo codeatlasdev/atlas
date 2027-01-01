@@ -12,7 +12,6 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/home/home_skeleton.dart';
@@ -340,20 +339,10 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                   ),
                 )
               else if (list.isEmpty)
-                const SliverFillRemaining(
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: kFloatingBarScrollPad),
-                    child: HomeNoProjects(),
-                  ),
-                )
+                const SliverFillRemaining(child: HomeNoProjects())
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    0,
-                    Space.xs,
-                    0,
-                    Space.xxl + kFloatingBarScrollPad,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(0, Space.xs, 0, Space.xxl),
                   sliver: SliverList.list(
                     children: _rows(list, agentsOf, flagged),
                   ),

@@ -10,6 +10,7 @@
 	import ServerCard from "#lib/computers/ServerCard.svelte";
 	import { followHosts, loadHosts } from "#lib/computers/sshHosts.svelte.ts";
 	import ServerConnect from "#lib/place/ServerConnect.svelte";
+	import Grow from "#lib/place/Grow.svelte";
 	import MyComputers, { page as mine } from "#lib/place/MyComputers.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
@@ -83,6 +84,7 @@
 					{/if}
 				{/snippet}
 			</MyComputers>
+			<Grow servers={servers.length} />
 		</div>
 	</div>
 </section>

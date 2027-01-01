@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/chat/approval_title.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
@@ -60,7 +61,7 @@ class NeedsYouCard extends StatelessWidget {
     // inside it. The InkWell's own tap node is dropped so the card is not announced twice.
     final l = context.l10n;
     final label = pa != null
-        ? '${entry.crewmate.name}: ${pa.toolName == null ? l.mobile_crew_approval_wants_to_run_unknown : l.mobile_crew_approval_wants_to_run(pa.toolName!)}'
+        ? '${entry.crewmate.name}: ${approvalTitle(l, pa.toolName, pa.toolInput)}'
         : context.l10n.mobile_crew_list_needs_you_card_needs(
             entry.crewmate.name,
           );

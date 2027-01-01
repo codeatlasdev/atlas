@@ -253,7 +253,7 @@
 		flex: none;
 		border-radius: 50%;
 		border: 1.5px solid var(--ca-text-disabled);
-		background: var(--ca-surface-raised, var(--ca-bg-default));
+		background: var(--ca-surface-raised, var(--ca-surface-base));
 		z-index: 1;
 	}
 	.st.on .dot {

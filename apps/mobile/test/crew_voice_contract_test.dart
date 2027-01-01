@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 
@@ -106,7 +106,7 @@ void main() {
       late _VoiceHost host;
       await t.pumpWidget(
         demoWrap(
-          const CrewmateChatScreen(device: mac, crewmateId: 'crewmate-1'),
+          ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'),
           [mac],
           overrides: <Override>[
             dictationProvider.overrideWithValue(fake),

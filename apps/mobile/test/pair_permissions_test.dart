@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +17,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/pair/pair_screen.dart';
 
 import 'support/fake_permissions.dart';
@@ -130,7 +133,12 @@ Future<_Rig> _pump(
           return (computer ?? _Computer.new)();
         }),
       ],
-      child: MaterialApp.router(theme: atlasTheme(), routerConfig: router),
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: atlasTheme(),
+        builder: atlasGround,
+        routerConfig: router,
+      ),
     ),
   );
   await t.tap(find.text('open pair'));
@@ -163,7 +171,65 @@ Future<void> _settle(WidgetTester t) async {
 
 final _scannerView = find.byKey(const ValueKey('scanner'));
 
+Future<void> _fonts() async {
+  final root =
+      [
+        Platform.environment['FLUTTER_ROOT'],
+        '/opt/homebrew/share/flutter',
+        '/usr/local/share/flutter',
+        '${Platform.environment['HOME']}/.flutter',
+      ].nonNulls.firstWhere(
+        (c) => Directory('$c/bin/cache/artifacts/material_fonts').existsSync(),
+        orElse: () => '',
+      );
+  if (root.isEmpty) return;
+  Future<void> load(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    for (final file in files) {
+      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
+          .readAsBytesSync();
+      loader.addFont(Future.value(bytes.buffer.asByteData()));
+    }
+    await loader.load();
+  }
+
+  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
+  // Also for the styles that name no family.
+  for (final family in [
+    'Roboto',
+    'Menlo',
+    'FlutterTest',
+    'Ahem',
+    'monospace',
+  ]) {
+    await load(family, [
+      'Roboto-Regular.ttf',
+      'Roboto-Medium.ttf',
+      'Roboto-Bold.ttf',
+    ]);
+  }
+}
+
 void main() {
+  _test('golden: connected', (t) async {
+    await t.runAsync(_fonts);
+    await _pump(t, FakePermissions());
+    t.widget<TextButton>(_scannerView).onPressed!();
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    // The burst is over, the moment is not.
+    for (var i = 0; i < 7; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Connected'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/pair_connected.png'),
+    );
+    await t.pump(const Duration(seconds: 2));
+  });
+
   group('camera', () {
     _test('granted: the scanner is the screen, nothing is asked', (t) async {
       final rig = await _pump(t, FakePermissions());
@@ -382,7 +448,7 @@ void main() {
 
       expect(rig.perms.requested, [AtlasPermission.localNetwork]);
       expect(rig.dials, 1);
-      expect(find.text('Paired'), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
     });
 
     _test(
@@ -401,7 +467,7 @@ void main() {
 
         expect(rig.perms.requested, isEmpty);
         expect(rig.dials, 1);
-        expect(find.text('Paired'), findsOneWidget);
+        expect(find.text('Connected'), findsOneWidget);
       },
     );
 
@@ -448,7 +514,7 @@ void main() {
       final rig = await _pump(t, perms);
       t.widget<TextButton>(_scannerView).onPressed!();
       await _settle(t);
-      expect(find.text('Paired'), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
       return rig;
     }
 
@@ -462,7 +528,8 @@ void main() {
       final rig = await paired(t, notAsked());
       expect(rig.perms.requested, isEmpty, reason: 'not while pairing');
 
-      await t.tap(find.text('Open'));
+      // "Connected" leaves by itself.
+      await t.pump(const Duration(seconds: 1));
       await _settle(t);
       expect(find.text('Get notified when you are away'), findsOneWidget);
       expect(find.textContaining('even when Atlas is closed'), findsOneWidget);
@@ -471,7 +538,7 @@ void main() {
       await t.tap(find.text('Continue'));
       await _settle(t);
       expect(rig.perms.requested, [AtlasPermission.notifications]);
-      expect(find.text('Paired'), findsNothing, reason: 'the screen closed');
+      expect(find.text('Connected'), findsNothing, reason: 'the screen closed');
     });
 
     _test(
@@ -479,19 +546,21 @@ void main() {
       (t) async {
         final perms = notAsked();
         final rig = await paired(t, perms);
-        await t.tap(find.text('Open'));
+        // "Connected" leaves by itself.
+        await t.pump(const Duration(seconds: 1));
         await _settle(t);
         await t.tap(find.text('Not now'));
         await _settle(t);
         expect(rig.perms.requested, isEmpty);
-        expect(find.text('Paired'), findsNothing);
+        expect(find.text('Connected'), findsNothing);
 
         // Pairing a second computer: the person already said not now.
         await t.tap(find.text('open pair'));
         await _settle(t);
         t.widget<TextButton>(_scannerView).onPressed!();
         await _settle(t);
-        await t.tap(find.text('Open'));
+        // "Connected" leaves by itself.
+        await t.pump(const Duration(seconds: 1));
         await _settle(t);
         expect(find.text('Get notified when you are away'), findsNothing);
       },
@@ -509,7 +578,8 @@ void main() {
             t,
             FakePermissions(states: {AtlasPermission.notifications: state}),
           );
-          await t.tap(find.text('Open'));
+          // "Connected" leaves by itself.
+          await t.pump(const Duration(seconds: 1));
           await _settle(t);
           expect(
             find.text('Get notified when you are away'),
@@ -517,7 +587,7 @@ void main() {
             reason: '$state',
           );
           expect(rig.perms.requested, isEmpty, reason: '$state');
-          expect(find.text('Paired'), findsNothing, reason: '$state');
+          expect(find.text('Connected'), findsNothing, reason: '$state');
         }
       },
     );

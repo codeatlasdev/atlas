@@ -92,7 +92,7 @@
 	.note {
 		margin: 4px 0 0;
 		font-size: 11px;
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 	.pr {
 		list-style: none;

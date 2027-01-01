@@ -285,6 +285,56 @@ html.ground-holes .space-wash {
 	transition: background var(--dur-slow) var(--ease);
 }
 
+/* The ground of every screen: the land of the Atlas mark as contour lines, and a light in the theme's color from the top.
+   Still, painted once, under the content and under no text's own surface. `data-ground` is for a screen that paints its
+   own background; terminals and editors stay plain. */
+.content,
+[data-ground] {
+	isolation: isolate;
+}
+:is(.content, .ground, [data-ground])::before,
+:is(.content, .ground, [data-ground])::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+}
+:is(.content, .ground, [data-ground])::before {
+	/* The tint is in the color, not in `opacity`: the contrast audit reads the color. */
+	background: color-mix(in oklab, var(--ca-brand-main) 13%, transparent);
+	mask:
+		url("#lib/assets/contours.svg") center / cover no-repeat,
+		linear-gradient(200deg, #000 5%, rgb(0 0 0 / 0.35) 55%, rgb(0 0 0 / 0.2));
+	mask-composite: intersect;
+}
+:is(.content, .ground, [data-ground])::after {
+	background:
+		radial-gradient(
+			70% 55% at 88% -8%,
+			color-mix(in oklab, var(--ca-brand-main) 15%, transparent),
+			transparent 75%
+		),
+		radial-gradient(
+			55% 45% at 8% 108%,
+			color-mix(in oklab, var(--ca-brand-main) 9%, transparent),
+			transparent 75%
+		);
+}
+.ground {
+	display: none;
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+html.ground-holes .ground {
+	display: block;
+	background: var(--ca-surface-base);
+}
+html.ground-holes .content::before,
+html.ground-holes .content::after {
+	display: none;
+}
 /* The page area. Space switches are a full-width pager inside it (routes/(app)/SpacePager.svelte,
    lib/shell/pager.ts): layers slide, nothing fades or remounts. `.space-view` itself only moves
    for the Back/Forward nudge (gestures.ts writes `transform`; releasing clears it and it springs back). */
@@ -382,7 +432,7 @@ html.ground-holes .space-wash {
 		font-style: normal;
 		font-weight: var(--ca-font-weight-regular);
 		line-height: var(--ca-line-height-body);
-		letter-spacing: var(--ca-text-body-tracking, normal);
+		letter-spacing: normal;
 		text-transform: none;
 		text-align: start;
 		text-indent: 0;
@@ -575,11 +625,14 @@ html[data-resting] *::after {
 .ca-floating {
 	--ca-radius-lg: 14px;
 }
-.ca-btn--outlined:not(:disabled, [aria-disabled="true"]) {
-	box-shadow: inset 0 1px 0 var(--atlas-light);
-}
-.ca-btn--outlined:not(:disabled, [aria-disabled="true"], :hover, :active) {
-	background: var(--atlas-glass);
+/* The fill is an inner shadow: the kit's own background stays free to say hover and press, and its disabled look drops
+   the shadow by itself. */
+@layer ca.components {
+	.ca-btn--outlined {
+		box-shadow:
+			inset 0 1px 0 var(--atlas-light),
+			inset 0 0 0 100px var(--atlas-glass);
+	}
 }
 .ca-btn--danger.ca-btn--outlined {
 	border-color: color-mix(in srgb, var(--ca-semantic-error) 24%, transparent);
@@ -610,7 +663,7 @@ input:is([type="checkbox"], [type="radio"]) {
 input::placeholder,
 textarea::placeholder {
 	color: var(--ca-text-hint);
-	opacity: 0.8;
+	opacity: 0.88;
 }
 /* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
 input,
@@ -661,6 +714,25 @@ textarea {
 }
 :where(textarea).atlas-field {
 	padding-block: var(--ca-space-2);
+}
+
+/* The message box floats over its conversation. It has the focus for as long as the person talks: the caret and a little
+   more edge say it, not a bright frame. */
+.atlas-field.chat-box,
+.atlas-field.chat-box:focus-within {
+	border-radius: 20px;
+	background: var(--ca-surface-raised);
+	box-shadow:
+		inset 0 1px 0 var(--atlas-light),
+		0 12px 32px -16px rgb(0 0 0 / 0.35);
+}
+.atlas-field.chat-box:focus-within {
+	border-color: color-mix(in srgb, var(--ca-text-primary) 24%, transparent);
+}
+@media (prefers-contrast: more) {
+	.atlas-field.chat-box:focus-within {
+		border-color: var(--ca-edge-focus);
+	}
 }
 
 /* Button sides follow the height and the label (codeatlasdev/ui#3104): 1.3 times the space above the capitals

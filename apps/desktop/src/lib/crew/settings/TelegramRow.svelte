@@ -1,7 +1,7 @@
 <!-- Telegram for one crew server: paste the @BotFather token, link a chat with a /start code, or remove it. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, TextField, toast } from "@codeatlasdev/ui";
+	import { StatusChip, Button, TextField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import {
@@ -68,13 +68,16 @@
 	description={m.crew_settings_telegram_row_task_results_and_allow_deny()}
 	stack
 >
-	{#if status?.configured}
-		<span class="state">{m.crew_settings_telegram_row_connected({ count: status.chats })}</span>
-	{:else}
-		<span class="state muted">
-			{status ? m.crew_settings_telegram_row_not_set_up() : m.crew_settings_browsers_row_checking()}
-		</span>
-	{/if}
+	{#snippet state()}
+		<StatusChip
+			status={status?.configured ? "success" : "neutral"}
+			label={status?.configured
+				? m.crew_settings_telegram_row_connected({ count: status.chats })
+				: status
+					? m.crew_settings_telegram_row_not_set_up()
+					: m.crew_settings_browsers_row_checking()}
+		/>
+	{/snippet}
 	{#snippet below()}
 		<div class="tg-form">
 			<TextField
@@ -117,7 +120,7 @@
 		font-size: 12px;
 	}
 	.muted {
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 	.tg-code {
 		margin: 6px 0 0;

@@ -126,6 +126,13 @@ export const WAIVERS: Waiver[] = [
 		sometimes: true,
 	},
 	{
+		scene: "first-run-agent",
+		rule: "untranslated",
+		file: "",
+		selector: "Claude Code",
+		reason: "a product name, the same in every language",
+	},
+	{
 		scene: "new-chat",
 		rule: "untranslated",
 		file: "",

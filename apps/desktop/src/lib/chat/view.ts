@@ -263,21 +263,19 @@ const totalOf = (files: FileDelta[]): FileTotal => ({
 });
 
 /**
- * The pictures of a running step, or with no step and nothing done after them in a running turn; and the last one looked
- * at, which stays large until the turn settles.
+ * The pictures of a running step, and the ones nothing was done after yet. Once the agent goes on they are small, on the
+ * line of their step: the thread is for what happens now, and the newest one stays over the message box (`Assets`).
  */
 function onStage(items: readonly Item[], live: boolean): Set<PictureItem> {
 	/** The newest first. */
 	const out = new Set<PictureItem>();
 	if (!live) return out;
 	const running = new Set(items.filter((i) => i.kind === "tool" && i.status === "running").map((i) => i.id));
-	const newest = items.findLast((i) => i.kind === "picture");
-	if (newest) out.add(newest);
 	let trailing = true;
 	for (let i = items.length - 1; i >= 0; i--) {
 		const item = items[i]!;
 		if (item.kind === "picture") {
-			if (item.callId ? running.has(item.callId) : trailing) out.add(item);
+			if (trailing || (item.callId && running.has(item.callId))) out.add(item);
 		} else if (item.kind === "message" || item.kind === "tool") trailing = false;
 	}
 	return out;

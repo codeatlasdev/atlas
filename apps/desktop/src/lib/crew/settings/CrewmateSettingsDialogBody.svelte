@@ -140,7 +140,7 @@
 			ondelete={() => void deleteCrewmate()}
 		/>
 
-		<div class="settings-content" class:closing={!open} role="region" aria-label={activeLabel}>
+		<div class="settings-content" data-ground class:closing={!open} role="region" aria-label={activeLabel}>
 			<header class="pane-head">
 				<h3>{activeLabel}</h3>
 				<button class="pane-close" aria-label={m.common_action_close()} onclick={() => (open = false)}>

@@ -95,7 +95,8 @@ class Folders {
 			if (!this.supported) return;
 		}
 		const reply = await invokeHost("project_folder_list", { project: root }).catch((e) => {
-			toast.error(words(e));
+			// An outage has its own notice; a file that cannot be read is the person's to hear of.
+			if ((e as { code?: string } | null)?.code === "folder.unreadable") toast.error(words(e));
 			return null;
 		});
 		if (reply) this.remember(root, parseFolders(reply));

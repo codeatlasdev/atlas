@@ -662,6 +662,27 @@ fn omps_form_is_shown_and_answered_with_its_data_and_confirm_with_confirmed() {
     assert_eq!(reply["confirmed"], true);
 }
 
+/// The app answers every field with a list. omp refuses one for a field that takes one value ("Form field \"q\" must
+/// carry one string, not an array"), so the question failed after the person answered it.
+#[test]
+fn omps_form_gets_one_string_for_a_field_of_one_value_and_a_list_for_one_of_many() {
+    let mut d = omp();
+    let mut out = driver::Outs::new();
+    let html = "<form><input type=\"radio\" name=\"db\" value=\"SQLite\"><input value=\"ci\" name=\"with\" type=\"checkbox\">\
+                <select name=\"os\" multiple><option value=\"mac\">mac</option></select><textarea name=\"why\"></textarea></form>";
+    d.line(
+        &json!({"type": "extension_ui_request", "id": "f1", "method": "form", "html": html}),
+        &mut out,
+    );
+    let ask = asked(&Vec::from(out));
+    let answers = json!({"db": ["SQLite"], "with": ["ci"], "os": ["mac"], "why": ["small"]});
+    let reply = written(d.as_mut(), &ask, json!({"answers": answers}));
+    assert_eq!(
+        reply["data"],
+        json!({"db": "SQLite", "with": ["ci"], "os": ["mac"], "why": "small"})
+    );
+}
+
 #[test]
 fn omps_approval_stop_and_session_are_read_from_its_frames() {
     let mut d = omp();

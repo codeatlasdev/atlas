@@ -19,7 +19,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/new_crewmate_sheet.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
@@ -85,7 +85,7 @@ Future<void> _unmount(WidgetTester t) async {
   await t.pump(const Duration(seconds: 1));
 }
 
-Widget _chat(String id) => CrewmateChatScreen(device: _mac, crewmateId: id);
+Widget _chat(String id) => ChatScreen.crewmate(device: _mac, crewmateId: id);
 
 /// The mode button of the chat header.
 Finder get _modeButton => find.byType(ModeButton);

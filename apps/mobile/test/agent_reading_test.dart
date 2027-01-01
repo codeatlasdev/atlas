@@ -10,9 +10,9 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/chat/assignment_card.dart';
-import 'package:atlas_mobile/features/agents/chat/thread_skeleton.dart';
+import 'package:atlas_mobile/core/ui/skeleton.dart';
 
 import 'support/demo_harness.dart';
 import 'support/scripted_computer.dart';
@@ -54,7 +54,7 @@ Future<void> _open(
   addTearDown(() => t.binding.setSurfaceSize(null));
   await t.pumpWidget(
     demoWrap(
-      AgentChatScreen(
+      ChatScreen.terminal(
         device: _mac,
         paneKey: 'p1',
         initial: AgentStatus.fromJson(_status(state)),
@@ -80,6 +80,14 @@ Future<void> _close(WidgetTester t) async {
   await _wait(t, 30);
 }
 
+/// The chat's "..." menu, then one of its lines.
+Future<void> _menu(WidgetTester t, String label) async {
+  await t.tap(find.byIcon(Icons.more_horiz_rounded));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+  await t.tap(find.text(label).last);
+}
+
 void main() {
   testWidgets(
     'a subagent whose transcript has not arrived never shows its parent prompt',
@@ -87,7 +95,7 @@ void main() {
       final pc = ScriptedComputer(_scripts((_) => Completer<Answer>().future));
       await _open(t, pc, sub: 'CartReader');
       expect(find.textContaining(_parentPrompt), findsNothing);
-      expect(find.byType(ThreadSkeleton), findsOneWidget);
+      expect(find.byType(ListSkeleton), findsOneWidget);
       await _close(t);
     },
   );
@@ -275,7 +283,7 @@ void main() {
     await _open(t, pc, sub: 'Scout.Deep', state: 'done');
     expect(find.text('from: Scout'), findsOneWidget);
     // Opened focused on the subagent: back leaves the screen. Focused from inside it, back walks up.
-    await t.tap(find.byTooltip('Agent hub'));
+    await _menu(t, 'Agent hub');
     await _wait(t, 1);
     await t.tap(find.byKey(const ValueKey('hub-Scout')));
     await _wait(t, 1);
@@ -325,7 +333,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: atlasTheme(),
-          home: AgentChatScreen(
+          home: ChatScreen.terminal(
             device: _mac,
             paneKey: 'p1',
             initial: AgentStatus.fromJson(_status('done')),
@@ -339,8 +347,8 @@ void main() {
     await first.close();
     // Past the reconnect delay: the new dial is under way and has not answered.
     await _wait(t, 2);
+    // Twice before the next frame: the button leaves with the words.
     await t.tap(find.byTooltip('Send message'));
-    await t.pump();
     await t.tap(find.byTooltip('Send message'), warnIfMissed: false);
     redial.complete(second);
     await _wait(t, 2);
@@ -377,11 +385,14 @@ void main() {
       await _wait(t, 2);
     }
 
-    final button = find.text('Load older messages');
-    for (var i = 0; i < 20 && button.hitTestable().evaluate().isEmpty; i++) {
+    // No tap: nearing the oldest message held reads the ones before it.
+    for (
+      var i = 0;
+      i < 20 && pc.sent('agent_history').every((a) => !a.containsKey('before'));
+      i++
+    ) {
       await up();
     }
-    await t.tap(button);
     await _wait(t, 1);
     for (var i = 0; i < 3; i++) {
       await up();

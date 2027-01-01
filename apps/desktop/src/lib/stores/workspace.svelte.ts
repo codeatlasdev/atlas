@@ -31,6 +31,7 @@ import {
 	type TabGroup,
 	type TabKind,
 	type Worktree,
+	type Page,
 } from "#lib/stores/workspaceTypes.ts";
 
 export type { DiffComment, Layout, Tab, Worktree } from "#lib/stores/workspaceTypes.ts";
@@ -61,14 +62,11 @@ class Workspace {
 	hostError = $state<string | null>(null);
 	/** The terminal host did not answer the last `syncPtys`: `ptys` is what we knew, not what is true. */
 	hostDown = $state(false);
-	/** Main area: the selected worktree, a global agents view, or the light editor of a loose file (`loose` store). */
 	/**
 	 * What the main column shows: the workbench, the Agents page, the open project's page, "waiting for you",
 	 * computers and servers, a crewmate or a crew view, or a loose file.
 	 */
-	view = $state<"worktree" | "agents" | "project" | "waiting" | "computers" | "crew" | "file" | "channel">(
-		"worktree",
-	);
+	view = $state<"worktree" | "channel" | "crew" | "file" | Page>("worktree");
 	#persist = new WorkspacePersist(this);
 	/** Ptys killed by closing their tab that have not reported their exit yet: their last events are ignored. */
 	#closing = new Set<string>();

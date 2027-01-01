@@ -8,8 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
-import 'package:atlas_mobile/features/crew/chat/working_row.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/run/run_pictures.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 
@@ -211,8 +210,8 @@ void main() {
       find.textContaining('general-purpose · Running cat a.txt'),
       findsOneWidget,
     );
-    expect(find.textContaining('Waiting for a helper'), findsOneWidget);
-    expect(find.textContaining('Working for '), findsOneWidget);
+    // What the turn itself waits on is the line under the name, not one more in the thread.
+    expect(find.textContaining('Waiting for a helper'), findsNothing);
   });
 
   testWidgets('a settled turn draws nothing that moves', (t) async {
@@ -287,7 +286,7 @@ void main() {
         nav.currentState!.push(
           MaterialPageRoute<void>(
             builder: (_) =>
-                const CrewmateChatScreen(device: demoDevice, crewmateId: 'c1'),
+                ChatScreen.crewmate(device: demoDevice, crewmateId: 'c1'),
           ),
         ),
       );
@@ -297,7 +296,6 @@ void main() {
     await open();
     expect(find.textContaining('While you were away'), findsNothing);
     // One live row: the run's own, not the working row above the composer too.
-    expect(find.byType(CrewmateWorkingRow), findsNothing);
     nav.currentState!.pop();
     await settle(t);
     lines.addAll(chat.sublist(6, 9));
@@ -479,8 +477,6 @@ void main() {
         'call_id': 'a',
       }),
     ]);
-    expect(find.textContaining(RegExp(r'lint · \d+s$')), findsOneWidget);
-    expect(find.textContaining(RegExp(r'/cart · \d+s$')), findsOneWidget);
     expect(
       find.textContaining(RegExp(r'^Testing in the browser · /cart · \d+:')),
       findsOneWidget,

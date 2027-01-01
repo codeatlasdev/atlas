@@ -38,6 +38,8 @@ const imported = [
 const SURFACES = ["background", "editor.background", "surface.background", "elevated_surface.background"];
 /** app.css `--ca-field-bg`: the text colour's share of a field's fill. */
 const FIELD_FILL = 0.04;
+/** app.css `::placeholder`: its opacity over the muted text colour. */
+const EXAMPLE = 0.88;
 const rgb = (c: string) => c.slice(0, 7);
 describe("an edge that means something is 3:1", () => {
 	for (const t of [...builtIn, ...imported])
@@ -61,8 +63,10 @@ describe("an edge that means something is 3:1", () => {
 						if (r < 3) fails.push(`${state} ${side} on ${key}: ${r.toFixed(2)}`);
 					}
 				// The example in an empty field reads, and is weaker than a value.
-				const example = over(rgb(s["text.muted"]), fill, 0.8);
-				expect(contrast(example, fill)).toBeGreaterThanOrEqual(3);
+				const example = over(rgb(s["text.muted"]), fill, EXAMPLE);
+				expect(contrast(example, fill), key).toBeGreaterThanOrEqual(
+					t.name.startsWith("low contrast") ? 3 : 4.5,
+				);
 				expect(contrast(example, fill)).toBeLessThan(contrast(rgb(s.text), fill));
 			}
 			expect(fails).toEqual([]);

@@ -1,6 +1,6 @@
 <!-- A crew server's capture browsers: what is missing, and the Install button that runs `atlas crew browsers install`. -->
 <script lang="ts">
-	import { Button, Spinner, TextField } from "@codeatlasdev/ui";
+	import { StatusChip, Button, Spinner, TextField } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
 	import { CrewBrowsers } from "#lib/crew/browsers.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -59,9 +59,7 @@
 		{#if view?.phase === "checking"}
 			<span class="state"><Spinner size={12} /> {m.crew_settings_browsers_row_asking_the_server()}</span>
 		{:else if view?.phase === "ready"}
-			<span class="state ok" role="status">
-				{m.crew_settings_browsers_row_installed()}
-			</span>
+			<StatusChip status="success" label={m.crew_settings_browsers_row_installed()} />
 		{:else if view?.phase === "missing"}
 			<ul class="problems" aria-label={m.crew_settings_browsers_row_missing_pieces()}>
 				{#each view.problems as p (p.text)}

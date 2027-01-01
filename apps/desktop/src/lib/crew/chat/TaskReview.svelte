@@ -161,12 +161,12 @@
 		margin: 0 0 6px;
 		padding: 6px 8px;
 		border-radius: 8px;
-		background: color-mix(in oklab, var(--ca-status-warning, #d9a400) 14%, transparent);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
 	}
 	.gate[data-verdict="failed"],
 	.gate[data-verdict="not_run"],
 	.gate[data-verdict="error"] {
-		color: var(--ca-status-danger, #c0392b);
+		color: var(--ca-semantic-error);
 	}
 	summary {
 		cursor: default;

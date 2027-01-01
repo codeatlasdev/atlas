@@ -11,7 +11,7 @@ import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/agents/helpers_line.dart';
 
@@ -93,7 +93,7 @@ Future<void> _pump(WidgetTester t, _Computer pc) async {
       ],
       child: MaterialApp(
         theme: atlasTheme(),
-        home: AgentChatScreen(
+        home: ChatScreen.terminal(
           device: _mac,
           paneKey: 'p1',
           initial: AgentStatus.fromJson(_status('working')),

@@ -159,7 +159,7 @@ export function originText(origin: string): string {
 	if (origin === "browser") return m.chat_origin_browser();
 	if (origin === "simulator") return m.chat_origin_simulator();
 	if (origin === "screen" || origin === "app") return m.chat_origin_screen();
-	return m.chat_image();
+	return origin === "person" ? m.chat_image() : m.chat_picture_by_agent();
 }
 
 /** What stands for the live row's label once nothing has been heard for a while: who, and for how long. */

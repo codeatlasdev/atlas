@@ -164,3 +164,6 @@ export function emptyDoc(): Doc {
 		gone: {},
 	};
 }
+
+/** The pages of the whole window. */
+export type Page = "agents" | "project" | "waiting" | "computers";

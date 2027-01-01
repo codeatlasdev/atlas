@@ -75,6 +75,7 @@ export const hostd =
 	({ cmd }: { cmd: string }) => {
 		const answers: Record<string, unknown> = {
 			info: { parts_off: [] },
+			mobile_devices: { devices: [] },
 			fs_read: { data: "", truncated: false },
 			...named,
 		};

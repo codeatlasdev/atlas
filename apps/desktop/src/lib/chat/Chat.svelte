@@ -18,6 +18,7 @@
 	import { providePictures, type PictureSource } from "./pictureSource.ts";
 	import PictureViewer from "./PictureViewer.svelte";
 	import type { PictureRef } from "./wire.ts";
+	import Assets from "./Assets.svelte";
 	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
 	import Dock, { type Decisions } from "./Dock.svelte";
@@ -235,6 +236,7 @@
 <div
 	bind:this={root}
 	class="chat"
+	data-ground
 	data-corner-room
 	use:makeRoomForCorner={turns.length > 0}
 	style:--chat-accent={accent}
@@ -285,14 +287,17 @@
 		{/if}
 		<div class="dock" data-corner-floor>
 			{@render beside?.()}
-			{#if view}
-				<Strips
-					running={view.running}
-					plan={planSeen ? undefined : view.plan}
-					onstop={onstopchild}
-					onopen={actions?.openChild}
-				/>
-			{/if}
+			<div class="over">
+				{#if view}
+					<Strips
+						running={view.running}
+						plan={planSeen ? undefined : view.plan}
+						onstop={onstopchild}
+						onopen={actions?.openChild}
+					/>
+				{/if}
+				<Assets {turns} folder={options.folder} />
+			</div>
 			{#if docked}<Dock bind:this={dock} decisions={decisions!} {turns} {box} />{/if}
 			<!-- Nothing runs behind a folder not trusted, so there is nothing to stop or queue after. -->
 			<Composer
@@ -376,6 +381,14 @@
 	}
 	.drop :global(svg) {
 		color: var(--chat-accent);
+	}
+	.over {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+	}
+	.over:empty {
+		display: none;
 	}
 	.behind {
 		display: contents;

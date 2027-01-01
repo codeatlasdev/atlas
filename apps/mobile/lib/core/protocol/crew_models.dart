@@ -312,10 +312,14 @@ class CrewmateEntry {
     this.memoryBytes,
     this.memoryOver = false,
     this.org,
+    this.fromChat = false,
   });
   final String id;
   final String name;
   final String role;
+
+  /// It was made from a chat and knows that conversation (`from_chat`; absent on an older server).
+  final bool fromChat;
 
   /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
   final bool containers;
@@ -470,6 +474,7 @@ class CrewmateEntry {
     group: j['group'] as String?,
     firstMate: j['first_mate'] == true,
     org: CrewmateOrg.tryParse(j['org']),
+    fromChat: j['from_chat'] != null && j['from_chat'] != false,
   );
 }
 

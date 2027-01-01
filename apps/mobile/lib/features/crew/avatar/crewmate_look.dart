@@ -20,8 +20,9 @@ const crewColors = [
   Color(0xFF14B8A6),
 ];
 
-const _eyes = {'round', 'dots', 'happy', 'visor', 'cyclops', 'sleepy'};
-const _hats = {
+/// The eyes and hats the phone draws.
+const crewEyes = {'round', 'dots', 'happy', 'visor', 'cyclops', 'sleepy'};
+const crewHats = {
   'none',
   'straw',
   'cap',
@@ -198,8 +199,8 @@ class CrewLook {
     }
     return CrewLook(
       color: color,
-      eyes: _eyes.contains(eyes) ? eyes as String : 'round',
-      hat: _hats.contains(hat) ? hat as String : 'straw',
+      eyes: crewEyes.contains(eyes) ? eyes as String : 'round',
+      hat: crewHats.contains(hat) ? hat as String : 'straw',
       face: _faces.contains(face) ? face as String : 'none',
       paint: paint,
     );

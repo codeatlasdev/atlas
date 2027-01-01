@@ -2,7 +2,7 @@
      A server that has none of the commands (no `agui` cap) shows nothing. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Checkbox, NumberField, Switch, TextField, toast } from "@codeatlasdev/ui";
+	import { StatusChip, Button, Checkbox, NumberField, Switch, TextField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import {
@@ -111,11 +111,15 @@
 		description={m.crew_agui_endpoint_serve_hint()}
 		stack
 	>
-		<span class="state" class:muted={!endpoint.listener.running}>
-			{endpoint.listener.running
-				? m.crew_agui_endpoint_listening({ addr: endpoint.listener.addr ?? "" })
-				: (endpoint.listener.error ?? m.crew_agui_endpoint_stopped())}
-		</span>
+		{#snippet state()}
+			{@const listener = endpoint!.listener}
+			<StatusChip
+				status={listener.running ? "success" : listener.error ? "error" : "neutral"}
+				label={listener.running
+					? m.crew_agui_endpoint_listening({ addr: listener.addr ?? "" })
+					: (listener.error ?? m.crew_agui_endpoint_stopped())}
+			/>
+		{/snippet}
 		{#snippet below()}
 			<div class="form">
 				<TextField bind:value={bind} aria-label={m.crew_agui_endpoint_address()} autocomplete="off" />
@@ -214,7 +218,7 @@
 		font-size: 12px;
 	}
 	.muted {
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 	.tokens {
 		list-style: none;

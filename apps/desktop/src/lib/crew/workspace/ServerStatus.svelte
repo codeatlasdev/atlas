@@ -90,8 +90,8 @@
 		height: 32px;
 		margin-bottom: 2px;
 		border-radius: 999px;
-		color: var(--ca-warning-main, var(--ca-text-secondary));
-		background: color-mix(in oklab, var(--ca-warning-main, currentColor) 14%, transparent);
+		color: var(--ca-semantic-warning);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
 	}
 	.title {
 		margin: 0;

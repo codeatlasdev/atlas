@@ -61,6 +61,7 @@ sealed class RunEvent {
             agent: j['agent'] as String?,
             crewmateId: task?['crewmate_id'] as String?,
             taskId: task?['task_id'] as String?,
+            chat: j['chat'] as String?,
             result: j['result'] as String?,
             parent: j['parent'] as String?,
           ),

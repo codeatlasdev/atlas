@@ -1,14 +1,16 @@
 <script lang="ts">
-	/** Settings ▸ Agents ▸ Agent dock: the floating pill, and the hotkeys that talk to it. */
+	/** Settings ▸ Agent dock: where the bar is, what it lists and its hotkeys. */
 	import { holdKeys } from "#lib/modalOpen.ts";
-	import { Button, Switch, toast } from "@codeatlasdev/ui";
+	import { Button, SegmentedControl, Switch, toast } from "@codeatlasdev/ui";
 	import { invoke } from "@tauri-apps/api/core";
+	import { listen } from "@tauri-apps/api/event";
 	import { onMount } from "svelte";
 	import { errText } from "#lib/api.ts";
 	import { useHold } from "#lib/settings/hold.ts";
 	import type { DockPrefs } from "#lib/dock.ts";
 	import { dockKeyFrom } from "#lib/dockKey.ts";
 	import { IS_MAC, kbd } from "#lib/keys.ts";
+	import LoadError from "#lib/settings/LoadError.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -17,16 +19,21 @@
 
 	let prefs = $state<DockPrefs | null>(null);
 	let recording = $state<Field | null>(null);
+	let loadError = $state<string | null>(null);
+
+	const load = () =>
+		invoke<DockPrefs>("dock_prefs").then(
+			(p) => ((prefs = p), (loadError = null)),
+			(e) => (loadError = errText(e)),
+		);
 
 	const hold = useHold();
-	onMount(() =>
-		hold(
-			invoke<DockPrefs>("dock_prefs").then(
-				(p) => (prefs = p),
-				(e) => toast.error(errText(e)),
-			),
-		),
-	);
+	onMount(() => {
+		hold(load());
+		// The bar was dragged, or hidden by its menu or key, while this page is open.
+		const off = listen<DockPrefs>("dock://prefs", (e) => (prefs = e.payload));
+		return () => void off.then((f) => f());
+	});
 
 	/** Apply and save through Rust: it checks the key, registers it with the system, and only then writes it. */
 	async function save(next: DockPrefs) {
@@ -54,26 +61,94 @@
 
 <svelte:window onkeydowncapture={record} />
 
-<Group
-	title={m.settings_general_dock_agent_dock()}
-	description={m.settings_general_dock_a_small_pill_that_floats()}
->
+{#snippet flag(label: string, key: "enabled" | "autoHide" | "listChats" | "listCrewmates")}
+	<Switch
+		aria-label={label}
+		checked={prefs![key]}
+		onchange={(on) => prefs && save({ ...prefs, [key]: on })}
+	/>
+{/snippet}
+
+{#if loadError}<LoadError what="dock" error={loadError} onretry={load} />{/if}
+
+<Group title={m.settings_general_dock_agent_dock()}>
 	{#if prefs}
 		<Row
 			id="dock-enabled"
 			label={m.settings_general_dock_show_the_dock()}
-			description={m.settings_general_dock_keep_the_pill_on_screen()}
+			description={m.settings_general_dock_keep_the_bar_on_screen()}
 		>
-			<Switch
-				aria-label={m.settings_general_dock_show_the_dock()}
-				checked={prefs.enabled}
-				onchange={(enabled) => prefs && save({ ...prefs, enabled })}
+			{@render flag(m.settings_general_dock_show_the_dock(), "enabled")}
+		</Row>
+		<Row
+			id="dock-edge"
+			label={m.settings_general_dock_edge()}
+			description={m.settings_general_dock_edge_about()}
+		>
+			<SegmentedControl
+				aria-label={m.settings_general_dock_edge()}
+				size="sm"
+				value={prefs.edge}
+				items={[
+					{ value: "left", label: m.settings_general_dock_edge_left() },
+					{ value: "right", label: m.settings_general_dock_edge_right() },
+					{ value: "bottom", label: m.settings_general_dock_edge_bottom() },
+				]}
+				onchange={(v) => prefs && save({ ...prefs, edge: v as DockPrefs["edge"] })}
 			/>
 		</Row>
 		<Row
+			id="dock-size"
+			label={m.settings_general_dock_size()}
+			description={m.settings_general_dock_size_about()}
+		>
+			<SegmentedControl
+				aria-label={m.settings_general_dock_size()}
+				size="sm"
+				value={prefs.size}
+				items={[
+					{ value: "small", label: m.settings_general_dock_size_small() },
+					{ value: "medium", label: m.settings_general_dock_size_medium() },
+					{ value: "large", label: m.settings_general_dock_size_large() },
+				]}
+				onchange={(v) => prefs && save({ ...prefs, size: v as DockPrefs["size"] })}
+			/>
+		</Row>
+		<Row
+			id="dock-auto-hide"
+			label={m.settings_general_dock_auto_hide()}
+			description={m.settings_general_dock_auto_hide_about()}
+		>
+			{@render flag(m.settings_general_dock_auto_hide(), "autoHide")}
+		</Row>
+	{/if}
+</Group>
+
+<Group title={m.settings_general_dock_who()}>
+	{#if prefs}
+		<Row
+			id="dock-lists-chats"
+			label={m.settings_general_dock_list_chats()}
+			description={m.settings_general_dock_list_chats_about()}
+		>
+			{@render flag(m.settings_general_dock_list_chats(), "listChats")}
+		</Row>
+		<Row
+			id="dock-lists-crewmates"
+			label={m.settings_general_dock_list_crewmates()}
+			description={m.settings_general_dock_list_crewmates_about()}
+		>
+			{@render flag(m.settings_general_dock_list_crewmates(), "listCrewmates")}
+		</Row>
+	{/if}
+</Group>
+
+<Group title={m.settings_capture_group_hotkeys()}>
+	{#if prefs}
+		<Row
 			id="dock-hotkey"
 			label={m.settings_general_dock_message_an_agent()}
-			description={m.settings_general_dock_opens_the_dock_s_composer()}
+			description={m.settings_general_dock_opens_the_last_agent()}
 		>
 			<Button
 				size="sm"

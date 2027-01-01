@@ -169,7 +169,7 @@
 	});
 </script>
 
-<div class="crewmate-view">
+<div class="crewmate-view" data-ground>
 	{#if !crewmate}
 		<div class="empty">{m.crew_workspace_crewmate_view_empty()}</div>
 	{:else}

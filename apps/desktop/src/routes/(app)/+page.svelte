@@ -26,37 +26,12 @@
 
 <!-- The pager stays mounted under every other view: coming back is a visibility flip, not a remount. -->
 {#if store.current}<div class="host" bind:this={host} hidden={!spaces}><SpacePager /></div>{/if}
-{#if ws.view === "file"}
-	<Contain
-		where="Light editor"
-		title={m.shell_app_page_this_file_hit_an_error()}
-		hint={m.shell_contain_default_hint()}
-	>
-		<!-- The light editor is a whole CodeMirror editor: its chunk loads when a loose file opens, not at startup. -->
-		<Lazy load={() => import("#lib/components/LooseView.svelte")} props={{}} />
-	</Contain>
-{:else if ws.view !== "worktree"}
-	<!-- Not on the first screen: each of these loads when it first opens. -->
-	<Contain
-		where="Main view"
-		identity={ws.view}
-		title={m.shell_app_page_this_view_hit_an_error()}
-		hint={m.shell_contain_default_hint()}
-	>
-		{#if ws.view === "agents"}
-			<Lazy load={() => import("#lib/components/AgentsView.svelte")} props={{}} />
-		{:else if ws.view === "project"}
-			<Lazy load={() => import("#lib/place/ProjectPage.svelte")} props={{}} />
-		{:else if ws.view === "waiting"}
-			<Lazy load={() => import("#lib/place/WaitingView.svelte")} props={{}} />
-		{:else if ws.view === "channel"}
-			<Lazy load={() => import("#lib/channels/ChannelView.svelte")} props={{}} />
-		{:else if ws.view === "computers"}
-			<Lazy load={() => import("#lib/place/ComputersPage.svelte")} props={{}} />
-		{:else}
-			<Lazy load={() => import("#lib/place/CrewMain.svelte")} props={{}} />
-		{/if}
-	</Contain>
+{#if ws.view !== "worktree"}
+	<div class="page">
+		<!-- Every page stands on the ground a project has; a native terminal in one shows through a hole in it. -->
+		<div class="ground" aria-hidden="true"></div>
+		{@render view()}
+	</div>
 {:else if !store.current}
 	<NoProject />
 {/if}
@@ -64,7 +39,51 @@
 	<LazyOpen when={!!pending.value} load={() => import("./ConfirmAction.svelte")} />
 {/if}
 
+{#snippet view()}
+	{#if ws.view === "file"}
+		<Contain
+			where="Light editor"
+			title={m.shell_app_page_this_file_hit_an_error()}
+			hint={m.shell_contain_default_hint()}
+		>
+			<!-- The light editor is a whole CodeMirror editor: its chunk loads when a loose file opens, not at startup. -->
+			<Lazy load={() => import("#lib/components/LooseView.svelte")} props={{}} />
+		</Contain>
+	{:else}
+		<!-- Not on the first screen: each of these loads when it first opens. -->
+		<Contain
+			where="Main view"
+			identity={ws.view}
+			title={m.shell_app_page_this_view_hit_an_error()}
+			hint={m.shell_contain_default_hint()}
+		>
+			{#if ws.view === "agents"}
+				<Lazy load={() => import("#lib/components/AgentsView.svelte")} props={{}} />
+			{:else if ws.view === "project"}
+				<Lazy load={() => import("#lib/place/ProjectPage.svelte")} props={{}} />
+			{:else if ws.view === "waiting"}
+				<Lazy load={() => import("#lib/place/WaitingView.svelte")} props={{}} />
+			{:else if ws.view === "channel"}
+				<Lazy load={() => import("#lib/channels/ChannelView.svelte")} props={{}} />
+			{:else if ws.view === "computers"}
+				<Lazy load={() => import("#lib/place/ComputersPage.svelte")} props={{}} />
+			{:else}
+				<Lazy load={() => import("#lib/place/CrewMain.svelte")} props={{}} />
+			{/if}
+		</Contain>
+	{/if}
+{/snippet}
+
 <style>
+	.page {
+		position: relative;
+		isolation: isolate;
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
 	.host {
 		display: flex;
 		flex: 1;

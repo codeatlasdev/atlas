@@ -109,6 +109,10 @@ export const SCENES = {
 		],
 		world: [...sea],
 	},
+	"no-computer": {
+		subject: [fill(box(8, 10, 48, 32, 4)), line("M2 50h60"), accent("M18 20h12M18 27h20"), ...plus],
+		world: [...sea, ...routeIn],
+	},
 	"no-server": {
 		subject: [...rack(ghost), ...plus],
 		world: [...sea, ...routeIn],

@@ -543,7 +543,7 @@
 		</div>
 	{/if}
 	{@render above?.()}
-	<div class="atlas-field box">
+	<div class="atlas-field box chat-box">
 		{#if listed && word}
 			<ComposerMenu
 				id={listId}
@@ -659,15 +659,6 @@
 		flex-direction: column;
 		gap: 4px;
 		padding: 8px 8px 6px;
-		border-radius: 20px;
-		background: var(--ca-surface-raised);
-		box-shadow:
-			inset 0 1px 0 var(--atlas-light),
-			0 12px 32px -16px rgb(0 0 0 / 0.35);
-	}
-	/* It has the focus for as long as the person talks: the caret and a little more edge say it, not a bright frame. */
-	.box:focus-within {
-		border-color: color-mix(in srgb, var(--ca-text-primary) 24%, transparent);
 	}
 	.write {
 		position: relative;

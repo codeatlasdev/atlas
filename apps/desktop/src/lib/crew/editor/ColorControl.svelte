@@ -132,7 +132,7 @@
 	.hex {
 		font-family: var(--ca-font-mono, ui-monospace, monospace);
 		font-size: 11px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 	}
 	.reset {
 		margin-left: auto;

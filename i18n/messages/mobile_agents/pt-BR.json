@@ -30,6 +30,9 @@
 	"mobile_agents_error_busy": "O computador está ocupado lendo outras sessões. Tente de novo em instantes.",
 	"mobile_agents_error_session_missing": "O arquivo de sessão deste agente não está mais no computador.",
 	"mobile_agents_error_session_unreadable": "O computador não consegue ler o arquivo de sessão deste agente.",
+	"mobile_agents_tab_age_d": "{value} d",
+	"mobile_agents_tab_age_h": "{value} h",
+	"mobile_agents_tab_age_min": "{value} min",
 	"mobile_agents_tab_all_computers": "Todos os computadores",
 	"mobile_agents_tab_all_projects": "Todos os projetos",
 	"mobile_agents_tab_assignment": "Tarefa",
@@ -41,12 +44,16 @@
 	"mobile_agents_tab_count_working": "{count} trabalhando",
 	"mobile_agents_tab_doing_read": "ler esta conversa",
 	"mobile_agents_tab_no_computer": "Nenhum computador pareado",
+	"mobile_agents_tab_no_match": "Nada corresponde a \"{query}\"",
 	"mobile_agents_tab_not_updated": "Não deu para atualizar. O que está na tela pode estar antigo.",
 	"mobile_agents_tab_older": "Carregar mensagens anteriores",
 	"mobile_agents_tab_pair_first": "Pareie um computador e os agentes dele aparecem aqui.",
+	"mobile_agents_tab_pin": "Fixar",
 	"mobile_agents_tab_reading": "Ainda lendo esta sessão…",
 	"mobile_agents_tab_reconnecting": "Reconectando a {computer}…",
+	"mobile_agents_tab_search": "Buscar, ou @ para nova conversa",
 	"mobile_agents_tab_subagent_of": "de: {parent}",
 	"mobile_agents_tab_subagents": "Subagentes",
-	"mobile_agents_tab_title": "Agentes"
+	"mobile_agents_tab_title": "Agentes",
+	"mobile_agents_tab_unpin": "Desafixar"
 }

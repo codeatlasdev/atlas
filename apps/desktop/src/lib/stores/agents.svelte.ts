@@ -483,7 +483,7 @@ class Agents {
 	async send(tabId: string, text: string) {
 		const t = ws.tab(tabId);
 		if (!t?.pty) return false;
-		await invoke("agent_send", { pty: t.pty, text });
+		await invoke("agent_send", { tab: t.id, agent: t.agent ?? "", pty: t.pty, text });
 		return true;
 	}
 

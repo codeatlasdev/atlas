@@ -82,7 +82,7 @@
 
 .crew-onboarding .field-error {
 	font-size: 13px;
-	color: var(--ca-danger, #ef4444);
+	color: var(--ca-semantic-error);
 	margin: 0;
 }
 
@@ -121,7 +121,7 @@
 .crew-onboarding {
 	--ob-accent: var(--ca-brand-main);
 	--ob-ok: var(--ca-semantic-success);
-	--ob-danger: var(--ca-danger, #ef4444);
+	--ob-danger: var(--ca-semantic-error);
 	--ob-key: var(--ca-brand-main);
 	--ob-line: var(--ca-text-secondary);
 	--ob-line-idle: var(--ca-outline-subtle);

@@ -5,6 +5,7 @@
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
 	/** `inset`: a section of the page, with the room the page leaves around it. */
@@ -18,6 +19,7 @@
 			ws.focusedTab(store.selected ?? "")?.id,
 			crewNav.panel?.kind,
 			crewOnboarding.open && crewOnboarding.mode,
+			updates.open && updates.section,
 		].join(" / "),
 	);
 </script>

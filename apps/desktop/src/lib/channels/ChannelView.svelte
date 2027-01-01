@@ -218,7 +218,6 @@
 		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
-		background: var(--ca-surface-base);
 	}
 	header {
 		display: flex;

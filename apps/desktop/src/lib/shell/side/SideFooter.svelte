@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * The foot of both sidebars: what the workspace puts there, then "Settings" at the bottom left, which opens the app's
-	 * Settings window (in the Crew, on its Crew page).
+	 * The foot of the sidebar: what the workspace puts there, then one line with the place it gives and, at its end, the
+	 * gear that opens the app's Settings window (in the Crew, on its Crew page).
 	 */
 	import { Settings } from "@lucide/svelte";
 	import type { Snippet } from "svelte";
@@ -11,24 +11,27 @@
 	import "./side.css";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { children }: { children?: Snippet } = $props();
+	let { children, place }: { children?: Snippet; place?: Snippet } = $props();
 </script>
 
 <footer>
 	{@render children?.()}
-	<Tip label={m.sidebar_footer_settings()} command="zed::OpenSettings" side="top">
-		{#snippet child(props)}
-			<button
-				{...props}
-				class="side-row settings"
-				data-side="settings"
-				onclick={() => updates.show(ws.view === "crew" ? "crew" : undefined)}
-			>
-				<Settings size={14} />
-				<span>{m.sidebar_footer_settings()}</span>
-			</button>
-		{/snippet}
-	</Tip>
+	<div class="line">
+		{@render place?.()}
+		<Tip label={m.sidebar_footer_settings()} command="zed::OpenSettings" side="top">
+			{#snippet child(props)}
+				<button
+					{...props}
+					class="side-row settings"
+					data-side="settings"
+					aria-label={m.sidebar_footer_settings()}
+					onclick={() => updates.show(ws.view === "crew" ? "crew" : undefined)}
+				>
+					<Settings size={15} />
+				</button>
+			{/snippet}
+		</Tip>
+	</div>
 </footer>
 
 <style>
@@ -40,18 +43,21 @@
 		padding: 8px 10px 10px;
 		border-top: 0.5px solid var(--ca-outline-subtle);
 	}
-	.settings {
-		align-self: flex-start;
+	.line {
 		display: flex;
 		align-items: center;
-		gap: 9px;
+		gap: 4px;
+	}
+	.settings {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 30px;
 		height: 30px;
-		padding: 0 8px;
+		margin-left: auto;
+		padding: 0;
 		border: 0;
 		background: none;
-		font: inherit;
-		font-size: 13px;
-		font-weight: 500;
 		color: var(--ca-text-secondary);
 	}
 	.settings:hover {

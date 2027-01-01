@@ -29,6 +29,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"one_shot",
 	"packages",
 	"prompt_flag",
+	"reports_at_start",
 	"reports_usd",
 	"resume",
 	"sessions_dir",
@@ -50,6 +51,7 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		// Without one, nothing tells a person's shell from one this agent runs, and it could answer its own requests.
 		expect(a.env_markers.length > 0 && a.env_markers.every((k) => /^[A-Z_]+$/.test(k))).toBe(true);
 		expect(typeof a.suspend).toBe("boolean");
+		expect(typeof a.reports_at_start).toBe("boolean");
 		expect([null, "flag", "own"]).toContain(a.fork);
 		expect([null, "every", "new_session"]).toContain(a.system_prompt);
 		expect(typeof a.reports_usd).toBe("boolean");

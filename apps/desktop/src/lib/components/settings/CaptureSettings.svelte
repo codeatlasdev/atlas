@@ -5,7 +5,7 @@
 	 * `prefs` is assigned from Rust's reply alone. Recording a hotkey: click its button, press the chord; Esc cancels.
 	 */
 	import { holdKeys } from "#lib/modalOpen.ts";
-	import { Button, Select, Switch, toast } from "@codeatlasdev/ui";
+	import { Button, Select, StatusChip, Switch, toast } from "@codeatlasdev/ui";
 	import { FileImage, Film, Image } from "@lucide/svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount } from "svelte";
@@ -242,13 +242,16 @@
 			description={m.settings_capture_permission_description()}
 			stack
 		>
-			<span class="state" class:ok={granted === true} role="status">
-				{granted === null
-					? m.settings_capture_permission_checking()
-					: granted
-						? m.settings_capture_permission_granted()
-						: m.settings_capture_permission_not_granted()}
-			</span>
+			{#snippet state()}
+				<StatusChip
+					status={granted === null ? "neutral" : granted ? "success" : "warning"}
+					label={granted === null
+						? m.settings_capture_permission_checking()
+						: granted
+							? m.settings_capture_permission_granted()
+							: m.settings_capture_permission_not_granted()}
+				/>
+			{/snippet}
 			{#if !granted}
 				<Button size="sm" variant="filled" onclick={grant}>{m.settings_capture_permission_grant()}</Button>
 				<!-- macOS applies the grant to a new process only, and terminals and agents live in the host. -->
@@ -719,13 +722,6 @@
 {/if}
 
 <style>
-	.state {
-		font-size: 12px;
-		color: var(--ca-warning-main, #b45309);
-	}
-	.state.ok {
-		color: var(--ca-success-main, #15803d);
-	}
 	.select {
 		min-width: 190px;
 	}
@@ -747,8 +743,8 @@
 		margin-top: 4px;
 		padding: 9px 12px;
 		border-radius: 8px;
-		border: 1px solid color-mix(in srgb, var(--ca-warning-main, #b45309) 45%, transparent);
-		background: color-mix(in srgb, var(--ca-warning-main, #b45309) 10%, transparent);
+		border: 1px solid color-mix(in srgb, var(--ca-semantic-warning) 45%, transparent);
+		background: color-mix(in srgb, var(--ca-semantic-warning) 10%, transparent);
 		font-size: 12px;
 		line-height: 1.45;
 		color: var(--ca-text-primary);
@@ -764,15 +760,15 @@
 		line-height: 1.4;
 	}
 	.verdict.warn {
-		color: var(--ca-warning-main, #b45309);
+		color: var(--ca-semantic-warning);
 	}
 	.verdict.refused {
-		color: var(--ca-error-main, #b91c1c);
+		color: var(--ca-semantic-error);
 	}
 	.clash {
 		padding: 10px 16px;
 		font-size: 12px;
-		color: var(--ca-error-main, #b91c1c);
+		color: var(--ca-semantic-error);
 	}
 	.empty {
 		margin: 0;

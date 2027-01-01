@@ -614,7 +614,7 @@
 	}
 	.btn.primary {
 		color: var(--ca-brand-contrast);
-		background: var(--ca-accent, #3b82f6);
+		background: #3b82f6;
 	}
 	.btn.icon {
 		padding: 0 6px;
@@ -622,7 +622,7 @@
 	.btn:focus-visible,
 	.item:focus-visible,
 	.confirm:focus-visible {
-		outline: 2px solid var(--ca-accent, #3b82f6);
+		outline: 2px solid #3b82f6;
 		outline-offset: 1px;
 	}
 	.more {
@@ -661,14 +661,14 @@
 	}
 	.item.danger,
 	.confirm {
-		color: var(--ca-danger, #ef4444);
+		color: #ef4444;
 	}
 	.confirm {
 		padding: 4px 8px;
 		border: 0;
 		border-radius: 6px;
 		font: inherit;
-		background: color-mix(in oklab, var(--ca-danger, #ef4444) 14%, transparent);
+		background: color-mix(in oklab, #ef4444 14%, transparent);
 		cursor: pointer;
 	}
 	.err {
@@ -676,7 +676,7 @@
 		align-items: flex-start;
 		gap: 4px;
 		margin: 0;
-		color: var(--ca-danger, #ef4444);
+		color: #ef4444;
 		line-height: 1.35;
 		user-select: text;
 		-webkit-user-select: text;

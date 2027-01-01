@@ -1,6 +1,8 @@
 /** Owns: the pictures of a conversation as one ordered list (the viewer walks it), and how big one is drawn. Pure. */
+import { inFolder } from "./folder.ts";
 import type { TurnData } from "./rows.ts";
-import type { PictureRef } from "./wire.ts";
+import { filesOf } from "./view.ts";
+import type { FileDelta, PictureRef } from "./wire.ts";
 
 export interface Shot {
 	picture: PictureRef;
@@ -25,6 +27,25 @@ export function conversationPictures(turns: readonly TurnData[]): Shot[] {
 		}
 	}
 	return out;
+}
+
+const perTurn = new WeakMap<object, FileDelta[]>();
+
+/** Every file the conversation changed, the last touched first. A turn that did not change is not read again. */
+export function changedFiles(turns: readonly TurnData[], folder?: string): FileDelta[] {
+	const by = new Map<string, FileDelta>();
+	for (const { turn } of turns) {
+		if (!turn) continue;
+		let files = perTurn.get(turn);
+		if (!files)
+			perTurn.set(turn, (files = filesOf(inFolder(turn.items, folder).filter((i) => i.kind === "tool"))));
+		for (const f of files) {
+			const first = by.get(f.path);
+			by.delete(f.path);
+			by.set(f.path, first?.op === "added" && f.op === "edited" ? { ...f, op: "added" } : f);
+		}
+	}
+	return [...by.values()].reverse();
 }
 
 /**

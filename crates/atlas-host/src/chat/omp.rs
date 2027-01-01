@@ -597,10 +597,36 @@ fn reply(raw: &Value, answer: &Answer) -> Value {
         }
         "confirm" => r["confirmed"] = (value() == "yes").into(),
         "ask" => r["answers"] = ask_answers(raw, &answer.answers),
-        "form" => r["data"] = answer.answers.clone().into(),
+        "form" => r["data"] = form_data(text(&raw["html"]), &answer.answers),
         _ => r["value"] = value(),
     }
     r
+}
+
+/// A form's fields by name. The app answers each with a list; a field of one value takes it alone (omp refuses the
+/// list), a checkbox and a `<select multiple>` keep theirs.
+fn form_data(html: &str, answers: &Map<String, Value>) -> Value {
+    let many = |name: &str| {
+        let named = format!("name=\"{name}\"");
+        html.split('<')
+            .filter_map(|tag| tag.split('>').next())
+            .filter(|tag| tag.contains(&named))
+            .any(|tag| {
+                tag.contains("type=\"checkbox\"")
+                    || (tag.starts_with("select") && tag.contains(" multiple"))
+            })
+    };
+    answers
+        .iter()
+        .map(|(name, v)| {
+            let one = match v {
+                Value::Array(l) if l.len() == 1 && !many(name) => l[0].clone(),
+                other => other.clone(),
+            };
+            (name.clone(), one)
+        })
+        .collect::<Map<_, _>>()
+        .into()
 }
 
 /// `ask`: one entry per question, in order; a text that is no option is the free text.

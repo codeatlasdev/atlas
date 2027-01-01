@@ -1,4 +1,6 @@
 {
+	"chat_picture_assets": "Opens the list of every picture and changed file of the conversation",
+	"chat_picture_by_agent": "Name of a picture the agent looked at that has no file or page to name it",
 	"chat_picture_compare": "Accessible name of the handle between two pictures of the same page",
 	"chat_picture_copied": "Toast",
 	"chat_picture_denied": "In a picture's place",

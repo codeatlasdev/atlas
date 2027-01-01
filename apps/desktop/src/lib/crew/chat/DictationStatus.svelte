@@ -134,7 +134,7 @@
 	.hint {
 		margin: 0;
 		font-size: 11px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 	}
 	.dictation-error {
 		display: flex;

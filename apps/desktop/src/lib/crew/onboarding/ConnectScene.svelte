@@ -137,7 +137,7 @@
 
 	.screen {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 		transition: stroke 300ms;
 	}
@@ -151,7 +151,7 @@
 	}
 
 	.txt {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 5;
 		stroke-linecap: round;
 	}
@@ -170,7 +170,7 @@
 
 	.base {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 		stroke-linejoin: round;
 		transition: stroke 300ms;
@@ -186,7 +186,7 @@
 	}
 
 	.link {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 4;
 		stroke-linecap: round;
 		stroke-dasharray: 2 10;
@@ -211,7 +211,7 @@
 	}
 
 	.link.bad {
-		stroke: var(--ob-danger, var(--ca-danger));
+		stroke: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.link.good {
@@ -223,7 +223,7 @@
 	}
 
 	.x circle {
-		fill: var(--ob-danger, var(--ca-danger));
+		fill: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.x path {
@@ -305,7 +305,7 @@
 
 	.auth rect {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 	}
 

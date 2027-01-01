@@ -1,4 +1,7 @@
 {
+	"native_notify_agent_asks": "O agente está perguntando algo. Abra no Atlas para responder.",
+	"native_notify_agent_not_ready": "O agente ainda não está pronto: talvez ainda esteja abrindo ou espere o login. Abra no Atlas.",
+	"native_notify_agent_not_taken": "O agente não recebeu a sua mensagem. Abra no Atlas para ver o motivo.",
 	"native_notify_alert_copy_details": "Copiar detalhes",
 	"native_notify_alert_crashed": "O processo web da página travou duas vezes seguidas, então o Atlas não tem nada para mostrar.",
 	"native_notify_alert_details": "Os detalhes estão em:\n  {stderr}\n  {app}\n\nInclua-os ao relatar o problema: {url}",

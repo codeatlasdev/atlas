@@ -84,6 +84,7 @@
 
 <div
 	class="helper"
+	data-ground
 	class:quiet={run.quiet}
 	role="dialog"
 	aria-modal="true"

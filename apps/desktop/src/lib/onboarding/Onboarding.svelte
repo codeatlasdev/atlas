@@ -62,7 +62,7 @@
 <svelte:window {onkeydown} />
 
 <Contain where="Onboarding" variant="overlay" identity={onboarding.helpOpen}>
-	<!-- The deck and the tour run once in a person's life: their code and their copy load when they are first shown. -->
+	<!-- The welcome and the tour run once in a person's life: their code and their copy load when they are first shown. -->
 	{#if onboarding.firstRun}<Lazy load={() => import("./FirstRun.svelte")} props={{}} />{/if}
 	{#if onboarding.tourOpen}<Lazy load={() => import("./Tour.svelte")} props={{}} />{/if}
 	{#if onboarding.loaded && !onboarding.state.checklist.dismissed}

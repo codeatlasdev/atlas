@@ -5,6 +5,9 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/composer.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/permissions/permissions.dart';
@@ -13,7 +16,6 @@ import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
 
 import 'support/fake_dictation.dart';
 import 'support/fake_permissions.dart';
@@ -42,14 +44,7 @@ Widget _frame(
         key: const ValueKey('frame'),
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: ChatComposer(
-            controller: controller,
-            sending: false,
-            online: true,
-            queued: 0,
-            voice: true,
-            onSend: (_, _, _) async => true,
-          ),
+          child: testComposer(controller: controller, voice: true),
         ),
       ),
     ),

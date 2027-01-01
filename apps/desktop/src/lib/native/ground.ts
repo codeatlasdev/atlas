@@ -6,7 +6,7 @@
  * hole. Three grounds, all `clip-path`ed even-odd with the same holes in their own coordinates:
  *
  *  - `.window-ground`: the window's chrome colour behind everything (one, fixed, window coordinates);
- *  - `.ground`: the card colour and space tint of a space layer (one per layer, so a hole travels with its layer on the
+ *  - `.ground`: the card colour of a page, and that and the space tint of a space layer (one per layer, so a hole travels with its layer on the
  *    compositor and a parked neighbour's hole is right the moment it slides in);
  *  - the slot's fill (`[data-native-fill]`, a child that paints the slot's own colour, e.g. a terminal's padding):
  *    around the view, not under it. Never the slot element itself: a `clip-path` also cuts hit-testing, and the slot
@@ -65,7 +65,9 @@ export function carve(ground: Element, boxes: Box[]) {
 	(ground as HTMLElement).style.setProperty("clip-path", clip);
 }
 
-const ownGround = (slot: Element) => slot.closest(".space-layer")?.querySelector(":scope > .ground") ?? null;
+/** What a slot stands in with a ground of its own: a space layer, or a page over the spaces (`routes/(app)/+page.svelte`). */
+const STANDS = ".space-layer, .page";
+const ownGround = (slot: Element) => slot.closest(STANDS)?.querySelector(":scope > .ground") ?? null;
 
 /** Every hole whose slot lies inside `layer`. */
 const inside = (layer: Element) => [...holes].filter(([slot]) => layer.contains(slot)).map(([, b]) => b);
@@ -87,7 +89,7 @@ export function setHole(slot: Element, box: Box | null) {
 	if (!root().classList.contains(CLASS)) return;
 	if (box) holes.set(slot, box);
 	else holes.delete(slot);
-	const layer = slot.closest(".space-layer");
+	const layer = slot.closest(STANDS);
 	const layerGround = ownGround(slot);
 	const window = document.querySelector(".window-ground");
 	if (window) carve(window, [...holes].map(across));

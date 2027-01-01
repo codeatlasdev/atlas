@@ -142,7 +142,7 @@
 	}
 
 	.err-text {
-		color: var(--ca-danger, #ef4444) !important;
+		color: var(--ca-semantic-error) !important;
 	}
 
 	.engine-status {
@@ -173,7 +173,7 @@
 	}
 	.engine-status.badge-error {
 		background: rgba(239, 68, 68, 0.12);
-		color: var(--ca-danger, #ef4444);
+		color: var(--ca-semantic-error);
 		cursor: pointer;
 	}
 	.engine-card.selected .engine-status.badge-action {

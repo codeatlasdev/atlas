@@ -185,7 +185,7 @@
 		opacity: 1;
 	}
 	.x:focus-visible {
-		outline: 2px solid var(--ca-accent, #3b82f6);
+		outline: 2px solid #3b82f6;
 		outline-offset: 1px;
 	}
 	.badge {
@@ -212,7 +212,7 @@
 		padding: 4px 6px;
 		border-radius: 6px;
 		font-size: 11px;
-		color: var(--ca-danger, #ef4444);
+		color: #ef4444;
 		background: color-mix(in oklab, var(--ca-surface-raised) 92%, transparent);
 	}
 	@media (prefers-reduced-motion: no-preference) {

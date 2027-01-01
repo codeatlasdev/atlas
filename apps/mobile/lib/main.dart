@@ -19,7 +19,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/core/protocol/invite_link.dart';
 import 'package:atlas_mobile/features/crew/invite/join_invite.dart';
 import 'package:atlas_mobile/features/crew/org/org_screen.dart';
@@ -172,7 +172,7 @@ GoRouter buildRouter() {
           return routePage(
             context,
             state,
-            CrewmateChatScreen(
+            ChatScreen.crewmate(
               device: args['device'] as MacDevice,
               crewmateId: state.pathParameters['crewmateId']!,
               scrollToTaskId: args['scrollToTaskId'] as String?,

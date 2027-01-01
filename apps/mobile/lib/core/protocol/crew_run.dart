@@ -290,6 +290,7 @@ class RunState {
         agent: c.agent,
         crewmateId: c.crewmateId,
         taskId: c.taskId,
+        chat: c.chat,
         result: c.result,
         seq: was?.seq ?? line.seq,
         at: was?.at ?? line.ts,

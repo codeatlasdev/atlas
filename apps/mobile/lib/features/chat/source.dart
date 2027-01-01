@@ -1,0 +1,164 @@
+/// What the one chat screen needs from a conversation, whoever holds it: a chat of the computer, an agent in a
+/// terminal or a crewmate. A source says what is there and what can be done; the screen draws it.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/features/chat/outbox.dart';
+
+/// One thing of the thread. [build] runs only when it comes near the screen.
+class ThreadEntry {
+  const ThreadEntry(this.key, this.build);
+  final Object key;
+  final WidgetBuilder build;
+}
+
+/// What the composer offers. A thing the conversation cannot do is not drawn.
+class ComposerSpec {
+  const ComposerSpec({
+    this.enabled = true,
+    this.hint,
+    this.photos = false,
+    this.files = false,
+    this.maxPictures = 8,
+    this.attachNote,
+    this.steer = false,
+    this.onStop,
+    this.stopping = false,
+    this.onCommands,
+    this.voice = false,
+    this.readOnlySwitch = false,
+    this.focus,
+    this.note,
+  });
+  final bool enabled;
+
+  /// The line in the empty field; null for the usual one.
+  final String? hint;
+
+  /// Pictures (library, camera, paste) and any file.
+  final bool photos;
+  final bool files;
+  final int maxPictures;
+
+  /// Said in the attach sheet when something cannot be taken here.
+  final String? attachNote;
+
+  /// A message written now joins the running turn, and the button says so.
+  final bool steer;
+
+  /// A turn runs and can be stopped.
+  final VoidCallback? onStop;
+  final bool stopping;
+
+  /// Opens the `/` commands.
+  final VoidCallback? onCommands;
+  final bool voice;
+  final bool readOnlySwitch;
+  final FocusNode? focus;
+
+  /// A line above the field: why something is off here.
+  final String? note;
+}
+
+/// The conversation as it is drawn now.
+class ChatModel {
+  const ChatModel({
+    required this.title,
+    required this.composer,
+    this.subtitle,
+    this.avatar,
+    this.onTitle,
+    this.titleSemantics,
+    this.actions = const [],
+    this.below,
+    this.entries = const [],
+    this.older = false,
+    this.onOlder,
+    this.loading = false,
+    this.error,
+    this.empty,
+    this.onRefresh,
+    this.banner,
+    this.footer = const [],
+    this.refusal,
+    this.canPop = true,
+    this.onBack,
+    this.onSwipe,
+    this.onTouch,
+    this.fromTop = false,
+    this.thread = '',
+  });
+
+  final String title;
+  final ComposerSpec composer;
+  final String? subtitle;
+  final Widget? avatar;
+
+  /// A tap on the name: the profile, or the other agents.
+  final VoidCallback? onTitle;
+  final String? titleSemantics;
+  final List<Widget> actions;
+
+  /// A row under the header (mode, read aloud).
+  final Widget? below;
+
+  /// Oldest first.
+  final List<ThreadEntry> entries;
+
+  /// There are earlier messages than these; [onOlder] reads them, null when they cannot be.
+  final bool older;
+  final VoidCallback? onOlder;
+  final bool loading;
+
+  /// Why there is nothing to show.
+  final Widget? error;
+
+  /// Loaded and nothing was said.
+  final Widget? empty;
+  final Future<void> Function()? onRefresh;
+
+  /// Under the header, over the thread: how old the screen is, strips. It keeps itself inside its share of
+  /// [bodyHeight].
+  final Widget Function(double bodyHeight)? banner;
+
+  /// Between the thread and the composer: what waits for the person, the queue, who works.
+  final List<Widget> footer;
+
+  /// Words a refusal of this conversation has better than hostd's.
+  final Object? Function(HostRefusal refusal)? refusal;
+
+  /// Back goes up inside the conversation first (a helper shown here).
+  final bool canPop;
+  final VoidCallback? onBack;
+  final void Function(double velocity)? onSwipe;
+
+  /// A finger anywhere on the screen.
+  final VoidCallback? onTouch;
+
+  /// A thread shorter than the room starts under the header.
+  final bool fromTop;
+
+  /// Which conversation the entries are of: another one starts at its end.
+  final String thread;
+}
+
+abstract class ChatSource extends ChangeNotifier {
+  MacDevice get device;
+  ChatKey get key;
+
+  /// Called once, with the screen's `ref`, before the first [watch].
+  void start(WidgetRef ref) {}
+
+  /// The conversation as it is now; watches what it is made of.
+  ChatModel watch(BuildContext context, WidgetRef ref);
+
+  /// The message the screen is about to send, with what this conversation adds to it.
+  Outgoing prepare(Outgoing message) => message;
+
+  /// The composer's words changed.
+  void typed(String text) {}
+}

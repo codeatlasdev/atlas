@@ -6,7 +6,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/answer_approval.dart';
 import 'package:atlas_mobile/features/agents/approval_banner.dart';
@@ -63,7 +63,7 @@ class AgentRowTile extends ConsumerWidget {
 
   void _open(BuildContext context) => pushScreen<void>(
     context,
-    AgentChatScreen(
+    ChatScreen.terminal(
       device: row.device,
       paneKey: row.pane,
       initial: row.status,

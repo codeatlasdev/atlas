@@ -17,6 +17,9 @@ import 'package:atlas_mobile/core/voice/dictation_controller.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/speech.dart';
+import 'package:atlas_mobile/features/chat/attach.dart';
+import 'package:atlas_mobile/features/chat/outbox.dart';
+import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/dictation_bar.dart';
 import 'package:atlas_mobile/features/crew/chat/dictation_flow.dart';
@@ -30,38 +33,28 @@ class ChatComposer extends ConsumerStatefulWidget {
   const ChatComposer({
     super.key,
     required this.controller,
-    required this.sending,
+    required this.spec,
     required this.online,
-    required this.queued,
+    required this.chat,
     required this.onSend,
-    this.voice = false,
-    this.enabled = true,
-    this.hint,
   });
 
-  /// False for an archived crewmate: nothing can be typed, attached or sent.
-  final bool enabled;
-
-  /// Shown in the empty field instead of "Message" (a paused or archived crewmate says what happens to a task).
-  final String? hint;
-
   final TextEditingController controller;
-  final bool sending;
+
+  /// What this conversation offers.
+  final ComposerSpec spec;
   final bool online;
-  final int queued;
 
-  /// Whether the crew allows dictation (`crew_voice_status.enabled`): the mic is there only then.
-  final bool voice;
+  /// Whose draft this is.
+  final ChatKey chat;
 
-  /// Sends the text with the images picked so far; [dictated] is true when any of it was dictated (hostd tells
-  /// the agent to expect homophones); [readOnly] when the "Read-only" chip is on (hostd refuses every call that is not a
-  /// read, in every mode). `true`: it went, and the images are let go; `false`: it failed, and they
-  /// stay for the next try.
-  final Future<bool> Function(
-    List<PendingImage> images,
-    bool dictated,
-    bool readOnly,
-  )
+  /// Takes the words and the attachments; they are the outbox's from here on.
+  final void Function(
+    String text,
+    List<Attachment> files, {
+    required bool dictated,
+    required bool readOnly,
+  })
   onSend;
 
   @override
@@ -70,7 +63,11 @@ class ChatComposer extends ConsumerStatefulWidget {
 
 class _ChatComposerState extends ConsumerState<ChatComposer>
     with WidgetsBindingObserver {
-  final List<PendingImage> _images = [];
+  List<Attachment> _files = [];
+  late final Outbox _outbox = ref.read(outboxProvider.notifier);
+
+  /// The chat whose draft is in the field.
+  ChatKey? _draftOf;
   Object? _error;
 
   late final DictationController _dictation = DictationController(
@@ -110,6 +107,29 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     _dictation.addListener(_onDictation);
     _notes = _dictation.notes.listen(_onNote);
     controller.addListener(_forgetDictated);
+    controller.addListener(_keepDraft);
+    unawaited(_restore());
+  }
+
+  /// What was typed and attached here before, once the outbox is read.
+  Future<void> _restore() async {
+    final chat = widget.chat;
+    await _outbox.ready;
+    if (!mounted || chat != widget.chat) return;
+    final draft = _outbox.draft(chat);
+    if (controller.text.isEmpty) controller.text = draft.text;
+    setState(() => _files = [...draft.files]);
+    _draftOf = chat;
+  }
+
+  void _keepDraft() {
+    final chat = _draftOf;
+    // While dictating the field shows words that are not the person's yet.
+    if (chat == null || _dictation.active) return;
+    _outbox.saveDraft(
+      chat,
+      Draft(text: controller.text, files: [..._files]),
+    );
   }
 
   @override
@@ -119,14 +139,20 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       old.controller.removeListener(_forgetDictated);
       widget.controller.addListener(_forgetDictated);
     }
+    if (old.chat != widget.chat) {
+      _draftOf = null;
+      _files = [];
+      unawaited(_restore());
+    }
     // The crew switched voice off while the mic was live: it must not keep listening to a hidden control.
-    if (old.voice && !widget.voice) _dictation.discard();
+    if (old.spec.voice && !widget.spec.voice) _dictation.discard();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(_forgetDictated);
+    controller.removeListener(_keepDraft);
     _notes?.cancel();
     _dictation.removeListener(_onDictation);
     _dictation.dispose();
@@ -212,7 +238,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
   /// The mic: what this phone can do for the app's language, the permissions in context, then the session. The
   /// voice that reads replies goes quiet at once, on the tap, and stays quiet while the microphone is open.
   Future<void> _dictate() async {
-    if (_preparing || _dictation.active || widget.sending) return;
+    if (_preparing || _dictation.active) return;
     final speech = _speech;
     if (!speech.claimMic(this)) return;
     _preparing = true;
@@ -248,50 +274,97 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
   }
 
   TextEditingController get controller => widget.controller;
-  bool get sending => widget.sending;
+  ComposerSpec get spec => widget.spec;
   bool get online => widget.online;
-  int get queued => widget.queued;
 
   void _fail(Object message) => setState(() => _error = message);
 
-  Future<void> _chooseSource() async {
-    final source = await askPhotoSource(context);
+  Future<void> _attach() async {
+    final source = await askAttachSource(
+      context,
+      photos: spec.photos,
+      files: spec.files,
+      maxPictures: spec.maxPictures,
+      note: spec.attachNote,
+    );
     if (source == null || !mounted) return;
-    List<PickedImage>? picked;
+    await _outbox.ready;
+    if (!mounted) return;
+    final l = context.l10n;
+    final intake = AttachIntake(
+      l,
+      _outbox,
+      _files,
+      maxPictures: spec.maxPictures,
+    );
     try {
-      picked = await pickPhotos(context, ref, source);
+      switch (source) {
+        case AttachSource.camera || AttachSource.gallery:
+          final got = await pickPhotos(
+            context,
+            ref,
+            source == AttachSource.camera
+                ? PhotoSource.camera
+                : PhotoSource.gallery,
+          );
+          if (!mounted || got == null) return;
+          intake.pictures(got);
+        case AttachSource.files:
+          intake.files(await ref.read(attachPortProvider).files());
+        case AttachSource.paste:
+          final bytes = await ref.read(attachPortProvider).pasteImage();
+          if (bytes == null) {
+            if (mounted) _fail(l.mobile_chat_attach_nothing_to_paste);
+            return;
+          }
+          intake.pictures([PickedImage(name: '', bytes: bytes)]);
+      }
     } on Object catch (e) {
       // No camera, or a picker that failed: say so, never a silent nothing.
       if (mounted) {
-        final l = context.l10n;
         _fail(
           Explained(
-            l.mobile_crew_chat_composer_picker_failed(switch (source) {
-              PhotoSource.camera => l.mobile_crew_chat_composer_source_camera,
-              PhotoSource.gallery => l.mobile_crew_chat_composer_source_library,
-            }, l.mobile_problem_no_words),
+            l.mobile_crew_chat_composer_picker_failed(
+              switch (source) {
+                AttachSource.camera => l.mobile_crew_chat_composer_source_camera,
+                AttachSource.gallery => l.mobile_crew_chat_composer_source_library,
+                AttachSource.files => l.mobile_chat_attach_file,
+                AttachSource.paste => l.mobile_chat_attach_paste,
+              },
+              l.mobile_problem_no_words,
+            ),
             '$e',
           ),
         );
       }
       return;
     }
-    final got = picked;
-    if (!mounted || got == null) return;
-    setState(() => _error = takePicked(context.l10n, _images, got));
+    if (!mounted) return;
+    setState(() => _error = intake.error);
+    _keepDraft();
   }
 
-  Future<void> _send() async {
-    final images = List<PendingImage>.of(_images);
-    final ok = await widget.onSend(images, _dictated, _readOnly);
-    if (ok && mounted) {
-      setState(() {
-        _images.clear();
-        _error = null;
-        _dictated = false;
-        _readOnly = false;
-      });
-    }
+  void _remove(Attachment a) {
+    setState(() => _files.remove(a));
+    _outbox.forget(a);
+    _keepDraft();
+  }
+
+  void _send() {
+    final files = [..._files];
+    final text = controller.text.trim();
+    if (text.isEmpty && files.isEmpty) return;
+    final dictated = _dictated;
+    final readOnly = _readOnly;
+    setState(() {
+      _files = [];
+      _error = null;
+      _dictated = false;
+      _readOnly = false;
+    });
+    controller.clear();
+    _keepDraft();
+    widget.onSend(text, files, dictated: dictated, readOnly: readOnly);
   }
 
   @override
@@ -310,14 +383,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (queued > 0)
+            if (spec.note case final note?)
               Padding(
                 padding: const EdgeInsets.only(
                   left: Space.lg,
                   bottom: Space.sm,
                 ),
                 child: Text(
-                  context.l10n.mobile_crew_chat_composer_tasks_queued(queued),
+                  note,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.muted),
                 ),
@@ -334,7 +407,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       .copyWith(color: c.error),
                 ),
               ),
-            if (widget.enabled && !_dictation.active)
+            if (spec.readOnlySwitch && spec.enabled && !_dictation.active)
               Padding(
                 padding: const EdgeInsets.only(
                   left: Space.sm,
@@ -345,7 +418,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                   onChanged: (v) => setState(() => _readOnly = v),
                 ),
               ),
-            if (_images.isNotEmpty)
+            if (_files.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: Space.sm),
                 child: SizedBox(
@@ -353,14 +426,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                    itemCount: _images.length,
+                    itemCount: _files.length,
                     separatorBuilder: (_, _) => const SizedBox(width: Space.sm),
                     itemBuilder: (_, i) {
-                      final image = _images[i];
+                      final file = _files[i];
                       return _PendingThumb(
-                        key: ObjectKey(image),
-                        image: image,
-                        onRemove: () => setState(() => _images.remove(image)),
+                        key: ObjectKey(file),
+                        file: file,
+                        onRemove: () => _remove(file),
                       );
                     },
                   ),
@@ -387,37 +460,44 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                 valueListenable: controller,
                 builder: (_, value, _) {
                   final ready =
-                      widget.enabled &&
-                      value.text.trim().isNotEmpty &&
-                      !sending;
+                      spec.enabled &&
+                      (value.text.trim().isNotEmpty || _files.isNotEmpty);
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      // Attach: the camera or the photo library; the picked images wait above the field.
-                      Padding(
-                        padding: const EdgeInsets.only(right: Space.sm),
-                        child: _Disabled(
-                          off: !widget.enabled,
-                          child: GlassRoundButton(
-                            icon: Icons.add_photo_alternate_outlined,
-                            label:
-                                context.l10n.mobile_crew_chat_composer_attach,
-                            onTap: _images.length >= maxAttachments
-                                ? () => _fail(
-                                    context.l10n
-                                        .mobile_crew_chat_composer_too_many(
-                                          maxAttachments,
-                                        ),
-                                  )
-                                : _chooseSource,
+                      // Attach: pictures and files; what was picked waits above the field.
+                      if (spec.photos || spec.files)
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.sm),
+                          child: _Disabled(
+                            off: !spec.enabled,
+                            child: GlassRoundButton(
+                              icon: spec.files
+                                  ? Icons.add_rounded
+                                  : Icons.add_photo_alternate_outlined,
+                              label:
+                                  context.l10n.mobile_crew_chat_composer_attach,
+                              onTap: _attach,
+                            ),
                           ),
                         ),
-                      ),
+                      if (spec.onCommands != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.sm),
+                          child: GlassRoundButton(
+                            icon: Icons.code_rounded,
+                            label: context
+                                .l10n
+                                .mobile_agents_chat_chat_composer_commands,
+                            onTap: spec.onCommands!,
+                          ),
+                        ),
                       Expanded(
                         child: GlassPill(
                           child: TextField(
                             controller: controller,
-                            enabled: widget.enabled,
+                            enabled: spec.enabled,
+                            focusNode: spec.focus,
                             minLines: 1,
                             maxLines: 6,
                             cursorColor: c.text,
@@ -430,7 +510,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                                 ),
                             decoration: InputDecoration(
                               hintText:
-                                  widget.hint ??
+                                  spec.hint ??
                                   (online
                                       ? context
                                             .l10n
@@ -461,11 +541,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                           ),
                         ),
                       ),
-                      if (widget.voice)
+                      if (spec.voice)
                         Padding(
                           padding: const EdgeInsets.only(left: Space.sm),
                           child: _Disabled(
-                            off: !widget.enabled,
+                            off: !spec.enabled,
                             child: GlassRoundButton(
                               icon: Icons.mic_none_rounded,
                               label: context.l10n.mobile_voice_dictate,
@@ -474,11 +554,15 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                           ),
                         ),
                       _SendSlot(
-                        shown: ready || sending,
+                        shown: ready,
                         fieldColor: c.overlay.withValues(alpha: .82),
                         child: Semantics(
                           button: true,
-                          label: context.l10n.mobile_crew_chat_composer_send,
+                          label: spec.steer
+                              ? context
+                                    .l10n
+                                    .mobile_agents_chat_chat_composer_steer
+                              : context.l10n.mobile_crew_chat_composer_send,
                           child: Pressable(
                             onTap: ready
                                 ? () {
@@ -494,23 +578,29 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
-                              child: sending
-                                  ? SizedBox.square(
-                                      dimension: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: c.onAccent,
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.arrow_upward_rounded,
-                                      size: 22,
-                                      color: c.onAccent,
-                                    ),
+                              child: Icon(
+                                spec.steer
+                                    ? Icons.send_rounded
+                                    : Icons.arrow_upward_rounded,
+                                size: 22,
+                                color: c.onAccent,
+                              ),
                             ),
                           ),
                         ),
                       ),
+                      if (spec.onStop case final stop?)
+                        Padding(
+                          padding: const EdgeInsets.only(left: Space.sm),
+                          child: _Disabled(
+                            off: spec.stopping,
+                            child: GlassRoundButton(
+                              icon: Icons.stop_rounded,
+                              label: context.l10n.mobile_projects_stack_stop,
+                              onTap: stop,
+                            ),
+                          ),
+                        ),
                     ],
                   );
                 },
@@ -572,35 +662,54 @@ class _Disabled extends StatelessWidget {
   );
 }
 
-/// One picked image above the field: a small square with a remove button.
+/// One attachment above the field: a picture or a file's name, with a remove button.
 class _PendingThumb extends StatelessWidget {
-  const _PendingThumb({super.key, required this.image, required this.onRemove});
-  final PendingImage image;
+  const _PendingThumb({super.key, required this.file, required this.onRemove});
+  final Attachment file;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    return SizedBox.square(
-      dimension: 64,
+    return SizedBox(
+      width: file.image ? 64 : 148,
+      height: 64,
       child: Stack(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.memory(
-              image.bytes,
-              width: 64,
-              height: 64,
-              fit: BoxFit.cover,
-              // A truncated file passes the signature check; it must not break the composer.
-              errorBuilder: (_, _, _) => Container(
+          if (file.image)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                file.bytes,
                 width: 64,
                 height: 64,
+                cacheWidth: 192,
+                fit: BoxFit.cover,
+                // A truncated file passes the signature check; it must not break the composer.
+                errorBuilder: (_, _, _) => Container(
+                  width: 64,
+                  height: 64,
+                  color: c.overlay,
+                  child: Icon(Icons.broken_image_outlined, color: c.faint),
+                ),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 28, 0),
+              alignment: Alignment.topLeft,
+              decoration: BoxDecoration(
                 color: c.overlay,
-                child: Icon(Icons.broken_image_outlined, color: c.faint),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.border),
+              ),
+              child: Text(
+                file.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          ),
           // Inside the thumbnail, never poking out of the list: a badge half outside its slot lost half its
           // taps. A 32 px target around the 24 px dot.
           Positioned(
@@ -609,7 +718,7 @@ class _PendingThumb extends StatelessWidget {
             child: Semantics(
               container: true,
               button: true,
-              label: context.l10n.mobile_crew_chat_remove_image(image.name),
+              label: context.l10n.mobile_crew_chat_remove_image(file.name),
               child: Pressable(
                 onTap: onRemove,
                 child: SizedBox.square(

@@ -6,7 +6,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
@@ -260,7 +260,7 @@ void openAttention(BuildContext context, Attention item) => switch (item) {
   AgentAttention(:final device, :final project, :final pane, :final status) =>
     pushScreen<void>(
       context,
-      AgentChatScreen(
+      ChatScreen.terminal(
         device: device,
         paneKey: pane,
         initial: status,

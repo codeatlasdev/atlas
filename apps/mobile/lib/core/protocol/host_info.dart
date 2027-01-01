@@ -32,6 +32,7 @@ class HostInfo {
     required this.caps,
     this.offered,
     this.channel,
+    this.scopes,
   });
 
   /// `1.5.0-alpha.25`.
@@ -41,6 +42,16 @@ class HostInfo {
   /// The version its channel offers, when its update check knows one.
   final String? offered;
   final String? channel;
+
+  /// What this phone may do there (`read`, `act`, `approve`, ...); null from an Atlas that does not say.
+  final List<String>? scopes;
+
+  /// An Atlas that says nothing is not held against the phone: its refusal is then what says it.
+  bool get canAct => scopes?.contains('act') ?? true;
+  bool get canApprove => scopes?.contains('approve') ?? true;
+
+  /// One list and one chat for every agent.
+  bool get hasOneAgent => caps.contains('one_agent');
 
   /// This Atlas can update itself when the phone asks (`atlas_update`).
   bool get canUpdateRemotely => caps.contains('update');
@@ -106,6 +117,7 @@ class HostInfo {
       caps: [for (final c in (j['caps'] as List?) ?? const []) '$c'],
       offered: update?['offered'] as String?,
       channel: update?['channel'] as String?,
+      scopes: (j['scopes'] as List?)?.cast<String>(),
     );
   }
 }

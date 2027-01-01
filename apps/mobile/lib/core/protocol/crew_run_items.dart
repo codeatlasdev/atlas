@@ -138,6 +138,7 @@ class ChildItem extends RunItem {
     this.agent,
     this.crewmateId,
     this.taskId,
+    this.chat,
     this.result,
     this.endedAt,
     super.seq,
@@ -159,6 +160,9 @@ class ChildItem extends RunItem {
   /// The child's own run, when it has one to open.
   final String? crewmateId;
   final String? taskId;
+
+  /// A delegation inside a chat: the helper's own conversation.
+  final String? chat;
   final String? result;
   final int? endedAt;
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
+import 'package:atlas_mobile/core/protocol/chat_wire.dart' show chatPushCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/crew_sync.dart' show syncCap;
 import 'package:atlas_mobile/core/protocol/crew_text.dart' show streamCap;
@@ -300,7 +301,7 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
       unawaited(
         mux
             .call('push_wants', {
-              'caps': [runEventsCap, streamCap, syncCap],
+              'caps': [runEventsCap, streamCap, syncCap, chatPushCap],
             })
             .then<void>((_) {}, onError: (Object _) {}),
       );

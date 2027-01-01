@@ -6,6 +6,7 @@
 	import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import {
 		Bot,
+		FolderPlus,
 		GitBranchPlus,
 		MessageSquarePlus,
 		Plus,
@@ -14,6 +15,7 @@
 		UserPlus,
 		Users,
 	} from "@lucide/svelte";
+	import { folders } from "#lib/folders/folders.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { runCommand } from "#lib/keymap.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -115,6 +117,12 @@
 			<DropdownMenuItem onclick={() => (worktrees.newDialog = { open: true, repoId: project.id })}>
 				{#snippet icon()}<GitBranchPlus size={13} />{/snippet}
 				{m.shell_commands_new_worktree()}
+			</DropdownMenuItem>
+		{/if}
+		{#if !project.host && folders.supported}
+			<DropdownMenuItem onclick={() => void folders.create(project.root)}>
+				{#snippet icon()}<FolderPlus size={13} />{/snippet}
+				{m.folders_new()}
 			</DropdownMenuItem>
 		{/if}
 		{#if kind === "all"}

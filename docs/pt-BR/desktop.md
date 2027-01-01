@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "dfdfc8508077f44cfa8720e1b3efb4180c4b4566"
+source_sha: "c8278ed075a506913a111ffc8e76477efd6d2dbe"
 translation: machine
 ---
 
@@ -238,6 +238,12 @@ Cada projeto lista as suas **worktrees do git** na página dele (clique no nome 
 Excluir uma worktree para a stack dela, roda `worktree.archive`, remove o checkout e exclui a branch, a menos que ela não tenha sofrido merge (nesse caso é mantida, e um toast avisa). Configurações → Workspaces define a pasta das worktrees e o prefixo do nome das branches, e **Limpar** lista as worktrees com tamanho, último commit e estado do git. Worktrees criadas fora do Atlas são importadas.
 
 Barra lateral: glifo = estado do agente (spinner trabalhando, `?` esperando por você, ✓ concluído, • ocioso) e um chip para o pull request. Cada card de serviço mostra a sua [URL com nome](cli.md#atlas-dev-proxy) (`http://web.shop--coral.localhost`) com botões para abrir no navegador do app ou no do sistema e para copiar; um worktree em outra máquina mantém o botão de porta, aberto por um forward ssh, porque um nome `.localhost` resolve para esta máquina. Na página do projeto, ⌘-clique seleciona várias worktrees; ⌘⇧⌫ exclui a seleção ou a linha sob o ponteiro. **Agentes** tem todos os agentes abertos, pelo que cada um precisa, em lista ou em board; embaixo da lista, o **Histórico** tem uma linha para cada sessão que terminou.
+
+### Pastas do projeto
+
+Uma pessoa pode organizar as conversas e os crewmates de um projeto em **pastas** com nome na barra lateral. Crie uma pelo **+** do projeto (**Nova pasta…**) ou pelo menu de uma conversa ou crewmate (**Mover para pasta**), ou arraste a linha até ela. O menu da pasta renomeia, dá cor ou desenho, sobe, desce e exclui; o que estava nela volta para a lista, e **Desfazer** traz a pasta de volta. Cada coisa fica em no máximo uma pasta, e a pasta não muda nada do que está nela.
+
+Quem guarda as pastas é o hostd (`<hostd dir>/folders.json`), então o `atlas folder` ([CLI](cli.md#atlas-folder)) vê as mesmas. Os grupos de um servidor de crew aparecem como essas mesmas pastas, com o nome do servidor: as regras deles continuam no servidor.
 
 ### Pastas simples
 

@@ -445,6 +445,18 @@ atlas app open <path> [--worktree W]
 atlas app diff [--worktree W]
 ```
 
+## `atlas folder`
+
+The folders a person keeps a project's chats and crewmates in (see [Folders](desktop.md#folders)). The project is the one of the current directory; `--project DIR` names another. `--json` prints one document with `ok`, and on a refusal `code` and `message`. Exit 0 done, 1 refused.
+
+```sh
+atlas folder list
+atlas folder create "Release" [--color blue] [--icon rocket]
+atlas folder rename Release "Next release"
+atlas folder move chat:<conversation> --to Release     # without --to: back to the list
+atlas folder delete Release                            # what was in it goes back to the list
+```
+
 ## `atlas machine`
 
 ```text

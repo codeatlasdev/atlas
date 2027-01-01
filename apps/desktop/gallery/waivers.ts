@@ -18,6 +18,32 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "FolderRow.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "FolderRow.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "dead-control",
+		file: "CrewmateMore.svelte",
+		reason: "the open folder menu covers the rows under it, as a menu does",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "text-lost",
+		file: "SearchField.svelte",
+		reason: "leaving this scene is Escape, which is also how the filter is cleared",
+	},
+	{
 		scene: "chat-queue",
 		rule: "untranslated",
 		file: "",

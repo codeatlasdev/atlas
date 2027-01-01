@@ -237,6 +237,12 @@ Deleting a worktree stops its stack, runs `worktree.archive`, removes the checko
 
 Sidebar: glyph = agent state (spinner working, `?` waiting for you, ✓ done, • idle), a chip for the pull request. Each service card shows its [named URL](cli.md#atlas-dev-proxy) (`http://web.shop--coral.localhost`) with buttons to open it in the app's browser or the system browser and to copy it; a worktree on another machine keeps the port button, opened through an ssh forward, since a `.localhost` name resolves to this machine. In the project's page, ⌘-click selects several worktrees; ⌘⇧⌫ deletes the selection or the line under the pointer. **Agents** has every open agent, by what it needs, as a list or as a board; under the list, **History** has one line for each session that is over.
 
+### Folders
+
+A person can keep the chats and crewmates of a project in named **folders** in the sidebar. Make one from the project's **+** (**New folder…**) or from a chat's or crewmate's menu (**Move to folder**), or drag a row onto it. A folder's menu renames it, gives it a color or a drawing, moves it up or down and deletes it; what was in it goes back to the list, and **Undo** brings the folder back. A thing is in one folder at most, and a folder changes nothing of what is in it.
+
+hostd keeps them (`<hostd dir>/folders.json`), so `atlas folder` ([CLI](cli.md#atlas-folder)) sees the same ones. A crew server's groups are shown as the same folders, with the server's name: their rules stay on the server.
+
 ### Plain folders
 
 A folder is a **project** when it has a `.git`, an `atlas.yaml` or a recognised manifest (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, a compose file, `Gemfile`, `pom.xml`, `build.gradle`, `composer.json`, `deno.json`, `pubspec.yaml`, `Package.swift`, `mix.exs`, `CMakeLists.txt`). Anything else, such as `~/Downloads`, is a **plain folder**, and Atlas does not pretend it is a project: the header says **Folder** instead of the health pill, and there is no **Auto-detected** chip, no **Save as atlas.yaml**, no **Start**, no Activity or Machine buttons, no Panel, Logs or Config tab, no **New worktree**, and the Changes panel says "Not a git repository". What stays is the explorer, the editor, search, terminals and agents.

@@ -34,6 +34,9 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
+	import { dropItem } from "#lib/folders/drag.ts";
+	import FolderList from "#lib/folders/FolderList.svelte";
+	import { chatItem, folders } from "#lib/folders/folders.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorkList from "./sidebar/WorkList.svelte";
@@ -59,6 +62,14 @@
 
 	let repos = $derived(store.sorted.filter((p) => !p.parent));
 	let activeRepo = $derived(repos.find((r) => r.id === shell.activeId) ?? null);
+	/** Folders are of projects of this computer. */
+	const folderRoot = $derived(
+		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
+	);
+	$effect(() => {
+		if (folderRoot) void folders.load(folderRoot);
+	});
+	let looseOver = $state(false);
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
 		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
@@ -263,7 +274,11 @@
 						style:height="{peopleRoom(activeRepo.id)}px"
 					></div>{/snippet}
 			</Lazy>
-			{#if !activeRepo.missing && rows.length}
+			{@const root = folderRoot}
+			{@const loose = rows.filter(
+				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
+			)}
+			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -271,7 +286,18 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
-				<WorkList {rows} repoId={activeRepo.id} />
+				{#if root}<FolderList {root} {rows} filter={sidebar.filter} />{/if}
+				<div
+					class="unfiled"
+					class:over={looseOver}
+					role="presentation"
+					{...dropItem(
+						(item) => root && void folders.put(root, item, null),
+						(is) => (looseOver = is),
+					)}
+				>
+					<WorkList rows={loose} repoId={activeRepo.id} {root} />
+				</div>
 			{/if}
 			{@render creating(activeRepo.id)}
 		{/if}
@@ -432,6 +458,15 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	/* Dropped here, a thing leaves its folder: a little room under the last row takes it. */
+	.unfiled {
+		flex: none;
+		min-height: 10px;
+		border-radius: 8px;
+	}
+	.unfiled.over {
+		background: color-mix(in oklab, var(--ca-brand-main) 12%, transparent);
 	}
 	/* The list under the project never gives its room up. */
 	.people-room {

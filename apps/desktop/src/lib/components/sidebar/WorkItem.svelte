@@ -6,6 +6,8 @@
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import RowMore from "#lib/components/RowMore.svelte";
 	import { fromMenu } from "#lib/components/rowEvent.ts";
+	import { dragItem } from "#lib/folders/drag.ts";
+	import { chatItem } from "#lib/folders/folders.svelte.ts";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -22,11 +24,16 @@
 	let {
 		a,
 		twin = false,
+		root,
 	}: {
 		a: OpenRow;
 		/** Another row has this name: the branch is said in words. */
 		twin?: boolean;
+		/** The project whose folders this row can go into; without it, it goes into none. */
+		root?: string | undefined;
 	} = $props();
+
+	const item = $derived(root && a.tab.conversation ? chatItem(a.tab.conversation) : null);
 
 	const w = $derived(ws.worktree(a.at));
 	const linked = $derived(!!w && !w.isMain);
@@ -50,6 +57,8 @@
 	data-on={on || undefined}
 	style:--side-accent={shell.accent(a.repoId)}
 	role="presentation"
+	draggable={item ? "true" : undefined}
+	ondragstart={item ? dragItem(item) : undefined}
 	oncontextmenu={(e) => {
 		e.preventDefault();
 		if (!fromMenu(e)) menu?.openAt(e);
@@ -76,7 +85,7 @@
 	</Tooltip>
 	<RowMore label={m.sidebar_work_menu({ name: a.name })} class="hover-btn" bind:this={menu}>
 		{#snippet icon()}<Ellipsis size={13} />{/snippet}
-		<WorkMenu {a} />
+		<WorkMenu {a} {root} {item} />
 	</RowMore>
 </div>
 

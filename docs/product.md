@@ -20,6 +20,7 @@ One word for each thing, the same in the app, the phone, the CLI, the docs and t
 | **Crewmate** | An autonomous agent with a name, a memory and work of its own. It takes part in one project or in many. |
 | **Computer** | Anything that runs Atlas: a laptop, a desktop, a server. A server is a computer that is always on. |
 | **Agent** | One run of a coding agent: always for a participant, in a project, on a computer. |
+| **Folder** | Chats and crewmates of a project that a person keeps together. It changes only how they are listed; a crew group is shown as one. |
 | **Task** | One thing to get done, held by one participant. |
 | **Message** | Words from a participant or an agent to another, about a project or a task. |
 

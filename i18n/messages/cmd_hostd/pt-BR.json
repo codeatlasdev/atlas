@@ -224,7 +224,7 @@
 	"cmd_hostd_telegram_mode_none": "Nenhum crewmate configurado.",
 	"cmd_hostd_telegram_mode_not_found": "Crewmate '{name}' não encontrado.",
 	"cmd_hostd_telegram_mode_refused": "Não alterado: {why}",
-	"cmd_hostd_telegram_mode_set": "{name} agora está no modo {mode}. Vale a partir da próxima chamada de ferramenta.",
+	"cmd_hostd_telegram_mode_set": "{name}: {mode}. Vale a partir da próxima chamada de ferramenta.",
 	"cmd_hostd_telegram_mode_usage": "Uso: /mode lista o modo de cada crewmate; /mode <crewmate> <ask|edits|bypass> muda um. O Bypass nunca pede autorização. Só pergunta quando quer a sua opinião, como numa escolha de arquitetura.",
 	"cmd_hostd_telegram_voice_answer_allowed": "Permitido uma vez, por voz.",
 	"cmd_hostd_telegram_voice_answer_choice": "Respondido: {choice}",

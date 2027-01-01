@@ -1170,7 +1170,7 @@ async fn telegram_mode_shows_and_switches_for_the_owners_chat_only() {
     let sent = sent.lock().clone();
     assert_eq!(sent[0], "Revisor: Ask", "{sent:?}");
     assert_eq!(
-        sent[1], "Revisor is now in Bypass mode. It applies from the next tool call.",
+        sent[1], "Revisor: Bypass. It applies from the next tool call.",
         "{sent:?}"
     );
     assert_eq!(

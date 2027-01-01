@@ -62,7 +62,7 @@ pub enum Ability {
     Task,
     /// Answer a question, a card or a held call (not what a rail holds, not a secret, not a budget).
     Answer,
-    /// Switch a crewmate between Ask and Edits.
+    /// Switch a crewmate between asking and editing without asking.
     Mode,
     /// Answer what a rail or one of Atlas's guards holds.
     Rails,

@@ -97,16 +97,41 @@ class ChatApprovalCard extends StatelessWidget {
   }
 }
 
-/// The engine's questions: choose, or write.
+/// What is chosen so far in each question of a card, by question id.
+typedef Chosen = Map<String, Set<String>>;
+
+/// The answers of [ask]: what is chosen, and [written] for every question nothing is chosen in. Null while one of
+/// them has neither.
+Map<String, Object?>? answersOf(ChatAsk ask, Chosen chosen, [String? written]) {
+  final out = <String, Object?>{};
+  for (final q in ask.questions) {
+    final picked = chosen[q.id];
+    if (picked != null && picked.isNotEmpty) {
+      out[q.id] = q.multi ? picked.toList() : picked.first;
+    } else if (written != null && written.isNotEmpty) {
+      out[q.id] = written;
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
+/// The engine's questions. One question with one answer is answered by the press on it; written words are typed in
+/// the message box under the card.
 class ChatQuestionCard extends StatefulWidget {
   const ChatQuestionCard({
     super.key,
     required this.ask,
+    required this.chosen,
     required this.enabled,
     required this.onAnswer,
     required this.onCancel,
   });
   final ChatAsk ask;
+
+  /// Kept by the chat, so what is chosen here goes with what is written there.
+  final Chosen chosen;
   final bool enabled;
   final void Function(Map<String, Object?> answers) onAnswer;
   final VoidCallback onCancel;
@@ -116,35 +141,55 @@ class ChatQuestionCard extends StatefulWidget {
 }
 
 class _ChatQuestionCardState extends State<ChatQuestionCard> {
-  final _chosen = <String, Set<String>>{};
-  final _written = <String, TextEditingController>{};
+  /// Only for a secret: it must not be typed in the message box, which keeps what is in it.
+  final _secret = <String, TextEditingController>{};
 
   @override
   void dispose() {
-    for (final c in _written.values) {
+    for (final c in _secret.values) {
       c.dispose();
     }
     super.dispose();
   }
 
-  Object? _answer(AskQuestion q) {
-    final text = _written[q.id]?.text.trim() ?? '';
-    if (text.isNotEmpty) return text;
-    final chosen = _chosen[q.id];
-    if (chosen == null || chosen.isEmpty) return null;
-    return q.multi ? chosen.toList() : chosen.first;
+  /// A press answers by itself: nothing else is left to choose.
+  bool get _direct =>
+      widget.ask.questions.length == 1 && !widget.ask.questions.single.multi;
+
+  void _pick(AskQuestion q, String value) {
+    if (_direct) return widget.onAnswer({q.id: value});
+    setState(() {
+      final set = widget.chosen.putIfAbsent(q.id, () => {});
+      if (!q.multi) {
+        set
+          ..clear()
+          ..add(value);
+      } else if (!set.remove(value)) {
+        set.add(value);
+      }
+    });
   }
+
+  Map<String, Object?>? _answers() => answersOf(widget.ask, {
+    ...widget.chosen,
+    for (final e in _secret.entries)
+      if (e.value.text.trim().isNotEmpty) e.key: {e.value.text.trim()},
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final small = Theme.of(context).textTheme.bodySmall!;
-    final complete = widget.ask.questions.every((q) => _answer(q) != null);
+    final answers = _answers();
     return AttentionCard(
       strength: AttentionStrength.loud,
       radius: BorderRadius.circular(Space.radius),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.md,
+        vertical: Space.sm,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -153,38 +198,25 @@ class _ChatQuestionCardState extends State<ChatQuestionCard> {
               q.question,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: Space.xs),
             for (final (value, label, detail) in q.options)
-              // The card paints its own ground: the row needs a surface of its own for its touch feedback.
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _chosen[q.id]?.contains(value) ?? false,
-                  title: Text(label),
-                  subtitle: detail == null
-                      ? null
-                      : Text(detail, style: small.copyWith(color: c.muted)),
-                  onChanged: !widget.enabled
-                      ? null
-                      : (on) => setState(() {
-                          final set = _chosen.putIfAbsent(q.id, () => {});
-                          if (!q.multi) set.clear();
-                          on == true ? set.add(value) : set.remove(value);
-                          _written[q.id]?.clear();
-                        }),
-                ),
+              _Option(
+                label: label,
+                detail: detail,
+                several: q.multi,
+                picked: widget.chosen[q.id]?.contains(value) ?? false,
+                onTap: widget.enabled ? () => _pick(q, value) : null,
               ),
-            TextField(
-              controller: _written.putIfAbsent(q.id, TextEditingController.new),
-              enabled: widget.enabled,
-              obscureText: q.secret,
-              decoration: InputDecoration(hintText: l.mobile_chat_ask_write),
-              onChanged: (_) => setState(() => _chosen.remove(q.id)),
-            ),
-            const SizedBox(height: Space.sm),
+            if (q.secret)
+              TextField(
+                controller: _secret.putIfAbsent(
+                  q.id,
+                  TextEditingController.new,
+                ),
+                enabled: widget.enabled,
+                obscureText: true,
+                decoration: InputDecoration(hintText: l.mobile_chat_ask_write),
+                onChanged: (_) => setState(() {}),
+              ),
           ],
           if (!widget.enabled)
             Text(l.mobile_chat_view_only, style: small.copyWith(color: c.muted))
@@ -197,18 +229,81 @@ class _ChatQuestionCardState extends State<ChatQuestionCard> {
                   onPressed: widget.onCancel,
                   child: Text(l.mobile_chat_ask_dismiss),
                 ),
-                FilledButton(
-                  onPressed: complete
-                      ? () => widget.onAnswer({
-                          for (final q in widget.ask.questions)
-                            q.id: _answer(q),
-                        })
-                      : null,
-                  child: Text(l.mobile_inbox_attention_cards_answer),
-                ),
+                if (!_direct || widget.ask.questions.single.secret)
+                  FilledButton(
+                    onPressed: answers == null
+                        ? null
+                        : () => widget.onAnswer(answers),
+                    child: Text(l.mobile_inbox_attention_cards_answer),
+                  ),
               ],
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// One choice: a radio row where only one is allowed, a box where several are.
+class _Option extends StatelessWidget {
+  const _Option({
+    required this.label,
+    required this.detail,
+    required this.several,
+    required this.picked,
+    required this.onTap,
+  });
+  final String label;
+  final String? detail;
+  final bool several;
+  final bool picked;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Semantics(
+      button: true,
+      checked: several ? picked : null,
+      selected: several ? null : picked,
+      inMutuallyExclusiveGroup: !several,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Space.radiusSm),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Icon(
+                several
+                    ? (picked
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded)
+                    : (picked
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded),
+                size: 20,
+                color: picked ? c.accent : c.muted,
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label),
+                    if (detail != null)
+                      Text(
+                        detail!,
+                        style: Theme.of(context).textTheme.bodySmall!
+                            .copyWith(color: c.muted),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

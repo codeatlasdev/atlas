@@ -1,24 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
-import 'package:atlas_mobile/features/agents/answer_approval.dart';
-import 'package:atlas_mobile/features/agents/approval_banner.dart';
 import 'package:atlas_mobile/features/agents/helpers_line.dart';
 import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
-import 'package:atlas_mobile/features/crew/crew_provider.dart'
-    show loadApprovalInput;
 
 /// What [row] is doing, in words. With nothing told about the act, its state is all that is said.
 NowAct rowAct(AppLocalizations l, AgentRow row) {
@@ -61,14 +57,17 @@ String rowTitle(AppLocalizations l, AgentRow row) =>
     ? row.name!
     : agentTitle(l, row.status, historyTitle: row.title ?? row.name);
 
-/// One agent: who, where, what it does now and since when, and its subagents as counts. One that asks
-/// for permission is answered here.
+/// One agent in a few lines: who and since when, what it does now or what it asks, and where. The whole row opens
+/// it; a question or a permission is answered there.
 class AgentRowTile extends ConsumerWidget {
-  const AgentRowTile(this.row, {super.key, required this.away});
+  const AgentRowTile(this.row, {super.key, required this.away, this.trailing});
   final AgentRow row;
 
-  /// Its computer is not connected: the row is what was last known, and nothing can be answered.
+  /// Its computer is not connected: the row is what was last known.
   final bool away;
+
+  /// The button that folds the agents it started.
+  final Widget? trailing;
 
   void _open(BuildContext context) =>
       pushScreen<void>(context, switch (row.kind) {
@@ -89,6 +88,27 @@ class AgentRowTile extends ConsumerWidget {
         ),
       }, root: true);
 
+  /// The question or the call itself; null where nothing says it.
+  String? _asked(WidgetRef ref) {
+    if (row.approval case final a?) return callLine(a.toolName, a.toolInput);
+    if (row.ask case final asked?) return asked;
+    if (row.kind == AgentKind.chat && !away) {
+      return ref
+          .watch(
+            waitingChatProvider((
+              row.device,
+              row.conversation!,
+              row.status.stateStartedAt,
+            )),
+          )
+          .value;
+    }
+    if (row.question && row.kind == AgentKind.terminal) {
+      return row.status.lastMessage ?? row.status.prompt;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = AtlasColors.of(context);
@@ -96,183 +116,125 @@ class AgentRowTile extends ConsumerWidget {
     final theme = Theme.of(context).textTheme;
     final act = rowAct(l, row);
     final needs = row.group == AgentGroup.needsYou && !away;
-    final canApprove =
-        ref.watch(hostInfoProvider(row.device)).value?.canApprove ?? true;
-    final approval = away || !canApprove ? null : row.approval;
-    final answer = needs && approval == null;
-    // Read as one thing: who, where, what it does and since when. The answer buttons stay their own.
+    final asked = row.group == AgentGroup.needsYou ? _asked(ref) : null;
+    final said = asked?.trim().isNotEmpty ?? false
+        ? asked!.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ')
+        : row.status.state == 'done' && row.status.lastMessage != null
+        ? '${act.text} · ${row.status.lastMessage!.replaceAll('\n', ' ')}'
+        : act.text;
+    final since = away ? '' : nowSince(l, act);
+    final where = [?row.project, ?row.worktree, row.device.name].join(' · ');
+    // Read as one thing: who, where, what it does or asks and since when.
     final spoken = [
       agentLabel(l, row.status.agent),
       rowTitle(l, row),
-      ?row.project,
-      row.device.name,
-      act.text,
-      if (!away) nowSince(l, act),
+      where,
+      if (said != act.text) act.text,
+      said,
+      since,
     ].where((s) => s.isNotEmpty).join(', ');
+    final small = theme.bodySmall!;
     return Opacity(
       opacity: away ? .6 : 1,
       child: AtlasCard(
         onTap: () => _open(context),
-        // The answer button brings its own height: no padding under it.
         padding: EdgeInsets.fromLTRB(
           Space.md,
-          Space.md,
-          Space.md,
-          answer ? 0 : Space.md,
+          Space.sm,
+          trailing == null ? Space.md : 0,
+          Space.sm,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Row(
           children: [
-            Semantics(
-              container: true,
-              button: true,
-              label: spoken,
-              onTap: () => _open(context),
-              excludeSemantics: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Who(row),
-                  const SizedBox(height: Space.sm),
-                  _Act(act, away: away, needs: needs),
-                ],
+            Expanded(
+              child: Semantics(
+                container: true,
+                button: true,
+                label: spoken,
+                onTap: () => _open(context),
+                excludeSemantics: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (row.kind == AgentKind.crew || row.look != null)
+                      Crewmate(
+                        seed: row.crewmate ?? row.pane,
+                        look: row.look,
+                        state: CrewState.idle,
+                        size: 24,
+                      )
+                    else
+                      AgentLogo(row.status.agent, size: 24),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  rowTitle(l, row),
+                                  maxLines: isLargeText(context) ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.bodyMedium!.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (since.isNotEmpty) ...[
+                                const SizedBox(width: Space.sm),
+                                Text(
+                                  since,
+                                  style: small.copyWith(color: c.muted),
+                                ),
+                              ],
+                            ],
+                          ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 5,
+                                  right: Space.xs,
+                                ),
+                                child: StatusDot(
+                                  color: nowColor(c, act.tone),
+                                  pulse: act.running && !away,
+                                  size: 7,
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  said,
+                                  maxLines: needs ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: small.copyWith(
+                                    color: needs ? c.warning : c.text,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            where,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: small.copyWith(color: c.muted),
+                          ),
+                          if (!row.helpers.isEmpty) HelpersLine(row.helpers),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            if (row.status.state == 'done' && row.status.lastMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  row.status.lastMessage!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.bodySmall!.copyWith(color: c.muted),
-                ),
-              ),
-            if (!row.helpers.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: Space.sm),
-                child: HelpersLine(row.helpers),
-              ),
-            if (approval != null) ...[
-              const SizedBox(height: Space.sm),
-              ApprovalBanner(
-                approval: approval,
-                onAnswer: (allow) => answerAgentApproval(
-                  context,
-                  ref,
-                  row.device,
-                  approval,
-                  allow,
-                ),
-                loadInput: (pane, req) =>
-                    loadApprovalInput(ref, row.device, pane, req),
-              ),
-            ] else if (answer)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    alignment: Alignment.centerLeft,
-                    minimumSize: const Size(64, 48),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => _open(context),
-                  child: Text(l.mobile_inbox_attention_cards_answer),
-                ),
-              ),
+            ?trailing,
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The agent, its session's title and where it runs.
-class _Who extends StatelessWidget {
-  const _Who(this.row);
-  final AgentRow row;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AtlasColors.of(context);
-    final theme = Theme.of(context).textTheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (row.kind == AgentKind.crew || row.look != null)
-          Crewmate(
-            seed: row.crewmate ?? row.pane,
-            look: row.look,
-            state: CrewState.idle,
-            size: 28,
-          )
-        else
-          AgentLogo(row.status.agent, size: 28),
-        const SizedBox(width: Space.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                rowTitle(context.l10n, row),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                [?row.project, ?row.worktree, row.device.name].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.bodySmall!.copyWith(color: c.muted),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// What it does now, and since when (not said of a computer that is away).
-class _Act extends StatelessWidget {
-  const _Act(this.act, {required this.away, required this.needs});
-  final NowAct act;
-  final bool away;
-  final bool needs;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AtlasColors.of(context);
-    final theme = Theme.of(context).textTheme;
-    final since = away ? '' : nowSince(context.l10n, act);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: Space.xs),
-          child: StatusDot(
-            color: nowColor(c, act.tone),
-            pulse: act.running && !away,
-            size: 8,
-          ),
-        ),
-        const SizedBox(width: Space.xs),
-        Expanded(
-          child: Text(
-            act.text,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.bodyMedium!.copyWith(
-              color: needs ? c.warning : c.text,
-            ),
-          ),
-        ),
-        if (since.isNotEmpty) ...[
-          const SizedBox(width: Space.sm),
-          Text(since, style: theme.bodySmall!.copyWith(color: c.muted)),
-        ],
-      ],
     );
   }
 }

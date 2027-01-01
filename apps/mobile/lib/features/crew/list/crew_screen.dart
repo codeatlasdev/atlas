@@ -22,7 +22,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/ship_flag_icon.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/protocol_banner.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -250,9 +250,9 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                 // Several computers, none loaded: each one's own state (its error and its own "Try again", or
                 // still reaching), never only the first computer's error and one "Try again" for all.
                 ? ListView(
-                    padding: const EdgeInsets.only(
+                    padding: EdgeInsets.only(
                       top: Space.lg,
-                      bottom: Space.xl + kFloatingBarScrollPad,
+                      bottom: Space.xl + MediaQuery.paddingOf(context).bottom,
                     ),
                     children: [
                       ProtocolBanner(devices: devices),
@@ -269,8 +269,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                   )
                 : allEntries.isEmpty
                 ? Padding(
-                    padding: const EdgeInsets.only(
-                      bottom: kFloatingBarScrollPad,
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(context).bottom,
                     ),
                     // Three different empties, each with its next step: a computer too old to list its crew
                     // (say why), no crew server anywhere (what the crew is and how to get one), a crew server
@@ -514,9 +514,9 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                         multipleServers,
                         serverGroups,
                       ),
-                      const SliverToBoxAdapter(
+                      SliverToBoxAdapter(
                         child: SizedBox(
-                          height: Space.xl + kFloatingBarScrollPad,
+                          height: Space.xl + MediaQuery.paddingOf(context).bottom,
                         ),
                       ),
                     ],
@@ -715,7 +715,7 @@ class _CrewError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: kFloatingBarScrollPad),
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
     child: AsyncView<void>(
       value: AsyncError<void>(error, StackTrace.empty),
       data: (_) => const SizedBox.shrink(),

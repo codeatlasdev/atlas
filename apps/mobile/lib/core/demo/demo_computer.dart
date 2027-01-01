@@ -93,6 +93,10 @@ class _DemoComputer implements Transport {
     Object? data;
     String? error;
     switch (cmd) {
+      case 'pane_file_put':
+        data = args['last'] == true
+            ? {'path': '/Users/demo/.atlas/files/${args['name']}'}
+            : null;
       case 'agent_integrations':
         data = {'agents': _integrations};
       case 'agent_launch':
@@ -145,7 +149,7 @@ class _DemoComputer implements Transport {
       case 'info':
         data = {
           'proto': kAppProto,
-          'caps': ['mobile', 'crew', 'crewmate_status', 'one_agent'],
+          'caps': ['mobile', 'crew', 'crewmate_status', 'one_agent', 'pane_files', 'crew_files'],
           'scopes': ['read', 'act', 'approve'],
           'version': '1.0.0',
           'hostname': 'Demo MacBook',

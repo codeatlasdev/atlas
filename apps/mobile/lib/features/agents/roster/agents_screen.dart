@@ -8,7 +8,6 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
@@ -115,6 +114,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       // The filters sit in the title's line: no band of their own between the title and the list.
       TabTitle(
         l.mobile_agents_tab_title,
+        gear: true,
         actions: [
           if (live.isNotEmpty)
             IconButton(
@@ -122,12 +122,6 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
               icon: const Icon(Icons.add_rounded),
               onPressed: () => startAgent(context, live),
             ),
-          IconButton(
-            // i18n-ignore: product or engine name
-            tooltip: 'Atlas Crew',
-            icon: ShipFlagIcon(color: c.muted, accentColor: c.muted, size: 26),
-            onPressed: () => context.push('/agents/crew'),
-          ),
           if (devices.length > 1)
             _FilterMenu(
               all: l.mobile_agents_tab_all_computers,
@@ -187,10 +181,11 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         f.$2.isNotEmpty && f.$2.first.group.index < f.$1.group.index
         ? f.$2.first.group
         : f.$1.group;
-    Widget tile(AgentRow row) => AgentRowTile(
+    Widget tile(AgentRow row, [Widget? trailing]) => AgentRowTile(
       row,
       key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
       away: away.contains(row.device.nodeId),
+      trailing: trailing,
     );
     for (final family in all) {
       final (row, helpers) = family;
@@ -207,18 +202,23 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
           ),
         );
       }
-      children.add(_pad(tile(row)));
-      if (helpers.isEmpty) continue;
+      if (helpers.isEmpty) {
+        children.add(_pad(tile(row)));
+        continue;
+      }
       final key = '${row.device.nodeId}/${row.pane}';
       final waiting = helpers.any((h) => h.group == AgentGroup.needsYou);
       // Folded, unless one of them waits for the person.
       final open = _open[key] ?? waiting;
       children.add(
         _pad(
-          _Fold(
-            helpers,
-            open: open,
-            onTap: () => setState(() => _open[key] = !open),
+          tile(
+            row,
+            _Fold(
+              helpers,
+              open: open,
+              onTap: () => setState(() => _open[key] = !open),
+            ),
           ),
         ),
       );
@@ -275,8 +275,8 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
           onRefresh: () => _refresh(devices),
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(
-              bottom: Space.xxl + kFloatingBarScrollPad,
+            padding: EdgeInsets.only(
+              bottom: Space.xxl + MediaQuery.paddingOf(context).bottom,
             ),
             itemCount: children.length + (state == null ? 0 : 1),
             itemBuilder: (_, i) => i < children.length
@@ -294,7 +294,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   );
 }
 
-/// "3 helpers · 1 needs you", which opens them.
+/// How many agents this one started, which opens them. Said in full to a screen reader and on a long press.
 class _Fold extends StatelessWidget {
   const _Fold(this.helpers, {required this.open, required this.onTap});
   final List<AgentRow> helpers;
@@ -307,23 +307,40 @@ class _Fold extends StatelessWidget {
     final l = context.l10n;
     final needs = helpers.where((h) => h.group == AgentGroup.needsYou).length;
     final working = helpers.where((h) => h.group == AgentGroup.working).length;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: onTap,
-        icon: Icon(
-          open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-          size: 18,
-        ),
-        style: TextButton.styleFrom(
-          foregroundColor: needs > 0 ? c.warning : c.muted,
-        ),
-        label: Text(
-          [
-            l.mobile_chat_list_helpers(helpers.length),
-            if (needs > 0) l.mobile_chat_list_need_you(needs),
-            if (working > 0) l.mobile_agents_tab_count_working(working),
-          ].join(' · '),
+    final color = needs > 0 ? c.warning : c.muted;
+    final said = [
+      l.mobile_chat_list_helpers(helpers.length),
+      if (needs > 0) l.mobile_chat_list_need_you(needs),
+      if (working > 0) l.mobile_agents_tab_count_working(working),
+    ].join(' · ');
+    return Tooltip(
+      message: said,
+      child: Semantics(
+        button: true,
+        label: said,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Space.radiusSm),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 56),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 18,
+                  color: color,
+                ),
+                Text(
+                  '${helpers.length}',
+                  style: Theme.of(context).textTheme.labelSmall!
+                      .copyWith(color: color),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

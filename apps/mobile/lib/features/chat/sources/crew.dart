@@ -613,7 +613,30 @@ class CrewChatSource extends ChatSource {
               title: name.isEmpty
                   ? l.mobile_crew_chat_empty_title_new
                   : l.mobile_crew_chat_empty_title(name),
-              message: l.mobile_crew_chat_empty_message,
+              // Made from a chat, it already knows that conversation: one press goes on from it.
+              message: crewmate?.fromChat ?? false
+                  ? l.mobile_chat_crew_knows
+                  : l.mobile_crew_chat_empty_message,
+              action:
+                  (crewmate?.fromChat ?? false) &&
+                      canAct &&
+                      !crewmate!.isArchived
+                  ? FilledButton(
+                      onPressed: () => ref
+                          .read(outboxProvider.notifier)
+                          .add(
+                            device,
+                            prepare(
+                              Outgoing(
+                                id: newClientId(),
+                                to: key,
+                                text: l.mobile_chat_crew_go_on,
+                              ),
+                            ),
+                          ),
+                      child: Text(l.mobile_chat_crew_go_on),
+                    )
+                  : null,
             ),
       refusal: (r) => r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
       footer: [
@@ -663,11 +686,16 @@ class CrewChatSource extends ChatSource {
         enabled: canAct && !(crewmate?.isArchived ?? false),
         note: canAct ? null : l.mobile_chat_view_only,
         photos: true,
+        files: true,
         maxPictures: maxAttachments,
+        maxFiles: maxAttachments,
+        maxFileBytes: maxImageBytes,
+        noFiles: host != null && !host.caps.contains('crew_files')
+            ? l.mobile_chat_attach_crewmate_pictures_only(device.name)
+            : null,
         needsText: true,
         // No strips above this thread: the read-only switch stays in sight at the largest text sizes.
         share: .65,
-        attachNote: l.mobile_chat_attach_crewmate_images_only,
         voice: voiceOn,
         readOnlySwitch: true,
         hint: switch (crewmate?.status) {

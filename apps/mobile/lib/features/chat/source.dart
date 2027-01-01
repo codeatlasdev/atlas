@@ -24,10 +24,17 @@ class ComposerSpec {
     this.hint,
     this.photos = false,
     this.files = false,
+    this.noAttach,
+    this.noFiles,
+    this.chipNote,
+    this.maxFileBytes = 50 * 1024 * 1024,
+    this.maxFiles = 8,
+    this.model,
+    this.onModel,
+    this.onAnswer,
     this.maxPictures = 8,
     this.needsText = false,
     this.share = .5,
-    this.attachNote,
     this.steer = false,
     this.onStop,
     this.stopping = false,
@@ -56,8 +63,25 @@ class ComposerSpec {
   /// The most of the screen's body the composer takes before it scrolls.
   final double share;
 
-  /// Said in the attach sheet when something cannot be taken here.
-  final String? attachNote;
+  /// Why nothing can be attached here, said as soon as a source is picked.
+  final String? noAttach;
+
+  /// Why a file that is not a picture cannot be attached here, said when it is picked.
+  final String? noFiles;
+
+  /// Said on each attachment: how it reaches the agent when that is not as itself.
+  final String? chipNote;
+  final int maxFileBytes;
+
+  /// Pictures and files of one message.
+  final int maxFiles;
+
+  /// The model in use, and what opens the choice of model, effort and permissions.
+  final String? model;
+  final VoidCallback? onModel;
+
+  /// A question waits: what is written answers it. False: it did not go, and the words stay.
+  final Future<bool> Function(String text)? onAnswer;
 
   /// A message written now joins the running turn, and the button says so.
   final bool steer;

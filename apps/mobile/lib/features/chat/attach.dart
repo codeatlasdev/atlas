@@ -52,13 +52,11 @@ final attachPortProvider = Provider<AttachPort>((ref) => const AttachPort());
 
 enum AttachSource { camera, gallery, files, paste }
 
-/// Asks where it comes from, saying the limits first. Null when the sheet is dismissed.
+/// Asks where it comes from. Null when the sheet is dismissed. A limit is said when something is over it.
 Future<AttachSource?> askAttachSource(
   BuildContext context, {
   required bool photos,
   required bool files,
-  required int maxPictures,
-  String? note,
 }) {
   final l = context.l10n;
   return showModalBottomSheet<AttachSource>(
@@ -100,30 +98,6 @@ Future<AttachSource?> askAttachSource(
                   l.mobile_chat_attach_file,
                   AttachSource.files,
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.lg,
-                  Space.sm,
-                  Space.lg,
-                  Space.lg,
-                ),
-                child: Text(
-                  [
-                    if (photos)
-                      l.mobile_chat_attach_limit_pictures(
-                        maxPictures,
-                        maxImageBytes ~/ (1024 * 1024),
-                      ),
-                    if (files)
-                      l.mobile_chat_attach_limit_files(
-                        maxFileBytes ~/ (1024 * 1024),
-                      ),
-                    ?note,
-                  ].join('\n'),
-                  style: Theme.of(ctx).textTheme.bodySmall!
-                      .copyWith(color: AtlasColors.of(ctx).muted),
-                ),
-              ),
             ],
           ),
         ),
@@ -134,7 +108,20 @@ Future<AttachSource?> askAttachSource(
 
 /// Takes pictures and files into [held], keeping a copy of each; returns the line to show for what was refused.
 class AttachIntake {
-  AttachIntake(this.l, this.outbox, this.held, {required this.maxPictures});
+  AttachIntake(
+    this.l,
+    this.outbox,
+    this.held, {
+    required this.maxPictures,
+    this.maxBytes = maxFileBytes,
+    this.max = maxFiles,
+    this.noFiles,
+  });
+  final int maxBytes;
+  final int max;
+
+  /// Why a file that is not a picture is refused here; null where it is taken.
+  final String? noFiles;
   final AppLocalizations l;
   final Outbox outbox;
   final List<Attachment> held;
@@ -186,19 +173,19 @@ class AttachIntake {
   /// A file from the files app. A picture the engine can be shown is taken as one.
   void files(List<PickedFile> picked) {
     for (final f in picked) {
-      if (held.length >= maxFiles) {
-        errors.add(l.mobile_chat_attach_too_many(maxFiles, f.name));
+      if (held.length >= max) {
+        errors.add(l.mobile_chat_attach_too_many(max, f.name));
         continue;
       }
       if (RegExp(r'\.(heic|heif)$', caseSensitive: false).hasMatch(f.name)) {
         errors.add(l.mobile_chat_attach_heic(f.name));
         continue;
       }
-      if (f.size > maxFileBytes) {
+      if (f.size > maxBytes) {
         errors.add(
           l.mobile_crew_chat_attachments_over_mib(
             f.name,
-            maxFileBytes ~/ (1024 * 1024),
+            maxBytes ~/ (1024 * 1024),
           ),
         );
         continue;
@@ -217,6 +204,10 @@ class AttachIntake {
           _picture(f.name, bytes);
           continue;
         }
+      }
+      if (noFiles case final why?) {
+        errors.add(why);
+        continue;
       }
       held.add(
         outbox.keep(

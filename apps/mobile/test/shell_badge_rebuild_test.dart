@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/bottom_bar.dart';
 import 'package:atlas_mobile/features/inbox/inbox.dart';
 import 'package:atlas_mobile/main.dart';
 
@@ -40,7 +40,7 @@ Future<void> _pump(WidgetTester t) async {
         builder: (context, state, shell) =>
             ShellScaffold(shell: shell, covered: ValueNotifier(false)),
         branches: [
-          for (final path in ['/', '/crew', '/inbox', '/settings'])
+          for (final path in ['/agents', '/', '/inbox'])
             StatefulShellBranch(
               routes: [
                 GoRoute(path: path, builder: (_, _) => const SizedBox.expand()),
@@ -72,14 +72,14 @@ class _NeverSeen extends InboxSeen {
 
 void main() {
   testWidgets(
-    'a crew push updates the Inbox badge without rebuilding the shell',
+    'a crew push updates the Agents badge without rebuilding the shell',
     (t) async {
       await _pump(t);
       final container = ProviderScope.containerOf(
         t.element(find.byType(ShellScaffold)),
       );
       int badge() =>
-          t.widget<FloatingTabBar>(find.byType(FloatingTabBar)).inboxCount;
+          t.widget<AtlasBottomBar>(find.byType(AtlasBottomBar)).agentsCount;
       expect(badge(), 0);
 
       // Which widgets the framework rebuilds while the push is applied.

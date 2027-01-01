@@ -12,7 +12,8 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/bottom_bar.dart';
+import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/main.dart';
 
@@ -98,7 +99,7 @@ class _LongLists implements Transport {
   }
 }
 
-Finder get _bar => find.byType(FloatingTabBar);
+Finder get _bar => find.byType(AtlasBottomBar);
 
 Future<void> _launch(WidgetTester t) async {
   await t.binding.setSurfaceSize(const Size(393, 852));
@@ -122,9 +123,14 @@ Future<void> _launch(WidgetTester t) async {
 }
 
 Future<void> _openCrew(WidgetTester t) async {
-  await t.tap(find.byIcon(Icons.smart_toy_rounded));
+  await t.tap(find.byType(SettingsButton));
   await settle(t);
-  await t.tap(find.byTooltip('Atlas Crew'));
+  await t.scrollUntilVisible(
+    find.text('Atlas Crew'),
+    200,
+    scrollable: find.byType(Scrollable).hitTestable().first,
+  );
+  await t.tap(find.text('Atlas Crew'));
   await settle(t);
   // The demo computer offers a crew server once; not part of this.
   final later = find.text('Not now');
@@ -212,7 +218,7 @@ void main() {
       await _lastControlIsReachable(t, name);
       await t.pageBack();
       await settle(t);
-      expect(_bar.hitTestable(), findsOneWidget, reason: 'back from $name');
+      expect(_bar.hitTestable(), findsNothing, reason: 'back from $name');
     }
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 30));
@@ -252,6 +258,8 @@ void main() {
     t,
   ) async {
     await _launch(t);
+    await t.tap(find.byIcon(Icons.folder_outlined));
+    await settle(t);
     final home = t.element(find.byType(HomeScreen));
     unawaited(
       Navigator.of(home).push(

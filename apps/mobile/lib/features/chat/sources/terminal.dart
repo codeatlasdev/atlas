@@ -209,6 +209,7 @@ class TerminalChatSource extends ChatSource {
   Outgoing prepare(Outgoing message) => Outgoing(
     id: message.id,
     to: message.to,
+    files: message.files,
     text: _sub == null
         ? message.text
         : _context.l10n.mobile_agents_agent_chat_screen_tell(
@@ -524,6 +525,13 @@ class TerminalChatSource extends ChatSource {
     final canApprove = host?.canApprove ?? true;
     final composer = ComposerSpec(
       enabled: canType && canAct,
+      // A subagent is written to through the main agent's line: words only.
+      photos: _sub == null,
+      files: _sub == null,
+      noAttach: host != null && !host.caps.contains('pane_files')
+          ? l.mobile_chat_attach_terminal_text_only(device.name)
+          : null,
+      chipNote: l.mobile_chat_attach_as_path,
       note: canAct ? null : l.mobile_chat_view_only,
       steer: steer,
       focus: _composerFocus,
@@ -569,7 +577,7 @@ class TerminalChatSource extends ChatSource {
       title: chatTitle,
       subtitle: _sub != null
           ? l.mobile_agents_tab_subagent_of(_parentTitle(status))
-          : [agentLabel(l, status.agent), ?status.model].join(' · '),
+          : agentLabel(l, status.agent),
       avatar: AgentLogo(status.agent, size: 30),
       onTitle: _sub == null && all.length > 1 ? () => _switch(all) : null,
       actions: [

@@ -6,8 +6,8 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
-import 'package:atlas_mobile/features/home/dashboard.dart';
+import 'package:atlas_mobile/core/ui/bottom_bar.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/home/onboarding.dart';
 import 'package:atlas_mobile/main.dart';
@@ -56,7 +56,7 @@ Future<_Storage> _launch(
 
 /// The tab bar is on screen (offstage widgets are skipped by default finders).
 bool _barShown(WidgetTester t) =>
-    find.byType(FloatingTabBar).evaluate().isNotEmpty;
+    find.byType(AtlasBottomBar).evaluate().isNotEmpty;
 
 ProviderContainer _container(WidgetTester t) =>
     ProviderScope.containerOf(t.element(find.byType(MaterialApp)));
@@ -102,7 +102,7 @@ void main() {
 
     expect(find.byType(Onboarding), findsNothing);
     expect(_barShown(t), isTrue);
-    expect(find.byType(HomeDashboard), findsOneWidget);
+    expect(find.byType(AgentsScreen), findsOneWidget);
   });
 
   // Debug builds show the onboarding on every launch; with a computer paired, its last button opens that
@@ -134,7 +134,7 @@ void main() {
       await settle(t);
       expect(find.byType(Onboarding), findsNothing);
       expect(_barShown(t), isTrue);
-      expect(find.text('orbit-shop'), findsWidgets);
+      expect(find.textContaining('orbit-shop'), findsWidgets);
 
       _container(t).read(demoModeProvider.notifier).state = false;
       await settle(t);

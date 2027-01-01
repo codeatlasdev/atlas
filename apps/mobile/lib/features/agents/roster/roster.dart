@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
-import 'package:atlas_mobile/core/protocol/chat_wire.dart' show oneAgentCap;
+import 'package:atlas_mobile/core/protocol/chat_wire.dart'
+    show ChatAsk, oneAgentCap;
+import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -121,6 +123,7 @@ class AgentRow {
     this.project,
     this.worktree,
     this.now,
+    this.ask,
     this.approval,
     this.question = false,
     this.helpers = const HelperCounts(),
@@ -157,6 +160,9 @@ class AgentRow {
 
   /// What it is doing, in the computer's words.
   final String? now;
+
+  /// What it waits for the person to answer, where the row already knows it.
+  final String? ask;
   final AgentApproval? approval;
   final bool question;
   final HelperCounts helpers;
@@ -196,6 +202,33 @@ class ComputerAgents {
 /// The last rows of each computer, kept while it is away (and while the tab is not watched).
 final rosterCacheProvider = Provider<Map<String, ComputerAgents>>((_) => {});
 
+/// A held call in a line: the tool and what it would run or touch.
+String callLine(String? tool, Object? input) {
+  final map = input is Map ? input : null;
+  final what = map?['command'] ?? map?['file_path'] ?? map?['path'];
+  return [?tool, if (what != null) '$what'].join(': ');
+}
+
+/// The question or the call a chat waits on, in a line. The overview only says that it waits; [since] reads it
+/// again when the row changes.
+final waitingChatProvider = FutureProvider.autoDispose
+    .family<String?, (MacDevice, String, int)>((ref, key) async {
+      final (device, conversation, _) = key;
+      final mux = await requireMux(ref, device);
+      // `peek`: reading it must not take back a chat a terminal holds.
+      final reply = await mux.call('chat_open', {
+        'conversation': conversation,
+        'peek': true,
+      });
+      if (reply['ok'] != true) return null;
+      final asks = (reply['data'] as Map)['asks'] as List? ?? const [];
+      if (asks.isEmpty) return null;
+      final ask = ChatAsk.fromJson((asks.first as Map).cast());
+      if (ask.question) return ask.questions.firstOrNull?.question;
+      final line = callLine(ask.tool, ask.input);
+      return ask.input == null ? ask.title ?? line : line;
+    });
+
 /// A crewmate as a row of the same list.
 AgentRow crewRow(MacDevice device, CrewmateEntry m) {
   final since = (m.last?.ts ?? 0) * 1000;
@@ -209,6 +242,9 @@ AgentRow crewRow(MacDevice device, CrewmateEntry m) {
     look: m.look,
     queued: m.queued,
     now: m.last?.text,
+    ask: pending != null
+        ? callLine(pending.toolName, pending.toolInput)
+        : m.waitingTask?.action.question,
     question: pending == null && m.state == 'needs_you',
     status: AgentStatus(
       state: pending != null

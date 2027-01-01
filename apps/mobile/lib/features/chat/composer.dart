@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
@@ -12,7 +13,6 @@ import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/dictation_controller.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
@@ -24,7 +24,6 @@ import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/dictation_bar.dart';
 import 'package:atlas_mobile/features/crew/chat/dictation_flow.dart';
-import 'package:atlas_mobile/features/crew/chat/glass.dart';
 import 'package:atlas_mobile/features/crew/chat/image_source.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 
@@ -282,10 +281,9 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       context,
       photos: spec.photos,
       files: spec.files,
-      maxPictures: spec.maxPictures,
-      note: spec.attachNote,
     );
     if (source == null || !mounted) return;
+    if (spec.noAttach case final why?) return _fail(why);
     await _outbox.ready;
     if (!mounted) return;
     final l = context.l10n;
@@ -294,6 +292,9 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       _outbox,
       _files,
       maxPictures: spec.maxPictures,
+      maxBytes: spec.maxFileBytes,
+      max: spec.maxFiles,
+      noFiles: spec.noFiles,
     );
     try {
       switch (source) {
@@ -360,6 +361,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     });
     controller.clear();
     _keepDraft();
+    // A question waits and only words were written: they answer it.
+    if (spec.onAnswer case final answer? when files.isEmpty) {
+      unawaited(
+        answer(text).then((went) {
+          if (!went && mounted && controller.text.isEmpty) {
+            controller.text = text;
+          }
+        }),
+      );
+      return;
+    }
     widget.onSend(text, files, dictated: dictated, readOnly: readOnly);
   }
 
@@ -418,7 +430,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
               Padding(
                 padding: const EdgeInsets.only(bottom: Space.sm),
                 child: SizedBox(
-                  height: 64,
+                  height: spec.chipNote == null
+                      ? 64
+                      : math.max(
+                          64,
+                          MediaQuery.textScalerOf(context).scale(12) * 4.5 + 16,
+                        ),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -429,6 +446,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       return _PendingThumb(
                         key: ObjectKey(file),
                         file: file,
+                        note: spec.chipNote,
                         onRemove: () => _remove(file),
                       );
                     },
@@ -449,196 +467,212 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                 onInsert: _insertDictation,
                 onDiscard: _discardDictation,
               )
-            // The field keeps its shape; once there is text, the send dot detaches from
-            // its right end and floats beside it (_SendSlot).
+            // One box: the words on top, what goes with them in a row below, as on the desktop.
             else
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (_, value, _) {
-                  final ready =
-                      spec.enabled &&
-                      (value.text.trim().isNotEmpty ||
-                          !spec.needsText && _files.isNotEmpty);
-                  final parts = <Widget>[
-                    // Attach: pictures and files; what was picked waits above the field.
-                    if (spec.photos || spec.files)
-                      Padding(
-                        padding: const EdgeInsets.only(right: Space.sm),
-                        child: _Disabled(
-                          off: !spec.enabled,
-                          child: GlassRoundButton(
-                            icon: spec.files
-                                ? Icons.add_rounded
-                                : Icons.add_photo_alternate_outlined,
-                            label:
-                                context.l10n.mobile_crew_chat_composer_attach,
-                            onTap: _attach,
-                          ),
-                        ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.overlay.withValues(alpha: .82),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: controller,
+                      enabled: spec.enabled,
+                      focusNode: spec.focus,
+                      minLines: 1,
+                      maxLines: 6,
+                      cursorColor: c.text,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                        color: c.text,
+                        height: 1.35,
+                        fontWeight: FontWeight.w400,
                       ),
-                    // A command starts the message: once there are words the button gives the field its room.
-                    if (spec.onCommands != null && value.text.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(right: Space.sm),
-                        child: _Tip(
-                          context
-                              .l10n
-                              .mobile_agents_chat_chat_composer_commands,
-                          GlassRoundButton(
-                            icon: Icons.code_rounded,
-                            label: context
-                                .l10n
-                                .mobile_agents_chat_chat_composer_commands,
-                            onTap: spec.onCommands!,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: GlassPill(
-                        child: TextField(
-                          controller: controller,
-                          enabled: spec.enabled,
-                          focusNode: spec.focus,
-                          minLines: 1,
-                          maxLines: 6,
-                          cursorColor: c.text,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: Theme.of(context).textTheme.titleMedium!
-                              .copyWith(
-                                color: c.text,
-                                height: 1.35,
-                                fontWeight: FontWeight.w400,
-                              ),
-                          decoration: InputDecoration(
-                            hintText:
-                                spec.hint ??
-                                (online
-                                    ? context
-                                          .l10n
-                                          .mobile_crew_chat_composer_hint
-                                    : context
-                                          .l10n
-                                          .mobile_crew_chat_composer_hint_offline),
-                            hintStyle: Theme.of(context).textTheme.titleMedium!
-                                .copyWith(
-                                  color: c.faint,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                            border: InputBorder.none,
-                            isCollapsed: true,
-                            // The app theme gives every field a filled box; the pill is it.
-                            filled: false,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              22,
-                              15,
-                              22,
-                              15,
+                      decoration: InputDecoration(
+                        hintText:
+                            spec.hint ??
+                            (online
+                                ? context.l10n.mobile_crew_chat_composer_hint
+                                : context
+                                      .l10n
+                                      .mobile_crew_chat_composer_hint_offline),
+                        hintMaxLines: 2,
+                        hintStyle: Theme.of(context).textTheme.titleMedium!
+                            .copyWith(
+                              color: c.faint,
+                              fontWeight: FontWeight.w400,
                             ),
-                          ),
+                        border: InputBorder.none,
+                        isCollapsed: true,
+                        // The app theme gives every field a filled box; this box is it.
+                        filled: false,
+                        enabledBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          Space.lg,
+                          14,
+                          Space.lg,
+                          Space.xs,
                         ),
                       ),
                     ),
-                    if (spec.voice)
-                      Padding(
-                        padding: const EdgeInsets.only(left: Space.sm),
-                        child: _Disabled(
-                          off: !spec.enabled,
-                          child: GlassRoundButton(
-                            icon: Icons.mic_none_rounded,
-                            label: context.l10n.mobile_voice_dictate,
-                            onTap: _dictate,
-                          ),
-                        ),
-                      ),
-                    _SendSlot(
-                      shown: ready,
-                      fieldColor: c.overlay.withValues(alpha: .82),
-                      child: _Tip(
-                        spec.steer
-                            ? context
-                                  .l10n
-                                  .mobile_agents_chat_chat_composer_steer
-                            : context
-                                  .l10n
-                                  .mobile_agents_chat_chat_composer_send_message,
-                        Semantics(
-                          button: true,
-                          label: spec.steer
-                              ? context
-                                    .l10n
-                                    .mobile_agents_chat_chat_composer_steer
-                              : context.l10n.mobile_crew_chat_composer_send,
-                          child: Pressable(
-                            onTap: ready
-                                ? () {
-                                    HapticFeedback.lightImpact();
-                                    _send();
-                                  }
-                                : null,
-                            child: Container(
-                              width: _SendSlot.dot,
-                              height: _SendSlot.dot,
-                              decoration: BoxDecoration(
-                                color: c.accent,
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                spec.steer
-                                    ? Icons.send_rounded
-                                    : Icons.arrow_upward_rounded,
-                                size: 22,
-                                color: c.onAccent,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (_, value, _) => _row(context, value),
                     ),
-                    if (spec.onStop case final stop?)
-                      Padding(
-                        padding: const EdgeInsets.only(left: Space.sm),
-                        child: _Disabled(
-                          off: spec.stopping,
-                          child: _Tip(
-                            context.l10n.mobile_projects_stack_stop,
-                            GlassRoundButton(
-                              icon: Icons.stop_rounded,
-                              label: context.l10n.mobile_projects_stack_stop,
-                              onTap: stop,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ];
-                  // A small screen with large text: with three buttons beside it the field would be a few letters
-                  // wide, so it takes a line of its own and they sit under it.
-                  if (isNarrow(context) &&
-                      (spec.onCommands != null || spec.onStop != null)) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(children: [parts.whereType<Expanded>().single]),
-                        const SizedBox(height: Space.xs),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            for (final w in parts)
-                              if (w is! Expanded) w,
-                          ],
-                        ),
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: parts,
-                  );
-                },
+                  ],
+                ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Attach, commands and model on the left; dictation, send and stop on the right.
+  Widget _row(BuildContext context, TextEditingValue value) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final ready =
+        spec.enabled &&
+        (value.text.trim().isNotEmpty || !spec.needsText && _files.isNotEmpty);
+    final send = spec.steer
+        ? l.mobile_agents_chat_chat_composer_steer
+        : l.mobile_agents_chat_chat_composer_send_message;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
+      child: Row(
+        children: [
+          if (spec.photos || spec.files)
+            _BarButton(
+              icon: spec.files
+                  ? Icons.add_rounded
+                  : Icons.add_photo_alternate_outlined,
+              label: l.mobile_crew_chat_composer_attach,
+              onTap: spec.enabled ? _attach : null,
+            ),
+          // A command starts the message: once there are words the button goes.
+          if (spec.onCommands != null && value.text.isEmpty)
+            _BarButton(
+              icon: Icons.code_rounded,
+              label: l.mobile_agents_chat_chat_composer_commands,
+              onTap: spec.onCommands,
+            ),
+          Expanded(
+            child: spec.onModel == null
+                ? const SizedBox.shrink()
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: l.mobile_chat_options,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: c.muted,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.sm,
+                          ),
+                        ),
+                        onPressed: spec.onModel,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                spec.model ?? l.mobile_chat_options_model,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Icon(Icons.expand_more_rounded, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+          if (spec.voice)
+            _BarButton(
+              icon: Icons.mic_none_rounded,
+              label: l.mobile_voice_dictate,
+              onTap: spec.enabled ? _dictate : null,
+            ),
+          if (ready)
+            _BarButton(
+              icon: spec.steer
+                  ? Icons.send_rounded
+                  : Icons.arrow_upward_rounded,
+              label: spec.steer ? send : l.mobile_crew_chat_composer_send,
+              tip: send,
+              filled: true,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _send();
+              },
+            ),
+          if (spec.onStop case final stop?)
+            _BarButton(
+              icon: Icons.stop_rounded,
+              label: l.mobile_projects_stack_stop,
+              onTap: spec.stopping ? null : stop,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One round button of the composer's row, 48 to the finger.
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.tip,
+    this.filled = false,
+  });
+  final IconData icon;
+  final String label;
+  final String? tip;
+  final VoidCallback? onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Tooltip(
+      message: tip ?? label,
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        label: label,
+        child: Pressable(
+          onTap: onTap,
+          child: Opacity(
+            opacity: onTap == null ? .4 : 1,
+            child: SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: filled
+                      ? BoxDecoration(color: c.accent, shape: BoxShape.circle)
+                      : null,
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: filled ? c.onAccent : c.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -682,44 +716,26 @@ class _ReadOnlySwitch extends StatelessWidget {
   }
 }
 
-/// The name of a button, shown on a long press.
-class _Tip extends StatelessWidget {
-  const _Tip(this.message, this.child);
-  final String message;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(message: message, child: child);
-}
-
-/// [child] dimmed and untouchable while [off].
-class _Disabled extends StatelessWidget {
-  const _Disabled({required this.off, required this.child});
-  final bool off;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: off,
-    child: Opacity(opacity: off ? .4 : 1, child: child),
-  );
-}
-
 /// One attachment above the field: a picture or a file's name, with a remove button.
 class _PendingThumb extends StatelessWidget {
-  const _PendingThumb({super.key, required this.file, required this.onRemove});
+  const _PendingThumb({
+    super.key,
+    required this.file,
+    required this.onRemove,
+    this.note,
+  });
   final Attachment file;
+  final String? note;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     return SizedBox(
-      width: file.image ? 64 : 148,
-      height: 64,
+      width: file.image && note == null ? 64 : 160,
       child: Stack(
         children: [
-          if (file.image)
+          if (file.image && note == null)
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: Image.memory(
@@ -746,11 +762,26 @@ class _PendingThumb extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: c.border),
               ),
-              child: Text(
-                file.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    file.name,
+                    maxLines: note == null ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (note != null)
+                    Flexible(
+                      child: Text(
+                        note!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall!
+                            .copyWith(color: c.muted),
+                      ),
+                    ),
+                ],
               ),
             ),
           // Inside the thumbnail, never poking out of the list: a badge half outside its slot lost half its
@@ -784,116 +815,6 @@ class _PendingThumb extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Where the send dot lives. Empty field: no slot, the field has the whole row. Text in: the
-/// dot buds out of the field's right end, stretches away on a thinning neck that snaps, and
-/// springs into place while the field gives up the room. Back to empty: pulled back in.
-class _SendSlot extends StatefulWidget {
-  const _SendSlot({
-    required this.shown,
-    required this.fieldColor,
-    required this.child,
-  });
-  final bool shown;
-  final Color fieldColor;
-  final Widget child;
-
-  static const double dot = 46;
-  static const double gap = 8;
-
-  @override
-  State<_SendSlot> createState() => _SendSlotState();
-}
-
-class _SendSlotState extends State<_SendSlot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: Motion.slow * 2,
-    reverseDuration: Motion.slow,
-    value: widget.shown ? 1 : 0,
-  );
-
-  @override
-  void didUpdateWidget(_SendSlot old) {
-    super.didUpdateWidget(old);
-    if (old.shown == widget.shown) return;
-    if (Motion.reduced(context)) {
-      _c.value = widget.shown ? 1 : 0;
-    } else if (widget.shown) {
-      _c.forward();
-    } else {
-      _c.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const size = _SendSlot.dot, gap = _SendSlot.gap;
-    return AnimatedBuilder(
-      animation: _c,
-      child: widget.child,
-      builder: (_, child) {
-        final t = _c.value;
-        if (t == 0) return const SizedBox.shrink();
-        // The field gives up the room smoothly while the dot travels out of it.
-        final room = Curves.easeOutCubic.transform(t) * (size + gap);
-        final travel = Curves.easeOutBack.transform(t);
-        // The dot is never small or faded: it is a piece of the field's right end, full
-        // size from the start, that pulls away to the right and snaps free.
-        final dx = -(size + gap) * (1 - travel);
-        // Its colour turns from the field's to the accent once it is out.
-        final tint = Curves.easeIn.transform(((t - .2) / .5).clamp(0.0, 1.0));
-        // The neck: full height at first (still one piece), pinching to nothing.
-        final neck = (1 - t / .55).clamp(0.0, 1.0);
-        final neckH = size * Curves.easeIn.transform(neck);
-        return SizedBox(
-          width: room,
-          height: size,
-          child: OverflowBox(
-            alignment: Alignment.centerRight,
-            minWidth: size + gap,
-            maxWidth: size + gap,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.centerRight,
-              children: [
-                if (neckH > 0.5)
-                  Positioned(
-                    // From inside the field's end to the dot's centre.
-                    left: -size * .5,
-                    right: size / 2 - dx,
-                    top: (size - neckH) / 2,
-                    height: neckH,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(neckH / 2),
-                      child: ColoredBox(color: widget.fieldColor),
-                    ),
-                  ),
-                Transform.translate(
-                  offset: Offset(dx, 0),
-                  child: ColorFiltered(
-                    colorFilter: ColorFilter.mode(
-                      widget.fieldColor.withValues(alpha: 1 - tint),
-                      BlendMode.srcATop,
-                    ),
-                    child: child,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

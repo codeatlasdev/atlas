@@ -15,7 +15,6 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/push/push_provider.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/grouped_list.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
@@ -76,8 +75,8 @@ class SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.only(
-            bottom: Space.xxl + kFloatingBarScrollPad,
+          padding: EdgeInsets.only(
+            bottom: Space.xxl + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             TabTitle(context.l10n.mobile_app_settings),

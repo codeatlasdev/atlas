@@ -75,6 +75,9 @@ class HostdChatSource extends ChatSource {
   late final AppLifecycleListener _life;
   final _pictures = <String, Future<Uint8List?>>{};
 
+  /// What is chosen in the question card on screen.
+  final Chosen _chosen = {};
+
   @override
   ChatKey get key =>
       (kind: TargetKind.chat, node: device.nodeId, id: conversation);
@@ -146,9 +149,11 @@ class HostdChatSource extends ChatSource {
     return reply['ok'] == true;
   }
 
-  Future<void> _answer(ChatAsk ask, Map<String, Object?> answer) async {
+  Future<bool> _answer(ChatAsk ask, Map<String, Object?> answer) async {
     HapticFeedback.mediumImpact();
-    await _call('chat_answer', {'ask': ask.id, 'answer': answer});
+    final went = await _call('chat_answer', {'ask': ask.id, 'answer': answer});
+    if (went) _chosen.clear();
+    return went;
   }
 
   Future<void> _commands() async {
@@ -524,31 +529,22 @@ class HostdChatSource extends ChatSource {
           ]
         : const <ChildItem>[];
     final queue = state.queue.items;
+    // A question waits: what is written in the box answers it. A secret is typed on the card only.
+    final asked = canAct && !released
+        ? state.asks.values
+              .where((a) => a.question && !a.questions.any((q) => q.secret))
+              .firstOrNull
+        : null;
     final feedError = _feed.error;
 
     return ChatModel(
       thread: conversation,
       title: name,
-      subtitle: [
-        if (agent.isNotEmpty) agentLabel(l, agent),
-        // What the engine calls the model, not its id.
-        ?state.options.models
-            .where((m) => m.id == state.options.model)
-            .firstOrNull
-            ?.label,
-        ?(view['cwd'] as String?)?.split('/').last,
-      ].join(' · '),
+      // Where it works; the engine is the logo, the model is in the composer.
+      subtitle: (view['cwd'] as String?)?.split('/').last,
       avatar: AgentLogo(agent, size: 30),
       onTitle: _feed.loaded && canAct ? () => _profile(profile) : null,
       actions: [
-        if (_feed.loaded &&
-            canAct &&
-            (caps.models || caps.effort || caps.modes && canApprove))
-          IconButton(
-            icon: const Icon(Icons.tune_rounded),
-            tooltip: l.mobile_chat_options,
-            onPressed: () => _options(caps, host),
-          ),
         if (_feed.loaded && canAct)
           PopupMenuButton<String>(
             tooltip: l.mobile_chat_menu,
@@ -606,6 +602,7 @@ class HostdChatSource extends ChatSource {
             ChatQuestionCard(
               key: ValueKey(ask.id),
               ask: ask,
+              chosen: _chosen,
               enabled: canAct,
               onAnswer: (answers) => _answer(ask, {'answers': answers}),
               onCancel: () => _answer(ask, {'cancel': true}),
@@ -705,8 +702,27 @@ class HostdChatSource extends ChatSource {
         note: canAct ? null : l.mobile_chat_view_only,
         photos: caps.images,
         files: true,
-        steer: running && caps.steer,
-        hint: !online
+        steer: asked == null && running && caps.steer,
+        onAnswer: asked == null
+            ? null
+            : (text) async {
+                final answers = answersOf(asked, _chosen, text);
+                return answers != null &&
+                    await _answer(asked, {'answers': answers});
+              },
+        model: state.options.models
+            .where((m) => m.id == state.options.model)
+            .firstOrNull
+            ?.label,
+        onModel:
+            _feed.loaded &&
+                canAct &&
+                (caps.models || caps.effort || caps.modes && canApprove)
+            ? () => _options(caps, host)
+            : null,
+        hint: asked != null
+            ? l.mobile_chat_ask_write
+            : !online
             ? l.mobile_crew_chat_composer_hint_offline
             : running && !caps.steer
             ? l.mobile_chat_hint_queues

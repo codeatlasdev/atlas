@@ -61,10 +61,12 @@ class HomeHeader extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(
         Space.lg,
         Space.md,
-        Space.xs,
+        Space.sm,
         Space.sm,
       ),
+      // From the top, so the gear sits where the other tabs have it.
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const AtlasLogo(size: 34),
           const SizedBox(width: Space.md),
@@ -111,6 +113,7 @@ class HomeHeader extends ConsumerWidget {
               ],
             ),
           ),
+          const SettingsButton(),
         ],
       ),
     );

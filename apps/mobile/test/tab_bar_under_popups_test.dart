@@ -8,7 +8,7 @@ import 'package:atlas_mobile/core/permissions/permission_ui.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/bottom_bar.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/main.dart';
 
@@ -42,7 +42,7 @@ Future<void> _launch(WidgetTester t, FakePermissions perms) async {
   await settle(t);
 }
 
-Finder get _bar => find.byType(FloatingTabBar);
+Finder get _bar => find.byType(AtlasBottomBar);
 
 void main() {
   testWidgets(
@@ -95,6 +95,8 @@ void main() {
     t,
   ) async {
     await _launch(t, FakePermissions());
+    await t.tap(find.byIcon(Icons.folder_outlined));
+    await settle(t);
     expect(_bar.hitTestable(), findsOneWidget);
     final home = t.element(find.byType(HomeScreen));
 

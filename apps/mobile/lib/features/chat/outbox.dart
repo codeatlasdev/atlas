@@ -479,12 +479,7 @@ class Outbox extends Notifier<List<Outgoing>> {
     try {
       return switch (o.to.kind) {
         TargetKind.chat => await _chat(mux, o),
-        TargetKind.terminal => await mux.call('agent_send', {
-          'pane': o.to.id,
-          'text': o.text,
-          if (o.steer) 'steer': true,
-          'command_id': o.id,
-        }),
+        TargetKind.terminal => await _terminal(mux, o),
         TargetKind.crew => await _crew(mux, o),
       };
     } on _Refused catch (e) {
@@ -529,6 +524,28 @@ class Outbox extends Notifier<List<Outgoing>> {
       _progress(o, (seq + 1) / count, a);
     }
     return (reply['data'] as Map).cast<String, dynamic>();
+  }
+
+  /// A terminal takes words only: each attachment is kept on the computer first and named by its path.
+  Future<Map<String, dynamic>> _terminal(Multiplexer mux, Outgoing o) async {
+    final paths = <String>[];
+    for (final a in o.files) {
+      if (a.remote == null) {
+        final done = await _pieces(o, mux, 'pane_file_put', a, {
+          'pane': o.to.id,
+          'name': a.name,
+        });
+        a.remote = done['path'] as String;
+        _save();
+      }
+      paths.add(a.remote!);
+    }
+    return mux.call('agent_send', {
+      'pane': o.to.id,
+      'text': withFiles(o.text, paths),
+      if (o.steer) 'steer': true,
+      'command_id': o.id,
+    });
   }
 
   Future<Map<String, dynamic>> _chat(Multiplexer mux, Outgoing o) async {

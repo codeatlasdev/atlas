@@ -341,6 +341,7 @@ const LONG: &[&str] = &[
     "channel_create",
     "channel_delete",
     "channel_get",
+    "channel_leave",
     "channel_list",
     "channel_send",
     "channel_stop",
@@ -352,6 +353,7 @@ const LONG: &[&str] = &[
     "project_folder_restore",
     "project_folder_update",
     "mail_state",
+    "mail_stop",
     "mail_list",
     // The messages it carries become crewmates' tasks, like `mail_put`; `mail::publish` asks again when it fails.
     "my_work",

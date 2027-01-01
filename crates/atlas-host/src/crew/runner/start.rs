@@ -33,6 +33,7 @@ struct Index(PathBuf);
 
 impl Drop for Index {
     fn drop(&mut self) {
+        // tree-access: hostd's own scratch index, not in the crewmate's tree
         let _ = std::fs::remove_file(&self.0);
     }
 }

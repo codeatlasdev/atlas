@@ -84,10 +84,13 @@ void main() {
           ),
         ),
       );
+      // Off, it is a line of "+"; on, a chip over the box says so.
       final chip = find.byKey(const ValueKey('read-only-switch'));
-      expect(chip, findsOneWidget);
-      await t.tap(chip);
-      await t.pump();
+      expect(chip, findsNothing);
+      await t.tap(find.bySemanticsLabel('Add'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Read-only'));
+      await t.pumpAndSettle();
       final sem = t.getSemantics(chip);
       expect(sem.label, 'Read-only');
       expect(sem.hint, contains('hostd refuses every call'));

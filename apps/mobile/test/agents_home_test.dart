@@ -57,7 +57,7 @@ Map<String, Object?> _chat(
   'since_ms': DateTime.now().millisecondsSinceEpoch - 300000,
 };
 
-Map<String, Script> _computer() => {
+Map<String, Script> _computer([List<Map<String, Object?>>? agents]) => {
   'info': (_) => const Answer({
     'proto': kAppProto,
     'caps': ['one_agent'],
@@ -69,24 +69,43 @@ Map<String, Script> _computer() => {
   'crew_servers': (_) => const Answer({'servers': <Object>[]}),
   'agents_overview': (_) => Answer({
     'rev': '1',
-    'agents': [
-      _chat(
-        'a',
-        'Welcome discount',
-        'working',
-        'Reading the price list',
-        now: 'Running the tests',
-      ),
-      _chat('b', 'Release notes', 'idle', 'I wrote the notes for 1.4.'),
-      _chat('c', 'Payments', 'done', 'The webhook is fixed.'),
-    ],
+    'agents':
+        agents ??
+        [
+          _chat(
+            'a',
+            'Welcome discount',
+            'working',
+            'Reading the price list',
+            now: 'Running the tests',
+          ),
+          _chat('b', 'Release notes', 'idle', 'I wrote the notes for 1.4.'),
+          _chat('c', 'Payments', 'done', 'The webhook is fixed.'),
+        ],
   }),
 };
+
+/// Nine chats, one of them waiting for the person.
+List<Map<String, Object?>> _many() => [
+  _chat('w', 'Deploy da loja', 'blocked', 'Vou publicar', needs: 'approval'),
+  for (final (i, (title, last)) in [
+    ('Cupom de boas-vindas', 'O cupom agora vence em 30 dias.'),
+    ('Notas da versão', 'Escrevi as notas da 1.4.'),
+    ('Pagamentos', 'O webhook foi corrigido.'),
+    ('Busca do catálogo', 'Índice criado, busca em 12 ms.'),
+    ('Página de devoluções', 'Abri o PR, tudo verde.'),
+    ('Estoque por loja', 'Falta decidir o nome da coluna.'),
+    ('E-mails de pedido', 'Reescrevi os três modelos.'),
+    ('Testes do carrinho', '42 testes, todos passando.'),
+  ].indexed)
+    _chat('$i', title, i < 2 ? 'working' : 'idle', last),
+];
 
 Future<void> _launch(
   WidgetTester t, {
   Locale locale = const Locale('en'),
   double scale = 1,
+  List<Map<String, Object?>>? agents,
 }) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = const Size(390, 780);
@@ -100,7 +119,7 @@ Future<void> _launch(
       overrides: [
         macStorageProvider.overrideWithValue(_Storage()),
         transportFactoryProvider.overrideWithValue(
-          (_, _) async => ScriptedComputer(_computer()),
+          (_, _) async => ScriptedComputer(_computer(agents)),
         ),
         onboardingSeenProvider.overrideWith((_) => true),
       ],
@@ -144,17 +163,30 @@ Future<void> _fonts() async {
         orElse: () => '',
       );
   if (root.isEmpty) return;
-  for (final (family, file) in [
-    ('MaterialIcons', 'MaterialIcons-Regular.otf'),
-    ('Roboto', 'Roboto-Regular.ttf'),
-    ('Roboto', 'Roboto-Medium.ttf'),
-    ('Roboto', 'Roboto-Bold.ttf'),
+  Future<void> load(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    for (final file in files) {
+      final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
+          .readAsBytesSync();
+      loader.addFont(Future.value(bytes.buffer.asByteData()));
+    }
+    await loader.load();
+  }
+
+  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
+  // Also for the styles that name no family.
+  for (final family in [
+    'Roboto',
+    'Menlo',
+    'FlutterTest',
+    'Ahem',
+    'monospace',
   ]) {
-    final bytes = File('$root/bin/cache/artifacts/material_fonts/$file')
-        .readAsBytesSync();
-    await (FontLoader(
-      family,
-    )..addFont(Future.value(bytes.buffer.asByteData()))).load();
+    await load(family, [
+      'Roboto-Regular.ttf',
+      'Roboto-Medium.ttf',
+      'Roboto-Bold.ttf',
+    ]);
   }
 }
 
@@ -227,17 +259,19 @@ void main() {
     await _close(t);
   });
 
-  for (final (name, locale, scale) in [
-    ('en', const Locale('en'), 1.0),
-    ('pt', const Locale('pt', 'BR'), 1.0),
-    ('pt_large', const Locale('pt', 'BR'), 2.0),
+  for (final (name, locale, scale, agents) in [
+    ('en', const Locale('en'), 1.0, null),
+    ('pt', const Locale('pt', 'BR'), 1.0, null),
+    ('pt_large', const Locale('pt', 'BR'), 2.0, null),
+    ('pt_many', const Locale('pt', 'BR'), 1.0, _many()),
+    ('pt_empty', const Locale('pt', 'BR'), 1.0, <Map<String, Object?>>[]),
   ]) {
     testWidgets('golden: $name', (t) async {
       await FlutterSecureStorage().write(
         key: 'atlas_mobile.pins',
         value: '["mac-1/chat:c"]',
       );
-      await _launch(t, locale: locale, scale: scale);
+      await _launch(t, locale: locale, scale: scale, agents: agents);
       expect(t.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),

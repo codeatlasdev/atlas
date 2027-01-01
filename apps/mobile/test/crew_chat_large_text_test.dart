@@ -117,7 +117,7 @@ void main() {
     testWidgets('the buttons are named in the language', (t) async {
       final semantics = t.ensureSemantics();
       await pumpComposer(t, const Locale('pt', 'BR'));
-      expect(find.bySemanticsLabel('Anexar imagem'), findsOneWidget);
+      expect(find.bySemanticsLabel('Adicionar'), findsOneWidget);
       semantics.dispose();
     });
   });

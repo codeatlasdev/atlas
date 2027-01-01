@@ -390,6 +390,8 @@ void main() {
           matching: find.text('Waiting for you'),
         ),
       });
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await settle(t);
       await t.tap(find.byIcon(Icons.terminal));
       await probe.record(const Duration(milliseconds: 1500));
 

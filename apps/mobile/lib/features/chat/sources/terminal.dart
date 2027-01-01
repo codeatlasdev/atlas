@@ -27,6 +27,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
+import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/agents/agent_hub_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_switcher.dart';
@@ -44,6 +45,8 @@ import 'package:atlas_mobile/features/agents/session_feed.dart';
 import 'package:atlas_mobile/features/agents/timeline/timeline_block.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
+import 'package:atlas_mobile/features/agents/now.dart';
+import 'package:atlas_mobile/features/agents/hub/agent_detail.dart';
 import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart'
     show loadApprovalInput;
@@ -505,6 +508,13 @@ class TerminalChatSource extends ChatSource {
         ),
     ];
 
+    // The one line under the name: what the agent shown does now.
+    final node = _focus.isEmpty ? null : _tree.value.node(_focus);
+    final act = _focus.isEmpty
+        ? mainAct(l, status, _tree.value)
+        : node == null
+        ? NowAct(l.common_state_loading, NowTone.quiet)
+        : subAct(l, node);
     final subName = _sub?.split('.').last;
     final chatTitle =
         subName ??
@@ -525,6 +535,7 @@ class TerminalChatSource extends ChatSource {
     final canApprove = host?.canApprove ?? true;
     final composer = ComposerSpec(
       enabled: canType && canAct,
+      voice: true,
       // A subagent is written to through the main agent's line: words only.
       photos: _sub == null,
       files: _sub == null,
@@ -577,20 +588,41 @@ class TerminalChatSource extends ChatSource {
       title: chatTitle,
       subtitle: _sub != null
           ? l.mobile_agents_tab_subagent_of(_parentTitle(status))
-          : agentLabel(l, status.agent),
+          : switch (act.tone) {
+              NowTone.needsYou || NowTone.failed => act.text,
+              _ => null,
+            },
+      working: act.running
+          ? (l) => act.sinceMs > 0
+                ? '${act.text} · ${elapsed(act.sinceMs)}'
+                : act.text
+          : null,
+      tint: agentTint(status.agent),
       avatar: AgentLogo(status.agent, size: 30),
-      onTitle: _sub == null && all.length > 1 ? () => _switch(all) : null,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.hub_outlined),
-          tooltip: l.mobile_agents_agent_hub_screen_agent_hub,
-          onPressed: _tree.value.subs.isEmpty ? null : () => _openHub(status),
+      onTitle: node != null
+          ? () => showAgentDetail(
+              context,
+              tree: _tree,
+              id: node.id,
+              fallbackAgent: status.agent,
+              onOpen: _focusNode,
+              onJump: _focusNode,
+              onMessage: status.agent == 'omp' ? _messageAbout : null,
+            )
+          : _sub == null && all.length > 1
+          ? () => _switch(all)
+          : null,
+      menu: [
+        ChatMenu(
+          Icons.hub_outlined,
+          l.mobile_agents_agent_hub_screen_agent_hub,
+          _tree.value.subs.isEmpty ? null : () => _openHub(status),
         ),
         if (!_readOnly)
-          IconButton(
-            icon: const Icon(Icons.terminal),
-            tooltip: l.mobile_app_terminal,
-            onPressed: () => openAgentTerminal(
+          ChatMenu(
+            Icons.terminal,
+            l.mobile_app_terminal,
+            () => openAgentTerminal(
               context,
               ref,
               device: device,
@@ -603,10 +635,7 @@ class TerminalChatSource extends ChatSource {
         bodyHeight: bodyHeight,
         treeNotifier: _tree,
         focus: _focus,
-        status: status,
-        onFocus: _focusNode,
         onHub: () => _openHub(status),
-        onMessage: status.agent == 'omp' ? _messageAbout : null,
         notice: notice,
       ),
       entries: entries,
@@ -628,10 +657,13 @@ class TerminalChatSource extends ChatSource {
       empty: unread && failure == null
           ? const ListSkeleton()
           : entries.isEmpty
-          ? EmptyState(
-              title: l.mobile_agents_chat_thread_list_nothing_here_yet,
-              message: l.mobile_agents_chat_thread_list_what_agent_does_shows,
-            )
+          ? canType
+                ? const ChatEmpty()
+                : EmptyState(
+                    title: l.mobile_agents_chat_thread_list_nothing_here_yet,
+                    message:
+                        l.mobile_agents_chat_thread_list_what_agent_does_shows,
+                  )
           : null,
       onRefresh: _reload,
       footer: [

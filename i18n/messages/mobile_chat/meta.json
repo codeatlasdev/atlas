@@ -22,6 +22,8 @@
 	"mobile_chat_effort_minimal": "Reasoning effort of a chat, as the desktop words it",
 	"mobile_chat_effort_xhigh": "Reasoning effort of a chat, as the desktop words it",
 	"mobile_chat_empty": "Empty chat",
+	"mobile_chat_empty_help": "one line of help under the question of an empty chat",
+	"mobile_chat_empty_question": "the one question of an empty chat",
 	"mobile_chat_error_ask_gone": "Refusal: card already answered",
 	"mobile_chat_error_busy": "Refusal",
 	"mobile_chat_error_engine_missing": "Refusal",
@@ -88,5 +90,6 @@
 	"mobile_chat_start_title": "Agents tab: button and sheet title",
 	"mobile_chat_tab_projects": "Bottom tab: the projects of every computer",
 	"mobile_chat_take_back": "Take a chat back from a terminal",
+	"mobile_chat_to_end": "button that scrolls a chat to its newest message",
 	"mobile_chat_view_only": "Composer of a view-only phone"
 }

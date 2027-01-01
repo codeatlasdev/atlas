@@ -16,11 +16,11 @@ import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/protocol/turn_recap.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
+import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/helpers_line.dart';
-import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
 
 class _Storage extends MacStorage {
   _Storage() : super(storage: null);
@@ -121,6 +121,14 @@ Widget _chat(String pane, AgentStatus s, {String? sub}) => ChatScreen.terminal(
 Map<String, dynamic> _treeFixture() =>
     jsonDecode(File('test/fixtures/agent_tree.json').readAsStringSync())
         as Map<String, dynamic>;
+
+/// The chat's "..." menu, then one of its lines.
+Future<void> _menu(WidgetTester t, String label) async {
+  await t.tap(find.byIcon(Icons.more_horiz_rounded));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+  await t.tap(find.text(label).last);
+}
 
 void main() {
   // Real hostd output: a mock could hide a renamed key.
@@ -391,7 +399,7 @@ void main() {
         _chat('demo-omp', _st('omp', 'done'), sub: 'LedgerScout.Deep'),
       );
 
-      await t.tap(find.byType(NowStrip));
+      await t.tap(find.byType(AgentLogo).first);
       await _settle(t, 500);
       expect(find.text('Task'), findsOneWidget);
       // Also on top of the thread, folded.
@@ -413,7 +421,7 @@ void main() {
       );
       await _pump(t, pc, _chat('demo-omp', _st('omp', 'working')));
 
-      await t.tap(find.byTooltip('Agent hub').first);
+      await _menu(t, 'Agent hub');
       await _settle(t, 600);
       expect(find.text('Agent hub'), findsOneWidget);
       // Root and Scout run; Fixer failed and Deep is done: 2 running, 2 waiting.
@@ -449,7 +457,7 @@ void main() {
         pc,
         _chat('demo-omp', _st('omp', 'working'), sub: 'Scout'),
       );
-      expect(find.text('Reading server.rs'), findsOneWidget);
+      expect(find.textContaining('Reading server.rs'), findsOneWidget);
       await _unmount(t);
     });
 
@@ -591,7 +599,7 @@ void main() {
           replies: {'agent_tree': (_) => _treeFixture()},
         );
         await _pump(t, pc, _chat('demo-omp', _st('omp', 'done')));
-        await t.tap(find.byTooltip('Agent hub').first);
+        await _menu(t, 'Agent hub');
         await _settle(t, 600);
         await t.tap(find.byKey(const ValueKey('hub-Scout')));
         await _settle(t, 600);
@@ -612,7 +620,7 @@ void main() {
       final pc = _Spy(demoTransport());
       await _pump(t, pc, _chat('demo-claude', _st('claude', 'blocked')));
       expect(find.byType(HelpersLine), findsNothing);
-      expect(find.byTooltip('Agent hub'), findsOneWidget);
+      expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
       await _unmount(t);
     });
 

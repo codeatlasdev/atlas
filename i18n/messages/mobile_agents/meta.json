@@ -39,6 +39,9 @@
 	"mobile_agents_error_session_unreadable": {
 		"description": "Refusal agent.session_unreadable"
 	},
+	"mobile_agents_tab_age_d": "how long ago, short form in days, on a row of the agents list",
+	"mobile_agents_tab_age_h": "how long ago, short form in hours, on a row of the agents list",
+	"mobile_agents_tab_age_min": "how long ago, short form in minutes, on a row of the agents list",
 	"mobile_agents_tab_all_computers": {
 		"description": "Filter: every paired computer"
 	},

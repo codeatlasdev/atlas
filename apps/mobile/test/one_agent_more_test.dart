@@ -151,7 +151,7 @@ Future<void> _close(WidgetTester t) async {
 }
 
 Future<void> _pickFile(WidgetTester t) async {
-  await t.tap(find.bySemanticsLabel('Attach image'));
+  await t.tap(find.bySemanticsLabel('Add'));
   await _settle(t);
   await t.tap(find.text('Choose a file'));
   await _settle(t);
@@ -441,7 +441,6 @@ void main() {
         findsOneWidget,
         reason: 'one place to type',
       );
-      expect(find.text('shop'), findsOneWidget, reason: 'the project, whole');
       await t.tap(find.text('Yes'));
       await _settle(t);
       expect(computer.sent('chat_answer').single['answer'], {

@@ -306,7 +306,11 @@ void main() {
     expect(find.text('1 step · bash'), findsOneWidget);
     expect(find.text('1 failed'), findsOneWidget);
     expect(find.text('Running biome'), findsNothing);
+    await t.ensureVisible(find.text('1 step · bash'));
+    await _settle(t);
     await t.tap(find.text('1 step · bash'));
+    await t.pump();
+    await t.ensureVisible(find.text('Running biome'));
     await t.pump();
     expect(find.text('Running biome'), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
@@ -462,7 +466,9 @@ void main() {
     });
     await _pump(t, pc, _chat());
 
-    await t.tap(find.byTooltip('Commands'));
+    await t.tap(find.byTooltip('Add'));
+    await _settle(t);
+    await t.tap(find.text('Commands'));
     await _settle(t);
     await t.tap(find.text('/compact'));
     await _settle(t);
@@ -472,7 +478,9 @@ void main() {
       'command_id': isA<String>(),
     });
 
-    await t.tap(find.byTooltip('Commands'));
+    await t.tap(find.byTooltip('Add'));
+    await _settle(t);
+    await t.tap(find.text('Commands'));
     await _settle(t);
     await t.tap(find.text('/goal …'));
     await _settle(t);

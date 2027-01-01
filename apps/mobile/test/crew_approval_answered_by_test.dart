@@ -16,7 +16,6 @@ import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
 import 'package:atlas_mobile/features/chat/composer.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
-import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 
 import 'support/demo_harness.dart';
 import 'support/not_clipped.dart';
@@ -246,25 +245,15 @@ void main() {
       await settle(t);
     });
 
-    // The thread reserves room under its last card for the working row and the composer floating over it: reserved as
-    // dp, not as text, so the pending call ran under both once the text grew.
     for (final scale in [1.0, 1.7, 3.0]) {
       testWidgets(
-        'the pending call ends above the working row and the composer at text scale $scale',
+        'the pending call ends above the composer at text scale $scale',
         (t) async {
           await _open(t, scale: scale);
           final card = t.getRect(find.text('Comment or more options')).bottom;
-          final working = find.byType(CrewmateWorkingRow);
-          expect(working, findsOneWidget);
           expect(
             card,
-            lessThanOrEqualTo(t.getRect(working).top),
-            reason: 'the call runs under "is working"',
-          );
-          expect(
-            t.getRect(working).bottom,
             lessThanOrEqualTo(t.getRect(find.byType(ChatComposer)).top + 0.5),
-            reason: 'the working row runs under the composer',
           );
           await t.pumpWidget(const SizedBox());
           await settle(t);

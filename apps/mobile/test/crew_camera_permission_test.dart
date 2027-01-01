@@ -54,7 +54,7 @@ Future<_Picker> _pump(WidgetTester t, FakePermissions perms) async {
       ),
     ),
   );
-  await t.tap(find.bySemanticsLabel('Attach image'));
+  await t.tap(find.bySemanticsLabel('Add'));
   await t.pumpAndSettle();
   return picker;
 }

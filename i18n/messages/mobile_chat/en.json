@@ -22,6 +22,8 @@
 	"mobile_chat_effort_minimal": "Minimal",
 	"mobile_chat_effort_xhigh": "Extra high",
 	"mobile_chat_empty": "Write the first message.",
+	"mobile_chat_empty_help": "Write it, say it, or add a picture or a file.",
+	"mobile_chat_empty_question": "What do you want to do?",
 	"mobile_chat_error_ask_gone": "That was already answered.",
 	"mobile_chat_error_busy": "The chat is busy. Try again in a moment.",
 	"mobile_chat_error_engine_missing": "That engine is not installed on the computer.",
@@ -88,5 +90,6 @@
 	"mobile_chat_start_title": "Start an agent",
 	"mobile_chat_tab_projects": "Projects",
 	"mobile_chat_take_back": "Take it back",
+	"mobile_chat_to_end": "Go to the end",
 	"mobile_chat_view_only": "This phone is paired to look only. Change it on the computer to write."
 }

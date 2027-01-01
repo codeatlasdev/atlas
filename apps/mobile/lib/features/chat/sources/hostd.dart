@@ -19,7 +19,6 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
@@ -467,6 +466,20 @@ class HostdChatSource extends ChatSource {
         );
   }
 
+  /// What the turn under way is doing.
+  String _working(AppLocalizations l, ChatTurn t) {
+    final live = viewRun(
+      t.run,
+      t.run.phase == 'waiting' ? TurnState.waiting : TurnState.running,
+      liveText: t.live.isNotEmpty,
+      asked: _feed.state.asks.isNotEmpty,
+      startedAt: t.startedAt == 0 ? null : t.startedAt,
+    ).live;
+    return live == null
+        ? l.mobile_agents_agent_info_working
+        : liveWords(l, live);
+  }
+
   @override
   ChatModel watch(BuildContext context, WidgetRef ref) {
     _ref = ref;
@@ -520,6 +533,7 @@ class HostdChatSource extends ChatSource {
         ThreadEntry(
           t.id,
           (context) => _turn(context, t, running && t == state.turns.last),
+          at: t.startedAt == 0 ? null : t.startedAt ~/ 1000,
         ),
     ];
     final helpers = running && caps.tell && canAct && state.turns.isNotEmpty
@@ -540,28 +554,24 @@ class HostdChatSource extends ChatSource {
     return ChatModel(
       thread: conversation,
       title: name,
-      // Where it works; the engine is the logo, the model is in the composer.
-      subtitle: (view['cwd'] as String?)?.split('/').last,
+      working: running && state.turns.isNotEmpty
+          ? (l) => _working(l, state.turns.last)
+          : null,
+      tint: agentTint(agent),
       avatar: AgentLogo(agent, size: 30),
       onTitle: _feed.loaded && canAct ? () => _profile(profile) : null,
-      actions: [
+      menu: [
         if (_feed.loaded && canAct)
-          PopupMenuButton<String>(
-            tooltip: l.mobile_chat_menu,
-            onSelected: (v) => v == 'profile'
-                ? _profile(profile)
-                : _profile(profile, crewmate: true),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'profile',
-                child: Text(l.mobile_chat_profile_title),
-              ),
-              if (host?.caps.contains('crew') ?? false)
-                PopupMenuItem(
-                  value: 'crewmate',
-                  child: Text(l.mobile_chat_make_crewmate),
-                ),
-            ],
+          ChatMenu(
+            Icons.person_outline_rounded,
+            l.mobile_chat_profile_title,
+            () => _profile(profile),
+          ),
+        if (_feed.loaded && canAct && (host?.caps.contains('crew') ?? false))
+          ChatMenu(
+            Icons.groups_outlined,
+            l.mobile_chat_make_crewmate,
+            () => _profile(profile, crewmate: true),
           ),
       ],
       banner: (_) => !online
@@ -588,12 +598,7 @@ class HostdChatSource extends ChatSource {
               },
             )
           : null,
-      empty: _feed.loaded && entries.isEmpty
-          ? EmptyState(
-              title: l.mobile_agents_chat_thread_list_nothing_here_yet,
-              message: l.mobile_chat_empty,
-            )
-          : null,
+      empty: _feed.loaded && entries.isEmpty ? const ChatEmpty() : null,
       onRefresh: _feed.load,
       asking: state.asks.isNotEmpty,
       footer: [
@@ -699,6 +704,8 @@ class HostdChatSource extends ChatSource {
       ],
       composer: ComposerSpec(
         enabled: canAct && !released,
+        voice: true,
+        autofocus: _feed.loaded && entries.isEmpty,
         note: canAct ? null : l.mobile_chat_view_only,
         photos: caps.images,
         files: true,

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
@@ -80,10 +79,13 @@ void openRow(BuildContext context, AgentRow row) =>
       ),
     }, root: true);
 
-/// Who it is, with a small mark while it works or waits for the person.
+/// Who it is on a tile of one size, so logos and crewmates line up, with a dot on the lower right edge while it
+/// works or waits for the person.
 class AgentFace extends StatelessWidget {
   const AgentFace(this.row, {super.key, required this.size, this.away = false});
   final AgentRow row;
+
+  /// The tile's side.
   final double size;
   final bool away;
 
@@ -97,20 +99,30 @@ class AgentFace extends StatelessWidget {
             AgentGroup.working => c.accent,
             _ => null,
           };
+    final face = size * .64;
+    final dot = size * .24;
     return SizedBox.square(
       dimension: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Center(
-            child: row.kind == AgentKind.crew || row.look != null
-                ? Crewmate(
-                    seed: row.crewmate ?? row.pane,
-                    look: row.look,
-                    state: CrewState.idle,
-                    size: size,
-                  )
-                : AgentLogo(row.status.agent, size: size),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.raised,
+                borderRadius: BorderRadius.circular(size * .3),
+              ),
+              child: Center(
+                child: row.kind == AgentKind.crew || row.look != null
+                    ? Crewmate(
+                        seed: row.crewmate ?? row.pane,
+                        look: row.look,
+                        state: CrewState.idle,
+                        size: face,
+                      )
+                    : AgentLogo(row.status.agent, size: face),
+              ),
+            ),
           ),
           if (tone != null)
             Positioned(
@@ -118,15 +130,12 @@ class AgentFace extends StatelessWidget {
               bottom: -2,
               child: Container(
                 key: const ValueKey('face-mark'),
-                padding: const EdgeInsets.all(2),
+                width: dot + 3,
+                height: dot + 3,
                 decoration: BoxDecoration(
-                  color: c.ground,
-                  shape: BoxShape.circle,
-                ),
-                child: StatusDot(
                   color: tone,
-                  pulse: row.group == AgentGroup.working,
-                  size: size / 4,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: c.ground, width: 1.5),
                 ),
               ),
             ),
@@ -135,6 +144,20 @@ class AgentFace extends StatelessWidget {
     );
   }
 }
+
+/// How long since [atMs], in the one short form of the list (`5 min`, `2 h`, `3 d`).
+String shortAge(AppLocalizations l, int atMs) {
+  if (atMs <= 0) return '';
+  final m = (DateTime.now().millisecondsSinceEpoch - atMs) ~/ 60000;
+  if (m < 0) return '';
+  if (m < 60) return l.mobile_agents_tab_age_min(m < 1 ? 1 : m);
+  return m < 1440
+      ? l.mobile_agents_tab_age_h(m ~/ 60)
+      : l.mobile_agents_tab_age_d(m ~/ 1440);
+}
+
+/// The text of a name over the list: brighter than everything under it.
+Color nameColor(AtlasColors c) => Color.lerp(c.text, Colors.white, .65)!;
 
 /// What a screen reader hears of a row: who, where, what it does or asks and since when.
 String _spoken(AppLocalizations l, AgentRow row, String said, bool away) {
@@ -199,7 +222,7 @@ class AgentRowTile extends ConsumerWidget {
       row.status.prompt,
     ].map((s) => s?.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim() ?? '');
     final said = words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
-    final since = away ? '' : nowSince(l, rowAct(l, row));
+    final since = away ? '' : shortAge(l, row.status.stateStartedAt);
     final key = rowKey(row);
     final pinned = ref.watch(pinsProvider).contains(key);
     return Opacity(
@@ -232,7 +255,7 @@ class AgentRowTile extends ConsumerWidget {
                   ),
                   child: Row(
                     children: [
-                      AgentFace(row, size: 40, away: away),
+                      AgentFace(row, size: 44, away: away),
                       const SizedBox(width: Space.md),
                       Expanded(
                         child: Column(
@@ -247,7 +270,10 @@ class AgentRowTile extends ConsumerWidget {
                                     rowTitle(l, row),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.titleSmall,
+                                    style: theme.bodyMedium!.copyWith(
+                                      color: nameColor(c),
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                                 if (since.isNotEmpty) ...[
@@ -267,7 +293,9 @@ class AgentRowTile extends ConsumerWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.bodyMedium!.copyWith(
-                                  color: needs ? c.warning : c.muted,
+                                  color: needs
+                                      ? c.warning
+                                      : Color.lerp(c.faint, c.muted, .35),
                                 ),
                               ),
                           ],
@@ -320,7 +348,7 @@ class PinnedFace extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(vertical: Space.sm),
               child: Column(
                 children: [
-                  AgentFace(row, size: 56, away: away),
+                  AgentFace(row, size: 64, away: away),
                   const SizedBox(height: Space.sm),
                   Text(
                     rowTitle(l, row),

@@ -319,7 +319,10 @@ void main() {
         hub,
         computer: _stress,
         prepare: (t) async {
-          await scrollToAndTap(t, find.byTooltip('Agent hub'));
+          await t.tap(find.byIcon(Icons.more_horiz_rounded));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 400));
+          await scrollToAndTap(t, find.byIcon(Icons.hub_outlined));
           await scrollToAndTap(t, find.textContaining('LedgerScout'));
         },
       );

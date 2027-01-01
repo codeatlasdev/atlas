@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_run.dart' show RunState;
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
@@ -30,6 +31,8 @@ import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
+import 'package:atlas_mobile/features/crew/run/run_view.dart';
+import 'package:atlas_mobile/features/crew/run/run_activity.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
@@ -43,7 +46,6 @@ import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/chat/read_aloud_toggle.dart';
 import 'package:atlas_mobile/features/crew/chat/task_thread.dart';
-import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_updating.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
@@ -526,15 +528,21 @@ class CrewChatSource extends ChatSource {
         size: 34,
       ),
       onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
-      actions: [
-        // While it works: stop it. Otherwise nothing; the name opens the profile.
-        if (running != null && canAct)
-          IconButton(
-            icon: const Icon(Icons.stop_rounded),
-            tooltip: l.mobile_crew_chat_header_stop(name),
-            onPressed: () => _cancel(running.id),
-          ),
-      ],
+      working: crewmate != null && running != null && !saysItself
+          ? (l) {
+              final live = viewRun(
+                ref.read(crewRunProvider(device))[running.id] ??
+                    const RunState(),
+                turnStateOf(running),
+                startedAt: running.startedAt == null
+                    ? null
+                    : running.startedAt! * 1000,
+              ).live;
+              return live == null
+                  ? l.mobile_agents_agent_info_working
+                  : liveWords(l, live);
+            }
+          : null,
       below: crewmate == null
           ? null
           : Stack(
@@ -672,13 +680,6 @@ class CrewChatSource extends ChatSource {
                   .copyWith(color: c.muted),
             ),
           ),
-        // Its room is kept whether it shows or not: the thread does not move under the reader.
-        SizedBox(
-          height: workingRowHeight(context),
-          child: crewmate != null && running != null && !saysItself
-              ? CrewmateWorkingRow(crewmate: crewmate, since: running.startedAt)
-              : null,
-        ),
         // A speaker, while a reply is being read.
         SpeakingIndicator(speech: speech),
       ],
@@ -698,6 +699,7 @@ class CrewChatSource extends ChatSource {
         share: .65,
         voice: voiceOn,
         readOnlySwitch: true,
+        onStop: running != null && canAct ? () => _cancel(running.id) : null,
         hint: switch (crewmate?.status) {
           'archived' => l.mobile_crew_status_composer_archived,
           'paused' => l.mobile_crew_status_composer_paused,

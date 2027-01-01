@@ -80,6 +80,14 @@ Future<void> _close(WidgetTester t) async {
   await _wait(t, 30);
 }
 
+/// The chat's "..." menu, then one of its lines.
+Future<void> _menu(WidgetTester t, String label) async {
+  await t.tap(find.byIcon(Icons.more_horiz_rounded));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+  await t.tap(find.text(label).last);
+}
+
 void main() {
   testWidgets(
     'a subagent whose transcript has not arrived never shows its parent prompt',
@@ -275,7 +283,7 @@ void main() {
     await _open(t, pc, sub: 'Scout.Deep', state: 'done');
     expect(find.text('from: Scout'), findsOneWidget);
     // Opened focused on the subagent: back leaves the screen. Focused from inside it, back walks up.
-    await t.tap(find.byTooltip('Agent hub'));
+    await _menu(t, 'Agent hub');
     await _wait(t, 1);
     await t.tap(find.byKey(const ValueKey('hub-Scout')));
     await _wait(t, 1);

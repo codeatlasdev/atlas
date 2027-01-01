@@ -113,7 +113,7 @@ void main() {
     ) async {
       final picker = _FakePicker();
       await t.pumpWidget(_composer(picker, sent: []));
-      await t.tap(find.bySemanticsLabel('Attach image'));
+      await t.tap(find.bySemanticsLabel('Add'));
       await t.pumpAndSettle();
       expect(find.text('Take photo'), findsOneWidget);
       expect(find.text('Photo library'), findsOneWidget);
@@ -126,7 +126,7 @@ void main() {
           galleryShots: [_shot('a.png'), _shot('b.png')],
         );
         await t.pumpWidget(_composer(picker, sent: []));
-        await t.tap(find.bySemanticsLabel('Attach image'));
+        await t.tap(find.bySemanticsLabel('Add'));
         await t.pumpAndSettle();
         await t.tap(find.text('Photo library'));
         await t.pumpAndSettle();
@@ -143,7 +143,7 @@ void main() {
     testWidgets('a camera photo is taken through the camera', (t) async {
       final picker = _FakePicker(cameraShots: [_shot('')]);
       await t.pumpWidget(_composer(picker, sent: []));
-      await t.tap(find.bySemanticsLabel('Attach image'));
+      await t.tap(find.bySemanticsLabel('Add'));
       await t.pumpAndSettle();
       await t.tap(find.text('Take photo'));
       await t.pumpAndSettle();
@@ -163,7 +163,7 @@ void main() {
           ],
         );
         await t.pumpWidget(_composer(picker, sent: []));
-        await t.tap(find.bySemanticsLabel('Attach image'));
+        await t.tap(find.bySemanticsLabel('Add'));
         await t.pumpAndSettle();
         await t.tap(find.text('Photo library'));
         await t.pumpAndSettle();
@@ -180,7 +180,7 @@ void main() {
         galleryShots: [for (var i = 1; i <= 5; i++) _shot('$i.png')],
       );
       await t.pumpWidget(_composer(picker, sent: []));
-      await t.tap(find.bySemanticsLabel('Attach image'));
+      await t.tap(find.bySemanticsLabel('Add'));
       await t.pumpAndSettle();
       await t.tap(find.text('Photo library'));
       await t.pumpAndSettle();
@@ -194,7 +194,7 @@ void main() {
     testWidgets('cancelling the picker changes nothing', (t) async {
       final picker = _FakePicker();
       await t.pumpWidget(_composer(picker, sent: []));
-      await t.tap(find.bySemanticsLabel('Attach image'));
+      await t.tap(find.bySemanticsLabel('Add'));
       await t.pumpAndSettle();
       await t.tap(find.text('Photo library'));
       await t.pumpAndSettle();
@@ -212,7 +212,7 @@ void main() {
         await t.pumpWidget(
           _composer(picker, sent: sent, controller: controller),
         );
-        await t.tap(find.bySemanticsLabel('Attach image'));
+        await t.tap(find.bySemanticsLabel('Add'));
         await t.pumpAndSettle();
         await t.tap(find.text('Photo library'));
         await t.pumpAndSettle();
@@ -231,7 +231,7 @@ void main() {
       final sent = <(String, List<Attachment>)>[];
       final picker = _FakePicker(galleryShots: [_shot('a.png')]);
       await t.pumpWidget(_composer(picker, sent: sent));
-      await t.tap(find.bySemanticsLabel('Attach image'));
+      await t.tap(find.bySemanticsLabel('Add'));
       await t.pumpAndSettle();
       await t.tap(find.text('Photo library'));
       await t.pumpAndSettle();
@@ -254,7 +254,7 @@ void main() {
           ),
         );
         await settle(t);
-        await t.tap(find.bySemanticsLabel('Attach image'));
+        await t.tap(find.bySemanticsLabel('Add'));
         await settle(t);
         await t.tap(find.text('Photo library'));
         await settle(t);
@@ -311,7 +311,7 @@ void main() {
           ),
         );
         await settle(t);
-        await t.tap(find.bySemanticsLabel('Attach image'));
+        await t.tap(find.bySemanticsLabel('Add'));
         await settle(t);
         await t.tap(find.text('Photo library'));
         await settle(t);

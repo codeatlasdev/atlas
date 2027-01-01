@@ -64,6 +64,20 @@ class ChatComposer extends ConsumerStatefulWidget {
 class _ChatComposerState extends ConsumerState<ChatComposer>
     with WidgetsBindingObserver {
   List<Attachment> _files = [];
+
+  final _focus = FocusNode();
+
+  /// The keyboard was brought up for this empty chat; not again after the person puts it away.
+  bool _asked = false;
+
+  void _autofocus() {
+    if (_asked || !spec.autofocus || !spec.enabled) return;
+    _asked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) (spec.focus ?? _focus).requestFocus();
+    });
+  }
+
   late final Outbox _outbox = ref.read(outboxProvider.notifier);
 
   /// The chat whose draft is in the field.
@@ -107,6 +121,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     _dictation.addListener(_onDictation);
     _notes = _dictation.notes.listen(_onNote);
     controller.addListener(_forgetDictated);
+    _autofocus();
     controller.addListener(_keepDraft);
     unawaited(_restore());
   }
@@ -132,6 +147,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
   @override
   void didUpdateWidget(ChatComposer old) {
     super.didUpdateWidget(old);
+    _autofocus();
     if (old.controller != widget.controller) {
       old.controller.removeListener(_forgetDictated);
       widget.controller.addListener(_forgetDictated);
@@ -153,6 +169,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     _notes?.cancel();
     _dictation.removeListener(_onDictation);
     _dictation.dispose();
+    _focus.dispose();
     _speech.releaseMic(this);
     super.dispose();
   }
@@ -276,11 +293,33 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
 
   void _fail(Object message) => setState(() => _error = message);
 
+  /// What else "+" offers: the commands, the model and how it is run, and the read-only switch.
+  List<(IconData, String, VoidCallback)> _more() {
+    final l = context.l10n;
+    return [
+      if (spec.onCommands case final commands?)
+        (
+          Icons.code_rounded,
+          l.mobile_agents_chat_chat_composer_commands,
+          commands,
+        ),
+      if (spec.onModel case final model?)
+        (Icons.tune_rounded, spec.model ?? l.mobile_chat_options, model),
+      if (spec.readOnlySwitch && !_readOnly)
+        (
+          Icons.visibility_outlined,
+          l.mobile_crew_chat_read_only,
+          () => setState(() => _readOnly = true),
+        ),
+    ];
+  }
+
   Future<void> _attach() async {
     final source = await askAttachSource(
       context,
       photos: spec.photos,
       files: spec.files,
+      more: _more(),
     );
     if (source == null || !mounted) return;
     if (spec.noAttach case final why?) return _fail(why);
@@ -415,7 +454,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       .copyWith(color: c.error),
                 ),
               ),
-            if (spec.readOnlySwitch && spec.enabled && !_dictation.active)
+            if (_readOnly && spec.readOnlySwitch && !_dictation.active)
               Padding(
                 padding: const EdgeInsets.only(
                   left: Space.sm,
@@ -481,7 +520,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                     TextField(
                       controller: controller,
                       enabled: spec.enabled,
-                      focusNode: spec.focus,
+                      focusNode: spec.focus ?? _focus,
                       minLines: 1,
                       maxLines: 6,
                       cursorColor: c.text,
@@ -533,9 +572,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     );
   }
 
-  /// Attach, commands and model on the left; dictation, send and stop on the right.
+  /// "+" on the left; dictation, then send or stop, on the right.
   Widget _row(BuildContext context, TextEditingValue value) {
-    final c = AtlasColors.of(context);
     final l = context.l10n;
     final ready =
         spec.enabled &&
@@ -547,54 +585,13 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
       child: Row(
         children: [
-          if (spec.photos || spec.files)
+          if (spec.photos || spec.files || _more().isNotEmpty)
             _BarButton(
-              icon: spec.files
-                  ? Icons.add_rounded
-                  : Icons.add_photo_alternate_outlined,
-              label: l.mobile_crew_chat_composer_attach,
+              icon: Icons.add_rounded,
+              label: l.common_action_add,
               onTap: spec.enabled ? _attach : null,
             ),
-          // A command starts the message: once there are words the button goes.
-          if (spec.onCommands != null && value.text.isEmpty)
-            _BarButton(
-              icon: Icons.code_rounded,
-              label: l.mobile_agents_chat_chat_composer_commands,
-              onTap: spec.onCommands,
-            ),
-          Expanded(
-            child: spec.onModel == null
-                ? const SizedBox.shrink()
-                : Align(
-                    alignment: Alignment.centerLeft,
-                    child: Tooltip(
-                      message: l.mobile_chat_options,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: c.muted,
-                          minimumSize: const Size(48, 48),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Space.sm,
-                          ),
-                        ),
-                        onPressed: spec.onModel,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                spec.model ?? l.mobile_chat_options_model,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const Icon(Icons.expand_more_rounded, size: 16),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
+          const Spacer(),
           if (spec.voice)
             _BarButton(
               icon: Icons.mic_none_rounded,
@@ -613,8 +610,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                 HapticFeedback.lightImpact();
                 _send();
               },
-            ),
-          if (spec.onStop case final stop?)
+            )
+          else if (spec.onStop case final stop?)
             _BarButton(
               icon: Icons.stop_rounded,
               label: l.mobile_projects_stack_stop,

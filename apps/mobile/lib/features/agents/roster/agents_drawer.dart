@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/inbox/inbox_providers.dart';
 
 /// What the person has not seen: news, and what broke. What waits for them is in the list itself.
@@ -34,7 +35,8 @@ class AgentsHeader extends StatelessWidget {
                 context.l10n.mobile_agents_tab_title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleLarge!
+                    .copyWith(color: nameColor(AtlasColors.of(context))),
               ),
             ),
           ),

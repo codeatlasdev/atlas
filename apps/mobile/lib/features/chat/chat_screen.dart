@@ -2,20 +2,25 @@
 /// the computer, an agent in a terminal, a crewmate) is its [ChatSource]'s business.
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/features/crew/crew_text.dart';
+import 'package:atlas_mobile/features/crew/run/run_activity.dart'
+    show EverySecond;
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
+import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
-import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/chat/composer.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
@@ -178,7 +183,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _firstHeld = model.firstHeld;
     // What is not at the computer yet is part of the thread: a reader above the end is not moved by it.
     final entries = [
-      ...model.entries,
+      ..._dated(context, model.entries),
       for (final o in waiting)
         ThreadEntry(
           o.id,
@@ -210,7 +215,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             builder: (context, body) => Column(
               children: [
                 ?model.banner?.call(body.maxHeight),
-                Expanded(child: _threadView(context, model, shown)),
+                Expanded(
+                  child: ChatTint(
+                    color: model.tint ?? c.accent,
+                    child: _threadView(context, model, shown),
+                  ),
+                ),
                 // What waits for an answer: it scrolls inside its share, so the composer never leaves the screen.
                 // Arriving or leaving, it grows from the composer's edge instead of shoving the thread in one frame.
                 // The bound is outside the animation: when the keyboard takes room, the card never animates
@@ -258,22 +268,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  /// Back, who it is with what it is doing under the name, and "...".
   PreferredSizeWidget _header(BuildContext context, ChatModel model) {
     final c = AtlasColors.of(context);
     final theme = Theme.of(context).textTheme;
-    final narrow = isNarrow(context);
     final scale = MediaQuery.textScalerOf(context);
     // Grows with the text size instead of clipping the second line.
-    final bar = [
-      kToolbarHeight,
-      scale.scale(16 * 1.4 * (narrow ? 2 : 1) + 12 * 1.4) + 16,
-    ].reduce((a, b) => a > b ? a : b);
+    final bar = math.max(kToolbarHeight, scale.scale(16 * 1.4 + 12 * 1.4) + 20);
     final below = model.below == null
         ? 0.0
-        : [48.0, scale.scale(20) + 16].reduce((a, b) => a > b ? a : b);
-    final subtitle = model.subtitle;
+        : math.max(48.0, scale.scale(20) + 16);
+    final working = model.working;
+    Widget under(String text, Color color) => Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.bodySmall!.copyWith(color: color),
+    );
     return AppBar(
       titleSpacing: 0,
+      centerTitle: true,
       toolbarHeight: bar,
       bottom: model.below == null
           ? null
@@ -284,51 +298,116 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       title: Semantics(
         button: model.onTitle != null,
         label: model.titleSemantics,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Space.radiusSm),
-          onTap: model.onTitle,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: Space.xs,
-              horizontal: Space.xs,
-            ),
-            child: Row(
-              children: [
-                // On a narrow phone the words need the room.
-                if (!narrow && model.avatar != null) ...[
-                  model.avatar!,
-                  const SizedBox(width: Space.sm + 2),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        model.title,
-                        maxLines: narrow ? 2 : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.titleMedium!.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (subtitle != null)
+        child: Material(
+          color: c.raised,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: model.onTitle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.sm,
+                Space.xs,
+                Space.lg,
+                Space.xs,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // A face that works is a live one.
+                  if (model.avatar case final face?)
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        face,
+                        if (working != null)
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: StatusDot(
+                              color: c.accent,
+                              pulse: true,
+                              size: 8,
+                            ),
+                          ),
+                      ],
+                    ),
+                  const SizedBox(width: Space.sm),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          subtitle,
+                          model.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.bodySmall!.copyWith(color: c.muted),
+                          style: theme.titleMedium!.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                    ],
+                        if (working != null)
+                          EverySecond(
+                            builder: (context) =>
+                                under(working(context.l10n), c.accent),
+                          )
+                        else if (model.subtitle case final subtitle?)
+                          under(subtitle, c.muted),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-      actions: model.actions,
+      actions: [
+        if (model.menu.isEmpty)
+          // The pill stays in the middle.
+          const SizedBox(width: kMinInteractiveDimension)
+        else
+          PopupMenuButton<ChatMenu>(
+            tooltip: context.l10n.mobile_chat_menu,
+            icon: const Icon(Icons.more_horiz_rounded),
+            onSelected: (m) => m.onTap?.call(),
+            itemBuilder: (_) => [
+              for (final m in model.menu)
+                PopupMenuItem(
+                  value: m,
+                  enabled: m.onTap != null,
+                  child: Row(
+                    children: [
+                      Icon(m.icon, size: 20),
+                      const SizedBox(width: Space.md),
+                      Flexible(child: Text(m.label)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
+  }
+
+  /// [entries] with the date written once where each day starts.
+  List<ThreadEntry> _dated(BuildContext context, List<ThreadEntry> entries) {
+    DateTime? day;
+    return [
+      for (final e in entries)
+        if (e.at case final at? when crewDayOf(at) != day) ...[
+          ThreadEntry('day-${day = crewDayOf(at)}', (context) {
+            return Text(
+              crewDayLabel(context.l10n, at, DateTime.now()),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall!
+                  .copyWith(color: AtlasColors.of(context).muted),
+            );
+          }),
+          e,
+        ] else
+          e,
+    ];
   }
 
   Widget _threadView(
@@ -412,13 +491,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       children: [
         body,
         if (entries.isEmpty) ?model.empty,
-        if (_reader.hasNew)
+        if (_reader.away)
           Positioned(
             bottom: Space.md,
             left: 0,
             right: 0,
             child: Center(
-              child: NewActivityButton(onPressed: _reader.jumpToEnd),
+              child: _reader.hasNew
+                  ? NewActivityButton(onPressed: _reader.jumpToEnd)
+                  : IconButton.filledTonal(
+                      tooltip: l.mobile_chat_to_end,
+                      icon: const Icon(Icons.arrow_downward_rounded),
+                      onPressed: _reader.jumpToEnd,
+                    ),
             ),
           ),
       ],

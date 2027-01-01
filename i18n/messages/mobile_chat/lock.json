@@ -23,6 +23,8 @@
     "mobile_chat_effort_minimal": "2fd92342f398",
     "mobile_chat_effort_xhigh": "d79dff475bae",
     "mobile_chat_empty": "3c27d6bf6b7f",
+    "mobile_chat_empty_help": "bdf509b4220f",
+    "mobile_chat_empty_question": "7d785f342a74",
     "mobile_chat_error_ask_gone": "10a5718e6cda",
     "mobile_chat_error_busy": "8f13bc1b9fe8",
     "mobile_chat_error_engine_missing": "cb236f9b5fd7",
@@ -89,6 +91,7 @@
     "mobile_chat_start_title": "6c3b2488926c",
     "mobile_chat_tab_projects": "316fbb8b57fc",
     "mobile_chat_take_back": "c8b76ce19101",
+    "mobile_chat_to_end": "75c8c5463ea3",
     "mobile_chat_view_only": "f009f5d34644"
   }
 }

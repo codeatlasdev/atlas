@@ -22,6 +22,8 @@
 	"mobile_chat_effort_minimal": "Mínimo",
 	"mobile_chat_effort_xhigh": "Muito alto",
 	"mobile_chat_empty": "Escreva a primeira mensagem.",
+	"mobile_chat_empty_help": "Escreva, fale ou anexe uma imagem ou um arquivo.",
+	"mobile_chat_empty_question": "O que você quer fazer?",
 	"mobile_chat_error_ask_gone": "Isso já foi respondido.",
 	"mobile_chat_error_busy": "A conversa está ocupada. Tente de novo em instantes.",
 	"mobile_chat_error_engine_missing": "Esse engine não está instalado no computador.",
@@ -88,5 +90,6 @@
 	"mobile_chat_start_title": "Iniciar um agente",
 	"mobile_chat_tab_projects": "Projetos",
 	"mobile_chat_take_back": "Retomar aqui",
+	"mobile_chat_to_end": "Ir para o fim",
 	"mobile_chat_view_only": "Este celular foi pareado só para ver. Mude isso no computador para escrever."
 }

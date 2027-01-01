@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: 718da1392c892464800b41d4b0d4c5ae0c606544
+source_sha: e256e766f62a787e6b38214b91df725e3e057464
 translation: machine
 ---
 
@@ -98,6 +98,8 @@ Um prompt de ferramenta se responde com um toque: **Permitir uma vez** (o princi
 O app abre na lista de agentes; não há barra de abas. O botão no canto superior esquerdo abre uma gaveta com **Projetos**, **Avisos** (o botão leva a contagem do que você ainda não viu), **Atlas Crew**, **Configurações** e, com mais de um computador ou projeto, o filtro da lista. A caixa de baixo busca na lista; digitar **@** começa uma conversa.
 
 A lista mostra todos os agentes de todos os computadores pareados: conversas, agentes de terminal e crewmates. Quem precisa de você vem primeiro (a espera mais longa no topo), depois quem trabalha, depois o resto, do mais novo ao mais antigo. Uma linha é o rosto, o nome, a última coisa dita (o que faz enquanto trabalha, o que pergunta quando espera) e quando; uma marca pequena no rosto diz que trabalha ou espera por você. Um toque longo fixa um agente como um rosto grande no topo (só neste celular), e outro o devolve. Ajudantes que são agentes por si ficam recolhidos sob quem os iniciou, com a quantidade (abertos quando um espera por você). Um computador desconectado é dito e mantém as últimas linhas, datadas. Uma lista vazia diz quais computadores responderam, ou quais não puderam ser alcançados; um computador com o Atlas antigo demais para listar conversas é dito que precisa atualizar.
+
+Uma conversa é igual para qualquer agente: voltar, uma pílula no meio com o rosto e o nome (toque para o perfil) e um menu **...**. Enquanto trabalha, o que está fazendo é uma linha sob o nome; uma resposta pronta recolhe os passos numa linha que abre uma folha. Suas mensagens vêm na cor do agente. A caixa tem **+** (imagens, arquivos, comandos, modelo, somente leitura), o campo, o ditado e um botão que envia, ou para enquanto ele trabalha. Uma conversa vazia pergunta o que você quer fazer, já com o teclado aberto.
 
 Uma só tela de chat serve os três. O cabeçalho diz quem é, a conversa mostra o que foi dito e feito, e acima do campo de mensagem ficam os cards para responder, as mensagens na fila (se chegam ao agente no próximo passo, ou o lugar na fila) e os ajudantes para quem dá para escrever. O que você envia fica na tela até o computador receber: offline, espera e vai quando o computador responder, e nunca é enviado duas vezes. O que você digita e anexa é mantido quando você sai do chat ou fecha o app. O menu de um chat edita o nome, a aparência e as instruções, e o transforma em crewmate. Um celular pareado só para ver é avisado e não recebe botões que seriam recusados.
 

@@ -6,7 +6,19 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/features/agents/timeline/copy_text.dart';
 
-/// What the user said: a bubble on the right.
+/// The colour of the agent a thread is with.
+class ChatTint extends InheritedWidget {
+  const ChatTint({super.key, required this.color, required super.child});
+  final Color color;
+
+  static Color? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatTint>()?.color;
+
+  @override
+  bool updateShouldNotify(ChatTint old) => old.color != color;
+}
+
+/// What the user said: a bubble on the right, in the agent's colour.
 class UserBubble extends StatelessWidget {
   const UserBubble(this.text, {super.key});
   final String text;
@@ -28,7 +40,7 @@ class UserBubble extends StatelessWidget {
             vertical: Space.md,
           ),
           decoration: BoxDecoration(
-            color: c.accent.withValues(alpha: .2),
+            color: (ChatTint.of(context) ?? c.accent).withValues(alpha: .24),
             borderRadius: const BorderRadius.only(
               topLeft: r,
               topRight: r,
@@ -43,7 +55,7 @@ class UserBubble extends StatelessWidget {
   }
 }
 
-/// What the agent said: full width, Markdown, no bubble.
+/// What the agent said: Markdown on a quiet surface, the width of the thread.
 class AssistantText extends StatelessWidget {
   const AssistantText(this.text, {super.key});
   final String text;
@@ -52,7 +64,15 @@ class AssistantText extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
     onLongPress: () => copyText(context, text),
-    child: SizedBox(width: double.infinity, child: AtlasMarkdown(text)),
+    child: Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(Space.md),
+      decoration: BoxDecoration(
+        color: AtlasColors.of(context).raised,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: AtlasMarkdown(text),
+    ),
   );
 }
 
@@ -117,6 +137,39 @@ class _ThinkingRowState extends State<ThinkingRow> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A chat nothing was said in yet: one question and one line of help, over the box.
+class ChatEmpty extends StatelessWidget {
+  const ChatEmpty({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final theme = Theme.of(context).textTheme;
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: SingleChildScrollView(
+        reverse: true,
+        padding: const EdgeInsets.all(Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              context.l10n.mobile_chat_empty_question,
+              style: theme.headlineSmall,
+            ),
+            const SizedBox(height: Space.sm),
+            Text(
+              context.l10n.mobile_chat_empty_help,
+              style: theme.bodyMedium!.copyWith(color: c.muted),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

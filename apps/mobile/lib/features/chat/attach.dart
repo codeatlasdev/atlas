@@ -57,6 +57,7 @@ Future<AttachSource?> askAttachSource(
   BuildContext context, {
   required bool photos,
   required bool files,
+  List<(IconData, String, VoidCallback)> more = const [],
 }) {
   final l = context.l10n;
   return showModalBottomSheet<AttachSource>(
@@ -97,6 +98,15 @@ Future<AttachSource?> askAttachSource(
                   Icons.insert_drive_file_outlined,
                   l.mobile_chat_attach_file,
                   AttachSource.files,
+                ),
+              for (final (icon, title, run) in more)
+                ListTile(
+                  leading: Icon(icon),
+                  title: Text(title),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    run();
+                  },
                 ),
             ],
           ),

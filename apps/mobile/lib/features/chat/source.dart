@@ -5,21 +5,34 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/features/chat/outbox.dart';
 
 /// One thing of the thread. [build] runs only when it comes near the screen.
 class ThreadEntry {
-  const ThreadEntry(this.key, this.build);
+  const ThreadEntry(this.key, this.build, {this.at});
   final Object key;
   final WidgetBuilder build;
+
+  /// When it was said, in seconds since the epoch: the thread writes a date where the day changes.
+  final int? at;
+}
+
+/// One line of the chat's "..." menu; [onTap] null greys it out.
+class ChatMenu {
+  const ChatMenu(this.icon, this.label, this.onTap);
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
 }
 
 /// What the composer offers. A thing the conversation cannot do is not drawn.
 class ComposerSpec {
   const ComposerSpec({
     this.shown = true,
+    this.autofocus = false,
     this.enabled = true,
     this.hint,
     this.photos = false,
@@ -47,6 +60,9 @@ class ComposerSpec {
 
   /// False where nothing can ever be written: no composer at all.
   final bool shown;
+
+  /// An empty chat: the keyboard is up already.
+  final bool autofocus;
   final bool enabled;
 
   /// The line in the empty field; null for the usual one.
@@ -109,7 +125,9 @@ class ChatModel {
     this.avatar,
     this.onTitle,
     this.titleSemantics,
-    this.actions = const [],
+    this.menu = const [],
+    this.working,
+    this.tint,
     this.below,
     this.entries = const [],
     this.older = false,
@@ -139,7 +157,13 @@ class ChatModel {
   /// A tap on the name: the profile, or the other agents.
   final VoidCallback? onTitle;
   final String? titleSemantics;
-  final List<Widget> actions;
+  final List<ChatMenu> menu;
+
+  /// While it works: what it does now, asked again every second. The one line under its name.
+  final String Function(AppLocalizations l)? working;
+
+  /// Its colour: what the person says to it is drawn in it.
+  final Color? tint;
 
   /// A row under the header (mode, read aloud).
   final Widget? below;

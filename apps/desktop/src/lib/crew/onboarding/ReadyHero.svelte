@@ -50,8 +50,8 @@
 		max-width: 80%;
 		padding: 12px 16px;
 		border-radius: 16px 16px 4px 16px;
-		background: color-mix(in srgb, var(--ob-accent, var(--ca-accent)) 20%, var(--ca-surface-base));
-		border: 1.5px solid var(--ob-accent, var(--ca-accent));
+		background: color-mix(in srgb, var(--ob-accent, var(--ca-brand-main)) 20%, var(--ca-surface-base));
+		border: 1.5px solid var(--ob-accent, var(--ca-brand-main));
 		color: var(--ca-text-primary);
 		font-size: 14px;
 		animation: ob-rise 500ms 500ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
@@ -73,7 +73,7 @@
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
-		background: var(--ob-accent, var(--ca-accent));
+		background: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-dot 700ms ease-in-out infinite;
 	}
 

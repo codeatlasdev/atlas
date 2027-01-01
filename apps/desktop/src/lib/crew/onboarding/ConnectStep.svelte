@@ -211,9 +211,11 @@
 				disabled={locked}
 			/>
 			<p class="field-hint">{browsersCost()}</p>
-			<p class="field-hint">
-				{m.crew_onboarding_connect_step_browsers_releases({ releases: browserReleases() })}
-			</p>
+			{#if ob.browsers}
+				<p class="field-hint">
+					{m.crew_onboarding_connect_step_browsers_releases({ releases: browserReleases() })}
+				</p>
+			{/if}
 		</div>
 
 		{#if failure}
@@ -503,7 +505,7 @@
 	}
 
 	.act:hover:not(:disabled) {
-		border-color: var(--ob-accent, var(--ca-accent));
+		border-color: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.act:disabled {

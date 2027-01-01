@@ -74,7 +74,7 @@
 	}
 
 	.engine-card:hover:not(:disabled) {
-		border-color: var(--ca-accent, #4f8ef7);
+		border-color: var(--ca-brand-main);
 		box-shadow: 0 2px 12px rgba(79, 142, 247, 0.12);
 	}
 
@@ -83,7 +83,7 @@
 	}
 
 	.engine-card.selected {
-		border-color: var(--ca-accent, #4f8ef7);
+		border-color: var(--ca-brand-main);
 		box-shadow:
 			0 0 0 3px rgba(79, 142, 247, 0.15),
 			0 4px 16px rgba(79, 142, 247, 0.12);
@@ -161,7 +161,7 @@
 	}
 	.engine-status.badge-action {
 		background: rgba(79, 142, 247, 0.12);
-		color: var(--ca-accent, #4f8ef7);
+		color: var(--ca-brand-main);
 		cursor: pointer;
 	}
 	.engine-status.badge-busy {

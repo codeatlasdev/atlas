@@ -94,7 +94,7 @@
 	.screen,
 	.base {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		stroke-width: 2;
 		stroke-linejoin: round;
 	}
@@ -147,7 +147,7 @@
 
 	.owner {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 		stroke-width: 2;
 	}
 

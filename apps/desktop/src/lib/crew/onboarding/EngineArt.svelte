@@ -133,7 +133,7 @@
 
 	.card.installing,
 	.card.needs {
-		border-color: var(--ob-accent, var(--ca-accent));
+		border-color: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-nudge 1300ms ease-in-out infinite;
 	}
 
@@ -169,7 +169,7 @@
 		inset: -7px;
 		border-radius: 22px;
 		border: 2px solid transparent;
-		border-top-color: var(--ob-accent, var(--ca-accent));
+		border-top-color: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-spin 900ms linear infinite;
 	}
 

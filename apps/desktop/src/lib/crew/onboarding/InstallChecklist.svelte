@@ -128,9 +128,9 @@
 	}
 
 	.active .dot {
-		background: color-mix(in srgb, var(--ob-accent, var(--ca-accent)) 18%, var(--ca-surface-base));
-		border-color: var(--ob-accent, var(--ca-accent));
-		color: var(--ob-accent, var(--ca-accent));
+		background: color-mix(in srgb, var(--ob-accent, var(--ca-brand-main)) 18%, var(--ca-surface-base));
+		border-color: var(--ob-accent, var(--ca-brand-main));
+		color: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-beat 1100ms ease-in-out infinite;
 	}
 
@@ -159,7 +159,7 @@
 
 	.now b {
 		font-size: 14px;
-		color: var(--ob-accent, var(--ca-accent));
+		color: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.now b.bad {

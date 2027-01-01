@@ -12,8 +12,8 @@
 .crew-onboarding .primary-btn {
 	height: 48px;
 	padding: 0 32px;
-	background: var(--ca-accent, #4f8ef7);
-	color: var(--ca-surface-base);
+	background: var(--ca-brand-fill);
+	color: var(--ca-brand-contrast);
 	border: none;
 	border-radius: 999px;
 	font-size: 15px;
@@ -106,7 +106,7 @@
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
-	border: 2px solid var(--ca-accent, #4f8ef7);
+	border: 2px solid var(--ca-brand-main);
 	border-top-color: transparent;
 	animation: onboarding-spin 700ms linear infinite;
 }
@@ -119,15 +119,15 @@
 
 /* Named colours of the onboarding art: the app's own tokens, so a theme change reaches the scenes. */
 .crew-onboarding {
-	--ob-accent: var(--ca-accent, #4f8ef7);
+	--ob-accent: var(--ca-brand-main);
 	--ob-ok: var(--ca-semantic-success);
 	--ob-danger: var(--ca-danger, #ef4444);
-	--ob-key: var(--ca-accent, #4f8ef7);
+	--ob-key: var(--ca-brand-main);
 	--ob-line: var(--ca-text-secondary);
 	--ob-line-idle: var(--ca-outline-subtle);
 	/* Richer than the base tokens, still derived from them so a theme change reaches every scene. */
 	--ob-warm: var(--ca-semantic-warning);
-	--ob-panel: color-mix(in srgb, var(--ca-surface-base) 82%, var(--ca-accent, #4f8ef7) 18%);
-	--ob-screen: color-mix(in srgb, var(--ca-surface-sunken) 78%, var(--ca-accent, #4f8ef7) 22%);
-	--ob-glow: color-mix(in srgb, var(--ca-accent, #4f8ef7) 32%, transparent);
+	--ob-panel: color-mix(in srgb, var(--ca-surface-base) 82%, var(--ca-brand-main) 18%);
+	--ob-screen: color-mix(in srgb, var(--ca-surface-sunken) 78%, var(--ca-brand-main) 22%);
+	--ob-glow: color-mix(in srgb, var(--ca-brand-main) 32%, transparent);
 }

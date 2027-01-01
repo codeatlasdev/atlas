@@ -42,11 +42,11 @@
 	}
 
 	.active .unit {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.active .led {
-		fill: var(--ob-accent, var(--ca-accent));
+		fill: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-led 1100ms ease-in-out infinite;
 	}
 

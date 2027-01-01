@@ -467,10 +467,10 @@ async fn a_retry_with_images_carries_them_into_the_next_run() {
     crate::crew::runner::set_test_agent_bin(None);
 }
 
-// Images with an answer that is not a retry are refused (an override has nothing to carry them), and a
-// bad image refuses the whole answer without answering.
+// Files with an answer that is not a retry are refused (an override has nothing to carry them), and a
+// file with nothing in it refuses the whole answer without answering.
 #[tokio::test(flavor = "multi_thread")]
-async fn images_only_ride_on_a_retry_and_a_bad_image_refuses_the_answer() {
+async fn files_only_ride_on_a_retry_and_an_empty_one_refuses_the_answer() {
     let _bin = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     use_agent_bin(&fake_agent(
@@ -488,14 +488,14 @@ async fn images_only_ride_on_a_retry_and_a_bad_image_refuses_the_answer() {
         )
         .await;
     assert!(on_override.is_err(), "{on_override:?}");
-    let not_an_image = client
+    let empty = client
         .call(
             "crewmate_action_answer",
             json!({"id": id, "task": task, "value": "retry",
-                   "attachments": [{"name": "x.png", "mime": "image/png", "data_b64": b64(b"MZ\x90\0")}]}),
+                   "attachments": [{"name": "x.png", "mime": "image/png", "data_b64": ""}]}),
         )
         .await;
-    assert!(not_an_image.is_err(), "{not_an_image:?}");
+    assert!(empty.is_err(), "{empty:?}");
     assert_eq!(
         task_of(&client, &id, &task).await["state"],
         "waiting_action",

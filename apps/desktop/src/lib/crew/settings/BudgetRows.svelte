@@ -72,7 +72,7 @@
 				{/if}
 			</div>
 			{#if b.over.length}
-				<Button size="sm" disabled={raising} onclick={() => void raise()}>
+				<Button variant="outlined" size="sm" disabled={raising} onclick={() => void raise()}>
 					{m.crew_budget_card_raise()}
 				</Button>
 			{/if}

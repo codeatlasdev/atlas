@@ -91,7 +91,6 @@ beforeEach(() => {
 	};
 	ws.view = "worktree";
 	keymap.user = {};
-	docks.right = false;
 });
 afterEach(() => {
 	mounted.forEach((done) => done());
@@ -111,26 +110,19 @@ async function browserTab() {
 	return { tab, target };
 }
 
-test("in a browser tab ⌘L focuses the address and ⌘R reloads the page; no Logs tab, no sidebar toggle", async () => {
+test("in a browser tab ⌘L focuses the address and ⌘R reloads the page; no Logs tab", async () => {
 	const { tab } = await browserTab();
 	expect(dispatchStroke("cmd-l")).toBe(true);
 	expect(document.activeElement?.id).toBe(`addr-${tab.id}`);
 	expect(dispatchStroke("cmd-r")).toBe(true);
 	await until(() => calls.some(([c, a]) => c === "browser_nav" && a.action === "reload"), "the page reloads");
-	expect(docks.right).toBe(false);
 	expect(ws.tabsOf("p1").map((t) => t.kind)).toEqual(["browser"]);
 });
 
-test("away from a browser tab ⌘R still toggles the right sidebar", () => {
-	ws.openTab("p1", { kind: "services", label: "Panel" });
-	dispatchStroke("cmd-r");
-	expect(docks.right).toBe(true);
-});
-
-test("the menu gives ⌘L and ⌘R up in a browser tab, and shows the jump key that works in a terminal", () => {
+test("the menu gives ⌘L up in a browser tab, and shows the jump key that works in a terminal", () => {
 	const keys = merge(defaultKeymap(true), {});
 	const inBrowser = menuAccelerators(keys, false, true, ["cmd-l", "cmd-r"]);
-	expect([inBrowser["atlas::Logs"], inBrowser["workspace::ToggleRightDock"]]).toEqual([null, null]);
+	expect(inBrowser["atlas::Logs"]).toBeNull();
 	expect(menuAccelerators(keys, false, true)["atlas::Jump"]).toBe("Cmd+K");
 	expect(menuAccelerators(keys, true, true)["atlas::Jump"]).toBe("Shift+Cmd+K");
 });

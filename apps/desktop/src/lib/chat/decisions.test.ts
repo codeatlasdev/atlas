@@ -226,11 +226,26 @@ describe("a held call above the box", () => {
 		expect(sent).toEqual([]);
 	});
 
+	// Judged 2027-01-01: "yes, go ahead" denied the call, with those words as the reason.
+	test("a written yes allows, and one that says more is not sent at all", async () => {
+		show([approval("a")]);
+		later();
+		type("yes, go ahead");
+		expect(document.querySelector("button.send").title).toContain("press Allow");
+		press("Enter");
+		await settle();
+		expect([calls, sent, box().value]).toEqual([[], [], "yes, go ahead"]);
+		type("yes");
+		press("Enter");
+		await settle();
+		expect(calls).toEqual([["allow", "a", false]]);
+	});
+
 	test("an empty box under a card does not say that Enter queues", () => {
 		show([approval("a")]);
 		const under = () => document.querySelector(".under").textContent.trim();
 		expect(under()).toBe("Esc stops");
-		expect(document.querySelector("textarea").placeholder).toBe("Or write your answer");
+		expect(document.querySelector("textarea").placeholder).toBe("Or say no and why");
 		type("no");
 		expect(under()).toContain("reason");
 	});

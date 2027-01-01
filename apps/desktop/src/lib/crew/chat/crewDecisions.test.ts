@@ -152,7 +152,7 @@ describe("a crewmate's held push", () => {
 		expect(dock(target).querySelector("pre").textContent).toBe("git push origin feat/coupon");
 		expect(target.querySelectorAll("[data-card]")).toHaveLength(1);
 		expect(target.textContent).not.toContain("Needs your approval");
-		expect(box(target).placeholder).toBe("Or write your answer");
+		expect(box(target).placeholder).toBe("Or say no and why");
 	});
 
 	test("words typed after the card, then Enter, deny it with those words as the reason", async () => {

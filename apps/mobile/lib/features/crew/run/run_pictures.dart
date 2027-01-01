@@ -16,6 +16,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
+import 'package:atlas_mobile/features/chat/viewer.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
@@ -470,6 +471,31 @@ class _PictureViewerState extends State<PictureViewer> {
     super.dispose();
   }
 
+  /// The whole file of the picture in view, to the system's sheet.
+  Future<void> _share(BuildContext context, WidgetRef ref) async {
+    final shot = widget.shots[_index];
+    final provider = shot.picture.hasThumb
+        ? _fullPictureProvider(shot.request(thumb: false))
+        : taskImageProvider(shot.request(thumb: false));
+    final held = ref.listenManual(provider, (_, _) {});
+    try {
+      final file = await ref.read(provider.future);
+      if (!context.mounted) return;
+      await shareBytes(context, shot.picture.name!, file.mime, file.bytes);
+    } on Object {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.l10n.mobile_chat_file_failed(shot.picture.name!),
+          ),
+        ),
+      );
+    } finally {
+      held.close();
+    }
+  }
+
   /// Where you are among the pictures, and the way out.
   Widget _bar(BuildContext context) {
     final c = AtlasColors.of(context);
@@ -486,6 +512,13 @@ class _PictureViewerState extends State<PictureViewer> {
               ),
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.muted),
+            ),
+          ),
+          Consumer(
+            builder: (context, ref, _) => IconButton(
+              tooltip: l.mobile_chat_picture_share,
+              icon: const Icon(Icons.ios_share_rounded),
+              onPressed: () => _share(context, ref),
             ),
           ),
           IconButton(

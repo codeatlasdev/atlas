@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+
+import 'fonts.dart';
+
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 
 class _FakeStorage extends MacStorage {
@@ -24,7 +26,7 @@ Widget goldenFrame(Widget child) => ProviderScope(
     transportFactoryProvider.overrideWith((_) => throw UnimplementedError()),
   ],
   child: MaterialApp(
-    theme: atlasTheme(),
+    theme: goldenTheme(),
     builder: atlasGround,
     home: Scaffold(body: child),
     debugShowCheckedModeBanner: false,

@@ -16,7 +16,6 @@ import { host, hostCall } from "#lib/host.ts";
 import { hostEvents } from "#lib/hostEventsApp.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
-import { choiceDialog } from "#lib/stores/ask.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { Conversation } from "./conversation.ts";
@@ -123,9 +122,16 @@ function listening() {
 	if (!subscribed) {
 		subscribed = true;
 		void listen<unknown>("host://event", (e) => {
-			const push = e.payload as { ev?: string; conversation?: unknown; agent?: string; engine?: WireEngine };
+			const push = e.payload as {
+				ev?: string;
+				conversation?: unknown;
+				agent?: string;
+				engine?: WireEngine;
+				cwd?: string;
+			};
 			// An engine hostd was asked about has answered.
-			if (push.ev === "chat_models" && push.agent && push.engine) return heard(push.agent, push.engine);
+			if (push.ev === "chat_models" && push.agent && push.engine)
+				return heard(push.agent, push.engine, push.cwd);
 			const id = push.conversation;
 			if (typeof id === "string") held.get(id)?.conversation.push(e.payload);
 		});
@@ -157,8 +163,9 @@ export async function setOpenAs(agent: string, as: OpenAs): Promise<void> {
 }
 
 /**
- * An agent with a chat is being started. `null`: the terminal it is (the person's choice, or nobody chose and nobody
- * is there to be asked). `ask`: the person started it without saying which, so the first time asks.
+ * An agent with a chat is being started. `null`: the terminal it is, by the person's choice in the settings. `ask`: the
+ * person started it without saying which; that is a chat, which the header hands to a terminal at any moment. Started by
+ * something else with no choice made, it stays a terminal.
  */
 export async function asChat(
 	worktreeId: string,
@@ -173,21 +180,7 @@ export async function asChat(
 	},
 ): Promise<Tab | undefined | null> {
 	if (!opts.chat) {
-		let as = (await openChoices())[agent];
-		if (!as && opts.ask) {
-			const label = agents.list.find((a) => a.id === agent)?.label ?? agent;
-			const { default: art } = await import("./FirstChoice.svelte");
-			const chat = await choiceDialog(m.project_chat_first_title({ agent: label }), {
-				description: m.project_chat_first_description(),
-				art,
-				confirmLabel: m.project_chat_first_chat(),
-				cancelLabel: m.project_chat_first_terminal(),
-			});
-			// Dismissed: nothing was chosen, so nothing is saved or started.
-			if (chat === null) return undefined;
-			as = chat ? "chat" : "terminal";
-			await setOpenAs(agent, as);
-		}
+		const as = (await openChoices())[agent] ?? (opts.ask ? "chat" : "terminal");
 		if (as !== "chat") return null;
 	}
 	return openChat(worktreeId, agent, {
@@ -196,12 +189,6 @@ export async function asChat(
 		...(opts.groupId ? { groupId: opts.groupId } : {}),
 		front: opts.front ?? true,
 	});
-}
-
-/** A new chat of the default agent, or of the first installed one that has a chat. */
-export async function openNew(worktreeId: string): Promise<void> {
-	const agent = agents.first(true);
-	if (agent) await agents.launch(worktreeId, agent.id, { chat: true });
 }
 
 /** Show a conversation as a tab of the worktree: the one that already shows it, else a new one. */
@@ -225,6 +212,25 @@ export function showChat(
 		groupId,
 		front,
 	);
+}
+
+/** Show a conversation known by its id alone (a helper, or who started it), in the worktree it works in. */
+export async function goChat(
+	conversation: string,
+	from: { worktreeId: string; groupId?: string },
+): Promise<void> {
+	try {
+		const { agent, cwd } = await hostCall<{ agent: string; cwd: string }>("chat_open", {
+			conversation,
+			peek: true,
+		});
+		const at = ws.doc.worktrees.find((w) => !w.hostId && w.path === cwd)?.id ?? from.worktreeId;
+		const same = ws.home(at) === ws.home(from.worktreeId);
+		if (!same) ws.select(at);
+		showChat(at, agent, conversation, same ? from.groupId : undefined);
+	} catch (e) {
+		ws.fail(e);
+	}
 }
 
 /** The conversation of `agent` in the worktree: a new one, or the one of the engine session `session`. Why not is said. */
@@ -382,9 +388,14 @@ export async function toTerminal(
 
 interface WireEngine {
 	status: "ok" | "loading" | "signed_out" | "failed" | "missing";
-	models?: { id: string; label: string; resolved?: string; efforts?: string[] }[];
+	models?: { id: string; label: string; resolved?: string; efforts?: string[]; roles?: string[] }[];
 	efforts?: string[];
 	version?: string;
+	modes?: string[];
+	/** What the person last chose for it. */
+	mode?: string;
+	/** What the engine's own settings say, for the folder that was asked about. */
+	default?: { model?: string | null; effort?: string | null; mode?: string | null };
 }
 
 const EFFORTS: Record<string, () => string> = {
@@ -402,12 +413,19 @@ export function toEngines(wire: Record<string, WireEngine>): Engine[] {
 		name: builtinAgent(id)?.label ?? id,
 		...(e.version ? { version: e.version } : {}),
 		state: e.status === "ok" ? "ready" : e.status,
+		...(e.modes?.length ? { modes: dedupeBy(e.modes, (x) => x) } : {}),
+		...((e.mode ?? e.default?.mode) ? { mode: (e.mode ?? e.default?.mode)! } : {}),
+		starts: {
+			...(e.default?.model ? { model: e.default.model } : {}),
+			...(e.default?.effort ? { effort: e.default.effort } : {}),
+		},
 		models: dedupeBy(e.models ?? [], (x) => x.id).map((x) => {
 			const efforts = x.efforts?.length ? x.efforts : e.efforts;
 			return {
 				id: x.id,
 				name: x.label,
 				...(x.resolved ? { resolved: x.resolved } : {}),
+				...(x.roles?.length ? { roles: x.roles } : {}),
 				...(efforts?.length
 					? {
 							efforts: dedupeBy(efforts, (l) => l).map((level) => ({
@@ -421,24 +439,44 @@ export function toEngines(wire: Record<string, WireEngine>): Engine[] {
 	}));
 }
 
-/** The model lists as hostd last cached them; they show while a new answer is on its way. */
-export const engines = $state<{ list: Engine[] }>({ list: [] });
-function heard(agent: string, engine: WireEngine) {
+/**
+ * The model lists as hostd last cached them; they show while a new answer is on its way. `at`: as the engines said them
+ * for a folder, whose own settings may name other models.
+ */
+export const engines = $state<{ list: Engine[]; at: Record<string, Engine[]> }>({ list: [], at: {} });
+/** The folder the engines are asked about; none for a worktree of another computer. */
+export function folderOf(worktreeId: string): string | undefined {
+	const w = ws.worktree(worktreeId);
+	return w?.hostId ? undefined : w?.path;
+}
+export const enginesAt = (cwd: string | undefined): Engine[] => (cwd && engines.at[cwd]) || engines.list;
+
+function put(list: Engine[], next: Engine) {
+	const at = list.findIndex((e) => e.id === next.id);
+	if (at < 0) list.push(next);
+	else list[at] = next;
+}
+function heard(agent: string, engine: WireEngine, cwd?: string) {
 	const next = toEngines({ [agent]: engine })[0]!;
-	const at = engines.list.findIndex((e) => e.id === agent);
-	if (at < 0) engines.list.push(next);
-	else engines.list[at] = next;
+	if (cwd) return void (engines.at[cwd] && put(engines.at[cwd], next));
+	put(engines.list, next);
+	// A folder that had no answer of its own shows this one.
+	for (const list of Object.values(engines.at))
+		if (list.find((e) => e.id === agent)?.state !== "ready") put(list, { ...next });
 }
 
 /** The first call listens for the answers that arrive later (`chat_models` pushes). */
-export async function loadEngines(refresh = false): Promise<void> {
+export async function loadEngines(refresh = false, cwd?: string): Promise<void> {
 	listening();
-	const r = await hostCall<{ engines: Record<string, WireEngine> }>("chat_models", { refresh }).catch(
-		() => null,
-	);
+	const r = await hostCall<{ engines: Record<string, WireEngine> }>("chat_models", {
+		refresh,
+		...(cwd ? { cwd } : {}),
+	}).catch(() => null);
 	if (!r) return;
-	engines.list = toEngines(r.engines);
+	const list = toEngines(r.engines);
+	if (cwd) engines.at[cwd] = list;
+	if (!cwd || !engines.list.length) engines.list = list;
 	// A probe that failed, or a sign-in done since, is asked again rather than shown as it was.
 	if (!refresh && Object.values(r.engines).some((e) => e.status === "failed" || e.status === "signed_out"))
-		await loadEngines(true);
+		await loadEngines(true, cwd);
 }

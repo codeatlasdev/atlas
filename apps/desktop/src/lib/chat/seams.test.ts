@@ -97,7 +97,7 @@ describe("the message box's handles", () => {
 		const { view, box } = composer({});
 		view.write("world", 2);
 		flushSync();
-		view.prepend("hello", [{ id: "1", name: "a.png", url: "data:," }]);
+		view.prepend("hello", [{ id: "1", name: "a.png", url: "data:image/png;base64,AA" }]);
 		flushSync();
 		expect(view.read().value).toBe("hello\nworld");
 		expect(box.value).toBe("hello\nworld");

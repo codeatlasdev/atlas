@@ -17,6 +17,13 @@
 		"hostd.updating",
 		"term.agent_refused",
 		"mail.refused",
+		"channel.not_found",
+		"channel.bad_name",
+		"channel.bad_member",
+		"channel.empty_message",
+		"channel.limit",
+		"channel.store_failed",
+		"channel.forbidden",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -38,6 +45,7 @@
 		"chat.unsupported",
 		"chat.ask_gone",
 		"chat.not_queued",
+		"chat.helper_gone",
 		"chat.empty_message",
 		"chat.store_failed",
 		"chat.forbidden",
@@ -50,6 +58,14 @@
 		"hostd.request_too_large",
 		"chat.bad_answer",
 		"chat.bad_upload",
+		"chat.bad_profile",
+		"chat.bad_file",
+		"chat.helper_limit",
+		"chat.crew_off",
+		"pane.crewmate",
+		"pane.ended",
+		"crew.attachment.too_big",
+		"crew.attachment.too_many",
 		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
@@ -919,6 +935,15 @@
 				"next": "atlas chat list",
 				"root": "/work/shop"
 			},
+			"code": "chat.helper_gone",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
 			"code": "chat.empty_message",
 			"message": "a chat failed"
 		},
@@ -1014,6 +1039,42 @@
 		},
 		{
 			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.bad_profile",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.bad_file",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.helper_limit",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
+				"agent": "codex",
+				"next": "atlas chat list",
+				"root": "/work/shop"
+			},
+			"code": "chat.crew_off",
+			"message": "a chat failed"
+		},
+		{
+			"args": {
 				"max": 1048576
 			},
 			"code": "hostd.request_too_large",
@@ -1042,6 +1103,37 @@
 		},
 		{
 			"args": {
+				"next": "atlas agent ls",
+				"pane": "p1"
+			},
+			"code": "pane.crewmate",
+			"message": "that terminal is a crewmate's: send it a task"
+		},
+		{
+			"args": {
+				"next": "atlas agent ls",
+				"pane": "p1"
+			},
+			"code": "pane.ended",
+			"message": "no agent of yours runs in that terminal any more"
+		},
+		{
+			"args": {
+				"max_bytes": 5242880,
+				"name": "notes.pdf"
+			},
+			"code": "crew.attachment.too_big",
+			"message": "\"notes.pdf\" is over 5 MiB"
+		},
+		{
+			"args": {
+				"max": 4
+			},
+			"code": "crew.attachment.too_many",
+			"message": "a task takes at most 4 files, got 5"
+		},
+		{
+			"args": {
 				"pty": "p1",
 				"reason": "needs_person"
 			},
@@ -1055,6 +1147,51 @@
 			},
 			"code": "mail.refused",
 			"message": "agents are not writing to each other now: a person turned it off"
+		},
+		{
+			"args": {
+				"id": "a1b2c3"
+			},
+			"code": "channel.not_found",
+			"message": "no channel a1b2c3"
+		},
+		{
+			"args": {
+				"max": 60
+			},
+			"code": "channel.bad_name",
+			"message": "a channel's name is too long"
+		},
+		{
+			"args": {
+				"item": "chat:c1"
+			},
+			"code": "channel.bad_member",
+			"message": "chat:c1 is no chat or crewmate this computer knows"
+		},
+		{
+			"args": {
+				"max": 8192
+			},
+			"code": "channel.empty_message",
+			"message": "say something, 8 KB at most"
+		},
+		{
+			"args": {
+				"max": 8
+			},
+			"code": "channel.limit",
+			"message": "a channel has 1 to 8 agents"
+		},
+		{
+			"args": {},
+			"code": "channel.store_failed",
+			"message": "cannot keep the channel: disk full"
+		},
+		{
+			"args": {},
+			"code": "channel.forbidden",
+			"message": "only your person deletes a channel"
 		},
 		{
 			"args": {

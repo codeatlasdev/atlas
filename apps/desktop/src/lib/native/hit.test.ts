@@ -64,7 +64,7 @@ test("a modal is the whole window: its scrim takes the pointer everywhere, not o
 
 test("an open edge peek is its layout box even mid-slide; closed it is none", () => {
 	const p = document.createElement("div");
-	p.className = "peek-panel left";
+	p.className = "peek-panel";
 	p.dataset.state = "open";
 	for (const [k, v] of Object.entries({
 		offsetLeft: 190,

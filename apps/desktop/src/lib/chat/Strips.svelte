@@ -52,7 +52,7 @@
 							<span class="side">{child.state === "waiting" ? m.chat_state_waiting() : m.chat_working()}</span
 							>
 							<span class="side">{duration(clock.now - child.startedAt)}</span>
-							{#if onopen && child.task}
+							{#if onopen}
 								<Button size="sm" variant="ghost" tone="neutral" onclick={() => onopen(child)}
 									>{m.common_action_open()}</Button
 								>
@@ -72,6 +72,8 @@
 
 <style>
 	.strips {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 4px;

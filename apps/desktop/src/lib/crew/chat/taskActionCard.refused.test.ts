@@ -79,7 +79,7 @@ function setup(chat) {
 }
 
 const option = (t: Element, text: string) =>
-	[...t.querySelectorAll("button.ask-option")].find((b) => b.textContent.includes(text));
+	[...t.querySelectorAll("[data-card] li > button")].find((b) => b.textContent.includes(text));
 
 describe("a card answered a second time", () => {
 	test("the refusal is hostd's own sentence, and it is in the fixture the real hostd wrote", () => {

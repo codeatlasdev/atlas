@@ -1,0 +1,106 @@
+{
+  "agent": "claude",
+  "asides": [],
+  "asks": [
+    {
+      "always": true,
+      "call_id": "toolu_0",
+      "id": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "input": {
+        "command": "touch made.txt",
+        "description": "make a file"
+      },
+      "kind": "approval",
+      "rules": [
+        "Bash(touch made.txt)"
+      ],
+      "takes_reason": true,
+      "title": "make a file",
+      "tool": "Bash"
+    }
+  ],
+  "capabilities": {
+    "approvals": true,
+    "aside": true,
+    "effort": true,
+    "helpers": "relay",
+    "images": true,
+    "models": true,
+    "modes": true,
+    "questions": true,
+    "steer": true,
+    "terminal": true
+  },
+  "children": [
+    "chat:a63cfb49-9e76-a819-9630-576d0bf582ae"
+  ],
+  "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+  "cwd": "/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmpcPRN6Y/work",
+  "draft": null,
+  "options": {
+    "effort": null,
+    "efforts": [],
+    "menu": "52055484c5a3",
+    "mode": "default",
+    "model": null,
+    "models": [
+      {
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "id": "default",
+        "label": "Default (recommended)",
+        "resolved": "claude-opus-5-6"
+      },
+      {
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "id": "opus",
+        "label": "Opus",
+        "resolved": "claude-opus-5-6"
+      }
+    ],
+    "modes": [
+      "manual",
+      "acceptEdits",
+      "plan",
+      "auto",
+      "dontAsk",
+      "bypassPermissions"
+    ]
+  },
+  "profile": {
+    "instructions": "Be brief.",
+    "look": {
+      "color": "blue",
+      "eyes": "round",
+      "hat": "none"
+    },
+    "name": "Marina"
+  },
+  "queue": {
+    "items": [
+      {
+        "client_id": "m2",
+        "text": "and then?"
+      }
+    ],
+    "paused": false,
+    "steering": []
+  },
+  "queued": 1,
+  "released": false,
+  "running": true,
+  "session_id": "349aa6f8-ba21-44d6-8682-0f64a9fa21bc",
+  "title": "go",
+  "updated_ms": 1798765078543
+}

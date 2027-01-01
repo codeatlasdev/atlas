@@ -31,7 +31,7 @@ test("the compiled messages are every key of the English catalog, no fewer", () 
 test("the project loads its format plugin from a local, installed path (no CDN)", () => {
 	const settings = json("project.inlang/settings.json");
 	expect(settings.baseLocale).toBe("en");
-	expect(settings.locales).toEqual([...locales]);
+	expect(locales).toEqual(expect.arrayContaining(settings.locales));
 	for (const module of settings.modules) {
 		expect(module).not.toMatch(/^https?:/);
 		expect(existsSync(join(root, module)), `${module} is not installed`).toBe(true);

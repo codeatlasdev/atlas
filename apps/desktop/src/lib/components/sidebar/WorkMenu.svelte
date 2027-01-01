@@ -1,6 +1,8 @@
 <script lang="ts">
 	/** The menu of one conversation or terminal: itself, and the copy it runs in. */
 	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
+	import Lazy from "#lib/components/Lazy.svelte";
+	import { folders } from "#lib/folders/folders.svelte.ts";
 	import { revealLabel } from "#lib/keys.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { requestClose } from "#lib/shell/closeTab.ts";
@@ -9,7 +11,7 @@
 	import type { OpenRow } from "#lib/stores/openAgents.ts";
 	import { newChat, newTerminal, openEditor, reveal, toggleStack } from "./copyActions.ts";
 
-	let { a }: { a: OpenRow } = $props();
+	let { a, root, item }: { a: OpenRow; root?: string | undefined; item?: string | null } = $props();
 
 	const p = $derived(store.projects.find((x) => x.id === a.at));
 
@@ -25,6 +27,11 @@
 </script>
 
 <DropdownMenuItem onclick={rename}>{m.common_action_rename()}</DropdownMenuItem>
+{#if root && item && folders.supported}
+	<Lazy load={() => import("#lib/folders/MoveToFolder.svelte")} props={{ root, item }}>
+		{#snippet pending()}<DropdownMenuItem disabled>{m.folders_move_to()}</DropdownMenuItem>{/snippet}
+	</Lazy>
+{/if}
 <DropdownMenuItem onclick={() => void newChat(a.at, p?.host)}>{m.project_chat_new()}</DropdownMenuItem>
 <DropdownMenuItem onclick={() => newTerminal(a.at)}>{m.sidebar_row_menu_new_terminal()}</DropdownMenuItem>
 <DropdownMenuItem onclick={() => openEditor(a.at)}>{m.sidebar_row_menu_open_in_editor()}</DropdownMenuItem>

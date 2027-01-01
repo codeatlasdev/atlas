@@ -409,7 +409,7 @@ for (const root of [other, project])
 const workbench = (panel: string) => `
 	const a = window.__atlas; a.updates.open = false; a.ws.view = "worktree";
 	await a.shell.switchTo(a.shell.spaces.find((s) => s.name === ${JSON.stringify(basename(project))}).id);
-	a.docks.zoomed = false; a.docks.left = true; a.docks.sidebar = true; a.docks.bottom = false; a.docks.right = false;
+	a.docks.zoomed = false; a.docks.left = true; a.docks.sidebar = true; a.docks.bottom = false;
 	a.docks.leftPanel = ${JSON.stringify(panel)};`;
 // The workbench with a terminal, an editor and a diff open, `front` the one in sight: their panes and tab strip have
 // controls of their own, which a screen with no tab never shows.

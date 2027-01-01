@@ -9,12 +9,12 @@ import { showFirstProject } from "./flow.ts";
 
 // Regression: 1.5.0-alpha.26 first-user pass (01-welcome): a window with no project and no first-run overlay (an agent
 // instance, or a welcome dismissed without finishing) showed a blank main pane under the checklist.
-test("a no-project window gets the first-project state unless the overlay or the standing hero owns it", () => {
+test("a no-project window gets the first-project state unless the overlay or the standing welcome owns it", () => {
 	const open = { done: false };
 	const finished = { done: true };
 	expect(showFirstProject(open, true, 0, false)).toBe(true);
 	expect(showFirstProject(open, true, 0, true)).toBe(false); // the first-run overlay is up
-	expect(showFirstProject(finished, true, 0, false)).toBe(false); // the standing Hero draws it
+	expect(showFirstProject(finished, true, 0, false)).toBe(false); // the standing welcome draws it
 	expect(showFirstProject(open, false, 0, false)).toBe(false); // still loading
 	expect(showFirstProject(open, true, 2, false)).toBe(false); // has projects
 });
@@ -25,10 +25,10 @@ await mockModule(
 	() => projectsMock({ addProject: () => calls.push("add"), showDiscover: () => calls.push("find") }),
 	{ real: false },
 );
-// The standing Hero draws the globe with the theme store, which bun cannot load (Vite-only `import.meta.glob`).
+// The steps themselves have their own test.
 await mockModule(
-	resolve(import.meta.dir, "./Hero.svelte"),
-	() => ({ default: (at) => at.before("standing hero") }),
+	resolve(import.meta.dir, "./Welcome.svelte"),
+	() => ({ default: (at) => at.before("standing welcome") }),
 	{
 		real: false,
 	},
@@ -88,8 +88,8 @@ test("the pane offers Add project… and Find projects on this machine, and says
 	}
 });
 
-// The globe's chunk is fetched only here: the pane must still end up with it.
-test("a finished welcome with no project draws the standing hero once its code arrives", async () => {
+// Its code is fetched only here: the pane must still end up with it.
+test("a finished welcome with no project draws the standing welcome once its code arrives", async () => {
 	store.loaded = true;
 	store.projects = [];
 	onboarding.loaded = true;
@@ -98,7 +98,7 @@ test("a finished welcome with no project draws the standing hero once its code a
 	document.body.append(target);
 	const app = flushSync(() => mount(NoProject, { target }));
 	try {
-		await until(() => target.textContent.includes("standing hero"), "the hero");
+		await until(() => target.textContent.includes("standing welcome"), "the welcome");
 	} finally {
 		unmount(app);
 		target.remove();

@@ -114,6 +114,7 @@
 	"mobile_crew_activity_notice_fallback": {
 		"description": "Phone crew chat: live activity and pictures"
 	},
+	"mobile_crew_activity_notice_mode_next_turn": "Line in a chat after the permission mode was changed while the engine was working",
 	"mobile_crew_activity_notice_restarted": {
 		"description": "Phone crew chat: live activity and pictures"
 	},

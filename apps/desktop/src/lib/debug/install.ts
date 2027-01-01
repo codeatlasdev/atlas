@@ -8,7 +8,7 @@ import { shell } from "#lib/shell/shell.svelte.ts";
 import { onboarding } from "#lib/onboarding/state.svelte.ts";
 import { ask, confirmDialog, promptDialog } from "#lib/stores/ask.svelte.ts";
 import { discovery } from "#lib/stores/discovery.svelte.ts";
-import { welcome } from "#lib/onboarding/welcome.svelte.ts";
+import { welcome } from "#lib/onboarding/firstRunState.svelte.ts";
 import { sound } from "#lib/sound/sound.svelte.ts";
 import { prefs } from "#lib/stores/prefs.svelte.ts";
 import { themes } from "#lib/stores/theme.svelte.ts";

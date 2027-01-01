@@ -152,7 +152,7 @@ export function stepMeta(step: OnboardingStep): StepMeta {
 					m.crew_onboarding_step_intro_bullet_sleep(),
 					m.crew_onboarding_step_intro_bullet_asks(),
 				],
-				glow: "rgba(61, 91, 255, 0.10)",
+				glow: "color-mix(in srgb, var(--ca-brand-main) 10%, transparent)",
 			};
 		case "how":
 			return {
@@ -160,25 +160,25 @@ export function stepMeta(step: OnboardingStep): StepMeta {
 				headline: m.crew_onboarding_step_how_headline(),
 				body: m.crew_onboarding_step_how_body(),
 				bullets: undefined,
-				glow: "rgba(61, 91, 255, 0.10)",
+				glow: "color-mix(in srgb, var(--ca-brand-main) 10%, transparent)",
 			};
 		case "connect":
 			return {
 				headline: m.crew_onboarding_step_connect_headline(),
 				body: m.crew_onboarding_step_connect_body(),
-				glow: "rgba(61, 91, 255, 0.08)",
+				glow: "color-mix(in srgb, var(--ca-brand-main) 8%, transparent)",
 			};
 		case "engine":
 			return {
 				headline: m.crew_onboarding_step_engine_headline(),
 				body: m.crew_onboarding_step_engine_body(),
-				glow: "rgba(61, 91, 255, 0.10)",
+				glow: "color-mix(in srgb, var(--ca-brand-main) 10%, transparent)",
 			};
 		case "ready":
 			return {
 				headline: m.crew_onboarding_step_ready_headline(),
 				body: m.crew_onboarding_step_ready_body(),
-				glow: "rgba(34, 197, 94, 0.12)",
+				glow: "color-mix(in srgb, var(--ca-semantic-success) 12%, transparent)",
 			};
 	}
 }

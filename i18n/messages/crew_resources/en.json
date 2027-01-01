@@ -1,6 +1,6 @@
 {
 	"crew_resources_cores_from": "{cores} cores, set by {source}",
-	"crew_resources_cpu_hint": "Cores all agents of one crewmate may use together. Empty means no cap: busy crewmates share the CPU fairly.",
+	"crew_resources_cpu_hint": "Cores for all of a crewmate's agents. Empty: no cap.",
 	"crew_resources_cpu_label": "CPU limit",
 	"crew_resources_crewmate_hint": "Its own limits, what applies to it and what it has used.",
 	"crew_resources_effective": "What applies",
@@ -8,7 +8,7 @@
 	"crew_resources_heavy_label": "Heavy jobs",
 	"crew_resources_hide": "Hide",
 	"crew_resources_invalid": "Use numbers only. Empty takes a limit off.",
-	"crew_resources_io_hint": "Megabytes per second one crewmate may read and write. Empty means no cap.",
+	"crew_resources_io_hint": "MB per second, read and write. Empty: no cap.",
 	"crew_resources_io_label": "Disk limit",
 	"crew_resources_io_read": "Read MB/s",
 	"crew_resources_io_write": "Write MB/s",

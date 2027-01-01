@@ -1,0 +1,16 @@
+{
+	"cmd_folder_bad_item": "A folder holds chats (chat:<conversation>) and crewmates (crewmate:<server>/<id>).",
+	"cmd_folder_bad_look": "Atlas has no folder color or drawing named {value}. See the list with: atlas folder create --help",
+	"cmd_folder_bad_name": "A folder's name has 1 to {max} characters.",
+	"cmd_folder_created": "Folder {name} created.",
+	"cmd_folder_deleted": "Folder {name} deleted. What was in it is back in the list.",
+	"cmd_folder_hostd_old": "The Atlas host running here has no folders yet. Update it with: {command}",
+	"cmd_folder_moved": "{item} is now in {folder}.",
+	"cmd_folder_moved_out": "{item} is back in the list.",
+	"cmd_folder_name_taken": "There is already a folder named {name}.",
+	"cmd_folder_no_project": "{path} is not a folder on this computer.",
+	"cmd_folder_none": "No folders in this project.",
+	"cmd_folder_renamed": "The folder is now {name}.",
+	"cmd_folder_unknown": "There is no folder {folder}. See them with: atlas folder list",
+	"cmd_folder_unreadable": "The folders could not be read from {path}. Nothing was changed."
+}

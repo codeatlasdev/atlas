@@ -234,7 +234,9 @@
 									tags={{ b: "strong" }}
 								/>
 							</span>
-							<Button size="sm" onclick={() => relink(f)}>{m.shell_home_missing_project_relink()}</Button>
+							<Button variant="outlined" size="sm" onclick={() => relink(f)}
+								>{m.shell_home_missing_project_relink()}</Button
+							>
 						</div>
 					{/if}
 				</div>

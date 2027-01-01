@@ -4,6 +4,7 @@
  */
 import { m } from "#lib/i18n/m.ts";
 import { renderClean } from "#lib/viewers/markdown.ts";
+import { quoted } from "./find.ts";
 import { viewTurn } from "./view.ts";
 import type { TurnData } from "./rows.ts";
 
@@ -19,7 +20,13 @@ export function conversationMarkdown(turns: readonly TurnData[]): string {
 	const out: string[] = [];
 	for (const { input, turn } of turns) {
 		const { blocks } = viewTurn(turn, input, { keepOpen: true });
-		const said = blocks.flatMap((b) => (b.kind === "message" ? [b.item.text.trim()] : []));
+		const said = blocks.flatMap((b) =>
+			b.kind === "message"
+				? [b.item.text.trim()]
+				: b.kind === "sent" && b.joined
+					? [quoted(b.sent.text)]
+					: [],
+		);
 		if (input.sent)
 			out.push(`## ${input.sent.author ?? m.chat_answer_copy_you()}\n\n${input.sent.text.trim()}`);
 		if (input.whole) said.splice(-1, 1, input.whole.trim());

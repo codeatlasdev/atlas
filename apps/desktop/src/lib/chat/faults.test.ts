@@ -438,7 +438,7 @@ describe("22 to 25: words", () => {
 	});
 
 	test("offline, the clock of a running turn does not count", () => {
-		expect(viewTurn(turnOf([run]), { id: "t" }, { offline: true }).header).toEqual({ state: "working" });
+		expect(viewTurn(turnOf([run]), { id: "t" }, { offline: true }).header).toEqual({ state: "away" });
 	});
 
 	test("two different efforts have two names", () => {

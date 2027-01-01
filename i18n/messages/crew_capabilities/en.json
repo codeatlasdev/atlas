@@ -32,7 +32,7 @@
 	"crew_capabilities_notice_not_granted": "Not given to {name}. Switch it on to let {name} use it.",
 	"crew_capabilities_notice_secret": "Not started: {name} cannot use the secret {secrets}. Set it for {name} or its group, or restore it.",
 	"crew_capabilities_notice_unreadable": "A capability file cannot be read, so this stays off until the owner repairs it.",
-	"crew_capabilities_owner_hint": "External MCP servers crewmates can be given. Each runs as the crewmate's own user, behind its network rules. Only you add them; an agent can only ask.",
+	"crew_capabilities_owner_hint": "External MCP servers you can give to crewmates. Only you add them.",
 	"crew_capabilities_owner_label": "Tool servers (MCP)",
 	"crew_capabilities_refused_crew": "Switched off for the whole crew.",
 	"crew_capabilities_refused_crewmate": "Switched off for this crewmate.",

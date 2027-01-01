@@ -14,14 +14,11 @@
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
-	import DevLine from "#lib/components/DevLine.svelte";
 	import Palette from "#lib/components/Palette.svelte";
 	import LspPicker from "#lib/lsp/LspPicker.svelte";
-	import UpdatedCard from "#lib/components/UpdatedCard.svelte";
 	import { ghosttyOffer } from "#lib/shell/themeCommands.svelte.ts";
 	import Onboarding from "#lib/onboarding/Onboarding.svelte";
 	import LeftDock from "#lib/shell/LeftDock.svelte";
-	import WindowControls from "#lib/shell/WindowControls.svelte";
 	import { commandItems, fileItems, palettes, symbolItems } from "#lib/shell/palettes.svelte.ts";
 	import { branchPicker, branchItems, createBranchItems } from "#lib/stores/branch.svelte.ts";
 	import { startReadyGate } from "#lib/shell/ready.svelte.ts";
@@ -129,12 +126,12 @@
 <LazyOpen when={updates.open} load={() => import("#lib/components/Settings.svelte")} />
 <LazyOpen when={updates.whatsNewOpen} load={() => import("#lib/components/WhatsNew.svelte")} />
 <LazyOpen when={hostPrompt.open} load={() => import("#lib/components/HostPrompt.svelte")} />
-<UpdatedCard />
+<LazyOpen when={!!updates.updatedTo} load={() => import("#lib/components/UpdatedCard.svelte")} />
 {#if ghosttyOffer.shown}<Lazy
 		load={() => import("#lib/settings/theme/GhosttyOffer.svelte")}
 		props={{}}
 	/>{/if}
-<DevLine />
+<LazyOpen when={updates.dev} load={() => import("#lib/components/DevLine.svelte")} />
 <!-- The app's tour and checklist wait while a crewmate or a server is on screen. -->
 {#if ws.view !== "crew"}<Onboarding />{/if}
 <LazyOpen
@@ -153,4 +150,5 @@
 <CornerStack />
 <ErrorToasts />
 <LazyOpen when={crashPending} load={() => import("#lib/errors/CrashCard.svelte")} />
-{#if captionButtons}<WindowControls />{/if}
+<!-- macOS draws its own: only the others load them. -->
+<LazyOpen when={captionButtons} load={() => import("#lib/shell/WindowControls.svelte")} />

@@ -21,6 +21,32 @@ const LINE_MAX: usize = 32 * 1024 * 1024;
 /// How long the pipes of an engine that has ended are still read.
 const PIPES: Duration = Duration::from_secs(2);
 
+/// The values of the environment a debug view must not show.
+pub(super) fn secrets() -> &'static [String] {
+    static SECRETS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        atlas_core::login_env::vars()
+            .into_iter()
+            .filter(|(k, v)| {
+                v.len() >= 8
+                    && ["KEY", "TOKEN", "SECRET", "PASSWORD"]
+                        .iter()
+                        .any(|m| k.contains(m))
+            })
+            .map(|(_, v)| v)
+            .collect()
+    });
+    &SECRETS
+}
+
+/// omp runs its MCP servers in a daemon of its own by default, which is nobody's child: hostd could not tell which
+/// chat calls it (`mail::who`, so `atlas_agent_*` was refused). Each chat's omp keeps them as its children.
+pub(super) fn omp_overlay(hostd: &Path) -> Result<PathBuf, String> {
+    let path = hostd.join("omp-chat.yml");
+    std::fs::write(&path, "mcp:\n  shared: false\n")
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
 pub(crate) struct Engine {
     pub pid: Option<u32>,
     /// Which spawn of the chat this is: news of an older one is ignored.
@@ -50,6 +76,8 @@ enum Write {
     Line(String),
     /// A frame of the journal.
     Frame(u64),
+    /// Nothing more: the input ends. Of a held engine, the keeper's copy too (its folder and name).
+    End(Option<(PathBuf, String)>),
 }
 
 /// What the reader of an engine reports.
@@ -75,7 +103,7 @@ pub(crate) struct Keep<'a> {
 }
 
 /// The environment an engine is given: the person's, without what names a pane of ours.
-pub(super) fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
+pub(super) fn environment(chat: Option<&str>, cwd: &Path) -> Vec<(OsString, OsString)> {
     let mut env: std::collections::BTreeMap<OsString, OsString> = std::env::vars_os().collect();
     env.extend(
         atlas_core::login_env::vars()
@@ -96,6 +124,8 @@ pub(super) fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
     if let Some(chat) = chat {
         env.insert("ATLAS_CHAT_ID".into(), chat.into());
     }
+    // opencode 2 works in `PWD`, not in the process's folder: hostd's own would be wherever hostd was started.
+    env.insert("PWD".into(), cwd.into());
     env.into_iter().collect()
 }
 
@@ -108,14 +138,15 @@ impl Engine {
         epoch: u64,
         news: impl Fn(News) + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::spawn_for(None, program, args, cwd, piped, epoch, news)
+        Self::spawn_for(program, args, &[], cwd, piped, epoch, news)
     }
 
-    /// `chat`: the conversation it runs, which the `atlas` it starts says (`ATLAS_CHAT_ID`): an agent, not the person.
+    /// `env`: over the person's. Of a chat, its `ATLAS_CHAT_ID`, which the `atlas` it starts says: an agent, not the
+    /// person.
     pub(crate) fn spawn_for(
-        chat: Option<&str>,
         program: &Path,
         args: &[String],
+        env: &[(String, String)],
         cwd: &Path,
         piped: bool,
         epoch: u64,
@@ -127,7 +158,8 @@ impl Engine {
         cmd.args(args)
             .current_dir(cwd)
             .env_clear()
-            .envs(environment(chat))
+            .envs(environment(None, cwd))
+            .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(if piped { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -157,10 +189,33 @@ impl Engine {
     }
 
     pub(crate) fn write(&self, frame: &serde_json::Value) {
+        self.send(format!("{frame}\n"));
+    }
+
+    /// Write `words` as they are and end the input.
+    pub(crate) fn last_words(&mut self, words: String) {
+        self.send(words);
+        self.end_input();
+    }
+
+    /// The input ends after what was sent. Asked again, nothing happens.
+    pub(super) fn end_input(&mut self) {
+        let held = self.held.as_mut().map(|h| {
+            #[cfg(unix)]
+            {
+                h.ends[0] = None;
+            }
+            (h.keeper.clone(), h.id.clone())
+        });
+        if let Some(tx) = self.stdin.take() {
+            let _ = tx.send(Write::End(held));
+        }
+    }
+
+    fn send(&self, line: String) {
         let Some(tx) = &self.stdin else {
             return;
         };
-        let line = format!("{frame}\n");
         let write = match &self.held {
             Some(held) => match held.journal.lock().frame(&line) {
                 Some(n) => Write::Frame(n),
@@ -267,6 +322,7 @@ mod keep {
             chat: &str,
             program: &Path,
             args: &[String],
+            more: &[(String, String)],
             cwd: &Path,
             piped: bool,
             epoch: u64,
@@ -275,7 +331,9 @@ mod keep {
             let k = Keeper::at(keep.dir);
             let mut argv = vec![program.to_string_lossy().into_owned()];
             argv.extend_from_slice(args);
-            let env = environment(Some(chat));
+            let mut env = environment(Some(chat), cwd);
+            env.retain(|(k, _)| !more.iter().any(|(m, _)| k == m.as_str()));
+            env.extend(more.iter().map(|(k, v)| (k.into(), v.into())));
             let cwd = cwd.to_string_lossy();
             let id = format!("{}-{epoch}", keep.id);
             let spawn = keeper::Spawn {
@@ -462,6 +520,16 @@ fn writer(
     let task = tokio::spawn(async move {
         while let Some(write) = rx.recv().await {
             match write {
+                Write::End(held) => {
+                    drop(pipe);
+                    #[cfg(unix)]
+                    if let Some((keeper, id)) = held {
+                        let _ = crate::keeper::Keeper::at(&keeper).shut_input(&id);
+                    }
+                    #[cfg(not(unix))]
+                    let _ = held;
+                    return;
+                }
                 Write::Line(line) => {
                     if pipe.write_all(line.as_bytes()).await.is_err() || pipe.flush().await.is_err()
                     {

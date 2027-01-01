@@ -119,7 +119,9 @@ function open() {
 	return target;
 }
 const button = (target: Element, text: string) =>
-	[...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
+	[...target.querySelectorAll("button")].find(
+		(b) => (b.textContent.trim() || b.getAttribute("aria-label")) === text,
+	) as HTMLButtonElement;
 
 describe("the Terminal button of a crewmate's chat", () => {
 	test("shows the task's terminal in the crewmate's view, named, and leaves the IDE workspace untouched; Back returns to the chat", async () => {

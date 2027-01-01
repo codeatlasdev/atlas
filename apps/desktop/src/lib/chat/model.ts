@@ -81,8 +81,18 @@ export type ApprovalItem = Base & {
 export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<string, string> };
 export type PlanEntry = Base & { kind: "plan"; items: PlanItem[] };
 export type QuestionItem = Base & { kind: "question"; open: boolean; at: number };
+/** What the person said while the turn ran. */
+export type SaidItem = Base & {
+	kind: "said";
+	text: string;
+	images: PictureRef[];
+	at: number;
+	/** Absent: the agent has it. */
+	state?: "queued" | "unknown";
+};
 export type Item =
 	| ToolItem
+	| SaidItem
 	| MessageItem
 	| ReasoningItem
 	| ChildItem
@@ -317,6 +327,13 @@ function event(t: Turn, line: Line): Turn {
 			return pictured(t, e.picture, line, e.callId, e.parent);
 		case "phase":
 			return phase(t, e, line);
+		case "said": {
+			const { type: kind, ...words } = e;
+			const at = find(t.items, kind, e.id);
+			// Said again with what became of it: it stays where it was said.
+			const { ord, at: when } = at < 0 ? { ord: line.seq, at: line.ts } : (t.items[at] as SaidItem);
+			return { ...t, items: put(t.items, { kind, ...words, ord, at: when }, at) };
+		}
 		case "text":
 			return { ...t, reply: withoutAction(e.text) };
 		case "context":

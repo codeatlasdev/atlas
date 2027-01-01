@@ -17,8 +17,8 @@
 		flex: none;
 		align-items: center;
 		justify-content: center;
-		width: 26px;
-		height: 26px;
+		width: 28px;
+		height: 28px;
 		padding: 0;
 		border: 0;
 		border-radius: 6px;

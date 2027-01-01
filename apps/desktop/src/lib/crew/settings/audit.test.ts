@@ -86,7 +86,7 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 
 	test("a mode switch names both modes and who switched", () => {
 		expect(auditSummary(by("approval_mode_changed"))).toBe(
-			"Mode changed from Ask to Accept edits (answered by desktop)",
+			"Mode changed from Asks before acting to Edits without asking (answered by desktop)",
 		);
 	});
 

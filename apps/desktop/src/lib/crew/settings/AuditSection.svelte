@@ -265,7 +265,7 @@
 		cursor: default;
 	}
 	.btn:hover:not(:disabled) {
-		border-color: var(--ca-action-focus, var(--ca-brand-main));
+		border-color: var(--ca-brand-main);
 	}
 	.btn:disabled {
 		opacity: 0.5;

@@ -162,6 +162,7 @@ class Multiplexer {
         'id': entry.key,
         'ok': false,
         'error': phoneL10n().mobile_app_connection_closed,
+        'lost': true,
       });
     }
     _pending.clear();
@@ -183,6 +184,7 @@ class Multiplexer {
           'id': entry.key,
           'ok': false,
           'error': error.toString(),
+          'lost': true,
         });
       }
     }
@@ -208,6 +210,7 @@ class Multiplexer {
         'id': id,
         'ok': false,
         'error': phoneL10n().mobile_app_did_not_answer(timeout.inSeconds),
+        'lost': true,
       });
     });
     try {
@@ -215,7 +218,7 @@ class Multiplexer {
     } catch (e) {
       _deadlines.remove(id)?.cancel();
       _pending.remove(id);
-      return {'id': id, 'ok': false, 'error': e.toString()};
+      return {'id': id, 'ok': false, 'error': e.toString(), 'lost': true};
     }
     // Closed while sending: nothing will answer ([_onDone] already ended the call).
     if (_closed) {
@@ -225,6 +228,7 @@ class Multiplexer {
         'id': id,
         'ok': false,
         'error': phoneL10n().mobile_app_connection_closed,
+        'lost': true,
       };
     }
     return completer.future;

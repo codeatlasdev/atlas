@@ -249,10 +249,30 @@ async fn pick<R: Runtime>(
     how: Pick,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::FilePath;
+    let Some(b) = picker(app, o) else {
+        return Ok(None);
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let done = move |p: Option<FilePath>| {
+        let _ = tx.send(p.map(|p| p.to_string()));
+    };
+    match how {
+        Pick::File => b.pick_file(done),
+        Pick::Folder => b.pick_folder(done),
+        Pick::Save => b.save_file(done),
+    }
+    rx.await.map_err(|e| e.to_string())
+}
+
+/// The dialog of `o`, ready to be opened; `None` when the gate suppresses it.
+fn picker<R: Runtime>(
+    app: &AppHandle<R>,
+    o: PathDialog,
+) -> Option<tauri_plugin_dialog::FileDialogBuilder<R>> {
     let title = o.title.clone().unwrap_or_default();
     let start = o.default_path.clone().unwrap_or_default();
     if gate(Kind::Picker, &title, &start) == Verdict::Suppressed {
-        return Ok(None);
+        return None;
     }
     let mut b = parented(app, tauri_plugin_dialog::DialogExt::dialog(app).file());
     if let Some(t) = o.title {
@@ -265,16 +285,7 @@ async fn pick<R: Runtime>(
     if let Some(p) = o.default_path {
         b = with_default_path(b, std::path::PathBuf::from(p));
     }
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let done = move |p: Option<FilePath>| {
-        let _ = tx.send(p.map(|p| p.to_string()));
-    };
-    match how {
-        Pick::File => b.pick_file(done),
-        Pick::Folder => b.pick_folder(done),
-        Pick::Save => b.save_file(done),
-    }
-    rx.await.map_err(|e| e.to_string())
+    Some(b)
 }
 
 /// The dialogs the plugin placed as a sheet of the main window, so do these.
@@ -327,6 +338,20 @@ pub async fn pick_path(app: AppHandle, options: PathDialog) -> Result<Option<Str
         Pick::File
     };
     pick(&app, options, how).await
+}
+
+/// An open panel for several files of any type: their paths, empty when cancelled.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle) -> Result<Vec<String>, String> {
+    let Some(b) = picker(&app, PathDialog::default()) else {
+        return Ok(Vec::new());
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    b.pick_files(move |files| {
+        let _ = tx.send(files.unwrap_or_default());
+    });
+    let files = rx.await.map_err(|e| e.to_string())?;
+    Ok(files.into_iter().map(|p| p.to_string()).collect())
 }
 
 /// A save panel: the path to write, or `None` when cancelled.

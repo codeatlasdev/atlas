@@ -15,6 +15,12 @@
 	"place_done_title": "Feito hoje",
 	"place_first_crewmate": "Criar o primeiro",
 	"place_group_crewmates": "Crewmates",
+	"place_grow_computer": "Abra aqui os projetos e agentes dele, como se estivessem neste.",
+	"place_grow_phone": "Converse com os seus agentes e responda ao que espera por você, de onde estiver.",
+	"place_grow_phone_title": "Seu celular",
+	"place_grow_server": "Seus crewmates continuam trabalhando lá, dia e noite, com este computador desligado.",
+	"place_grow_server_title": "Um crew server",
+	"place_grow_title": "Adicione ao seu Atlas",
 	"place_in_order": "Depois, em ordem",
 	"place_invite_body": "Um crewmate cuida de pull requests, do CI ou do que você pedir, mesmo quando você não está.",
 	"place_message": "Mensagem",
@@ -77,11 +83,12 @@
 				"countPlural"
 			],
 			"match": {
-				"countPlural=one": "{count} sem nada",
-				"countPlural=*": "{count} sem nada"
+				"countPlural=one": "{count} vazia",
+				"countPlural=*": "{count} vazias"
 			}
 		}
 	],
+	"place_worktrees_more": "Mostrar mais {count}",
 	"place_worktrees_remove_empty": "Remover as que não têm nada",
 	"place_worktrees_title": "Worktrees"
 }

@@ -79,8 +79,8 @@ export function observeShifts() {
 		}
 		return parts.join(" > ");
 	};
-	new PerformanceObserver((list) => {
-		for (const e of list.getEntries()) {
+	const take = (entries) => {
+		for (const e of entries) {
 			if (e.hadRecentInput) continue;
 			rec.total += e.value;
 			const s = (e.sources || []).find((x) => x.node && x.node.nodeType === 1) || (e.sources || [])[0];
@@ -91,7 +91,11 @@ export function observeShifts() {
 				rect: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : undefined,
 			});
 		}
-	}).observe({ type: "layout-shift", buffered: true });
+	};
+	const observer = new PerformanceObserver((list) => take(list.getEntries()));
+	observer.observe({ type: "layout-shift", buffered: true });
+	// A busy browser hands its records over late: who reads asks for the ones still waiting.
+	w.__atlasShiftsNow = () => take(observer.takeRecords());
 }
 
 /**
@@ -380,7 +384,10 @@ export async function detect(page, opts) {
 		const s = await page.evaluate(
 			() =>
 				new Promise((done) => {
-					const read = () => done(window.__atlasShifts || null);
+					const read = () => {
+						window.__atlasShiftsNow?.();
+						done(window.__atlasShifts || null);
+					};
 					setTimeout(read, 1000);
 					requestAnimationFrame(() => requestAnimationFrame(read));
 				}),

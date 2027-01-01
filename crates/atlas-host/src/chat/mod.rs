@@ -18,6 +18,8 @@ mod cards;
 mod claude;
 mod codex;
 mod commands;
+mod crewmate;
+pub(crate) mod delegate;
 pub(crate) mod driver;
 mod engine;
 pub(crate) mod error;
@@ -27,13 +29,18 @@ mod journal;
 mod lifecycle;
 mod marks;
 mod menu;
+mod midway;
 mod models;
 mod omp;
 mod opencode;
+mod opening;
+pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
+mod profile;
 mod record;
 mod request;
+pub mod roles;
 mod servers;
 mod session;
 mod sessions;
@@ -42,6 +49,8 @@ mod terminal;
 mod trust;
 mod upload;
 
+#[cfg(all(test, unix))]
+pub(crate) mod channel_rig;
 #[cfg(all(test, unix))]
 mod conformance;
 #[cfg(all(test, unix))]
@@ -53,9 +62,21 @@ mod tests_aside;
 #[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]
+mod tests_helpers;
+#[cfg(all(test, unix))]
 mod tests_marks;
 #[cfg(all(test, unix))]
+pub(crate) mod tests_one_agent;
+#[cfg(all(test, unix))]
+mod tests_one_agent_edges;
+#[cfg(all(test, unix))]
+mod tests_one_agent_fixtures;
+#[cfg(all(test, unix))]
 mod tests_real;
+#[cfg(all(test, unix))]
+mod tests_teams;
+#[cfg(all(test, unix))]
+mod tests_trust;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -67,6 +88,7 @@ use serde_json::{Map, Value};
 
 use crate::server::Hub;
 use atlas_core::progress::Failure;
+pub(crate) use commands::IMAGES_MAX;
 pub(crate) use driver::{Answer, Image};
 
 /// The `chat_*` commands.
@@ -129,6 +151,15 @@ pub enum Cmd {
         /// Only read it: a session a terminal has is not taken back.
         #[serde(default)]
         peek: bool,
+        /// Where a new chat works, by registry id instead of `cwd`: a project (`project_list`) and, of it, a worktree
+        /// (`worktree_list`). The only way a phone names a folder.
+        #[serde(default)]
+        project: Option<String>,
+        #[serde(default)]
+        worktree: Option<String>,
+        /// The permission mode of a new chat, one of `chat_models`' `modes`. Only a person chooses it.
+        #[serde(default)]
+        mode: Option<String>,
     },
     /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
     /// queued. What the text marks with `@` is told to the engine with it: `@changes`, `@mcp:<server>`, and another
@@ -148,6 +179,15 @@ pub enum Cmd {
         text: String,
         #[serde(default)]
         images: Vec<Image>,
+    },
+    /// Say something to one helper of the chat, where the engine takes it (`capabilities.helpers: direct`) and the
+    /// helper runs (else `chat.helper_gone`). Replies `{state: read|accepted|unknown}`; the words are a line of the
+    /// thread, said to that helper (`prompt.parent`), once the engine took them. The same `client_id` is written once.
+    ChatTell {
+        conversation: String,
+        client_id: String,
+        helper: String,
+        text: String,
     },
     ChatQueue {
         conversation: String,
@@ -192,6 +232,9 @@ pub enum Cmd {
     ChatModels {
         #[serde(default)]
         refresh: bool,
+        /// For a chat in this folder: an engine's settings may be the project's (`default`, and its models).
+        #[serde(default)]
+        cwd: Option<PathBuf>,
     },
     /// Another engine for this chat: a new session of `agent` that is handed the conversation with the next message.
     ChatSwitch {
@@ -218,6 +261,13 @@ pub enum Cmd {
         r#gen: u64,
         #[serde(default)]
         seq: u64,
+        /// Only events older than this `seq`, for scrolling back.
+        #[serde(default)]
+        before: Option<u64>,
+        /// At most this many events. With `before` or `limit`, and always for a phone, the reply is the newest that
+        /// fit one line and says `first_seq` and `more`.
+        #[serde(default)]
+        limit: Option<usize>,
     },
     /// A picture of the chat by the hash its event carried, or its thumbnail.
     ChatPicture {
@@ -234,6 +284,62 @@ pub enum Cmd {
         data: String,
         #[serde(default)]
         last: bool,
+    },
+    /// A piece of a file to send, as `chat_picture_put`; the last answers `{path}`: the file in the chat's own folder,
+    /// which the message then names on a line of its own (`@/path`, `@"/a path"`).
+    ChatFilePut {
+        conversation: String,
+        upload: String,
+        seq: u32,
+        data: String,
+        #[serde(default)]
+        last: bool,
+        name: String,
+    },
+    /// Another agent as a helper: a chat of `agent` that is given `task`, shown in the thread of the asking agent as
+    /// one `child` event, its result written back once. `conversation` names the parent for a person; an agent is the
+    /// one hostd proves. Replies `{id, conversation, name}`.
+    ChatDelegate {
+        /// Left out with a `role` that says its engine.
+        #[serde(default)]
+        agent: String,
+        task: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        worktree: bool,
+        client_id: String,
+        #[serde(default)]
+        conversation: Option<String>,
+        /// A role of the repository (`.atlas/agents/<name>.md`).
+        #[serde(default)]
+        role: Option<String>,
+    },
+    /// The name, look and instructions of the agent of a chat; an empty one clears. Replies `{profile}`.
+    ChatProfile {
+        conversation: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        look: Option<Value>,
+        #[serde(default)]
+        instructions: Option<String>,
+    },
+    /// A crewmate of this host with the chat's engine, model, folder, look and instructions, handed the conversation as
+    /// its first memory. The chat stays. Replies `{crewmate}`.
+    ChatToCrewmate {
+        conversation: String,
+        name: String,
+        #[serde(default)]
+        role: Option<String>,
+        #[serde(default)]
+        look: Option<Value>,
+        #[serde(default)]
+        group: Option<String>,
     },
     /// The raw engine frames of the chat, secrets scrubbed.
     ChatDebug {
@@ -294,6 +400,12 @@ pub(crate) struct Chats {
     idle: Mutex<Option<std::time::Duration>>,
     /// The connections that named themselves an agent's (`agent:…`).
     agents: Mutex<std::collections::HashSet<u64>>,
+    /// Which change of a chat was already notified to the phones.
+    tracker: Mutex<crate::agents::push::Tracker>,
+    /// Where those notifications go; unset where nothing is sent.
+    pub(crate) push: std::sync::OnceLock<crate::agents::push::Sender>,
+    /// One report of a helper to its parent at a time, and one helper started at a time.
+    delegating: tokio::sync::Mutex<()>,
     /// hostd is handing over, taking over or stopping: no command runs.
     held: std::sync::atomic::AtomicBool,
     /// The dir of the keeper engines are started in, so that they outlive this daemon.
@@ -309,6 +421,12 @@ impl Chats {
     pub(crate) fn keeper(&self) -> Option<PathBuf> {
         self.keeper.lock().clone()
     }
+    #[cfg(test)]
+    pub(crate) fn fake(&self, dir: PathBuf) {
+        *self.home.lock() = Some(dir.join("home"));
+        *self.bins.lock() = Some(Arc::new(move |agent: &str| Ok(dir.join(agent))));
+    }
+
     pub(crate) fn name_agent(&self, connection: u64) {
         self.agents.lock().insert(connection);
     }
@@ -364,9 +482,12 @@ fn for_a_person(cmd: &Cmd) -> bool {
         Cmd::ChatAnswer { .. }
             | Cmd::ChatTrust { .. }
             | Cmd::ChatOptions { mode: Some(_), .. }
+            | Cmd::ChatOpen { mode: Some(_), .. }
             | Cmd::ChatDebug { .. }
             | Cmd::ChatClose { delete: true, .. }
             | Cmd::ChatRelease { .. }
+            | Cmd::ChatProfile { .. }
+            | Cmd::ChatToCrewmate { .. }
     )
 }
 
@@ -446,19 +567,72 @@ pub(crate) async fn handle_coded(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Resu
         ));
     }
     if hub.chat.held() {
-        return Err(error::fail(
-            error::UPGRADING,
-            Value::Object(Map::new()),
-            "atlas chat list",
-            "hostd is being upgraded or stopped: ask again in a moment",
-        ));
+        return Err(upgrading());
     }
     commands::run(hub, cmd, origin).await
 }
 
-/// [`handle_coded`] for a caller that only takes the message.
-pub(crate) async fn handle(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Result<Value, String> {
-    handle_coded(hub, cmd, origin).await.map_err(String::from)
+/// [`handle_coded`] for the connection `conn`, which for `chat_delegate` is proved to be an agent or the person.
+pub(crate) async fn handle_conn(hub: &Arc<Hub>, cmd: Cmd, conn: u64) -> Result<Value, Failure> {
+    let origin = hub.chat.origin(conn, hub.origin_of(conn));
+    let Cmd::ChatDelegate {
+        agent,
+        task,
+        name,
+        model,
+        effort,
+        worktree,
+        client_id,
+        conversation,
+        role,
+    } = cmd
+    else {
+        return handle_coded(hub, cmd, &origin).await;
+    };
+    let forbidden = |why: &str| {
+        error::fail(
+            error::FORBIDDEN,
+            Value::Object(Map::new()),
+            "atlas agent ls",
+            why,
+        )
+    };
+    if origin.starts_with("crewmate:") || origin.starts_with("phone:") {
+        return Err(forbidden(
+            "only an agent or the person here starts a helper",
+        ));
+    }
+    if hub.chat.held() {
+        return Err(upgrading());
+    }
+    let asker = match crate::mail::caller(hub, conn).await {
+        crate::mail::Caller::Person => delegate::Asker::Person,
+        crate::mail::Caller::Agent(a) => delegate::Asker::Agent(a),
+        crate::mail::Caller::Unknown => {
+            return Err(forbidden("Atlas cannot tell which agent this is"));
+        }
+    };
+    let ask = delegate::Request {
+        agent,
+        task,
+        name,
+        model,
+        effort,
+        worktree,
+        client_id,
+        conversation,
+        role,
+    };
+    delegate::start(hub, asker, ask).await
+}
+
+fn upgrading() -> Failure {
+    error::fail(
+        error::UPGRADING,
+        Value::Object(Map::new()),
+        "atlas chat list",
+        "hostd is being upgraded or stopped: ask again in a moment",
+    )
 }
 
 /// What the messages between agents (`crate::mail`) read of a chat. It changes nothing: what they do to one goes
@@ -468,6 +642,8 @@ pub(crate) struct Facts {
     pub agent: String,
     pub cwd: PathBuf,
     pub running: bool,
+    /// What it waits for a person for: `approval` or `question`.
+    pub needs: Option<&'static str>,
     /// A terminal has the session.
     pub released: bool,
     pub mode: Option<String>,
@@ -483,6 +659,7 @@ fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Fact
         agent: record.agent.clone(),
         cwd: record.cwd.clone(),
         running: record.running.is_some(),
+        needs: None,
         released: record.released,
         mode: record.mode.clone(),
         steers: adapter::of(&commands::home(hub), &record.agent)
@@ -493,10 +670,21 @@ fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Fact
     }
 }
 
+/// Whether the card `ask` that waits in `conversation` is a question.
+pub(crate) fn asks_a_question(hub: &Hub, conversation: &str, ask: &str) -> bool {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    open.is_some_and(|c| c.inner.lock().asks.get(ask).is_some_and(|a| a.question))
+}
+
 pub(crate) fn facts(hub: &Hub, conversation: &str, client_id: Option<&str>) -> Option<Facts> {
     let open = hub.chat.open.lock().get(conversation).cloned();
     match open {
-        Some(chat) => Some(facts_of(hub, &chat.inner.lock().record, client_id)),
+        Some(chat) => {
+            let inner = chat.inner.lock();
+            let mut facts = facts_of(hub, &inner.record, client_id);
+            facts.needs = overview::status(&inner).needs();
+            Some(facts)
+        }
         None => record::load(&hub.dir, conversation).map(|r| facts_of(hub, &r, client_id)),
     }
 }
@@ -532,6 +720,77 @@ pub(crate) fn known(hub: &Hub, since: u64) -> Vec<Facts> {
 pub(crate) fn exists(hub: &Hub, conversation: &str) -> bool {
     hub.chat.open.lock().contains_key(conversation)
         || record::dir(&hub.dir, conversation).is_some_and(|d| d.join("record.json").exists())
+}
+
+/// What a channel reads of one of its members.
+pub(crate) struct Who {
+    pub agent: String,
+    /// The name the person gave it.
+    pub name: Option<String>,
+    pub running: bool,
+    pub released: bool,
+    /// A card of its waits for the person.
+    pub needs_person: bool,
+}
+
+pub(crate) fn who(hub: &Hub, conversation: &str) -> Option<Who> {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    let (record, needs_person) = match open {
+        Some(chat) => {
+            let inner = chat.inner.lock();
+            (inner.record.clone(), inner.asking())
+        }
+        None => (record::load(&hub.dir, conversation)?, false),
+    };
+    Some(Who {
+        name: record.profile.as_ref().and_then(|p| p.name.clone()),
+        running: record.running.is_some(),
+        released: record.released,
+        agent: record.agent,
+        needs_person,
+    })
+}
+
+/// The turn that took the message `client_id`.
+pub(crate) struct Turn {
+    /// `done`, `failed` or `cancelled`; none while it runs.
+    pub ended: Option<String>,
+    /// The last words of the agent in it.
+    pub text: String,
+}
+
+/// None while no turn has taken it. A chat whose turn a restart cut is read first, which says so in its thread.
+pub(crate) fn turn_of(hub: &Arc<Hub>, conversation: &str, client_id: &str) -> Option<Turn> {
+    if !hub.chat.open.lock().contains_key(conversation)
+        && record::load(&hub.dir, conversation)
+            .is_some_and(|r| r.running.is_some() || !r.queue.is_empty())
+    {
+        let _ = commands::chat(hub, conversation);
+    }
+    feed::turn_in(&record::dir(&hub.dir, conversation)?, client_id)
+        .map(|(ended, text)| Turn { ended, text })
+}
+
+/// Take the message `client_id` back: out of the queue, or its turn stopped.
+pub(crate) fn drop_message(hub: &Arc<Hub>, conversation: &str, client_id: &str) {
+    let Ok(chat) = commands::chat(hub, conversation) else {
+        return;
+    };
+    chat.with(hub, |inner, cx, out| {
+        if inner.record.running.as_deref() == Some(client_id) {
+            inner.stop(cx, Some("desktop"), out);
+        } else if let Some(at) = inner
+            .record
+            .queue
+            .iter()
+            .position(|m| m.client_id == client_id)
+        {
+            inner.record.queue.remove(at);
+            inner.queue_changed(cx.hub);
+        }
+        Ok::<_, Failure>(serde_json::json!({}))
+    })
+    .ok();
 }
 
 /// The engine processes of the open chats, to know which chat a command came from.

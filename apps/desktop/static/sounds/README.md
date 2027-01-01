@@ -1,6 +1,6 @@
 # Atlas earcons: provenance
 
-Generated 2026-10-12 with the ElevenLabs Sound Effects (text-to-sound) API: `POST https://api.elevenlabs.io/v1/sound-generation`, model `eleven_text_to_sound_v2`,
+Generated 2027-01-01 with the ElevenLabs Sound Effects (text-to-sound) API: `POST https://api.elevenlabs.io/v1/sound-generation`, model `eleven_text_to_sound_v2`,
 `prompt_influence` 0.7, then trimmed, gain-matched and encoded by `bun studio sounds pick` (studio/src/sounds).
 Nothing here was taken from another sound library or the internet.
 
@@ -28,6 +28,7 @@ The `boot` signature differs in one way: its tail is cut at 40 dB of decay (a be
 | `update` | An update is ready | 255 ms | -22.2 | -8.7 | 714 | 2573 | take 5, 4064d9d1d3966e9a |
 | `error` | An action failed (soft) | 300 ms | -22.5 | -11.6 | 609 | 2832 | take 1, 28f14160b0d912b5 |
 | `success` | Copied or saved | 225 ms | -22.7 | -9.5 | 1332 | 2454 | take 5, ac3c1ced359b2ee9 |
+| `message-sent` | Your message went to the agent | 250 ms | -22.3 | -14.0 | 953 | 2507 | take 4, 7c26c6365ff3c237 |
 | `toggle` | A meaningful switch changed | 200 ms | -22.5 | -10.1 | 1005 | 2333 | take 1, 5651cacaffd4cc71 |
 
 ## Prompts
@@ -43,6 +44,7 @@ Every prompt carries the same timbre sentence ("warm glassy marimba mallet tone,
 - `update`: two notes rising a major second, light and optimistic. warm glassy marimba mallet tone, soft attack, clean and dry, no reverb tail, no background noise, no voice, user interface sound effect.
 - `error`: one low muted note with a tiny downward slide, a soft damped thud that dies away quickly, not a buzzer. warm glassy marimba mallet tone, soft attack, clean and dry, no reverb tail, no background noise, no voice, user interface sound effect.
 - `success`: single very short high tick, tiny and crisp. warm glassy marimba mallet tone, soft attack, clean and dry, no reverb tail, no background noise, no voice, user interface sound effect.
+- `message-sent`: one tiny soft rounded note that lifts slightly at the end, like a paper boat let go on water, very quiet and quick. warm glassy marimba mallet tone, soft attack, clean and dry, no reverb tail, no background noise, no voice, user interface sound effect.
 - `toggle`: one extremely short damped muted tick, a tiny soft wooden tap with almost no ring, dying away within a fifth of a second. warm glassy marimba mallet tone, soft attack, clean and dry, no reverb tail, no background noise, no voice, user interface sound effect.
 
 ## Regenerating

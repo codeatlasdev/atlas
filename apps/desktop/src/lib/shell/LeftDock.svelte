@@ -43,7 +43,6 @@
 <div class="sidebar-slot" class:hidden={!docks.sidebar} aria-hidden="true"></div>
 <!-- The one sidebar. Pinned or peeking it is the same node, so its scroll, filter and commands stay. -->
 <EdgePeek
-	edge="left"
 	size={260}
 	label={m.shell_layout_sidebar_label()}
 	pinned={docks.sidebar}

@@ -32,6 +32,13 @@ class SubagentsBlock extends TimelineBlock {
   final ToolItem call;
 }
 
+/// The finished steps of a turn that is over, as one line that opens them.
+class StepsFold extends TimelineBlock {
+  const StepsFold(this.calls, this.duration);
+  final List<ToolItem> calls;
+  final Duration? duration;
+}
+
 /// The summary card at the top of a finished turn.
 class RecapBlock extends TimelineBlock {
   const RecapBlock(this.recap);
@@ -87,4 +94,51 @@ List<List<TimelineItem>> splitTurns(List<TimelineItem> items) {
     turns.last.add(i);
   }
   return turns;
+}
+
+/// [blocks] as the thread shows them, the same for every agent: a turn that is over has its finished steps in one
+/// [StepsFold] where the first of them was, what failed stays in sight; the turn under way ([running]) shows none,
+/// the line under the agent's name says what it does. [lastDuration]: how long the last turn took.
+List<TimelineBlock> foldSteps(
+  List<TimelineBlock> blocks, {
+  required bool running,
+  Duration? lastDuration,
+}) {
+  final out = <TimelineBlock>[];
+  var from = 0;
+  while (from < blocks.length) {
+    var to = from + 1;
+    while (to < blocks.length &&
+        !(blocks[to] is ItemBlock &&
+            (blocks[to] as ItemBlock).item is UserItem)) {
+      to++;
+    }
+    final last = to == blocks.length;
+    final over = !last || !running;
+    final done = [
+      for (var i = from; i < to; i++)
+        if (blocks[i] case ToolGroup(:final calls))
+          for (final c in calls)
+            if (c.status != 'error' && c.status != 'running') c,
+    ];
+    var folded = false;
+    for (var i = from; i < to; i++) {
+      final b = blocks[i];
+      if (b is! ToolGroup) {
+        out.add(b);
+        continue;
+      }
+      if (over && !folded && done.isNotEmpty) {
+        out.add(StepsFold(done, last ? lastDuration : null));
+        folded = true;
+      }
+      final failed = [
+        for (final c in b.calls)
+          if (c.status == 'error') c,
+      ];
+      if (failed.isNotEmpty) out.add(ToolGroup(failed));
+    }
+    from = to;
+  }
+  return out;
 }

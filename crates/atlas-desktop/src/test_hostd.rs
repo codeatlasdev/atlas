@@ -4,6 +4,12 @@ use atlas_host::HostClient;
 use serde_json::json;
 use std::time::Duration;
 
+#[ctor::ctor(unsafe)]
+fn suite() {
+    // SAFETY: before `main`, this is the only thread.
+    unsafe { atlas_core::agents::run_suite_as_a_person() };
+}
+
 /// The real hostd, in this process, on a temp dir (its registry too: never the user's `~/.atlas`).
 pub(crate) async fn real_hostd() -> (tempfile::TempDir, HostClient) {
     real_hostd_on(tempfile::tempdir().unwrap()).await

@@ -49,7 +49,7 @@ pub(crate) async fn guard(
             HostCmd::PtyWrite { pty, .. } | HostCmd::PtyAttachRaw { pty, .. } => {
                 return Some(Err(crate::agent_input::refused(pty, "unknown").into()));
             }
-            HostCmd::Chat(C::ChatSend { .. } | C::ChatSteer { .. }) => {
+            HostCmd::Chat(C::ChatSend { .. } | C::ChatSteer { .. } | C::ChatTell { .. }) => {
                 return Some(Err(crate::chat::error::fail(
                     crate::chat::error::FORBIDDEN,
                     serde_json::json!({}),
@@ -94,6 +94,9 @@ pub(crate) async fn guard(
                 conversation, text, ..
             }
             | C::ChatSteer {
+                conversation, text, ..
+            }
+            | C::ChatTell {
                 conversation, text, ..
             },
         ) => may_say(hub, &agent?, conversation, text).map(Err),
@@ -158,6 +161,7 @@ fn may_say(hub: &Arc<Hub>, a: &Agent, conversation: &str, text: &mut String) -> 
         if let Err(refused) = may_write(store, me, to) {
             return Some(refused);
         }
+        crate::chat::delegate::asked(hub, &a.key, conversation);
         if !text.is_empty() {
             *text = deliver::envelope_of(&me.name, text);
         }

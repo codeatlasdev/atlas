@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 
 import 'support/demo_harness.dart';
@@ -94,7 +94,7 @@ void main() {
   ) async {
     final computer = await _pump(
       t,
-      const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-1'),
+      ChatScreen.crewmate(device: _mac, crewmateId: 'crewmate-1'),
     );
     expect(find.text('Updating Mac'), findsOneWidget);
     await t.enterText(find.byType(TextField).last, 'check the header');

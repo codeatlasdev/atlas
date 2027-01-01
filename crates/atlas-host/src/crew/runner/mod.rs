@@ -53,6 +53,7 @@ mod reporting;
 mod review;
 mod session;
 pub(crate) mod side;
+mod start;
 pub(crate) use session::check as session_check;
 mod slots;
 pub(crate) mod spoken;

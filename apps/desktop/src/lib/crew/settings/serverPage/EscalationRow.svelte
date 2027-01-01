@@ -229,11 +229,11 @@
 	.skipped {
 		white-space: nowrap;
 		font-size: 12px;
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 	.note {
 		margin: 0;
 		font-size: 12px;
-		color: var(--ca-color-text-muted, currentColor);
+		color: var(--ca-text-secondary);
 	}
 </style>

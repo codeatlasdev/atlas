@@ -341,5 +341,8 @@ test("the form says what a server needs before anything is tried, and where brow
 	expect(t.querySelector('[data-testid="server-needs"]').textContent).toContain(
 		"Linux (x86_64 or aarch64) with systemd",
 	);
+	// Where the optional part works is said as it is ticked, still before the install.
+	t.querySelector('input[type="checkbox"]').click();
+	await settle();
 	expect(t.textContent).toContain("Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13");
 });

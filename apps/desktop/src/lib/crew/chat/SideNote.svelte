@@ -63,6 +63,9 @@
 		color: var(--ca-text-secondary);
 	}
 	.mark > :global(svg) {
+		/* On the middle of the letters beside it (#1531). */
+		position: relative;
+		top: 0.5px;
 		color: var(--space-accent);
 	}
 </style>

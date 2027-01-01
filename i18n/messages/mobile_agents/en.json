@@ -30,6 +30,9 @@
 	"mobile_agents_error_busy": "The computer is busy reading other sessions. Try again in a moment.",
 	"mobile_agents_error_session_missing": "The session file of this agent is no longer on the computer.",
 	"mobile_agents_error_session_unreadable": "The computer can't read this agent's session file.",
+	"mobile_agents_tab_age_d": "{value} d",
+	"mobile_agents_tab_age_h": "{value} h",
+	"mobile_agents_tab_age_min": "{value} min",
 	"mobile_agents_tab_all_computers": "All computers",
 	"mobile_agents_tab_all_projects": "All projects",
 	"mobile_agents_tab_assignment": "Assignment",
@@ -41,12 +44,16 @@
 	"mobile_agents_tab_count_working": "{count} working",
 	"mobile_agents_tab_doing_read": "read this conversation",
 	"mobile_agents_tab_no_computer": "No computer paired yet",
+	"mobile_agents_tab_no_match": "Nothing matches \"{query}\"",
 	"mobile_agents_tab_not_updated": "Couldn't refresh. What you see may be old.",
 	"mobile_agents_tab_older": "Load older messages",
 	"mobile_agents_tab_pair_first": "Pair a computer and its agents show up here.",
+	"mobile_agents_tab_pin": "Pin",
 	"mobile_agents_tab_reading": "Still reading this session…",
 	"mobile_agents_tab_reconnecting": "Reconnecting to {computer}…",
+	"mobile_agents_tab_search": "Search, or @ to start a chat",
 	"mobile_agents_tab_subagent_of": "from: {parent}",
 	"mobile_agents_tab_subagents": "Subagents",
-	"mobile_agents_tab_title": "Agents"
+	"mobile_agents_tab_title": "Agents",
+	"mobile_agents_tab_unpin": "Unpin"
 }

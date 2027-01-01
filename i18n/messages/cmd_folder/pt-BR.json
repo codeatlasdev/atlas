@@ -1,0 +1,16 @@
+{
+	"cmd_folder_bad_item": "Uma pasta guarda conversas (chat:<conversa>) e crewmates (crewmate:<servidor>/<id>).",
+	"cmd_folder_bad_look": "O Atlas não tem cor nem desenho de pasta chamado {value}. Veja a lista com: atlas folder create --help",
+	"cmd_folder_bad_name": "O nome da pasta tem de 1 a {max} caracteres.",
+	"cmd_folder_created": "Pasta {name} criada.",
+	"cmd_folder_deleted": "Pasta {name} excluída. O que estava nela voltou para a lista.",
+	"cmd_folder_hostd_old": "O host do Atlas em execução ainda não tem pastas. Atualize com: {command}",
+	"cmd_folder_moved": "{item} agora está em {folder}.",
+	"cmd_folder_moved_out": "{item} voltou para a lista.",
+	"cmd_folder_name_taken": "Já existe uma pasta chamada {name}.",
+	"cmd_folder_no_project": "{path} não é uma pasta deste computador.",
+	"cmd_folder_none": "Não há pastas neste projeto.",
+	"cmd_folder_renamed": "A pasta agora se chama {name}.",
+	"cmd_folder_unknown": "Não existe a pasta {folder}. Veja as que há com: atlas folder list",
+	"cmd_folder_unreadable": "Não foi possível ler as pastas em {path}. Nada foi alterado."
+}

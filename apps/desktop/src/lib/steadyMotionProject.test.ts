@@ -20,7 +20,6 @@ await mockModule("#lib/components/sidebar/projects.ts", () => projectsMock(), { 
 const { default: NamedStub } = await import("../../test/NamedStub.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
 await mockModule("#lib/shell/Crumbs.svelte", () => stub("crumbs"), { real: false });
-await mockModule("#lib/shell/RightToggle.svelte", () => stub("right-toggle"), { real: false });
 await mockModule("#lib/panel/PanelOps.svelte", () => stub("panel-ops"), { real: false });
 await (
 	await import("../../test/uiKit.ts")

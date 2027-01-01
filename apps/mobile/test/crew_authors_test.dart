@@ -18,7 +18,6 @@ import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/author_text.dart';
@@ -32,6 +31,8 @@ import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart'
 
 import 'support/golden_frame.dart';
 
+import 'support/fonts.dart';
+
 Map<String, dynamic> _json(String name) =>
     (jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as Map)
         .cast<String, dynamic>();
@@ -43,6 +44,7 @@ CrewPeople get _people =>
     CrewPeople.parse(_json('member_list_people.json')['as_member'])!;
 
 void main() {
+  setUpAll(loadFonts);
   group('what hostd wrote', () {
     test('a task names its author and who made the choice, and from where', () {
       final t = CrewmateTask.fromJson(_json('crewmate_task_authors.json'));
@@ -548,7 +550,7 @@ void main() {
               crewPeopleProvider(_mac).overrideWith((ref) async => _people),
             ],
             child: MaterialApp(
-              theme: atlasTheme(),
+              theme: goldenTheme(),
               builder: (c, child) => MediaQuery(
                 data: MediaQuery.of(c)
                     .copyWith(textScaler: TextScaler.linear(scale)),

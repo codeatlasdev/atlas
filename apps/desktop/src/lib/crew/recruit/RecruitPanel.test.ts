@@ -196,15 +196,11 @@ test("an unreachable server that answers again picks the conversation up by itse
 test("the nameplate under the face fills with name, job and project as the conversation settles them", async () => {
 	const { target } = open();
 	await until_(() => button(target, "Fix failing CI"), "the role question");
-	expect(plate(target), "empty at first: a question mark each").toEqual({
-		name: "?",
-		role: "?",
-		project: "?",
-	});
+	expect(plate(target), "nothing is known yet: no chip").toEqual({});
 
 	button(target, "Fix failing CI").click();
 	await until_(() => button(target, "No project yet"), "the project question");
-	expect(plate(target)).toEqual({ name: "?", role: "Fix failing CI", project: "?" });
+	expect(plate(target)).toEqual({ role: "Fix failing CI" });
 
 	button(target, "No project yet").click();
 	await until_(() => button(target, "Chopper"), "the name question");

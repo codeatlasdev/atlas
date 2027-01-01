@@ -169,7 +169,7 @@
 	});
 </script>
 
-<div class="crewmate-view">
+<div class="crewmate-view" data-ground>
 	{#if !crewmate}
 		<div class="empty">{m.crew_workspace_crewmate_view_empty()}</div>
 	{:else}
@@ -267,11 +267,6 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
-		/* Like Grok: the thread uses the whole pane on a normal window and only centres (capped) once the pane
-		   is much wider than a comfortable reading line, i.e. full screen. */
-		max-width: 1120px;
-		width: 100%;
-		margin: 0 auto;
 		position: relative;
 	}
 </style>

@@ -146,10 +146,8 @@ test("peek: close has grace, and the panel keeps the pointer for width + hystere
 	expect(CLOSE_DELAY).toBe(250);
 	expect(HYSTERESIS).toBe(24);
 	const size = 260;
-	const width = 1200;
-	expect(inPanel("left", size + HYSTERESIS, width, size)).toBe(true);
-	expect(inPanel("left", size + HYSTERESIS + 1, width, size)).toBe(false);
-	expect(inPanel("right", width - size - HYSTERESIS, width, size)).toBe(true);
+	expect(inPanel(size + HYSTERESIS, size)).toBe(true);
+	expect(inPanel(size + HYSTERESIS + 1, size)).toBe(false);
 	expect(peekAction({ open: true }, { t: "move", hot: false, over: true })).toEqual({ do: "cancel" });
 	expect(peekAction({ open: true }, { t: "move", hot: false, over: false })).toEqual({
 		do: "schedule-close",
@@ -159,21 +157,20 @@ test("peek: close has grace, and the panel keeps the pointer for width + hystere
 
 test("peek hot path: moves inside one region are no-ops (no timers, no reactive writes)", () => {
 	const size = 260;
-	const width = 1200;
 	// 1000 pointer moves across the middle of the window while the peek is closed.
-	let region = regionOf("left", 600, width, size, false);
+	let region = regionOf(600, size, false);
 	let crossings = 0;
 	for (let x = 400; x < 1100; x += 0.7) {
-		const next = regionOf("left", x, width, size, false);
+		const next = regionOf(x, size, false);
 		if (!sameRegion(next, region)) crossings++;
 		region = next;
 	}
 	expect(crossings).toBe(0);
 	// Sweeping to the edge and back crosses exactly twice (enter, leave).
-	region = regionOf("left", 600, width, size, false);
+	region = regionOf(600, size, false);
 	crossings = 0;
 	for (const x of [500, 300, 100, 20, HOT_ZONE, 2, 0, 2, HOT_ZONE, 20, 100, 300, 500]) {
-		const next = regionOf("left", x, width, size, false);
+		const next = regionOf(x, size, false);
 		if (!sameRegion(next, region)) crossings++;
 		region = next;
 	}

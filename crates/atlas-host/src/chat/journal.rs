@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use super::aside::Asked;
 use super::driver::{Answer, Message, Setting};
+use super::record::Tell;
 
 /// The least room offered to one read of the engine.
 const CHUNK: usize = 64 * 1024;
@@ -36,6 +37,7 @@ pub(crate) enum Input {
     /// A message as the record keeps it: pictures by hash. `carry` goes ahead of its text.
     Prompt(Message, Option<String>),
     Steer(Message),
+    Tell(Tell),
     Stop(Option<String>),
     Answer {
         card: String,
@@ -178,7 +180,10 @@ fn is_message(frame: &str) -> bool {
         // The turn of a side question names no message: asked twice it costs nothing, given up it never ends.
         Some("turn/start" | "turn/steer") => v["params"]["clientUserMessageId"].is_string(),
         Some("review/start" | "thread/compact/start") => true,
-        _ => matches!(v["type"].as_str(), Some("user" | "prompt" | "steer")),
+        _ => matches!(
+            v["type"].as_str(),
+            Some("user" | "prompt" | "steer" | "steer_subagent")
+        ),
     }
 }
 

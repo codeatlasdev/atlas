@@ -18,7 +18,7 @@
 }
 .side-row:focus-visible,
 .side-row:has(> button:focus-visible) {
-	box-shadow: 0 0 0 2px var(--atlas-focus-ring, var(--ca-action-focus));
+	box-shadow: 0 0 0 2px var(--atlas-focus-ring, var(--ca-brand-main));
 }
 /* The title of a section with its "+": here, not in the lazy part that draws it, so its box is there before. */
 .side-head {

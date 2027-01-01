@@ -8,6 +8,7 @@ import { errText } from "#lib/api.ts";
 import { errors } from "#lib/errors/errors.svelte.ts";
 import { hostTextLoaded, parseWire } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
+import { restToAsk } from "#lib/stores/windows.ts";
 import { emptyDoc, type Doc } from "#lib/stores/workspaceTypes.ts";
 import { docSerializer } from "#lib/stores/workspaceSnapshot.ts";
 
@@ -93,6 +94,7 @@ export class WorkspacePersist {
 			delete t.chat;
 			if (t.pty) void host.ptyKill(t.pty).catch(() => {});
 		}
+		restToAsk(ws.doc);
 		ws.loaded = true;
 		if (recovered)
 			toast.error(

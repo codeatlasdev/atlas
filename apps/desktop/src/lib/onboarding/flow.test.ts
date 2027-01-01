@@ -10,7 +10,6 @@ import {
 	firstRunReady,
 	next,
 	primaryEvent,
-	progress,
 	showStanding,
 	showWelcome,
 	welcomeFinished,
@@ -54,44 +53,31 @@ describe("first-run flow", () => {
 		expect(next("scanning", { t: "scan-failed" })).toBe("welcome");
 	});
 
-	test("adding projects from results starts the stack, then reaches 'up', then hands off", () => {
-		expect(run([{ t: "scan" }, { t: "scanned", projects: 2 }, { t: "added" }])).toBe("starting");
-		expect(run([{ t: "scan" }, { t: "scanned", projects: 2 }, { t: "added" }, { t: "stack-up" }])).toBe("up");
-		expect(
-			run([
-				{ t: "scan" },
-				{ t: "scanned", projects: 2 },
-				{ t: "added" },
-				{ t: "stack-up" },
-				{ t: "continue" },
-			]),
-		).toBe("done");
+	test("adding projects asks who to work with, and that answer ends the welcome", () => {
+		const added = run([{ t: "scan" }, { t: "scanned", projects: 2 }, { t: "added" }]);
+		expect(added).toBe("agent");
+		expect(next(added, { t: "continue" })).toBe("done");
 	});
 
-	test("a stack that fails to come up does not strand the user in 'starting'", () => {
-		expect(next("starting", { t: "stack-failed" })).toBe("results");
-		expect(next("starting", { t: "skip" })).toBe("done");
-	});
-
-	test("a project added by any other path (picker, CLI) ends the welcome at once", () => {
+	test("a project added from any step goes on to the agent", () => {
 		for (const p of ["welcome", "scanning", "empty", "results"] as Phase[])
-			expect(next(p, { t: "added" }), p).toBe("starting");
+			expect(next(p, { t: "added" }), p).toBe("agent");
 	});
 
 	test("skip works from every phase and lands on done", () => {
-		for (const p of ["welcome", "scanning", "empty", "results", "starting", "up"] as Phase[])
+		for (const p of ["welcome", "scanning", "empty", "results", "agent"] as Phase[])
 			expect(next(p, { t: "skip" }), p).toBe("done");
 	});
 
 	test("'done' is terminal: nothing moves it", () => {
-		for (const e of [{ t: "scan" }, { t: "added" }, { t: "stack-up" }, { t: "cancel" }] as Event[])
+		for (const e of [{ t: "scan" }, { t: "added" }, { t: "continue" }, { t: "cancel" }] as Event[])
 			expect(next("done", e)).toBe("done");
 	});
 
 	test("events that do not apply to a phase are ignored, not errors", () => {
-		expect(next("welcome", { t: "stack-up" })).toBe("welcome");
+		expect(next("welcome", { t: "continue" })).toBe("welcome");
 		expect(next("results", { t: "scanned", projects: 5 })).toBe("results");
-		expect(next("up", { t: "scan" })).toBe("up");
+		expect(next("agent", { t: "scan" })).toBe("agent");
 	});
 
 	test("empty can retry a scan", () => {
@@ -185,43 +171,11 @@ describe("summarize: the live result of a scan", () => {
 	});
 });
 
-describe("progress: how far a stack start is", () => {
-	const s = (state, o = {}) => ({ name: state, state, ...o });
-	test("counts running over wanted services, ignoring deselected and finished one-shots", () => {
-		const p = progress([
-			s("running"),
-			s("starting"),
-			s("stopped", { deselected: true }),
-			s("stopped", { completed_ok: true }),
-		]);
-		expect(p).toEqual({ up: 1, total: 2, failed: 0, done: false });
-	});
-	test("done when every wanted service runs", () => {
-		expect(progress([s("running"), s("running")])).toMatchObject({ up: 2, total: 2, done: true });
-	});
-	test("failures are counted and block done", () => {
-		expect(progress([s("running"), s("failed")])).toMatchObject({ up: 1, failed: 1, done: false });
-	});
-	test("no services yet is not done (the stack has not reported)", () => {
-		expect(progress([])).toEqual({ up: 0, total: 0, failed: 0, done: false });
-	});
-	// Incident (first run on Windows, 2026-10-14): a project whose atlas.yaml has every service commented out
-	// started a runner with nothing to run, and the welcome sat on "Starting your stack… 0 of … services up"
-	// forever. Once the runner has reported, an empty set of wanted services is a stack that is up.
-	test("a stack with nothing to start is up once the runner has reported", () => {
-		expect(progress([], true)).toEqual({ up: 0, total: 0, failed: 0, done: true });
-		expect(progress([s("stopped", { deselected: true })], true)).toMatchObject({ total: 0, done: true });
-		// Reported, but a wanted service is still starting: not done.
-		expect(progress([s("starting")], true)).toMatchObject({ done: false });
-	});
-});
-
 describe("showWelcome: the overlay stays for the whole guided flow", () => {
 	// Incident-in-waiting: `isFirstRun` is "no projects and not done". The moment the hero adds the first project the
 	// count becomes 1, the overlay unmounts, and the user never sees their stack come up.
 	test("a first run shows it while the flow is in progress even though a project now exists", () => {
-		for (const p of ["starting", "up"] as Phase[])
-			expect(showWelcome({ done: false }, true, 1, p, false, true), p).toBe(true);
+		expect(showWelcome({ done: false }, true, 1, "agent", false, true)).toBe(true);
 	});
 	test("a fresh first run (no project, welcome never finished) shows it", () => {
 		expect(showWelcome({ done: false }, true, 0, "welcome")).toBe(true);
@@ -236,34 +190,31 @@ describe("showWelcome: the overlay stays for the whole guided flow", () => {
 	test("done hides it", () => {
 		expect(showWelcome({ done: false }, true, 1, "done")).toBe(false);
 	});
-	test("the guided start stays on screen after the welcome was saved as finished", () => {
-		for (const p of ["starting", "up"] as Phase[])
-			expect(showWelcome({ done: true }, true, 1, p, false, true), p).toBe(true);
+	test("the last step stays on screen after the welcome was saved as finished", () => {
+		expect(showWelcome({ done: true }, true, 1, "agent", false, true)).toBe(true);
 	});
 	// Windows user report (1.5.0-alpha.24): "after I open the first folder in the onboarding, it restarts". The project
 	// list grew before the phase left `welcome`, so for that moment the overlay was hidden, then came back on `starting`
 	// remounted at its first slide. While the deck is adding, it stays up.
-	test("stays up through the add, from the click until the stack starts", () => {
+	test("stays up through the add, from the click until the last step", () => {
 		expect(showWelcome({ done: false }, true, 1, "welcome", true, true)).toBe(true);
 		expect(showWelcome({ done: true }, true, 1, "welcome", true, true)).toBe(true);
 		expect(showWelcome({ done: false }, true, 1, "results", true, true)).toBe(true);
-		expect(showWelcome({ done: true }, true, 1, "starting", false, true)).toBe(true);
+		expect(showWelcome({ done: true }, true, 1, "agent", false, true)).toBe(true);
 	});
 	// PR #158 review: a returning user (welcome done, no project) sees the standing Hero, which shares the welcome
-	// store. Adding a folder there walks adding → starting → up; that must not raise the first-run overlay (and with it
-	// the tour on "Continue").
+	// store. Adding a folder there must not raise the first-run overlay.
 	test("a flow started in the standing Hero never raises the first-run overlay", () => {
 		expect(showWelcome({ done: true }, true, 1, "welcome", true, false)).toBe(false);
-		for (const p of ["starting", "up"] as Phase[])
-			expect(showWelcome({ done: true }, true, 1, p, false, false), p).toBe(false);
+		expect(showWelcome({ done: true }, true, 1, "agent", false, false)).toBe(false);
 	});
 });
 
 // Windows user report (1.5.0-alpha.24): finish the deck, open the first folder, and onboarding starts over. `done`
 // was saved only by the final "Continue", so any start that did not reach it kept the deck coming back.
 describe("welcomeFinished: the welcome is saved as over the moment a project is added", () => {
-	test("adding a project (starting), its stack up, or done all finish it", () => {
-		for (const p of ["starting", "up", "done"] as Phase[]) expect(welcomeFinished(p), p).toBe(true);
+	test("a project added, or the welcome left, finish it", () => {
+		for (const p of ["agent", "done"] as Phase[]) expect(welcomeFinished(p), p).toBe(true);
 	});
 	test("the steps before a project exists do not", () => {
 		for (const p of ["welcome", "scanning", "empty", "results"] as Phase[])
@@ -279,11 +230,8 @@ describe("escapeEvent: what Esc does at each step (keyboard friendly, never dest
 	test("while scanning it stops the scan first, it does not dismiss the whole welcome", () => {
 		expect(escapeEvent("scanning")).toEqual({ t: "cancel" });
 	});
-	test("while a stack is starting Esc does nothing (an accidental key must not abandon it)", () => {
-		expect(escapeEvent("starting")).toBeNull();
-	});
 	test("everywhere else it skips the welcome", () => {
-		for (const p of ["welcome", "empty", "results", "up"] as Phase[])
+		for (const p of ["welcome", "empty", "results", "agent"] as Phase[])
 			expect(escapeEvent(p), p).toEqual({ t: "skip" });
 	});
 	test("done has nothing to escape", () => {
@@ -292,13 +240,12 @@ describe("escapeEvent: what Esc does at each step (keyboard friendly, never dest
 });
 
 describe("primaryEvent: Enter runs the one primary action of the step", () => {
-	test("welcome and empty scan, results add, up continues, others have none", () => {
+	test("welcome and empty scan, results add, agent continues, others have none", () => {
 		expect(primaryEvent("welcome")).toBe("scan");
 		expect(primaryEvent("empty")).toBe("init");
 		expect(primaryEvent("results")).toBe("add");
-		expect(primaryEvent("up")).toBe("continue");
+		expect(primaryEvent("agent")).toBe("continue");
 		expect(primaryEvent("scanning")).toBeNull();
-		expect(primaryEvent("starting")).toBeNull();
 		expect(primaryEvent("done")).toBeNull();
 	});
 });
@@ -324,7 +271,7 @@ describe("showStanding: the empty state in the main pane", () => {
 
 describe("recording hooks: stable selectors for scripted captures", () => {
 	test("every phase has a unique test id, derived from the phase name", () => {
-		const phases = ["welcome", "scanning", "empty", "results", "starting", "up", "done"];
+		const phases = ["welcome", "scanning", "empty", "results", "agent", "done"];
 		const ids = phases.map((p) => testId(p));
 		expect(new Set(ids).size).toBe(phases.length);
 		for (const [i, p] of phases.entries()) expect(ids[i]).toBe(`welcome-${p}`);

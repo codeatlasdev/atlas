@@ -1,5 +1,7 @@
 {
-	"chat_steer_hint": "Enter entra na resposta em andamento, {key} põe na fila",
+	"chat_steer_hint": "Enter: o agente recebe agora · {key}: depois desta resposta",
+	"chat_steer_later": "Depois desta resposta",
+	"chat_steer_later_about": "Espera esta resposta terminar ({key})",
 	"chat_steer_placeholder": "Diga algo enquanto ele trabalha",
 	"chat_steer_send": "Acrescentar à resposta em andamento"
 }

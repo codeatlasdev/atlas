@@ -11,11 +11,13 @@ use std::time::Duration;
 
 use atlas_host::agent_input::REFUSED;
 use atlas_host::protocol::TERM_AGENT_GUARD;
+use atlas_i18n::t;
 use base64::Engine;
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex as AsyncMutex;
 
+use crate::agent::prompt::{Pane, Refused, TAKES_WITHIN, deliver};
 use crate::host::{HostFail, HostHub};
 
 /// How long the TUI gets to take a paste before Enter (was `PASTE_SETTLE_MS` in `agents.svelte.ts`).
@@ -61,9 +63,77 @@ async fn write(hub: &HostHub, pty: &str, bytes: &[u8], from: Option<&str>) -> Re
     hub.call_coded("pty_write", args).await.map(|_| ())
 }
 
-/// Paste `text` into `pty` and press Enter. Errors are hostd's (terminal gone, host not reachable).
-pub async fn send_text(app: &AppHandle, pty: &str, text: &str) -> Result<(), String> {
-    paste(app, pty, text, None).await.map_err(String::from)
+/// The terminal of the agent `agent` in the tab `tab` (its pane key).
+struct Terminal<'a> {
+    hub: Arc<HostHub>,
+    pty: &'a str,
+    tab: &'a str,
+    agent: &'a str,
+}
+
+impl Terminal<'_> {
+    /// A command of the host that has this terminal.
+    async fn ask(&self, cmd: &str) -> Option<serde_json::Value> {
+        let client = self
+            .hub
+            .client(&self.hub.route(&json!({"pty": self.pty})))
+            .await
+            .ok()?;
+        client.call(cmd, json!({})).await.ok()
+    }
+}
+
+impl Pane for Terminal<'_> {
+    async fn write(&self, bytes: &[u8]) -> Result<(), HostFail> {
+        write(&self.hub, self.pty, bytes, None).await
+    }
+
+    async fn status(&self) -> Option<serde_json::Value> {
+        let mut all = self.ask("agent_status_all").await?;
+        Some(all["panes"][self.tab].take()).filter(|s| !s.is_null())
+    }
+
+    async fn silence_means_not_ready(&self) -> bool {
+        self.ask("agent_integrations")
+            .await
+            .is_some_and(|all| silence_means_not_ready(self.agent, &all))
+    }
+}
+
+/// Whether an `agent` that has reported nothing is still not there: its hooks are on (`all`: `agent_integrations`).
+fn silence_means_not_ready(agent: &str, all: &serde_json::Value) -> bool {
+    atlas_core::agents::get(agent).is_some_and(|def| def.reports_at_start)
+        && all["agents"].as_array().into_iter().flatten().any(|a| {
+            a["id"] == agent && matches!(a["state"].as_str(), Some("ok" | "other_version"))
+        })
+}
+
+/// A person's message to the agent `agent` of tab `tab`: typed only when it can take it (`prompt.rs`). The error is
+/// the sentence to show; the words stay with whoever sent them.
+pub async fn send_text(
+    app: &AppHandle,
+    tab: &str,
+    agent: &str,
+    pty: &str,
+    text: &str,
+) -> Result<(), String> {
+    let hub = app.state::<Arc<HostHub>>().inner().clone();
+    let lock = app.state::<Sends>().lock_of(pty);
+    let _turn = lock.lock().await;
+    let terminal = Terminal {
+        hub,
+        pty,
+        tab,
+        agent,
+    };
+    deliver(&terminal, text, TAKES_WITHIN)
+        .await
+        .map_err(|no| match no {
+            Refused::NeedsPerson => t!("native_notify_agent_asks"),
+            Refused::NotReady => t!("native_notify_agent_not_ready"),
+            Refused::NotTaken => t!("native_notify_agent_not_taken"),
+            Refused::Host(e) => e.into(),
+        })
 }
 
 async fn paste(app: &AppHandle, pty: &str, text: &str, from: Option<&str>) -> Result<(), HostFail> {
@@ -81,8 +151,14 @@ async fn paste(app: &AppHandle, pty: &str, text: &str, from: Option<&str>) -> Re
 
 /// `agents.send(tabId, text)` and the CLI's `terminal_send`: the main window resolves the tab's pty.
 #[tauri::command]
-pub async fn agent_send(app: AppHandle, pty: String, text: String) -> Result<(), String> {
-    send_text(&app, &pty, &text).await
+pub async fn agent_send(
+    app: AppHandle,
+    tab: String,
+    agent: String,
+    pty: String,
+    text: String,
+) -> Result<(), String> {
+    send_text(&app, &tab, &agent, &pty, &text).await
 }
 
 /// The CLI's `terminal_send_from_agent`: `{}` once typed, `{refused: <reason>}` when hostd said no.
@@ -151,6 +227,23 @@ mod tests {
             2,
             "only our own two"
         );
+    }
+
+    /// An agent whose hooks say nothing until its first prompt (opencode) must not be refused that prompt.
+    #[test]
+    fn silence_means_not_ready_only_for_an_agent_that_reports_when_it_starts() {
+        let all = json!({"agents": [
+            {"id": "omp", "state": "ok"}, {"id": "claude", "state": "other_version"},
+            {"id": "opencode", "state": "ok"}, {"id": "codex", "state": "ok"},
+        ]});
+        assert!(silence_means_not_ready("omp", &all));
+        assert!(silence_means_not_ready("claude", &all));
+        assert!(!silence_means_not_ready("opencode", &all));
+        assert!(!silence_means_not_ready("codex", &all));
+        assert!(!silence_means_not_ready(
+            "omp",
+            &json!({"agents": [{"id": "omp", "state": "missing"}]})
+        ));
     }
 
     #[test]

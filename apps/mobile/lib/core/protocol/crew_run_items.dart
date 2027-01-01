@@ -13,6 +13,11 @@ sealed class RunItem {
   final String? parent;
 }
 
+/// Whether a "changed file" is one: `agent://…`, `local://…` and any other URL scheme but `file://` are not.
+bool isFilePath(String path) =>
+    path.startsWith('file://') || !_scheme.hasMatch(path);
+final _scheme = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://');
+
 /// One file a call changed.
 class FileDelta {
   const FileDelta(this.path, this.op, this.added, this.removed);
@@ -138,6 +143,7 @@ class ChildItem extends RunItem {
     this.agent,
     this.crewmateId,
     this.taskId,
+    this.chat,
     this.result,
     this.endedAt,
     super.seq,
@@ -159,6 +165,9 @@ class ChildItem extends RunItem {
   /// The child's own run, when it has one to open.
   final String? crewmateId;
   final String? taskId;
+
+  /// A delegation inside a chat: the helper's own conversation.
+  final String? chat;
   final String? result;
   final int? endedAt;
 
@@ -183,4 +192,5 @@ const knownNotices = {
   'retry_fallback',
   'session_restarted',
   'dialog_cancelled',
+  'mode_next_turn',
 };

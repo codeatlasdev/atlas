@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "cli_channel_about": "761a8f677a41",
+    "cli_channel_add_about": "20df4e381ff1",
+    "cli_channel_add_arg_id": "d95a1736ab09",
+    "cli_channel_add_arg_members": "817d1ac3e30c",
+    "cli_channel_arg_json": "ffb10a82999e",
+    "cli_channel_create_about": "95c5b5ea6bf4",
+    "cli_channel_create_arg_members": "034f292f025d",
+    "cli_channel_create_arg_name": "27bde5935d4a",
+    "cli_channel_delete_about": "220490aaf44d",
+    "cli_channel_delete_arg_id": "d95a1736ab09",
+    "cli_channel_leave_about": "bec2a2aa517a",
+    "cli_channel_leave_arg_id": "d95a1736ab09",
+    "cli_channel_ls_about": "c420a4607158",
+    "cli_channel_read_about": "473152615da8",
+    "cli_channel_read_arg_id": "d95a1736ab09",
+    "cli_channel_read_arg_since": "5700be01f40b",
+    "cli_channel_send_about": "5c37675b6cf3",
+    "cli_channel_send_arg_client_id": "76b157c1be5c",
+    "cli_channel_send_arg_id": "d95a1736ab09",
+    "cli_channel_send_arg_text": "93cb92977556",
+    "cli_channel_stop_about": "50591f3ac4ad",
+    "cli_channel_stop_arg_id": "d95a1736ab09"
+  }
+}

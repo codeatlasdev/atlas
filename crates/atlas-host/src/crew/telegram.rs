@@ -1853,8 +1853,16 @@ impl TelegramBridge {
                 task.command_id.clone_from(&marks.command_id);
                 // On a server with members the task names the person behind this chat.
                 crate::crew::members::made(&hub, &mut task, &crewmate.id, &origin);
+                // A photo of the chat is shown as one.
+                if let Some(other) = images
+                    .iter()
+                    .find(|i| crate::crew::attachments::sniff(&i.bytes).is_none())
+                {
+                    let why = crate::crew::attachments::not_a_picture(&other.name);
+                    return Err(NotQueued::Attach(String::from(why)));
+                }
                 crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
-                    .map_err(|e| NotQueued::Attach(e.to_string()))?;
+                    .map_err(|e| NotQueued::Attach(String::from(e)))?;
                 if let Err(e) = hub.crew.store.append_task(&crewmate.id, &task) {
                     // tree-access: attachments of a task hostd just made, under the crew store (task.id is hostd's own)
                     let _ = std::fs::remove_dir_all(crate::crew::attachments::task_dir(

@@ -34,21 +34,3 @@ test("a card that comes back while it was leaving takes its room again", () => {
 	expect(slot.style.position).toBe("");
 	expect(slot.style.pointerEvents).toBe("");
 });
-
-test("in a column hung from the top, a card that did not move on screen does not glide", async () => {
-	const host = column();
-	host.setAttribute("data-corner-top", "");
-	let height = 44;
-	Object.defineProperty(host, "offsetHeight", { get: () => height });
-	const first = card(host, 0);
-	const flip = async () => (requestFlip(), await Promise.resolve());
-	await flip();
-	// One more card under it: the column grows downward.
-	height = 96;
-	await flip();
-	expect(first.at.glides).toEqual([]);
-	// It moved down 52 px: it starts where it was.
-	first.at.top = 52;
-	await flip();
-	expect(first.at.glides).toEqual(["translateY(-52px)"]);
-});

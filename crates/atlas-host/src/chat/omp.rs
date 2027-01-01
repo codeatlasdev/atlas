@@ -8,16 +8,19 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::adapter::{Adapter, Capabilities};
+mod helpers;
+
+use super::adapter::{Adapter, Capabilities, HelperWay};
 use super::aside::{Asked, Told};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
-    Unsupported, delta, diff_counts, kept, message, notice, num, pictures, printed, text,
-    tool_ended, tool_started, write,
+    Answer, Ask, BYPASS, Driver, EDITS, Ended, Held, MANUAL, Message, ModelInfo, Options, Out,
+    Outcome, Outs, Setting, Unsupported, delta, diff_counts, kept, message, model_label, notice,
+    num, pictures, printed, text, tool_ended, tool_started, write,
 };
 use super::menu;
+use super::record::Tell;
 use super::trust::Source;
-use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent};
+use crate::engine_events::{FileDelta, FileOp, RunEvent, is_file};
 
 /// The most bytes a chunked frame is reassembled to (omp's own limit).
 const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -32,6 +35,8 @@ pub(crate) struct Omp {
     calls: HashMap<String, (String, Value, Instant)>,
     #[serde(skip)]
     thinking: Option<(String, Instant)>,
+    #[serde(default)]
+    helpers: helpers::Helpers,
     /// The chunked frame being received: its id, the next index, the bytes so far.
     #[serde(skip)]
     chunk: Option<(String, u64, Vec<u8>)>,
@@ -39,15 +44,34 @@ pub(crate) struct Omp {
     /// The client id of the turn's prompt, and of steers not yet acknowledged.
     prompt: Option<String>,
     steers: Vec<String>,
+    #[serde(default)]
+    held: Held,
+    /// Words given to a helper and not answered: omp's request id to the client id.
+    #[serde(default)]
+    tells: HashMap<String, String>,
+    /// Words given to a helper whose model has not had them, by helper and words ([`to_helper`]).
+    #[serde(default)]
+    unheard: Held,
     setting: HashMap<String, (Setting, String)>,
     /// The side question being answered: its id, and all of it while omp is not ready.
     #[serde(default)]
     aside: Option<String>,
     #[serde(default)]
     aside_waits: Option<Asked>,
+    /// A prober: how many answers are still to come.
+    #[serde(skip)]
+    asking: Option<u8>,
+    /// The rows of its picker, until the models came.
+    #[serde(skip)]
+    picker: Value,
 }
 
 pub(crate) struct OmpAdapter;
+
+/// What [`Omp::unheard`] tells words to a helper by.
+fn to_helper(helper: &str, words: &str) -> String {
+    format!("{helper}\n{words}")
+}
 
 impl Adapter for OmpAdapter {
     fn loads(&self) -> &'static [Source] {
@@ -113,6 +137,7 @@ impl Adapter for OmpAdapter {
             modes: true,
             terminal: true,
             aside: true,
+            helpers: HelperWay::Direct,
         }
     }
 
@@ -133,6 +158,44 @@ impl Adapter for OmpAdapter {
             .map(String::from)
             .to_vec()
     }
+
+    fn prober(&self, folder: PathBuf) -> Box<dyn Driver> {
+        let mut asks = Omp::new(folder);
+        asks.asking = Some(3);
+        Box::new(asks)
+    }
+
+    fn settings_args(&self) -> Option<Vec<String>> {
+        Some(
+            ["config", "get", "tools.approvalMode", "--json"]
+                .map(String::from)
+                .to_vec(),
+        )
+    }
+
+    fn read_settings(&self, printed: &Value, own: &mut Options) {
+        own.mode = match text(&printed["value"]) {
+            "yolo" => Some(BYPASS.into()),
+            "write" => Some(EDITS.into()),
+            "always-ask" | "always-ask-cached" => Some(MANUAL.into()),
+            _ => None,
+        };
+    }
+
+    /// Without one, omp asks what its own settings say: nothing, as it comes. In Bypass hostd says yes to what it asks.
+    fn mode_args(&self, mode: Option<&str>) -> Vec<String> {
+        let asks = match mode {
+            Some(MANUAL) => "always-ask",
+            Some(EDITS) => "write",
+            _ => return Vec::new(),
+        };
+        vec!["--approval-mode".into(), asks.into()]
+    }
+}
+
+fn words(list: &Value) -> Vec<String> {
+    let all = list.as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).map(Into::into).collect()
 }
 
 /// The arguments after the program.
@@ -152,10 +215,39 @@ fn images(m: &Message) -> Vec<Value> {
 
 impl Omp {
     pub(crate) fn new(cwd: PathBuf) -> Self {
-        Self {
+        let mut new = Self {
             cwd,
             ..Self::default()
+        };
+        new.options.modes = [MANUAL, EDITS, BYPASS].map(String::from).to_vec();
+        new
+    }
+
+    /// omp's picker: its models in the order a person sees in the terminal, with the roles given to each.
+    fn ranked(&mut self) {
+        let Some(rows) = self.picker.as_array() else {
+            return;
+        };
+        let at = |id: &str| {
+            rows.iter()
+                .position(|r| id == format!("{}/{}", text(&r["provider"]), text(&r["id"])))
+        };
+        for m in &mut self.options.models {
+            let Some(row) = at(&m.id).map(|i| &rows[i]) else {
+                continue;
+            };
+            m.roles = row["roles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["auto"] != true)
+                .filter_map(|r| r["label"].as_str().map(Into::into))
+                .collect();
+            m.efforts = words(&row["thinking"]);
         }
+        self.options
+            .models
+            .sort_by_key(|m| at(&m.id).unwrap_or(usize::MAX));
     }
 
     fn command(&mut self, out: &mut Outs, mut frame: Value) -> String {
@@ -168,6 +260,12 @@ impl Omp {
 
     fn start(&mut self, out: &mut Outs) {
         self.ready = true;
+        if self.asking.is_some() {
+            self.command(out, json!({"type": "get_state"}));
+            self.command(out, json!({"type": "get_model_picker", "limit": 500}));
+            self.command(out, json!({"type": "get_available_models"}));
+            return;
+        }
         for frame in [
             json!({"type": "negotiate_protocol", "protocolVersion": 2}),
             json!({"type": "get_state"}),
@@ -239,6 +337,9 @@ impl Omp {
         let id = text(&v["id"]);
         let ok = v["success"] == true;
         let data = &v["data"];
+        if let Some(left) = &mut self.asking {
+            *left = left.saturating_sub(1);
+        }
         match text(&v["command"]) {
             "prompt" => {
                 if !ok {
@@ -252,14 +353,34 @@ impl Omp {
             }
             "steer" if !self.steers.is_empty() => {
                 let client = self.steers.remove(0);
-                out.push_back(if ok {
-                    Out::Read(client)
-                } else {
-                    Out::Refused(client)
-                });
+                // Yes only says that omp holds it: its model is given it at `message_start`.
+                if !ok {
+                    self.held.take(|id, _| id == client);
+                    out.push_back(Out::Refused(client));
+                }
+            }
+            // An omp from before it: the turn still ends.
+            "abort_and_restore_queue" if !ok => {
+                self.command(out, json!({"type": "abort"}));
+            }
+            "steer_subagent" => {
+                if let Some(client) = self.tells.remove(id) {
+                    // Yes only says that the helper holds them.
+                    if ok {
+                        out.push_back(Out::Holds(client));
+                    } else {
+                        self.unheard.take(|id, _| id == client);
+                        out.push_back(Out::Refused(client));
+                        self.listen(out);
+                    }
+                }
             }
             "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
             "get_state" if ok => self.state(data, out),
+            "get_model_picker" if ok => {
+                self.picker = data["rows"].clone();
+                self.ranked();
+            }
             "get_available_models" if ok => {
                 self.options.models = data["models"]
                     .as_array()
@@ -267,15 +388,17 @@ impl Omp {
                     .flatten()
                     .map(|m| {
                         let id = format!("{}/{}", text(&m["provider"]), text(&m["id"]));
-                        let label = m["name"].as_str().map_or_else(|| id.clone(), Into::into);
+                        let label = model_label(&id, m["name"].as_str().unwrap_or(&id));
                         ModelInfo {
                             resolved: None,
                             id,
                             label,
-                            efforts: Vec::new(),
+                            efforts: words(&m["thinking"]["efforts"]),
+                            roles: Vec::new(),
                         }
                     })
                     .collect();
+                self.ranked();
                 out.push_back(Out::Options);
             }
             "set_model" | "set_thinking_level" => {
@@ -295,6 +418,33 @@ impl Omp {
         }
     }
 
+    /// A helper's own events come only while it holds words of the person's: they are many.
+    fn helper_event(&mut self, p: &Value, out: &mut Outs) {
+        let (event, message) = (&p["event"], &p["event"]["message"]);
+        if event["type"] != "message_start" || message["role"] != "user" {
+            return;
+        }
+        let said = to_helper(text(&p["id"]), text(&message["content"][0]["text"]));
+        if let Some(client) = self.unheard.take(|_, words| words == said) {
+            out.push_back(Out::Read(client));
+            self.listen(out);
+        }
+    }
+
+    /// Back to the summaries once no helper holds anything.
+    fn listen(&mut self, out: &mut Outs) {
+        if self.unheard.is_empty() {
+            self.subscribe(out, "progress");
+        }
+    }
+
+    fn subscribe(&mut self, out: &mut Outs, level: &str) {
+        self.command(
+            out,
+            json!({"type": "set_subagent_subscription", "level": level}),
+        );
+    }
+
     fn state(&mut self, data: &Value, out: &mut Outs) {
         out.push_back(Out::Session(text(&data["sessionId"]).into()));
         let model = &data["model"];
@@ -306,12 +456,8 @@ impl Omp {
             ));
         }
         self.options.effort = data["thinkingLevel"].as_str().map(Into::into);
-        if let Some(levels) = data["thinkingLevels"].as_array() {
-            self.options.efforts = levels
-                .iter()
-                .filter_map(Value::as_str)
-                .map(Into::into)
-                .collect();
+        if data["thinkingLevels"].is_array() {
+            self.options.efforts = words(&data["thinkingLevels"]);
         }
         out.push_back(Out::Options);
         let usage = &data["contextUsage"];
@@ -351,6 +497,17 @@ impl Omp {
             }
             _ => {}
         }
+    }
+
+    /// A message held for the turn is given to the model. An omp that does not mark it still says its words.
+    fn message_start(&mut self, m: &Value, out: &mut Outs) {
+        if m["role"] != "user" {
+            return;
+        }
+        let marked = m["steering"] == true && m["attribution"] == "user";
+        let said = text(&m["content"][0]["text"]);
+        let read = self.held.take(|_, words| marked || words == said);
+        out.extend(read.map(Out::Read));
     }
 
     fn message_end(v: &Value, out: &mut Outs) {
@@ -416,6 +573,9 @@ impl Omp {
         let Some(path) = details["path"].as_str().or(input["path"].as_str()) else {
             return Vec::new();
         };
+        if !is_file(path) {
+            return Vec::new();
+        }
         match tool {
             "write" => vec![delta(
                 &self.cwd,
@@ -485,27 +645,6 @@ impl Omp {
             raw: v.clone(),
         })));
     }
-
-    fn subagent(v: &Value, out: &mut Outs) {
-        let p = &v["payload"];
-        let state = match text(&p["status"]) {
-            "started" => ItemState::Running,
-            "completed" => ItemState::Done,
-            "aborted" => ItemState::Cancelled,
-            _ => ItemState::Failed,
-        };
-        out.push_back(Out::Event(RunEvent::Child {
-            id: text(&p["id"]).into(),
-            parent: p["parentToolCallId"].as_str().map(Into::into),
-            kind: ChildKind::Subagent,
-            name: text(&p["id"]).into(),
-            title: p["description"].as_str().map(Into::into),
-            agent: p["agent"].as_str().map(Into::into),
-            task: None,
-            state,
-            result: None,
-        }));
-    }
 }
 
 fn labels(options: &Value, details: &Value) -> Value {
@@ -545,10 +684,36 @@ fn reply(raw: &Value, answer: &Answer) -> Value {
         }
         "confirm" => r["confirmed"] = (value() == "yes").into(),
         "ask" => r["answers"] = ask_answers(raw, &answer.answers),
-        "form" => r["data"] = answer.answers.clone().into(),
+        "form" => r["data"] = form_data(text(&raw["html"]), &answer.answers),
         _ => r["value"] = value(),
     }
     r
+}
+
+/// A form's fields by name. The app answers each with a list; a field of one value takes it alone (omp refuses the
+/// list), a checkbox and a `<select multiple>` keep theirs.
+fn form_data(html: &str, answers: &Map<String, Value>) -> Value {
+    let many = |name: &str| {
+        let named = format!("name=\"{name}\"");
+        html.split('<')
+            .filter_map(|tag| tag.split('>').next())
+            .filter(|tag| tag.contains(&named))
+            .any(|tag| {
+                tag.contains("type=\"checkbox\"")
+                    || (tag.starts_with("select") && tag.contains(" multiple"))
+            })
+    };
+    answers
+        .iter()
+        .map(|(name, v)| {
+            let one = match v {
+                Value::Array(l) if l.len() == 1 && !many(name) => l[0].clone(),
+                other => other.clone(),
+            };
+            (name.clone(), one)
+        })
+        .collect::<Map<_, _>>()
+        .into()
 }
 
 /// `ask`: one entry per question, in order; a text that is no option is the free text.
@@ -585,6 +750,7 @@ impl Driver for Omp {
             "rpc_chunk" => self.chunk(v, out),
             "response" => self.response(v, out),
             "message_update" => self.update(v, out),
+            "message_start" => self.message_start(&v["message"], out),
             "message_end" => Self::message_end(v, out),
             "tool_execution_start" => {
                 let (id, tool, input) = (text(&v["toolCallId"]), text(&v["toolName"]), &v["args"]);
@@ -614,7 +780,19 @@ impl Driver for Omp {
                 out.push_back(Out::Options);
             }
             "extension_ui_request" => self.dialog(v, out),
-            "subagent_lifecycle" => Self::subagent(v, out),
+            "subagent_lifecycle" => {
+                let p = &v["payload"];
+                self.helpers.lifecycle(p, out);
+                if p["status"] != "started" {
+                    let gone = to_helper(text(&p["id"]), "");
+                    while let Some(client) = self.unheard.take(|_, w| w.starts_with(&gone)) {
+                        out.push_back(Out::Unheard(client));
+                        self.listen(out);
+                    }
+                }
+            }
+            "subagent_event" => self.helper_event(&v["payload"], out),
+            "subagent_progress" => self.helpers.progress(&v["payload"], out),
             "prompt_result" => {
                 out.push_back(Out::Turn(match text(&v["status"]) {
                     "completed" => Outcome::Done,
@@ -662,10 +840,24 @@ impl Driver for Omp {
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         self.steers.push(m.client_id.clone());
         let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
+        self.held.add(&m.client_id, words.clone());
         self.command(
             out,
             json!({"type": "steer", "message": words, "images": images(m)}),
         );
+        Ok(())
+    }
+
+    fn tell(&mut self, tell: &Tell, out: &mut Outs) -> Result<(), Unsupported> {
+        // Asked for first: it is the only frame that says the helper's model got them.
+        self.subscribe(out, "events");
+        self.unheard
+            .add(&tell.client_id, to_helper(&tell.helper, &tell.text));
+        let id = self.command(
+            out,
+            json!({"type": "steer_subagent", "subagentId": tell.helper, "message": tell.text}),
+        );
+        self.tells.insert(id, tell.client_id.clone());
         Ok(())
     }
 
@@ -674,7 +866,15 @@ impl Driver for Omp {
             out.push_back(Out::Turn(Outcome::Stopped));
             return;
         }
-        self.command(out, json!({"type": "abort"}));
+        // A plain abort leaves omp what it holds of the person's, and it starts a turn with it at once. Taken back, it
+        // waits in the queue.
+        let held = !self.held.is_empty();
+        let kind = if held {
+            "abort_and_restore_queue"
+        } else {
+            "abort"
+        };
+        self.command(out, json!({ "type": kind }));
     }
 
     fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {
@@ -706,7 +906,7 @@ impl Driver for Omp {
                 json!({"type": "set_model", "provider": provider, "modelId": model})
             }
             Setting::Effort => json!({"type": "set_thinking_level", "level": value}),
-            // hostd answers what omp asks (`Inner::ask`): omp has nothing to be told.
+            // Taken at its start ([`OmpAdapter::mode_args`]); in Bypass hostd answers what it asks (`Inner::ask`).
             Setting::Mode => return Ok(()),
         };
         let id = self.command(out, frame);
@@ -718,6 +918,10 @@ impl Driver for Omp {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn told(&self) -> bool {
+        self.asking == Some(0)
     }
 
     fn expect(&mut self, commands: Vec<menu::CommandInfo>) {

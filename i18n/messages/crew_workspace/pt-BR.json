@@ -152,7 +152,7 @@
 	"crew_workspace_ssh_include_host": "Inclua um hostname ou endereço IP",
 	"crew_workspace_ssh_include_user": "Inclua um usuário, por exemplo ubuntu@my-server.com",
 	"crew_workspace_ssh_ipv6_port": "Depois de um endereço IPv6, adicione a porta como :port, por exemplo user@[::1]:2222.",
-	"crew_workspace_status_idle": "Ocioso",
+	"crew_workspace_status_idle": "Livre",
 	"crew_workspace_status_offline": "Offline",
 	"crew_workspace_status_working": "trabalhando…",
 	"crew_workspace_usage_sparkline_label": "Uso de tokens nos últimos 14 dias",

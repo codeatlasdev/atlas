@@ -22,7 +22,8 @@ readline
   .createInterface({ input: process.stdin })
   .on("line", (l) => {
     fs.appendFileSync(`${dir}/in.log`, `${l}\n`);
-    queue.push(JSON.parse(l));
+    // opencode is given its words as they are, not a frame.
+    if (l.startsWith("{")) queue.push(JSON.parse(l));
     wake?.();
   })
   .on("close", () => {

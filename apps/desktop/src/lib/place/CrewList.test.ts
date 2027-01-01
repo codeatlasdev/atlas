@@ -114,12 +114,12 @@ test("two crew servers: the groups come first, each naming its server, and the r
 	];
 	const target = await render();
 
-	expect(texts(target, ".group-name")).toEqual(["Alpha", "Beta", "Alpha"]);
+	expect(texts(target, ".server-folder .name")).toEqual(["Alpha", "Beta", "Alpha"]);
 	expect(texts(target, ".group-server")).toEqual(["box one", "box one", "box two"]);
 	// Beta has nobody: it says so rather than vanish.
 	expect(texts(target, ".group-empty")).toHaveLength(1);
 	// The server headers that remain are for the crewmates of no group.
-	expect(texts(target, ".host-hd:not(.group-hd)")).toEqual(["box one", "box two"]);
+	expect(texts(target, ".host-hd")).toEqual(["box one", "box two"]);
 	const text = target.textContent;
 	for (const name of ["Aria", "Bo", "Cy", "Dee", "Eli"]) expect(text).toContain(name);
 	// Aria is the hero (first crewmate), then the list: Bo under Alpha of box one, Cy under box one's own section.
@@ -133,7 +133,7 @@ test("a server with no groups looks as it does today: no group header, the host 
 		{ key: "ssh:one", name: "box one", ok: true, crewmates: [loose("Cy", "c1"), loose("Di", "d1")] },
 	];
 	const target = await render();
-	expect(texts(target, ".group-name")).toEqual([]);
+	expect(texts(target, ".server-folder .name")).toEqual([]);
 	expect(texts(target, ".host-hd")).toEqual([]);
 	expect(target.textContent).toContain("Cy");
 
@@ -143,7 +143,7 @@ test("a server with no groups looks as it does today: no group header, the host 
 	];
 	await tick();
 	flushSync();
-	expect(texts(target, ".group-hd")).toEqual([]);
+	expect(texts(target, ".server-folder")).toEqual([]);
 	expect(texts(target, ".host-hd")).toEqual(["box one", "box two"]);
 });
 
@@ -169,8 +169,8 @@ test("a paused group says so in its header and offers Resume; an active one offe
 	];
 	const target = await render();
 	// The two paused groups wear the tag (Alpha of each box), the active Beta does not.
-	expect(texts(target, ".group-hd .status-tag")).toEqual(["Paused", "Paused"]);
-	expect(target.querySelectorAll(".group-hd")[0].dataset.status).toBe("paused");
+	expect(texts(target, ".server-folder .status-tag")).toEqual(["Paused", "Paused"]);
+	expect(target.querySelectorAll(".server-folder")[0].dataset.status).toBe("paused");
 	// The actions of a group live in its "…" menu (never four icons on every header). box one: Alpha (paused) resumes, Beta
 	// (active) pauses; the old box has no pause capability, so its group has no menu at all.
 	const mores = [...target.querySelectorAll(".group-more")];
@@ -216,7 +216,7 @@ test("a paused crewmate inside a group wears the Paused chip and its menu offers
 	];
 	const target = await render();
 	const bo = rowOf(target, "Bo");
-	expect(texts(target, ".group-name")).toContain("Alpha");
+	expect(texts(target, ".server-folder .name")).toContain("Alpha");
 	expect(bo.querySelector(".presence-chip").textContent.trim()).toBe("Paused");
 	bo.querySelector(".crewmate-more").click();
 	await settle();

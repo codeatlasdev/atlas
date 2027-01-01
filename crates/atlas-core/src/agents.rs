@@ -55,6 +55,10 @@ pub struct AgentDef {
     /// keeps the live wait.
     #[serde(default)]
     pub suspend: bool,
+    /// Its hooks report as soon as it starts (omp, claude `SessionStart`), so one of it that reported nothing is still
+    /// starting or waits for a sign-in. The others report from their first prompt.
+    #[serde(default)]
+    pub reports_at_start: bool,
     /// How a headless crewmate of this agent carries on a conversation another running task holds (`session: continue`,
     /// `crew::runner::session`): `flag`, in a copy the CLI makes when asked (claude `--fork-session`, opencode `--fork`); `own`,
     /// the CLI copies it by itself when the session is open in another process (omp, measured); `None`: it cannot, so the
@@ -197,6 +201,20 @@ pub fn agent_markers() -> impl Iterator<Item = &'static str> {
 /// Whether an agent runs this process. `env`: the value of a variable, when it is set.
 pub fn inside_agent(env: impl Fn(&str) -> Option<String>) -> bool {
     agent_markers().any(|k| env(k).is_some_and(|v| !v.is_empty()))
+}
+
+/// Takes the markers of whoever runs the tests out of this process, so the suite's clients, and every command it starts,
+/// are the person's. An agent runs these suites as well as a person does: without this, hostd refuses its tests what it
+/// refuses an agent. A test about an agent sets its marker itself.
+///
+/// # Safety
+/// Only from a `ctor`: no other thread may run.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub unsafe fn run_suite_as_a_person() {
+    for marker in agent_markers() {
+        // SAFETY: the caller is the only thread.
+        unsafe { std::env::remove_var(marker) };
+    }
 }
 
 /// Whether `home` is the `HOME` of an instance an agent started for its own tests (`atlas desktop --agent`):

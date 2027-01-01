@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "chat_file_added": "80270e39ab5a",
+    "chat_file_attach": "1673cc0899bb",
+    "chat_file_carried": "45a84dfb4817",
+    "chat_file_deleted": "67a0d0c07440",
+    "chat_file_drop": "72e466f8c1bc",
+    "chat_file_drop_hint": "78fae23332aa",
+    "chat_file_elsewhere": "882f297c29bf",
+    "chat_file_empty": "d9ad47650cf5",
+    "chat_file_not_picture": "96d6521a7c00",
+    "chat_file_only_pictures": "7e5654f0ae93",
+    "chat_file_open": "916d34bf6856",
+    "chat_file_preview": "61fd37f75179",
+    "chat_file_remove": "9a8bd0b7e67b",
+    "chat_file_renamed": "b88c871e7df4",
+    "chat_file_too_big": "acab451bee17",
+    "chat_file_too_many": "185ed36b727e"
+  }
+}

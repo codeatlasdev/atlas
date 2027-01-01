@@ -49,7 +49,7 @@ test("a group is only said when the role lacks all of it; the rest are said one 
 
 test("what a role can do keeps the abilities one by one, in hostd's order, without jargon", () => {
 	expect(canSentence(role("operator"))).toBe(
-		"see crewmates, tasks and the audit, start and cancel tasks, answer cards and approvals, switch a crewmate between Ask and Edits",
+		"see crewmates, tasks and the audit, start and cancel tasks, answer cards and approvals, switch a crewmate between asking and editing without asking",
 	);
 	for (const id of table.abilities.map((a) => a.id)) expect(memberAbility(id)).not.toMatch(JARGON);
 });

@@ -6,7 +6,14 @@
 import { roleKeyOf } from "#lib/crew/crewSetup.ts";
 import { m } from "#lib/i18n/m.ts";
 
-export function startersFor(role: string, project: string | null): string[] {
+export function startersFor(role: string, project: string | null, fromChat = false): string[] {
+	// Its role is how the person wants it to work, not a job to begin: what there is to do is in that chat.
+	if (fromChat)
+		return [
+			m.crew_conv_starter_go_on(),
+			...(project ? [m.crew_conv_starter_explain({ project })] : []),
+			m.crew_conv_starter_can_do(),
+		];
 	// A job in the person's own words ("Revisar os PRs do atlas") is the first thing to offer: it is what it is for.
 	const own = role.trim();
 	if (own && roleKeyOf(own) === "other") {

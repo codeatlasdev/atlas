@@ -240,7 +240,8 @@ describe("prepare", () => {
 		w.note("splits");
 		expect(w.run("plan").json).toMatchObject({ action: "prepare", version: first.version, replaces: first.commit });
 		const second = w.run("prepare").json;
-		expect(w.run("replace-draft", `v${second.version}`, second.commit).code).toBe(0);
+		const replaced = w.run("replace-draft", `v${second.version}`, second.commit);
+		expect(replaced.code, replaced.stderr).toBe(0);
 		expect(w.state().releases.filter((r) => r.draft)).toEqual([]);
 		expect(w.git("ls-remote", "--heads", "origin", "release-candidate/*").split("\n")).toEqual([`${second.commit}\trefs/heads/${second.branch}`]);
 	});

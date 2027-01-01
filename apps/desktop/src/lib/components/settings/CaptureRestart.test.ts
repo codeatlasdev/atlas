@@ -23,7 +23,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../../test/uiKit.ts")).useRealKit("Button");
+await (await import("../../../../test/uiKit.ts")).useRealKit("Button", "StatusChip");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: CaptureSettings } = await import("./CaptureSettings.svelte");
 

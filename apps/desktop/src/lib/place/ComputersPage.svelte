@@ -5,11 +5,12 @@
 	 */
 	import { onMount } from "svelte";
 	import { Laptop, Server, Plug, Plus } from "@lucide/svelte";
-	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
+	import { DropdownMenu, DropdownMenuItem, IconButton } from "@codeatlasdev/ui";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import ServerCard from "#lib/computers/ServerCard.svelte";
 	import { followHosts, loadHosts } from "#lib/computers/sshHosts.svelte.ts";
 	import ServerConnect from "#lib/place/ServerConnect.svelte";
+	import Grow from "#lib/place/Grow.svelte";
 	import MyComputers, { page as mine } from "#lib/place/MyComputers.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
@@ -48,10 +49,9 @@
 		{#snippet end()}
 			<DropdownMenu align="end">
 				{#snippet triggerChild(props)}
-					<Button {...props} size="sm">
-						{#snippet leading()}<Plus size={14} />{/snippet}
-						{m.common_action_add()}
-					</Button>
+					<IconButton {...props} variant="ghost" size="sm" aria-label={m.common_action_add()}>
+						<Plus size={16} />
+					</IconButton>
 				{/snippet}
 				<DropdownMenuItem onclick={() => (mine.addOpen = true)}>
 					{#snippet icon()}<Laptop size={13} />{/snippet}
@@ -83,6 +83,7 @@
 					{/if}
 				{/snippet}
 			</MyComputers>
+			<Grow servers={servers.length} />
 		</div>
 	</div>
 </section>
@@ -101,12 +102,12 @@
 		overflow-y: auto;
 		/* A scrollbar that takes room (a mouse) never pushes the page aside when the lists arrive. */
 		scrollbar-gutter: stable;
-		padding: 16px 24px 32px;
+		padding: 12px 16px 24px;
 	}
 	.column {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 12px;
 		max-width: 848px;
 		margin-inline: auto;
 	}

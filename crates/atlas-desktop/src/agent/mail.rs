@@ -17,13 +17,19 @@ pub async fn agent_names(hub: Hub<'_>) -> Result<Value, HostFail> {
     Ok(v["agents"].take())
 }
 
-/// Messages, newest last, 100 at most; `who`: of one agent; `before`: older than this time (ms).
+/// Messages, newest last, 100 at most; `who`: of one agent; `before`: older than this time (ms). Reading the list is
+/// what says an answer to the person was delivered; `seen`: the ids of those that were on screen, which are read.
 #[tauri::command]
 pub async fn agent_mail(
     hub: Hub<'_>,
     who: Option<String>,
     before: Option<u64>,
+    seen: Option<Vec<String>>,
 ) -> Result<Value, HostFail> {
+    for id in seen.into_iter().flatten() {
+        hub.call_coded("mail_state", json!({"id": id, "take": true}))
+            .await?;
+    }
     let args = json!({"who": who, "before": before});
     let mut v = hub.call_coded("mail_list", args).await?;
     Ok(v["messages"].take())

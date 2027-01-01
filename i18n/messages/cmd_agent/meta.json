@@ -11,6 +11,8 @@
 	"cmd_agent_crew_on": {
 		"description": "`atlas agent` output: crew on"
 	},
+	"cmd_agent_err_crew_closed": "atlas channel: a crewmate may not wake a local agent.",
+	"cmd_agent_err_elsewhere": "atlas agent stop: refused for an agent of another computer.",
 	"cmd_agent_err_empty": {
 		"description": "`atlas agent` output: err empty"
 	},
@@ -35,6 +37,7 @@
 	"cmd_agent_err_no_message": {
 		"description": "`atlas agent` output: err no message"
 	},
+	"cmd_agent_err_not_your_helper": "atlas agent stop: refused to an agent.",
 	"cmd_agent_err_own": {
 		"description": "`atlas agent` output: err own"
 	},
@@ -53,6 +56,7 @@
 	"cmd_agent_err_repeated": {
 		"description": "`atlas agent` output: err repeated"
 	},
+	"cmd_agent_err_sandbox": "CLI refusal inside an engine's command sandbox",
 	"cmd_agent_err_too_long": {
 		"description": "`atlas agent` output: err too long"
 	},
@@ -74,6 +78,7 @@
 	"cmd_agent_inbox_empty": {
 		"description": "`atlas agent` output: inbox empty"
 	},
+	"cmd_agent_left_out": "after starting a helper in a new worktree",
 	"cmd_agent_msg_answered": {
 		"description": "`atlas agent` output: msg answered"
 	},
@@ -92,15 +97,19 @@
 	"cmd_agent_msg_waiting": {
 		"description": "`atlas agent` output: msg waiting"
 	},
+	"cmd_agent_needs_approval": "atlas agent ls: what a waiting agent waits for",
+	"cmd_agent_needs_question": "atlas agent ls: what a waiting agent waits for",
 	"cmd_agent_none": {
 		"description": "`atlas agent` output: none"
 	},
+	"cmd_agent_nothing_to_stop": "atlas agent stop: there was no turn.",
 	"cmd_agent_quiet_off": {
 		"description": "`atlas agent` output: quiet off"
 	},
 	"cmd_agent_quiet_on": {
 		"description": "`atlas agent` output: quiet on"
 	},
+	"cmd_agent_roles_none": "atlas agent roles with none",
 	"cmd_agent_said_nothing": {
 		"description": "`atlas agent` output: said nothing"
 	},
@@ -128,6 +137,7 @@
 	"cmd_agent_server_unreachable": {
 		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
 	},
+	"cmd_agent_started": "atlas agent start: Started {agent}",
 	"cmd_agent_state_ended": {
 		"description": "`atlas agent` output: state ended"
 	},
@@ -146,18 +156,26 @@
 	"cmd_agent_state_working": {
 		"description": "`atlas agent` output: state working"
 	},
+	"cmd_agent_stopped": "atlas agent stop: done.",
+	"cmd_agent_why_away": "Why a message waits",
 	"cmd_agent_why_busy": {
 		"description": "`atlas agent` output: why busy"
 	},
+	"cmd_agent_why_cancelled": "Why a message was not answered",
 	"cmd_agent_why_draft": {
 		"description": "`atlas agent` output: why draft"
 	},
 	"cmd_agent_why_ended": {
 		"description": "`atlas agent` output: why ended"
 	},
+	"cmd_agent_why_engine": "Why a message was not delivered",
+	"cmd_agent_why_failed": "Why a message was not answered",
 	"cmd_agent_why_limit": {
 		"description": "`atlas agent` output: why limit"
 	},
+	"cmd_agent_why_members": "Why a message was refused",
+	"cmd_agent_why_more_power": "Why a message to an agent was refused",
+	"cmd_agent_why_paused": "Why a message waits",
 	"cmd_agent_why_permission": {
 		"description": "`atlas agent` output: why permission"
 	},
@@ -167,6 +185,9 @@
 	"cmd_agent_why_repeat": {
 		"description": "`atlas agent` output: why repeat"
 	},
+	"cmd_agent_why_silent": "Why a message waits",
+	"cmd_agent_why_taken": "Why a message waits",
+	"cmd_agent_why_unknown": "State of a message whose send has no known result",
 	"cmd_agent_you": {
 		"description": "`atlas agent` output: you"
 	}

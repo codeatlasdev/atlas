@@ -63,6 +63,32 @@ String hostRefusalText(
       return l.mobile_agents_error_session_unreadable;
     case 'agent.busy':
       return l.mobile_agents_error_busy;
+    case 'chat.engine_missing' || 'chat.unknown_engine':
+      return l.mobile_chat_error_engine_missing;
+    case 'chat.unknown_conversation' || 'chat.bad_session':
+      return l.mobile_chat_error_gone;
+    case 'chat.released' || 'chat.session_in_terminal':
+      return l.mobile_chat_error_released;
+    case 'chat.busy':
+      return l.mobile_chat_error_busy;
+    case 'chat.unsupported':
+      return l.mobile_chat_error_unsupported;
+    case 'chat.ask_gone':
+      return l.mobile_chat_error_ask_gone;
+    case 'chat.not_queued':
+      return l.mobile_chat_error_not_queued;
+    case 'chat.helper_gone':
+      return l.mobile_chat_error_helper_gone;
+    case 'chat.store_failed':
+      return l.mobile_chat_error_store;
+    case 'chat.too_many':
+      return l.mobile_chat_error_too_many;
+    case 'chat.bad_upload' || 'chat.picture_gone':
+      return l.mobile_chat_error_upload;
+    case 'chat.folder_not_trusted':
+      return l.mobile_chat_error_untrusted;
+    case 'chat.upgrading':
+      return l.mobile_chat_error_updating;
     case null:
       // An older hostd: the code is the text.
       if (error.text == 'forbidden') {

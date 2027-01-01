@@ -69,6 +69,7 @@
       "ev": "crew_run",
       "event": {
         "agent": "general-purpose",
+        "brief": "SUBWORK: read a.txt",
         "id": "toolu_main_0",
         "kind": "subagent",
         "name": "general-purpose",
@@ -130,6 +131,7 @@
       "ev": "crew_run",
       "event": {
         "agent": "general-purpose",
+        "brief": "SUBWORK: read a.txt",
         "id": "toolu_main_0",
         "kind": "subagent",
         "name": "general-purpose",

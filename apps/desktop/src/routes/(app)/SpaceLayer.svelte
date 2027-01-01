@@ -63,12 +63,6 @@
 		isolation: isolate;
 	}
 	/* Only with the native-view engine on (`html.ground-holes`, app.css): the card paint, carved at each slot. */
-	.ground {
-		display: none;
-		position: absolute;
-		inset: 0;
-		z-index: -1;
-	}
 	:global(html.ground-holes) .ground {
 		display: block;
 		background:

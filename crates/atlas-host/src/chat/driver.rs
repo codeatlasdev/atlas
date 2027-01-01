@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::aside::{Asked, Told};
 use super::menu::CommandInfo;
+use super::record::Tell;
 use super::servers::Server;
 use crate::engine_events::summarize;
 use crate::engine_events::{FileDelta, FileOp, RunEvent};
@@ -49,6 +50,26 @@ impl Message {
             Some(about) => format!("{said}\n\n{about}"),
             None => said.into(),
         }
+    }
+}
+
+/// What was given to the running turn and its model has not read yet: each message's client id and its words, in order.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Held(Vec<(String, String)>);
+
+impl Held {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn add(&mut self, client: &str, words: String) {
+        self.0.push((client.into(), words));
+    }
+
+    /// The first one `is` is true of (by client id and words) is held no more.
+    pub(crate) fn take(&mut self, is: impl Fn(&str, &str) -> bool) -> Option<String> {
+        let at = self.0.iter().position(|(id, words)| is(id, words))?;
+        Some(self.0.remove(at).0)
     }
 }
 
@@ -115,6 +136,8 @@ pub(crate) enum Outcome {
 pub(crate) enum Out {
     /// One frame for the engine's stdin.
     Write(Value),
+    /// All a process of one turn is given on its stdin, as it is: the end of its input follows.
+    Words(String),
     Event(RunEvent),
     /// An event and the input or output of its call (the person's own files: never on a crew wire).
     Detail(RunEvent, Value),
@@ -145,6 +168,10 @@ pub(crate) enum Out {
     Read(String),
     /// The engine would not add the message with this client id to the turn.
     Refused(String),
+    /// The engine has a helper's words with this client id; the helper's model has not been given them.
+    Holds(String),
+    /// The helper ended and nobody knows whether its model was given the words with this client id.
+    Unheard(String),
     Ask(Box<Ask>),
     /// The engine withdrew a card.
     AskGone(String),
@@ -165,6 +192,28 @@ pub(crate) struct ModelInfo {
     pub resolved: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// What the person uses it for, where the engine has roles (omp's `smol`, `plan`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+}
+
+/// The name of the model `id` for an engine that builds its own (`said`) from the id: "Claude Opus 5.6".
+pub(crate) fn model_label(id: &str, said: &str) -> String {
+    let tail = id.rsplit('/').next().unwrap_or_default();
+    let read = || {
+        let (family, version) = tail.strip_prefix("claude-")?.split_once('-')?;
+        let mut parts: Vec<&str> = version.split(['-', '.']).collect();
+        // The day it was made.
+        if parts.len() > 1 && parts.last().is_some_and(|p| p.len() == 8) {
+            parts.pop();
+        }
+        let number = |p: &&str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        let mut family = family.chars();
+        let first = family.next()?.to_ascii_uppercase();
+        (parts.len() <= 2 && parts.iter().all(number))
+            .then(|| format!("Claude {first}{} {}", family.as_str(), parts.join(".")))
+    };
+    read().unwrap_or_else(|| said.into())
 }
 
 /// Only what the engine reports: an empty list means the client shows no pill.
@@ -200,8 +249,10 @@ impl Options {
 /// The mode in which no action waits for the person: hostd says yes to every permission the engine asks for
 /// (`session::Inner::ask`). Named as claude names it, the engine whose modes a client already knows.
 pub(crate) const BYPASS: &str = "bypassPermissions";
-/// The mode in which the engine asks as it does in its terminal.
+/// The mode in which the engine asks before it acts.
 pub(crate) const MANUAL: &str = "manual";
+/// The mode that edits the project's files without asking.
+pub(crate) const EDITS: &str = "acceptEdits";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Setting {
@@ -230,6 +281,10 @@ pub(crate) trait Driver: Send {
     fn steer(&mut self, _message: &Message, _out: &mut Outs) -> Result<(), Unsupported> {
         Err(Unsupported)
     }
+    /// Give words to one helper: taken or refused is an [`Out::Read`] or [`Out::Refused`] of its client id.
+    fn tell(&mut self, _tell: &Tell, _out: &mut Outs) -> Result<(), Unsupported> {
+        Err(Unsupported)
+    }
     fn interrupt(&mut self, out: &mut Outs);
     /// Have a question answered beside the turn ([`super::aside`]): one at a time, each ended by an [`Out::Aside`].
     fn aside(&mut self, _asked: &Asked, _out: &mut Outs) -> Result<(), Unsupported> {
@@ -244,6 +299,10 @@ pub(crate) trait Driver: Send {
         Err(Unsupported)
     }
     fn options(&self) -> &Options;
+    /// A driver that only asks ([`super::adapter::Adapter::prober`]) has every answer it waited for.
+    fn told(&self) -> bool {
+        !self.options().models.is_empty()
+    }
     /// The commands known before the engine says its own.
     fn expect(&mut self, _commands: Vec<CommandInfo>) {}
     /// Somebody looks at the list: ask again what was still starting when it was last said.
@@ -253,6 +312,15 @@ pub(crate) trait Driver: Send {
     /// A new driver of the same chat goes on from [`Driver::snapshot`].
     #[cfg_attr(windows, allow(dead_code))]
     fn restore(&mut self, state: Value);
+    /// What the next process is told by its environment, over the person's.
+    fn turn_env(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// It works once its input ends after the message ([`Out::Words`]).
+    #[cfg_attr(windows, allow(dead_code))]
+    fn input_ends(&self) -> bool {
+        false
+    }
     /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
     /// stays and reads its stdin.
     fn turn_args(&mut self, _message: &Message) -> Option<Vec<String>> {

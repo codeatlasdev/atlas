@@ -144,6 +144,7 @@ List<(StepKind, int)> countsOf(Iterable<ToolRow> calls) {
   for (final c in calls) {
     if (c.status == ToolStatus.failed) continue;
     for (final f in c.files) {
+      if (!isFilePath(f.path)) continue;
       paths.add(f.path);
       added += f.added ?? 0;
       removed += f.removed ?? 0;

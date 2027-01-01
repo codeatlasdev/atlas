@@ -51,16 +51,22 @@ export interface Trust {
 }
 
 export interface Sent {
+	/** Who it went to, where that is not everyone. */
+	to?: string;
 	text: string;
 	/** Who wrote it, when more than one person can. */
 	author?: string;
 	at?: number;
 	/** The pictures sent with it. */
 	images?: PictureRef[];
+	/** The names of the other files whose contents went with it. */
+	files?: string[];
 	/** Delivery, for a message the engine has not taken yet. `read` is not shown. */
 	state?: "sending" | "queued" | "read" | "failed" | "unknown" | "waiting_trust";
 	/** The turn's live line already says it waits: the bubble does not say it again. */
 	quiet?: boolean;
+	/** How far the newest message got while nothing answers it: with hostd (`sent`), or with the engine (`got`). */
+	receipt?: "sent" | "got";
 	error?: string;
 }
 
@@ -120,7 +126,8 @@ export interface FileTotal {
 }
 
 export type Block =
-	| { kind: "sent"; key: string; sent: Sent }
+	/** `joined`: said while the turn ran, and part of it. */
+	| { kind: "sent"; key: string; sent: Sent; joined?: true }
 	| { kind: "message"; key: string; item: MessageItem }
 	| {
 			kind: "group";
@@ -146,7 +153,14 @@ export type Block =
 	| { kind: "fold"; key: string; steps: number; ms?: number; blocks: Block[] }
 	| { kind: "child"; key: string; item: ChildItem; now?: ToolItem; said?: string }
 	| { kind: "approval"; key: string; item: ApprovalItem; subject?: string }
-	| { kind: "question"; key: string; ask: Question; open: boolean; cut?: boolean; unanswered?: boolean }
+	| {
+			kind: "question";
+			key: string;
+			ask: Question;
+			open: boolean;
+			cut?: boolean;
+			unanswered?: boolean;
+	  }
 	| { kind: "notice"; key: string; item: NoticeItem }
 	| { kind: "plan"; key: string; items: PlanItem[] }
 	| {
@@ -165,15 +179,31 @@ export type Block =
 	| { kind: "error"; key: string; error: NonNullable<TurnInput["error"]> };
 
 export type Header =
-	{ state: "working"; since?: number } | { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
+	| { state: "working"; since?: number }
+	| { state: "away" }
+	| { state: "worked" | "stopped" | "failed" | "cut"; ms?: number };
 
 /** `files`: what the turn changed so far. */
 export type Live = { files?: FileTotal } & (
 	| { kind: "needs"; what: "approval" | "question" | "card"; since?: number }
 	| { kind: "stopping" }
 	| { kind: "offline" }
-	| { kind: "waiting"; code: string; since?: number; after?: string; who?: string[]; place?: number }
-	| { kind: "retrying"; why: string; attempt: number; max: number; retryAt: number; resetsAt?: number }
+	| {
+			kind: "waiting";
+			code: string;
+			since?: number;
+			after?: string;
+			who?: string[];
+			place?: number;
+	  }
+	| {
+			kind: "retrying";
+			why: string;
+			attempt: number;
+			max: number;
+			retryAt: number;
+			resetsAt?: number;
+	  }
 	| { kind: "compacting"; since?: number }
 	/** `calls`: every call running at once, the newest first. */
 	| { kind: "call"; call: ToolItem; calls: ToolItem[]; since: number }
@@ -216,6 +246,8 @@ export function filesOf(calls: Iterable<ToolItem>): FileDelta[] {
 	for (const call of calls) {
 		if (call.status === "failed") continue;
 		for (const f of call.files) {
+			// A note to another agent or a page of the engine's own is no file (`agent://Name`).
+			if (/^(?!file:)[a-z][a-z0-9+.-]*:\/\//i.test(f.path)) continue;
 			const held = by.get(f.path);
 			if (!held) {
 				by.set(f.path, { ...f });
@@ -237,21 +269,19 @@ const totalOf = (files: FileDelta[]): FileTotal => ({
 });
 
 /**
- * The pictures of a running step, or with no step and nothing done after them in a running turn; and the last one looked
- * at, which stays large until the turn settles.
+ * The pictures of a running step, and the ones nothing was done after yet. Once the agent goes on they are small, on the
+ * line of their step: the thread is for what happens now, and the newest one stays over the message box (`Assets`).
  */
 function onStage(items: readonly Item[], live: boolean): Set<PictureItem> {
 	/** The newest first. */
 	const out = new Set<PictureItem>();
 	if (!live) return out;
 	const running = new Set(items.filter((i) => i.kind === "tool" && i.status === "running").map((i) => i.id));
-	const newest = items.findLast((i) => i.kind === "picture");
-	if (newest) out.add(newest);
 	let trailing = true;
 	for (let i = items.length - 1; i >= 0; i--) {
 		const item = items[i]!;
 		if (item.kind === "picture") {
-			if (item.callId ? running.has(item.callId) : trailing) out.add(item);
+			if (trailing || (item.callId && running.has(item.callId))) out.add(item);
 		} else if (item.kind === "message" || item.kind === "tool") trailing = false;
 	}
 	return out;
@@ -291,6 +321,19 @@ function refusedCalls(items: readonly Item[]) {
 function approvalBlock(item: ApprovalItem, items: readonly Item[]): Block {
 	const subject = heldCall(items, item.tool, item.ord, item.callId)?.summary;
 	return { kind: "approval", key: `a:${item.id}`, item, ...(subject ? { subject } : {}) };
+}
+
+/** The message with its delivery, and its receipt only while it is news: a turn that did something, or is over, shows that it was read. */
+function deliveredOf(
+	said: Sent,
+	input: TurnInput,
+	items: readonly Item[],
+	header: Header | undefined,
+	o: ViewOptions,
+): Sent {
+	const { receipt, ...sent } = deliveryOf(said, input, items);
+	const working = header?.state === "working" && !o.offline;
+	return receipt && working && !items.length && !sent.state ? { ...sent, receipt } : sent;
 }
 
 /** What the turn itself proves about its message: an answer or a call says it was read; a folder not trusted holds it. */
@@ -417,6 +460,12 @@ function surveyOf(items: readonly Item[], staged: ReadonlySet<Item>, compared: P
 	return { now, said, stage, byCall };
 }
 
+/** The helpers of a turn, and the calls that started them: an engine may name a helper apart from its call. */
+function helpersOf(items: readonly Item[]) {
+	const kids = items.filter((i) => i.kind === "child");
+	return { children: new Set(kids.map((i) => i.id)), spawned: new Set(kids.map((i) => i.parent)) };
+}
+
 /** The items of a turn as blocks, in order. Words are never inside a group; what needs a person breaks one. */
 function blocksOf(
 	items: readonly Item[],
@@ -426,7 +475,7 @@ function blocksOf(
 ): Block[] {
 	const over = isSettled(phase);
 	const live = phase !== undefined && !over;
-	const children = new Set(items.filter((i) => i.kind === "child").map((i) => i.id));
+	const { children, spawned } = helpersOf(items);
 	const inChild = (i: Item) => i.parent !== undefined && children.has(i.parent);
 	const planned = items.some((i) => i.kind === "plan");
 	const staged = onStage(items, live);
@@ -461,7 +510,13 @@ function blocksOf(
 		if (inChild(i) || refused.has(i)) continue;
 		if (i.kind === "tool") {
 			// A running call is the live row's; the call that spawned a child is the child's row.
-			if (i.status === "running" || children.has(i.callId) || (planned && isPlanTool(i.tool))) continue;
+			if (
+				i.status === "running" ||
+				children.has(i.callId) ||
+				spawned.has(i.callId) ||
+				(planned && isPlanTool(i.tool))
+			)
+				continue;
 			// In a turn that settled well the steps fold, but what failed stays in sight on its own.
 			if (folding && i.status === "failed") out.push(withPictures({ kind: "call", key: i.id, call: i }, [i]));
 			else run.push(i);
@@ -475,6 +530,10 @@ function blocksOf(
 		flush();
 		if (i.kind === "message") {
 			if (i.text) out.push({ kind: "message", key: `m:${i.id}`, item: i });
+		} else if (i.kind === "said") {
+			const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
+			if (i.state) sent.state = i.state;
+			out.push({ kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) });
 		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });
@@ -594,7 +653,11 @@ function liveOf(
 	const said = items.findLast((i) => !i.parent && i.kind !== "picture");
 	if (said?.kind === "message" && !said.settled) return { kind: "writing" };
 	if (turn?.stalledSince !== undefined)
-		return { kind: "silent", since: turn.stalledSince, ...(input.engine ? { engine: input.engine } : {}) };
+		return {
+			kind: "silent",
+			since: turn.stalledSince,
+			...(input.engine ? { engine: input.engine } : {}),
+		};
 	const by = input.engine ? { engine: input.engine } : {};
 	if (items.some((i) => i.kind === "reasoning" && !i.done))
 		return { kind: "thinking", since: turn?.at, ...by };
@@ -612,7 +675,9 @@ function headerOf(turn: Turn | undefined, phase: Phase | undefined, offline: boo
 	if (!isSettled(phase))
 		return phase === "unknown"
 			? undefined
-			: { state: "working", ...(startedAt && !offline ? { since: startedAt } : {}) };
+			: offline
+				? { state: "away" }
+				: { state: "working", ...(startedAt ? { since: startedAt } : {}) };
 	const state = phase === "done" ? "worked" : phase === "failed" ? "failed" : "stopped";
 	// No duration when either end was not seen.
 	const ms = startedAt && endedAt ? Math.max(0, endedAt - startedAt) : undefined;
@@ -657,7 +722,7 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 				calls,
 			});
 	}
-	const sent = input.sent && deliveryOf(input.sent, input, items);
+	const sent = input.sent && deliveredOf(input.sent, input, items, header, o);
 	const unconfirmed = cut && sent?.state === "unknown";
 	if (cut) blocks.push({ kind: "cut", key: "cut", ...(unconfirmed ? { unconfirmed } : {}) });
 	if (input.error) blocks.push({ kind: "error", key: "error", error: input.error });

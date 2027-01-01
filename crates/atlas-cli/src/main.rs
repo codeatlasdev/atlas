@@ -42,8 +42,14 @@ enum Commands {
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
     Term(commands::term::TermArgs),
 
+    /// Keep chats and crewmates of a project in folders
+    Folder(commands::folder::FolderArgs),
+
     /// The other agents of this computer, and messages to them
     Agent(commands::agent::AgentArgs),
+
+    /// One conversation of several agents and you
+    Channel(commands::channel::ChannelArgs),
 
     // `bot` is the pre-rename name: kept (hidden) for scripts and docs written before Atlas Crew.
     /// Manage Atlas Crew servers (where crewmates run): install, login, status, logs
@@ -455,6 +461,8 @@ async fn run() -> Result<()> {
             | Commands::Term(_)
             | Commands::Chat(_)
             | Commands::Agent(_)
+            | Commands::Channel(_)
+            | Commands::Folder(_)
             | Commands::Work { .. }
             | Commands::Machine { .. }
     ) || matches!(&command, Commands::Dev(a) if a.command.as_ref().is_some_and(|c| c.is_quiet()))
@@ -470,6 +478,8 @@ async fn run() -> Result<()> {
         Commands::Deploy(args) => args.run().await?,
         Commands::Chat(args) => args.run().await?,
         Commands::Agent(args) => args.run().await?,
+        Commands::Channel(args) => args.run().await?,
+        Commands::Folder(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Crew(args) => args.run().await?,
         Commands::Setup(args) => args.run().await?,

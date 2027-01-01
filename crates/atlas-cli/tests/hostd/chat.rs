@@ -87,9 +87,6 @@ impl Rig {
             .env("HOME", self.path("home"))
             .env("ATLAS_LANG", "en")
             .stdin(Stdio::null());
-        for agent in atlas_core::agents::agent_markers() {
-            cmd.env_remove(agent);
-        }
         cmd
     }
 

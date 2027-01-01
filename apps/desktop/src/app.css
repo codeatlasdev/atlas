@@ -144,7 +144,7 @@ html.custom-chrome.tiling-wm {
 }
 
 /* The pinned sidebar's column. It snaps (no width transition: that lays the content out on every frame, and native
-   terminals follow each step); the sidebar itself is the left `.peek-panel.pinned`, which only slides. */
+   terminals follow each step); the sidebar itself is `.peek-panel.pinned`, which only slides. */
 .sidebar-slot {
 	flex: none;
 	width: var(--sidebar-w);
@@ -162,6 +162,7 @@ html.custom-chrome.tiling-wm {
 	/* Below the traffic lights (they stay clickable above the panel). */
 	top: calc(var(--title-pad) + var(--title-row));
 	bottom: 8px;
+	left: 8px;
 	z-index: 40;
 	width: var(--sidebar-w);
 	border-radius: 14px;
@@ -183,6 +184,7 @@ html.custom-chrome.tiling-wm {
 	opacity: 0;
 	visibility: hidden;
 	pointer-events: none;
+	transform: translate3d(calc(-100% - 16px), 0, 0);
 }
 .peek-glass {
 	position: absolute;
@@ -204,14 +206,6 @@ html.custom-chrome.tiling-wm {
 	flex-direction: column;
 	height: 100%;
 }
-.peek-panel.left {
-	left: 8px;
-	transform: translate3d(calc(-100% - 16px), 0, 0);
-}
-.peek-panel.right {
-	right: 8px;
-	transform: translate3d(calc(100% + 16px), 0, 0);
-}
 .peek-panel.shown {
 	transform: translate3d(0, 0, 0);
 	opacity: 1;
@@ -223,7 +217,7 @@ html.custom-chrome.tiling-wm {
 		visibility 0s;
 }
 /* The same panel pinned as the column beside the content: flush, unframed, and under whatever the page floats. */
-.peek-panel.left.pinned {
+.peek-panel.pinned {
 	top: 0;
 	bottom: 0;
 	left: 0;
@@ -249,14 +243,9 @@ html.custom-chrome.tiling-wm {
 	position: absolute;
 	top: 0;
 	bottom: 0;
+	left: 0;
 	width: 6px;
 	z-index: 39;
-}
-.edge-zone.left {
-	left: 0;
-}
-.edge-zone.right {
-	right: 0;
 }
 
 .content {
@@ -296,6 +285,56 @@ html.ground-holes .space-wash {
 	transition: background var(--dur-slow) var(--ease);
 }
 
+/* The ground of every screen: the land of the Atlas mark as contour lines, and a light in the theme's color from the top.
+   Still, painted once, under the content and under no text's own surface. `data-ground` is for a screen that paints its
+   own background; terminals and editors stay plain. */
+.content,
+[data-ground] {
+	isolation: isolate;
+}
+:is(.content, .ground, [data-ground])::before,
+:is(.content, .ground, [data-ground])::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+}
+:is(.content, .ground, [data-ground])::before {
+	/* The tint is in the color, not in `opacity`: the contrast audit reads the color. */
+	background: color-mix(in oklab, var(--ca-brand-main) 13%, transparent);
+	mask:
+		url("#lib/assets/contours.svg") center / cover no-repeat,
+		linear-gradient(200deg, #000 5%, rgb(0 0 0 / 0.35) 55%, rgb(0 0 0 / 0.2));
+	mask-composite: intersect;
+}
+:is(.content, .ground, [data-ground])::after {
+	background:
+		radial-gradient(
+			70% 55% at 88% -8%,
+			color-mix(in oklab, var(--ca-brand-main) 15%, transparent),
+			transparent 75%
+		),
+		radial-gradient(
+			55% 45% at 8% 108%,
+			color-mix(in oklab, var(--ca-brand-main) 9%, transparent),
+			transparent 75%
+		);
+}
+.ground {
+	display: none;
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+html.ground-holes .ground {
+	display: block;
+	background: var(--ca-surface-base);
+}
+html.ground-holes .content::before,
+html.ground-holes .content::after {
+	display: none;
+}
 /* The page area. Space switches are a full-width pager inside it (routes/(app)/SpacePager.svelte,
    lib/shell/pager.ts): layers slide, nothing fades or remounts. `.space-view` itself only moves
    for the Back/Forward nudge (gestures.ts writes `transform`; releasing clears it and it springs back). */
@@ -393,7 +432,7 @@ html.ground-holes .space-wash {
 		font-style: normal;
 		font-weight: var(--ca-font-weight-regular);
 		line-height: var(--ca-line-height-body);
-		letter-spacing: var(--ca-text-body-tracking, normal);
+		letter-spacing: normal;
 		text-transform: none;
 		text-align: start;
 		text-indent: 0;
@@ -549,42 +588,71 @@ html[data-resting] *::after {
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
 }
 
-/* One look for every field (#1533): the kit's `outlined` variant (app.html: `data-ca-field`), one edge on four sides
-   on a faint tint of the text colour. The edge is the theme's softest colour that still reads 3:1 (theme/derive.ts,
-   `FIELD_FILL` is the 3% below). Corner and heights are the kit's tokens, so buttons, selects, segmented controls and
-   number fields share them; a field 26px high or less takes the smaller corner, or it reads as a pill.
-   States: rest; hover, the same edge a little stronger; focus, the accent edge and a soft ring; error, one red edge. */
+/* The glass of the app. What a person writes in or presses is a soft fill of the text colour with a hairline and a thread
+   of light on its upper edge; what floats is a surface with the same hairline, the same light and a wide soft shadow.
+   A strong edge means something: the focus, an error, or that the system asks for more contrast (below).
+   The kit's `outlined` variant draws the fields (app.html: `data-ca-field`); the corner and the heights are its tokens,
+   so buttons, selects, segmented controls and number fields share them. */
 :root {
-	--ca-radius-control: 10px;
-	--ca-control-height: 38px;
-	--ca-control-height-sm: 32px;
-	--ca-outline-control: var(--atlas-control-border, var(--ca-text-secondary));
-	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 3%, transparent);
+	--ca-radius-control: 8px;
+	--ca-control-height: 32px;
+	--ca-control-height-sm: 28px;
+	--ca-control-height-lg: 36px;
+	--atlas-hairline: color-mix(in srgb, var(--ca-text-primary) 11%, transparent);
+	--atlas-light: rgb(255 255 255 / 0.55);
+	--atlas-depth: 0 1px 2px rgb(20 20 30 / 0.05), 0 16px 48px -12px rgb(20 20 30 / 0.2);
+	--ca-outline-control: var(--atlas-hairline);
+	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 4%, transparent);
+	/* One coloured button to a screen, the main one: the others are glass. */
+	--ca-btn-secondary-brand: 0%;
+	--ca-seg-brand: 0%;
+	--atlas-glass: color-mix(in srgb, var(--ca-text-primary) 6%, transparent);
 }
-/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. */
-:where(dialog, [role="dialog"], [popover], .ca-floating) {
-	--ca-outline-control: var(--atlas-control-border-overlay, var(--ca-text-secondary));
+.dark {
+	--atlas-light: rgb(255 255 255 / 0.07);
+	--atlas-depth: 0 1px 2px rgb(0 0 0 / 0.3), 0 20px 56px -12px rgb(0 0 0 / 0.65);
 }
 /* Said on both, because the kit resolves these where it declares them, not where they are read. */
 :root,
 :where(dialog, [role="dialog"], [popover], .ca-floating) {
 	--ca-edge-boundary: var(--ca-outline-control);
 	--ca-field-border-color: var(--ca-edge-boundary);
-	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
+	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 14%);
+	--ca-overlay-border: var(--atlas-hairline);
+	--ca-overlay-shadow: var(--atlas-depth), inset 0 1px 0 var(--atlas-light);
+	--ca-sheet-border: var(--atlas-hairline);
+	--ca-sheet-shadow: var(--atlas-depth), inset 0 1px 0 var(--atlas-light);
+}
+.ca-floating {
+	--ca-radius-lg: 14px;
+}
+/* The fill is an inner shadow: the kit's own background stays free to say hover and press, and its disabled look drops
+   the shadow by itself. */
+@layer ca.components {
+	.ca-btn--outlined {
+		box-shadow:
+			inset 0 1px 0 var(--atlas-light),
+			inset 0 0 0 100px var(--atlas-glass);
+	}
+}
+.ca-btn--danger.ca-btn--outlined {
+	border-color: color-mix(in srgb, var(--ca-semantic-error) 24%, transparent);
 }
 /* A switch, checkbox or radio keeps the strong edge and knob: they are small marks, not boxes, and a translucent one
    reads as disabled. */
+.ca-switch,
+.ca-checkbox,
 [role="switch"],
 [role="checkbox"],
-[role="radio"],
+[role="radio"]:not(.ca-seg__item),
 input:is([type="checkbox"], [type="radio"]) {
 	--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
 	--ca-edge-boundary: var(--ca-outline-control);
 }
 @media (prefers-contrast: more) {
-	:root,
-	:where(dialog, [role="dialog"], [popover], .ca-floating) {
+	:root {
 		--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+		--atlas-hairline: var(--ca-outline-control);
 	}
 }
 /* The kit adds a second red line under an error (codeatlasdev/ui#3067) and has a public token for it on `TextField`
@@ -596,7 +664,7 @@ input:is([type="checkbox"], [type="radio"]) {
 input::placeholder,
 textarea::placeholder {
 	color: var(--ca-text-hint);
-	opacity: 0.8;
+	opacity: 0.88;
 }
 /* The window turns selection off (`body`); what is typed in a field is always selectable (WKWebView needs the prefix). */
 input,
@@ -649,10 +717,29 @@ textarea {
 	padding-block: var(--ca-space-2);
 }
 
-/* Button sides follow the height and the label (codeatlasdev/ui#3104): 1.3 times the space above the capitals
-   (their height is 0.705 of the size). A card's buttons are 28px, rounded as the card minus the 8px between them. */
+/* The message box floats over its conversation. It has the focus for as long as the person talks: the caret and a little
+   more edge say it, not a bright frame. */
+.atlas-field.chat-box,
+.atlas-field.chat-box:focus-within {
+	border-radius: 20px;
+	background: var(--ca-surface-raised);
+	box-shadow:
+		inset 0 1px 0 var(--atlas-light),
+		0 12px 32px -16px rgb(0 0 0 / 0.35);
+}
+.atlas-field.chat-box:focus-within {
+	border-color: color-mix(in srgb, var(--ca-text-primary) 24%, transparent);
+}
+@media (prefers-contrast: more) {
+	.atlas-field.chat-box:focus-within {
+		border-color: var(--ca-edge-focus);
+	}
+}
+
+/* Button sides follow the height and the label (codeatlasdev/ui#3104): the space above the capitals
+   (their height is 0.705 of the size), about 10px. */
 :root {
-	--atlas-btn-ratio: 1.3;
+	--atlas-btn-ratio: 1;
 	/* The kit's sizes follow the 13px root and came to 10.6 and 11.4px: a button never reads smaller than its text. */
 	--ca-btn-sm-font-size: 12px;
 	--ca-btn-md-font-size: 13px;
@@ -696,9 +783,20 @@ textarea {
 	--ca-radius-lg: 14px;
 }
 [data-corner-card] .actions {
-	--ca-btn-sm-height: 28px;
-	--ca-btn-sm-padding-x: calc(var(--atlas-btn-ratio) * (28px - 0.705 * 12px) / 2);
 	--ca-radius-control: calc(var(--ca-radius-lg) - 8px);
+}
+
+/* The kit pads cards and dialogs by `--ca-space-5` (20px); ours are 14px and 16px. A settings row of the kit is
+   as tall as its text, not 48px. */
+.ca-card {
+	--ca-space-5: 14px;
+}
+.ca-dialog {
+	--ca-space-5: 16px;
+}
+.ca-setting-item {
+	padding-block: var(--ca-space-2);
+	min-height: 40px;
 }
 
 /* One tooltip everywhere: 12px (the kit's caption follows the 13px root and came to under 10px). Delay 400ms (Tip),

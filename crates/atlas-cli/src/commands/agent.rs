@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use atlas_host::client::HostClient;
 use atlas_host::paths;
-use atlas_i18n::t;
+use atlas_i18n::{t, t_in};
 use atlas_look::{Mark, Out};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -34,6 +34,36 @@ pub struct AgentArgs {
 pub enum AgentCommand {
     /// The agents running on this computer
     Ls,
+    /// Start another agent as your helper
+    Start {
+        /// The engine of the helper (claude, codex, omp or opencode), then what it is to do. With --role, the engine
+        /// may be left to the role
+        #[arg(required = true, num_args = 1..=2, value_names = ["ENGINE", "TASK"])]
+        words: Vec<String>,
+        /// A role of this repository: .atlas/agents/<name>.md
+        #[arg(long)]
+        role: Option<String>,
+        /// A name for it
+        #[arg(long)]
+        name: Option<String>,
+        /// The model it uses
+        #[arg(long)]
+        model: Option<String>,
+        /// How hard it thinks
+        #[arg(long)]
+        effort: Option<String>,
+        /// Work in a new worktree of the project
+        #[arg(long)]
+        worktree: bool,
+        /// For a person: the chat the helper is for
+        #[arg(long, value_name = "CONVERSATION")]
+        chat: Option<String>,
+        /// Your id for this helper: the same one is never started twice
+        #[arg(long)]
+        client_id: Option<String>,
+    },
+    /// The roles this repository has for helpers
+    Roles,
     /// Send a message to an agent
     Send {
         /// The agent's name, from `atlas agent ls`
@@ -71,13 +101,22 @@ pub enum AgentCommand {
         /// The agent's name
         who: String,
     },
-    /// Wait for the answer to a message, or for an agent to finish its turn
+    /// Wait for answers to messages, or for agents to finish their turns
     Wait {
-        /// A message id, or an agent's name
-        target: String,
+        /// Message ids or agents' names
+        #[arg(required = true, value_name = "TARGET")]
+        targets: Vec<String>,
+        /// Stop at the first one that is ready, not at the last
+        #[arg(long)]
+        any: bool,
         /// Seconds to wait at most
         #[arg(long, default_value = WAIT_SECS, value_name = "SECONDS")]
         timeout: u64,
+    },
+    /// Stop the turn of an agent; an agent stops only the helpers it started
+    Stop {
+        /// The agent's name, from `atlas agent ls`
+        who: String,
     },
     /// Whether this project's crewmates see your agents and what they change
     Crew {
@@ -101,17 +140,17 @@ pub enum Switch {
 }
 
 /// A refusal or a failure: its code, what a program reads, and the command that solves it.
-struct Refused {
+pub(crate) struct Refused {
     code: &'static str,
     reason: String,
     message: String,
     next: String,
     args: Box<Value>,
-    exit: i32,
+    pub(crate) exit: i32,
 }
 
 impl Refused {
-    fn new(code: &'static str, message: &str, next: &str) -> Self {
+    pub(crate) fn new(code: &'static str, message: &str, next: &str) -> Self {
         Self {
             code,
             reason: String::new(),
@@ -126,6 +165,21 @@ impl Refused {
         let Some(c) = e.downcast_ref::<atlas_core::progress::Coded>() else {
             return Self::new("mail.failed", &e.to_string(), "atlas hostd --reconcile");
         };
+        if c.code.starts_with("channel.") {
+            let mut refused = Self::new("channel.refused", &c.message, "atlas channel ls");
+            refused.reason = c.code.to_string();
+            return refused;
+        }
+        if c.code.starts_with("chat.") {
+            let next = c
+                .args
+                .get("next")
+                .and_then(Value::as_str)
+                .unwrap_or("atlas agent ls");
+            let mut refused = Self::new("chat.refused", &c.message, next);
+            refused.reason = c.code.to_string();
+            return refused;
+        }
         if c.code != "mail.refused" {
             return Self::new("mail.failed", &c.message, "atlas hostd --reconcile");
         }
@@ -144,6 +198,7 @@ impl Refused {
         let arg = |k: &str| self.args[k].as_str().unwrap_or_default().to_string();
         match (self.code, self.reason.as_str()) {
             ("mail.hostd_down", _) => t!("cmd_agent_err_hostd_down"),
+            ("mail.sandbox", _) => t!("cmd_agent_err_sandbox"),
             ("mail.hostd_old", _) => t!("cmd_agent_err_hostd_old"),
             ("mail.wait_ran_out", _) => t!("cmd_agent_err_wait_ran_out"),
             (_, "unknown_sender") => t!("cmd_agent_err_unknown_sender"),
@@ -164,19 +219,30 @@ impl Refused {
             (_, "person_only") => t!("cmd_agent_err_person_only"),
             (_, "members") => t!("cmd_agent_err_members"),
             (_, "renamed") => t!("cmd_agent_err_renamed", agent = arg("agent")),
+            (_, "not_your_helper") => t!("cmd_agent_err_not_your_helper", agent = arg("agent")),
+            (_, "crew_closed") => t!("cmd_agent_err_crew_closed"),
+            (_, "elsewhere") => t!("cmd_agent_err_elsewhere"),
+            (_, "channel.not_found") => t!("cmd_channel_err_not_found"),
+            (_, "channel.bad_name") => t!("cmd_channel_err_bad_name"),
+            (_, "channel.bad_member") => t!("cmd_channel_err_bad_member"),
+            (_, "channel.empty_message") => t!("cmd_channel_err_empty"),
+            (_, "channel.limit") => t!("cmd_channel_err_limit"),
+            (_, "channel.forbidden") => t!("cmd_channel_err_forbidden"),
             _ => self.message.clone(),
         }
     }
 
-    fn print(&self, json: bool) {
+    pub(crate) fn print(&self, json: bool) {
         if json {
             let mut v =
                 json!({"ok": false, "code": self.code, "message": self.message, "next": self.next});
             if !self.reason.is_empty() {
                 v["reason"] = self.reason.clone().into();
             }
-            if let Some(id) = self.args.get("id") {
-                v["id"] = id.clone();
+            for key in ["id", "targets", "ready"] {
+                if let Some(value) = self.args.get(key) {
+                    v[key] = value.clone();
+                }
             }
             println!("{v}");
         } else {
@@ -187,13 +253,26 @@ impl Refused {
     }
 }
 
-struct Host(HostClient);
+pub(crate) struct Host(HostClient);
 
 impl Host {
-    async fn connect() -> Result<Self, Refused> {
+    pub(crate) async fn connect() -> Result<Self, Refused> {
         let client = HostClient::connect_dir(&paths::base(), "cli")
             .await
-            .map_err(|e| Refused::new("mail.hostd_down", &e.to_string(), "atlas hostd"))?;
+            .map_err(|e| {
+                // Codex runs a shell command in a sandbox that may not open hostd's socket: hostd is not down.
+                if std::env::var_os("CODEX_SANDBOX").is_some()
+                    || std::env::var_os("CODEX_SANDBOX_NETWORK_DISABLED").is_some()
+                {
+                    Refused::new(
+                        "mail.sandbox",
+                        "this sandbox does not let you reach Atlas; use the atlas_agent_* tools",
+                        "atlas setup codex --apply",
+                    )
+                } else {
+                    Refused::new("mail.hostd_down", &e.to_string(), "atlas hostd")
+                }
+            })?;
         let info = client
             .call("info", json!({}))
             .await
@@ -211,7 +290,7 @@ impl Host {
         Ok(Self(client))
     }
 
-    async fn call(&self, cmd: &str, args: Value) -> Result<Value, Refused> {
+    pub(crate) async fn call(&self, cmd: &str, args: Value) -> Result<Value, Refused> {
         self.0
             .call(cmd, args)
             .await
@@ -304,20 +383,42 @@ fn message_state(m: &Value) -> String {
         "expired" => t!("cmd_agent_msg_expired"),
         other => other.to_string(),
     };
-    let why = match m["why"].as_str() {
-        Some("permission") => t!("cmd_agent_why_permission"),
-        Some("draft") => t!("cmd_agent_why_draft"),
-        Some("busy") => t!("cmd_agent_why_busy"),
-        Some("ended") => t!("cmd_agent_why_ended"),
-        Some("limit") => t!("cmd_agent_why_limit"),
-        Some("repeat") => t!("cmd_agent_why_repeat"),
-        Some("quiet") => t!("cmd_agent_why_quiet"),
-        _ => return word,
-    };
-    format!("{word} ({why})")
+    match m["why"]
+        .as_str()
+        .and_then(|code| why_words(atlas_i18n::lang(), code))
+    {
+        // Not known is the state itself: "waiting" would say more than is known.
+        Some(why) if m["why"] == "unknown" => why,
+        Some(why) => format!("{word} ({why})"),
+        None => word,
+    }
 }
 
-fn text_of<'a>(v: &'a Value, key: &str) -> &'a str {
+/// What holds or stopped a message, in the language of `tag`; `None`: a code of a newer hostd.
+fn why_words(tag: &str, code: &str) -> Option<String> {
+    Some(match code {
+        "permission" => t_in!(tag, "cmd_agent_why_permission"),
+        "more_power" => t_in!(tag, "cmd_agent_why_more_power"),
+        "members" => t_in!(tag, "cmd_agent_why_members"),
+        "draft" => t_in!(tag, "cmd_agent_why_draft"),
+        "busy" => t_in!(tag, "cmd_agent_why_busy"),
+        "ended" => t_in!(tag, "cmd_agent_why_ended"),
+        "limit" => t_in!(tag, "cmd_agent_why_limit"),
+        "repeat" => t_in!(tag, "cmd_agent_why_repeat"),
+        "quiet" => t_in!(tag, "cmd_agent_why_quiet"),
+        "away" => t_in!(tag, "cmd_agent_why_away"),
+        "paused" => t_in!(tag, "cmd_agent_why_paused"),
+        "silent" => t_in!(tag, "cmd_agent_why_silent"),
+        "taken" => t_in!(tag, "cmd_agent_why_taken"),
+        "failed" => t_in!(tag, "cmd_agent_why_failed"),
+        "cancelled" => t_in!(tag, "cmd_agent_why_cancelled"),
+        "engine" => t_in!(tag, "cmd_agent_why_engine"),
+        "unknown" => t_in!(tag, "cmd_agent_why_unknown"),
+        _ => return None,
+    })
+}
+
+pub(crate) fn text_of<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_default()
 }
 
@@ -345,10 +446,15 @@ fn print_agents(out: Out, v: &Value) {
             } else {
                 out.strong(name)
             };
+            let now = match text_of(a, "needs") {
+                "approval" => t!("cmd_agent_needs_approval"),
+                "question" => t!("cmd_agent_needs_question"),
+                _ => text_of(a, "now").to_string(),
+            };
             vec![
                 format!("{} {name}", out.mark(mark)),
                 state_word(text_of(a, "state")),
-                out.dim(text_of(a, "now")),
+                out.dim(&now),
             ]
         })
         .collect();
@@ -408,7 +514,7 @@ fn print_answer(out: Out, v: &Value) {
     }
 }
 
-fn done(out: Out, json: bool, mut v: Value, say: impl FnOnce(Out, &Value)) {
+pub(crate) fn done(out: Out, json: bool, mut v: Value, say: impl FnOnce(Out, &Value)) {
     if json {
         v["ok"] = true.into();
         println!("{v}");
@@ -424,12 +530,45 @@ fn print_sent(out: Out, v: &Value) {
 }
 
 async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
-    let host = Host::connect().await?;
     let out = Out::stdout();
+    // Files of the repository: no hostd is asked.
+    if matches!(command, AgentCommand::Roles) {
+        return roles(out, json_out);
+    }
+    let host = Host::connect().await?;
     match command {
+        AgentCommand::Roles => unreachable!("answered above"),
         AgentCommand::Ls => {
             let v = host.call("agents", json!({})).await?;
             done(out, json_out, v, print_agents);
+        }
+        AgentCommand::Start {
+            mut words,
+            role,
+            name,
+            model,
+            effort,
+            worktree,
+            chat,
+            client_id,
+        } => {
+            let client_id = match client_id {
+                Some(id) => id,
+                None => atlas_core::sys::random_hex(8)
+                    .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?,
+            };
+            let task = words.pop().unwrap_or_default();
+            let engine = words.pop().unwrap_or_default();
+            if engine.is_empty() && role.is_none() {
+                return Err(Refused::new(
+                    "mail.usage",
+                    "say the engine of the helper and its task",
+                    "atlas agent start <engine> <task>",
+                ));
+            }
+            let ask = json!({"agent": engine, "role": role, "task": task, "name": name, "model": model,
+                "effort": effort, "worktree": worktree, "client_id": client_id, "conversation": chat});
+            start(&host, out, json_out, ask).await?;
         }
         AgentCommand::Send {
             who,
@@ -478,49 +617,14 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                 ),
             });
         }
-        AgentCommand::Wait { target, timeout } => {
-            // A message id is 8 hex digits; anything else is a name.
-            if target.len() != 8 || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
-                let state = host.turn_end(&target, timeout).await?;
-                let v = json!({"name": target, "state": state});
-                done(out, json_out, v, |out, v| {
-                    let line = format!(
-                        "{}  {}",
-                        out.strong(text_of(v, "name")),
-                        state_word(text_of(v, "state"))
-                    );
-                    println!("{}", out.line(Mark::Done, &line));
-                });
-            } else {
-                let v = host.answer(&target, timeout).await?;
-                done(out, json_out, v, print_answer);
-            }
-        }
+        AgentCommand::Wait {
+            targets,
+            any,
+            timeout,
+        } => wait_for(&host, out, json_out, targets, any, timeout).await?,
+        AgentCommand::Stop { who } => stop(&host, out, json_out, who).await?,
         AgentCommand::Crew { state, server } => {
-            let on = state.map(|s| matches!(s, Switch::On));
-            let cwd = std::env::current_dir()
-                .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
-            let v = host
-                .call(
-                    "mail_crew_sees",
-                    json!({ "cwd": cwd, "on": on, "server": server }),
-                )
-                .await?;
-            done(out, json_out, v, |out, v| {
-                let Some(project) = v["project"].as_str() else {
-                    println!("{}", out.line(Mark::Off, &t!("cmd_agent_crew_no_project")));
-                    return;
-                };
-                let line = if v["on"] == true {
-                    out.line(Mark::Done, &t!("cmd_agent_crew_on", project = project))
-                } else {
-                    out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
-                };
-                println!("{line}");
-                for s in v["servers"].as_array().into_iter().flatten() {
-                    println!("{}", server_line(&out, s));
-                }
-            });
+            crew(&host, out, json_out, state, server).await?;
         }
         AgentCommand::Quiet { state } => {
             let on = state.map(|s| matches!(s, Switch::On));
@@ -535,6 +639,270 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
             });
         }
     }
+    Ok(())
+}
+
+fn roles(out: Out, json_out: bool) -> Result<(), Refused> {
+    let cwd = std::env::current_dir()
+        .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
+    let listed: Vec<Value> = atlas_host::chat::roles::list(&cwd)
+        .into_iter()
+        .map(|role| match role {
+            Ok(role) => json!(role),
+            Err((name, why)) => json!({"name": name, "error": why}),
+        })
+        .collect();
+    done(out, json_out, json!({ "roles": listed }), |out, v| {
+        let roles = v["roles"].as_array().map_or(&[][..], Vec::as_slice);
+        if roles.is_empty() {
+            println!("{}", out.line(Mark::Off, &t!("cmd_agent_roles_none")));
+            return;
+        }
+        let rows: Vec<Vec<String>> = roles
+            .iter()
+            .map(|r| {
+                let what = r["error"].as_str().or(r["description"].as_str());
+                vec![
+                    out.strong(text_of(r, "name")),
+                    text_of(r, "engine").to_string(),
+                    out.dim(what.unwrap_or_default()),
+                ]
+            })
+            .collect();
+        for line in out.columns(2, &rows) {
+            println!("{line}");
+        }
+    });
+    Ok(())
+}
+
+async fn start(host: &Host, out: Out, json_out: bool, ask: Value) -> Result<(), Refused> {
+    let v = host.call("chat_delegate", ask).await?;
+    done(out, json_out, v, |out, v| {
+        let line = t!("cmd_agent_started", agent = text_of(v, "name"));
+        println!("{}", out.line(Mark::Done, &line));
+        if let Some(files) = v["uncommitted"].as_array() {
+            let files: Vec<&str> = files.iter().filter_map(Value::as_str).collect();
+            let line = t!("cmd_agent_left_out", files = files.join(", "));
+            println!("{}", out.line(Mark::Needs, &line));
+        }
+        println!(
+            "{}",
+            out.next(&format!("atlas agent wait \"{}\"", text_of(v, "name")), "")
+        );
+    });
+    Ok(())
+}
+
+/// A message id is 8 hex digits; anything else is a name.
+fn is_id(target: &str) -> bool {
+    target.len() == 8 && target.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// How one target of a wait stands: `done` when there is nothing left to wait for. `seen`: it was at work.
+async fn stands(host: &Host, target: &str, seen: &mut bool) -> Result<Value, Refused> {
+    if is_id(target) {
+        let v = host
+            .call("mail_state", json!({"id": target, "take": true}))
+            .await?;
+        let state = v["message"]["state"].as_str().unwrap_or_default();
+        let reply = &v["reply"];
+        let done = !reply.is_null() || matches!(state, "refused" | "expired");
+        let mut out = json!({"target": target, "state": state, "done": done});
+        if !reply.is_null() {
+            out["from"] = reply["from"].clone();
+            out["text"] = reply["text"].clone();
+            out["say"] = v["say"].clone();
+        }
+        return Ok(out);
+    }
+    let v = host.call("agents", json!({})).await?;
+    let state = v["agents"]
+        .as_array()
+        .and_then(|a| a.iter().find(|a| a["name"] == target))
+        .and_then(|a| a["state"].as_str());
+    let (state, done) = match state {
+        Some(state @ ("working" | "unknown")) => {
+            *seen = true;
+            (state.to_string(), false)
+        }
+        Some(state) => (state.to_string(), true),
+        None if *seen => ("ended".into(), true),
+        None => {
+            // Says why there is none by that name.
+            host.call("mail_read", json!({ "who": target })).await?;
+            ("unknown".into(), false)
+        }
+    };
+    Ok(json!({"target": target, "state": state, "done": done}))
+}
+
+async fn wait_many(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    targets: Vec<String>,
+    any: bool,
+    timeout: u64,
+) -> Result<(), Refused> {
+    let until = Instant::now() + Duration::from_secs(timeout);
+    let mut seen = vec![false; targets.len()];
+    let mut now: Vec<Value> = vec![Value::Null; targets.len()];
+    loop {
+        for (i, target) in targets.iter().enumerate() {
+            if now[i]["done"] != true {
+                now[i] = stands(host, target, &mut seen[i]).await?;
+            }
+        }
+        let ready: Vec<&str> = now
+            .iter()
+            .filter(|t| t["done"] == true)
+            .map(|t| text_of(t, "target"))
+            .collect();
+        let enough = match any {
+            true => !ready.is_empty(),
+            false => ready.len() == targets.len(),
+        };
+        if enough {
+            let v = json!({"targets": now, "ready": ready});
+            done(out, json_out, v, print_targets);
+            return Ok(());
+        }
+        if Instant::now() >= until {
+            let v = json!({"targets": now, "ready": ready});
+            if !json_out {
+                print_targets(out, &v);
+            }
+            let mut ran_out = Refused::new(
+                "mail.wait_ran_out",
+                "not all of them are ready yet",
+                &format!(
+                    "atlas agent wait {}{}",
+                    if any { "--any " } else { "" },
+                    targets
+                        .iter()
+                        .map(|t| format!("\"{t}\""))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            );
+            ran_out.args = Box::new(v);
+            ran_out.exit = WAITED_OUT;
+            return Err(ran_out);
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+fn print_targets(out: Out, v: &Value) {
+    for t in v["targets"].as_array().into_iter().flatten() {
+        let mark = match t["done"] == true {
+            true => Mark::Done,
+            false => Mark::Live,
+        };
+        let state = match is_id(text_of(t, "target")) {
+            true => message_state(t),
+            false => state_word(text_of(t, "state")),
+        };
+        println!(
+            "{}",
+            out.line(
+                mark,
+                &format!("{}  {state}", out.strong(text_of(t, "target")))
+            )
+        );
+        for line in text_of(t, "text").lines() {
+            println!("    {line}");
+        }
+    }
+}
+
+/// One target alone answers as it always did; several, or `--any`, answer how each stands.
+async fn wait_for(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    mut targets: Vec<String>,
+    any: bool,
+    timeout: u64,
+) -> Result<(), Refused> {
+    if targets.len() == 1 && !any {
+        let target = targets.pop().unwrap_or_default();
+        wait(host, out, json_out, target, timeout).await
+    } else {
+        wait_many(host, out, json_out, targets, any, timeout).await
+    }
+}
+
+async fn stop(host: &Host, out: Out, json_out: bool, who: String) -> Result<(), Refused> {
+    let v = host.call("mail_stop", json!({ "who": who })).await?;
+    done(out, json_out, v, |out, v| {
+        let name = text_of(v, "name");
+        let line = match v["stopped"] == true {
+            true => t!("cmd_agent_stopped", agent = name),
+            false => t!("cmd_agent_nothing_to_stop", agent = name),
+        };
+        println!("{}", out.line(Mark::Done, &line));
+    });
+    Ok(())
+}
+
+async fn wait(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    target: String,
+    timeout: u64,
+) -> Result<(), Refused> {
+    if !is_id(&target) {
+        let state = host.turn_end(&target, timeout).await?;
+        let v = json!({"name": target, "state": state});
+        done(out, json_out, v, |out, v| {
+            let line = format!(
+                "{}  {}",
+                out.strong(text_of(v, "name")),
+                state_word(text_of(v, "state"))
+            );
+            println!("{}", out.line(Mark::Done, &line));
+        });
+    } else {
+        let v = host.answer(&target, timeout).await?;
+        done(out, json_out, v, print_answer);
+    }
+    Ok(())
+}
+
+async fn crew(
+    host: &Host,
+    out: Out,
+    json_out: bool,
+    state: Option<Switch>,
+    server: Option<String>,
+) -> Result<(), Refused> {
+    let on = state.map(|s| matches!(s, Switch::On));
+    let cwd = std::env::current_dir()
+        .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
+    let v = host
+        .call(
+            "mail_crew_sees",
+            json!({ "cwd": cwd, "on": on, "server": server }),
+        )
+        .await?;
+    done(out, json_out, v, |out, v| {
+        let Some(project) = v["project"].as_str() else {
+            println!("{}", out.line(Mark::Off, &t!("cmd_agent_crew_no_project")));
+            return;
+        };
+        let line = if v["on"] == true {
+            out.line(Mark::Done, &t!("cmd_agent_crew_on", project = project))
+        } else {
+            out.line(Mark::Off, &t!("cmd_agent_crew_off", project = project))
+        };
+        println!("{line}");
+        for s in v["servers"].as_array().into_iter().flatten() {
+            println!("{}", server_line(&out, s));
+        }
+    });
     Ok(())
 }
 
@@ -562,4 +930,28 @@ fn server_line(out: &Out, s: &Value) -> String {
         Some(_) => (Mark::Off, t!("cmd_agent_server_unreachable", server = name)),
     };
     out.line(mark, &line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::why_words;
+
+    // The list is hostd's own (`mail::wire::WHYS`), in the file its test writes.
+    #[test]
+    fn every_reason_hostd_sends_has_its_words_in_both_languages() {
+        let sent: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/lib/__fixtures__/agent-mail.json"
+        ))
+        .unwrap();
+        let whys = sent["whys"].as_array().expect("the codes");
+        assert!(!whys.is_empty());
+        for code in whys.iter().filter_map(serde_json::Value::as_str) {
+            let en = why_words("en", code);
+            let pt = why_words("pt-BR", code);
+            assert!(
+                en.is_some() && pt.is_some() && en != pt,
+                "{code}: {en:?} {pt:?}"
+            );
+        }
+    }
 }

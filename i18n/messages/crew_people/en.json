@@ -44,7 +44,7 @@
 	"crew_people_left": "You left {server}",
 	"crew_people_members": "Members",
 	"crew_people_members_member_hint": "Only the owner of {server} can change roles or remove people. You can give back your own devices or leave.",
-	"crew_people_members_owner_hint": "Roles apply to the next request. A device you revoke or a person you remove stops working at once.",
+	"crew_people_members_owner_hint": "Revoking or removing takes effect at once.",
 	"crew_people_never_active": "not active yet",
 	"crew_people_no_channel": "no Telegram or push channel linked",
 	"crew_people_no_devices": "No devices paired.",

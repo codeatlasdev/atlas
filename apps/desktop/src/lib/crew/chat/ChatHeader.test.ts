@@ -162,7 +162,8 @@ describe("Terminal and Stop", () => {
 		running_task: { id: "t1", pane: "crew:c1:t1" },
 		...extra,
 	});
-	const buttons = (t: Element) => [...t.querySelectorAll(".head-btn")].map((b) => b.textContent.trim());
+	const buttons = (t: Element) =>
+		[...t.querySelectorAll(".head-btn")].map((b) => b.getAttribute("aria-label"));
 
 	test("Terminal shows only for a task that runs in a terminal; a headless engine has none", () => {
 		expect(buttons(setup({ crewmate: running() }).target)).toEqual(["Terminal", "Stop"]);
@@ -174,7 +175,7 @@ describe("Terminal and Stop", () => {
 		let stops = 0;
 		const { target } = setup({ crewmate: running(), stopping: true, onstop: () => stops++ });
 		const stop = target.querySelector(".head-btn.danger");
-		expect(stop.textContent.trim()).toBe("Stopping…");
+		expect(stop.getAttribute("aria-label")).toBe("Stopping…");
 		expect(stop.disabled).toBe(true);
 		stop.click();
 		expect(stops).toBe(0);

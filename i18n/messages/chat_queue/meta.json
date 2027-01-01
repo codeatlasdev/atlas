@@ -1,0 +1,12 @@
+{
+	"chat_queue_after": {
+		"description": "Over the messages that wait for the running answer to end. i18n-allow pt-zero: only drawn with at least one (QueueCards.svelte)"
+	},
+	"chat_queue_going": {
+		"description": "State of a message sent into the running answer that the agent has not taken yet"
+	},
+	"chat_queue_resume_hint": "Under the empty message box after a stop or a failure: Enter sends the messages kept in the queue",
+	"chat_queue_title": {
+		"description": "Name of the list over the message box"
+	}
+}

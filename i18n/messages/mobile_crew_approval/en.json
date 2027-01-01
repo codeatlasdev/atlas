@@ -51,8 +51,8 @@
 	"mobile_crew_approval_input_too_large": "Input too large to show ({bytes} bytes, sha256 {digest})",
 	"mobile_crew_approval_input_unseen": "This call's input was too large for the event and this app did not show it, so Allow is refused. Update the app, or approve it on a screen that shows the input.",
 	"mobile_crew_approval_more": "Comment or more options",
-	"mobile_crew_approval_rail_no_auto": "This task asks in Ask and Accept edits, and can only be allowed once.",
-	"mobile_crew_approval_rail_protected_path": "Protected path: it asks in Ask and Accept edits, and can only be allowed once.",
+	"mobile_crew_approval_rail_no_auto": "This task asks unless the crewmate never asks, and can only be allowed once.",
+	"mobile_crew_approval_rail_protected_path": "Protected path: it asks unless the crewmate never asks, and can only be allowed once.",
 	"mobile_crew_approval_reasked": "Asked again after a restart: the server restarted while this call was waiting.",
 	"mobile_crew_approval_resolved_allow": "Answered by {name} · {time} · Allowed",
 	"mobile_crew_approval_resolved_deny": "Answered by {name} · {time} · Denied",
@@ -60,6 +60,5 @@
 	"mobile_crew_approval_stale": "This approval is for a call that has changed. Look at it again.",
 	"mobile_crew_approval_suspended": "The agent is not running while this waits. It continues when you answer. Expires {time}.",
 	"mobile_crew_approval_task_note": "Allow for this task covers the same kind of call until the task ends.",
-	"mobile_crew_approval_wants_to_run": "Wants to run {tool}",
 	"mobile_crew_approval_wants_to_run_unknown": "Wants to run a tool"
 }

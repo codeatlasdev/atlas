@@ -19,18 +19,16 @@
 
 	const answer = () => close(req?.input === undefined ? true : text);
 	const cancel = () => close(req?.input === undefined ? false : null);
-	const dismiss = () => (req?.dismissable ? close(null) : cancel());
 </script>
 
 <Dialog
 	open={!!req}
-	onOpenChange={(o) => !o && dismiss()}
+	onOpenChange={(o) => !o && cancel()}
 	title={req?.title}
 	description={req?.description}
-	size={req?.art ? "md" : "sm"}
+	size="sm"
 	class="ask-dialog"
 >
-	{#if req?.art}<req.art />{/if}
 	{#if req?.input !== undefined}
 		<form
 			onsubmit={(e) => {

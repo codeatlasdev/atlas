@@ -13,7 +13,7 @@
 	"crew_github_app_install": "Instalar em repositórios",
 	"crew_github_app_installations_error": "Não foi possível consultar o GitHub agora: {detail}",
 	"crew_github_app_installing": "Aguardando a instalação no GitHub. Isto se atualiza sozinho.",
-	"crew_github_app_intro": "A crew ganha uma identidade própria no GitHub: um app que alcança só os repositórios que você escolher, com tokens de curta duração que nunca saem de {server}.",
+	"crew_github_app_intro": "Um app próprio da crew, limitado aos repositórios que você escolher.",
 	"crew_github_app_level_read": "leitura",
 	"crew_github_app_level_write": "escrita",
 	"crew_github_app_load_failed": "Não foi possível ler o GitHub App no crew server: {detail}",

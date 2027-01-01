@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::engine_events::{FileDelta, FileOp};
+use crate::engine_events::{FileDelta, FileOp, is_file};
 
 /// The most files one call reports.
 const MAX_FILES: usize = 50;
@@ -27,6 +27,7 @@ pub(crate) fn of(tool: &str, input: &Value, work: &Path) -> Vec<FileDelta> {
         ),
         _ => vec![],
     };
+    files.retain(|f| is_file(&f.path));
     files.truncate(MAX_FILES);
     for f in &mut files {
         if let Ok(relative) = Path::new(&f.path).strip_prefix(work) {
@@ -191,6 +192,16 @@ mod tests {
             .into_iter()
             .map(|f| (f.path, f.op, f.added, f.removed))
             .collect()
+    }
+
+    // omp writes to another agent with the tool it writes files with.
+    #[test]
+    fn a_note_to_another_agent_is_not_a_changed_file() {
+        let of = |path: &str| {
+            let input = serde_json::json!({"path": path, "content": "a"});
+            super::of("write", &input, std::path::Path::new("/work")).len()
+        };
+        assert_eq!((of("agent://Folders"), of("/work/a")), (0, 1));
     }
 
     #[test]

@@ -1,7 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 // What the window does around a project conversation: choosing, moving to the terminal, engines and pictures.
 import { afterEach, expect, test } from "bun:test";
-import { flushSync, mount, unmount } from "svelte";
 import { until } from "../../../test/until.ts";
 import { tauriMock } from "../../../test/tauri.ts";
 
@@ -18,9 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 
 // Imported after the mock: a static import would bind the real Tauri API first.
 const { asChat, engines, loadEngines, liveChat, releaseChat, toTerminal } = await import("./chats.svelte.ts");
-const AskDialog = (await import("#lib/components/AskDialog.svelte")).default;
 const { createPictureCache } = await import("./pictureCache.ts");
-const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 
 const sent = (cmd) => calls.filter((c) => c[0] === cmd).map((c) => c[1]);
@@ -29,24 +26,19 @@ afterEach(() => {
 	answers = {};
 });
 
-test("closing the first chat-or-terminal question saves nothing and starts nothing", async () => {
-	const target = document.createElement("div");
-	document.body.append(target);
-	const dialog = mount(AskDialog, { target });
-	const tab = asChat("w", "claude", { ask: true });
-	await until(() => ask.current, "the question");
-	flushSync();
-	// Chat and terminal are drawn, chat first.
-	expect([...target.ownerDocument.querySelectorAll("figure b")].map((b) => b.textContent)).toEqual([
-		"Chat",
-		"Terminal",
-	]);
-	document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-	await until(() => !ask.current, "Escape to close it");
-	expect(await tab).toBeUndefined();
-	unmount(dialog);
-	target.remove();
-	expect(calls.map((c) => c[0]).filter((c) => /patch/.test(c))).toEqual([]);
+test("an agent the person starts opens as a chat with no question; a choice of terminal made before holds", async () => {
+	answers.chat_open = () => ({ conversation: "fresh" });
+	ws.doc.worktrees.push({ id: "w", repoId: "w", name: "w", path: "/w", isMain: true });
+	try {
+		expect((await asChat("w", "claude", { ask: true }))?.conversation).toBe("fresh");
+		// Started by something else, with no choice made, it stays a terminal.
+		expect(await asChat("w", "claude", {})).toBeNull();
+		answers.settings_get = () => ({ agentOpen: { claude: "terminal" } });
+		expect(await asChat("w", "claude", { ask: true })).toBeNull();
+	} finally {
+		ws.doc.worktrees = ws.doc.worktrees.filter((w) => w.id !== "w");
+		ws.doc.tabs = ws.doc.tabs.filter((x) => x.conversation !== "fresh");
+	}
 });
 
 test("an engine whose probe failed is not 'not installed', and is asked again", async () => {

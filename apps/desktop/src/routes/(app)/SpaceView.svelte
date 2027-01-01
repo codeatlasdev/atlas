@@ -3,11 +3,9 @@
 	 * One space's page: header, drawers, banners and the workbench. Mounted for the current space
 	 * and its neighbours; everything below reads its worktree/project from `useSpace()`.
 	 */
-	import { Button } from "@codeatlasdev/ui";
 	import Contain from "#lib/errors/Contain.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import ActivityDrawer from "#lib/panel/ActivityDrawer.svelte";
-	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { pending } from "#lib/actions.svelte.ts";
 	import ProjectHeader from "./ProjectHeader.svelte";
@@ -27,12 +25,10 @@
 	// still turns it on.
 	let hidden = $state(new Set<string>());
 	let offer = $derived(
-		promptFor(
-			agents.integrations,
-			(id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1",
-			focused?.kind === "chat" ? (focused.agent ?? "") : undefined,
-		),
+		promptFor(agents.integrations, (id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1"),
 	);
+	/** Only over a terminal: of a chat Atlas knows the state by itself, and hooks add nothing to it. */
+	let asked = $derived(focused?.kind === "terminal");
 	function dismiss(id: string) {
 		localStorage.setItem(dismissedKey(id), "1");
 		hidden = new Set([...hidden, id]);
@@ -64,26 +60,11 @@
 	<!-- A suggestion in the corner column: it waits behind errors and toasts, one at a time, and sits in the column
 	     instead of pushing the workbench (and the native terminal views laid over it) down. Only the space on screen
 	     may offer it, or every mounted space adds its own copy (three projects open = three identical cards). -->
-	{#if offer && space.current}
+	{#if offer && asked && space.current}
 		{@const o = offer}
-		{#snippet act()}
-			<Button size="sm" variant="ghost" onclick={() => dismiss(o.id)}>
-				{m.shell_space_view_integration_not_now()}
-			</Button>
-			<Button size="sm" onclick={() => agents.enableIntegration(o.id)}>
-				{m.shell_space_view_integration_enable()}
-			</Button>
-		{/snippet}
-		<CornerNotice
-			id="integration:{o.id}"
-			kind="suggestion"
-			tone="info"
-			title={m.shell_space_view_integration_title({ label: o.label })}
-			body={m.shell_space_view_integration_body({ label: o.label })}
-			actions={act}
-			mark={{ agent: o.id }}
-			pair
-			ondismiss={() => dismiss(o.id)}
+		<Lazy
+			load={() => import("#lib/shell/IntegrationOffer.svelte")}
+			props={{ offer: o, ondismiss: () => dismiss(o.id) }}
 		/>
 	{/if}
 

@@ -5,7 +5,7 @@ import { compile } from "@inlang/paraglide-js";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { devProjectSettings, paraglideOptions } from "../../../scripts/paraglide.ts";
+import { compiledKind, devProjectSettings, paraglideOptions } from "../../../scripts/paraglide.ts";
 import { PSEUDO_LOCALE, pseudoEnabled } from "../../../scripts/pseudo-env.ts";
 import { locales as compiledLocales } from "#lib/paraglide/runtime.js";
 import { LOCALE_NAMES, localeName, parseLocaleState } from "./state.ts";
@@ -35,11 +35,12 @@ test("the release locale list is exactly en + pt-BR: the committed projects, the
 	expect(Object.keys(json("i18n/locales.json").locales)).toEqual(["en", "pt-BR"]);
 	expect(paraglideOptions(false).project).toBe("./project.inlang");
 	// What `bun test` compiled is a release compile (no dev command, no TAURI_ENV_DEBUG): no en-XA in its runtime.
-	if (!pseudoEnabled()) expect([...compiledLocales]).toEqual(["en", "pt-BR"]);
+	// Beside a running dev server the checkout keeps that server's languages; CI compiles the release's.
+	if (!compiledKind()) expect([...compiledLocales]).toEqual(["en", "pt-BR"]);
 });
 
 test("a release build refuses en-XA wherever it could come from: the compiled locales, Rust's reply, the picker", () => {
-	if (pseudoEnabled()) return;
+	if (compiledKind()) return;
 	expect(
 		parseLocaleState({
 			locale: PSEUDO_LOCALE,

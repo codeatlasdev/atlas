@@ -315,6 +315,10 @@ void main() {
     expect(find.textContaining('1 error'), findsOneWidget);
     expect(find.textContaining(r'$ bunx biome check --write'), findsOneWidget);
 
+    // Back to the newest, where the subagents are.
+    await t.fling(find.byType(ListView).last, const Offset(0, -3000), 4000);
+    await _settle(t, 400);
+
     // The task call is a Subagents card with the live state and the report preview.
     expect(find.text('1 subagent'), findsOneWidget);
     expect(find.text('CssScout'), findsOneWidget);

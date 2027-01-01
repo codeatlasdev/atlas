@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -128,12 +130,16 @@ class AgentRowTile extends ConsumerWidget {
     final spoken = [
       agentLabel(l, row.status.agent),
       rowTitle(l, row),
-      where,
+      ...where.split(' · '),
       if (said != act.text) act.text,
       said,
       since,
     ].where((s) => s.isNotEmpty).join(', ');
     final small = theme.bodySmall!;
+    // The dot sits in the middle of its line's height, whatever the text size.
+    final line =
+        MediaQuery.textScalerOf(context).scale(small.fontSize ?? 12) *
+        (small.height ?? 1.25);
     return Opacity(
       opacity: away ? .6 : 1,
       child: AtlasCard(
@@ -171,6 +177,9 @@ class AgentRowTile extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
+                            // The time stays on the title's first line.
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
                             children: [
                               Expanded(
                                 child: Text(
@@ -195,8 +204,8 @@ class AgentRowTile extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 5,
+                                padding: EdgeInsets.only(
+                                  top: math.max(0, (line - 7) / 2),
                                   right: Space.xs,
                                 ),
                                 child: StatusDot(

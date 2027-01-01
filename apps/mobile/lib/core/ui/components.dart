@@ -163,7 +163,7 @@ class TabTitle extends StatelessWidget {
   // size) the whole controls move under it, so the title never breaks inside a word ("Cr" / "ew").
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.md),
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.sm, Space.sm),
     // The gear stands outside what wraps, so it keeps its corner at any text size.
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,

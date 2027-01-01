@@ -170,7 +170,6 @@ class AtlasBottomBar extends StatelessWidget {
                         style: Theme.of(context).textTheme.labelSmall!.copyWith(
                           color: c.onAccent,
                           fontWeight: FontWeight.w800,
-                          fontSize: 10,
                           height: 1,
                         ),
                       ),

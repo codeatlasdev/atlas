@@ -44,6 +44,7 @@
 	"mobile_chat_list_unreachable": "Sem acesso a {computers}",
 	"mobile_chat_list_unreachable_message": "Confira se o computador está ligado, acordado e com o Atlas aberto.",
 	"mobile_chat_list_update": "Atualize o Atlas em {computer} para ver as conversas dele aqui também.",
+	"mobile_chat_list_update_title": "As conversas ainda não aparecem",
 	"mobile_chat_look_color": "Cor {number}",
 	"mobile_chat_look_eyes": "Olhos {number}",
 	"mobile_chat_look_hat": "Chapéu {number}",

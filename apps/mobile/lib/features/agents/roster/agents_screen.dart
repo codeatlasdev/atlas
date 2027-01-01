@@ -108,6 +108,12 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       for (final m in shown)
         if (!m.away && !m.loading) m.device,
     ];
+    // Nothing listed because no computer connected can list its chats: never "no agents".
+    final allOld = old.isNotEmpty && old.length == live.length;
+    final unread = [
+      for (final m in shown)
+        if (m.failed) m.device.name,
+    ];
     final loading = !listed.hasValue || shown.any((m) => m.loading);
 
     final children = <Widget>[
@@ -163,7 +169,31 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
               ),
             ),
           ),
-      for (final d in old)
+      // Connected and a read did not answer: what is listed may be old. With nothing listed the middle says it.
+      if (rows.isNotEmpty && shown.any((m) => m.failed))
+        _pad(
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Row(
+              children: [
+                Icon(Icons.sync_problem_rounded, size: 14, color: c.warning),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text(
+                    l.mobile_agents_tab_not_updated,
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.muted),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _refresh(devices),
+                  child: Text(l.mobile_crew_run_retry),
+                ),
+              ],
+            ),
+          ),
+        ),
+      for (final d in rows.isEmpty && allOld ? const <MacDevice>[] : old)
         _pad(
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),
@@ -243,6 +273,26 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
             action: FilledButton(
               onPressed: () => context.push('/pair'),
               child: Text(l.mobile_chat_list_pair),
+            ),
+          )
+        : unread.isNotEmpty
+        ? EmptyState(
+            title: l.mobile_agents_tab_not_updated,
+            message: listAnd(l, unread),
+            action: FilledButton(
+              onPressed: () => _refresh(devices),
+              child: Text(l.mobile_crew_run_retry),
+            ),
+          )
+        : allOld
+        ? EmptyState(
+            title: l.mobile_chat_list_update_title,
+            message: [
+              for (final d in old) l.mobile_chat_list_update(d.name),
+            ].join('\n'),
+            action: FilledButton(
+              onPressed: () => startAgent(context, live),
+              child: Text(l.mobile_chat_start_title),
             ),
           )
         : EmptyState(

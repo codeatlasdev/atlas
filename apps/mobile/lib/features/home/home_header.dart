@@ -60,7 +60,7 @@ class HomeHeader extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Space.lg,
-        Space.md,
+        Space.xs,
         Space.sm,
         Space.sm,
       ),

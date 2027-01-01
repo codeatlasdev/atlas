@@ -44,6 +44,7 @@
 	"mobile_chat_list_unreachable": "Agents list empty state",
 	"mobile_chat_list_unreachable_message": "Agents list empty state",
 	"mobile_chat_list_update": "Agents list: old computer",
+	"mobile_chat_list_update_title": "title when a connected computer's Atlas is too old to list chats",
 	"mobile_chat_look_color": "Screen reader name of a colour choice",
 	"mobile_chat_look_eyes": "Screen reader name of an eyes choice",
 	"mobile_chat_look_hat": "Screen reader name of a hat choice",

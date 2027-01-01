@@ -739,7 +739,7 @@ void main() {
         await _pump(t, const AgentsScreen(), pc);
         expect(find.text('Marina'), findsOneWidget);
         // The helper waits for an approval: its family is open, and says so.
-        expect(find.textContaining('Helpers: 1'), findsOneWidget);
+        expect(find.byTooltip(RegExp('^Helpers: 1')), findsOneWidget);
         expect(find.text('Waiting for you'), findsOneWidget);
 
         await t.tap(find.text('Marina'));

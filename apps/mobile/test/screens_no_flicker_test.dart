@@ -86,6 +86,7 @@ Future<({GoRouter router, _Slow link})> _app(
   );
   link.delay = latency;
   if (!settled) return (router: router, link: link);
+  router.go('/');
   await settle(t);
   await settle(t);
   return (router: router, link: link);
@@ -218,7 +219,7 @@ void main() {
       'a prompt the phone already knows about is on screen on the first frame, it does not push the thread when it arrives',
       (t) async {
         await _app(t, latency: const Duration(milliseconds: 100));
-        await t.tap(find.byIcon(Icons.notifications_rounded));
+        await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
         await settle(t);
         final probe = FrameProbe(t, {
           'chat': _chat,
@@ -245,7 +246,7 @@ void main() {
       'a prompt that goes away or arrives while the chat is open glides: it never shoves the thread in one frame',
       (t) async {
         await _app(t, latency: const Duration(milliseconds: 100));
-        await t.tap(find.byIcon(Icons.notifications_rounded));
+        await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
         await settle(t);
         await t.tap(find.byType(AttentionHero));
         await settle(t);
@@ -364,7 +365,7 @@ void main() {
     'the terminal of an agent opens complete on its first frame: its strip, its body and its button never move or appear later',
     (t) async {
       await _app(t, latency: const Duration(milliseconds: 100));
-      await t.tap(find.byIcon(Icons.notifications_rounded));
+      await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
       await settle(t);
       await t.tap(find.byType(AttentionHero));
       await settle(t);
@@ -458,7 +459,7 @@ void main() {
       'hero': find.byType(AttentionHero),
       'row': find.byType(ActivityRow),
     });
-    await t.tap(find.byIcon(Icons.notifications_rounded));
+    await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
     await probe.record(const Duration(milliseconds: 1200));
     // The page's own fade-in (the tab switch) is not the rows': a row that was already known has no fade of its
     // own and does not lift into place.

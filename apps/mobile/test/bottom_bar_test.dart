@@ -185,8 +185,9 @@ void main() {
             );
           }
           expect(t.takeException(), isNull);
+          // The bar alone: what is behind it says how long ago, by the clock.
           await expectLater(
-            find.byType(MaterialApp),
+            _bar,
             matchesGoldenFile('goldens/tabs_$name.png'),
           );
         });

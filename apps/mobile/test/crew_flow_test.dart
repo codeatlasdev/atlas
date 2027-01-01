@@ -41,12 +41,10 @@ void main() {
     // Nothing to send: there is no send button, the field has the row.
     expect(find.bySemanticsLabel('Send'), findsNothing);
     final field = find.byType(TextField);
-    final emptyWidth = t.getSize(field).width;
     await t.enterText(field, 'Review this PR');
     await settle(t);
-    // Text in: the button has come out and the field gave up room for it.
+    // Text in: the button is in the row under the words.
     expect(find.bySemanticsLabel('Send'), findsOneWidget);
-    expect(t.getSize(field).width, lessThan(emptyWidth));
     await t.tap(find.bySemanticsLabel('Send'));
     await settle(t);
     // Task prompt is visible in the task list.

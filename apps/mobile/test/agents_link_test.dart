@@ -4,12 +4,14 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 
 import 'support/demo_harness.dart';
@@ -202,5 +204,54 @@ void main() {
     info.complete(_info(['one_agent']));
     await _wait(300);
     expect(c.read(computerAgentsProvider(_mac)).rows.map((r) => r.pane), ['chat:a']);
+  });
+
+  Future<ScriptedComputer> screen(
+    WidgetTester t,
+    Map<String, Script> scripts,
+  ) async {
+    final pc = ScriptedComputer({
+      'crewmate_list': (_) => const Answer({'crewmates': <Object>[]}),
+      'project_list': (_) => const Answer({'projects': <Object>[]}),
+      'agent_status_all': (_) => _panes({}),
+      ...scripts,
+    });
+    await t.pumpWidget(
+      demoWrap(const AgentsScreen(), [_mac], transport: () => pc),
+    );
+    await settle(t);
+    return pc;
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 30));
+  }
+
+  testWidgets('a computer whose Atlas has no chats yet is not said to be empty', (
+    t,
+  ) async {
+    await screen(t, {'info': (_) => _info([])});
+    expect(find.textContaining('No agents'), findsNothing);
+    expect(find.textContaining('Update Atlas on Mac'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('a read that failed is said, with a way to try again', (t) async {
+    var up = false;
+    await screen(t, {
+      'info': (_) => _info(['one_agent']),
+      'agents_overview': (_) => up
+          ? _overview([_chat('a', 'idle')], '1')
+          : const Answer.refused('busy'),
+    });
+    expect(find.textContaining('No agents'), findsNothing);
+    expect(find.textContaining("Couldn't refresh"), findsOneWidget);
+    up = true;
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(find.textContaining("Couldn't refresh"), findsNothing);
+    expect(find.text('a'), findsOneWidget);
+    await close(t);
   });
 }

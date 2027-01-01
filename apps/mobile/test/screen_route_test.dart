@@ -79,6 +79,8 @@ class _Site {
 }
 
 Future<void> _toProject(WidgetTester t) async {
+  await t.tap(find.byIcon(Icons.folder_outlined));
+  await settle(t);
   await t.tap(find.text('orbit-shop'));
   await settle(t);
 }
@@ -99,7 +101,7 @@ final _sites = [
   _Site('inbox -> agent chat (root navigator)', find.byType(ChatScreen), (
     t,
   ) async {
-    await t.tap(find.byIcon(Icons.notifications_rounded));
+    await t.tap(find.byIcon(Icons.notifications_none_rounded).hitTestable());
     await settle(t);
   }, (t) => t.tap(find.byType(AttentionHero))),
 ];

@@ -339,8 +339,8 @@ void main() {
     await first.close();
     // Past the reconnect delay: the new dial is under way and has not answered.
     await _wait(t, 2);
+    // Twice before the next frame: the button leaves with the words.
     await t.tap(find.byTooltip('Send message'));
-    await t.pump();
     await t.tap(find.byTooltip('Send message'), warnIfMissed: false);
     redial.complete(second);
     await _wait(t, 2);

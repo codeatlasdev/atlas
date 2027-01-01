@@ -437,7 +437,9 @@ void main() {
       const AgentsScreen(),
       dial: _serve(_computer([_many()[1]], approvals: _approval())),
     );
-    expect(find.text('Allow'), findsOneWidget);
+    // The row says what is asked; it is answered in the chat, which the row opens.
+    expect(find.textContaining('bun run deploy shop'), findsOneWidget);
+    expect(find.text('Allow'), findsNothing);
     await _golden(t, 'needs_you');
   });
 

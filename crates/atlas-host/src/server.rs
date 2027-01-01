@@ -279,6 +279,20 @@ impl Hub {
         })
     }
 
+    /// `agent_status_all`: an agent that ended stays, said as `ended`, while its pane has a terminal.
+    fn listed_panes(&self) -> HashMap<String, crate::agents::AgentStatus> {
+        let mut panes = self.agents.all();
+        let open = self.sessions.lock();
+        panes.retain(|pane, st| {
+            !self.hides_pane(pane)
+                && (!st.ended
+                    || open
+                        .values()
+                        .any(|s| s.meta.scope.pane_key.as_deref() == Some(pane)))
+        });
+        panes
+    }
+
     pub(crate) fn info(&self) -> Value {
         let all = self.sessions.lock();
         let mut info = json!({
@@ -2143,7 +2157,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             .map_err(String::from)
         }
         HostCmd::AgentStatusAll {} => Ok(json!({
-            "panes": hub.agents.all().into_iter().filter(|(p, _)| !hub.hides_pane(p)).collect::<HashMap<_, _>>(),
+            "panes": hub.listed_panes(),
             "hook_port": *hub.agents.port.lock(),
             "pending_approvals": hub.agents.pending_approvals(),
         })),

@@ -699,6 +699,17 @@ async fn agent_send_types_nothing_into_the_shell_an_agent_left() {
     hook(tmp.path(), json!({"event": "agent_end"}));
     hook(tmp.path(), json!({"event": "session_shutdown"}));
     refused().await;
+    // Every list says it ended.
+    let all = c.call("agent_status_all", json!({})).await.unwrap();
+    assert_eq!(all["panes"]["p1"]["ended"], true, "{all}");
+    // And a pane that has no terminal any more is not a row.
+    let gone = json!({"agent": "claude", "pane_key": "gone", "payload": {"event": "session_end"}});
+    let dir = tmp.path().to_path_buf();
+    tokio::task::spawn_blocking(move || post_hook(&dir, "/hook/claude", gone))
+        .await
+        .unwrap();
+    let all = c.call("agent_status_all", json!({})).await.unwrap();
+    assert!(all["panes"].get("gone").is_none(), "{all}");
     // It was killed and said nothing: the terminal is back at its prompt.
     hook(tmp.path(), json!({"event": "agent_start"}));
     hook(tmp.path(), json!({"event": "agent_end"}));

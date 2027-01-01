@@ -195,6 +195,11 @@ impl Engine {
     /// Write `words` as they are and end the input.
     pub(crate) fn last_words(&mut self, words: String) {
         self.send(words);
+        self.end_input();
+    }
+
+    /// The input ends after what was sent. Asked again, nothing happens.
+    pub(super) fn end_input(&mut self) {
         let held = self.held.as_mut().map(|h| {
             #[cfg(unix)]
             {

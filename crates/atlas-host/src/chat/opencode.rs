@@ -210,6 +210,10 @@ impl Driver for Opencode {
         out.push_back(Out::Words(message.with_about(&message.text)));
     }
 
+    fn input_ends(&self) -> bool {
+        true
+    }
+
     /// Atlas's tools for agents, and the rules of a turn that asks. Over the person's and the project's settings.
     fn turn_env(&self) -> Vec<(String, String)> {
         let mut config = json!({});

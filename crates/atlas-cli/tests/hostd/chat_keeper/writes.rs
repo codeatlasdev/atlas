@@ -46,7 +46,8 @@ async fn die_at_the_write(e: Engine, when: &str, message: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_written_and_not_recorded_is_not_written_again() {
-    for e in [Engine::Omp, Engine::Codex, Engine::Claude] {
+    // opencode also waits for its input to end, which the hostd that died had not done.
+    for e in ALL {
         die_at_the_write(e, "after", WORD).await;
     }
 }

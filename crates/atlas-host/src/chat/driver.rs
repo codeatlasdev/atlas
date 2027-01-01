@@ -284,12 +284,16 @@ pub(crate) trait Driver: Send {
     /// A new driver of the same chat goes on from [`Driver::snapshot`].
     #[cfg_attr(windows, allow(dead_code))]
     fn restore(&mut self, state: Value);
-    /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
     /// What the next process is told by its environment, over the person's.
     fn turn_env(&self) -> Vec<(String, String)> {
         Vec::new()
     }
-
+    /// It works once its input ends after the message ([`Out::Words`]).
+    #[cfg_attr(windows, allow(dead_code))]
+    fn input_ends(&self) -> bool {
+        false
+    }
+    /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
     /// stays and reads its stdin.
     fn turn_args(&mut self, _message: &Message) -> Option<Vec<String>> {
         None

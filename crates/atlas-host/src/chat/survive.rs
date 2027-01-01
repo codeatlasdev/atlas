@@ -134,6 +134,13 @@ impl Inner {
         (self.epoch, self.aside_epoch) = (epoch, epoch);
         self.engine = Some(engine);
         let (prompted, started) = self.replay(cx, &journal, steps);
+        // The last hostd may have died between the message and the end of the input, which the engine waits for.
+        if prompted
+            && self.driver.input_ends()
+            && let Some(engine) = &mut self.engine
+        {
+            engine.end_input();
+        }
         self.feed.restore_live(cx.hub);
         self.feed.source(None);
         // The first line nothing marked applied may have been in part: what it made is not made again.

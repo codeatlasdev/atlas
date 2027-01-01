@@ -74,7 +74,7 @@
 		type Where,
 	} from "#lib/projectChat/where.ts";
 
-	let { tab }: { tab: Tab } = $props();
+	let { tab, focused = false }: { tab: Tab; focused?: boolean } = $props();
 
 	const live = untrack(() => liveChat(tab.conversation!));
 	const c = live.conversation;
@@ -165,6 +165,20 @@
 								}
 							: undefined,
 	);
+
+	/** Where the next key belongs to what has the focus: a field being written in, a tab list walked by keys, a dialog. */
+	const KEEPS = "input, textarea, select, [contenteditable], [role=tab], [role=dialog] *, [role=menu] *";
+	// In front, its box takes the next key, as a terminal does.
+	$effect(() => {
+		if (!focused || !chat) return;
+		const box = chat;
+		const frame = requestAnimationFrame(() => {
+			const at = document.activeElement;
+			if (at?.matches(KEEPS) && at.checkVisibility?.({ visibilityProperty: true }) !== false) return;
+			box.focus();
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 
 	// The kept copy of the last conversation does not wait for hostd.
 	$effect(() => {

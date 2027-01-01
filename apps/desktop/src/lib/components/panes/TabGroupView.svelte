@@ -320,7 +320,10 @@
 								</Lazy>
 							{/if}
 							{#if t.kind === "chat"}
-								<Lazy load={() => import("#lib/components/ChatTab.svelte")} props={{ tab: t }} />
+								<Lazy
+									load={() => import("#lib/components/ChatTab.svelte")}
+									props={{ tab: t, focused: focused && t.id === g.activeTab }}
+								/>
 							{:else if t.kind === "terminal" && t.pty}
 								<Lazy
 									load={() => import("./TerminalPane.svelte")}

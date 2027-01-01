@@ -152,7 +152,7 @@ afterEach(() => {
 });
 
 let n = 0;
-async function open(events, shown = "go") {
+async function open(events, shown = "go", focused = false) {
 	const conversation = `tab${++n}`;
 	log = events.map((e) => ({ ...e, conversation }));
 	target = document.createElement("div");
@@ -164,7 +164,7 @@ async function open(events, shown = "go") {
 		conversation,
 		worktreeId: "w",
 	};
-	mounted = mount(ChatTab, { target, props: { tab } });
+	mounted = mount(ChatTab, { target, props: { tab, focused } });
 	await until(() => target.textContent.includes(shown), "the turn");
 }
 const button = (text) =>
@@ -782,4 +782,26 @@ test("Customize keeps the name and the instructions, and nothing is sent to the 
 		() => (flushSync(), target.querySelector("header .name").textContent.includes("Marina")),
 		"its name",
 	);
+});
+
+test("a chat that comes to the front takes the next key, and never from where the person types", async () => {
+	await open(
+		[line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } })],
+		"go",
+		true,
+	);
+	const box = () => target.querySelector("textarea");
+	await until(() => document.activeElement === box(), "the cursor in the box");
+	unmount(mounted);
+	const search = document.body.appendChild(document.createElement("input"));
+	search.focus();
+	await open(
+		[line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } })],
+		"go",
+		true,
+	);
+	await until(box, "the box");
+	await new Promise((r) => setTimeout(r, 30));
+	expect(document.activeElement).toBe(search);
+	search.remove();
 });

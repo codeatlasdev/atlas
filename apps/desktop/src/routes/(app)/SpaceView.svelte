@@ -10,7 +10,6 @@
 	import { pending } from "#lib/actions.svelte.ts";
 	import ProjectHeader from "./ProjectHeader.svelte";
 	import Workbench from "./Workbench.svelte";
-	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { dismissedKey, promptFor } from "#lib/stores/agentIntegration.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
@@ -26,17 +25,10 @@
 	// still turns it on.
 	let hidden = $state(new Set<string>());
 	let offer = $derived(
-		promptFor(
-			agents.integrations,
-			(id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1",
-			focused?.kind === "chat" ? (focused.agent ?? "") : undefined,
-		),
+		promptFor(agents.integrations, (id) => hidden.has(id) || localStorage.getItem(dismissedKey(id)) === "1"),
 	);
-	/** Before the first words the screen asks one thing: the offer waits until something was said, or a terminal is up. */
-	let asked = $derived(
-		focused?.kind === "terminal" ||
-			(focused?.kind === "chat" && focused.label !== builtinAgent(focused.agent ?? "")?.label),
-	);
+	/** Only over a terminal: of a chat Atlas knows the state by itself, and hooks add nothing to it. */
+	let asked = $derived(focused?.kind === "terminal");
 	function dismiss(id: string) {
 		localStorage.setItem(dismissedKey(id), "1");
 		hidden = new Set([...hidden, id]);

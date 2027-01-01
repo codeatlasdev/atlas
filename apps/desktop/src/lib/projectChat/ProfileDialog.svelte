@@ -64,6 +64,8 @@
 	const promote = () =>
 		run(async () => {
 			if (changed) await keep();
+			// The press asks for crewmates here, as Recruit's does: nothing new when this computer has them already.
+			await hostCall("crew_host_start", {});
 			const args = { conversation: conversation.id, name: name.trim(), look: face };
 			const { crewmate } = await hostCall<{ crewmate: { id: string } }>("chat_to_crewmate", args);
 			await crew.refreshHost("");

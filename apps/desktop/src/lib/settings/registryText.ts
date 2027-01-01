@@ -855,11 +855,36 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		label: m.settings_general_dock_show_the_dock,
 		description: m.settings_registry_agents_dock_enabled_description,
 		keywords:
-			"floating pill overlay widget menu bar always on top hide show dock flutuante pílula janela sempre no topo ocultar mostrar barra de menus",
+			"floating bar overlay widget always on top hide show dock flutuante barra janela sempre no topo ocultar mostrar",
+	},
+	"dock-edge": {
+		label: m.settings_general_dock_edge,
+		description: m.settings_general_dock_edge_about,
+		keywords: "screen side left right bottom position lado borda esquerda direita embaixo posição",
+	},
+	"dock-size": {
+		label: m.settings_general_dock_size,
+		description: m.settings_general_dock_size_about,
+		keywords: "face small medium large tamanho pequeno médio grande rosto",
+	},
+	"dock-auto-hide": {
+		label: m.settings_general_dock_auto_hide,
+		description: m.settings_general_dock_auto_hide_about,
+		keywords: "auto hide edge esconder ocultar automaticamente borda",
+	},
+	"dock-lists-chats": {
+		label: m.settings_general_dock_list_chats,
+		description: m.settings_general_dock_list_chats_about,
+		keywords: "chats terminals list conversas terminais lista",
+	},
+	"dock-lists-crewmates": {
+		label: m.settings_general_dock_list_crewmates,
+		description: m.settings_general_dock_list_crewmates_about,
+		keywords: "crew crewmates list lista",
 	},
 	"dock-hotkey": {
 		label: m.settings_general_dock_message_an_agent,
-		description: m.settings_general_dock_opens_the_dock_s_composer,
+		description: m.settings_general_dock_opens_the_last_agent,
 		keywords: "hotkey shortcut summon global keybinding send prompt atalho tecla enviar mensagem",
 	},
 	"dock-toggle-hotkey": {

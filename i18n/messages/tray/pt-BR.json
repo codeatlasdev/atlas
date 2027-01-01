@@ -3,48 +3,20 @@
 	"tray_agent_waiting_for_you": "Aguardando você",
 	"tray_dock_key_needs_modifier": "Inclua {modifiers} para que o atalho não tome essa tecla de todos os apps",
 	"tray_dock_layout_error_title": "O dock teve um erro",
-	"tray_dock_no_agent_error": "Nenhum agente em execução. Abra o Atlas para iniciar um.",
-	"tray_dock_page_agent": "Agente",
-	"tray_dock_page_an_agent_needs_you": "Um agente precisa de você",
-	"tray_dock_page_ask_hint": "Vários agentes correspondem. Qual deles?",
+	"tray_dock_page_asks_approval": "{agent} quer o seu OK",
+	"tray_dock_page_asks_question": "{agent} tem uma pergunta",
 	"tray_dock_page_atlas_dock": "Dock do Atlas",
 	"tray_dock_page_attached_captures": "Capturas anexadas",
-	"tray_dock_page_attention_badge": [
-		{
-			"declarations": [
-				"input attention",
-				"local attentionExact = attention",
-				"local attentionPlural = attention: plural"
-			],
-			"selectors": [
-				"attentionExact",
-				"attentionPlural"
-			],
-			"match": {
-				"attentionExact=0, attentionPlural=*": "Nenhum precisa de você",
-				"attentionExact=*, attentionPlural=one": "{attention} precisa de você",
-				"attentionExact=*, attentionPlural=*": "{attention} precisam de você"
-			}
-		}
-	],
-	"tray_dock_page_auto_agent": "{agent} (auto)",
-	"tray_dock_page_composer_hint": "Diga ao agente o que fazer. Mencione um com @nome.",
-	"tray_dock_page_dismiss": "Dispensar",
-	"tray_dock_page_esc_closes": "{key} fecha",
-	"tray_dock_page_hide_the_dock": "Ocultar o dock",
-	"tray_dock_page_hide_with_key": "Ocultar o dock ({key} o traz de volta)",
-	"tray_dock_page_hide_with_menu": "Ocultar o dock (o menu da bandeja o traz de volta)",
-	"tray_dock_page_message_an_agent": "Enviar mensagem a um agente",
-	"tray_dock_page_needs_you": "{agent} precisa de você",
-	"tray_dock_page_no_agent_running": "Nenhum agente em execução",
+	"tray_dock_page_message_to": "Mensagem para {agent}",
+	"tray_dock_page_more_actions": "Mais ações",
+	"tray_dock_page_more_agents": "Mais {count}",
+	"tray_dock_page_no_engine": "Nenhum agente com conversa está instalado.",
+	"tray_dock_page_no_project": "Abra um projeto no Atlas primeiro.",
+	"tray_dock_page_nothing_said": "Ainda não disse nada.",
 	"tray_dock_page_open_atlas": "Abrir o Atlas",
 	"tray_dock_page_open_in_atlas": "Abrir no Atlas",
 	"tray_dock_page_remove_capture": "Remover {name}",
 	"tray_dock_page_send": "Enviar",
-	"tray_dock_page_sending": "Enviando…",
-	"tray_dock_page_to": "Para",
-	"tray_dock_page_waiting_for_the_agent": "Aguardando o agente…",
-	"tray_dock_page_which_agent": "Qual agente?",
 	"tray_headline_all_up": [
 		{
 			"declarations": [

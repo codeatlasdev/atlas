@@ -5,6 +5,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { activity } from "#lib/panel/activity.svelte.ts";
 import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
@@ -115,7 +116,7 @@ function carryOut(a: TrayAction) {
 		case "open":
 			break;
 		case "settings":
-			updates.show();
+			updates.show(a.target);
 			break;
 		case "update":
 			updates.showWhatsNew();
@@ -147,6 +148,15 @@ function carryOut(a: TrayAction) {
 			} else ws.view = "agents";
 			break;
 		}
+		case "crewmate":
+			void crewNav.openChat(a.hostKey, a.id);
+			break;
+		case "chat":
+			// Behind what the person looks at: they are talking to it in the dock.
+			void import("#lib/projectChat/chats.svelte.ts").then(({ showChat }) =>
+				showChat(a.worktreeId, a.agent, a.conversation, undefined, false),
+			);
+			break;
 		case "terminal":
 			ws.view = "worktree";
 			if (ws.selected) void ws.newTerminal(ws.selected.id);

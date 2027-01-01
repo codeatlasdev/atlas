@@ -373,7 +373,16 @@ export const IDS = [
 						items: [{ id: "agent-default" }, { id: "agent-permissions" }, { id: "agent-args" }],
 					},
 					{
-						items: [{ id: "dock-enabled" }, { id: "dock-hotkey" }, { id: "dock-toggle-hotkey" }],
+						items: [
+							{ id: "dock-enabled" },
+							{ id: "dock-edge" },
+							{ id: "dock-size" },
+							{ id: "dock-auto-hide" },
+							{ id: "dock-lists-chats" },
+							{ id: "dock-lists-crewmates" },
+							{ id: "dock-hotkey" },
+							{ id: "dock-toggle-hotkey" },
+						],
 					},
 					{
 						items: [{ id: "agent-custom" }],

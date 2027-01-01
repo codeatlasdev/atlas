@@ -2,37 +2,70 @@
 	"at": 1234,
 	"agents": [
 		{
-			"tabId": "tab-api",
-			"pty": "pty-1",
+			"key": "term:tab-api",
+			"kind": "terminal",
+			"name": "api",
 			"agent": "omp",
-			"worktreeId": "wt-api",
-			"worktree": "main",
 			"project": "api",
 			"state": "working",
+			"asks": null,
+			"unseen": false,
 			"lastMessage": "Reading src/routes/login.ts…",
-			"updatedAt": 1000
+			"updatedAt": 1000000,
+			"tabId": "tab-api",
+			"pty": "pty-1"
 		},
 		{
-			"tabId": "tab-web",
-			"pty": "pty-2",
+			"key": "term:tab-web",
+			"kind": "terminal",
+			"name": "web",
 			"agent": "claude",
-			"worktreeId": "wt-web",
-			"worktree": "feat-login",
 			"project": "web",
 			"state": "waiting",
+			"asks": "question",
+			"unseen": false,
 			"lastMessage": "Run `rm -rf node_modules`?",
-			"updatedAt": 900
+			"updatedAt": 900000,
+			"tabId": "tab-web",
+			"pty": "pty-2"
 		},
 		{
-			"tabId": "tab-plan",
-			"pty": "pty-3",
+			"key": "chat:c1",
+			"kind": "chat",
+			"name": "Fix the cart",
 			"agent": "omp",
-			"worktreeId": "wt-plan",
-			"worktree": "main",
-			"project": "billing",
+			"project": "api",
 			"state": "idle",
+			"asks": null,
+			"unseen": false,
 			"lastMessage": null,
-			"updatedAt": 0
+			"updatedAt": 0,
+			"tabId": "tab-chat",
+			"conversation": "c1",
+			"worktreeId": "wt-api",
+			"cwd": "/p/api"
+		},
+		{
+			"key": "crew:/c9",
+			"kind": "crewmate",
+			"name": "Nami",
+			"agent": "omp",
+			"project": "Here",
+			"state": "working",
+			"asks": null,
+			"unseen": false,
+			"lastMessage": "On it.",
+			"updatedAt": 5000,
+			"hostKey": "",
+			"crewmateId": "c9"
 		}
-	]
+	],
+	"projects": [
+		{
+			"id": "wt-api",
+			"name": "api",
+			"path": "/p/api"
+		}
+	],
+	"engine": "omp"
 }

@@ -165,6 +165,14 @@ pub fn park_and_show(app: &AppHandle, win: &tauri::Window) {
     Window(w).set_visible(true);
 }
 
+/// A new size for a window that is parked outside every display, set with its frame in one step, so that it never
+/// reaches one while it grows.
+pub fn resize_parked(win: &tauri::Window, size: (f64, f64)) {
+    if let Ok(ns) = win.ns_window() {
+        place(ns.cast::<AnyObject>(), size);
+    }
+}
+
 /// The one place an agent window is ordered in. `orderFront:` shows it without making it key and without activating
 /// the application. Needs the proof from [`show_decision`], so no other path can get here.
 fn order_front(w: *mut AnyObject, _granted: ShowGranted) {

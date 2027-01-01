@@ -52,6 +52,16 @@ describe("when to stop waiting", () => {
 		expect(at([job("queued")], NOT_STARTED_MS + 1).state).toBe("none");
 	});
 
+	test("a job waiting for its turn behind another one of the same commit is waited for", () => {
+		const other = (status: string) => job(status, { name: "rust-macos", job_number: 5 });
+		expect(at([job("not_running"), other("running")], NOT_STARTED_MS * 3).state).toBe("wait");
+		// The machine takes a moment to start after the other job: the ten minutes count from there.
+		const ended = Date.parse("2027-01-01T20:00:00Z");
+		const after = (ms: number) => verdict([pipeline()], [job("not_running"), { ...other("success"), stopped_at: new Date(ended).toISOString() }], NOT_STARTED_MS * 3, JOB, 0, ended + ms).state;
+		expect(after(60_000)).toBe("wait");
+		expect(after(NOT_STARTED_MS + 1)).toBe("none");
+	});
+
 	test("a failed, cancelled or refused job, and a configuration it does not accept, are not waited for", () => {
 		for (const s of ["failed", "canceled", "unauthorized", "infrastructure_fail", "timedout", "terminated-unknown"]) expect(at([job(s)]).state, s).toBe(s === "failed" ? "failed" : "none");
 		expect(at([], 0, [pipeline({ errors: [{ message: "xcode 1 is not available" }] })])).toEqual({ state: "none", why: "its configuration was refused: xcode 1 is not available" });
@@ -154,7 +164,7 @@ describe("the step that decides where a macOS job runs", () => {
 		expect({ code: r.code, output: r.output }).toEqual({ code, output: `answer=${said}` });
 		expect(r.text).toContain(text);
 	});
-}, 20_000);
+});
 
 describe("both sides agree", () => {
 	const circleci = Bun.YAML.parse(readFileSync(join(root, ".circleci/config.yml"), "utf8")) as any;

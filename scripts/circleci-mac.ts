@@ -34,6 +34,7 @@ export interface Job {
   status: string;
   job_number?: number;
   started_at?: string | null;
+  stopped_at?: string | null;
 }
 export type Verdict = { state: "wait"; why: string } | { state: "ready"; job: number } | { state: "failed"; job: number } | { state: "none"; why: string };
 
@@ -44,7 +45,7 @@ export function ours(pipelines: Pipeline[], sha: string): Pipeline[] {
 }
 
 /** What the job `name` of those pipelines says. `waited` counts from the start of this script. */
-export function verdict(pipelines: Pipeline[], jobs: Job[], waited: number, name = JOB, grace = NO_PIPELINE_MS): Verdict {
+export function verdict(pipelines: Pipeline[], jobs: Job[], waited: number, name = JOB, grace = NO_PIPELINE_MS, now = Date.now()): Verdict {
   const mine = jobs.filter((j) => j.name === name);
   const done = mine.find((j) => j.status === "success" && j.job_number);
   if (done) return { state: "ready", job: done.job_number! };
@@ -57,7 +58,11 @@ export function verdict(pipelines: Pipeline[], jobs: Job[], waited: number, name
   const running = mine.find((j) => j.status === "running");
   if (running) return { state: "wait", why: `job ${running.job_number} is running` };
   const queued = mine.find((j) => ["queued", "not_running", "blocked", "not_run", "retried"].includes(j.status));
-  if (queued) return waited > NOT_STARTED_MS ? { state: "none", why: `no machine after ${NOT_STARTED_MS / 60_000} minutes (${queued.status})` } : { state: "wait", why: queued.status };
+  // The free plan has one Mac at a time: behind another job of this commit, the turn comes.
+  const busy = jobs.find((j) => j.status === "running");
+  if (queued && busy) return { state: "wait", why: `${queued.status}, after ${busy.name}` };
+  const free = Math.max(0, ...jobs.map((j) => Date.parse(j.stopped_at ?? "") || 0));
+  if (queued) return Math.min(waited, now - free) > NOT_STARTED_MS ? { state: "none", why: `no machine after ${NOT_STARTED_MS / 60_000} minutes (${queued.status})` } : { state: "wait", why: queued.status };
   // Only a job that ran to its own end says something about the commit; a lost machine or a refused run does not.
   const failed = mine.find((j) => j.status === "failed" && j.job_number);
   if (failed) return { state: "failed", job: failed.job_number! };

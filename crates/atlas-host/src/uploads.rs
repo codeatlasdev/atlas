@@ -124,7 +124,7 @@ pub(crate) fn piece(
 }
 
 /// The most of a file.
-const FILE_MAX: u64 = 50 * 1024 * 1024;
+pub(crate) const FILE_MAX: u64 = 50 * 1024 * 1024;
 
 /// `name` as a file of one folder: its last part, nothing a path or a terminal reads otherwise.
 fn safe_name(name: &str) -> String {

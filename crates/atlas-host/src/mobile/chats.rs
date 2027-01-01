@@ -32,6 +32,7 @@ pub(super) fn scope(cmd: &Cmd) -> Result<Scope, &'static str> {
             peek: true,
             ..
         } => Scope::Read,
+        C::ChatOpen { mode: Some(_), .. } => Scope::Approve,
         C::ChatOpen { .. }
         | C::ChatSend { .. }
         | C::ChatSteer { .. }

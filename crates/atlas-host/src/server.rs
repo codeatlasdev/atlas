@@ -297,6 +297,12 @@ impl Hub {
             "hostname": hostname(),
             "computer": crate::computers::identity(self),
             "queued": self.queued(),
+            "limits": {
+                "crew_file_bytes": crate::crew::attachments::MAX_BYTES,
+                "crew_files": crate::crew::attachments::MAX_ATTACHMENTS,
+                "file_bytes": crate::uploads::FILE_MAX,
+                "files": crate::chat::IMAGES_MAX,
+            },
         });
         // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
         // tells the owner what to run.

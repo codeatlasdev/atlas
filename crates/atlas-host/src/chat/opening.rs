@@ -25,6 +25,7 @@ pub(super) async fn command(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered 
         peek,
         project,
         worktree,
+        mode,
     } = cmd
     else {
         unreachable!("`run` sends only `chat_open` here");
@@ -41,23 +42,37 @@ pub(super) async fn command(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered 
         None => cwd,
     };
     let (hub, origin) = (hub.clone(), origin.to_string());
-    off_runtime(move || opened(&hub, conversation, agent, cwd, session_id, peek, &origin)).await
+    off_runtime(move || {
+        let made = conversation.is_none();
+        let conversation = match conversation {
+            Some(id) => id,
+            None => create(&hub, agent, cwd, session_id, &origin)?,
+        };
+        if let (true, Some(mode)) = (made, mode) {
+            choose_mode(&hub, &conversation, mode)?;
+        }
+        opened(&hub, &conversation, peek)
+    })
+    .await
 }
 
-fn opened(
-    hub: &Arc<Hub>,
-    conversation: Option<String>,
-    agent: Option<String>,
-    cwd: Option<PathBuf>,
-    session_id: Option<String>,
-    peek: bool,
-    origin: &str,
-) -> Answered {
-    let conversation = match conversation {
-        Some(id) => id,
-        None => create(hub, agent, cwd, session_id, origin)?,
-    };
-    let chat = chat(hub, &conversation)?;
+/// The mode a person chose for the chat they are opening.
+fn choose_mode(hub: &Arc<Hub>, conversation: &str, mode: String) -> Result<(), Failure> {
+    chat(hub, conversation)?.with(hub, |inner, cx, _| {
+        if !inner.modes().contains(&mode) {
+            return Err(error::unsupported(
+                &inner.record.agent,
+                "switch the permission mode",
+            ));
+        }
+        inner.record.mode = Some(mode);
+        inner.save(cx.hub);
+        Ok(())
+    })
+}
+
+fn opened(hub: &Arc<Hub>, conversation: &str, peek: bool) -> Answered {
+    let chat = chat(hub, conversation)?;
     let mut view = chat.with(hub, |inner, cx, _| {
         if !peek {
             // The person stays: a release still waiting for the turn is over.
@@ -68,7 +83,7 @@ fn opened(
         }
         Ok::<_, Failure>(view(inner))
     })?;
-    family(hub, &mut view, &conversation);
+    family(hub, &mut view, conversation);
     Ok(view)
 }
 
@@ -129,10 +144,8 @@ pub(super) fn create(
     }
     let resumable = session_id.is_some();
     // A new chat goes on with what the person last chose for this engine, whatever the project.
-    let mut before = record::all(&hub.dir);
-    before.retain(|r| r.agent == agent);
-    before.sort_unstable_by_key(|r| std::cmp::Reverse(r.updated_ms));
-    // Each by itself: a chat an agent opened chose nothing.
+    let all = record::all(&hub.dir);
+    let before = chosen_before(&all, &agent);
     let last = |of: fn(&Record) -> &Option<String>| before.iter().find_map(|r| of(r).clone());
     let record = Record {
         model: last(|r| &r.model),
@@ -143,6 +156,7 @@ pub(super) fn create(
             // A phone without `approve` must not open a chat that asks nothing.
             .filter(|m| !(origin.starts_with("phone:") && m == BYPASS)),
         conversation: crate::paths::new_id(),
+        by_agent: origin.starts_with("agent:"),
         agent,
         cwd,
         session_id: session_id.or_else(|| adapter.mints_session().then(uuid)),
@@ -162,6 +176,23 @@ pub(super) fn create(
     })?;
     overview::changed(hub, &record.conversation, "new");
     Ok(record.conversation)
+}
+
+/// The chats of `agent` whose choices a new one goes on with, newest first: the person's own. Each choice by itself.
+fn chosen_before<'a>(all: &'a [Record], agent: &str) -> Vec<&'a Record> {
+    let mut mine: Vec<&Record> = all
+        .iter()
+        .filter(|r| r.agent == agent && !r.by_agent)
+        .collect();
+    mine.sort_unstable_by_key(|r| std::cmp::Reverse(r.updated_ms));
+    mine
+}
+
+/// The mode a new chat of `agent` that a person opens here starts in: what they last chose for it.
+pub(super) fn starting_mode(all: &[Record], agent: &str) -> Option<String> {
+    chosen_before(all, agent)
+        .iter()
+        .find_map(|r| r.mode.clone())
 }
 
 fn bad_project(why: &str) -> Failure {

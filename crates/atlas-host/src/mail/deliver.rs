@@ -411,6 +411,12 @@ async fn chat(hub: &Arc<Hub>, m: Message, conversation: &str) {
 }
 
 async fn send(hub: &Arc<Hub>, m: &Message, conversation: &str, client_id: String, steer: bool) {
+    // Before the engine gets them: its turn may end at once. A question is answered with a reply instead.
+    if let Some(from) = &m.from.key
+        && m.reply_to.is_none()
+    {
+        crate::chat::delegate::asked(hub, from, conversation);
+    }
     let args = json!({"conversation": conversation, "client_id": client_id, "text": envelope(m)});
     let cmd = if steer { "chat_steer" } else { "chat_send" };
     let Ok(cmd) = serde_json::from_value::<crate::chat::Cmd>(json!({"cmd": cmd, "args": args}))

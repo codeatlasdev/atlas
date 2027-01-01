@@ -9,8 +9,8 @@ use super::directory::{self, Row};
 use super::store::{Kind, Message, Party, State, Store};
 use super::wire::{AgentMail, push};
 use super::{
-    Caller, DEPTH_MAX, HOUR_MS, PAIR_PER_HOUR, Put, REPEAT_MS, TEXT_MAX, WAITS_MS, end, refusal,
-    refusal_with,
+    Caller, DEPTH_MAX, HOUR_MS, PAIR_PER_HOUR, Put, REPEAT_MS, TEAM_DEPTH_MAX, TEAM_PER_HOUR,
+    TEXT_MAX, WAITS_MS, end, refusal, refusal_with,
 };
 use crate::server::Hub;
 
@@ -181,17 +181,34 @@ pub(super) fn may_write(store: &Store, from: &Row, to: &Row) -> Result<(), Failu
 }
 
 /// How many replies in a row the next message of `from` would be.
-fn next_depth(hub: &Hub, store: &Store, from: &Party, reply: Option<&Message>, now: u64) -> u8 {
+fn next_depth(
+    hub: &Hub,
+    store: &Store,
+    from: &Party,
+    to: Option<&Party>,
+    reply: Option<&Message>,
+    now: u64,
+) -> u8 {
     let since = from
         .key
         .as_ref()
         .and_then(|k| hub.mail.person_at.lock().get(k).copied())
         .unwrap_or(0)
         .max(now.saturating_sub(HOUR_MS));
+    // A team counts its own talk: a lead with many helpers is not one long chain, and their talk is no stranger's.
+    let paired = |other: &Party| match (&from.key, &other.key) {
+        (Some(a), Some(b)) => crate::chat::delegate::paired(hub, a, b),
+        _ => false,
+    };
+    let team = to.filter(|to| paired(to));
     let got = store
         .messages
         .values()
         .filter(|m| m.to.is(from) && !m.from.is_person())
+        .filter(|m| match team {
+            Some(team) => m.from.is(team),
+            None => !paired(&m.from),
+        })
         .filter(|m| m.delivered_at.or(m.read_at).is_some_and(|at| at > since))
         .map(|m| m.depth.saturating_add(1))
         .max()
@@ -201,25 +218,38 @@ fn next_depth(hub: &Hub, store: &Store, from: &Party, reply: Option<&Message>, n
         .map_or(got, |m| got.max(m.depth.saturating_add(1)))
 }
 
-/// The limits an agent's message is under, with the reason of the one it meets.
-pub(super) fn limits(store: &Store, m: &Message, now: u64) -> Result<(), Failure> {
-    if m.depth > DEPTH_MAX {
+/// The limits an agent's message is under, with the reason of the one it meets. `answer`: the one answer to an open
+/// question, which is never a repeat. `pair`: a helper and the one that started it, who work as a team.
+pub(super) fn limits(
+    store: &Store,
+    m: &Message,
+    now: u64,
+    answer: bool,
+    pair: bool,
+) -> Result<(), Failure> {
+    let (depth_max, per_hour) = if pair {
+        (TEAM_DEPTH_MAX, TEAM_PER_HOUR)
+    } else {
+        (DEPTH_MAX, PAIR_PER_HOUR)
+    };
+    if m.depth > depth_max {
         return Err(refusal(
             "loop",
             "atlas agent inbox",
             "too many replies in a row with no person: stop here and tell your person",
         ));
     }
-    let pair = |o: &Message| {
+    let between = |o: &Message| {
         (o.from.is(&m.from) && o.to.is(&m.to)) || (o.from.is(&m.to) && o.to.is(&m.from))
     };
     let recent = store
         .messages
         .values()
-        .filter(|o| pair(o) && o.state != State::Refused);
-    if recent
-        .clone()
-        .any(|o| o.to.is(&m.to) && o.text == m.text && now.saturating_sub(o.sent_at) < REPEAT_MS)
+        .filter(|o| between(o) && o.state != State::Refused);
+    if !answer
+        && recent.clone().any(|o| {
+            o.to.is(&m.to) && o.text == m.text && now.saturating_sub(o.sent_at) < REPEAT_MS
+        })
     {
         return Err(refusal(
             "repeated",
@@ -230,12 +260,12 @@ pub(super) fn limits(store: &Store, m: &Message, now: u64) -> Result<(), Failure
     if recent
         .filter(|o| now.saturating_sub(o.sent_at) < HOUR_MS)
         .count()
-        >= PAIR_PER_HOUR
+        >= per_hour
     {
         return Err(refusal(
             "rate",
             "atlas agent inbox",
-            "30 messages an hour between two agents at most: wait, or tell your person",
+            "too many messages between these two agents in an hour: wait, or tell your person",
         ));
     }
     Ok(())
@@ -348,6 +378,8 @@ fn person_spoke(hub: &Hub, to: Option<&str>, now: u64) {
 pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure> {
     let now = now_ms();
     let from = sender.party();
+    // An answer of a chat to the one that asked it: (that one's key, the chat).
+    let mut answered = None;
     let out = hub.mail.with(hub, |store| {
         // A crewmate is told again only of what it may still see: a repeated id is no way to look.
         let again = match &sender {
@@ -373,7 +405,7 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
             client_id: put.client_id.clone(),
             depth: if by_agent {
-                next_depth(hub, store, &from, parent.as_ref(), now)
+                next_depth(hub, store, &from, Some(&to), parent.as_ref(), now)
             } else {
                 0
             },
@@ -411,12 +443,25 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
             .put(m.clone())
             .map_err(|e| Failure::from(format!("cannot keep the message: {e}")))?;
         push(hub, store, &m);
+        if answer
+            && let (Some(to), Some(Some(from))) = (
+                &m.to.key,
+                m.from.key.as_ref().map(|k| k.strip_prefix("chat:")),
+            )
+        {
+            answered = Some((to.clone(), from.to_string()));
+        }
         if let Some(parent) = parent {
             end(hub, store, &parent.id, State::Answered, None);
         }
         let mail = AgentMail::of(&m, &rows, store.quiet);
         Ok(json!({"id": m.id, "state": m.state, "to": m.to.name, "mail": mail}))
     });
+    if out.is_ok()
+        && let Some((to, from)) = answered
+    {
+        crate::chat::delegate::answered(hub, &to, &from);
+    }
     if out.is_ok() && matches!(sender, Sender::Person) {
         person_spoke(hub, put.to.as_deref(), now);
     }
@@ -502,7 +547,8 @@ fn may_send(
     {
         may_write(store, me, row)?;
     }
-    limits(store, m, now)
+    let pair = matches!((&m.from.key, &m.to.key), (Some(a), Some(b)) if crate::chat::delegate::paired(hub, a, b));
+    limits(store, m, now, answer, pair)
 }
 
 /// The person sees what was stopped, once per pair and reason in ten minutes: a loop does not fill the list.

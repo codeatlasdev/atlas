@@ -63,6 +63,9 @@ const WAITS_MS: u64 = 24 * 3_600_000;
 const PAIR_PER_HOUR: usize = 30;
 /// The most replies in a row with no person in between.
 const DEPTH_MAX: u8 = 5;
+/// The same two for a helper and the one that started it: thirty rounds of review, and a night of them.
+const TEAM_DEPTH_MAX: u8 = 60;
+const TEAM_PER_HOUR: usize = 120;
 /// The same text to the same agent within this long is the same message.
 const REPEAT_MS: u64 = 10 * 60_000;
 const HOUR_MS: u64 = 3_600_000;
@@ -182,6 +185,17 @@ impl Mail {
 }
 
 pub(crate) use who::chat_key;
+
+/// A message as the agent of the session `key` sends it: a test cannot be that process.
+#[cfg(all(test, unix))]
+pub(crate) fn put_as(hub: &Hub, key: &str, put: Value) -> Result<Value, Failure> {
+    let agent = who::Agent {
+        key: key.into(),
+        pty: None,
+    };
+    let put = serde_json::from_value(put).map_err(|e| Failure::from(e.to_string()))?;
+    send::put(hub, sender(hub, &Caller::Agent(agent))?, put)
+}
 
 /// The terminal (pty id) of the live agent of the person's in pane `pane`.
 pub(crate) fn agent_terminal(hub: &Hub, pane: &str) -> Option<String> {

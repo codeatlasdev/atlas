@@ -36,10 +36,13 @@ pub enum AgentCommand {
     Ls,
     /// Start another agent as your helper
     Start {
-        /// The engine of the helper: claude, codex, omp or opencode
-        engine: String,
-        /// What the helper is to do
-        task: String,
+        /// The engine of the helper (claude, codex, omp or opencode), then what it is to do. With --role, the engine
+        /// may be left to the role
+        #[arg(required = true, num_args = 1..=2, value_names = ["ENGINE", "TASK"])]
+        words: Vec<String>,
+        /// A role of this repository: .atlas/agents/<name>.md
+        #[arg(long)]
+        role: Option<String>,
         /// A name for it
         #[arg(long)]
         name: Option<String>,
@@ -59,6 +62,8 @@ pub enum AgentCommand {
         #[arg(long)]
         client_id: Option<String>,
     },
+    /// The roles this repository has for helpers
+    Roles,
     /// Send a message to an agent
     Send {
         /// The agent's name, from `atlas agent ls`
@@ -179,6 +184,7 @@ impl Refused {
         let arg = |k: &str| self.args[k].as_str().unwrap_or_default().to_string();
         match (self.code, self.reason.as_str()) {
             ("mail.hostd_down", _) => t!("cmd_agent_err_hostd_down"),
+            ("mail.sandbox", _) => t!("cmd_agent_err_sandbox"),
             ("mail.hostd_old", _) => t!("cmd_agent_err_hostd_old"),
             ("mail.wait_ran_out", _) => t!("cmd_agent_err_wait_ran_out"),
             (_, "unknown_sender") => t!("cmd_agent_err_unknown_sender"),
@@ -228,7 +234,20 @@ impl Host {
     async fn connect() -> Result<Self, Refused> {
         let client = HostClient::connect_dir(&paths::base(), "cli")
             .await
-            .map_err(|e| Refused::new("mail.hostd_down", &e.to_string(), "atlas hostd"))?;
+            .map_err(|e| {
+                // Codex runs a shell command in a sandbox that may not open hostd's socket: hostd is not down.
+                if std::env::var_os("CODEX_SANDBOX").is_some()
+                    || std::env::var_os("CODEX_SANDBOX_NETWORK_DISABLED").is_some()
+                {
+                    Refused::new(
+                        "mail.sandbox",
+                        "this sandbox does not let you reach Atlas; use the atlas_agent_* tools",
+                        "atlas setup codex --apply",
+                    )
+                } else {
+                    Refused::new("mail.hostd_down", &e.to_string(), "atlas hostd")
+                }
+            })?;
         let info = client
             .call("info", json!({}))
             .await
@@ -402,10 +421,15 @@ fn print_agents(out: Out, v: &Value) {
             } else {
                 out.strong(name)
             };
+            let now = match text_of(a, "needs") {
+                "approval" => t!("cmd_agent_needs_approval"),
+                "question" => t!("cmd_agent_needs_question"),
+                _ => text_of(a, "now").to_string(),
+            };
             vec![
                 format!("{} {name}", out.mark(mark)),
                 state_word(text_of(a, "state")),
-                out.dim(text_of(a, "now")),
+                out.dim(&now),
             ]
         })
         .collect();
@@ -481,16 +505,21 @@ fn print_sent(out: Out, v: &Value) {
 }
 
 async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
-    let host = Host::connect().await?;
     let out = Out::stdout();
+    // Files of the repository: no hostd is asked.
+    if matches!(command, AgentCommand::Roles) {
+        return roles(out, json_out);
+    }
+    let host = Host::connect().await?;
     match command {
+        AgentCommand::Roles => unreachable!("answered above"),
         AgentCommand::Ls => {
             let v = host.call("agents", json!({})).await?;
             done(out, json_out, v, print_agents);
         }
         AgentCommand::Start {
-            engine,
-            task,
+            mut words,
+            role,
             name,
             model,
             effort,
@@ -503,7 +532,16 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
                 None => atlas_core::sys::random_hex(8)
                     .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?,
             };
-            let ask = json!({"agent": engine, "task": task, "name": name, "model": model,
+            let task = words.pop().unwrap_or_default();
+            let engine = words.pop().unwrap_or_default();
+            if engine.is_empty() && role.is_none() {
+                return Err(Refused::new(
+                    "mail.usage",
+                    "say the engine of the helper and its task",
+                    "atlas agent start <engine> <task>",
+                ));
+            }
+            let ask = json!({"agent": engine, "role": role, "task": task, "name": name, "model": model,
                 "effort": effort, "worktree": worktree, "client_id": client_id, "conversation": chat});
             start(&host, out, json_out, ask).await?;
         }
@@ -576,11 +614,50 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
     Ok(())
 }
 
+fn roles(out: Out, json_out: bool) -> Result<(), Refused> {
+    let cwd = std::env::current_dir()
+        .map_err(|e| Refused::new("mail.failed", &e.to_string(), "atlas agent ls"))?;
+    let listed: Vec<Value> = atlas_host::chat::roles::list(&cwd)
+        .into_iter()
+        .map(|role| match role {
+            Ok(role) => json!(role),
+            Err((name, why)) => json!({"name": name, "error": why}),
+        })
+        .collect();
+    done(out, json_out, json!({ "roles": listed }), |out, v| {
+        let roles = v["roles"].as_array().map_or(&[][..], Vec::as_slice);
+        if roles.is_empty() {
+            println!("{}", out.line(Mark::Off, &t!("cmd_agent_roles_none")));
+            return;
+        }
+        let rows: Vec<Vec<String>> = roles
+            .iter()
+            .map(|r| {
+                let what = r["error"].as_str().or(r["description"].as_str());
+                vec![
+                    out.strong(text_of(r, "name")),
+                    text_of(r, "engine").to_string(),
+                    out.dim(what.unwrap_or_default()),
+                ]
+            })
+            .collect();
+        for line in out.columns(2, &rows) {
+            println!("{line}");
+        }
+    });
+    Ok(())
+}
+
 async fn start(host: &Host, out: Out, json_out: bool, ask: Value) -> Result<(), Refused> {
     let v = host.call("chat_delegate", ask).await?;
     done(out, json_out, v, |out, v| {
         let line = t!("cmd_agent_started", agent = text_of(v, "name"));
         println!("{}", out.line(Mark::Done, &line));
+        if let Some(files) = v["uncommitted"].as_array() {
+            let files: Vec<&str> = files.iter().filter_map(Value::as_str).collect();
+            let line = t!("cmd_agent_left_out", files = files.join(", "));
+            println!("{}", out.line(Mark::Needs, &line));
+        }
         println!(
             "{}",
             out.next(&format!("atlas agent wait \"{}\"", text_of(v, "name")), "")

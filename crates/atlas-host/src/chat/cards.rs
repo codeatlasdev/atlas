@@ -24,6 +24,15 @@ fn yes() -> Answer {
     }
 }
 
+/// The modes a client offers: the engine's own, else the two every engine has here.
+pub(super) fn offered(own: &[String]) -> Vec<String> {
+    if own.is_empty() {
+        vec![MANUAL.into(), BYPASS.into()]
+    } else {
+        own.to_vec()
+    }
+}
+
 impl Inner {
     /// Whether no action of this chat waits for the person: the mode they chose, else the one the engine started in.
     pub(super) fn bypasses(&self) -> bool {
@@ -34,12 +43,7 @@ impl Inner {
 
     /// The modes a client offers: the engine's own, else the two every engine has here.
     pub(super) fn modes(&self) -> Vec<String> {
-        let own = &self.driver.options().modes;
-        if own.is_empty() {
-            vec![MANUAL.into(), BYPASS.into()]
-        } else {
-            own.clone()
-        }
+        offered(&self.driver.options().modes)
     }
 
     /// The person chose Bypass: what waits for a yes gets it.

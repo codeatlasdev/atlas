@@ -51,7 +51,14 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         engine.end(Duration::from_secs(5)).await;
     }
     if delete {
+        // A helper that is gone is waited for no more.
+        let lead = record::load(&hub.dir, conversation)
+            .and_then(|r| r.delegation)
+            .and_then(|d| d.parent.strip_prefix("chat:").map(str::to_string));
         record::remove(&hub.dir, conversation);
+        if let Some(lead) = lead {
+            super::delegate::settle_soon(hub, lead);
+        }
     } else if let Some(dir) = record::dir(&hub.dir, conversation) {
         handoff::forget_process(&dir);
     }

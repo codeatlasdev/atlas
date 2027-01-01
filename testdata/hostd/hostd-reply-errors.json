@@ -17,6 +17,13 @@
 		"hostd.updating",
 		"term.agent_refused",
 		"mail.refused",
+		"channel.not_found",
+		"channel.bad_name",
+		"channel.bad_member",
+		"channel.empty_message",
+		"channel.limit",
+		"channel.store_failed",
+		"channel.forbidden",
 		"fs.not_found",
 		"fs.io",
 		"exec.spawn_failed",
@@ -1140,6 +1147,51 @@
 			},
 			"code": "mail.refused",
 			"message": "agents are not writing to each other now: a person turned it off"
+		},
+		{
+			"args": {
+				"id": "a1b2c3"
+			},
+			"code": "channel.not_found",
+			"message": "no channel a1b2c3"
+		},
+		{
+			"args": {
+				"max": 60
+			},
+			"code": "channel.bad_name",
+			"message": "a channel's name is too long"
+		},
+		{
+			"args": {
+				"item": "chat:c1"
+			},
+			"code": "channel.bad_member",
+			"message": "chat:c1 is no chat or crewmate this computer knows"
+		},
+		{
+			"args": {
+				"max": 8192
+			},
+			"code": "channel.empty_message",
+			"message": "say something, 8 KB at most"
+		},
+		{
+			"args": {
+				"max": 8
+			},
+			"code": "channel.limit",
+			"message": "a channel has 1 to 8 agents"
+		},
+		{
+			"args": {},
+			"code": "channel.store_failed",
+			"message": "cannot keep the channel: disk full"
+		},
+		{
+			"args": {},
+			"code": "channel.forbidden",
+			"message": "only your person deletes a channel"
 		},
 		{
 			"args": {

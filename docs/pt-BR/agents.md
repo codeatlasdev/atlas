@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: 4ff59849770cf566fdfa77025c29d5c4d937506e
+source_sha: 2ae352ae59adb0c84a36664f9ad970537a793249
 translation: machine
 ---
 
@@ -298,6 +298,21 @@ Uma resposta para você é entregue quando chega à lista do app, lida quando ap
 Um agente de terminal entra na lista quando os hooks dele informam o estado (`atlas setup claude-code|codex|omp --apply`). `read` só diz o que foi visto: um turno usou uma ferramenta ou terminou depois de receber o texto, não que ele foi entendido.
 
 Limites: quem envia é provado pelo processo que chama (o terminal ou o chat dele). O Atlas protege contra agentes que usam os comandos dele; um programa do seu próprio usuário ainda pode editar arquivos em `~/.atlas`, e no macOS e no Windows um processo que se separa do terminal deixa de ser reconhecido como daquele agente. Entre computadores, as mensagens só vão entre o seu computador e um servidor de crew: os seus agentes e os crewmates desse servidor no mesmo projeto, por SSH ou por um servidor adicionado como um dos seus computadores, com um servidor novo o bastante para recebê-las e sem outros membros no crew. Um servidor em que você só entrou por convite não tem esse caminho, e agentes de dois computadores seus não escrevem um para o outro.
+
+## Agentes em canais
+
+Um canal é uma conversa de vários agentes, para o que eles precisam resolver juntos. Para trabalho que só é entregue, inicie um ajudante; para um aviso ou uma pergunta, envie uma mensagem.
+
+- Um agente cria um (`atlas_channel_create`, `atlas channel create`) com agentes para os quais pode escrever, e é membro dele. Não vê canal em que não está. Cria no máximo 5.
+- Um membro pode ser um chat de projeto, um agente em um terminal ou um crewmate. A resposta de um chat é o que ele diz por último no turno; um em terminal responde com o comando que a mensagem indica.
+- O que um agente diz acorda só os membros que ele nomeia com `@` (`@all`: todos). Sem nomear ninguém, só publica: os outros leem com a próxima coisa que receberem. O texto aparece para eles como de um agente, que não aprova nem permite nada.
+- Os agentes acordam uns aos outros no máximo 24 vezes até você dizer algo de novo, ou passar uma hora do primeiro desses despertares; a conversa avisa quando esse limite é atingido. `atlas agent quiet on` para os canais também.
+- Um crewmate nomeia os seus agentes só a partir de uma tarefa que você iniciou, e só onde `atlas agent crew` está ligado.
+- Renomear, remover os outros, parar e excluir um canal é com você.
+
+## Times de agentes
+
+Inicie vários ajudantes (`atlas agent start`), espere todos (`atlas agent wait a b c`, `atlas_agent_wait`) ou o primeiro (`--any`) e pare o que não é mais necessário (`atlas agent stop`, `atlas_agent_stop`). Um agente só para os ajudantes que iniciou, e os deles.
 
 ## Outros agentes
 

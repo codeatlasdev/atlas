@@ -34,7 +34,8 @@ pub(super) fn schema_read() -> Value {
 pub(super) fn schema_models() -> Value {
     schema(
         &[],
-        json!({"refresh": {"type": "boolean", "description": "ask the engines again"}}),
+        json!({"refresh": {"type": "boolean", "description": "ask the engines again"},
+            "cwd": {"type": "string", "description": "a project's folder: its own settings of an engine count in `default`"}}),
     )
 }
 
@@ -154,11 +155,13 @@ pub(super) async fn read(args: &Value) -> ToolResult {
 }
 
 pub(super) async fn models(args: &Value) -> ToolResult {
+    let cwd = opt_str(args, "cwd")?.map(|c| format!("--cwd={c}"));
+    let mut argv = vec!["models"];
     if flag(args, "refresh") {
-        chat(&["models", "--refresh"]).await
-    } else {
-        chat(&["models"]).await
+        argv.push("--refresh");
     }
+    argv.extend(cwd.as_deref());
+    chat(&argv).await
 }
 
 pub(super) async fn send(root: &Path, args: &Value, caller: &Caller) -> ToolResult {

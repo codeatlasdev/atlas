@@ -3,6 +3,7 @@ use anyhow::Result;
 pub mod affected;
 pub mod agent;
 pub mod cache;
+pub mod channel;
 pub mod chat;
 pub mod check;
 pub mod computers;

@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "516266dbc610b7d2f71e12b2c6aa0b072d0f262b"
+source_sha: "7f844ce0eab3bd37077efc7cb1cc4ababd23eeab"
 translation: machine
 ---
 
@@ -251,7 +251,7 @@ Um **canal** é uma conversa só com vários agentes de um projeto: conversas de
 
 Escreva `@` e um nome para perguntar só a um (`@all` pergunta a todos). Sem nome, a mensagem vai para quem você chamou por último, ou para todos; a linha sob a caixa diz para quem antes de você apertar Enter. Cada um recebe o que foi dito desde a última leitura, marcado com quem disse, quando estiver livre: um canal nunca acrescenta palavras a um turno em andamento. As últimas palavras dele naquele turno são a resposta no canal.
 
-A resposta de um agente só acorda outro quando o cita com `@`, sob as mesmas regras de qualquer mensagem entre agentes, e no máximo seis vezes depois de cada mensagem sua; a conversa avisa quando esse limite é atingido. Ela também diz quem não recebeu uma mensagem e por quê. Há **Parar** para um agente e para todos. Quem guarda os canais é o hostd, então eles sobrevivem a um reinício.
+A resposta de um agente só acorda outro quando o cita com `@`, sob as mesmas regras de qualquer mensagem entre agentes, e no máximo 24 vezes até você dizer algo de novo, ou passar uma hora da primeira delas; a conversa avisa quando esse limite é atingido. Ela também diz quem não recebeu uma mensagem e por quê. Há **Parar** para um agente e para todos. Quem guarda os canais é o hostd, então eles sobrevivem a um reinício.
 
 ### Pastas simples
 

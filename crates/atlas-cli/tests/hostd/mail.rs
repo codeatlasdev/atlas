@@ -788,8 +788,8 @@ fn find(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
     })
 }
 
-/// A claude chat whose engine plays `recording`; the engine logs what it was sent to `in.log`.
-async fn chat_of(rig: &Rig, recording: &[&str]) -> String {
+/// Every claude chat opened from here on plays `recording`; the engine logs what it was sent to `in.log`.
+fn claude_plays(rig: &Rig, recording: &[&str]) {
     std::fs::write(rig.path("replay.mjs"), REPLAY).unwrap();
     std::fs::write(rig.path("claude.jsonl"), recording.join("\n")).unwrap();
     let node = String::from_utf8(
@@ -808,6 +808,11 @@ async fn chat_of(rig: &Rig, recording: &[&str]) -> String {
             node.trim()
         ),
     );
+}
+
+/// A claude chat whose engine plays `recording`.
+async fn chat_of(rig: &Rig, recording: &[&str]) -> String {
+    claude_plays(rig, recording);
     let args = json!({"agent": "claude", "cwd": rig.path("work")});
     let opened = rig.c.call("chat_open", args).await.unwrap();
     opened["conversation"].as_str().unwrap().to_string()
@@ -959,3 +964,5 @@ curl -s -X POST "http://127.0.0.1:${ATLAS_HOOK_PORT}/hook/claude" -H "X-Atlas-Ho
         "{shared}"
     );
 }
+
+mod team;

@@ -46,5 +46,12 @@
 	"channels_why_more_power": "ele pode fazer mais sem perguntar do que quem o citou",
 	"channels_why_other": "não pôde receber a mensagem",
 	"channels_why_quiet": "os agentes não estão escrevendo uns para os outros agora",
+	"channels_wire_bad_member": "Um dos agentes não pode estar neste canal",
+	"channels_wire_bad_name": "O nome do canal não foi aceito",
+	"channels_wire_forbidden": "Só você pode fazer isso em um canal",
+	"channels_wire_limit": "Um limite de canais ou de agentes em um canal foi atingido",
+	"channels_wire_message": "A mensagem está vazia ou longa demais",
+	"channels_wire_not_found": "Este canal não existe",
+	"channels_wire_store": "O Atlas não conseguiu salvar o canal",
 	"channels_words_only": "Um canal aceita só texto."
 }

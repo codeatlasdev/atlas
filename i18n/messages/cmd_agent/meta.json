@@ -11,6 +11,8 @@
 	"cmd_agent_crew_on": {
 		"description": "`atlas agent` output: crew on"
 	},
+	"cmd_agent_err_crew_closed": "atlas channel: a crewmate may not wake a local agent.",
+	"cmd_agent_err_elsewhere": "atlas agent stop: refused for an agent of another computer.",
 	"cmd_agent_err_empty": {
 		"description": "`atlas agent` output: err empty"
 	},
@@ -35,6 +37,7 @@
 	"cmd_agent_err_no_message": {
 		"description": "`atlas agent` output: err no message"
 	},
+	"cmd_agent_err_not_your_helper": "atlas agent stop: refused to an agent.",
 	"cmd_agent_err_own": {
 		"description": "`atlas agent` output: err own"
 	},
@@ -99,6 +102,7 @@
 	"cmd_agent_none": {
 		"description": "`atlas agent` output: none"
 	},
+	"cmd_agent_nothing_to_stop": "atlas agent stop: there was no turn.",
 	"cmd_agent_quiet_off": {
 		"description": "`atlas agent` output: quiet off"
 	},
@@ -152,6 +156,7 @@
 	"cmd_agent_state_working": {
 		"description": "`atlas agent` output: state working"
 	},
+	"cmd_agent_stopped": "atlas agent stop: done.",
 	"cmd_agent_why_away": "Why a message waits",
 	"cmd_agent_why_busy": {
 		"description": "`atlas agent` output: why busy"

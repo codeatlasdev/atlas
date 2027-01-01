@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::commands::{self, Answered, chat};
-use super::driver::{BYPASS, MANUAL, Outcome};
+use super::driver::{BYPASS, EDITS, MANUAL, Outcome};
 use super::error::{self, fail};
 use super::opening;
 use super::overview::{self, Status};
@@ -200,7 +200,7 @@ fn parent_of(
 fn mode_for(engine: &str, cap: u8) -> &'static str {
     match cap {
         2 => BYPASS,
-        1 if matches!(engine, "claude" | "opencode") => "acceptEdits",
+        1 if matches!(engine, "claude" | "opencode" | "omp") => EDITS,
         _ => MANUAL,
     }
 }
@@ -631,9 +631,9 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     }
 }
 
-/// The helpers of the chat `conversation`, and theirs.
-fn helpers(all: &[Record], conversation: &str) -> Vec<String> {
-    let mut parents = vec![crate::mail::chat_key(conversation)];
+/// The helpers of the session `key`, and theirs.
+fn helpers(all: &[Record], key: &str) -> Vec<String> {
+    let mut parents = vec![key.to_string()];
     let mut out = Vec::new();
     while let Some(parent) = parents.pop() {
         for r in all {
@@ -650,21 +650,45 @@ fn helpers(all: &[Record], conversation: &str) -> Vec<String> {
 
 /// The parent was stopped: its helpers at work are too, and say nothing back, which would start it again.
 pub(super) fn stop_helpers(hub: &Arc<Hub>, conversation: &str, by: &str) {
-    for id in helpers(&record::all(&hub.dir), conversation) {
-        let Ok(helper) = chat(hub, &id) else { continue };
-        helper.with(hub, |inner, cx, out| {
-            if inner.record.running.is_none() && inner.record.queue.is_empty() {
-                return;
-            }
-            inner.record.paused = !inner.record.queue.is_empty();
-            if let Some(d) = &mut inner.record.delegation {
-                // Its next end is the one this stop makes.
-                d.reported = d.ends + 1;
-            }
-            inner.stop(cx, Some(by), out);
-            inner.save(cx.hub);
-        });
+    let key = crate::mail::chat_key(conversation);
+    for id in helpers(&record::all(&hub.dir), &key) {
+        stop_quietly(hub, &id, by, true);
     }
+}
+
+/// Stop the turn of `conversation` and keep what waits; `unsaid`: its parent is not told of this end. Whether there was
+/// anything to stop.
+fn stop_quietly(hub: &Arc<Hub>, conversation: &str, by: &str, unsaid: bool) -> bool {
+    let Ok(chat) = chat(hub, conversation) else {
+        return false;
+    };
+    chat.with(hub, |inner, cx, out| {
+        if inner.record.running.is_none() && inner.record.queue.is_empty() {
+            return false;
+        }
+        inner.record.paused = !inner.record.queue.is_empty();
+        if unsaid && let Some(d) = &mut inner.record.delegation {
+            // Its next end is the one this stop makes.
+            d.reported = d.ends + 1;
+        }
+        inner.stop(cx, Some(by), out);
+        inner.save(cx.hub);
+        true
+    })
+}
+
+/// Whether `conversation` is a helper of the session `key`, or of one of its helpers.
+pub(crate) fn descends(hub: &Hub, key: &str, conversation: &str) -> bool {
+    helpers(&record::all(&hub.dir), key)
+        .iter()
+        .any(|c| c == conversation)
+}
+
+/// `atlas agent stop` of a chat and of its helpers. An agent that stops its helper is not told what it did.
+pub(crate) fn stop_one(hub: &Arc<Hub>, conversation: &str, by_agent: bool) -> bool {
+    let by = if by_agent { "agent:stop" } else { "desktop" };
+    stop_helpers(hub, conversation, by);
+    stop_quietly(hub, conversation, by, by_agent)
 }
 
 /// The helpers a hostd that is gone left unreported.

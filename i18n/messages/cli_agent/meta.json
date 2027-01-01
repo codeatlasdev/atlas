@@ -32,7 +32,10 @@
 	"cli_agent_start_arg_role": "Help line of the `role` argument of `atlas agent start`.",
 	"cli_agent_start_arg_words": "Help line of the `words` argument of `atlas agent start`.",
 	"cli_agent_start_arg_worktree": "Help line of the `worktree` argument of `atlas agent start`.",
+	"cli_agent_stop_about": "Short description of `atlas agent stop` in `--help`.",
+	"cli_agent_stop_arg_who": "Help line of the `who` argument of `atlas agent stop`.",
 	"cli_agent_wait_about": "Short description of `atlas agent wait` in `--help`.",
-	"cli_agent_wait_arg_target": "Help line of the `target` argument of `atlas agent wait`.",
+	"cli_agent_wait_arg_any": "Help line of the `any` argument of `atlas agent wait`.",
+	"cli_agent_wait_arg_targets": "Help line of the `targets` argument of `atlas agent wait`.",
 	"cli_agent_wait_arg_timeout": "Help line of the `timeout` argument of `atlas agent wait`."
 }

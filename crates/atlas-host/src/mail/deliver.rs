@@ -49,8 +49,15 @@ fn quoted(text: &str) -> String {
 
 /// What the receiver reads.
 pub(crate) fn envelope(m: &Message) -> String {
-    // A channel wrote the words around it: the answer is what the turn says, not a command.
+    // A channel wrote the words around it. A chat's and a crewmate's answer is what the turn says; one in a terminal
+    // answers with a command.
     if m.channel.is_some() {
+        if m.to.key.as_deref().is_some_and(|k| k.starts_with("pane:")) {
+            return format!(
+                "{}\n\nAnswer in the channel with: atlas agent reply {} \"<your answer>\"",
+                m.text, m.id
+            );
+        }
         return m.text.clone();
     }
     let body = if m.from.is_person() || m.from.is_far_person() {

@@ -118,7 +118,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_crew_dry_run`](#atlas_crew_dry_run) | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | no |
 | [`atlas_chat_list`](#atlas_chat_) | `cwd?` | no (needs `atlas hostd`) |
 | [`atlas_chat_read`](#atlas_chat_) | `conversation`, `last?` | no (needs `atlas hostd`) |
-| [`atlas_chat_models`](#atlas_chat_) | `refresh?` | no (needs `atlas hostd`) |
+| [`atlas_chat_models`](#atlas_chat_) | `cwd?`, `refresh?` | no (needs `atlas hostd`) |
 | [`atlas_chat_send`](#atlas_chat_) | `conversation`, `text`, `client_id?`, `now?` | no (needs `atlas hostd`) |
 | [`atlas_chat_tell`](#atlas_chat_) | `conversation`, `helper`, `text`, `client_id?` | no (needs `atlas hostd`) |
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | no (needs `atlas hostd`) |
@@ -128,6 +128,13 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | no (needs `atlas hostd`) |
 | [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | no (needs `atlas hostd`) |
 | [`atlas_agent_read`](#atlas_agent_) | `who` | no (needs `atlas hostd`) |
+| [`atlas_agent_wait`](#atlas_agent_) | `who`, `any?`, `wait_seconds?` | no (needs `atlas hostd`) |
+| [`atlas_agent_stop`](#atlas_agent_) | `who` | no (needs `atlas hostd`) |
+| [`atlas_channels`](#atlas_channel) | none | no (needs `atlas hostd`) |
+| [`atlas_channel_read`](#atlas_channel) | `id`, `since?` | no (needs `atlas hostd`) |
+| [`atlas_channel_send`](#atlas_channel) | `id`, `text`, `client_id?` | no (needs `atlas hostd`) |
+| [`atlas_channel_create`](#atlas_channel) | `name`, `members` | no (needs `atlas hostd`) |
+| [`atlas_channel_leave`](#atlas_channel) | `id` | no (needs `atlas hostd`) |
 
 ### `atlas_status`
 
@@ -482,6 +489,12 @@ There is no tool that answers a permission request, trusts a folder or changes a
 ### `atlas_agent_*`
 
 [Messages between agents](agents.md#agents-that-talk-to-each-other): `atlas_agents` lists them, `atlas_agent_send`, `atlas_agent_ask` (waits 120 s unless `wait_seconds` says otherwise) and `atlas_agent_reply` write, `atlas_agent_read` reads what one said last. Each returns the JSON of the same `atlas agent --json` command; a refusal is `{"ok": false, "code", "reason", "message", "next"}`. What a tool sends is always an agent's, and no tool turns the talk back on once it was stopped.
+
+`atlas_agent_wait` (`who`, `any?`, `wait_seconds?` up to 240) waits for several, and `atlas_agent_stop` stops a helper you started.
+
+### `atlas_channel*`
+
+[Agents in channels](agents.md#agents-in-channels): `atlas_channels` lists the ones you are in, `atlas_channel_read` reads one, `atlas_channel_send` posts as you and wakes whom you name with `@`, `atlas_channel_create` makes one and `atlas_channel_leave` leaves it. Each returns the JSON of the same `atlas channel --json` command.
 
 ### Typical agent workflow
 

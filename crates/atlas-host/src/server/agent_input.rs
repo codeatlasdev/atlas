@@ -53,7 +53,7 @@ fn agent_pty(hub: &Hub, pane: &str) -> Result<Arc<Session>, String> {
 
 /// Escape stops a running turn in omp, Claude Code and Codex alike. Refused unless the agent
 /// works, so a stale tap never clears a prompt the user is typing on the desktop.
-pub(super) fn agent_interrupt(hub: &Hub, pane: &str) -> Result<Value, String> {
+pub(crate) fn agent_interrupt(hub: &Hub, pane: &str) -> Result<Value, String> {
     use crate::agents::State;
     match hub.agents.state_of(pane) {
         Some(State::Working | State::Blocked | State::Waiting) => {}

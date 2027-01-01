@@ -14,6 +14,7 @@ pub(crate) mod far;
 mod guard;
 mod publish;
 mod send;
+mod stop;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -33,10 +34,14 @@ use serde_json::{Value, json};
 use crate::protocol::HostCmd;
 use crate::server::Hub;
 
-pub(crate) use channel::{channel_done, channel_send, channel_state, channel_stop, crewmate_row};
+pub(crate) use channel::{
+    calling_row, channel_answered, channel_done, channel_of, channel_opened, channel_send,
+    channel_state, channel_stop, crewmate_row, may_meet, may_name, named, row_of, rows, talking,
+};
 #[cfg(all(test, unix))]
 pub(crate) use deliver::run_once;
 pub(crate) use deliver::{hook, run};
+pub(crate) use directory::Row;
 pub(crate) use guard::guard;
 use send::{Sender, put, receiver, sender, unknown_sender};
 pub(crate) use store::Message;
@@ -466,6 +471,7 @@ pub(crate) fn is(cmd: &HostCmd) -> bool {
             | HostCmd::MailList { .. }
             | HostCmd::MailRead { .. }
             | HostCmd::MailQuiet { .. }
+            | HostCmd::MailStop { .. }
             | HostCmd::MailCrewSees { .. }
             | HostCmd::MyWork { .. }
     )
@@ -558,6 +564,7 @@ fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Resul
             )
         }
         HostCmd::MailQuiet { on } => quiet(hub, caller, on),
+        HostCmd::MailStop { who } => stop::stop(hub, caller, &who),
         HostCmd::MailCrewSees { cwd, on, server } => {
             // Anyone may close it; only a person opens it again.
             if on == Some(true) {

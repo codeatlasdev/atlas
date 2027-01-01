@@ -11,7 +11,7 @@ use super::error::{self, fail};
 use super::record::{self, Record};
 use super::session::Inner;
 use super::terminal::take_back;
-use super::{Cmd, aside, feed, handoff, overview, sessions};
+use super::{Cmd, aside, feed, handoff, models, overview, sessions};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -84,6 +84,7 @@ fn opened(hub: &Arc<Hub>, conversation: &str, peek: bool) -> Answered {
         Ok::<_, Failure>(view(inner))
     })?;
     family(hub, &mut view, conversation);
+    models::fill(hub, &mut view);
     Ok(view)
 }
 
@@ -143,15 +144,11 @@ pub(super) fn create(
         ));
     }
     let resumable = session_id.is_some();
-    // A new chat goes on with what the person last chose for this engine, whatever the project.
-    let all = record::all(&hub.dir);
-    let before = chosen_before(&all, &agent);
-    let last = |of: fn(&Record) -> &Option<String>| before.iter().find_map(|r| of(r).clone());
+    // Model and effort are left to the engine: what the person set up for it, here or in the project.
     let record = Record {
-        model: last(|r| &r.model),
-        effort: last(|r| &r.effort),
-        // The mode is a person's word: an agent does not open a chat that is let do more than it is.
-        mode: last(|r| &r.mode)
+        // The mode goes on as the person last chose it for this engine. It is a person's word: an agent does not open a
+        // chat that is let do more than it is.
+        mode: starting_mode(&record::all(&hub.dir), &agent)
             .filter(|_| !origin.starts_with("agent:"))
             // A phone without `approve` must not open a chat that asks nothing.
             .filter(|m| !(origin.starts_with("phone:") && m == BYPASS)),
@@ -178,21 +175,12 @@ pub(super) fn create(
     Ok(record.conversation)
 }
 
-/// The chats of `agent` whose choices a new one goes on with, newest first: the person's own. Each choice by itself.
-fn chosen_before<'a>(all: &'a [Record], agent: &str) -> Vec<&'a Record> {
-    let mut mine: Vec<&Record> = all
-        .iter()
-        .filter(|r| r.agent == agent && !r.by_agent)
-        .collect();
-    mine.sort_unstable_by_key(|r| std::cmp::Reverse(r.updated_ms));
-    mine
-}
-
 /// The mode a new chat of `agent` that a person opens here starts in: what they last chose for it.
 pub(super) fn starting_mode(all: &[Record], agent: &str) -> Option<String> {
-    chosen_before(all, agent)
-        .iter()
-        .find_map(|r| r.mode.clone())
+    all.iter()
+        .filter(|r| r.agent == agent && !r.by_agent && r.mode.is_some())
+        .max_by_key(|r| r.updated_ms)
+        .and_then(|r| r.mode.clone())
 }
 
 fn bad_project(why: &str) -> Failure {

@@ -6,6 +6,7 @@ mod export;
 mod fail;
 mod follow;
 mod lists;
+mod models;
 mod tell;
 
 use std::io::Write;
@@ -20,7 +21,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Map, Value, json};
-use tokio::sync::broadcast::error::RecvError;
 
 use super::AtlasCommand;
 use fail::Fail;
@@ -117,6 +117,9 @@ pub enum ChatCommand {
         /// Ask the engines again
         #[arg(long)]
         refresh: bool,
+        /// A project's folder: its own settings of an engine count
+        #[arg(long)]
+        cwd: Option<PathBuf>,
         /// How long to wait for the engines, in seconds
         #[arg(long, value_name = "SECONDS", default_value_t = 30)]
         wait: u64,
@@ -617,7 +620,9 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
             dry_run,
         } => stop(&host, &conversation, dry_run, json).await?,
         ChatCommand::Answer(a) => answer(&host, a, json).await?,
-        ChatCommand::Models { refresh, wait } => models(&host, refresh, wait, json).await?,
+        ChatCommand::Models { refresh, cwd, wait } => {
+            models::models(&host, refresh, cwd, wait, json).await?
+        }
         ChatCommand::Delete {
             conversation,
             dry_run,
@@ -699,67 +704,6 @@ async fn answer(host: &Host, a: AnswerArgs, json: bool) -> Result<(), Fail> {
         )
         .await?;
     print(json, &v, |_| out(&t!("cmd_chat_answered")));
-    Ok(())
-}
-
-/// hostd answers from its cache at once and pushes each engine's own answer: wait for the ones still to come.
-async fn models(host: &Host, refresh: bool, wait: u64, json: bool) -> Result<(), Fail> {
-    // Listening before asking, so no answer is missed.
-    let mut pushed = host.client.events();
-    let asked = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let mut v = host
-        .call("chat_models", json!({"refresh": refresh}))
-        .await?;
-    let mut pending: Vec<String> = v["engines"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(_, e)| {
-            e["status"] == "loading"
-                // Asked again: what was answered before this call is the old list.
-                || refresh
-                    && e["status"] != "missing"
-                    && e["fetched_ms"].as_u64().is_some_and(|at| at < asked)
-        })
-        .map(|(agent, _)| agent.clone())
-        .collect();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
-    while !pending.is_empty() {
-        match tokio::time::timeout_at(deadline, pushed.recv()).await {
-            Ok(Ok(line)) if line["ev"] == "chat_models" => {
-                let agent = str_of(&line, "agent");
-                if let Some(at) = pending.iter().position(|p| p == agent) {
-                    pending.remove(at);
-                    let mut engine = line["engine"].clone();
-                    if engine["capabilities"].is_null() {
-                        engine["capabilities"] = v["engines"][agent]["capabilities"].take();
-                    }
-                    v["engines"][agent] = engine;
-                }
-            }
-            Ok(Ok(line)) if line["ev"] == "disconnected" => break,
-            Ok(Ok(_) | Err(RecvError::Lagged(_))) => {}
-            Ok(Err(RecvError::Closed)) | Err(_) => break,
-        }
-    }
-    v["unanswered"] = json!(pending);
-    print(json, &v, |v| {
-        for (agent, e) in v["engines"].as_object().into_iter().flatten() {
-            out(&format!("{agent}  {}", str_of(e, "status")));
-            for m in e["models"].as_array().into_iter().flatten() {
-                out(&format!("  {}  {}", str_of(m, "id"), str_of(m, "label")));
-            }
-        }
-        for agent in v["unanswered"].as_array().into_iter().flatten() {
-            out(&t!(
-                "cmd_chat_unanswered",
-                agent = agent.as_str().unwrap_or_default(),
-                seconds = wait.to_string()
-            ));
-        }
-    });
     Ok(())
 }
 

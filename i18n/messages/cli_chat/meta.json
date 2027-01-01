@@ -32,6 +32,7 @@
 	"cli_chat_list_about": "Short description of `atlas chat list` in `--help`.",
 	"cli_chat_list_arg_cwd": "Help line of the `cwd` argument of `atlas chat list`.",
 	"cli_chat_models_about": "Short description of `atlas chat models` in `--help`.",
+	"cli_chat_models_arg_cwd": "Help line of the `cwd` argument of `atlas chat models`.",
 	"cli_chat_models_arg_refresh": "Help line of the `refresh` argument of `atlas chat models`.",
 	"cli_chat_models_arg_wait": "Help line of the `wait` argument of `atlas chat models`.",
 	"cli_chat_open_about": "Short description of `atlas chat open` in `--help`.",

@@ -10,17 +10,15 @@ use serde_json::{Value, json};
 
 use super::adapter::{Adapter, Capabilities};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, delta, kept, message, num, text, tool_ended, tool_started,
+    Answer, Ask, BYPASS, Driver, EDITS, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome,
+    Outs, Setting, Unsupported, delta, kept, message, model_label, num, text, tool_ended,
+    tool_started,
 };
 use super::trust::Source;
 use crate::engine_events::FileOp;
 
 /// The agent of a turn that may not do everything.
 const LIMITED: &str = "atlas-limited";
-
-/// The mode that edits the project's files without asking.
-const EDITS: &str = "acceptEdits";
 
 /// The rules of [`LIMITED`], the last that matches winning (<https://opencode.ai/docs/permissions/>). `opencode run` has
 /// no way to answer a question and ends the turn on one, so what would be asked is denied and the model goes on.
@@ -91,6 +89,24 @@ impl Adapter for OpencodeAdapter {
         vec!["models".into()]
     }
 
+    fn settings_args(&self) -> Option<Vec<String>> {
+        Some(vec!["debug".into(), "config".into()])
+    }
+
+    /// Its settings files, the person's first: the last that names a model is the one it runs.
+    fn read_settings(&self, printed: &Value, own: &mut Options) {
+        let said = |m: &Value| match m.as_str() {
+            Some(id) => Some(id.to_string()),
+            None => Some(format!(
+                "{}/{}",
+                m["providerID"].as_str()?,
+                m["model"].as_str()?
+            )),
+        };
+        let mut files = printed.as_array().into_iter().flatten().rev();
+        own.model = files.find_map(|f| said(&f["info"]["model"]));
+    }
+
     fn listed_models(&self, stdout: &str) -> Option<Vec<ModelInfo>> {
         let models = stdout
             .lines()
@@ -99,8 +115,9 @@ impl Adapter for OpencodeAdapter {
             .map(|id| ModelInfo {
                 resolved: None,
                 id: id.into(),
-                label: id.into(),
+                label: model_label(id, id),
                 efforts: Vec::new(),
+                roles: Vec::new(),
             })
             .collect();
         Some(models)

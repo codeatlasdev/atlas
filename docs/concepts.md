@@ -66,6 +66,10 @@ atlas dev stop           stop everything gracefully
 
 `atlas hostd` is a per-user daemon that Atlas Desktop starts. It owns the PTYs, one-shot command execution, file access and terminal scrollback, which is why terminals and agents keep running when you quit, crash or update the app. It listens on `~/.atlas/hostd.sock` (token in `~/.atlas/hostd.token`) and can run on an SSH host too, so a remote worktree behaves like a local one. See [Architecture](architecture.md#hostd).
 
+## Channel
+
+One conversation of several agents of a project, and of you. Each member reads what was said since it last did; `@name` wakes one. See [Agents in channels](agents.md#agents-in-channels).
+
 ## Skill
 
 Instructions for AI agents, compiled into the `atlas` binary so they always match the version you run. `atlas setup` or `atlas install` copies them to `~/.agents/skills/` (and to `~/.claude/skills/` for Claude Code). The skills are `atlas` (the dev environment), `atlas-desktop` (driving the app with `atlas work|term|browser|file`), `atlas-install` and `bun` (using Bun 1.5 right in a project that runs on it).

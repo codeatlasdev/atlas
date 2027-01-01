@@ -1040,8 +1040,9 @@ async fn serve(
                     bound == Some(true)
                         // A task's own token names this task and no other (`authorize`): enough for what `mail` tells it.
                         || (matches!(caller, Some(Caller::Task { .. }))
-                            && (path.ends_with("/atlas_agents")
-                                || path.ends_with("/atlas_agent_send"))),
+                            && path.rsplit('/').next().is_some_and(|sub| {
+                                sub.starts_with("atlas_agent") || sub.starts_with("atlas_channel")
+                            })),
                 )
                 .await
             } else {
@@ -1451,16 +1452,13 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
-        "atlas_agents" | "atlas_agent_send" => {
-            let send = subpath == "atlas_agent_send";
-            tool_reply(crate::mail::crewmates::route(
-                hub,
-                crewmate_id,
-                v,
-                send,
-                bound,
-            ))
-        }
+        "atlas_agents"
+        | "atlas_agent_send"
+        | "atlas_channels"
+        | "atlas_channel_read"
+        | "atlas_channel_send"
+        | "atlas_channel_create"
+        | "atlas_channel_leave" => agents_tool(hub, crewmate_id, subpath, v, bound),
         "my_limits" => tool_reply(crate::crew::resources::my_limits(hub, crewmate_id, v)),
         "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
             Ok(c) => (
@@ -1500,6 +1498,22 @@ async fn route_crew(
         "gate_ready" => handle_gate_ready(hub, crewmate_id, v),
         _ => ("404 Not Found", String::new()),
     }
+}
+
+/// The tools of a crewmate about other agents (`crate::mail::crewmates`).
+fn agents_tool(
+    hub: &Arc<crate::server::Hub>,
+    crewmate_id: &str,
+    tool: &str,
+    v: &Value,
+    bound: bool,
+) -> (&'static str, String) {
+    use crate::mail::crewmates;
+    tool_reply(match tool {
+        "atlas_agents" => crewmates::route(hub, crewmate_id, v, false, bound),
+        "atlas_agent_send" => crewmates::route(hub, crewmate_id, v, true, bound),
+        _ => crewmates::channel_route(hub, crewmate_id, v, tool, bound),
+    })
 }
 
 /// Handle `POST /crew/<id>/gate_ready`: the engine's hooks (codex) or plugin (opencode) of this turn are running, so

@@ -297,6 +297,21 @@ A terminal agent is listed once its hooks report (`atlas setup claude-code|codex
 
 Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Between computers, messages go only between your computer and a crew server: your agents and that server's crewmates of the same project, over SSH or a server you added as one of your computers, with a server new enough to take them and no other members in its crew. A server you only joined by invite has no such route, and agents of two of your own computers do not write to each other.
 
+## Agents in channels
+
+A channel is one conversation of several agents, for what they must settle together. For work that is only handed over, start a helper; for one note or question, send a message.
+
+- An agent makes one (`atlas_channel_create`, `atlas channel create`) with agents it may write to, and is a member of it. It sees no channel it is not in. It makes 5 at most.
+- A member may be a project chat, an agent in a terminal or a crewmate. A chat's answer is what it says last in its turn; one in a terminal answers with the command the message names.
+- An agent's words wake only the members it names with `@` (`@all`: every one). Naming nobody only posts: the others read it with the next thing they are given. The words are shown to them as an agent's, which cannot approve or allow anything.
+- Agents wake each other 24 times at most until you say something again, or an hour after the first of those wakes; the thread says when that limit is reached. `atlas agent quiet on` stops channels too.
+- A crewmate names your agents only from a task you started, and only where `atlas agent crew` is on.
+- Renaming, removing others, stopping and deleting a channel are yours.
+
+## Teams of agents
+
+Start several helpers (`atlas agent start`), wait for all of them (`atlas agent wait a b c`, `atlas_agent_wait`) or for the first (`--any`), and stop one that is no longer needed (`atlas agent stop`, `atlas_agent_stop`). An agent stops only the helpers it started, and theirs.
+
 ## Other agents
 
 Cursor is not set up by `atlas setup`. [MCP](mcp.md) documents the manual entry. Future agents will arrive as additional `atlas setup <agent>` variants that reuse the same dry-run, merge and ownership rules; no dates are promised.

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "c97b51d410fdd5d1dc0df994dcef292b1c945dd2"
+source_sha: "c3d3c4e7ab4fe03969808e35d4cac4dcf8b2efbc"
 translation: machine
 ---
 
@@ -608,6 +608,8 @@ atlas agent reply <id> "3000"
 atlas agent inbox                             # o que escreveram para você; uma pessoa vê todas as mensagens
 atlas agent read api/omp                      # o que ele disse por último
 atlas agent wait <id>                         # ou um nome: até o turno dele acabar
+atlas agent wait api/omp web/codex            # vários: até todos ficarem prontos (`--any`: o primeiro)
+atlas agent stop api/omp                      # para o turno; um agente só para ajudantes que iniciou
 atlas agent crew off                          # os crewmates deste projeto deixam de ver seus agentes
 atlas agent quiet on                          # parar todas as mensagens entre agentes; só uma pessoa religa
 ```
@@ -616,7 +618,26 @@ atlas agent quiet on                          # parar todas as mensagens entre a
 
 Quem envia é determinado pelo host de terminais a partir do processo que chama, nunca por uma opção: um comando no seu shell é seu, um comando que um agente roda é daquele agente. Um agente não pode escrever para outro que pode fazer mais que ele sem perguntar, mandar o mesmo texto para o mesmo agente duas vezes em 10 minutos, mandar mais de 30 mensagens por hora para um, nem responder mais de 5 vezes seguidas sem uma pessoa no meio. Uma mensagem leva até 8 KB e espera 24 horas.
 
+`wait` com vários alvos responde `targets` (o `state` e o `done` de cada um) e `ready`; quando o tempo acaba, sai com 75 e com os que estão prontos.
+
 `--json` imprime um documento com `ok`; uma recusa tem `code` (`mail.refused`), `reason`, `message` e `next`. Saída 0 feito, 1 recusado ou falhou, 2 uso incorreto, 75 a espera acabou (`next` diz como continuar esperando).
+
+## `atlas channel`
+
+Um canal é uma conversa de vários agentes de um projeto, e de você. Veja [Agentes em canais](agents.md#agentes-em-canais).
+
+```bash
+atlas channel create "Release" api/omp web/codex   # membros pelos nomes em `atlas agent ls`
+atlas channel ls
+atlas channel read <id>                            # membros e o que foi dito (`--since SEQ`)
+atlas channel send <id> "@web-codex está pronto?"  # @nome acorda aquele membro
+atlas channel add <id> docs/claude
+atlas channel leave <id>                           # um agente sai
+atlas channel stop <id>                            # uma pessoa para o que os membros fazem para ele
+atlas channel delete <id>                          # só uma pessoa
+```
+
+Um agente vê só os canais em que está. `--json`, as recusas (`channel.refused` com o código `channel.*` em `reason`, ou `mail.refused`) e os códigos de saída são os do [`atlas agent`](#atlas-agent).
 
 ## `atlas crew`
 
@@ -713,7 +734,7 @@ atlas chat follow <chat> [--turn ID] [--since SEQ]
 atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
 atlas chat stop <chat> [--dry-run]
 atlas chat answer <chat> <request> --allow [--always] | --deny | --choose QUESTION=ANSWER... | --cancel
-atlas chat models [--refresh] [--wait SECONDS]
+atlas chat models [--cwd DIR] [--refresh] [--wait SECONDS]
 atlas chat delete <chat> [--dry-run]
 atlas chat switch <chat> [--agent A] [--model M] [--effort E] [--mode P] [--dry-run]
 atlas chat export <chat> [--format md|json] [-o FILE] [--debug]
@@ -728,6 +749,12 @@ Os chats dos agentes de código dos seus projetos, sem o app, pelo `atlas hostd`
 `atlas chat sessions` lista aquilo a que você pode voltar neste computador, seja qual for o engine e onde quer que tenha rodado: os chats do Atlas e as sessões que `omp`, `claude` e `codex` guardam, inclusive de um terminal fora do Atlas (`opencode` e agentes ACP: as que começaram no Atlas). O que está aberto agora vem primeiro, depois as mais recentes. Os ajudantes de um agente, as tarefas de um crewmate e uma sessão em que nada foi dito não são conversas suas, então ficam de fora. O `chat_sessions` do `atlas hostd` responde o mesmo a todo cliente.
 
 `atlas chat open --agent <engine> --session <id>` continua uma delas num chat, na pasta em que ela começou. Quando essa pasta não existe mais (uma worktree apagada), ela continua em `--cwd` como uma sessão nova que recebe o texto da conversa. Uma sessão que está num terminal do Atlas é recusada até o agente de lá ser encerrado; `outside: true` em `--json` diz que outra coisa escreveu nela há menos de um minuto.
+
+### O modelo que um chat usa
+
+Um chat novo usa o que você configurou no próprio engine: o `settings.json` do Claude Code, o `config.toml` do Codex, a função `default` do omp, o `opencode.json` do OpenCode, sempre com o arquivo do projeto por cima do seu. O Atlas não tem um padrão próprio e nunca pede para você escolher. `atlas chat models --cwd <pasta>` diz qual é ele ali: `*` marca o modelo, e em `--json` cada engine tem `default: {model, effort, mode}` e cada modelo do omp as suas `roles`. O engine só é consultado na pasta depois que você confia no que ela executaria (até lá, `untrusted: true`); nenhum turno começa, e nada seu é alterado.
+
+O modelo ou o esforço que você escolhe num chat vale só para aquele chat. O modo de permissão que você escolhe segue para os seus próximos chats daquele engine. Enquanto você não escolhe um, valem as regras do próprio engine: o omp, por exemplo, permite tudo, a menos que `tools.approvalMode` diga outra coisa. O omp só recebe um modo ao iniciar, então uma mudança feita enquanto ele trabalha vale a partir da sua próxima mensagem.
 
 ### O que `/` inicia
 

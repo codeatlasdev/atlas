@@ -29,16 +29,24 @@ pub type ToolResult = Result<String, String>;
 /// How many tools `tools/list` returns.
 #[cfg(test)]
 pub(crate) fn tool_count() -> usize {
-    TOOLS.len()
+    tools().count()
 }
 
 /// One MCP tool. `control` is the control-socket command for tools that act on
 /// the running atlas; read tools (`None`) are served from files in `call`.
-struct ToolDef {
-    name: &'static str,
-    description: &'static str,
-    schema: fn() -> Value,
-    control: Option<&'static str>,
+pub(super) struct ToolDef {
+    pub(super) name: &'static str,
+    pub(super) description: &'static str,
+    pub(super) schema: fn() -> Value,
+    pub(super) control: Option<&'static str>,
+}
+
+/// Every tool, in the order the catalogue lists them.
+fn tools() -> impl Iterator<Item = &'static ToolDef> {
+    TOOLS
+        .iter()
+        .chain(super::agents::TOOLS)
+        .chain(super::channels::TOOLS)
 }
 
 const TOOLS: &[ToolDef] = &[
@@ -212,7 +220,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_chat_models",
-        description: "The models of every engine installed here, as each engine says: {engines: {<agent>: {status, models, efforts, capabilities}}}. Cached; `refresh` asks again. Starts no turn and spends no token.",
+        description: "The models of every engine installed here, as each engine says: {engines: {<agent>: {status, models, efforts, default, modes, capabilities}}}. `default` is what the person set up for it (with `cwd`, in that project): leave the model out of atlas_agent_start to use it. Cached; `refresh` asks again. Starts no turn and spends no token.",
         schema: super::chat::schema_models,
         control: None,
     },
@@ -278,7 +286,7 @@ const TOOLS: &[ToolDef] = &[
     },
 ];
 
-fn schema_no_args() -> Value {
+pub(super) fn schema_no_args() -> Value {
     json!({"type": "object", "properties": {}, "additionalProperties": false})
 }
 
@@ -567,12 +575,11 @@ fn schema_wait_ready() -> Value {
 }
 
 pub fn is_tool(name: &str) -> bool {
-    TOOLS.iter().any(|t| t.name == name)
+    tools().any(|t| t.name == name)
 }
 
 pub fn catalogue() -> Value {
-    TOOLS
-        .iter()
+    tools()
         .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": (t.schema)()}))
         .collect()
 }
@@ -586,7 +593,7 @@ pub async fn call(root: &Path, name: &str, args: &Value) -> ToolResult {
 /// Run a tool. `caller` is the MCP client behind this connection: control tools carry it to
 /// atlas dev, which applies the project's `agents:` policy and audits the call.
 pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -> ToolResult {
-    let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
+    let Some(tool) = tools().find(|t| t.name == name) else {
         return Err(format!("unknown tool: {name}"));
     };
     if let Some(cmd) = tool.control {
@@ -624,6 +631,13 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_agent_reply" => super::agents::reply(args).await,
         "atlas_agent_read" => super::agents::read(args).await,
         "atlas_agent_start" => super::agents::start(args).await,
+        "atlas_agent_wait" => super::agents::wait(args).await,
+        "atlas_agent_stop" => super::agents::stop(args).await,
+        "atlas_channels" => super::channels::list().await,
+        "atlas_channel_read" => super::channels::read(args).await,
+        "atlas_channel_send" => super::channels::send(args).await,
+        "atlas_channel_create" => super::channels::create(args).await,
+        "atlas_channel_leave" => super::channels::leave(args).await,
         "atlas_chat_list" => super::chat::list(args).await,
         "atlas_chat_read" => super::chat::read(args).await,
         "atlas_chat_models" => super::chat::models(args).await,
@@ -1458,7 +1472,14 @@ mod tests {
                 "atlas_agent_ask",
                 "atlas_agent_reply",
                 "atlas_agent_read",
-                "atlas_agent_start"
+                "atlas_agent_start",
+                "atlas_agent_wait",
+                "atlas_agent_stop",
+                "atlas_channels",
+                "atlas_channel_read",
+                "atlas_channel_send",
+                "atlas_channel_create",
+                "atlas_channel_leave"
             ]
         );
         for t in c.as_array().unwrap() {

@@ -202,7 +202,13 @@ async fn call_tool(
         "delegate" | "task_status" | "my_tasks" | "my_limits" | "knowledge_add"
         | "knowledge_search" | "knowledge_retract" => post_task_tool(name, args, client, env).await,
         "gate" | "gate_status" => post_task_tool(name, args, client, env).await,
-        "atlas_agents" | "atlas_agent_send" => post_task_tool(name, args, client, env).await,
+        "atlas_agents"
+        | "atlas_agent_send"
+        | "atlas_channels"
+        | "atlas_channel_read"
+        | "atlas_channel_send"
+        | "atlas_channel_create"
+        | "atlas_channel_leave" => post_task_tool(name, args, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
         }
@@ -383,6 +389,8 @@ fn agent_tools() -> Vec<Value> {
                      another agent and that you approve nothing. To ask something, say so: the answer comes to you \
                      as a later task."
                 }
+                "atlas_channels" | "atlas_channel_read" | "atlas_channel_send"
+                | "atlas_channel_create" | "atlas_channel_leave" => return Some(t),
                 _ => return None,
             });
             Some(t)
@@ -1177,6 +1185,11 @@ mod tests {
                 "ask_user",
                 "atlas_agent_send",
                 "atlas_agents",
+                "atlas_channel_create",
+                "atlas_channel_leave",
+                "atlas_channel_read",
+                "atlas_channel_send",
+                "atlas_channels",
                 "atlas_logs",
                 "atlas_logs_search",
                 "atlas_start_service",

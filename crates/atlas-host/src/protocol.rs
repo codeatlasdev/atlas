@@ -2366,6 +2366,9 @@ pub enum HostCmd {
         #[serde(default)]
         on: Option<bool>,
     },
+    MailStop {
+        who: String,
+    },
     /// Whether the crewmates of the project at `cwd` see the person's agents; without `on`, how it stands.
     MailCrewSees {
         cwd: String,
@@ -2527,7 +2530,8 @@ pub const PART_OFF: &str = "hostd.part_off";
 /// | `computer.not_confirmed` | | nobody on the other computer said yes |
 /// | `computer.outdated` | `name` | the other computer's Atlas knows no computers: update it |
 /// | `computer.ssh` | `why` | SSH did not get there |
-/// | `mail.refused` | `reason` (`unknown_sender`, `unknown_name`, `unknown_computer`, `ended`, `own`, `empty`, `too_long`, `quiet`, `more_power`, `repeated`, `rate`, `loop`, `no_message`, `person_only`, `members`, `renamed`), `next`, `agent?`, `computer?`, `id?` | a `mail_*` command, or an agent's `agent_send`, was refused: nothing was sent |
+/// | `mail.refused` | `reason` (`unknown_sender`, `unknown_name`, `unknown_computer`, `ended`, `own`, `empty`, `too_long`, `quiet`, `more_power`, `repeated`, `rate`, `loop`, `no_message`, `person_only`, `members`, `renamed`, `not_your_helper`, `crew_closed`, `elsewhere`, `stop_failed`), `next`, `agent?`, `computer?`, `id?` | a `mail_*` command, or an agent's `agent_send`, was refused: nothing was sent |
+/// | `channel.not_found`, `channel.bad_name`, `channel.bad_member`, `channel.empty_message`, `channel.limit`, `channel.store_failed`, `channel.forbidden` | `id?`, `item?`, `max?` | a `channel_*` command: the channel is unknown (or not the caller's), its name, a member or the text is refused, a limit was met, it could not be kept, or only the person may do it |
 /// | `term.agent_refused` | `pty`, `reason` (`own`, `no_agent`, `needs_person`, `unknown`, `control_keys`, `quiet`, `more_power`) | `pty_write` with `from_agent` into the writer's own terminal, one with no agent in front, one whose agent waits for a person, or one whose state cannot be told, or of bytes that are not text: nothing was typed |
 /// | `hostd.updating` | | `pty_create` reached a hostd that a newer one is replacing: nothing was started, ask again |
 /// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
@@ -2552,6 +2556,13 @@ pub const REPLY_CODES: &[&str] = &[
     UPDATING,
     crate::agent_input::REFUSED,
     crate::mail::REFUSED,
+    crate::channels::NOT_FOUND,
+    crate::channels::BAD_NAME,
+    crate::channels::BAD_MEMBER,
+    crate::channels::EMPTY,
+    crate::channels::LIMIT,
+    crate::channels::STORE,
+    crate::channels::FORBIDDEN,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,

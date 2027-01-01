@@ -35,6 +35,8 @@ export interface Unsent {
 	hidden?: boolean;
 	/** Refused until the folder is trusted. */
 	waiting?: boolean;
+	/** Its place in the queue: the one of the message it was made from. */
+	place?: number;
 	/** Kept from the queue's message of this id, whose removal hostd never confirmed. */
 	from?: string;
 }

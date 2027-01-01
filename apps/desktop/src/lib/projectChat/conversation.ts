@@ -49,6 +49,16 @@ interface View {
 	asks: Ask[];
 	/** An older hostd has none. */
 	asides?: Aside[];
+	profile?: Profile;
+	/** `chat:<conversation>` of the one that started it. */
+	parent?: string;
+}
+
+/** The name, look and instructions the person gave this agent, whatever engine it runs. */
+export interface Profile {
+	name?: string;
+	look?: unknown;
+	instructions?: string;
 }
 
 /** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
@@ -70,6 +80,9 @@ export class Conversation extends ConversationThread {
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
 	draft: WireMessage | null = null;
+	profile: Profile = {};
+	/** The conversation that started this one as its helper. */
+	parent: string | undefined;
 	/** The questions asked beside the turn. */
 	asides: Aside[] = [];
 	turns: TurnData[] = [];
@@ -86,6 +99,8 @@ export class Conversation extends ConversationThread {
 	#rereadOf = new Set<string>();
 	/** The last message on its way: they reach hostd one at a time, in the order they were said. */
 	#line: Promise<unknown> = Promise.resolve();
+	/** Where the queued message that is being rewritten was: what is sent next takes its place. */
+	#place: number | undefined;
 	/** Moves with every draft and send: a slow draft never lands after a newer one. */
 	#draftTurn = 0;
 	/** Withdraws the pending look at the record. */
@@ -179,6 +194,8 @@ export class Conversation extends ConversationThread {
 		this.released = v.released;
 		this.draft = v.draft;
 		this.asides = v.asides ?? [];
+		this.profile = v.profile ?? {};
+		this.parent = v.parent?.startsWith("chat:") ? v.parent.slice(5) : undefined;
 		this.applyQueue(v.queue);
 		this.asks.clear();
 		for (const ask of v.asks) this.asks.set(ask.id, ask);
@@ -311,15 +328,13 @@ export class Conversation extends ConversationThread {
 
 	/** Send, or queue while a turn runs. `clientId`: the same message again, which hostd takes once. */
 	async send(text: string, images: Attachment[] = [], clientId = crypto.randomUUID()): Promise<void> {
-		await this.#send({
-			client_id: clientId,
-			text,
-			images: images.map(toImage),
-		});
+		const place = this.#place;
+		this.#place = undefined;
+		await this.#send({ client_id: clientId, text, images: images.map(toImage) }, place);
 	}
 
 	/** `false`: the folder has to be trusted first. */
-	async #send(message: WireMessage): Promise<boolean> {
+	async #send(message: WireMessage, place?: number): Promise<boolean> {
 		const id = message.client_id;
 		const busy = this.running !== undefined || this.queue.length > 0;
 		this.#draftTurn++;
@@ -328,6 +343,7 @@ export class Conversation extends ConversationThread {
 			at: this.#outbox.unsent.get(id)?.at ?? Date.now(),
 			state: "sending",
 			...(busy && !this.#outbox.unsent.has(id) ? { hidden: true } : {}),
+			...(place === undefined ? {} : { place }),
 		};
 		this.#outbox.add(id, held);
 		this.#publish();
@@ -349,6 +365,9 @@ export class Conversation extends ConversationThread {
 			}>("chat_send", { client_id: id, text: message.text }, message.images);
 			this.error = undefined;
 			this.#outbox.uploaded(message.images);
+			const { place } = held;
+			if (r.queued && place !== undefined && place < this.queue.filter((q) => q.id !== id).length)
+				await this.#do("chat_queue", { op: { do: "move", client_id: id, to: place } });
 			// Its line may have arrived first; then hostd's copy is the one on screen.
 			if (this.#outbox.unsent.get(id) !== held) {
 				if (this.inputs.get(id)?.sent?.state === "sending") this.said(id, r.state);
@@ -478,6 +497,30 @@ export class Conversation extends ConversationThread {
 		await this.send(sent.text, images);
 	}
 
+	/**
+	 * A message that did not go, back to be changed. One that never reached hostd leaves the thread for the box; one the
+	 * thread already has stays there as it was.
+	 */
+	async takeBack(turn: string): Promise<{ text: string; images: Attachment[] } | undefined> {
+		const held = this.#outbox.unsent.get(turn)?.message;
+		const sent = this.inputs.get(turn)?.sent;
+		if (!held && !sent) return;
+		try {
+			if (held) await this.#outbox.unshelve(held);
+			const images = held
+				? (held.images ?? [])
+				: (sent!.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! }));
+			const back = { text: (held ?? sent!).text, images: await this.attachments(images) };
+			this.#outbox.remove(turn);
+			this.error = undefined;
+			return back;
+		} catch (e) {
+			this.#failed(e);
+		} finally {
+			this.#publish();
+		}
+	}
+
 	/** The person stays in the chat: hostd stops a release that waits for the turn. */
 	async stay(): Promise<void> {
 		await this.#do("chat_open", { peek: false });
@@ -491,9 +534,13 @@ export class Conversation extends ConversationThread {
 	}
 
 	async stop(): Promise<void> {
-		if (this.running) this.patch(this.running, { stopping: true });
+		const turn = this.running;
+		if (turn) this.patch(turn, { stopping: true });
 		this.#publish();
-		await this.#do("chat_stop");
+		if ((await this.#do("chat_stop")) !== undefined || !turn) return;
+		// It did not arrive: the turn goes on, and Stop is there to be pressed again.
+		this.patch(turn, { stopping: false });
+		this.#publish();
 	}
 
 	async allow(req: string, allow: boolean, always = false): Promise<void> {
@@ -582,6 +629,7 @@ export class Conversation extends ConversationThread {
 	/** A queued message back to be rewritten: its pictures first, and only then is hostd's copy removed. */
 	async takeQueued(q: Queued): Promise<Attachment[]> {
 		const images = await this.attachments(this.queuedImages.get(q.id) ?? []);
+		const place = this.queue.findIndex((x) => x.id === q.id);
 		try {
 			await this.#outbox.ask("chat_queue", {
 				conversation: this.id,
@@ -603,6 +651,7 @@ export class Conversation extends ConversationThread {
 			this.#publish();
 			throw e;
 		}
+		if (place >= 0) this.#place = Math.min(place, this.#place ?? place);
 		return images;
 	}
 
@@ -627,6 +676,7 @@ export class Conversation extends ConversationThread {
 			text,
 			images: images.map(toImage),
 		};
+		this.#place = undefined;
 		this.#steering.set(message.client_id, text);
 		this.#publish();
 		try {
@@ -693,6 +743,13 @@ export class Conversation extends ConversationThread {
 		const r = await this.#do<{ options: Options }>("chat_options", change);
 		if (r) this.options = listed({ ...r.options, ...change });
 		this.#publish();
+	}
+
+	/** Throws what hostd refused. */
+	async setProfile(change: Profile): Promise<void> {
+		const args = { conversation: this.id, ...change };
+		this.profile = (await this.call<{ profile: Profile }>("chat_profile", args)).profile;
+		this.onchange();
 	}
 
 	async switchEngine(agent: string, model: string): Promise<void> {

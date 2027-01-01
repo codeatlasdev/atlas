@@ -73,7 +73,8 @@ export type Event =
 	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string; reason?: string }
 	| { type: "phase"; phase: Phase; on?: WaitOn }
 	/** The person's words into the running turn, once the engine has them. Made by a place, not on the wire. */
-	| { type: "said"; id: string; text: string; images: PictureRef[] }
+	/** `state`: words for a helper that its model has not had yet, or nobody knows. */
+	| { type: "said"; id: string; text: string; images: PictureRef[]; state?: "queued" | "unknown" }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
 	| { type: "stalled"; secs: number }
@@ -92,6 +93,8 @@ export type Event =
 			agent?: string;
 			/** A delegation: whose task it is, to open its own run. */
 			task?: { crewmate: string; task: string };
+			/** A helper of any engine that is a conversation of its own: the one to open. */
+			chat?: string;
 			state: ChildState;
 			result?: string;
 	  }

@@ -185,6 +185,7 @@ export function noticeText(code: string, params: Record<string, string>): string
 	if (code === "acp_version") return m.chat_notice_acp_version({ version: params.version ?? "?" });
 	if (code === "acp_no_pictures") return m.chat_notice_acp_no_pictures();
 	if (code === "acp_stop") return m.chat_notice_acp_stop({ reason: params.reason ?? "" });
+	if (code === "became_crewmate") return m.chat_notice_became_crewmate({ name: params.name ?? "" });
 	if (code === "engine_switched") {
 		const { engine = "", lost } = params;
 		return lost

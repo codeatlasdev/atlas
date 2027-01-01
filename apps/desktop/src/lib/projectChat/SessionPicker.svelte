@@ -146,6 +146,7 @@
 			{...props}
 			size="sm"
 			variant="ghost"
+			tone="neutral"
 			title={`${m.project_chat_sessions_hint()} (${kbd(SHORTCUT)})`}
 		>
 			{#snippet leading()}<History size={13} />{/snippet}

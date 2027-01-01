@@ -3,7 +3,9 @@
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import CornerStack from "#lib/shell/CornerStack.svelte";
 
-	type Item = { id: string; kind: "alert" | "toast" | "suggestion"; title: string; ondismiss?: () => void };
+	type Item = { id: string; kind: "alert" | "toast" | "suggestion"; title: string } & Partial<
+		Record<"ondismiss" | "onpause" | "onresume", () => void>
+	>;
 	let items = $state<Item[]>([]);
 	export function set(next: Item[]) {
 		items = next;
@@ -12,5 +14,5 @@
 
 <CornerStack />
 {#each items as it (it.id)}
-	<CornerNotice id={it.id} kind={it.kind} title={it.title} ondismiss={it.ondismiss} />
+	<CornerNotice {...it} />
 {/each}

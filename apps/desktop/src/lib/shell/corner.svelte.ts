@@ -19,6 +19,9 @@ function savedOpen(): boolean {
 	}
 }
 
+/** How long the deck stays open after the pointer left its last card. */
+export const DECK_LINGER_MS = 250;
+
 /** A layer a card can live in: an open modal's element, or `null` for the page. */
 export type Layer = HTMLElement | null;
 
@@ -32,6 +35,8 @@ class Corner {
 	checklistOpen = $state(savedOpen());
 	checklistPinned = $state(false);
 	toastsExpanded = $state(false);
+	/** The pointer or the keyboard is on the toasts: the deck is open, and the time of every toast in it stops. */
+	deckOpen = $state(false);
 	crowded = $state(false);
 	cramped = $state(false);
 	/** The page's plan; the checklist and the suggestions only ever live there. */
@@ -95,6 +100,17 @@ class Corner {
 	/** The modals that hold cards: each folds its own toasts into its own "+N more" row. */
 	layers = $derived([...new Set(this.claims.map((c) => c.layer))].filter((l) => l !== null));
 
+	#on = new Set<string>();
+	#closing: ReturnType<typeof setTimeout> | undefined;
+	/** The person is on a toast, or left it. The space between two cards is not leaving. */
+	reach(id: string, on: boolean) {
+		if (on) this.#on.add(id);
+		else if (!this.#on.delete(id)) return;
+		clearTimeout(this.#closing);
+		if (on) this.deckOpen = true;
+		else if (!this.#on.size) this.#closing = setTimeout(() => (this.deckOpen = false), DECK_LINGER_MS);
+	}
+
 	shown(id: string): boolean {
 		return this.slot(id) >= 0;
 	}
@@ -131,6 +147,9 @@ class Corner {
 		this.checklistOpen = true;
 		this.checklistPinned = false;
 		this.toastsExpanded = false;
+		this.#on.clear();
+		clearTimeout(this.#closing);
+		this.deckOpen = false;
 		try {
 			localStorage.removeItem(CHECKLIST_KEY);
 		} catch {

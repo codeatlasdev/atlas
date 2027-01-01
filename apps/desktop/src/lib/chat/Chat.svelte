@@ -21,9 +21,12 @@
 	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
 	import Dock, { type Decisions } from "./Dock.svelte";
+	import { isLoose, pastOf, writes } from "./composer.ts";
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
+	import StartMore from "./StartMore.svelte";
+	import StartTitle from "./StartTitle.svelte";
 	import Strips from "./Strips.svelte";
 	import Thread from "./Thread.svelte";
 	import { viewTurn } from "./view.ts";
@@ -58,7 +61,7 @@
 		/** The crew place: its face fills a conversation with no messages yet. */
 		crewmate?: ComponentProps<typeof Start>["crewmate"];
 		/** The project place, for a conversation with no messages yet. */
-		project?: ComponentProps<typeof Start>["project"];
+		project?: ComponentProps<typeof StartMore> | undefined;
 		/** True things to start from, given by the place. */
 		starters?: ComponentProps<typeof Start>["starters"];
 		onstopchild?: ((child: ChildItem) => void) | undefined;
@@ -132,6 +135,9 @@
 		over = false;
 		void box?.link([e.dataTransfer!.getData(PATH_TYPE)], true).then(() => box?.focus());
 	}
+
+	/** Typed or pasted with the focus on the conversation: it is for the box, which takes the key that is under way. */
+	const forBox = (e: Event) => takes() && isLoose(e.target);
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -238,6 +244,8 @@
 	{ondragover}
 	{ondragleave}
 	{ondrop}
+	onkeydown={(e) => forBox(e) && writes(e) && box?.focus()}
+	onpaste={(e) => forBox(e) && box?.paste(e)}
 	{@attach taker}
 >
 	{#if over}
@@ -261,7 +269,7 @@
 		{#if turns.length === 0 && empty}
 			{@render empty()}
 		{:else if turns.length === 0}
-			<Start {crewmate} {project} {starters} offline={options.offline} />
+			{#if project}<StartTitle />{:else}<Start {crewmate} {starters} offline={options.offline} />{/if}
 		{:else}
 			<Thread
 				bind:transcript
@@ -290,6 +298,7 @@
 			<Composer
 				bind:this={box}
 				{...composer}
+				past={() => pastOf(turns)}
 				onfile={files?.openAny}
 				onsend={send}
 				onsendnow={composer.onsendnow &&
@@ -312,6 +321,8 @@
 				working={composer.working && !latest?.input.trust}
 			/>
 		</div>
+		<!-- After the box, which stays the same one when the first message leaves. -->
+		{#if turns.length === 0 && project && !empty}<StartMore {...project} />{/if}
 	</div>
 	{#if viewing !== undefined && pictures[viewing]}
 		<PictureViewer

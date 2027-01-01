@@ -7,6 +7,8 @@
  * Priority, nearest the corner first:
  *   1. toasts: errors and anything that needs action now outrank plain ones; on screen newest first, at most
  *      `MAX_TOASTS`, the rest fold into one "+N more" row;
+ *      Plain ones are a deck: the newest whole, the ones after it behind it with an edge showing, until the pointer or
+ *      the keyboard reaches it. An error is never behind another card;
  *   2. the Getting started checklist, folded to its header while any toast is up;
  *   3. one suggestion (arrival order), only while no toast is up and the screen has the height: it waits its turn. While one is asking, the
  *      checklist waits: the two together cover a quarter of the window.
@@ -34,6 +36,8 @@ export interface CornerUi {
 	checklistPinned: boolean;
 	/** The "+N more" row was opened. */
 	toastsExpanded: boolean;
+	/** The person is on the toasts: every one is whole. */
+	deckOpen?: boolean;
 	/** The screen underneath has no room for the open checklist. */
 	crowded?: boolean;
 	/** The conversation underneath is too low for a suggestion and something to read: the suggestion waits. */
@@ -45,6 +49,8 @@ export interface CornerPlan {
 	order: string[];
 	/** The toasts on screen, nearest the corner first. */
 	toasts: string[];
+	/** The toasts behind the one before them in `toasts`, with how far back each is (1 is next to the whole one). */
+	behind: Record<string, number>;
 	/** Toasts folded into the row. */
 	hiddenToasts: number;
 	/** `more`: "+N more"; `less`: "Show less" (everything is open); null: no row. */
@@ -64,7 +70,16 @@ export function planCorner(claims: Claim[], ui: CornerUi): CornerPlan {
 	let shown = toasts;
 	if (!ui.toastsExpanded && toasts.length > MAX_TOASTS)
 		shown = [...toasts].sort((a, b) => rank(a) - rank(b) || b.seq - a.seq).slice(0, MAX_TOASTS);
-	const visible = [...shown].sort((a, b) => b.seq - a.seq).map((c) => c.id);
+	const placed = [...shown].sort((a, b) => b.seq - a.seq);
+	const visible = placed.map((c) => c.id);
+	const behind: Record<string, number> = {};
+	if (!ui.deckOpen && !ui.toastsExpanded) {
+		let depth = 0;
+		for (const c of placed) {
+			if (c.kind === "alert") depth = 0;
+			else if (depth++) behind[c.id] = depth - 1;
+		}
+	}
 	const hiddenToasts = toasts.length - visible.length;
 	const moreRow = hiddenToasts > 0 ? "more" : ui.toastsExpanded && toasts.length > MAX_TOASTS ? "less" : null;
 
@@ -86,7 +101,7 @@ export function planCorner(claims: Claim[], ui: CornerUi): CornerPlan {
 	if (moreRow) order.push(MORE_ID);
 	if (checklist) order.push(checklist.id);
 	if (suggestion) order.push(suggestion);
-	return { order, toasts: visible, hiddenToasts, moreRow, checklist, suggestion, queued };
+	return { order, toasts: visible, behind, hiddenToasts, moreRow, checklist, suggestion, queued };
 }
 
 /**

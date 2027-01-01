@@ -168,6 +168,38 @@ pub(super) fn notices<'a>(thread: &'a [Value], code: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// opencode 2 takes the folder it works in from `PWD`: hostd's own would have it work wherever hostd was started.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_is_told_the_folder_of_its_chat_as_its_pwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let (tx, mut news) = tokio::sync::mpsc::unbounded_channel();
+    let _engine = super::engine::Engine::spawn(
+        std::path::Path::new("/usr/bin/env"),
+        &[],
+        &cwd,
+        false,
+        1,
+        move |n| drop(tx.send(n)),
+    )
+    .unwrap();
+    let mut told = None;
+    while let Some(n) = news.recv().await {
+        match n {
+            super::engine::News::Line(line) => {
+                told = line
+                    .trim_end()
+                    .strip_prefix("PWD=")
+                    .map(PathBuf::from)
+                    .or(told);
+            }
+            super::engine::News::Exit { .. } => break,
+            super::engine::News::Journaled => {}
+        }
+    }
+    assert_eq!(told, Some(cwd));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_request_is_a_card_and_allow_runs_the_call() {
     let rig = Rig::new();

@@ -58,7 +58,8 @@
 		became[id] = "";
 		try {
 			if (direct) {
-				if ((await tell(id, words)) !== "read") became[id] = m.chat_helper_unconfirmed({ helper: name });
+				const state = await tell(id, words);
+				if (state !== "read" && state !== "held") became[id] = m.chat_helper_unconfirmed({ helper: name });
 				return;
 			}
 			const helper = title && title !== name ? `${name} (${title})` : name;

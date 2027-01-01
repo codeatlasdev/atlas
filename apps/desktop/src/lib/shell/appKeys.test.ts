@@ -16,7 +16,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return fixture;
 		}
 		if (cmd === "settings_get") return { runOn: kept };
-		if (cmd === "host_call") return {};
+		if (cmd === "host_call") return { engines: {}, sessions: [] };
 		return null;
 	},
 	Channel: class {},
@@ -40,7 +40,7 @@ const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
 const { computers } = await import("#lib/computers/computers.svelte.ts");
 const { createItems } = await import("./goItems.svelte.ts");
-const { default: WelcomeChats } = await import("#lib/components/WelcomeChats.svelte");
+const { default: NewChat } = await import("#lib/projectChat/NewChat.svelte");
 
 const saved = { doc: { ...ws.doc }, view: ws.view, projects: store.projects, selected: store.selected };
 const real = {
@@ -80,6 +80,8 @@ const copy = (id, computer, root) => ({
 	computer,
 	key: "github.com/acme/shop",
 	parent: null,
+	// Its own icon: no search for a logo goes on into the next file.
+	identity: { icon: { kind: "emoji", value: "🛒" } },
 });
 beforeEach(() => {
 	unreadable = false;
@@ -173,13 +175,17 @@ const doors = {
 	"a new agent session": () => runCommand("atlas::NewAgentSession"),
 	"a new terminal": () => runCommand("workspace::NewTerminal"),
 	"a new worktree from ⌘K": () => createItems("fix")[0].run(),
-	"the Welcome button": () => {
+	"the box of an empty worktree": () => {
 		const target = document.createElement("div");
 		document.body.append(target);
-		const view = mount(WelcomeChats, { target, props: { worktreeId: "shop" } });
+		const view = mount(NewChat, { target, props: { worktreeId: "shop", agent: "claude" } });
 		flushSync();
-		target.querySelector("button.action").click();
-		return () => (unmount(view), target.remove());
+		const box = target.querySelector("textarea");
+		box.value = "fix the cart";
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		return () => (unmount(view), target.remove(), localStorage.clear());
 	},
 };
 

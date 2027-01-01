@@ -15,7 +15,7 @@ describe("the corner is one container and one card shell, not seven fixed boxes"
 	// Every piece that used to anchor itself at the bottom-right corner (`position: fixed` + `right` + `bottom`).
 	const PIECES = [
 		"lib/onboarding/Checklist.svelte",
-		"routes/(app)/SpaceView.svelte",
+		"lib/shell/IntegrationOffer.svelte",
 		"lib/settings/theme/GhosttyOffer.svelte",
 		"lib/components/UpdatedCard.svelte",
 		"lib/errors/ErrorToasts.svelte",

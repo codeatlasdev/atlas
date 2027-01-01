@@ -11,8 +11,6 @@ import { titleState } from "#lib/title.ts";
 import { noticeText, shouldNotify, type TermNotice } from "#lib/termNotice.ts";
 import type { PressureEvent, PressureSettings } from "#lib/panel/pressure.ts";
 import { PressureNotice } from "#lib/panel/pressureNotice.ts";
-import { mail } from "#lib/mail/mail.svelte.ts";
-import type { AgentMail } from "#lib/mail/types.ts";
 import { uid, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { agentPlace } from "#lib/stores/agentWhere.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
@@ -71,13 +69,9 @@ interface Inbox {
 	mail?: { id: string; from: string };
 }
 
-/** The answers the person was already told of, so each is told once, across restarts. */
-const NOTICED = "atlas.mail.noticed";
-const NOTICED_MAX = 200;
-
 /** Hooks are authoritative; the title fallback only applies after this much hook silence. */
 const HOOK_GRACE_MS = 5_000;
-const INBOX_MAX = 50;
+export const INBOX_MAX = 50;
 const ATTENTION: Record<string, true> = {
 	done: true,
 	waiting: true,
@@ -99,7 +93,7 @@ class Agents {
 	private pressure = new PressureNotice();
 	/** Installed agents and whether their hooks are on (hostd `agent_integrations`). */
 	integrations = $state<AgentIntegration[]>([]);
-	private focused = true;
+	focused = true;
 	private off: UnlistenFn[] = [];
 	/** Working/idle from terminal output, for custom agents (no hooks unless they call `atlas hook`). */
 	private activity = activityTracker((pane, state) => {
@@ -118,8 +112,8 @@ class Agents {
 		const win = getCurrentWindow();
 		this.focused = await win.isFocused();
 		// What arrived while the app was closed is told too, so the list is read now and not when a page wants it.
-		mail.onAnswer((x) => this.mailNotice(x));
-		void mail.load();
+		// Not part of the first screen, so loaded beside it.
+		void import("#lib/mail/notice.ts").then((n) => n.tellAnswers());
 		this.off.push(
 			await win.onFocusChanged(({ payload }) => {
 				this.focused = payload;
@@ -216,37 +210,6 @@ class Agents {
 			},
 			true,
 		);
-	}
-
-	/** An agent answered the person: the bell and the banner, once; the entry is read when the message is. */
-	mailNotice(x: AgentMail) {
-		if (x.state === "read") {
-			const entry = this.inbox.find((n) => n.mail?.id === x.id);
-			if (entry) entry.read = true;
-			return;
-		}
-		if (x.state !== "waiting" && x.state !== "delivered") return;
-		const told: string[] = JSON.parse(localStorage.getItem(NOTICED) ?? "[]");
-		if (told.includes(x.id)) return;
-		localStorage.setItem(NOTICED, JSON.stringify([...told, x.id].slice(-NOTICED_MAX)));
-		const entry = {
-			id: uid(),
-			ts: Date.now(),
-			worktreeId: "",
-			tabId: "",
-			title: "",
-			mail: { id: x.id, from: x.from },
-			body: x.text.replace(/\s+/g, " ").trim().slice(0, 120),
-			read: false,
-		};
-		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
-		const tabVisible = ws.view === "agents" && mail.page === "messages";
-		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible }))
-			void invoke("agent_notify", {
-				title: m.mail_notice_title({ agent: x.from }),
-				body: entry.body,
-				sound: this.notify.sound,
-			}).catch(() => {});
 	}
 
 	/** OSC 9 / 777 from a terminal: inbox entry, unread dot and (when away) a system banner, like an agent finishing. */

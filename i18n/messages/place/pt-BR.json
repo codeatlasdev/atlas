@@ -82,6 +82,7 @@
 			}
 		}
 	],
+	"place_worktrees_more": "Mostrar mais {count}",
 	"place_worktrees_remove_empty": "Remover as que não têm nada",
 	"place_worktrees_title": "Worktrees"
 }

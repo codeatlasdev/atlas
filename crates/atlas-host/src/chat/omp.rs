@@ -49,6 +49,9 @@ pub(crate) struct Omp {
     /// Words given to a helper and not answered: omp's request id to the client id.
     #[serde(default)]
     tells: HashMap<String, String>,
+    /// Words given to a helper whose model has not had them, by helper and words ([`to_helper`]).
+    #[serde(default)]
+    unheard: Held,
     setting: HashMap<String, (Setting, String)>,
     /// The side question being answered: its id, and all of it while omp is not ready.
     #[serde(default)]
@@ -58,6 +61,11 @@ pub(crate) struct Omp {
 }
 
 pub(crate) struct OmpAdapter;
+
+/// What [`Omp::unheard`] tells words to a helper by.
+fn to_helper(helper: &str, words: &str) -> String {
+    format!("{helper}\n{words}")
+}
 
 impl Adapter for OmpAdapter {
     fn loads(&self) -> &'static [Source] {
@@ -269,13 +277,20 @@ impl Omp {
                     out.push_back(Out::Refused(client));
                 }
             }
+            // An omp from before it: the turn still ends.
+            "abort_and_restore_queue" if !ok => {
+                self.command(out, json!({"type": "abort"}));
+            }
             "steer_subagent" => {
                 if let Some(client) = self.tells.remove(id) {
-                    out.push_back(if ok {
-                        Out::Read(client)
+                    // Yes only says that the helper holds them.
+                    if ok {
+                        out.push_back(Out::Holds(client));
                     } else {
-                        Out::Refused(client)
-                    });
+                        self.unheard.take(|id, _| id == client);
+                        out.push_back(Out::Refused(client));
+                        self.listen(out);
+                    }
                 }
             }
             "btw" if !ok => self.aside_ends(Told::Failed(text(&v["error"]).into()), out),
@@ -313,6 +328,33 @@ impl Omp {
             }
             _ => {}
         }
+    }
+
+    /// A helper's own events come only while it holds words of the person's: they are many.
+    fn helper_event(&mut self, p: &Value, out: &mut Outs) {
+        let (event, message) = (&p["event"], &p["event"]["message"]);
+        if event["type"] != "message_start" || message["role"] != "user" {
+            return;
+        }
+        let said = to_helper(text(&p["id"]), text(&message["content"][0]["text"]));
+        if let Some(client) = self.unheard.take(|_, words| words == said) {
+            out.push_back(Out::Read(client));
+            self.listen(out);
+        }
+    }
+
+    /// Back to the summaries once no helper holds anything.
+    fn listen(&mut self, out: &mut Outs) {
+        if self.unheard.is_empty() {
+            self.subscribe(out, "progress");
+        }
+    }
+
+    fn subscribe(&mut self, out: &mut Outs, level: &str) {
+        self.command(
+            out,
+            json!({"type": "set_subagent_subscription", "level": level}),
+        );
     }
 
     fn state(&mut self, data: &Value, out: &mut Outs) {
@@ -625,7 +667,18 @@ impl Driver for Omp {
                 out.push_back(Out::Options);
             }
             "extension_ui_request" => self.dialog(v, out),
-            "subagent_lifecycle" => self.helpers.lifecycle(&v["payload"], out),
+            "subagent_lifecycle" => {
+                let p = &v["payload"];
+                self.helpers.lifecycle(p, out);
+                if p["status"] != "started" {
+                    let gone = to_helper(text(&p["id"]), "");
+                    while let Some(client) = self.unheard.take(|_, w| w.starts_with(&gone)) {
+                        out.push_back(Out::Unheard(client));
+                        self.listen(out);
+                    }
+                }
+            }
+            "subagent_event" => self.helper_event(&v["payload"], out),
             "subagent_progress" => self.helpers.progress(&v["payload"], out),
             "prompt_result" => {
                 out.push_back(Out::Turn(match text(&v["status"]) {
@@ -683,6 +736,10 @@ impl Driver for Omp {
     }
 
     fn tell(&mut self, tell: &Tell, out: &mut Outs) -> Result<(), Unsupported> {
+        // Asked for first: it is the only frame that says the helper's model got them.
+        self.subscribe(out, "events");
+        self.unheard
+            .add(&tell.client_id, to_helper(&tell.helper, &tell.text));
         let id = self.command(
             out,
             json!({"type": "steer_subagent", "subagentId": tell.helper, "message": tell.text}),
@@ -696,7 +753,15 @@ impl Driver for Omp {
             out.push_back(Out::Turn(Outcome::Stopped));
             return;
         }
-        self.command(out, json!({"type": "abort"}));
+        // A plain abort leaves omp what it holds of the person's, and it starts a turn with it at once. Taken back, it
+        // waits in the queue.
+        let held = !self.held.is_empty();
+        let kind = if held {
+            "abort_and_restore_queue"
+        } else {
+            "abort"
+        };
+        self.command(out, json!({ "type": kind }));
     }
 
     fn aside(&mut self, asked: &Asked, out: &mut Outs) -> Result<(), Unsupported> {

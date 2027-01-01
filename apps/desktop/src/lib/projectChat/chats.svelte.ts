@@ -16,7 +16,6 @@ import { host, hostCall } from "#lib/host.ts";
 import { hostEvents } from "#lib/hostEventsApp.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
-import { choiceDialog } from "#lib/stores/ask.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 import { Conversation } from "./conversation.ts";
@@ -157,8 +156,9 @@ export async function setOpenAs(agent: string, as: OpenAs): Promise<void> {
 }
 
 /**
- * An agent with a chat is being started. `null`: the terminal it is (the person's choice, or nobody chose and nobody
- * is there to be asked). `ask`: the person started it without saying which, so the first time asks.
+ * An agent with a chat is being started. `null`: the terminal it is, by the person's choice in the settings. `ask`: the
+ * person started it without saying which; that is a chat, which the header hands to a terminal at any moment. Started by
+ * something else with no choice made, it stays a terminal.
  */
 export async function asChat(
 	worktreeId: string,
@@ -173,21 +173,7 @@ export async function asChat(
 	},
 ): Promise<Tab | undefined | null> {
 	if (!opts.chat) {
-		let as = (await openChoices())[agent];
-		if (!as && opts.ask) {
-			const label = agents.list.find((a) => a.id === agent)?.label ?? agent;
-			const { default: art } = await import("./FirstChoice.svelte");
-			const chat = await choiceDialog(m.project_chat_first_title({ agent: label }), {
-				description: m.project_chat_first_description(),
-				art,
-				confirmLabel: m.project_chat_first_chat(),
-				cancelLabel: m.project_chat_first_terminal(),
-			});
-			// Dismissed: nothing was chosen, so nothing is saved or started.
-			if (chat === null) return undefined;
-			as = chat ? "chat" : "terminal";
-			await setOpenAs(agent, as);
-		}
+		const as = (await openChoices())[agent] ?? (opts.ask ? "chat" : "terminal");
 		if (as !== "chat") return null;
 	}
 	return openChat(worktreeId, agent, {
@@ -225,6 +211,25 @@ export function showChat(
 		groupId,
 		front,
 	);
+}
+
+/** Show a conversation known by its id alone (a helper, or who started it), in the worktree it works in. */
+export async function goChat(
+	conversation: string,
+	from: { worktreeId: string; groupId?: string },
+): Promise<void> {
+	try {
+		const { agent, cwd } = await hostCall<{ agent: string; cwd: string }>("chat_open", {
+			conversation,
+			peek: true,
+		});
+		const at = ws.doc.worktrees.find((w) => !w.hostId && w.path === cwd)?.id ?? from.worktreeId;
+		const same = ws.home(at) === ws.home(from.worktreeId);
+		if (!same) ws.select(at);
+		showChat(at, agent, conversation, same ? from.groupId : undefined);
+	} catch (e) {
+		ws.fail(e);
+	}
 }
 
 /** The conversation of `agent` in the worktree: a new one, or the one of the engine session `session`. Why not is said. */

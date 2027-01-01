@@ -28,7 +28,7 @@
 	import PanelOps from "#lib/panel/PanelOps.svelte";
 	import Crumbs from "#lib/shell/Crumbs.svelte";
 	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
-	import LayoutChip from "#lib/shell/LayoutChip.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import RightToggle from "#lib/shell/RightToggle.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { docks, toggleDock } from "#lib/stores/docks.svelte.ts";
@@ -43,7 +43,7 @@
 	let busy = $derived(!!store.busy[`stack:${p.id}`]);
 	let cfg = $derived(store.configs[p.id]);
 	/** The config is read and names no service: there is nothing to start. */
-	let empty = $derived(cfg?.services.length === 0);
+	let empty = $derived(cfg?.services.length === 0 && !p.running && !p.error);
 	let health = $derived(
 		summarize(
 			(p.running && live?.services.length ? live.services : (cfg?.services ?? [])).map((s) =>
@@ -104,13 +104,13 @@
 		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
 			{m.shell_project_header_folder()}
 		</span>
-	{:else}
+	{:else if !empty}
 		<span class="pill t-{health.tone}" title={health.label}>
 			{#if chatShown}<span>{m.project_chat_services()}</span>{/if}
 			<span class="dot" class:pulse={health.tone === "ok"}></span>{health.label}
 		</span>
 	{/if}
-	{#if !folder && p.config_source === "detected"}
+	{#if !folder && !empty && p.config_source === "detected"}
 		<span class="config-hint">
 			<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}>
 				{m.shell_project_header_auto_detected()}
@@ -130,7 +130,7 @@
 		<NotificationsBell />
 		{#if docks.zoomed}
 			<!-- In the place of the dock buttons (a zoomed pane has no docks), so the crumbs keep their width. -->
-			<LayoutChip />
+			{@render layoutChip()}
 		{:else}
 			<div class="docks" role="group" aria-label={m.shell_project_header_docks()}>
 				{#each DOCKS as d (d.side)}
@@ -149,7 +149,7 @@
 						{/snippet}
 					</Tip>
 				{/each}
-				<LayoutChip />
+				{#if docks.centered}{@render layoutChip()}{/if}
 				<RightToggle />
 			</div>
 		{/if}
@@ -169,7 +169,7 @@
 				{m.shell_project_header_open_in_external_editor()}
 			</DropdownMenuItem>
 			<!-- The header drops its own button when it is narrow. -->
-			{#if !folder && p.config_source === "detected"}
+			{#if !folder && !empty && p.config_source === "detected"}
 				<DropdownMenuItem onclick={() => saveConfig(p.id)}>
 					{#snippet icon()}<Save size={14} />{/snippet}
 					{m.shell_project_header_save_as_atlas_yaml()}
@@ -204,12 +204,12 @@
 						/>{/if}{/snippet}
 				{m.shell_project_header_stop()}
 			</Button>
-		{:else if !onPanel}
+		{:else if !onPanel && !empty}
 			<ButtonGroup aria-label={m.shell_project_header_start()}>
 				<Button
 					size="sm"
-					title={empty ? m.panel_no_services_yet() : m.shell_project_header_stack_hint()}
-					disabled={busy || !!p.error || empty}
+					title={m.shell_project_header_stack_hint()}
+					disabled={busy || !!p.error}
 					onclick={() => store.run(`stack:${p.id}`, () => api.start(p.id))}
 				>
 					{#snippet leading()}{#if busy}<Spinner size={13} />{:else}<Play
@@ -224,7 +224,7 @@
 							<Button
 								{...props}
 								size="sm"
-								disabled={busy || !!p.error || empty}
+								disabled={busy || !!p.error}
 								aria-label={m.shell_project_header_start_with_profile()}
 							>
 								<!-- An icon alone goes in the icon slot, which centres it. -->
@@ -243,6 +243,10 @@
 		{/if}
 	</div>
 </header>
+
+{#snippet layoutChip()}
+	<Lazy load={() => import("#lib/shell/LayoutChip.svelte")} props={{}} />
+{/snippet}
 
 <style>
 	/* One row, --title-row tall (app.css): the same band as the macOS traffic lights, whose centre is that row's

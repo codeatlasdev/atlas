@@ -218,6 +218,62 @@ An agent starts a helper of another engine with `atlas_agent_start` (`atlas agen
 
 A chat can be given a name, a look and instructions (`chat_profile`). The engine is told the instructions with the next message after a change, and again after a switch of engine or a new session. `chat_to_crewmate` makes a crewmate from a chat, with its engine, model, folder and the conversation as its first memory; the chat stays.
 
+### Teams
+
+A lead is an agent with helpers. What it ends with is reported to whoever started it only once its helpers ended and it finished a turn after them. Each thing you write to a helper later (`atlas agent send`) is reported back too, once, also across a restart of the terminal host. A helper that waits for a permission or an answer shows as waiting in `atlas agent ls`, and its lead is told once.
+
+**A planner with workers.** The planner runs these and ends its turn; each result is written to it.
+
+```bash
+atlas agent start codex "Add tests for the parser in src/parse" --name tests
+atlas agent start omp "Update docs/parser.md to match src/parse" --name docs
+atlas agent ls
+```
+
+**A review loop.** `ask --wait` returns the reviewer's answer. A lead and its helper may answer each other 60 times in a row with no person and exchange 120 messages an hour; any other two agents, 5 and 30.
+
+```bash
+atlas agent start codex "Wait for my questions. Review only, change nothing." --name reviewer
+atlas agent ask reviewer "Round 1: review my last commit" --wait
+atlas agent ask reviewer "Round 2: I fixed it, review again" --wait
+```
+
+**Worktrees with a judge.** Each worker gets its own worktree; Atlas registers the repository if it did not know it, and names the uncommitted files the worktree does not have.
+
+```bash
+atlas agent start codex "Implement the cache, commit when done" --name cache-a --worktree
+atlas agent start claude "Implement the cache, commit when done" --name cache-b --worktree
+atlas agent start claude "Compare the branches of cache-a and cache-b (git worktree list) and say which to keep, and why" --name judge
+```
+
+**An overnight team.** A helper never has more permission than its lead, and a card waits for you. To leave a team alone, the lead's chat has to be in Bypass (it then runs anything: do this only with work you trust), or every helper waits at its first card. At most 8 helpers of one agent work at once, three levels deep. From your own shell, `--chat <conversation>` says which chat is the lead (`atlas chat list`).
+
+```bash
+atlas agent roles
+atlas agent start --role builder "Work through docs/plan.md, one item at a time" --name builder
+atlas agent ls
+```
+
+### Roles
+
+A role is a file of the repository, `.atlas/agents/<name>.md`, listed by `atlas agent roles` (`--json` for programs) and used with `--role <name>` (the MCP tool takes `role`). `engine`, `model` and `effort` are what you would pass as arguments, which win over the file. `mode` is `ask`, `edits` or `bypass` and only lowers what the helper may do: a role never gives more than its lead has. The text after the front matter is the helper's instructions.
+
+```markdown
+---
+engine: codex
+effort: high
+mode: ask
+description: Reads diffs, changes nothing
+---
+Review only. Say what is wrong and where, worst first.
+```
+
+### OpenCode and Codex helpers
+
+`opencode run` cannot answer a permission question. Below Bypass, Atlas runs it with rules that deny what would be asked: it reads and searches (`.env` files excluded), writes only in the edit mode, runs no shell command and fetches nothing. Use Bypass, or another engine, for work that needs more. It has the `atlas_agent_*` tools.
+
+A Codex helper that asks runs its shell commands in a sandbox that cannot reach Atlas. It uses the `atlas_agent_*` tools instead, which need `atlas setup codex --apply`.
+
 ## Agents that talk to each other
 
 [`atlas agent`](cli.md#atlas-agent) and the MCP tools `atlas_agent*` send a message to an agent by name. The receiver is told it comes from another agent, not from its person, and that it approves nothing. The road it takes, first that fits:

@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: ad9fe8d41dc67f5a438864dd7fa2224b6509d92e
+source_sha: 4ff59849770cf566fdfa77025c29d5c4d937506e
 translation: machine
 ---
 
@@ -219,6 +219,62 @@ Documentação usada: [MCP](https://developers.openai.com/codex/mcp), [skills](h
 Um agente inicia um ajudante de outro engine com `atlas_agent_start` (`atlas agent start`). O ajudante é um chat de projeto comum: você pode abri-lo, responder seus cards e conversar com ele. Na conversa do pai ele é uma delegação que diz se está rodando, esperando você, pronta ou com falha e o motivo; quando um turno dele termina, o resultado chega ao pai uma vez, mesmo que o terminal host tenha reiniciado no meio. Ele trabalha na pasta do pai (ou em uma worktree nova) e nunca com mais permissão que o pai; um ajudante omp de um agente que pede permissão é iniciado com `--approval-mode`.
 
 Um chat pode receber nome, aparência e instruções (`chat_profile`). O engine recebe as instruções com a próxima mensagem depois de uma mudança, e de novo depois de trocar de engine ou de sessão. `chat_to_crewmate` cria um crewmate a partir de um chat, com o engine, o modelo, a pasta e a conversa como primeira memória; o chat continua.
+
+### Times
+
+Um líder é um agente com ajudantes. O que ele termina dizendo só é entregue a quem o iniciou depois que os ajudantes dele terminarem e ele concluir um turno depois deles. Cada coisa que você escrever depois a um ajudante (`atlas agent send`) também volta, uma vez, mesmo se o host dos terminais reiniciar. Um ajudante que espera uma permissão ou uma resposta aparece como esperando em `atlas agent ls`, e o líder é avisado uma vez.
+
+**Um planejador com trabalhadores.** O planejador roda estes comandos e encerra o turno; cada resultado é escrito para ele.
+
+```bash
+atlas agent start codex "Add tests for the parser in src/parse" --name tests
+atlas agent start omp "Update docs/parser.md to match src/parse" --name docs
+atlas agent ls
+```
+
+**Um ciclo de revisão.** `ask --wait` devolve a resposta do revisor. Um líder e o ajudante dele podem se responder 60 vezes seguidas sem uma pessoa e trocar 120 mensagens por hora; outros dois agentes, 5 e 30.
+
+```bash
+atlas agent start codex "Wait for my questions. Review only, change nothing." --name reviewer
+atlas agent ask reviewer "Round 1: review my last commit" --wait
+atlas agent ask reviewer "Round 2: I fixed it, review again" --wait
+```
+
+**Worktrees com um juiz.** Cada trabalhador ganha um worktree próprio; o Atlas registra o repositório se ainda não o conhecia e diz quais arquivos sem commit o worktree não tem.
+
+```bash
+atlas agent start codex "Implement the cache, commit when done" --name cache-a --worktree
+atlas agent start claude "Implement the cache, commit when done" --name cache-b --worktree
+atlas agent start claude "Compare the branches of cache-a and cache-b (git worktree list) and say which to keep, and why" --name judge
+```
+
+**Um time durante a noite.** Um ajudante nunca tem mais permissão que o líder, e um card espera por você. Para deixar o time sozinho, o chat do líder precisa estar em Bypass (aí ele roda qualquer coisa: só faça isso com trabalho em que você confia); senão cada ajudante para no primeiro card. No máximo 8 ajudantes de um agente trabalham ao mesmo tempo, em até três níveis. No seu próprio shell, `--chat <conversation>` diz qual chat é o líder (`atlas chat list`).
+
+```bash
+atlas agent roles
+atlas agent start --role builder "Work through docs/plan.md, one item at a time" --name builder
+atlas agent ls
+```
+
+### Papéis
+
+Um papel é um arquivo do repositório, `.atlas/agents/<nome>.md`, listado por `atlas agent roles` (`--json` para programas) e usado com `--role <nome>` (a ferramenta MCP recebe `role`). `engine`, `model` e `effort` são o que você passaria como argumentos, que valem mais que o arquivo. `mode` é `ask`, `edits` ou `bypass` e só reduz o que o ajudante pode fazer: um papel nunca dá mais do que o líder tem. O texto depois do front matter são as instruções do ajudante.
+
+```markdown
+---
+engine: codex
+effort: high
+mode: ask
+description: Reads diffs, changes nothing
+---
+Review only. Say what is wrong and where, worst first.
+```
+
+### Ajudantes OpenCode e Codex
+
+O `opencode run` não consegue responder a uma pergunta de permissão. Abaixo de Bypass, o Atlas o roda com regras que negam o que seria perguntado: ele lê e busca (menos arquivos `.env`), só escreve no modo de edição, não roda comandos de shell e não baixa nada. Use Bypass, ou outro engine, para trabalho que precise de mais. Ele tem as ferramentas `atlas_agent_*`.
+
+Um ajudante Codex que pergunta roda os comandos de shell em um sandbox que não alcança o Atlas. Ele usa as ferramentas `atlas_agent_*`, que precisam de `atlas setup codex --apply`.
 
 ## Agentes que conversam entre si
 

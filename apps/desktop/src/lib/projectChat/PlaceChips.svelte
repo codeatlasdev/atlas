@@ -131,6 +131,16 @@
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
+	/* The computer, when there is more than one, is one more of these. */
+	.place :global(.run .pick) {
+		border: 0;
+		border-radius: 8px;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.place :global(.run .pick b) {
+		font-weight: inherit;
+	}
 	.words {
 		min-width: 0;
 		overflow: hidden;

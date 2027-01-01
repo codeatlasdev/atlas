@@ -51,6 +51,7 @@
 	"place_worktree_archived": "Mark on an archived worktree line. i18n-distinct: agrees with worktree (feminine)",
 	"place_worktree_stack": "Mark on a worktree line whose services are up",
 	"place_worktrees_empty": "Line above the worktrees that have nothing in them. i18n-allow pt-zero: ProjectWorktrees.svelte shows it only above 0",
+	"place_worktrees_more": "Button under the latest worktrees of a project page; {count} is how many are folded",
 	"place_worktrees_remove_empty": "Button that opens the delete dialog for the empty worktrees",
 	"place_worktrees_title": "Title of the section of the project's page that lists its worktrees, followed by their number"
 }

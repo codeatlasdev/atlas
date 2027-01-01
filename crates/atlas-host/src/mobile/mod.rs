@@ -34,6 +34,8 @@ mod dial_tests;
 #[cfg(all(test, unix))]
 mod invite_tests;
 #[cfg(all(test, unix))]
+mod one_agent_tests;
+#[cfg(all(test, unix))]
 mod push_tests;
 #[cfg(all(test, unix))]
 mod reconnect_tests;

@@ -13,11 +13,11 @@ use crate::client::HostClient;
 use crate::mobile::tests::{Phone, pair_start, project_with_worktree};
 use crate::server::ServeOpts;
 
-pub(super) const APPROVAL: &str = include_str!("testdata/claude-approval.jsonl");
-pub(super) const OMP_APPROVAL: &str = include_str!("testdata/omp-approval.jsonl");
+pub(crate) const APPROVAL: &str = include_str!("testdata/claude-approval.jsonl");
+pub(crate) const OMP_APPROVAL: &str = include_str!("testdata/omp-approval.jsonl");
 
 /// claude answering one message with "done": the recorded turn without its tool call.
-pub(super) fn answers() -> String {
+pub(crate) fn answers() -> String {
     let lines: Vec<&str> = APPROVAL.lines().collect();
     let text = lines
         .iter()
@@ -52,7 +52,7 @@ fn fails() -> String {
 }
 
 /// A turn that starts and never ends.
-pub(super) fn hangs() -> String {
+pub(crate) fn hangs() -> String {
     let all = answers();
     let head: Vec<&str> = all.lines().take(7).collect();
     format!("{}\n!hang", head.join("\n"))
@@ -61,9 +61,9 @@ pub(super) fn hangs() -> String {
 /// The phone notifications hostd would send.
 static PUSHED: parking_lot::Mutex<Vec<(String, String)>> = parking_lot::Mutex::new(Vec::new());
 
-pub(super) struct Host {
+pub(crate) struct Host {
     dir: tempfile::TempDir,
-    pub(super) c: HostClient,
+    pub(crate) c: HostClient,
 }
 
 /// An engine that ignores a closed stdin (`!hang`) would outlive the suite (`crate::testbed` fails it).
@@ -77,7 +77,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    pub(super) async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = dir.path().join("fakes");
         for folder in ["fakes/home", "work", "hostd"] {
@@ -111,7 +111,7 @@ impl Host {
     }
 
     /// A computer with no crew.
-    pub(super) async fn computer() -> Self {
+    pub(crate) async fn computer() -> Self {
         let host = Self::new().await;
         host.c.call("shutdown", json!({})).await.ok();
         let mut host = host;
@@ -162,32 +162,32 @@ impl Host {
         }
     }
 
-    pub(super) async fn restart(&mut self) {
+    pub(crate) async fn restart(&mut self) {
         self.c.call("shutdown", json!({})).await.ok();
         self.stopped().await;
         self.c = Self::serve(self.dir.path()).await;
     }
 
-    pub(super) fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
-    pub(super) fn script(&self, agent: &str, recording: &str) {
+    pub(crate) fn script(&self, agent: &str, recording: &str) {
         std::fs::write(self.path(&format!("fakes/{agent}.jsonl")), recording).unwrap();
     }
 
-    pub(super) fn log(&self, name: &str) -> String {
+    pub(crate) fn log(&self, name: &str) -> String {
         std::fs::read_to_string(self.path(&format!("fakes/{name}"))).unwrap_or_default()
     }
 
-    pub(super) async fn ok(&self, cmd: &str, args: Value) -> Value {
+    pub(crate) async fn ok(&self, cmd: &str, args: Value) -> Value {
         self.c
             .call(cmd, args)
             .await
             .unwrap_or_else(|e| panic!("{cmd}: {e}"))
     }
 
-    pub(super) async fn open(&self, agent: &str) -> String {
+    pub(crate) async fn open(&self, agent: &str) -> String {
         let v = self
             .ok(
                 "chat_open",
@@ -197,7 +197,7 @@ impl Host {
         v["conversation"].as_str().unwrap().into()
     }
 
-    pub(super) async fn send(&self, chat: &str, id: &str, text: &str) -> Value {
+    pub(crate) async fn send(&self, chat: &str, id: &str, text: &str) -> Value {
         self.ok(
             "chat_send",
             json!({"conversation": chat, "client_id": id, "text": text}),
@@ -205,14 +205,14 @@ impl Host {
         .await
     }
 
-    pub(super) async fn thread(&self, chat: &str) -> Vec<Value> {
+    pub(crate) async fn thread(&self, chat: &str) -> Vec<Value> {
         self.ok("chat_since", json!({"conversation": chat})).await["events"]
             .as_array()
             .unwrap()
             .clone()
     }
 
-    pub(super) async fn until(&self, chat: &str, is: impl Fn(&Value) -> bool) -> Vec<Value> {
+    pub(crate) async fn until(&self, chat: &str, is: impl Fn(&Value) -> bool) -> Vec<Value> {
         for _ in 0..600 {
             let thread = self.thread(chat).await;
             if thread.iter().any(&is) {
@@ -223,11 +223,11 @@ impl Host {
         panic!("not in {:#?}", self.thread(chat).await);
     }
 
-    pub(super) async fn done(&self, chat: &str) -> Vec<Value> {
+    pub(crate) async fn done(&self, chat: &str) -> Vec<Value> {
         self.until(chat, |l| l["event"]["phase"] == "done").await
     }
 
-    pub(super) async fn card(&self, chat: &str) -> String {
+    pub(crate) async fn card(&self, chat: &str) -> String {
         let thread = self
             .until(chat, |l| l["event"]["type"] == "approval_held")
             .await;
@@ -238,7 +238,7 @@ impl Host {
         held["ask"]["id"].as_str().unwrap().into()
     }
 
-    pub(super) async fn delegate(&self, parent: &str, agent: &str, id: &str) -> Value {
+    pub(crate) async fn delegate(&self, parent: &str, agent: &str, id: &str) -> Value {
         self.ok(
             "chat_delegate",
             json!({"conversation": parent, "agent": agent, "task": "go", "client_id": id}),
@@ -247,14 +247,14 @@ impl Host {
     }
 
     /// The states the parent's thread gave the helper, without the repeats.
-    pub(super) async fn helper_until(&self, parent: &str, state: &str) -> Value {
+    pub(crate) async fn helper_until(&self, parent: &str, state: &str) -> Value {
         let is = |l: &Value| l["event"]["type"] == "child" && l["event"]["state"] == state;
         let thread = self.until(parent, is).await;
         thread.iter().rfind(|l| is(l)).unwrap().clone()
     }
 
     /// The prompts of the parent that are a helper's report.
-    pub(super) async fn reports(&self, parent: &str) -> Vec<String> {
+    pub(crate) async fn reports(&self, parent: &str) -> Vec<String> {
         // Delivery ticks twice a second: a second report would have come by now.
         tokio::time::sleep(Duration::from_millis(1600)).await;
         self.thread(parent)
@@ -266,14 +266,14 @@ impl Host {
             .collect()
     }
 
-    pub(super) async fn overview(&self) -> Vec<Value> {
+    pub(crate) async fn overview(&self) -> Vec<Value> {
         self.ok("agents_overview", json!({"chats": true})).await["agents"]
             .as_array()
             .unwrap()
             .clone()
     }
 
-    pub(super) async fn phone(&self, scopes: &[&str]) -> Phone {
+    pub(crate) async fn phone(&self, scopes: &[&str]) -> Phone {
         let info = pair_start(&self.c).await;
         let mut phone = Phone::dial(&info).await;
         let r = phone

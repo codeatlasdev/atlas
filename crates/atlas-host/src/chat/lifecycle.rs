@@ -11,7 +11,7 @@ use super::commands::{chat, summary};
 use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
-use super::{handoff, journal, record};
+use super::{handoff, journal, overview, record};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -27,6 +27,7 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         && !hub.chat.open.lock().contains_key(conversation)
     {
         record::remove(&hub.dir, conversation);
+        overview::changed(hub, conversation, "deleted");
         return Ok(json!({}));
     }
     let chat = chat(hub, conversation)?;
@@ -55,6 +56,9 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         handoff::forget_process(&dir);
     }
     hub.chat.open.lock().remove(conversation);
+    if delete {
+        overview::changed(hub, conversation, "deleted");
+    }
     Ok(json!({}))
 }
 

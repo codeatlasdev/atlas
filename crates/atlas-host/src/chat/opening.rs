@@ -11,7 +11,7 @@ use super::error::{self, fail};
 use super::record::{self, Record};
 use super::session::Inner;
 use super::terminal::take_back;
-use super::{Cmd, aside, feed, handoff, sessions};
+use super::{Cmd, aside, feed, handoff, overview, sessions};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -160,6 +160,7 @@ pub(super) fn create(
             format!("cannot keep the chat: {e}"),
         )
     })?;
+    overview::changed(hub, &record.conversation, "new");
     Ok(record.conversation)
 }
 

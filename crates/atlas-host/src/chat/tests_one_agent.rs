@@ -536,6 +536,8 @@ async fn a_file_sent_to_a_chat_stays_in_its_folder_and_overwrites_nothing() {
 async fn a_helper_of_another_engine_waits_finishes_and_tells_its_parent_once() {
     let h = Host::new().await;
     h.script("omp", OMP_APPROVAL);
+    // The parent is written twice.
+    h.script("claude", &answers_each(2));
     let parent = h.open("claude").await;
     let made = h.delegate(&parent, "omp", "d1").await;
     let child = made["conversation"].as_str().unwrap().to_string();

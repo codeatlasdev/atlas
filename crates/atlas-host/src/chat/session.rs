@@ -119,6 +119,15 @@ fn secrets() -> &'static [String] {
     &SECRETS
 }
 
+/// omp runs its MCP servers in a daemon of its own by default, which is nobody's child: hostd could not tell which
+/// chat calls it (`mail::who`, so `atlas_agent_*` was refused). Each chat's omp keeps them as its children.
+fn omp_overlay(hostd: &std::path::Path) -> Result<PathBuf, String> {
+    let path = hostd.join("omp-chat.yml");
+    std::fs::write(&path, "mcp:\n  shared: false\n")
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
 pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value)])
 }
@@ -513,6 +522,10 @@ impl Inner {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
             if let Some(mut args) = self.adapter.args(&session, self.record.resumable) {
+                if self.record.agent == "omp" {
+                    let overlay = omp_overlay(&cx.hub.dir)?;
+                    args.push(format!("--config={}", overlay.display()));
+                }
                 // omp asks only what its own settings say: a helper of an agent that asks is told to ask too.
                 let cap = self.record.delegation.as_ref().map(|d| d.cap);
                 if let Some(cap @ 0..=1) = cap

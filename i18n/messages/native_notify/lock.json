@@ -1,5 +1,8 @@
 {
   "pt-BR": {
+    "native_notify_agent_asks": "fc6092374043",
+    "native_notify_agent_not_ready": "d5fbb063252a",
+    "native_notify_agent_not_taken": "728498fe2b16",
     "native_notify_alert_copy_details": "f17f5da3fc92",
     "native_notify_alert_crashed": "7e406367a01f",
     "native_notify_alert_details": "0e93eb76626f",

@@ -249,6 +249,8 @@ struct SnapshotAgent {
     tab_id: Option<String>,
     #[serde(default)]
     pty: Option<String>,
+    #[serde(default)]
+    agent: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -257,14 +259,14 @@ struct SnapshotAgents {
     agents: Vec<SnapshotAgent>,
 }
 
-/// The pty of agent tab `tab` in `snapshot`.
-fn pty_of(snapshot: &Value, tab: &str) -> Option<String> {
+/// The pty of agent tab `tab` in `snapshot`, and its agent.
+fn pty_of(snapshot: &Value, tab: &str) -> Option<(String, String)> {
     serde_json::from_value::<SnapshotAgents>(snapshot.clone())
         .ok()?
         .agents
         .into_iter()
         .find(|a| a.tab_id.as_deref() == Some(tab))
-        .and_then(|a| a.pty)
+        .and_then(|a| Some((a.pty?, a.agent)))
 }
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -798,9 +800,9 @@ pub async fn dock_send(
     tab: String,
     text: String,
 ) -> Result<(), String> {
-    let pty =
+    let (pty, agent) =
         pty_of(&state.snapshot.lock(), &tab).ok_or_else(|| t!("native_notify_dock_agent_gone"))?;
-    crate::agent::send::send_text(&app, &pty, &text).await
+    crate::agent::send::send_text(&app, &tab, &agent, &pty, &text).await
 }
 
 /// Dock: something for the main window (`tray.ts` `TrayAction`): go to an agent (`front`), or open a tab for a chat
@@ -887,8 +889,11 @@ mod tests {
     #[test]
     fn the_published_snapshot_resolves_each_tab_to_its_pty() {
         let s = fixture();
-        assert_eq!(pty_of(&s, "tab-api").as_deref(), Some("pty-1"));
-        assert_eq!(pty_of(&s, "tab-web").as_deref(), Some("pty-2"));
+        assert_eq!(pty_of(&s, "tab-api"), Some(("pty-1".into(), "omp".into())));
+        assert_eq!(
+            pty_of(&s, "tab-web"),
+            Some(("pty-2".into(), "claude".into()))
+        );
         // A chat has no terminal: the page talks to hostd itself.
         assert_eq!(pty_of(&s, "tab-chat"), None);
     }

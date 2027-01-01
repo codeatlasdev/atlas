@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "3d4e401e84b7abb2a86c290df3606cdbd1380fe5"
+source_sha: "70713818e9d64de50ee15e7bfee73c97d1ec8467"
 translation: machine
 ---
 
@@ -435,7 +435,7 @@ Como funciona: o popover é uma segunda webview (`/tray`, rótulo `tray`) criada
 Uma barra fina na borda da tela com um rosto redondo por agente, acima de todos os apps e Spaces (e dos apps em tela cheia), mesmo com a janela do Atlas fechada ou oculta. No macOS fica ligado enquanto o Atlas está aberto; no Windows e no Linux vem desligado até você ligar (Ctrl+Alt+D, o item do dock no menu da bandeja ou Configurações → Agentes → Dock de agentes).
 
 - **Barra**: as conversas dos projetos, os agentes em terminais e os seus crewmates. Os fixados vêm primeiro, depois os que esperam por você, os que estão trabalhando e os mais recentes; depois de oito, um rosto **+N** abre o resto. Um ponto no rosto diz que ele trabalha, espera por você ou terminou sem ninguém olhar. O nome aparece ao lado quando o ponteiro está sobre o rosto. O **+** começa um novo chat num projeto que você escolhe.
-- **Popover**: um clique no rosto (ou o atalho, ⌃⌥Espaço por padrão, para o último com quem você falou) abre ao lado da barra. Numa conversa de projeto é o mesmo chat do Atlas: mensagens, o que está na fila, perguntas, aprovações, imagens e arquivos, e o que você diz ali aparece na aba também. Um agente num terminal, e um crewmate, mostram a última coisa que disseram e uma caixa que envia para eles. Enter envia, Shift+Enter quebra a linha, ⎋ ou um clique fora fecha. O cabeçalho abre o agente no Atlas.
+- **Popover**: um clique no rosto (ou o atalho, ⌃⌥Espaço por padrão, para o último com quem você falou) abre ao lado da barra. Numa conversa de projeto é o mesmo chat do Atlas: mensagens, o que está na fila, perguntas, aprovações, imagens e arquivos, e o que você diz ali aparece na aba também. Um agente num terminal, e um crewmate, mostram a última coisa que disseram e uma caixa que envia para eles. Uma mensagem para um agente em terminal só é dada como enviada quando o agente a recebe: se ele está abrindo, esperando login ou perguntando algo, nada é digitado ou você é avisado, e o texto fica na caixa (o mesmo no "enviar ao agente" da janela principal; precisa da integração do agente ligada). Enter envia, Shift+Enter quebra a linha, ⎋ ou um clique fora fecha. O cabeçalho abre o agente no Atlas.
 - **Esperando por você**: o rosto ganha uma marca e um balão curto diz o que ele precisa. Nada abre sozinho e o seu app continua com o teclado.
 - **Botão direito** num rosto ou na barra: abrir, fixar, silenciar (sem balão), ajustes do dock, ocultar o dock.
 - **Mover**: arraste a barra pela borda, ou solte perto da borda direita, esquerda ou de baixo.

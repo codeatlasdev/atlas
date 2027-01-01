@@ -54,6 +54,12 @@ export const WAIVERS: Waiver[] = [
 		reason: "a dialog in the middle of the window grows once when the project's crewmates are first read",
 	},
 	{
+		scene: "channel-members",
+		rule: "moved",
+		file: "NewChannel.svelte",
+		reason: "a dialog in the middle of the window grows once when the project's crewmates are first read",
+	},
+	{
 		scene: "sidebar-folder-menu",
 		rule: "dead-control",
 		file: "AddMenu.svelte",
@@ -61,6 +67,12 @@ export const WAIVERS: Waiver[] = [
 	},
 	{
 		scene: "channel-new",
+		rule: "text-lost",
+		file: "NewChannel.svelte",
+		reason: "leaving the dialog is Escape, which cancels it: the next one starts from its folder again",
+	},
+	{
+		scene: "channel-members",
 		rule: "text-lost",
 		file: "NewChannel.svelte",
 		reason: "leaving the dialog is Escape, which cancels it: the next one starts from its folder again",

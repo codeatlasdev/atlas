@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** A new channel: its name and who is in it, picked by face. */
+	/** A channel's name and who is in it, picked by face: a new one, or one that is there already. */
 	import { Button, Dialog, TextField } from "@codeatlasdev/ui";
 	import { Check } from "@lucide/svelte";
 	import { SvelteSet } from "svelte/reactivity";
@@ -30,7 +30,7 @@
 	});
 
 	const project = $derived(store.projects.find((p) => p.root === ask?.project));
-	/** The chats open in the project, then its crewmates. */
+	/** Who is in it already, the chats open in the project, then its crewmates. */
 	const choices = $derived.by(() => {
 		if (!project) return [];
 		const chats = openAgents().flatMap((a) =>
@@ -46,7 +46,7 @@
 				name: e.crewmate.name,
 				agent: e.crewmate.agent,
 			}));
-		return dedupeBy([...chats, ...mates], (x) => x.item);
+		return dedupeBy([...(ask?.members ?? []), ...chats, ...mates], (x) => x.item);
 	});
 	const chosen = $derived(choices.filter((x) => picked.has(x.item)));
 	const ready = $derived(!!name.trim() && chosen.length > 0 && chosen.length <= 8 && !busy);
@@ -56,17 +56,21 @@
 	async function make() {
 		if (!ask || !ready) return;
 		busy = true;
-		const made = await channels.make(
-			ask.project,
-			name,
-			chosen.map((x) => x.item),
-		);
+		const members = chosen.map((x) => x.item);
+		const made = ask.id
+			? await channels.change(ask.project, ask.id, name, members)
+			: await channels.make(ask.project, name, members);
 		busy = false;
 		if (made) close();
 	}
 </script>
 
-<Dialog open={!!ask} onOpenChange={(o) => !o && close()} title={m.channels_new_title()} size="sm">
+<Dialog
+	open={!!ask}
+	onOpenChange={(o) => !o && close()}
+	title={ask?.id ? m.channels_edit_title({ name: ask.name }) : m.channels_new_title()}
+	size="sm"
+>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -95,7 +99,9 @@
 	</form>
 	{#snippet actions()}
 		<Button variant="ghost" onclick={close}>{m.common_action_cancel()}</Button>
-		<Button variant="filled" disabled={!ready} onclick={() => void make()}>{m.channels_create()}</Button>
+		<Button variant="filled" disabled={!ready} onclick={() => void make()}
+			>{ask?.id ? m.common_action_save() : m.channels_create()}</Button
+		>
 	{/snippet}
 </Dialog>
 

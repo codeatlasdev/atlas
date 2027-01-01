@@ -5,6 +5,8 @@
 	"channels_delete": "Delete channel",
 	"channels_delete_description": "Its thread is deleted. The chats and crewmates in it stay.",
 	"channels_delete_title": "Delete {name}?",
+	"channels_edit": "Change members…",
+	"channels_edit_title": "Who is in {name}",
 	"channels_empty_text": "Write @ and a name, or press a face, to ask only one. An agent answers another only when it is named.",
 	"channels_empty_title": "Talk to all of them at once",
 	"channels_err_gone": "This channel no longer exists.",

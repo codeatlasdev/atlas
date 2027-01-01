@@ -79,8 +79,15 @@ class Channels {
 	open = $state<Channel | null>(null);
 	/** Why it could not be read. */
 	failed = $state<string | null>(null);
-	/** Asked for: who is in it and what it is called. */
-	creating = $state<{ project: string; items: string[]; name: string } | null>(null);
+	/** Asked for: who is in it and what it is called. With `id` it is that channel, and who is in it changes. */
+	creating = $state<{
+		project: string;
+		items: string[];
+		name: string;
+		id?: string;
+		/** Who is in it now: one whose chat is closed is still listed. */
+		members?: Member[];
+	} | null>(null);
 	#listening = false;
 	#reads = 0;
 
@@ -167,6 +174,29 @@ class Channels {
 	/** Ask for a name and who is in it; `items` are ticked already. */
 	create(project: string, items: string[] = [], name = ""): void {
 		this.creating = { project, items, name };
+	}
+
+	/** Change who is in `c`. */
+	edit(project: string, c: Channel): void {
+		this.creating = {
+			project,
+			items: c.members.map((x) => x.item),
+			name: c.name,
+			id: c.id,
+			members: c.members,
+		};
+	}
+
+	async change(project: string, id: string, name: string, members: string[]): Promise<boolean> {
+		try {
+			await invokeHost("channel_update", { id, name, members });
+			await this.load(project);
+			await this.refresh();
+			return true;
+		} catch (e) {
+			toast.error(channelError(e));
+			return false;
+		}
 	}
 
 	async make(project: string, name: string, members: string[]): Promise<boolean> {

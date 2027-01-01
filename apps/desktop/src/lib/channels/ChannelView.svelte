@@ -117,6 +117,7 @@
 			</ul>
 			<RowMore label={m.channels_menu({ name: c.name })} class="channel-more">
 				{#snippet icon()}<Ellipsis size={15} />{/snippet}
+				<DropdownMenuItem onclick={() => channels.edit(root, c)}>{m.channels_edit()}</DropdownMenuItem>
 				<DropdownMenuItem onclick={() => void channels.rename(root, c)}>
 					{m.common_action_rename()}
 				</DropdownMenuItem>

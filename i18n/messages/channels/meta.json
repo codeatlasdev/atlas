@@ -5,6 +5,8 @@
 	"channels_delete": "menu item and button",
 	"channels_delete_description": "confirm text",
 	"channels_delete_title": "confirm title",
+	"channels_edit": "menu item: opens the list of who is in the channel",
+	"channels_edit_title": "title of the dialog that changes a channel's members; {name} is the channel",
 	"channels_empty_text": "empty channel",
 	"channels_empty_title": "empty channel",
 	"channels_err_gone": "refusal",

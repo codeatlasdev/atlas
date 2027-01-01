@@ -5,6 +5,8 @@
 	"channels_delete": "Excluir canal",
 	"channels_delete_description": "A conversa do canal é excluída. Os chats e crewmates continuam.",
 	"channels_delete_title": "Excluir {name}?",
+	"channels_edit": "Mudar participantes…",
+	"channels_edit_title": "Quem participa de {name}",
 	"channels_empty_text": "Escreva @ e um nome, ou clique em um rosto, para perguntar só a um. Um agente só responde a outro quando é citado.",
 	"channels_empty_title": "Fale com todos de uma vez",
 	"channels_err_gone": "Este canal não existe mais.",

@@ -9,11 +9,13 @@
 // not mounted a server's tools yet answers "not found") is made again, argv[4] milliseconds later and up to 40 times, until one
 // returns; then the model ends its turn. argv[5], when given, is what each request reports as used, as JSON `{input, output,
 // cache_read, cache_write}` (Anthropic's `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
-// `cache_creation_input_tokens`): a test that reads the engine's usage back needs four numbers that differ.
+// `cache_creation_input_tokens`): a test that reads the engine's usage back needs four numbers that differ. A call with
+// `"helper": true` is made by a helper (whose first message says `HELPER:`) and by nobody else; the log's `helper` says whose
+// request it was, and `said` is every text of the user's side.
 import fs from "node:fs";
 import http from "node:http";
 
-const calls = JSON.parse(process.argv[2]);
+const all = JSON.parse(process.argv[2]);
 const log = process.argv[3];
 const retry = Number(process.argv[4] || 0);
 const used = process.argv[5] ? JSON.parse(process.argv[5]) : null;
@@ -39,10 +41,17 @@ http
         .filter((b) => b.type === "tool_result");
       const done = retry > 0 ? results.filter((r) => r.is_error !== true).length : results.length;
       const again = retry > 0 && results.length > done && results.length < 40;
+      const said = (j.messages || [])
+        .filter((m) => m.role === "user")
+        .flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text)));
+      const helper = said.some((t) => t.includes("HELPER:"));
+      const calls = all.filter((c) => !!c.helper === helper);
       if (agent && log) {
         const text = (c) => (typeof c === "string" ? c : (c || []).map((x) => x.text ?? "").join(""));
         const entry = {
           offered: (j.tools || []).map((t) => t.name),
+          helper,
+          said,
           model: j.model ?? null,
           // What the agent asked for as reasoning: omp sends `thinking` (and `output_config.effort`), claude `output_config.effort`.
           thinking: j.thinking ?? null,

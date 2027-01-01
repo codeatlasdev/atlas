@@ -13,7 +13,7 @@ mod helpers;
 use super::adapter::{Adapter, Capabilities, HelperWay};
 use super::aside::{Asked, Told};
 use super::driver::{
-    Answer, Ask, Driver, Ended, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
+    Answer, Ask, Driver, Ended, Held, Message, ModelInfo, Options, Out, Outcome, Outs, Setting,
     Unsupported, delta, diff_counts, kept, message, notice, num, pictures, printed, text,
     tool_ended, tool_started, write,
 };
@@ -44,6 +44,8 @@ pub(crate) struct Omp {
     /// The client id of the turn's prompt, and of steers not yet acknowledged.
     prompt: Option<String>,
     steers: Vec<String>,
+    #[serde(default)]
+    held: Held,
     /// Words given to a helper and not answered: omp's request id to the client id.
     #[serde(default)]
     tells: HashMap<String, String>,
@@ -261,11 +263,11 @@ impl Omp {
             }
             "steer" if !self.steers.is_empty() => {
                 let client = self.steers.remove(0);
-                out.push_back(if ok {
-                    Out::Read(client)
-                } else {
-                    Out::Refused(client)
-                });
+                // Yes only says that omp holds it: its model is given it at `message_start`.
+                if !ok {
+                    self.held.take(|id, _| id == client);
+                    out.push_back(Out::Refused(client));
+                }
             }
             "steer_subagent" => {
                 if let Some(client) = self.tells.remove(id) {
@@ -369,6 +371,17 @@ impl Omp {
             }
             _ => {}
         }
+    }
+
+    /// A message held for the turn is given to the model. An omp that does not mark it still says its words.
+    fn message_start(&mut self, m: &Value, out: &mut Outs) {
+        if m["role"] != "user" {
+            return;
+        }
+        let marked = m["steering"] == true && m["attribution"] == "user";
+        let said = text(&m["content"][0]["text"]);
+        let read = self.held.take(|_, words| marked || words == said);
+        out.extend(read.map(Out::Read));
     }
 
     fn message_end(v: &Value, out: &mut Outs) {
@@ -582,6 +595,7 @@ impl Driver for Omp {
             "rpc_chunk" => self.chunk(v, out),
             "response" => self.response(v, out),
             "message_update" => self.update(v, out),
+            "message_start" => self.message_start(&v["message"], out),
             "message_end" => Self::message_end(v, out),
             "tool_execution_start" => {
                 let (id, tool, input) = (text(&v["toolCallId"]), text(&v["toolName"]), &v["args"]);
@@ -660,6 +674,7 @@ impl Driver for Omp {
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         self.steers.push(m.client_id.clone());
         let words = m.with_about(&menu::spoken(&m.text, &self.options.commands));
+        self.held.add(&m.client_id, words.clone());
         self.command(
             out,
             json!({"type": "steer", "message": words, "images": images(m)}),

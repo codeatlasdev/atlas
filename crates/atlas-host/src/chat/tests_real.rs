@@ -46,7 +46,11 @@ struct Real {
 
 impl Real {
     fn new(agent: &'static str, calls: &Value) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::within(tempfile::tempdir().unwrap(), agent, calls)
+    }
+
+    /// In `dir`, where the fake API writes each request to `requests.jsonl`.
+    fn within(dir: tempfile::TempDir, agent: &'static str, calls: &Value) -> Self {
         let (home, work) = (dir.path().join("home"), dir.path().join("work"));
         std::fs::create_dir_all(home.join(".omp/agent")).unwrap();
         std::fs::create_dir_all(&work).unwrap();
@@ -56,7 +60,12 @@ impl Real {
             "tools:\n  approvalMode: always-ask\n",
         )
         .unwrap();
-        let api = FakeApi::start(dir.path(), calls);
+        let api = FakeApi::start_logged(
+            dir.path(),
+            calls,
+            Some(&dir.path().join("requests.jsonl")),
+            0,
+        );
         let real = atlas_core::login_env::which(agent).unwrap();
         let wrapper = dir.path().join(agent);
         let path = std::env::var("PATH").unwrap();
@@ -213,6 +222,116 @@ async fn the_real_claude_asks_runs_the_allowed_call_and_resumes_its_session() {
 async fn the_real_omp_asks_runs_the_allowed_call_and_resumes_its_session() {
     let input = json!({"command": "touch made.txt"});
     drive("omp", "bash", input, Some("anthropic/claude-sonnet-4-5")).await;
+}
+
+/// A message given to omp's turn is on its way until the request that carries it to the model, and read from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_the_real_omp_is_read_when_its_model_gets_it() {
+    for bin in ["omp", "node"] {
+        if !installed(bin) {
+            // i18n-ignore: test output
+            eprintln!("SKIP: {bin} is not installed");
+            return;
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let go = dir.path().join("go");
+    let calls = json!([{"name": "read", "input": {"path": "note.txt"}, "after_file": go}]);
+    let rig = Real::within(dir, "omp", &calls);
+    std::fs::write(rig.work.join("note.txt"), "a note").unwrap();
+    let (hub, chat) = (rig.hub.clone(), rig.open().await);
+    let model = json!({"conversation": chat, "model": "anthropic/claude-sonnet-4-5"});
+    call(&hub, "chat_options", model).await;
+    let send = json!({"conversation": chat, "client_id": "m1", "text": "go"});
+    call(&hub, "chat_send", send).await;
+    let requests = rig._dir.path().join("requests.jsonl");
+    for _ in 0..600 {
+        if requests.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let steer = json!({"conversation": chat, "client_id": "m2", "text": "also this"});
+    call(&hub, "chat_steer", steer.clone()).await;
+    // omp has answered by then; its model has not been asked again.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        call(&hub, "chat_steer", steer.clone()).await["state"],
+        "accepted"
+    );
+    std::fs::write(&go, "").unwrap();
+    until(&hub, &chat, "message in the turn", |l| {
+        l["prompt"]["steer"] == true
+    })
+    .await;
+    assert_eq!(call(&hub, "chat_steer", steer).await["state"], "read");
+    until(&hub, &chat, "end", |l| l["event"]["phase"] == "done").await;
+    let asked = std::fs::read_to_string(&requests).unwrap();
+    assert_eq!(asked.lines().filter(|l| l.contains("also this")).count(), 1);
+    call(&hub, "chat_close", json!({"conversation": chat})).await;
+}
+
+/// The words of a person to a running helper are in what that helper's model reads next, and in nobody else's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_omp_gives_a_running_helper_what_the_person_tells_it() {
+    for bin in ["omp", "node"] {
+        if !installed(bin) {
+            // i18n-ignore: test output
+            eprintln!("SKIP: {bin} is not installed");
+            return;
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (go, log) = (dir.path().join("go"), dir.path().join("requests.jsonl"));
+    let task = json!({"context": "one", "tasks": [
+        {"name": "Reader", "task": "HELPER: read note.txt", "solutionSpace": "one file"}]});
+    let calls = json!([
+        {"name": "task", "input": task},
+        {"name": "read", "input": {"path": "note.txt"}, "after_file": go, "helper": true},
+    ]);
+    let rig = Real::within(dir, "omp", &calls);
+    std::fs::write(rig.work.join("note.txt"), "a note").unwrap();
+    let (hub, chat) = (rig.hub.clone(), rig.open().await);
+    let model = json!({"conversation": chat, "model": "anthropic/claude-sonnet-4-5"});
+    call(&hub, "chat_options", model).await;
+    let send = json!({"conversation": chat, "client_id": "m1", "text": "go"});
+    call(&hub, "chat_send", send).await;
+    let thread = until(&hub, &chat, "helper", |l| {
+        l["event"]["type"] == "child" || l["ask"].is_object()
+    })
+    .await;
+    if let Some(ask) = thread.iter().find(|l| l["ask"].is_object()) {
+        let allow =
+            json!({"conversation": chat, "ask": ask["ask"]["id"], "answer": {"allow": true}});
+        call(&hub, "chat_answer", allow).await;
+    }
+    let thread = until(&hub, &chat, "helper", |l| l["event"]["type"] == "child").await;
+    let child = thread
+        .iter()
+        .find(|l| l["event"]["type"] == "child")
+        .unwrap();
+    let words = "Say it in Portuguese.";
+    let tell = json!({"conversation": chat, "client_id": "t1", "helper": child["event"]["id"], "text": words});
+    let told = call(&hub, "chat_tell", tell).await;
+    assert_eq!(told["state"], "read", "{told}");
+    std::fs::write(&go, "").unwrap();
+    // The turn of the chat ends before its helper does: what the helper's model was sent says when it heard.
+    let asked = || -> Vec<Value> {
+        let lines = std::fs::read_to_string(&log).unwrap();
+        lines.lines().flat_map(serde_json::from_str).collect()
+    };
+    let heard = |r: &Value| r["said"].to_string().contains(words);
+    for _ in 0..400 {
+        if asked().iter().any(heard) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let asked = asked();
+    let heard: Vec<_> = asked.iter().filter(|r| heard(r)).collect();
+    assert!(!heard.is_empty(), "the helper never heard: {asked:#?}");
+    assert!(heard.iter().all(|r| r["helper"] == true), "{heard:#?}");
+    call(&hub, "chat_close", json!({"conversation": chat})).await;
 }
 
 /// Amendment 3: `claude -p` runs a folder's hooks and `.mcp.json` servers without asking, so hostd does.

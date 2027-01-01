@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use super::adapter::{Adapter, Capabilities};
 use super::aside::{Asked, Told};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
+    Answer, Ask, BYPASS, Driver, Ended, Held, MANUAL, Message, ModelInfo, Options, Out, Outcome,
+    Outs, Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
     tool_ended, tool_started, write,
 };
 use super::menu;
@@ -43,6 +43,8 @@ pub(crate) struct Codex {
     requests: u64,
     /// What each open request of ours was: its method and the client id of its message.
     sent: HashMap<u64, (String, Option<String>)>,
+    #[serde(default)]
+    given: Held,
     #[serde(skip)]
     calls: HashMap<String, (String, Value, Instant)>,
     #[serde(skip)]
@@ -367,6 +369,7 @@ impl Codex {
                 }
                 "turn/steer" | "model/list" | "turn/interrupt" => {
                     if method == "turn/steer" {
+                        self.given.take(|id, _| Some(id) == client.as_deref());
                         out.extend(client.map(Out::Refused));
                     }
                     notice(out, "option_failed", &[("why", &why)]);
@@ -428,7 +431,6 @@ impl Codex {
                     self.interrupt(out);
                 }
             }
-            "turn/steer" => out.extend(client.map(Out::Read)),
             "aside/thread" | "aside/turn" => {
                 self.side_opened(&method, client.as_deref(), r, out);
             }
@@ -621,6 +623,15 @@ impl Codex {
                 item["arguments"].clone(),
             ),
             "webSearch" => ("web_search".into(), json!({"query": item["query"]})),
+            // A message given to the turn reaches the model here, and not with the answer to `turn/steer`. A codex that
+            // does not name it still says its words.
+            "userMessage" if parent.is_none() => {
+                let (named, said) = (item["clientId"].as_str(), text(&item["content"][0]["text"]));
+                let read = self
+                    .given
+                    .take(|id, words| named.map_or(words == said, |n| n == id));
+                return out.extend(read.map(Out::Read));
+            }
             "reasoning" if parent.is_none() => {
                 self.thinking.insert(id.into(), Instant::now());
                 out.push_back(Out::Event(RunEvent::Reasoning {
@@ -861,7 +872,9 @@ impl Driver for Codex {
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         let turn = self.turn.clone().ok_or(Unsupported)?;
-        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": self.input(m),
+        let input = self.input(m);
+        self.given.add(&m.client_id, text(&input[0]["text"]).into());
+        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": input,
                             "clientUserMessageId": m.client_id});
         self.request(out, "turn/steer", Some(m.client_id.clone()), params);
         Ok(())

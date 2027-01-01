@@ -53,6 +53,22 @@ impl Message {
     }
 }
 
+/// What was given to the running turn and its model has not read yet: each message's client id and its words, in order.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Held(Vec<(String, String)>);
+
+impl Held {
+    pub(crate) fn add(&mut self, client: &str, words: String) {
+        self.0.push((client.into(), words));
+    }
+
+    /// The first one `is` is true of (by client id and words) is held no more.
+    pub(crate) fn take(&mut self, is: impl Fn(&str, &str) -> bool) -> Option<String> {
+        let at = self.0.iter().position(|(id, words)| is(id, words))?;
+        Some(self.0.remove(at).0)
+    }
+}
+
 /// How a person answers a card.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Answer {

@@ -49,6 +49,8 @@ mod trust;
 mod upload;
 
 #[cfg(all(test, unix))]
+pub(crate) mod channel_rig;
+#[cfg(all(test, unix))]
 mod conformance;
 #[cfg(all(test, unix))]
 mod tests;
@@ -692,6 +694,77 @@ pub(crate) fn known(hub: &Hub, since: u64) -> Vec<Facts> {
 pub(crate) fn exists(hub: &Hub, conversation: &str) -> bool {
     hub.chat.open.lock().contains_key(conversation)
         || record::dir(&hub.dir, conversation).is_some_and(|d| d.join("record.json").exists())
+}
+
+/// What a channel reads of one of its members.
+pub(crate) struct Who {
+    pub agent: String,
+    /// The name the person gave it.
+    pub name: Option<String>,
+    pub running: bool,
+    pub released: bool,
+    /// A card of its waits for the person.
+    pub needs_person: bool,
+}
+
+pub(crate) fn who(hub: &Hub, conversation: &str) -> Option<Who> {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    let (record, needs_person) = match open {
+        Some(chat) => {
+            let inner = chat.inner.lock();
+            (inner.record.clone(), inner.asking())
+        }
+        None => (record::load(&hub.dir, conversation)?, false),
+    };
+    Some(Who {
+        name: record.profile.as_ref().and_then(|p| p.name.clone()),
+        running: record.running.is_some(),
+        released: record.released,
+        agent: record.agent,
+        needs_person,
+    })
+}
+
+/// The turn that took the message `client_id`.
+pub(crate) struct Turn {
+    /// `done`, `failed` or `cancelled`; none while it runs.
+    pub ended: Option<String>,
+    /// The last words of the agent in it.
+    pub text: String,
+}
+
+/// None while no turn has taken it. A chat whose turn a restart cut is read first, which says so in its thread.
+pub(crate) fn turn_of(hub: &Arc<Hub>, conversation: &str, client_id: &str) -> Option<Turn> {
+    if !hub.chat.open.lock().contains_key(conversation)
+        && record::load(&hub.dir, conversation)
+            .is_some_and(|r| r.running.is_some() || !r.queue.is_empty())
+    {
+        let _ = commands::chat(hub, conversation);
+    }
+    feed::turn_in(&record::dir(&hub.dir, conversation)?, client_id)
+        .map(|(ended, text)| Turn { ended, text })
+}
+
+/// Take the message `client_id` back: out of the queue, or its turn stopped.
+pub(crate) fn drop_message(hub: &Arc<Hub>, conversation: &str, client_id: &str) {
+    let Ok(chat) = commands::chat(hub, conversation) else {
+        return;
+    };
+    chat.with(hub, |inner, cx, out| {
+        if inner.record.running.as_deref() == Some(client_id) {
+            inner.stop(cx, Some("desktop"), out);
+        } else if let Some(at) = inner
+            .record
+            .queue
+            .iter()
+            .position(|m| m.client_id == client_id)
+        {
+            inner.record.queue.remove(at);
+            inner.queue_changed(cx.hub);
+        }
+        Ok::<_, Failure>(serde_json::json!({}))
+    })
+    .ok();
 }
 
 /// The engine processes of the open chats, to know which chat a command came from.

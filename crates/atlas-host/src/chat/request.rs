@@ -37,6 +37,9 @@ fn apart(raw: &Value) -> Option<serde_json::Result<Request>> {
     if name.starts_with("chat_") {
         return Some(read(raw, HostCmd::Chat));
     }
+    if name.starts_with("channel_") {
+        return Some(read(raw, HostCmd::Channel));
+    }
     if name.starts_with("project_folder_") {
         return Some(read(raw, HostCmd::Folder));
     }

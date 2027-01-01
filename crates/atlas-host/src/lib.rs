@@ -17,6 +17,7 @@ pub mod agent_input;
 pub mod agents;
 pub mod bundle;
 pub mod care;
+pub mod channels;
 pub mod chat;
 pub mod client;
 mod client_name;

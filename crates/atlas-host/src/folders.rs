@@ -78,7 +78,10 @@ pub enum Cmd {
         folder: Option<String>,
     },
     /// Delete a folder; what is in it goes back to the list. Replies `{folder, position}`, which `restore` takes.
-    ProjectFolderDelete { id: String },
+    ProjectFolderDelete {
+        /// Which one.
+        id: String,
+    },
     /// Undo a delete.
     ProjectFolderRestore {
         /// The `folder` of the delete's reply.

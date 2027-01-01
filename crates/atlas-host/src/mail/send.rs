@@ -369,6 +369,7 @@ pub(super) fn put(hub: &Hub, sender: Sender, put: Put) -> Result<Value, Failure>
         }
         let by_agent = !matches!(sender, Sender::Person);
         let mut m = Message {
+            channel: None,
             id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
             client_id: put.client_id.clone(),
             depth: if by_agent {

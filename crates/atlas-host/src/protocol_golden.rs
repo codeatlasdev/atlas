@@ -224,6 +224,7 @@ fn commands() -> BTreeMap<String, Cmd> {
     variants(include_str!("chat/mod.rs"), "pub enum Cmd {", &mut out);
     variants(include_str!("computers/mod.rs"), "pub enum Cmd {", &mut out);
     variants(include_str!("folders.rs"), "pub enum Cmd {", &mut out);
+    variants(include_str!("channels.rs"), "pub enum Cmd {", &mut out);
     // PtyCreate wraps a struct: its fields are the command's arguments.
     let pc = src
         .find("pub struct PtyCreate {")

@@ -27,6 +27,7 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
 
 fn message(from: Party, to: &Row, state: State) -> Message {
     Message {
+        channel: None,
         id: "9f2c11aa".into(),
         client_id: None,
         from,

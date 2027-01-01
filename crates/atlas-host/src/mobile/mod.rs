@@ -647,7 +647,7 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         "agent_status" | "agent_session" => Scope::Read,
         // The thread of a chat. What an approval would run is left out for a phone without `approve` (`chats`).
         "chat_run" | "chat_text" | "chat_peek" | "chat_aside" => Scope::Read,
-        "atlas_update" | "folders_changed" => Scope::Read,
+        "atlas_update" | "folders_changed" | "channel_changed" => Scope::Read,
         // Says only that something changed: a crew that was off is back, so read again.
         "hostd_health" => Scope::Read,
         "computer_invite" => Scope::Read,
@@ -725,6 +725,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::Chat(chat) => chats::scope(chat)?,
         C::Folder(crate::folders::Cmd::ProjectFolderList { .. }) => Scope::Read,
         C::Folder(_) => Scope::Act,
+        C::Channel(
+            crate::channels::Cmd::ChannelList { .. } | crate::channels::Cmd::ChannelGet { .. },
+        ) => Scope::Read,
+        C::Channel(_) => Scope::Act,
         // As `chat_file_put`.
         C::PaneFilePut { .. } => Scope::Act,
         C::ProjectList {} | C::ProjectDetail { .. } | C::ProjectLogs { .. } | C::Info {} => {

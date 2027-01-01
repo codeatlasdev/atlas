@@ -228,6 +228,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       row,
       key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
       away: away.contains(row.device.nodeId),
+      showProject: projects.length > 1 && project == null,
       trailing: trailing,
     );
     for (final family in all) {

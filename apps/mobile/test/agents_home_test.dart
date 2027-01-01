@@ -2,6 +2,7 @@
 // or start a chat, and everything else in the drawer.
 // Goldens: flutter test --update-goldens test/agents_home_test.dart
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,7 +17,10 @@ import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
+import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/agents/roster/roster.dart';
+import 'package:atlas_mobile/features/agents/roster/roster_cache.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/settings/settings_screen.dart';
@@ -35,6 +39,9 @@ class _Storage extends MacStorage {
   Future<String?> loadSecretKey() async => 'ab';
 }
 
+/// One time for every row, so their order is the same on every run.
+final _fiveAgo = DateTime.now().millisecondsSinceEpoch - 300000;
+
 Map<String, Object?> _chat(
   String id,
   String title,
@@ -42,6 +49,7 @@ Map<String, Object?> _chat(
   String last, {
   String? now,
   String? needs,
+  Map<String, Object?>? look,
 }) => {
   'id': 'chat:$id',
   'conversation': id,
@@ -53,8 +61,9 @@ Map<String, Object?> _chat(
   'last': last,
   'now': now,
   'needs': needs,
+  'look': ?look,
   // Five minutes ago whenever it runs, so the picture stays the same.
-  'since_ms': DateTime.now().millisecondsSinceEpoch - 300000,
+  'since_ms': _fiveAgo,
 };
 
 Map<String, Script> _computer([List<Map<String, Object?>>? agents]) => {
@@ -98,14 +107,25 @@ List<Map<String, Object?>> _many() => [
     ('E-mails de pedido', 'Reescrevi os três modelos.'),
     ('Testes do carrinho', '42 testes, todos passando.'),
   ].indexed)
-    _chat('$i', title, i < 2 ? 'working' : 'idle', last),
+    _chat(
+      '$i',
+      title,
+      i < 2 ? 'working' : 'idle',
+      last,
+      // Some chats were given a face of their own.
+      look: i.isOdd
+          ? {'accessory': 'none', 'palette': i % 6, 'shape': i % 3}
+          : null,
+    ),
 ];
 
+/// [cached]: rows kept from before, and a computer that does not answer.
 Future<void> _launch(
   WidgetTester t, {
   Locale locale = const Locale('en'),
   double scale = 1,
   List<Map<String, Object?>>? agents,
+  bool cached = false,
 }) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = const Size(390, 780);
@@ -114,12 +134,44 @@ Future<void> _launch(
   addTearDown(t.view.reset);
   final router = buildRouter();
   addTearDown(router.dispose);
+  final kept = RosterCache(Future.value());
+  if (cached) {
+    final since = DateTime.now().millisecondsSinceEpoch - 300000;
+    kept.put(
+      ComputerAgents(
+        _mac,
+        readAt: DateTime.now(),
+        rows: [
+          for (final (i, (title, said)) in [
+            ('Pagamentos', 'O webhook foi corrigido.'),
+            ('Notas da versão', 'Escrevi as notas da 1.4.'),
+          ].indexed)
+            AgentRow(
+              device: _mac,
+              pane: 'chat:$i',
+              kind: AgentKind.chat,
+              title: title,
+              said: said,
+              status: AgentStatus(
+                state: 'idle',
+                agent: 'claude',
+                updatedAt: since,
+                stateStartedAt: since,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
   await t.pumpWidget(
     ProviderScope(
       overrides: [
+        if (cached) rosterCacheProvider.overrideWithValue(kept),
         macStorageProvider.overrideWithValue(_Storage()),
         transportFactoryProvider.overrideWithValue(
-          (_, _) async => ScriptedComputer(_computer(agents)),
+          (_, _) async => cached
+              ? Completer<Transport>().future
+              : ScriptedComputer(_computer(agents)),
         ),
         onboardingSeenProvider.overrideWith((_) => true),
       ],
@@ -193,6 +245,16 @@ Future<void> _fonts() async {
 void main() {
   setUpAll(_fonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('golden: cached first frame', (t) async {
+    await _launch(t, locale: const Locale('pt', 'BR'), cached: true);
+    expect(find.byType(AgentRowTile), findsNWidgets(2));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/agents_home_cached.png'),
+    );
+    await _close(t);
+  });
 
   testWidgets(
     'a row is its name and the last thing said, with no state words',

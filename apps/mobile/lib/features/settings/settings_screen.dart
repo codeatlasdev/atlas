@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:atlas_mobile/features/agents/roster/roster_cache.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/app_info.dart';
@@ -57,6 +58,7 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (ok != true) return;
     await ref.read(macStorageProvider).removeDevice(device.nodeId);
+    await ref.read(rosterCacheProvider).forget(device.nodeId);
     ref.invalidate(pairedDevicesProvider);
   }
 

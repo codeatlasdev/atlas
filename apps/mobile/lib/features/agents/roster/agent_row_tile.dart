@@ -177,7 +177,16 @@ String _spoken(AppLocalizations l, AgentRow row, String said, bool away) {
 /// One agent in one row: its face, its name, the last thing said and when. The whole row opens it; a question
 /// or a permission is answered there. A long press pins it.
 class AgentRowTile extends ConsumerWidget {
-  const AgentRowTile(this.row, {super.key, required this.away, this.trailing});
+  const AgentRowTile(
+    this.row, {
+    super.key,
+    required this.away,
+    this.trailing,
+    this.showProject = false,
+  });
+
+  /// The list holds several projects: the quiet line says which.
+  final bool showProject;
   final AgentRow row;
 
   /// Its computer is not connected: the row is what was last known.
@@ -221,7 +230,11 @@ class AgentRowTile extends ConsumerWidget {
       row.said,
       row.status.prompt,
     ].map((s) => s?.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim() ?? '');
-    final said = words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final last = words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final said = [
+      if (showProject) ?row.project,
+      if (last.isNotEmpty) last,
+    ].join(' · ');
     final since = away ? '' : shortAge(l, row.status.stateStartedAt);
     final key = rowKey(row);
     final pinned = ref.watch(pinsProvider).contains(key);

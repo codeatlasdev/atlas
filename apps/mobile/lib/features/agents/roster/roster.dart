@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/features/agents/roster/roster_cache.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart'
@@ -202,6 +203,57 @@ class AgentRow {
   final HelperCounts helpers;
   final bool reading;
 
+  /// What is drawn of it, as the phone keeps it. A held call is not kept: by the next launch it may be answered.
+  Map<String, Object?> toJson() => {
+    'pane': pane,
+    'kind': kind.name,
+    'title': title,
+    'name': name,
+    'parent': parent,
+    'look': look,
+    'queued': queued,
+    'project': project,
+    'worktree': worktree,
+    'now': now,
+    'said': said,
+    'question': question,
+    'state': status.state,
+    'agent': status.agent,
+    'since': status.stateStartedAt,
+    'helpers': [helpers.running, helpers.waiting, helpers.done, helpers.failed],
+  };
+
+  factory AgentRow.fromJson(MacDevice device, Map<String, dynamic> j) {
+    final helpers = (j['helpers'] as List).cast<int>();
+    return AgentRow(
+      device: device,
+      pane: j['pane'] as String,
+      kind: AgentKind.values.byName(j['kind'] as String),
+      title: j['title'] as String?,
+      name: j['name'] as String?,
+      parent: j['parent'] as String?,
+      look: (j['look'] as Map?)?.cast(),
+      queued: j['queued'] as int,
+      project: j['project'] as String?,
+      worktree: j['worktree'] as String?,
+      now: j['now'] as String?,
+      said: j['said'] as String?,
+      question: j['question'] as bool,
+      status: AgentStatus(
+        state: j['state'] as String,
+        agent: j['agent'] as String,
+        updatedAt: j['since'] as int,
+        stateStartedAt: j['since'] as int,
+      ),
+      helpers: HelperCounts(
+        running: helpers[0],
+        waiting: helpers[1],
+        done: helpers[2],
+        failed: helpers[3],
+      ),
+    );
+  }
+
   bool get needsApproval => approval != null || status.state == 'blocked';
 
   AgentGroup get group {
@@ -236,9 +288,6 @@ class ComputerAgents {
   ComputerAgents asAway() =>
       ComputerAgents(device, rows: rows, readAt: readAt, away: true);
 }
-
-/// The last rows of each computer, kept while it is away (and while the tab is not watched).
-final rosterCacheProvider = Provider<Map<String, ComputerAgents>>((_) => {});
 
 /// A held call in a line: the tool and what it would run or touch.
 String callLine(String? tool, Object? input) {
@@ -410,8 +459,10 @@ final computerAgentsProvider = Provider.autoDispose
       final statuses = ref.watch(agentStatusMapNotifierProvider(device));
       final projects = ref.watch(projectListProvider(device)).value;
       final overview = ref.watch(agentsOverviewProvider(device));
+      // Read again once what was kept has been read.
+      ref.watch(rosterLoadedProvider);
       final cache = ref.read(rosterCacheProvider);
-      final last = cache[device.nodeId];
+      final last = cache.of(device);
       if (!live || connection.isLoading) {
         final loading = connection.isLoading;
         if (last != null) return loading ? last : last.asAway();
@@ -419,7 +470,13 @@ final computerAgentsProvider = Provider.autoDispose
       }
       // Each source adds its rows by itself: one that fails or is slow hides nothing of the others.
       final failed = statuses.hasError || (overview?.failed ?? false);
-      final unread = !statuses.hasValue && (overview?.rev == null);
+      // The chats are only in the overview: until it answers, an empty terminal list says nothing.
+      final awaited =
+          mux.caps.contains(oneAgentCap) &&
+          overview?.rev == null &&
+          !(overview?.failed ?? false);
+      if (awaited && last != null) return last;
+      final unread = awaited || !statuses.hasValue && (overview?.rev == null);
       final rows = agentRows(
         device,
         statuses: statuses.value ?? const {},
@@ -439,5 +496,6 @@ final computerAgentsProvider = Provider.autoDispose
         loading: unread && !failed,
         failed: failed,
       );
-      return unread ? mine : cache[device.nodeId] = mine;
+      if (!unread) cache.put(mine);
+      return mine;
     });

@@ -528,6 +528,9 @@ class CrewChatSource extends ChatSource {
         size: 34,
       ),
       onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
+      needs: pa != null
+          ? l.mobile_inbox_attention_cards_waiting_approval
+          : null,
       working: crewmate != null && running != null && !saysItself
           ? (l) {
               final live = viewRun(

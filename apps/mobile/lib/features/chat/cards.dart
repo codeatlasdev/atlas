@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/chat/approval_title.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
@@ -37,9 +38,7 @@ class ChatApprovalCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            ask.tool.isEmpty
-                ? l.mobile_crew_approval_wants_to_run_unknown
-                : l.mobile_crew_approval_wants_to_run(ask.tool),
+            approvalTitle(l, ask.tool, input),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w600),

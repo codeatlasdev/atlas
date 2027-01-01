@@ -278,7 +278,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final below = model.below == null
         ? 0.0
         : math.max(48.0, scale.scale(20) + 16);
-    final working = model.working;
+    final needs = model.needs;
+    final working = needs == null ? model.working : null;
     Widget under(String text, Color color) => Text(
       text,
       maxLines: 1,
@@ -320,13 +321,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       clipBehavior: Clip.none,
                       children: [
                         face,
-                        if (working != null)
+                        if (working != null || needs != null)
                           Positioned(
                             right: -2,
                             bottom: -2,
                             child: StatusDot(
-                              color: c.accent,
-                              pulse: true,
+                              color: needs != null ? c.warning : c.accent,
+                              pulse: needs == null,
                               size: 8,
                             ),
                           ),
@@ -346,7 +347,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        if (working != null)
+                        if (needs != null)
+                          under(needs, c.warning)
+                        else if (working != null)
                           EverySecond(
                             builder: (context) =>
                                 under(working(context.l10n), c.accent),

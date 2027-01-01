@@ -1,5 +1,11 @@
 {
   "pt-BR": {
+    "mobile_chat_approve_edit": "702b06da65a0",
+    "mobile_chat_approve_read": "4888921e7f6f",
+    "mobile_chat_approve_run": "3bd94a2d69c6",
+    "mobile_chat_approve_tool": "cd064f8f3e01",
+    "mobile_chat_approve_web": "bd496cd8017c",
+    "mobile_chat_approve_write": "120f36448110",
     "mobile_chat_ask_allow_session": "79e0e4655c9b",
     "mobile_chat_ask_always_rules": "61bc413b4c27",
     "mobile_chat_ask_dismiss": "a2bd204e93e9",

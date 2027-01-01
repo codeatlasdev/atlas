@@ -1,4 +1,28 @@
 {
+	"mobile_chat_approve_edit": {
+		"description": "title of an approval card for changing a file",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_read": {
+		"description": "title of an approval card for reading a file",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_run": {
+		"description": "title of an approval card for a shell command",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_tool": {
+		"description": "title of an approval card for any other tool",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_web": {
+		"description": "title of an approval card for opening a web page",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_write": {
+		"description": "title of an approval card for writing a file",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
 	"mobile_chat_ask_allow_session": "Approval button",
 	"mobile_chat_ask_always_rules": "Approval card: what always allows",
 	"mobile_chat_ask_dismiss": "Question card: close without answering",

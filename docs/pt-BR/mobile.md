@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: e256e766f62a787e6b38214b91df725e3e057464
+source_sha: f4a58d3d697d0f2f19b45ce8477a158b077cb3c1
 translation: machine
 ---
 
@@ -100,6 +100,8 @@ O app abre na lista de agentes; não há barra de abas. O botão no canto superi
 A lista mostra todos os agentes de todos os computadores pareados: conversas, agentes de terminal e crewmates. Quem precisa de você vem primeiro (a espera mais longa no topo), depois quem trabalha, depois o resto, do mais novo ao mais antigo. Uma linha é o rosto, o nome, a última coisa dita (o que faz enquanto trabalha, o que pergunta quando espera) e quando; uma marca pequena no rosto diz que trabalha ou espera por você. Um toque longo fixa um agente como um rosto grande no topo (só neste celular), e outro o devolve. Ajudantes que são agentes por si ficam recolhidos sob quem os iniciou, com a quantidade (abertos quando um espera por você). Um computador desconectado é dito e mantém as últimas linhas, datadas. Uma lista vazia diz quais computadores responderam, ou quais não puderam ser alcançados; um computador com o Atlas antigo demais para listar conversas é dito que precisa atualizar.
 
 Uma conversa é igual para qualquer agente: voltar, uma pílula no meio com o rosto e o nome (toque para o perfil) e um menu **...**. Enquanto trabalha, o que está fazendo é uma linha sob o nome; uma resposta pronta recolhe os passos numa linha que abre uma folha. Suas mensagens vêm na cor do agente. A caixa tem **+** (imagens, arquivos, comandos, modelo, somente leitura), o campo, o ditado e um botão que envia, ou para enquanto ele trabalha. Uma conversa vazia pergunta o que você quer fazer, já com o teclado aberto.
+
+Ler o código do computador mostra **Conectado** e em seguida a lista. A lista aparece na hora com as linhas que o celular guardou da última vez, antes de o computador responder, e elas ficam enquanto ele é lido; desparear um computador apaga o que foi guardado dele. Um cartão que pede permissão diz o quê pelo tipo (**Executar este comando?**, **Editar cart.ts?**), e uma conversa que espera por você diz isso em âmbar no cabeçalho. Uma linha só mostra o projeto quando a lista tem vários.
 
 Uma só tela de chat serve os três. O cabeçalho diz quem é, a conversa mostra o que foi dito e feito, e acima do campo de mensagem ficam os cards para responder, as mensagens na fila (se chegam ao agente no próximo passo, ou o lugar na fila) e os ajudantes para quem dá para escrever. O que você envia fica na tela até o computador receber: offline, espera e vai quando o computador responder, e nunca é enviado duas vezes. O que você digita e anexa é mantido quando você sai do chat ou fecha o app. O menu de um chat edita o nome, a aparência e as instruções, e o transforma em crewmate. Um celular pareado só para ver é avisado e não recebe botões que seriam recusados.
 

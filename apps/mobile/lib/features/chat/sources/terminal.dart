@@ -588,10 +588,10 @@ class TerminalChatSource extends ChatSource {
       title: chatTitle,
       subtitle: _sub != null
           ? l.mobile_agents_tab_subagent_of(_parentTitle(status))
-          : switch (act.tone) {
-              NowTone.needsYou || NowTone.failed => act.text,
-              _ => null,
-            },
+          : act.tone == NowTone.failed
+          ? act.text
+          : null,
+      needs: act.tone == NowTone.needsYou ? act.text : null,
       working: act.running
           ? (l) => act.sinceMs > 0
                 ? '${act.text} · ${elapsed(act.sinceMs)}'

@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
+import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart';
@@ -557,8 +559,20 @@ class HostdChatSource extends ChatSource {
       working: running && state.turns.isNotEmpty
           ? (l) => _working(l, state.turns.last)
           : null,
+      needs: state.asks.isEmpty
+          ? null
+          : state.asks.values.every((a) => a.question)
+          ? l.mobile_inbox_attention_cards_asked_something
+          : l.mobile_inbox_attention_cards_waiting_approval,
       tint: agentTint(agent),
-      avatar: AgentLogo(agent, size: 30),
+      avatar: profile.look == null
+          ? AgentLogo(agent, size: 30)
+          : Crewmate(
+              seed: conversation,
+              look: profile.look,
+              state: CrewState.idle,
+              size: 30,
+            ),
       onTitle: _feed.loaded && canAct ? () => _profile(profile) : null,
       menu: [
         if (_feed.loaded && canAct)

@@ -127,6 +127,7 @@ class ChatModel {
     this.titleSemantics,
     this.menu = const [],
     this.working,
+    this.needs,
     this.tint,
     this.below,
     this.entries = const [],
@@ -161,6 +162,9 @@ class ChatModel {
 
   /// While it works: what it does now, asked again every second. The one line under its name.
   final String Function(AppLocalizations l)? working;
+
+  /// It waits for the person: said in the pill instead of what it does.
+  final String? needs;
 
   /// Its colour: what the person says to it is drawn in it.
   final Color? tint;

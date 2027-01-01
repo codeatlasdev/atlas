@@ -1,4 +1,10 @@
 {
+	"mobile_chat_approve_edit": "Edit {file}?",
+	"mobile_chat_approve_read": "Read {file}?",
+	"mobile_chat_approve_run": "Run this command?",
+	"mobile_chat_approve_tool": "Allow {tool}?",
+	"mobile_chat_approve_web": "Open {host}?",
+	"mobile_chat_approve_write": "Write {file}?",
 	"mobile_chat_ask_allow_session": "Allow for this session",
 	"mobile_chat_ask_always_rules": "Allow for the session: {rules}",
 	"mobile_chat_ask_dismiss": "Dismiss",

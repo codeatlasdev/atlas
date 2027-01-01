@@ -66,7 +66,9 @@ class Workspace {
 	 * What the main column shows: the workbench, the Agents page, the open project's page, "waiting for you",
 	 * computers and servers, a crewmate or a crew view, or a loose file.
 	 */
-	view = $state<"worktree" | "agents" | "project" | "waiting" | "computers" | "crew" | "file">("worktree");
+	view = $state<"worktree" | "agents" | "project" | "waiting" | "computers" | "crew" | "file" | "channel">(
+		"worktree",
+	);
 	#persist = new WorkspacePersist(this);
 	/** Ptys killed by closing their tab that have not reported their exit yet: their last events are ignored. */
 	#closing = new Set<string>();

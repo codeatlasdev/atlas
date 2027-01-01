@@ -49,6 +49,8 @@
 			<Lazy load={() => import("#lib/place/ProjectPage.svelte")} props={{}} />
 		{:else if ws.view === "waiting"}
 			<Lazy load={() => import("#lib/place/WaitingView.svelte")} props={{}} />
+		{:else if ws.view === "channel"}
+			<Lazy load={() => import("#lib/channels/ChannelView.svelte")} props={{}} />
 		{:else if ws.view === "computers"}
 			<Lazy load={() => import("#lib/place/ComputersPage.svelte")} props={{}} />
 		{:else}

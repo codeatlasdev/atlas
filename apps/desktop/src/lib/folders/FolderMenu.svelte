@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** The menu of one folder: its name, its look, its place, and deleting it. */
-	import { ArrowDown, ArrowUp, Palette, Pencil, Shapes, Trash2 } from "@lucide/svelte";
+	import { ArrowDown, ArrowUp, MessagesSquare, Palette, Pencil, Shapes, Trash2 } from "@lucide/svelte";
 	import {
 		DropdownMenuItem,
 		DropdownMenuRadioGroup,
@@ -9,6 +9,7 @@
 		DropdownMenuSub,
 		DropdownMenuSubTrigger,
 	} from "@codeatlasdev/ui";
+	import { channels } from "#lib/channels/channels.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { folders, type Folder } from "./folders.svelte.ts";
 	import { colors, icons } from "./look.ts";
@@ -19,6 +20,12 @@
 	const at = $derived(all.findIndex((f) => f.id === folder.id));
 </script>
 
+{#if channels.supported && folder.items.length}
+	<DropdownMenuItem onclick={() => channels.create(root, folder.items, folder.name)}>
+		{#snippet icon()}<MessagesSquare size={14} />{/snippet}
+		{m.folders_talk_to_all()}
+	</DropdownMenuItem>
+{/if}
 <DropdownMenuItem onclick={() => void folders.rename(root, folder)}>
 	{#snippet icon()}<Pencil size={14} />{/snippet}
 	{m.common_action_rename()}

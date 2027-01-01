@@ -37,6 +37,8 @@
 	import { dropItem } from "#lib/folders/drag.ts";
 	import FolderList from "#lib/folders/FolderList.svelte";
 	import { chatItem, folders } from "#lib/folders/folders.svelte.ts";
+	import ChannelList from "#lib/channels/ChannelList.svelte";
+	import { channels } from "#lib/channels/channels.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorkList from "./sidebar/WorkList.svelte";
@@ -67,7 +69,10 @@
 		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
 	);
 	$effect(() => {
-		if (folderRoot) void folders.load(folderRoot);
+		if (folderRoot) {
+			void folders.load(folderRoot);
+			void channels.load(folderRoot);
+		}
 	});
 	let looseOver = $state(false);
 	let filtering = $derived(!!sidebar.filter.trim());
@@ -126,8 +131,12 @@
 	}
 
 	onMount(() => {
+		/** Whether what is held over the window is a file: a row dragged inside the app brings no path. */
+		let files = true;
 		const off = getCurrentWebview().onDragDropEvent((e) => {
 			const d = e.payload;
+			if (d.type === "enter") files = d.paths?.length !== 0;
+			if (!files) return void (dropping = false);
 			if (filesDragged(d, window.devicePixelRatio)) return void (dropping = false);
 			if (d.type === "leave") dropping = false;
 			if (d.type !== "over" && d.type !== "enter" && d.type !== "drop") return;
@@ -278,6 +287,7 @@
 			{@const loose = rows.filter(
 				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
 			)}
+			{#if root}<ChannelList {root} filter={sidebar.filter} />{/if}
 			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
@@ -343,6 +353,9 @@
 	</nav>
 	<SidebarFooter />
 </aside>
+{#if channels.creating}
+	<Lazy load={() => import("#lib/channels/NewChannel.svelte")} props={{}} />
+{/if}
 
 <!-- Closed, another project still shows what waits for the person or works; open, everything in it. -->
 {#snippet project(r: ProjectView)}

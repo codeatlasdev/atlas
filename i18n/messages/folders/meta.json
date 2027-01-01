@@ -32,5 +32,6 @@
 	"folders_name": "input placeholder",
 	"folders_new": "menu item",
 	"folders_new_title": "dialog title",
-	"folders_rename_title": "dialog title"
+	"folders_rename_title": "dialog title",
+	"folders_talk_to_all": "folder menu: start a channel with what is in the folder"
 }

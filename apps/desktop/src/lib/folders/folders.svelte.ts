@@ -71,13 +71,15 @@ function seen(): Record<string, Folder[]> {
 }
 
 class Folders {
-	#by = $state<Record<string, Folder[]>>(seen());
+	#by = $state<Record<string, Folder[]>>({});
+	/** Read at the first draw, not when the module loads. */
+	#seen: Record<string, Folder[]> | undefined;
 	/** Whether this computer's hostd has folders; false until it has said so. */
 	supported = $state(false);
 	#listening = false;
 
 	of(root: string): Folder[] {
-		return this.#by[root] ?? [];
+		return this.#by[root] ?? (this.#seen ??= seen())[root] ?? [];
 	}
 
 	/** The folder of `root` that holds `item`. */
@@ -101,7 +103,7 @@ class Folders {
 
 	remember(root: string, list: Folder[]): void {
 		this.#by[root] = list;
-		globalThis.localStorage?.setItem(SEEN, JSON.stringify(this.#by));
+		globalThis.localStorage?.setItem(SEEN, JSON.stringify({ ...(this.#seen ??= seen()), ...this.#by }));
 	}
 
 	#listen(): void {
@@ -159,9 +161,8 @@ class Folders {
 
 	toggle(root: string, folder: Folder) {
 		// On screen at once: the row answers the press before hostd does.
-		folder.collapsed = !folder.collapsed;
-		this.#by[root] = [...this.of(root)];
-		return this.#do(root, "project_folder_update", { id: folder.id, collapsed: folder.collapsed });
+		this.#by[root] = this.of(root).map((f) => (f.id === folder.id ? { ...f, collapsed: !f.collapsed } : f));
+		return this.#do(root, "project_folder_update", { id: folder.id, collapsed: !folder.collapsed });
 	}
 
 	put(root: string, item: string, folder: string | null) {

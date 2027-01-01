@@ -159,6 +159,32 @@ class _RunActivityState extends ConsumerState<RunActivity> {
   }
 }
 
+/// The sheet of a finished answer's steps, under the line that opened it.
+Future<void> showStepsSheet(
+  BuildContext context,
+  String line,
+  List<Widget> Function(BuildContext context, StateSetter redraw) steps,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  useSafeArea: true,
+  builder: (context) => StatefulBuilder(
+    builder: (context, redraw) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      children: [
+        Text(line, style: Theme.of(context).textTheme.titleSmall),
+        for (final step in steps(context, redraw))
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: step,
+          ),
+      ],
+    ),
+  ),
+);
+
 /// A turn's run as it is drawn, a crewmate's task and a chat's turn alike: what it says, what it did, its helpers
 /// and the one live row.
 class RunBlocks extends StatefulWidget {
@@ -209,34 +235,18 @@ class _RunBlocksState extends State<RunBlocks> {
   }
 
   Future<void> _openSteps(String line, FoldBlock fold, RunView view) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheet) {
-          _sheet = setSheet;
-          return ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
-            children: [
-              Text(line, style: Theme.of(context).textTheme.titleSmall),
-              for (final b in fold.blocks)
-                Padding(
-                  padding: const EdgeInsets.only(top: Space.sm),
-                  // Their pictures are in the strip under the fold.
-                  child: _block(
-                    context,
-                    b is StepsBlock ? StepsBlock(b.calls, const []) : b,
-                    view,
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
+    await showStepsSheet(context, line, (context, setSheet) {
+      _sheet = setSheet;
+      return [
+        for (final b in fold.blocks)
+          // Their pictures are in the strip under the fold.
+          _block(
+            context,
+            b is StepsBlock ? StepsBlock(b.calls, const []) : b,
+            view,
+          ),
+      ];
+    });
     _sheet = null;
   }
 
@@ -350,7 +360,7 @@ class _RunBlocksState extends State<RunBlocks> {
           if (block.files > 0)
             '${l.mobile_crew_activity_files(block.files)} +${block.added} −${block.removed}',
         ].join(' · ');
-        return _Press(
+        return PressLine(
           line: line,
           open: false,
           onTap: () => _openSteps(line, block, view),
@@ -399,7 +409,7 @@ class _RunBlocksState extends State<RunBlocks> {
         if (b.calls.length == 1)
           _call(context, first, view)
         else ...[
-          _Press(
+          PressLine(
             line: sentenceText(context.l10n, b.calls),
             open: open,
             onTap: () => _toggle(key),
@@ -446,7 +456,7 @@ class _RunBlocksState extends State<RunBlocks> {
     final open = _open.contains(key);
     // While it runs the mark says so: no word for it.
     final running = child.state == 'running' && !gone;
-    Widget line(String time) => _Press(
+    Widget line(String time) => PressLine(
       line: [
         child.name,
         ?doing,
@@ -493,8 +503,9 @@ class _RunBlocksState extends State<RunBlocks> {
 }
 
 /// A line that opens: at least 40 high, said as a button when it does something.
-class _Press extends StatelessWidget {
-  const _Press({
+class PressLine extends StatelessWidget {
+  const PressLine({
+    super.key,
     required this.line,
     required this.open,
     required this.onTap,

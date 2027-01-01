@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/agent_history.dart';
@@ -362,9 +363,13 @@ class TerminalChatSource extends ChatSource {
     // Grouped once per history, so the blocks keep their identity.
     final of = (_history, recapLast, lastDuration);
     if (_groupedOf != of) {
-      _grouped = groupTimeline(
-        _history.items,
-        recapLast: recapLast,
+      _grouped = foldSteps(
+        groupTimeline(
+          _history.items,
+          recapLast: recapLast,
+          lastDuration: lastDuration,
+        ),
+        running: !recapLast,
         lastDuration: lastDuration,
       );
       _groupedOf = of;
@@ -418,6 +423,7 @@ class TerminalChatSource extends ChatSource {
   static Object _keyOf(TimelineBlock b, Map<Object, int> seen) {
     final what = switch (b) {
       ToolGroup(:final calls) => (ToolGroup, calls.first.id),
+      StepsFold(:final calls) => (StepsFold, calls.first.id),
       SubagentsBlock(:final call) => (SubagentsBlock, call.id),
       ItemBlock(item: UserItem(:final text)) => (UserItem, text),
       ItemBlock(item: AssistantItem(:final text)) => (AssistantItem, text),
@@ -427,11 +433,140 @@ class TerminalChatSource extends ChatSource {
     return (what, seen.update(what, (n) => n + 1, ifAbsent: () => 0));
   }
 
+  String _chatTitle(AppLocalizations l, AgentStatus status) =>
+      _sub?.split('.').last ??
+      agentTitle(
+        l,
+        status,
+        historyTitle: _history.title,
+        firstPrompt:
+            _history.items.whereType<UserItem>().firstOrNull?.text ?? '',
+      );
+
+  /// Where the thread is held on its first entries: from the top unless it opens on an answer alone.
+  void _noteAnchor(
+    SessionFeed feed,
+    List<TimelineBlock> blocks, {
+    required bool empty,
+  }) {
+    if (_anchor?.$1 != _focus && !empty) {
+      final answerFirst =
+          feed.data == null &&
+          blocks.lastOrNull is ItemBlock &&
+          (blocks.last as ItemBlock).item is AssistantItem;
+      _anchor = (_focus, !answerFirst);
+    }
+  }
+
+  /// An older hostd has no `agent_tree`: the chat works without the crew.
+  Object? get _treeError =>
+      _crew.error?.text.contains('unknown variant') ?? false
+      ? null
+      : _crew.error;
+
   @override
   ChatModel watch(BuildContext context, WidgetRef ref) {
     _ref = ref;
     _context = context;
     final l = context.l10n;
+    _listen(ref);
+    final all =
+        ref.watch(agentStatusMapNotifierProvider(device)).value ??
+        const <String, AgentStatus>{};
+    final status = all[paneKey] ?? initial;
+    _follow(status);
+    final feed = _feed;
+    _parse(feed);
+    _syncPolling(feed, status);
+    // Buzz when the main agent itself ends a turn or needs the user.
+    _buzzer.onStatus(status);
+
+    final approval = _readOnly
+        ? null
+        : ref.watch(pendingApprovalNotifierProvider((device, paneKey)));
+    final (blocks, assignment) = _threadOf(feed, status);
+    final failure = feed.error ?? _treeError;
+    // Nothing of this conversation to show, also while the computer is still on its first read.
+    final unread =
+        blocks.isEmpty &&
+        (feed.data == null || feed.reading && _history.items.isEmpty);
+    final notice = _notice(ref, l, failure, unread: unread);
+    final entries = _entries(blocks, assignment);
+
+    // The one line under the name: what the agent shown does now.
+    final node = _focus.isEmpty ? null : _tree.value.node(_focus);
+    final act = _focus.isEmpty
+        ? mainAct(l, status, _tree.value)
+        : node == null
+        ? NowAct(l.common_state_loading, NowTone.quiet)
+        : subAct(l, node);
+    final chatTitle = _chatTitle(l, status);
+    final host = ref.watch(hostInfoProvider(device)).value;
+    final canApprove = host?.canApprove ?? true;
+    final composer = _composerSpec(l, status, host);
+    _noteAnchor(feed, blocks, empty: entries.isEmpty);
+
+    return ChatModel(
+      thread: _focus,
+      composer: composer,
+      title: chatTitle,
+      subtitle: _sub != null
+          ? l.mobile_agents_tab_subagent_of(_parentTitle(status))
+          : act.tone == NowTone.failed
+          ? act.text
+          : null,
+      needs: act.tone == NowTone.needsYou ? act.text : null,
+      working: act.running
+          ? (l) => act.sinceMs > 0
+                ? '${act.text} · ${elapsed(act.sinceMs)}'
+                : act.text
+          : null,
+      tint: agentTint(status.agent),
+      avatar: AgentLogo(status.agent, size: 30),
+      onTitle: _onTitle(context, status, node, all),
+      menu: _menu(context, ref, l, status),
+      banner: (bodyHeight) => ChatStrips(
+        bodyHeight: bodyHeight,
+        treeNotifier: _tree,
+        focus: _focus,
+        onHub: () => _openHub(status),
+        notice: notice,
+      ),
+      entries: entries,
+      older: _history.truncated || feed.start > 0,
+      firstHeld: feed.start,
+      onOlder: feed.canLoadOlder ? feed.loadOlder : null,
+      loading: unread,
+      error: unread && failure != null
+          ? ProblemView(
+              problem: Problem.of(
+                l,
+                failure,
+                doing: l.mobile_agents_tab_doing_read,
+                computer: device.name,
+              ),
+              onRetry: _reload,
+            )
+          : null,
+      empty: _empty(
+        l,
+        unread: unread,
+        failed: failure != null,
+        nothing: entries.isEmpty,
+        canType: canSendChat(status) || canSteer(status),
+      ),
+      onRefresh: _reload,
+      footer: _footer(context, ref, l, approval, canApprove: canApprove),
+      // Back from a subagent focused here goes to its parent first.
+      canPop: _focus == (sub ?? ''),
+      onBack: () => _focusNode(_parentOfFocus),
+      onSwipe: _swipe,
+      fromTop: _anchor?.$2 ?? true,
+    );
+  }
+
+  /// Follows the link, what the computer pushes of this pane and what it takes from the outbox.
+  void _listen(WidgetRef ref) {
     ref.listen(connectionNotifierProvider(device), (prev, next) {
       if (next.value != null && !identical(prev?.value, next.value)) _reload();
     });
@@ -448,34 +583,18 @@ class TerminalChatSource extends ChatSource {
       );
       if (left.isNotEmpty) _feed.refresh();
     });
-    final all =
-        ref.watch(agentStatusMapNotifierProvider(device)).value ??
-        const <String, AgentStatus>{};
-    final status = all[paneKey] ?? initial;
-    _follow(status);
-    final feed = _feed;
-    _parse(feed);
-    _syncPolling(feed, status);
-    // Buzz when the main agent itself ends a turn or needs the user.
-    _buzzer.onStatus(status);
+  }
 
-    final approval = _readOnly
-        ? null
-        : ref.watch(pendingApprovalNotifierProvider((device, paneKey)));
-    final (blocks, assignment) = _threadOf(feed, status);
-    // An older hostd has no `agent_tree`: the chat works without the crew.
-    final treeError = _crew.error?.text.contains('unknown variant') ?? false
-        ? null
-        : _crew.error;
-    final failure = feed.error ?? treeError;
-    // Nothing of this conversation to show, also while the computer is still on its first read.
-    final unread =
-        blocks.isEmpty &&
-        (feed.data == null || feed.reading && _history.items.isEmpty);
+  Widget? _notice(
+    WidgetRef ref,
+    AppLocalizations l,
+    Object? failure, {
+    required bool unread,
+  }) {
+    final feed = _feed;
     final connection = ref.watch(connectionNotifierProvider(device));
     // How old what is on screen is. Said after two seconds without an answer, not for every rebuild of the link.
-    final Widget? notice =
-        ref.watch(linkStalledProvider(device)) ||
+    return ref.watch(linkStalledProvider(device)) ||
             (!connection.isLoading && connection.value == null)
         ? StaleLine(l.mobile_agents_tab_reconnecting(device.name))
         : failure != null && !unread
@@ -483,14 +602,17 @@ class TerminalChatSource extends ChatSource {
         : feed.reading
         ? StaleLine(l.mobile_agents_tab_reading)
         : null;
+  }
 
+  /// The timeline's blocks as the thread's entries, built once each.
+  List<ThreadEntry> _entries(List<TimelineBlock> blocks, String? assignment) {
     final parentId = _tree.value.node(_focus)?.parent;
     if (parentId != _builtParent) {
       _built.clear();
       _builtParent = parentId;
     }
     final seen = <Object, int>{};
-    final entries = [
+    return [
       if (assignment != null && assignment.isNotEmpty)
         ThreadEntry('assignment-$_focus', (_) => AssignmentCard(assignment)),
       for (final b in blocks)
@@ -507,33 +629,21 @@ class TerminalChatSource extends ChatSource {
           ),
         ),
     ];
+  }
 
-    // The one line under the name: what the agent shown does now.
-    final node = _focus.isEmpty ? null : _tree.value.node(_focus);
-    final act = _focus.isEmpty
-        ? mainAct(l, status, _tree.value)
-        : node == null
-        ? NowAct(l.common_state_loading, NowTone.quiet)
-        : subAct(l, node);
+  ComposerSpec _composerSpec(
+    AppLocalizations l,
+    AgentStatus status,
+    HostInfo? host,
+  ) {
     final subName = _sub?.split('.').last;
-    final chatTitle =
-        subName ??
-        agentTitle(
-          l,
-          status,
-          historyTitle: _history.title,
-          firstPrompt:
-              _history.items.whereType<UserItem>().firstOrNull?.text ?? '',
-        );
     final steer = canSteer(status);
     final canType = canSendChat(status) || steer;
     final working = status.state == 'working';
     // Only omp relays a line addressed to one of its subagents.
     final relays = _sub == null || status.agent == 'omp';
-    final host = ref.watch(hostInfoProvider(device)).value;
     final canAct = host?.canAct ?? true;
-    final canApprove = host?.canApprove ?? true;
-    final composer = ComposerSpec(
+    return ComposerSpec(
       enabled: canType && canAct,
       voice: true,
       // A subagent is written to through the main agent's line: words only.
@@ -573,123 +683,102 @@ class TerminalChatSource extends ChatSource {
       onStop: working && canAct ? _stop : null,
       stopping: _stopping,
     );
+  }
 
-    if (_anchor?.$1 != _focus && entries.isNotEmpty) {
-      final answerFirst =
-          feed.data == null &&
-          blocks.lastOrNull is ItemBlock &&
-          (blocks.last as ItemBlock).item is AssistantItem;
-      _anchor = (_focus, !answerFirst);
-    }
+  Widget? _empty(
+    AppLocalizations l, {
+    required bool unread,
+    required bool failed,
+    required bool nothing,
+    required bool canType,
+  }) {
+    return unread && !failed
+        ? const ListSkeleton()
+        : nothing
+        ? canType
+              ? const ChatEmpty()
+              : EmptyState(
+                  title: l.mobile_agents_chat_thread_list_nothing_here_yet,
+                  message:
+                      l.mobile_agents_chat_thread_list_what_agent_does_shows,
+                )
+        : null;
+  }
 
-    return ChatModel(
-      thread: _focus,
-      composer: composer,
-      title: chatTitle,
-      subtitle: _sub != null
-          ? l.mobile_agents_tab_subagent_of(_parentTitle(status))
-          : act.tone == NowTone.failed
-          ? act.text
-          : null,
-      needs: act.tone == NowTone.needsYou ? act.text : null,
-      working: act.running
-          ? (l) => act.sinceMs > 0
-                ? '${act.text} · ${elapsed(act.sinceMs)}'
-                : act.text
-          : null,
-      tint: agentTint(status.agent),
-      avatar: AgentLogo(status.agent, size: 30),
-      onTitle: node != null
-          ? () => showAgentDetail(
-              context,
-              tree: _tree,
-              id: node.id,
-              fallbackAgent: status.agent,
-              onOpen: _focusNode,
-              onJump: _focusNode,
-              onMessage: status.agent == 'omp' ? _messageAbout : null,
-            )
-          : _sub == null && all.length > 1
-          ? () => _switch(all)
-          : null,
-      menu: [
-        ChatMenu(
-          Icons.hub_outlined,
-          l.mobile_agents_agent_hub_screen_agent_hub,
-          _tree.value.subs.isEmpty ? null : () => _openHub(status),
-        ),
-        if (!_readOnly)
-          ChatMenu(
-            Icons.terminal,
-            l.mobile_app_terminal,
-            () => openAgentTerminal(
-              context,
-              ref,
-              device: device,
-              paneKey: paneKey,
-              title: title,
-            ),
-          ),
-      ],
-      banner: (bodyHeight) => ChatStrips(
-        bodyHeight: bodyHeight,
-        treeNotifier: _tree,
-        focus: _focus,
-        onHub: () => _openHub(status),
-        notice: notice,
-      ),
-      entries: entries,
-      older: _history.truncated || feed.start > 0,
-      firstHeld: feed.start,
-      onOlder: feed.canLoadOlder ? feed.loadOlder : null,
-      loading: unread,
-      error: unread && failure != null
-          ? ProblemView(
-              problem: Problem.of(
-                l,
-                failure,
-                doing: l.mobile_agents_tab_doing_read,
-                computer: device.name,
-              ),
-              onRetry: _reload,
-            )
-          : null,
-      empty: unread && failure == null
-          ? const ListSkeleton()
-          : entries.isEmpty
-          ? canType
-                ? const ChatEmpty()
-                : EmptyState(
-                    title: l.mobile_agents_chat_thread_list_nothing_here_yet,
-                    message:
-                        l.mobile_agents_chat_thread_list_what_agent_does_shows,
-                  )
-          : null,
-      onRefresh: _reload,
-      footer: [
-        if (approval != null && !canApprove)
-          Padding(
-            padding: const EdgeInsets.all(Space.md),
-            child: Text(l.mobile_chat_ask_no_approve),
+  /// A press on the name: the focused agent's detail, else the other agents.
+  VoidCallback? _onTitle(
+    BuildContext context,
+    AgentStatus status,
+    AgentNode? node,
+    Map<String, AgentStatus> all,
+  ) {
+    return node != null
+        ? () => showAgentDetail(
+            context,
+            tree: _tree,
+            id: node.id,
+            fallbackAgent: status.agent,
+            onOpen: _focusNode,
+            onJump: _focusNode,
+            onMessage: status.agent == 'omp' ? _messageAbout : null,
           )
-        else if (approval != null)
-          ApprovalBanner(
-            approval: approval,
-            onAnswer: (allow) =>
-                answerAgentApproval(context, ref, device, approval, allow),
-            loadInput: (pane, req) => loadApprovalInput(ref, device, pane, req),
+        : _sub == null && all.length > 1
+        ? () => _switch(all)
+        : null;
+  }
+
+  List<ChatMenu> _menu(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l,
+    AgentStatus status,
+  ) {
+    return [
+      ChatMenu(
+        Icons.hub_outlined,
+        l.mobile_agents_agent_hub_screen_agent_hub,
+        _tree.value.subs.isEmpty ? null : () => _openHub(status),
+      ),
+      if (!_readOnly)
+        ChatMenu(
+          Icons.terminal,
+          l.mobile_app_terminal,
+          () => openAgentTerminal(
+            context,
+            ref,
+            device: device,
+            paneKey: paneKey,
+            title: title,
           ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.md),
-            child: ProblemLine(_error!, computer: device.name),
-          ),
-      ],
-      // Back from a subagent focused here goes to its parent first.
-      canPop: _focus == (sub ?? ''),
-      onBack: () => _focusNode(_parentOfFocus),
-      onSwipe: _swipe,
-      fromTop: _anchor?.$2 ?? true,
-    );
+        ),
+    ];
+  }
+
+  List<Widget> _footer(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l,
+    AgentApproval? approval, {
+    required bool canApprove,
+  }) {
+    return [
+      if (approval != null && !canApprove)
+        Padding(
+          padding: const EdgeInsets.all(Space.md),
+          child: Text(l.mobile_chat_ask_no_approve),
+        )
+      else if (approval != null)
+        ApprovalBanner(
+          approval: approval,
+          onAnswer: (allow) =>
+              answerAgentApproval(context, ref, device, approval, allow),
+          loadInput: (pane, req) => loadApprovalInput(ref, device, pane, req),
+        ),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md),
+          child: ProblemLine(_error!, computer: device.name),
+        ),
+    ];
   }
 }

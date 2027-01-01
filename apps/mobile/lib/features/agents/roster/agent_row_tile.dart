@@ -216,13 +216,8 @@ class AgentRowTile extends ConsumerWidget {
     return null;
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = AtlasColors.of(context);
-    final l = context.l10n;
-    final theme = Theme.of(context).textTheme;
-    final needs = row.group == AgentGroup.needsYou && !away;
-    // What it asks, else what it is doing, else the last thing it said.
+  /// What it asks, else what it is doing, else the last thing it said.
+  String _lastWords(WidgetRef ref, AppLocalizations l) {
     final words = [
       if (row.group == AgentGroup.needsYou) _asked(ref),
       if (row.group == AgentGroup.needsYou) rowAct(l, row).text,
@@ -230,7 +225,16 @@ class AgentRowTile extends ConsumerWidget {
       row.said,
       row.status.prompt,
     ].map((s) => s?.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim() ?? '');
-    final last = words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    return words.firstWhere((s) => s.isNotEmpty, orElse: () => '');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final theme = Theme.of(context).textTheme;
+    final needs = row.group == AgentGroup.needsYou && !away;
+    final last = _lastWords(ref, l);
     final said = [
       if (showProject) ?row.project,
       if (last.isNotEmpty) last,

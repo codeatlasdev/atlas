@@ -12,10 +12,12 @@ class AttentionHero extends StatelessWidget {
   final Attention item;
   final void Function(Attention) onOpen;
 
-  @override
-  Widget build(BuildContext context) {
-    final c = AtlasColors.of(context);
-    final (color, icon, kicker, title, detail, action) = switch (item) {
+  /// The colour, icon, who, title, detail and button of [item].
+  (Color, IconData, String, String, String?, String) _facts(
+    BuildContext context,
+    AtlasColors c,
+  ) {
+    return switch (item) {
       AgentAttention(:final project, :final status) => (
         c.warning,
         Icons.front_hand_rounded,
@@ -67,6 +69,12 @@ class AttentionHero extends StatelessWidget {
             : context.l10n.common_action_open,
       ),
     };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final (color, icon, kicker, title, detail, action) = _facts(context, c);
     return Semantics(
       button: true,
       label: title,

@@ -36,6 +36,8 @@ import 'package:atlas_mobile/features/chat/thread_feed.dart';
 import 'package:atlas_mobile/features/crew/run/run_activity.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 
+part 'hostd_view.dart';
+
 /// A permission mode and an effort in the words the desktop uses; one this build does not know keeps its own.
 String modeName(AppLocalizations l, String mode) => switch (mode) {
   'default' || 'manual' => l.mobile_chat_mode_ask,
@@ -487,22 +489,7 @@ class HostdChatSource extends ChatSource {
     _ref = ref;
     _context = context;
     final l = context.l10n;
-    final c = AtlasColors.of(context);
-    ref.listen(connectionNotifierProvider(device), (prev, next) {
-      if (next.value != null && !identical(prev?.value, next.value)) {
-        unawaited(_feed.load());
-      }
-    });
-    ref.listen(devicePushEventsProvider(device), (_, next) {
-      final e = next.value;
-      if (e?['conversation'] != conversation) return;
-      switch (e!['ev']) {
-        case 'chat_run' || 'chat_text':
-          _feed.push(e);
-        case 'agent_session':
-          unawaited(_feed.load());
-      }
-    });
+    _listen(ref);
     final connection = ref.watch(connectionNotifierProvider(device));
     final online = connection.value != null;
     if (online && !_feed.loaded && _feed.error == null) {
@@ -523,7 +510,6 @@ class HostdChatSource extends ChatSource {
     );
     final agent = view['agent'] as String? ?? '';
     final running = _turnOpen(state) || view['running'] == true;
-    final released = _feed.released;
     final name =
         profile.name ??
         view['title'] as String? ??
@@ -538,19 +524,6 @@ class HostdChatSource extends ChatSource {
           at: t.startedAt == 0 ? null : t.startedAt ~/ 1000,
         ),
     ];
-    final helpers = running && caps.tell && canAct && state.turns.isNotEmpty
-        ? [
-            for (final i in state.turns.last.run.items)
-              if (i is ChildItem && i.alive && i.chat == null) i,
-          ]
-        : const <ChildItem>[];
-    final queue = state.queue.items;
-    // A question waits: what is written in the box answers it. A secret is typed on the card only.
-    final asked = canAct && !released
-        ? state.asks.values
-              .where((a) => a.question && !a.questions.any((q) => q.secret))
-              .firstOrNull
-        : null;
     final feedError = _feed.error;
 
     return ChatModel(
@@ -574,20 +547,7 @@ class HostdChatSource extends ChatSource {
               size: 30,
             ),
       onTitle: _feed.loaded && canAct ? () => _profile(profile) : null,
-      menu: [
-        if (_feed.loaded && canAct)
-          ChatMenu(
-            Icons.person_outline_rounded,
-            l.mobile_chat_profile_title,
-            () => _profile(profile),
-          ),
-        if (_feed.loaded && canAct && (host?.caps.contains('crew') ?? false))
-          ChatMenu(
-            Icons.groups_outlined,
-            l.mobile_chat_make_crewmate,
-            () => _profile(profile, crewmate: true),
-          ),
-      ],
+      menu: _menu(l, profile, canAct: canAct, host: host),
       banner: (_) => !online
           ? StaleLine(l.mobile_agents_tab_reconnecting(device.name))
           : feedError != null && _feed.loaded
@@ -598,159 +558,46 @@ class HostdChatSource extends ChatSource {
       firstHeld: _feed.firstSeq,
       onOlder: _feed.more ? _feed.loadOlder : null,
       loading: !_feed.loaded && feedError == null,
-      error: !_feed.loaded && feedError != null
-          ? ProblemView(
-              problem: Problem.of(
-                l,
-                feedError,
-                doing: l.mobile_agents_tab_doing_read,
-                computer: device.name,
-              ),
-              onRetry: () {
-                _feed.error = null;
-                unawaited(_feed.load());
-              },
-            )
-          : null,
+      error: _problem(l),
       empty: _feed.loaded && entries.isEmpty ? const ChatEmpty() : null,
       onRefresh: _feed.load,
       asking: state.asks.isNotEmpty,
-      footer: [
-        for (final ask in state.asks.values)
-          if (ask.question)
-            ChatQuestionCard(
-              key: ValueKey(ask.id),
-              ask: ask,
-              chosen: _chosen,
-              enabled: canAct,
-              onAnswer: (answers) => _answer(ask, {'answers': answers}),
-              onCancel: () => _answer(ask, {'cancel': true}),
-            )
-          else
-            ChatApprovalCard(
-              key: ValueKey(ask.id),
-              ask: ask,
-              canApprove: canApprove,
-              onAnswer: (allow, {always = false}) =>
-                  _answer(ask, {'allow': allow, if (always) 'always': true}),
-            ),
-        for (final child in helpers)
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.subdirectory_arrow_right_rounded),
-            title: Text(child.name),
-            trailing: const Icon(Icons.chat_bubble_outline_rounded),
-            onTap: () => _tell(child),
-          ),
-        if (state.queue.paused && canAct)
-          Row(
-            children: [
-              const SizedBox(width: Space.lg),
-              Expanded(child: Text(l.mobile_chat_queue_paused)),
-              TextButton(
-                onPressed: () => _call('chat_queue', {
-                  'op': {'do': 'resume'},
-                }),
-                child: Text(l.mobile_chat_queue_resume),
-              ),
-            ],
-          ),
-        for (var i = 0; i < queue.length; i++)
-          QueueCard(
-            message: queue[i],
-            position: i + 1,
-            count: queue.length,
-            onNow: canAct && caps.steer && running
-                ? () => _call('chat_steer', {
-                    'client_id': queue[i].clientId,
-                    'text': '',
-                  })
-                : null,
-            onEdit: canAct
-                ? () async {
-                    final q = queue[i];
-                    final text = await askText(
-                      context,
-                      l.common_action_edit,
-                      initial: q.text,
-                    );
-                    if (text == null || text.isEmpty) return;
-                    await _call('chat_queue', {
-                      'op': {
-                        'do': 'edit',
-                        'client_id': q.clientId,
-                        'text': text,
-                      },
-                    });
-                  }
-                : null,
-            onRemove: canAct
-                ? () => _call('chat_queue', {
-                    'op': {'do': 'remove', 'client_id': queue[i].clientId},
-                  })
-                : null,
-          ),
-        if (released)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l.mobile_chat_released,
-                    style: Theme.of(context).textTheme.bodySmall!
-                        .copyWith(color: c.muted),
-                  ),
-                ),
-                if (canAct)
-                  TextButton(
-                    onPressed: () => _call('chat_open', const {}),
-                    child: Text(l.mobile_chat_take_back),
-                  ),
-              ],
-            ),
-          ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-            child: ProblemLine(_error!, computer: device.name),
-          ),
-      ],
-      composer: ComposerSpec(
-        enabled: canAct && !released,
-        voice: true,
-        autofocus: _feed.loaded && entries.isEmpty,
-        note: canAct ? null : l.mobile_chat_view_only,
-        photos: caps.images,
-        files: true,
-        steer: asked == null && running && caps.steer,
-        onAnswer: asked == null
-            ? null
-            : (text) async {
-                final answers = answersOf(asked, _chosen, text);
-                return answers != null &&
-                    await _answer(asked, {'answers': answers});
-              },
-        model: state.options.models
-            .where((m) => m.id == state.options.model)
-            .firstOrNull
-            ?.label,
-        onModel:
-            _feed.loaded &&
-                canAct &&
-                (caps.models || caps.effort || caps.modes && canApprove)
-            ? () => _options(caps, host)
-            : null,
-        hint: asked != null
-            ? l.mobile_chat_ask_write
-            : !online
-            ? l.mobile_crew_chat_composer_hint_offline
-            : running && !caps.steer
-            ? l.mobile_chat_hint_queues
-            : null,
-        onStop: running && canAct ? () => _call('chat_stop', const {}) : null,
-        onCommands: canAct && !released ? _commands : null,
+      footer: _footer(
+        context,
+        canAct: canAct,
+        canApprove: canApprove,
+        running: running,
+        caps: caps,
+      ),
+      composer: _composer(
+        l,
+        canAct: canAct,
+        canApprove: canApprove,
+        running: running,
+        online: online,
+        empty: entries.isEmpty,
+        caps: caps,
+        host: host,
       ),
     );
+  }
+
+  /// Follows the link and what the computer pushes of this chat.
+  void _listen(WidgetRef ref) {
+    ref.listen(connectionNotifierProvider(device), (prev, next) {
+      if (next.value != null && !identical(prev?.value, next.value)) {
+        unawaited(_feed.load());
+      }
+    });
+    ref.listen(devicePushEventsProvider(device), (_, next) {
+      final e = next.value;
+      if (e?['conversation'] != conversation) return;
+      switch (e!['ev']) {
+        case 'chat_run' || 'chat_text':
+          _feed.push(e);
+        case 'agent_session':
+          unawaited(_feed.load());
+      }
+    });
   }
 }

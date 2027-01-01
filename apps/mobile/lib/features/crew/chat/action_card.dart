@@ -231,16 +231,10 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         onCancel: _submitting ? null : _cancel,
       );
 
-  @override
-  Widget build(BuildContext context) {
-    final action = widget.task.action;
-    if (action == null) return const SizedBox.shrink();
-
-    final busy = _submitting;
+  Widget? _endUser(TaskAction action, bool busy) {
     // A question to an end user of an app is read-only here (#1394).
     final forEndUser = widget.task.forEndUser;
-    final Widget? endUser =
-        forEndUser != null &&
+    return forEndUser != null &&
             (action.kind == 'choose' || action.kind == 'input')
         ? EndUserAction(
             action: action,
@@ -249,6 +243,15 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
             onCancel: _cancel,
           )
         : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final action = widget.task.action;
+    if (action == null) return const SizedBox.shrink();
+
+    final busy = _submitting;
+    final endUser = _endUser(action, busy);
     final cardContent =
         endUser ??
         switch (action.kind) {

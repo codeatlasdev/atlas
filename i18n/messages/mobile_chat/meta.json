@@ -1,6 +1,46 @@
 {
+	"mobile_chat_approve_delete": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_delete_all": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_delete_many": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
 	"mobile_chat_approve_edit": {
 		"description": "title of an approval card for changing a file",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_force": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_force_branch": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_force_to": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_plan": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_push": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_push_branch": {
+		"description": "title of an approval card, the words of the desktop card",
+		"distinct": "the phone's catalogue; the same words as the desktop card"
+	},
+	"mobile_chat_approve_push_to": {
+		"description": "title of an approval card, the words of the desktop card",
 		"distinct": "the phone's catalogue; the same words as the desktop card"
 	},
 	"mobile_chat_approve_read": {

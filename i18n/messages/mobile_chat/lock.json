@@ -1,6 +1,16 @@
 {
   "pt-BR": {
+    "mobile_chat_approve_delete": "9b3c8ce61f5c",
+    "mobile_chat_approve_delete_all": "3aa7edaabb47",
+    "mobile_chat_approve_delete_many": "1bdd7b907139",
     "mobile_chat_approve_edit": "702b06da65a0",
+    "mobile_chat_approve_force": "8c319993de20",
+    "mobile_chat_approve_force_branch": "a70162f6bc08",
+    "mobile_chat_approve_force_to": "23291d05e539",
+    "mobile_chat_approve_plan": "fe25473d0315",
+    "mobile_chat_approve_push": "2011bdb87b9b",
+    "mobile_chat_approve_push_branch": "41ed92ce1557",
+    "mobile_chat_approve_push_to": "cf0388b31053",
     "mobile_chat_approve_read": "4888921e7f6f",
     "mobile_chat_approve_run": "3bd94a2d69c6",
     "mobile_chat_approve_tool": "cd064f8f3e01",

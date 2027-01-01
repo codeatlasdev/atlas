@@ -18,9 +18,10 @@ function onclick(e: MouseEvent): void {
 		api.openUrl(link.href).catch((err) => toast.error(errText(err)));
 		return;
 	}
-	const wrap = from?.closest(".md-result .code-wrap");
+	const wrap = from?.closest(".md-result :is(.code-wrap, .code-source)");
 	if (wrap) {
-		const on = wrap.closest(".code-block")!.classList.toggle("wrapped");
+		const turns = wrap.classList.contains("code-wrap") ? "wrapped" : "source";
+		const on = wrap.closest(".code-block")!.classList.toggle(turns);
 		wrap.setAttribute("aria-pressed", String(on));
 		return;
 	}

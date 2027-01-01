@@ -1,11 +1,9 @@
-import { Marked, type Tokens } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 import { highlightCode } from "@lezer/highlight";
 import { highlight } from "#lib/cm.ts";
 import { m } from "#lib/i18n/m.ts";
 import { languageOf } from "#lib/viewers/lang.ts";
-
-const esc = (s: string) =>
-	s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+import { esc, replyMarks, shapedHtml } from "#lib/viewers/replyMarks.ts";
 
 let styled = false;
 
@@ -63,6 +61,8 @@ const WRAP_ICON = icon(
 	'<path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/>',
 );
 
+const SOURCE_ICON = icon('<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>');
+
 const button = (cls: string, label: string, glyph: string, extra = "") =>
 	`<button type="button" class="${cls}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${glyph}</button>`;
 
@@ -80,7 +80,11 @@ function replyCode(token: Tokens.Code): string {
 	const tools =
 		button("code-wrap", m.chat_answer_code_wrap(), WRAP_ICON, ' aria-pressed="false"') +
 		button("code-copy", m.crew_chat_code_copy(), COPY_ICON);
-	return `<div class="code-block"><div class="code-head"><span class="code-lang">${esc(l)}</span>${tools}</div>${codeBlock(token)}</div>\n`;
+	const diagram = l.toLowerCase() === "mermaid";
+	const source = diagram
+		? button("code-source", m.chat_answer_diagram_source(), SOURCE_ICON, ' aria-pressed="false"')
+		: "";
+	return `<div class="code-block"${diagram ? ' data-lang="mermaid"' : ""}><div class="code-head"><span class="code-lang">${esc(l)}</span>${source}${tools}</div>${codeBlock(token)}</div>\n`;
 }
 
 /**
@@ -110,9 +114,9 @@ export function renderMarkdown(text: string, dir: string, untrusted = false): st
 	return marked.parse(text) as string;
 }
 
-/** Renderer overrides for text that came over the network: raw HTML is text, only http(s)/mailto links work. */
+/** Renderer overrides for text that came over the network: raw HTML is text but for what only shapes words, only http(s)/mailto links work. */
 const NETWORK_TEXT = {
-	html: ({ text: raw }: Tokens.HTML | Tokens.Tag) => esc(raw),
+	html: ({ text: raw }: Tokens.HTML | Tokens.Tag) => shapedHtml(raw),
 	image: ({ text: alt }: Tokens.Image) => esc(alt),
 	// The label is the rendered inline tokens (raw HTML inside it is escaped by `html`), never the label's source text.
 	link(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, { href, tokens }: Tokens.Link) {
@@ -137,15 +141,18 @@ function replyImage({ href, text: alt }: Tokens.Image): string {
  * untrusted: raw HTML shows as text, no image is loaded (`replyImage`) and only http(s) and mailto links work (`NETWORK_TEXT`). Each code
  * block carries a copy button; `onReplyClick` (crew/chat/replyClicks.ts) handles it and opens the links in the browser.
  */
+const reply = new Marked(
+	{ async: false, gfm: true, renderer: { ...NETWORK_TEXT, image: replyImage, code: replyCode } },
+	replyMarks,
+);
+
+/** The top-level blocks of a reply, as `renderReply` cuts it. */
+export const replyBlocks = (text: string): Token[] => reply.lexer(text);
+
 export function renderReply(text: string): string {
-	const marked = new Marked({
-		async: false,
-		gfm: true,
-		renderer: { ...NETWORK_TEXT, image: replyImage, code: replyCode },
-	});
 	// Raw HTML is text and code is escaped, so every `<table>` here is one the renderer made.
 	const table = `<div class="table-block">${button("table-copy", m.chat_answer_table_copy(), COPY_ICON)}<table>`;
-	return (marked.parse(text) as string).replaceAll("<table>", table).replaceAll("</table>", "</table></div>");
+	return (reply.parse(text) as string).replaceAll("<table>", table).replaceAll("</table>", "</table></div>");
 }
 
 /**

@@ -918,3 +918,24 @@ mod menu;
 mod store;
 #[path = "tests_sessions.rs"]
 pub(super) mod tests_sessions;
+
+// Reported 2027-01-01: the result card listed `agent://FoldersChannels` as a changed file.
+#[test]
+fn a_note_omp_writes_to_another_agent_is_not_a_changed_file() {
+    let wrote = |id: &str, path: &str| {
+        let args = json!({"path": path, "content": "a\nb"});
+        let start = json!({"type": "tool_execution_start", "toolCallId": id, "toolName": "write", "args": args});
+        let end = json!({"type": "tool_execution_end", "toolCallId": id, "toolName": "write", "result": {"content": []}});
+        format!("{start}\n{end}\n")
+    };
+    let said = wrote("a", "agent://Folders")
+        + &wrote("b", "local://plan.md")
+        + &wrote("c", "/work/src/a.ts");
+    let files: Vec<Value> = events(&replay(omp().as_mut(), &said))
+        .iter()
+        .filter_map(|e| e["files"].as_array())
+        .flatten()
+        .map(|f| f["path"].clone())
+        .collect();
+    assert_eq!(files, ["src/a.ts"]);
+}

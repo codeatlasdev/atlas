@@ -190,6 +190,12 @@ pub(crate) struct FileDelta {
     pub removed: Option<u32>,
 }
 
+/// Whether `path` names a file. omp also writes to addresses: a message to another agent (`agent://Name`), a page of its
+/// own (`local://plan.md`).
+pub(crate) fn is_file(path: &str) -> bool {
+    !path.contains("://") || path.starts_with("file://")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FileOp {

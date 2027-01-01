@@ -244,6 +244,8 @@ export function filesOf(calls: Iterable<ToolItem>): FileDelta[] {
 	for (const call of calls) {
 		if (call.status === "failed") continue;
 		for (const f of call.files) {
+			// A note to another agent or a page of the engine's own is no file (`agent://Name`).
+			if (/^(?!file:)[a-z][a-z0-9+.-]*:\/\//i.test(f.path)) continue;
 			const held = by.get(f.path);
 			if (!held) {
 				by.set(f.path, { ...f });

@@ -20,7 +20,7 @@ use super::driver::{
 use super::menu;
 use super::record::Tell;
 use super::trust::Source;
-use crate::engine_events::{FileDelta, FileOp, RunEvent};
+use crate::engine_events::{FileDelta, FileOp, RunEvent, is_file};
 
 /// The most bytes a chunked frame is reassembled to (omp's own limit).
 const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -489,6 +489,9 @@ impl Omp {
         let Some(path) = details["path"].as_str().or(input["path"].as_str()) else {
             return Vec::new();
         };
+        if !is_file(path) {
+            return Vec::new();
+        }
         match tool {
             "write" => vec![delta(
                 &self.cwd,

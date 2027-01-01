@@ -18,6 +18,26 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "chat-next-everything",
+		rule: "moved",
+		file: "MessageText.svelte",
+		sometimes: true,
+		reason: "a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+	},
+	{
+		scene: "chat-next-everything",
+		rule: "moved",
+		file: "AnswerRow.svelte",
+		sometimes: true,
+		reason: "a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+	},
+	{
+		scene: "chat-next-everything",
+		rule: "untranslated",
+		file: "",
+		reason: "the title of a tagged block is the agent's own name for it",
+	},
+	{
 		scene: "sidebar-folders",
 		rule: "moved",
 		file: "WorkItem.svelte",

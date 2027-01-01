@@ -384,6 +384,8 @@ interface WireEngine {
 	models?: { id: string; label: string; resolved?: string; efforts?: string[] }[];
 	efforts?: string[];
 	version?: string;
+	modes?: string[];
+	mode?: string;
 }
 
 const EFFORTS: Record<string, () => string> = {
@@ -401,6 +403,8 @@ export function toEngines(wire: Record<string, WireEngine>): Engine[] {
 		name: builtinAgent(id)?.label ?? id,
 		...(e.version ? { version: e.version } : {}),
 		state: e.status === "ok" ? "ready" : e.status,
+		...(e.modes?.length ? { modes: dedupeBy(e.modes, (x) => x) } : {}),
+		...(e.mode ? { mode: e.mode } : {}),
 		models: dedupeBy(e.models ?? [], (x) => x.id).map((x) => {
 			const efforts = x.efforts?.length ? x.efforts : e.efforts;
 			return {

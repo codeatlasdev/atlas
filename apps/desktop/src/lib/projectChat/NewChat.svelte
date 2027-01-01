@@ -6,6 +6,8 @@
 	import { untrack } from "svelte";
 	import { proposeName } from "#lib/branchName.ts";
 	import Composer from "#lib/chat/Composer.svelte";
+	import { defaultMode } from "#lib/chat/modes.ts";
+	import ModePill from "#lib/chat/ModePill.svelte";
 	import StartTitle from "#lib/chat/StartTitle.svelte";
 	import StartMore from "#lib/chat/StartMore.svelte";
 	import { loadDraft, saveDraft, type Attachment } from "#lib/chat/draft.ts";
@@ -49,6 +51,12 @@
 	const selection = $derived<Selection>(picked ?? { engine: first, model: "" });
 	const label = $derived(agents.list.find((a) => a.id === selection.engine)?.label ?? selection.engine);
 	void loadEngines();
+
+	/** What it may do without asking is seen before the first message, and chosen per engine. */
+	const opens = $derived(engines.list.find((e) => e.id === selection.engine));
+	const offered = $derived(opens?.modes ?? []);
+	let modePicked = $state.raw<Record<string, string>>({});
+	const mode = $derived(modePicked[selection.engine] ?? opens?.mode ?? defaultMode(offered));
 
 	let written = $state(untrack(() => loadDraft(key).text));
 	let branch = $state<string>();
@@ -96,6 +104,12 @@
 		const { conversation } = liveChat(tab.conversation);
 		await conversation.open();
 		if (model) await conversation.setOptions({ model, ...(effort ? { effort } : {}) });
+		const asked = modePicked[engine];
+		if (asked) {
+			await conversation.setOptions({ mode: asked });
+			// It refused and said why: a message never runs in another mode than the one on screen.
+			if (conversation.options.mode !== asked) throw new Error("mode not set");
+		}
 		await conversation.send(
 			text,
 			images.filter((i) => i.url),
@@ -126,6 +140,7 @@
 			blocked={moving ? { title: "", held: true } : undefined}
 			ondraft={(d) => (written = d.text)}
 			place={chips}
+			pills={mode && offered.length ? modes : undefined}
 			above={moving ? creating : undefined}
 			models={engines.list.length
 				? {
@@ -140,6 +155,14 @@
 	<StartMore recent={past.length ? recent : undefined} />
 </div>
 
+{#snippet modes()}
+	<ModePill
+		mode={mode!}
+		modes={offered}
+		isDefault={!modePicked[selection.engine] && !opens?.mode}
+		onchange={(next) => (modePicked = { ...modePicked, [selection.engine]: next })}
+	/>
+{/snippet}
 {#snippet creating()}<Moving {...moving!} />{/snippet}
 {#snippet recent()}
 	<RecentSessions sessions={past} from={{ worktreeId }} onall={() => (picking = true)} />

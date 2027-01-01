@@ -7,6 +7,8 @@ import { until } from "../../../test/until.ts";
 
 const calls = [];
 let refuse = false;
+let refuseMode = false;
+let known = {};
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name, raw = {}) => {
 		if (name === "computers_list") return { computers: [] };
@@ -14,7 +16,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		const { cmd, args } = raw;
 		if (args && "conversation" in args && args.conversation !== "new-1") return {};
 		calls.push([cmd, args]);
-		if (cmd === "chat_models") return { engines: {} };
+		if (cmd === "chat_models") return { engines: known };
 		if (cmd === "chat_sessions") return { sessions: [], more: false };
 		if (cmd === "chat_open") {
 			if (refuse) throw { code: "chat.store", message: "no room" };
@@ -28,12 +30,17 @@ tauriMock("@tauri-apps/api/core", () => ({
 				asks: [],
 			};
 		}
+		if (cmd === "chat_options") {
+			if (refuseMode) throw { code: "chat.mode", message: "not that one" };
+			return { options: args };
+		}
 		if (cmd === "chat_since") return { gen: 1, seq: 0, events: [] };
 		if (cmd === "chat_send") return { state: "accepted", queued: false };
 		return {};
 	},
 	Channel: class {},
 }));
+await (await import("../../../test/uiKit.ts")).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { store } = await import("#lib/stores/projects.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
@@ -51,7 +58,8 @@ afterAll(() => {
 let target, view;
 beforeEach(() => {
 	calls.length = 0;
-	refuse = false;
+	refuse = refuseMode = false;
+	known = {};
 	localStorage.clear();
 	// Only this computer: nothing asks where to run.
 	Object.assign(computers, { ready: true, list: [], remembered: undefined });
@@ -90,4 +98,29 @@ test("a chat that could not be opened gives the words back", async () => {
 	say("fix the cart");
 	await until(() => calls.some(([c]) => c === "chat_open") && box().value, "the words back");
 	expect([box().value, sent()]).toEqual(["fix the cart", []]);
+});
+
+// Judged 2027-01-01: a new chat did not say what the agent may do without asking until after the first message.
+test("the permission mode is on screen before the first message, and nothing is sent when it is refused", async () => {
+	known = { claude: { status: "ok", models: [], modes: ["manual", "plan"], mode: "plan" } };
+	unmount(view);
+	view = flushSync(() => mount(NewChat, { target, props: { worktreeId: "shop", agent: "claude" } }));
+	const pill = () => target.querySelector(".chat-pill .name")?.textContent;
+	await until(() => pill() === "Only plans", "the mode it starts in");
+	target.querySelector(".chat-pill").click();
+	await until(() => document.querySelector('[role="menuitem"]'), "the modes");
+	[...document.querySelectorAll('[role="menuitem"]')]
+		.find((i) => i.textContent.includes("Asks before"))
+		.click();
+	await until(() => pill() === "Asks before acting", "the one picked");
+
+	refuseMode = true;
+	say("fix the cart");
+	await until(() => calls.some(([c]) => c === "chat_options") && box().value, "the words back");
+	expect(sent()).toEqual([]);
+
+	refuseMode = false;
+	say("fix the cart");
+	await until(() => sent().length, "the message");
+	expect(calls.findLast(([c]) => c === "chat_options")[1].mode).toBe("manual");
 });

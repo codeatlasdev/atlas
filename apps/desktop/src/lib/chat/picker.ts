@@ -21,6 +21,9 @@ export interface Engine {
 	version?: string;
 	state: "ready" | "loading" | "missing" | "signed_out" | "failed";
 	models: Model[];
+	/** The permission modes of a new chat of it, and the one it starts in; absent when only a running one knows. */
+	modes?: string[];
+	mode?: string;
 }
 
 export interface Selection {

@@ -213,6 +213,8 @@ impl Player {
                 Out::Delta { id, text } => json!({"delta": [id, text]}),
                 Out::Read(client) => json!({"read": client}),
                 Out::Refused(client) => json!({"refused": client}),
+                Out::Holds(client) => json!({"holds": client}),
+                Out::Unheard(client) => json!({"unheard": client}),
                 Out::Session(id) => json!({"session": id}),
                 Out::AskGone(id) => json!({"gone": id}),
                 Out::NoResume => json!({"no_resume": true}),

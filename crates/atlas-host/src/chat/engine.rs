@@ -75,7 +75,7 @@ pub(crate) struct Keep<'a> {
 }
 
 /// The environment an engine is given: the person's, without what names a pane of ours.
-pub(super) fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
+pub(super) fn environment(chat: Option<&str>, cwd: &Path) -> Vec<(OsString, OsString)> {
     let mut env: std::collections::BTreeMap<OsString, OsString> = std::env::vars_os().collect();
     env.extend(
         atlas_core::login_env::vars()
@@ -96,6 +96,8 @@ pub(super) fn environment(chat: Option<&str>) -> Vec<(OsString, OsString)> {
     if let Some(chat) = chat {
         env.insert("ATLAS_CHAT_ID".into(), chat.into());
     }
+    // opencode 2 works in `PWD`, not in the process's folder: hostd's own would be wherever hostd was started.
+    env.insert("PWD".into(), cwd.into());
     env.into_iter().collect()
 }
 
@@ -127,7 +129,7 @@ impl Engine {
         cmd.args(args)
             .current_dir(cwd)
             .env_clear()
-            .envs(environment(chat))
+            .envs(environment(chat, cwd))
             .stdin(if piped { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -275,7 +277,7 @@ mod keep {
             let k = Keeper::at(keep.dir);
             let mut argv = vec![program.to_string_lossy().into_owned()];
             argv.extend_from_slice(args);
-            let env = environment(Some(chat));
+            let env = environment(Some(chat), cwd);
             let cwd = cwd.to_string_lossy();
             let id = format!("{}-{epoch}", keep.id);
             let spawn = keeper::Spawn {

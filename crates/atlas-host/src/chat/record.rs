@@ -45,6 +45,9 @@ pub(crate) struct Tell {
     pub client_id: String,
     pub helper: String,
     pub text: String,
+    /// The engine has the words; the helper's model has not been given them.
+    #[serde(default)]
+    pub held: bool,
 }
 
 impl SendState {

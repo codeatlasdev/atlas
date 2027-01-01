@@ -58,6 +58,10 @@ impl Message {
 pub(crate) struct Held(Vec<(String, String)>);
 
 impl Held {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(crate) fn add(&mut self, client: &str, words: String) {
         self.0.push((client.into(), words));
     }
@@ -162,6 +166,10 @@ pub(crate) enum Out {
     Read(String),
     /// The engine would not add the message with this client id to the turn.
     Refused(String),
+    /// The engine has a helper's words with this client id; the helper's model has not been given them.
+    Holds(String),
+    /// The helper ended and nobody knows whether its model was given the words with this client id.
+    Unheard(String),
     Ask(Box<Ask>),
     /// The engine withdrew a card.
     AskGone(String),

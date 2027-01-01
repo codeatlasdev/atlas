@@ -30,6 +30,7 @@ pub(super) async fn tell(
         client_id,
         helper,
         text,
+        held: false,
     };
     check_message(&tell.client_id, &tell.text, 0)?;
     let id = tell.client_id.clone();
@@ -57,7 +58,12 @@ pub(super) async fn tell(
         if inner.engine.is_none() {
             inner.drop_tells(hub);
         }
-        inner.record.state_of(&id)
+        let held = inner
+            .record
+            .tells
+            .iter()
+            .any(|t| t.client_id == id && t.held);
+        (inner.record.state_of(&id), held)
     };
     let answered = async {
         loop {
@@ -66,15 +72,16 @@ pub(super) async fn tell(
             // Before the look, so that an answer between the two is not missed.
             woken.as_mut().enable();
             let now = state();
-            if now != Some(SendState::Accepted) {
+            if now.0 != Some(SendState::Accepted) || now.1 {
                 return now;
             }
             woken.await;
         }
     };
     match tokio::time::timeout(TELL_WAIT, answered).await {
-        Ok(Some(SendState::NotSent)) => Err(error::helper_gone(conversation)),
-        Ok(Some(state)) => Ok(json!({"state": state.name()})),
+        Ok((Some(SendState::NotSent), _)) => Err(error::helper_gone(conversation)),
+        Ok((Some(state), true)) => Ok(json!({"state": state.name(), "held": true})),
+        Ok((Some(state), false)) => Ok(json!({"state": state.name()})),
         _ => Ok(json!({"state": "accepted"})),
     }
 }
@@ -131,37 +138,47 @@ impl Inner {
             .map_err(|_| error::unsupported(&self.record.agent, "tell a helper"))
     }
 
-    /// The engine took a helper's words, which then stand in the thread, or refused them. `false`: `id` is no such
-    /// message.
-    pub(super) fn answered_tell(&mut self, hub: &Hub, id: &str, taken: bool) -> bool {
+    /// The engine has a helper's words, which then stand in the thread, marked until the helper's model is given them.
+    pub(super) fn held_tell(&mut self, hub: &Hub, id: &str) {
+        let tells = &mut self.record.tells;
+        let Some(tell) = tells.iter_mut().find(|t| t.client_id == id && !t.held) else {
+            return;
+        };
+        tell.held = true;
+        let tell = tell.clone();
+        self.tell_line(hub, &tell);
+        self.save(hub);
+        self.told.notify_waiters();
+    }
+
+    /// What became of a helper's words: its model was given them ([`SendState::Read`]), the engine refused them
+    /// ([`SendState::NotSent`]), or the helper ended and nobody knows. `false`: `id` is no such message.
+    pub(super) fn answered_tell(&mut self, hub: &Hub, id: &str, state: SendState) -> bool {
         let Some(at) = self.record.tells.iter().position(|t| t.client_id == id) else {
             return false;
         };
         let tell = self.record.tells.remove(at);
-        if taken {
-            let line = map(
-                "prompt",
-                json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper}),
-            );
-            let params = [("helper".to_string(), tell.helper)].into();
-            let told = RunEvent::Notice {
-                code: "told".into(),
-                params,
-            };
-            self.emit(hub, told, line);
+        if state == SendState::Read && !tell.held {
+            self.tell_line(hub, &tell);
         }
-        self.mark(
-            hub,
-            id,
-            if taken {
-                SendState::Read
-            } else {
-                SendState::NotSent
-            },
-        );
+        self.mark(hub, id, state);
         self.save(hub);
         self.told.notify_waiters();
         true
+    }
+
+    /// The words in the thread, as said to the helper.
+    fn tell_line(&mut self, hub: &Hub, tell: &Tell) {
+        let mut prompt = json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper});
+        if tell.held {
+            prompt["held"] = true.into();
+        }
+        let params = [("helper".to_string(), tell.helper.clone())].into();
+        let told = RunEvent::Notice {
+            code: "told".into(),
+            params,
+        };
+        self.emit(hub, told, map("prompt", prompt));
     }
 
     /// Nobody will answer any more: what became of the words is not known.

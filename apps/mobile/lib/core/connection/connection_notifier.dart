@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
+import 'package:atlas_mobile/core/protocol/chat_wire.dart' show chatPushCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/crew_sync.dart' show syncCap;
 import 'package:atlas_mobile/core/protocol/crew_text.dart' show streamCap;
@@ -85,6 +86,16 @@ final upgradeUntilProvider = StateProvider.family<DateTime?, MacDevice>(
 
 /// A computer that has not answered for two seconds: what a screen says, over what it still shows. A link that
 /// hiccups for less, or is replaced in time, is never said.
+/// The computer is off or has stopped answering: what a screen shows of it is from before.
+final computerAwayProvider = Provider.autoDispose.family<bool, MacDevice>((
+  ref,
+  device,
+) {
+  final link = ref.watch(connectionNotifierProvider(device));
+  return ref.watch(linkStalledProvider(device)) ||
+      !link.isLoading && link.value == null;
+});
+
 final linkStalledProvider = StateProvider.family<bool, MacDevice>(
   (ref, device) => false,
 );
@@ -277,17 +288,44 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
   /// the existing reconnect and foreground probe deal with a dead link as before.
   Future<ProtocolMismatch?> _checkProto(Multiplexer mux) async {
     final info = mux.call('info');
-    // The capabilities are read even when the reply is late: a busy computer keeps what it can do.
+    var waiting = true;
+    // A busy computer answers late and keeps what it can do: the link is up by then, so whoever asked what
+    // the computer can do is told to ask again.
     unawaited(
       info.then((r) {
-        final data = r['ok'] == true ? r['data'] : null;
-        final caps = data is Map ? data['caps'] : null;
-        if (caps is List) mux.caps = caps.whereType<String>().toSet();
+        final late = !waiting;
+        if (late) unawaited(_said(mux, r));
       }),
     );
     final resp = await info.timeout(probeTimeout, onTimeout: () => const {});
+    if (resp.isEmpty) {
+      waiting = false;
+      return null;
+    }
+    return _learn(mux, resp);
+  }
+
+  /// A reply to `info` that came after the link was let through.
+  Future<void> _said(Multiplexer mux, Map<String, dynamic> resp) async {
+    if (!ref.mounted) return;
+    final mismatch = _learn(mux, resp);
+    if (!identical(mux, _mux)) return;
+    if (mismatch != null) {
+      _mux = null;
+      mux.close().ignore();
+      await _setMismatch(mismatch);
+      state = const AsyncData(null);
+    } else if (resp['ok'] == true) {
+      ref.notifyListeners();
+    }
+  }
+
+  /// Takes in what `info` said: what the computer can do, an update under way, the protocol it speaks.
+  ProtocolMismatch? _learn(Multiplexer mux, Map<String, dynamic> resp) {
     if (resp['ok'] != true) return null;
     final data = resp['data'] as Map<String, dynamic>?;
+    final caps = data?['caps'];
+    if (caps is List) mux.caps = caps.whereType<String>().toSet();
     // Connected in the middle of an update: the push went by before.
     final upgrading = data?['upgrading'];
     if (upgrading is Map) _upgrading(upgrading['wait_s']);
@@ -295,12 +333,11 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     // A computer that can choose its pushes is asked for the run events and the attention list (#696), the reply as it is
     // written and the numbered pushes with their cursor (#709): an older one
     // never sends them, and a client that does not ask is pushed what it always was.
-    if (mismatch == null &&
-        ((data?['caps'] as List?) ?? const []).contains('push_wants')) {
+    if (mismatch == null && mux.caps.contains('push_wants')) {
       unawaited(
         mux
             .call('push_wants', {
-              'caps': [runEventsCap, streamCap, syncCap],
+              'caps': [runEventsCap, streamCap, syncCap, chatPushCap],
             })
             .then<void>((_) {}, onError: (Object _) {}),
       );

@@ -21,8 +21,35 @@ import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart'
 import 'package:atlas_mobile/core/protocol/crew_people.dart'
     show crewInvitesCap, crewPeopleCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
+import 'package:atlas_mobile/core/protocol/image_rules.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/reply_error.dart';
+
+/// The most a message carries (`info.limits`): `crew*` for a crewmate's task, the others for a chat and a
+/// terminal. An Atlas that does not say has the ones below.
+class HostLimits {
+  const HostLimits({
+    this.fileBytes = 50 * 1024 * 1024,
+    this.files = 8,
+    this.crewFileBytes = maxImageBytes,
+    this.crewFiles = maxAttachments,
+  });
+  final int fileBytes;
+  final int files;
+  final int crewFileBytes;
+  final int crewFiles;
+
+  factory HostLimits.fromJson(Map<String, dynamic> j) {
+    const d = HostLimits();
+    int of(String key, int or) => (j[key] as num?)?.toInt() ?? or;
+    return HostLimits(
+      fileBytes: of('file_bytes', d.fileBytes),
+      files: of('files', d.files),
+      crewFileBytes: of('crew_file_bytes', d.crewFileBytes),
+      crewFiles: of('crew_files', d.crewFiles),
+    );
+  }
+}
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
 /// offered (`info.update`, from the computer's own update check; absent on an Atlas that does not report it).
@@ -32,7 +59,12 @@ class HostInfo {
     required this.caps,
     this.offered,
     this.channel,
+    this.scopes,
+    this.limits = const HostLimits(),
   });
+
+  /// What a message may carry there.
+  final HostLimits limits;
 
   /// `1.5.0-alpha.25`.
   final String version;
@@ -41,6 +73,16 @@ class HostInfo {
   /// The version its channel offers, when its update check knows one.
   final String? offered;
   final String? channel;
+
+  /// What this phone may do there (`read`, `act`, `approve`, ...); null from an Atlas that does not say.
+  final List<String>? scopes;
+
+  /// An Atlas that says nothing is not held against the phone: its refusal is then what says it.
+  bool get canAct => scopes?.contains('act') ?? true;
+  bool get canApprove => scopes?.contains('approve') ?? true;
+
+  /// One list and one chat for every agent.
+  bool get hasOneAgent => caps.contains('one_agent');
 
   /// This Atlas can update itself when the phone asks (`atlas_update`).
   bool get canUpdateRemotely => caps.contains('update');
@@ -106,6 +148,10 @@ class HostInfo {
       caps: [for (final c in (j['caps'] as List?) ?? const []) '$c'],
       offered: update?['offered'] as String?,
       channel: update?['channel'] as String?,
+      scopes: (j['scopes'] as List?)?.cast<String>(),
+      limits: HostLimits.fromJson(
+        (j['limits'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
     );
   }
 }

@@ -74,11 +74,11 @@
 		color: var(--ca-text-secondary);
 	}
 	.size.over .figures {
-		color: var(--ca-warning, var(--ca-text-primary));
+		color: var(--ca-semantic-warning);
 		font-weight: 600;
 	}
 	.warn {
-		color: var(--ca-warning, var(--ca-text-primary));
+		color: var(--ca-semantic-warning);
 	}
 	.archive {
 		font-size: 12px;

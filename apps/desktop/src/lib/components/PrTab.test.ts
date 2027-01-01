@@ -510,3 +510,21 @@ test("a pending review is not in the timeline, and two checks of one name both s
 	await until(() => document.body.querySelectorAll(".checks .check").length === 2, "the two checks");
 	expect(button("Fix broken checks")).toBeDefined();
 });
+
+test("only a failed check can be pressed: it has a log to show", async () => {
+	openPr();
+	const check = { workflow: "ci", link: "", description: "" };
+	gh.checks = {
+		code: 1,
+		stderr: "",
+		stdout: JSON.stringify([
+			{ ...check, name: "lint", state: "SUCCESS" },
+			{ ...check, name: "test", state: "FAILURE" },
+		]),
+	};
+	await open();
+	await until(() => document.body.querySelectorAll(".checks .check").length === 2, "the two checks");
+	const pressable = [...document.body.querySelectorAll(".checks button.check")].map((c) => c.textContent);
+	expect(pressable).toHaveLength(1);
+	expect(pressable[0]).toContain("test");
+});

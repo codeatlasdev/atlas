@@ -1,11 +1,13 @@
-<!-- The corner's cards as the app draws them: `?c=removed|error|warning|saved|omp|long|stack` (stack is what the states read). -->
+<!-- The corner's cards as the app draws them: `?c=removed|deck|error|warning|saved|omp|long|stack` (stack is what the states read). -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
+	import { untrack } from "svelte";
 	import CornerNotice from "#lib/shell/CornerNotice.svelte";
 	import { marked, undoAction } from "#lib/shell/notice.svelte.ts";
 
 	const q = new URLSearchParams(location.search);
-	const c = q.get("c") ?? "stack";
+	let { show }: { show?: string } = $props();
+	const c = untrack(() => show) ?? q.get("c") ?? "stack";
 	const pt = q.get("l") === "pt" || q.get("state") === "pt-BR";
 	const name = c === "long" ? "Revisor de documentação e de testes" : "Revisor";
 
@@ -15,6 +17,14 @@
 			duration: 60_000,
 			action: undoAction(pt ? "Desfazer" : "Undo", pt ? `${name} voltou` : `${name} is back`, () => {}),
 		});
+	if (c === "deck") {
+		marked("saved").success(pt ? "Ajustes salvos" : "Settings saved", { duration: 60_000 });
+		marked("saved").info(pt ? "Tema trocado" : "Theme changed", { duration: 60_000 });
+		marked("removed").info(pt ? "Terminal fechado" : "Terminal closed", {
+			duration: 60_000,
+			action: undoAction(pt ? "Desfazer" : "Undo", pt ? "Terminal de volta" : "Terminal is back", () => {}),
+		});
+	}
 	if (c === "saved" || c === "stack")
 		marked("saved").success(pt ? "Ajustes salvos" : "Settings saved", { duration: 60_000 });
 </script>

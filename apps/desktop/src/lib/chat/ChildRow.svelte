@@ -1,13 +1,14 @@
 <!--
-	A helper or a delegated task (T7), on one line: who (face for a crewmate), what it does now, its clock and how it
-	ended. A failed one says why, in full enough to act on. Pressing it opens its own run.
+	A helper or a delegated task (T7): who (face for a crewmate) and what it was given, its clock and how it stands; under
+	it, while it works, what it does now. A failed one says why, in full enough to act on. Pressing it opens its own run.
 -->
 <script lang="ts">
 	import { Bot, ChevronRight, SquareTerminal } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import type { ChildItem, ToolItem } from "./model.ts";
-	import { callText, duration } from "./words.ts";
+	import { callText, childState, duration } from "./words.ts";
 	import { tickWhile } from "./tick.svelte.ts";
 
 	let {
@@ -26,19 +27,6 @@
 	const alive = $derived(item.state === "running" || item.state === "waiting");
 	const clock = tickWhile(() => alive);
 	const elapsed = $derived((item.endedAt ?? clock.now) - item.startedAt);
-	const state = $derived(
-		item.state === "running"
-			? m.chat_working()
-			: item.state === "waiting"
-				? m.chat_state_waiting()
-				: item.state === "done"
-					? m.chat_state_done()
-					: item.state === "failed"
-						? m.chat_failed()
-						: item.state === "cancelled"
-							? m.chat_stopped()
-							: m.chat_call_unknown(),
-	);
 	const kind = $derived(
 		item.childKind === "delegation"
 			? m.chat_delegation()
@@ -47,18 +35,23 @@
 				: m.chat_subagent(),
 	);
 	const failed = $derived(item.state === "failed");
-	const doing = $derived(
+	/** The last thing heard of it: why it failed, its result, what it does now. */
+	const heard = $derived(
 		failed
 			? item.result || said || m.chat_child_silent()
-			: now
-				? callText(now, true)
-				: (item.result ?? said ?? item.title ?? ""),
+			: alive
+				? now
+					? callText(now, true)
+					: said
+				: (item.result ?? said),
 	);
 </script>
 
 <button type="button" class="child" data-state={item.state} disabled={!onopen} onclick={() => onopen?.(item)}>
-	<span class="face" class:crew={item.childKind === "delegation"} aria-hidden="true">
-		{#if item.childKind === "delegation"}
+	<span class="face" class:crew={item.childKind === "delegation" && !item.chat} aria-hidden="true">
+		{#if item.chat && item.agent}
+			<AgentLogo agent={item.agent} size={15} />
+		{:else if item.childKind === "delegation"}
 			<CrewmateFace seed={item.task?.crewmate || item.name} state={alive ? "working" : "idle"} size={20} />
 		{:else if item.childKind === "background"}
 			<SquareTerminal size={14} />
@@ -66,30 +59,37 @@
 			<Bot size={14} />
 		{/if}
 	</span>
-	<span class="who" title={kind}><b>{item.name}</b><span class="sr"> {kind}</span></span>
-	<span class="doing">{doing}</span>
-	<span class="end">
-		<span class="state">{state}</span>
-		<!-- One event only: how long it ran is not known. -->
-		{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
-		{#if failed && onopen}<span class="open">{m.common_action_open()}</span>{/if}
-		{#if onopen}<ChevronRight size={14} aria-hidden="true" />{/if}
+	<span class="words">
+		<span class="first">
+			<span class="who" title={kind}><b>{item.name}</b><span class="sr"> {kind}</span></span>
+			<span class="title" title={item.title}>{item.title ?? ""}</span>
+			<span class="end">
+				<span class="state">{childState(item.state)}</span>
+				<!-- One event only: how long it ran is not known. -->
+				{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
+				{#if failed && onopen}<span class="open">{m.common_action_open()}</span>{/if}
+				{#if onopen}<ChevronRight size={14} aria-hidden="true" />{/if}
+			</span>
+		</span>
+		{#if heard}<span class="doing">{heard}</span>{/if}
 	</span>
 </button>
 
 <style>
 	.child {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 2px 8px;
-		width: 100%;
+		align-items: flex-start;
+		gap: 8px;
+		width: calc(100% + 16px);
 		min-width: 0;
-		padding: 4px 0;
+		margin: 0 -8px;
+		padding: 5px 8px;
 		border: 0;
+		border-radius: 8px;
 		background: none;
 		font: inherit;
 		font-size: 13px;
+		line-height: 20px;
 		text-align: left;
 		color: var(--ca-text-primary);
 		cursor: default;
@@ -98,8 +98,9 @@
 		background: var(--ca-vibrancy-fill);
 	}
 	.face {
+		position: relative;
+		top: 0.75px;
 		flex: none;
-		align-self: center;
 		display: grid;
 		place-items: center;
 		width: 20px;
@@ -108,12 +109,27 @@
 	}
 	/* A crewmate's face sits low in its box: on the middle of the capitals beside it. */
 	.face.crew {
-		position: relative;
 		top: -1px;
+	}
+	.words {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.first {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		min-width: 0;
 	}
 	.who {
 		flex: none;
-		max-width: 40%;
+		max-width: 45%;
+	}
+	.who,
+	.title,
+	.doing {
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
@@ -125,18 +141,17 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
-	.doing {
-		flex: 1 1 140px;
+	.title {
+		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+	}
+	.doing {
 		font-size: 12.5px;
+		line-height: 18px;
 		color: var(--ca-text-secondary);
 	}
 	.end {
 		flex: none;
-		margin-left: auto;
 		white-space: nowrap;
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;

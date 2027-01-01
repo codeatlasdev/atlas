@@ -14,7 +14,7 @@ import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
 import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 
 import 'support/demo_harness.dart';
@@ -40,7 +40,7 @@ class _Rig {
     await t.binding.setSurfaceSize(const Size(393, 852));
     await t.pumpWidget(
       demoWrap(
-        const CrewmateChatScreen(device: _mac, crewmateId: VoiceHost.id),
+        ChatScreen.crewmate(device: _mac, crewmateId: VoiceHost.id),
         [_mac],
         overrides: <Override>[
           dictationProvider.overrideWithValue(dictation),

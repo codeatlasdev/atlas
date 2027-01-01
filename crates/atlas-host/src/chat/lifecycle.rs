@@ -11,7 +11,7 @@ use super::commands::{chat, summary};
 use super::driver::{Out, Outcome, Outs};
 use super::record::Unreadable;
 use super::session::Chat;
-use super::{handoff, journal, record, upload};
+use super::{handoff, journal, overview, record};
 use crate::server::Hub;
 use atlas_core::progress::Failure;
 
@@ -27,9 +27,11 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         && !hub.chat.open.lock().contains_key(conversation)
     {
         record::remove(&hub.dir, conversation);
+        overview::changed(hub, conversation, "deleted");
         return Ok(json!({}));
     }
     let chat = chat(hub, conversation)?;
+    super::delegate::stop_helpers(hub, conversation, "closed");
     // It stays in the map, refusing commands, until its engine is gone.
     chat.closing.store(true, Ordering::Release);
     let engine = chat.with(hub, |inner, cx, out| {
@@ -49,11 +51,21 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
         engine.end(Duration::from_secs(5)).await;
     }
     if delete {
+        // A helper that is gone is waited for no more.
+        let lead = record::load(&hub.dir, conversation)
+            .and_then(|r| r.delegation)
+            .and_then(|d| d.parent.strip_prefix("chat:").map(str::to_string));
         record::remove(&hub.dir, conversation);
+        if let Some(lead) = lead {
+            super::delegate::settle_soon(hub, lead);
+        }
     } else if let Some(dir) = record::dir(&hub.dir, conversation) {
         handoff::forget_process(&dir);
     }
     hub.chat.open.lock().remove(conversation);
+    if delete {
+        overview::changed(hub, conversation, "deleted");
+    }
     Ok(json!({}))
 }
 
@@ -72,10 +84,12 @@ pub(super) fn list(hub: &Hub, cwd: Option<PathBuf>) -> Value {
 
 /// Read every chat whose turn or engine a hostd that is gone left behind.
 pub(super) fn sweep(hub: &Arc<Hub>) {
-    for record in record::all(&hub.dir) {
+    let all = record::all(&hub.dir);
+    super::delegate::sweep(hub, &all);
+    for record in all {
         if let Some(dir) = record::dir(&hub.dir, &record.conversation) {
             // No client is left to finish them.
-            upload::drop_unfinished(&dir, 0);
+            crate::uploads::drop_unfinished(&dir, 0);
         }
         let left = record::dir(&hub.dir, &record.conversation)
             .is_some_and(|d| d.join("engine.pid").is_file() || journal::exists(&d));

@@ -214,7 +214,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/');
+      context.go('/agents');
     }
   }
 
@@ -396,7 +396,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
         );
         actions = [
           FilledButton(
-            onPressed: () => context.go('/crew'),
+            onPressed: () => context.go('/agents/crew'),
             child: Text(l.mobile_crew_invite_join_open_crew),
           ),
         ];
@@ -404,7 +404,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
         body = Text(l.mobile_crew_invite_join_already_body);
         actions = [
           FilledButton(
-            onPressed: () => context.go('/crew'),
+            onPressed: () => context.go('/agents/crew'),
             child: Text(l.mobile_crew_invite_join_open_server),
           ),
           _ghost(l.common_action_close, _close),

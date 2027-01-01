@@ -109,6 +109,10 @@ export const SCENES = {
 		],
 		world: [...sea],
 	},
+	"no-computer": {
+		subject: [fill(box(8, 10, 48, 32, 4)), line("M2 50h60"), accent("M18 20h12M18 27h20"), ...plus],
+		world: [...sea, ...routeIn],
+	},
 	"no-server": {
 		subject: [...rack(ghost), ...plus],
 		world: [...sea, ...routeIn],
@@ -258,15 +262,6 @@ export const SCENES = {
 	},
 	"no-output": {
 		subject: [...windowFrame, ["badge", "M27 29l14 9-14 9z"]],
-		world: [...sea],
-	},
-	"no-ports": {
-		subject: [
-			fill(box(36, 14, 24, 36, 6)),
-			line("M44 26v4m8-4v4M44 38h8"),
-			fill(box(8, 24, 14, 16, 4)),
-			line("M22 28h7m-7 8h7M8 32H1"),
-		],
 		world: [...sea],
 	},
 

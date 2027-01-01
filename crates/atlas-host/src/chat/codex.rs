@@ -8,11 +8,15 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod side;
+
+use side::Side;
+
 use super::adapter::{Adapter, Capabilities};
 use super::aside::{Asked, Told};
 use super::driver::{
-    Answer, Ask, BYPASS, Driver, Ended, MANUAL, Message, ModelInfo, Options, Out, Outcome, Outs,
-    Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
+    Answer, Ask, BYPASS, Driver, Ended, Held, MANUAL, Message, ModelInfo, Options, Out, Outcome,
+    Outs, Setting, Unsupported, delta, diff_counts, kept, message, notice, num, pictures, text,
     tool_ended, tool_started, write,
 };
 use super::menu;
@@ -20,7 +24,7 @@ use super::servers;
 use super::trust::{self, Source};
 use crate::engine_events::PlanItem;
 use crate::engine_events::codex_reset;
-use crate::engine_events::{FileDelta, FileOp, RunEvent};
+use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent, brief};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Codex {
@@ -43,6 +47,8 @@ pub(crate) struct Codex {
     requests: u64,
     /// What each open request of ours was: its method and the client id of its message.
     sent: HashMap<u64, (String, Option<String>)>,
+    #[serde(default)]
+    given: Held,
     #[serde(skip)]
     calls: HashMap<String, (String, Value, Instant)>,
     #[serde(skip)]
@@ -57,20 +63,20 @@ pub(crate) struct Codex {
     talked: bool,
     #[serde(default)]
     side: Side,
+    /// The helpers codex said it has, by their thread: what of theirs is shown under them.
+    #[serde(default)]
+    helpers: HashMap<String, Helper>,
+    /// A prober: no thread is started, which would start the person's MCP servers.
+    #[serde(skip)]
+    asking: bool,
 }
 
-/// The side question: codex has none of its own, so it is a turn of a thread that is forked for it, reads only and is
-/// not kept. `thread` stays after the answer, so what codex still says of it is not taken for the chat's.
-#[derive(Default, Serialize, Deserialize)]
-struct Side {
-    asked: Option<Asked>,
-    thread: Option<String>,
-    turn: Option<String>,
-    said: String,
+#[derive(Serialize, Deserialize)]
+struct Helper {
+    name: String,
+    brief: Option<String>,
+    state: ItemState,
 }
-
-const ASIDE: &str = "This is a side question about the conversation so far. Answer it in a few sentences from what you \
-already know. Do not run commands, call tools or change anything.";
 
 pub(crate) struct CodexAdapter;
 
@@ -104,6 +110,7 @@ impl Adapter for CodexAdapter {
             modes: true,
             terminal: true,
             aside: true,
+            helpers: Default::default(),
         }
     }
 
@@ -117,6 +124,12 @@ impl Adapter for CodexAdapter {
 
     fn probe_args(&self) -> Vec<String> {
         vec!["app-server".into()]
+    }
+
+    fn prober(&self, folder: PathBuf) -> Box<dyn Driver> {
+        let mut asks = Codex::new(folder, None);
+        asks.asking = true;
+        Box::new(asks)
     }
 }
 
@@ -180,92 +193,6 @@ impl Codex {
             out,
             json!({"id": self.requests, "method": method, "params": params}),
         );
-    }
-
-    /// The thread the side question is asked in: the chat's as it stands, else, with nothing said yet, an empty one.
-    fn open_side(&mut self, out: &mut Outs) {
-        let Some(asked) = &self.side.asked else {
-            return;
-        };
-        let id = Some(asked.id.clone());
-        if self.talked {
-            let params = json!({"threadId": self.thread, "ephemeral": true, "excludeTurns": true,
-                                "developerInstructions": ASIDE});
-            self.request_as("aside/thread", out, "thread/fork", id, params);
-        } else {
-            let params =
-                json!({"cwd": self.cwd, "ephemeral": true, "developerInstructions": ASIDE});
-            self.request_as("aside/thread", out, "thread/start", id, params);
-        }
-    }
-
-    /// An answer to what the side question asked of codex; one that was withdrawn meanwhile starts nothing.
-    fn side_opened(&mut self, name: &str, id: Option<&str>, r: &Value, out: &mut Outs) {
-        let Some(asked) = self
-            .side
-            .asked
-            .as_ref()
-            .filter(|a| Some(a.id.as_str()) == id)
-        else {
-            return;
-        };
-        if name == "aside/turn" {
-            self.side.turn = r["turn"]["id"].as_str().map(Into::into);
-            return;
-        }
-        let words = asked.words().into_owned();
-        let thread = text(&r["thread"]["id"]).to_string();
-        let mut params = json!({
-            "threadId": thread, "input": [{"type": "text", "text": words}],
-            "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly"},
-        });
-        for (key, chosen) in [
-            ("model", &self.options.model),
-            ("effort", &self.options.effort),
-        ] {
-            if let Some(value) = chosen {
-                params[key] = value.clone().into();
-            }
-        }
-        self.side.thread = Some(thread);
-        let id = id.map(Into::into);
-        self.request_as("aside/turn", out, "turn/start", id, params);
-    }
-
-    fn side_ends(&mut self, told: Told, out: &mut Outs) {
-        self.side.turn = None;
-        self.side.said.clear();
-        if let Some(asked) = self.side.asked.take() {
-            out.push_back(Out::Aside(asked.id, told));
-        }
-    }
-
-    /// What codex says of the side question's thread.
-    fn side_line(&mut self, method: &str, p: &Value, out: &mut Outs) {
-        let Some(asked) = &self.side.asked else {
-            return;
-        };
-        match method {
-            "item/agentMessage/delta" => {
-                let more = Told::More(text(&p["delta"]).into());
-                out.push_back(Out::Aside(asked.id.clone(), more));
-            }
-            "item/completed" if p["item"]["type"] == "agentMessage" => {
-                self.side.said = text(&p["item"]["text"]).into();
-            }
-            "turn/completed" => {
-                let turn = &p["turn"];
-                let told = match text(&turn["status"]) {
-                    "completed" => Told::Done(std::mem::take(&mut self.side.said)),
-                    "interrupted" => Told::Stopped,
-                    _ => Told::Failed(text(&turn["error"]["message"]).into()),
-                };
-                self.side_ends(told, out);
-                let params = json!({"threadId": self.side.thread});
-                self.request(out, "thread/unsubscribe", None, params);
-            }
-            _ => {}
-        }
     }
 
     fn input(&self, m: &Message) -> Value {
@@ -346,6 +273,7 @@ impl Codex {
         if v["error"].is_object() {
             let why = text(&v["error"]["message"]).to_string();
             match method.as_str() {
+                "config/read" => self.request(out, "model/list", None, json!({})),
                 // A codex from before it, or a skill it cannot read: the chat goes on without the list.
                 "skills/list" | "mcpServerStatus/list" | "thread/unsubscribe" => {}
                 "aside/thread" | "aside/turn" => {
@@ -356,6 +284,7 @@ impl Codex {
                 }
                 "turn/steer" | "model/list" | "turn/interrupt" => {
                     if method == "turn/steer" {
+                        self.given.take(|id, _| Some(id) == client.as_deref());
                         out.extend(client.map(Out::Refused));
                     }
                     notice(out, "option_failed", &[("why", &why)]);
@@ -368,6 +297,10 @@ impl Codex {
         match method.as_str() {
             "initialize" => {
                 write(out, json!({"method": "initialized"}));
+                if self.asking {
+                    self.list_skills(out);
+                    return self.request(out, "config/read", None, json!({"cwd": self.cwd}));
+                }
                 match self.resume.clone() {
                     Some(id) => self.request(
                         out,
@@ -403,6 +336,16 @@ impl Codex {
                 // After the message: it starts what is not running yet, and nobody waits for it.
                 self.list_servers(out);
             }
+            "config/read" => {
+                let c = &r["config"];
+                let said = |k: &str| c[k].as_str().map(String::from);
+                (self.options.model, self.options.effort) =
+                    (said("model"), said("model_reasoning_effort"));
+                let open =
+                    c["approval_policy"] == "never" && c["sandbox_mode"] == "danger-full-access";
+                self.options.mode = Some(if open { BYPASS } else { MANUAL }.into());
+                self.request(out, "model/list", None, json!({}));
+            }
             "model/list" => self.models(r, out),
             "skills/list" => self.offers(r, out),
             "mcpServerStatus/list" => {
@@ -417,7 +360,6 @@ impl Codex {
                     self.interrupt(out);
                 }
             }
-            "turn/steer" => out.extend(client.map(Out::Read)),
             "aside/thread" | "aside/turn" => {
                 self.side_opened(&method, client.as_deref(), r, out);
             }
@@ -452,6 +394,7 @@ impl Codex {
             .filter(|m| m["hidden"] != true)
             .map(|m| ModelInfo {
                 resolved: None,
+                roles: Vec::new(),
                 id: text(&m["model"]).into(),
                 label: text(&m["displayName"]).into(),
                 efforts: m["supportedReasoningEfforts"]
@@ -463,6 +406,23 @@ impl Codex {
                     .collect(),
             })
             .collect();
+        if self.asking {
+            // What its settings leave open is its own default.
+            let list = || r["data"].as_array().into_iter().flatten();
+            let runs = match &self.options.model {
+                Some(model) => list().find(|m| m["model"] == model.as_str()),
+                None => list().find(|m| m["isDefault"] == true),
+            };
+            if let Some(runs) = runs {
+                let said = |k: &str| runs[k].as_str().map(String::from);
+                self.options.model = said("model");
+                self.options.effort = self
+                    .options
+                    .effort
+                    .take()
+                    .or(said("defaultReasoningEffort"));
+            }
+        }
         out.push_back(Out::Options);
     }
 
@@ -483,6 +443,19 @@ impl Codex {
                 json!({"title": p["reason"], "input": call.map(|c| c.1.clone()),
                        "call_id": p["itemId"]}),
             ),
+            // Before an MCP tool, in a mode that asks. The other elicitations are forms this client cannot draw.
+            "mcpServer/elicitation/request"
+                if p["_meta"]["codex_approval_kind"] == "mcp_tool_call" =>
+            {
+                (
+                    false,
+                    p["_meta"]["tool_name"]
+                        .as_str()
+                        .unwrap_or("mcp")
+                        .to_string(),
+                    json!({"title": p["message"], "input": p["_meta"]["tool_params"]}),
+                )
+            }
             "item/tool/requestUserInput" => (
                 true,
                 "request_user_input".to_string(),
@@ -512,8 +485,92 @@ impl Codex {
         }
     }
 
-    fn item_started(&mut self, item: &Value, out: &mut Outs) {
-        self.flush(false, out);
+    /// One event for each change of a helper; one that is over stays as it ended.
+    fn helper(&mut self, thread: &str, state: ItemState, result: Option<&str>, out: &mut Outs) {
+        let Some(h) = self.helpers.get_mut(thread) else {
+            return;
+        };
+        if h.state == state || (state == ItemState::Cancelled && h.state == ItemState::Done) {
+            return;
+        }
+        h.state = state;
+        out.push_back(Out::Event(RunEvent::Child {
+            id: thread.into(),
+            parent: None,
+            kind: ChildKind::Subagent,
+            name: h.name.clone(),
+            title: None,
+            brief: h.brief.clone(),
+            agent: None,
+            task: None,
+            state,
+            result: result.map(Into::into),
+        }));
+    }
+
+    fn hire(&mut self, thread: &str, name: &str, brief: Option<String>) {
+        self.helpers.entry(thread.into()).or_insert_with(|| Helper {
+            name: name.into(),
+            brief,
+            // Nothing was told yet: the first state is a change.
+            state: ItemState::Unknown,
+        });
+    }
+
+    /// `collabAgentToolCall` and `subAgentActivity`, the two items that say codex's helpers.
+    fn collab(&mut self, item: &Value, out: &mut Outs) {
+        if item["type"] == "subAgentActivity" {
+            let thread = text(&item["agentThreadId"]);
+            let path = text(&item["agentPath"]);
+            self.hire(thread, path.rsplit('/').next().unwrap_or(path), None);
+            let state = match text(&item["kind"]) {
+                "completed" => ItemState::Done,
+                "interrupted" => ItemState::Cancelled,
+                _ => ItemState::Running,
+            };
+            return self.helper(thread, state, None, out);
+        }
+        if item["tool"] == "spawnAgent" {
+            for thread in item["receiverThreadIds"].as_array().into_iter().flatten() {
+                let name = format!("helper {}", self.helpers.len() + 1);
+                let prompt = item["prompt"].as_str().and_then(brief);
+                self.hire(text(thread), &name, prompt);
+            }
+        }
+        for (thread, at) in item["agentsStates"].as_object().into_iter().flatten() {
+            let state = match text(&at["status"]) {
+                "pendingInit" | "running" => ItemState::Running,
+                "completed" => ItemState::Done,
+                "interrupted" | "shutdown" => ItemState::Cancelled,
+                _ => ItemState::Failed,
+            };
+            self.helper(thread, state, at["message"].as_str(), out);
+        }
+    }
+
+    /// What codex says of a helper's own thread: its calls and words go under it, and nothing else of it is the
+    /// conversation's (its turn ending least of all).
+    fn helper_line(&mut self, thread: &str, method: &str, item: &Value, out: &mut Outs) {
+        match method {
+            "item/started" => self.item_started(item, Some(thread), out),
+            "item/completed" if item["type"] == "agentMessage" => {
+                out.push_back(Out::Event(RunEvent::Message {
+                    id: text(&item["id"]).into(),
+                    text: text(&item["text"]).into(),
+                    truncated: false,
+                    last: false,
+                    parent: Some(thread.into()),
+                }));
+            }
+            "item/completed" => self.item_completed(item, Some(thread), out),
+            _ => {}
+        }
+    }
+
+    fn item_started(&mut self, item: &Value, parent: Option<&str>, out: &mut Outs) {
+        if parent.is_none() {
+            self.flush(false, out);
+        }
         let id = text(&item["id"]);
         let (tool, input) = match text(&item["type"]) {
             "commandExecution" => ("shell".into(), json!({"command": item["command"]})),
@@ -526,7 +583,16 @@ impl Codex {
                 item["arguments"].clone(),
             ),
             "webSearch" => ("web_search".into(), json!({"query": item["query"]})),
-            "reasoning" => {
+            // A message given to the turn reaches the model here, and not with the answer to `turn/steer`. A codex that
+            // does not name it still says its words.
+            "userMessage" if parent.is_none() => {
+                let (named, said) = (item["clientId"].as_str(), text(&item["content"][0]["text"]));
+                let read = self
+                    .given
+                    .take(|id, words| named.map_or(words == said, |n| n == id));
+                return out.extend(read.map(Out::Read));
+            }
+            "reasoning" if parent.is_none() => {
                 self.thinking.insert(id.into(), Instant::now());
                 out.push_back(Out::Event(RunEvent::Reasoning {
                     id: id.into(),
@@ -539,13 +605,14 @@ impl Codex {
             "contextCompaction" => return notice(out, "compaction", &[]),
             _ => return,
         };
-        tool_started(out, id, &tool, &input, None);
+        tool_started(out, id, &tool, &input, parent);
         self.calls.insert(id.into(), (tool, input, Instant::now()));
     }
 
-    fn item_completed(&mut self, item: &Value, out: &mut Outs) {
+    fn item_completed(&mut self, item: &Value, parent: Option<&str>, out: &mut Outs) {
         let id = text(&item["id"]);
         match text(&item["type"]) {
+            "collabAgentToolCall" | "subAgentActivity" => self.collab(item, out),
             "agentMessage" => {
                 self.flush(false, out);
                 let body = text(&item["text"]).to_string();
@@ -554,7 +621,7 @@ impl Codex {
                     None => self.held = Some((id.into(), body)),
                 }
             }
-            "reasoning" => out.push_back(Out::Event(RunEvent::Reasoning {
+            "reasoning" if parent.is_none() => out.push_back(Out::Event(RunEvent::Reasoning {
                 id: id.into(),
                 done: true,
                 ms: self
@@ -586,7 +653,7 @@ impl Codex {
                         duration_ms: item["durationMs"]
                             .as_u64()
                             .or(Some(at.elapsed().as_millis() as u64)),
-                        parent: None,
+                        parent,
                         files,
                         pictures: seen,
                     },
@@ -695,9 +762,15 @@ impl Driver for Codex {
         if p["threadId"].is_string() && p["threadId"].as_str() == self.side.thread.as_deref() {
             return self.side_line(method, p, out);
         }
+        if let Some(thread) = p["threadId"]
+            .as_str()
+            .filter(|t| self.helpers.contains_key(*t))
+        {
+            return self.helper_line(thread, method, &p["item"], out);
+        }
         match method {
-            "item/started" => self.item_started(&p["item"], out),
-            "item/completed" => self.item_completed(&p["item"], out),
+            "item/started" => self.item_started(&p["item"], None, out),
+            "item/completed" => self.item_completed(&p["item"], None, out),
             "item/agentMessage/delta" => out.push_back(Out::Delta {
                 id: text(&p["itemId"]).into(),
                 text: text(&p["delta"]).into(),
@@ -759,7 +832,9 @@ impl Driver for Codex {
 
     fn steer(&mut self, m: &Message, out: &mut Outs) -> Result<(), Unsupported> {
         let turn = self.turn.clone().ok_or(Unsupported)?;
-        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": self.input(m),
+        let input = self.input(m);
+        self.given.add(&m.client_id, text(&input[0]["text"]).into());
+        let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": input,
                             "clientUserMessageId": m.client_id});
         self.request(out, "turn/steer", Some(m.client_id.clone()), params);
         Ok(())
@@ -796,7 +871,15 @@ impl Driver for Codex {
     }
 
     fn answer(&mut self, ask: &Ask, answer: &Answer, out: &mut Outs) {
-        let result = if ask.question {
+        let result = if ask.raw["method"] == "mcpServer/elicitation/request" {
+            let yes = !answer.cancel && answer.allow == Some(true);
+            let mut result =
+                json!({"action": if yes { "accept" } else { "decline" }, "content": {}});
+            if yes && answer.always {
+                result["_meta"] = json!({"persist": "session"});
+            }
+            result
+        } else if ask.question {
             let answers: serde_json::Map<_, _> = answer
                 .answers
                 .iter()
@@ -834,6 +917,10 @@ impl Driver for Codex {
 
     fn options(&self) -> &Options {
         &self.options
+    }
+
+    fn told(&self) -> bool {
+        !self.options.models.is_empty() && self.sent.is_empty()
     }
 
     fn expect(&mut self, commands: Vec<menu::CommandInfo>) {

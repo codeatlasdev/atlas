@@ -6,8 +6,8 @@
  *
  * The crewmate is on stage from the first frame and speaks in its own voice. An answer is read at once (`understand.ts`,
  * the face nods and the draft fills), then the crew server's engine may answer for the crewmate (`crew_recruit_turn`,
- * `recruitTurn.ts`): its words replace the next canned question. No cap, an engine that cannot speak, a failure or a
- * wait over `turnMs` leave the canned reaction and question: the engine never blocks the conversation.
+ * `recruitTurn.ts`): its words are said as its reaction, and the step's own question follows. No cap, an engine that cannot speak, a
+ * failure or a wait over `turnMs` leave the canned reaction: the engine never blocks the conversation.
  *
  * Every question that can fail (a project the crew server cannot open) fails INLINE: the question stays on screen
  * and answerable. The pure parts (question order, role text, look kits, names) are in crewSetup.ts.
@@ -407,8 +407,7 @@ export class RecruitFlow {
 		});
 	}
 
-	/** `say`: the crewmate's own words (the engine's), shown instead of the canned question text. */
-	private async ask(step: RecruitStep, say?: string): Promise<void> {
+	private async ask(step: RecruitStep): Promise<void> {
 		this.step = step;
 		this.question = null;
 		this.typing = true;
@@ -417,7 +416,7 @@ export class RecruitFlow {
 		this.typing = false;
 		if (step === "look") this.looks = lookChoices(this.faceSeed, this.draft.roleKey, this.lookRound);
 		const q = this.buildQuestion(step);
-		this.question = say ? { ...q, text: say } : q;
+		this.question = q;
 		if (step === "project") {
 			this.inputError = this.projectHint;
 			this.projectHint = "";
@@ -492,7 +491,7 @@ export class RecruitFlow {
 
 	/**
 	 * What the crewmate says after an answer to `asked`, then the question for `next`: the engine's words when the server
-	 * lets it speak and it does in time, else a canned reaction and the canned question.
+	 * lets it speak and it does in time, else a canned reaction.
 	 */
 	private async reply(asked: RecruitStep, next: RecruitStep): Promise<void> {
 		this.step = next;
@@ -508,9 +507,7 @@ export class RecruitFlow {
 		}
 		this.takeTurn(turn);
 		const step = next === asked ? asked : this.nextAfter(asked);
-		// The engine asks for the job and the name in its own words; the project and the look are picked on the screen
-		// and it is told never to ask for them, so there its words are its reaction and the screen's question follows.
-		if (step === "role" || step === "name") return this.ask(step, turn.say);
+		// The engine's words are its reaction; the question on screen is always the step's own.
 		this.messages.push({ kind: "crewmate", text: turn.say });
 		await this.ask(step);
 	}

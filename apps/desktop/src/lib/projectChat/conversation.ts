@@ -3,13 +3,15 @@
  * `chat_peek` pushes. Opening reads hostd's record only; nothing is polled and nothing is sent twice. Plain TypeScript:
  * `onchange` tells the view, and `call` is the host, so tests drive it with recorded wire shapes.
  */
+import { HelperWords } from "./helperWords.ts";
 import { applyPeek } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
 import type { Attachment } from "#lib/chat/draft.ts";
-import type { Queued } from "#lib/chat/queue.ts";
+import { changesOf, type Queued } from "#lib/chat/queue.ts";
 import type { TurnInput } from "#lib/chat/view.ts";
 import { parsePeek } from "#lib/chat/wire.ts";
 import { placed, type Aside } from "./aside.ts";
+import type { Profile, View } from "./opened.ts";
 import { keepCopy, readCopy } from "./cache.ts";
 import type { Menu } from "./chatMenu.svelte.ts";
 import {
@@ -34,22 +36,6 @@ import {
 	type Words,
 } from "./thread.ts";
 
-interface View {
-	conversation: string;
-	agent: string;
-	cwd: string;
-	session_id?: string | null;
-	running: boolean;
-	released: boolean;
-	capabilities: Capabilities;
-	options: Options;
-	queue: { items: WireMessage[]; paused: boolean };
-	draft: WireMessage | null;
-	asks: Ask[];
-	/** An older hostd has none. */
-	asides?: Aside[];
-}
-
 /** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
 export const QUIET_MS = 15_000;
 
@@ -69,12 +55,18 @@ export class Conversation extends ConversationThread {
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
 	draft: WireMessage | null = null;
+	profile: Profile = {};
+	/** The conversation that started this one as its helper. */
+	parent: string | undefined;
 	/** The questions asked beside the turn. */
 	asides: Aside[] = [];
 	turns: TurnData[] = [];
 
+	readonly helpers: HelperWords;
 	#outbox: Outbox;
 	#syncing: Raw[] | undefined;
+	/** Said into the running turn, and not in hostd's hands yet. */
+	#steering = new Map<string, string>();
 	/** What the folder has to be trusted for, while a message waits on it. */
 	#trust: { digest: string; dir: string; card: NonNullable<TurnInput["trust"]> } | undefined;
 	#trusting = false;
@@ -82,6 +74,8 @@ export class Conversation extends ConversationThread {
 	#rereadOf = new Set<string>();
 	/** The last message on its way: they reach hostd one at a time, in the order they were said. */
 	#line: Promise<unknown> = Promise.resolve();
+	/** Where the queued message that is being rewritten was: what is sent next takes its place. */
+	#place: number | undefined;
 	/** Moves with every draft and send: a slow draft never lands after a newer one. */
 	#draftTurn = 0;
 	/** Withdraws the pending look at the record. */
@@ -98,10 +92,31 @@ export class Conversation extends ConversationThread {
 	) {
 		super(words);
 		this.#outbox = new Outbox(id, call, store, pause);
+		this.helpers = new HelperWords(this, this.#outbox, (e) => words.offline(e));
 	}
 
 	protected taken(id: string) {
+		this.#steering.delete(id);
 		this.#outbox.remove(id);
+	}
+
+	/** Every message the agent has not read, in the order it will: from the key press on, none is out of sight. */
+	get waiting(): Queued[] {
+		const mine = (id: string) => this.queue.some((q) => q.id === id);
+		const steering = [...this.#steering].filter(([id]) => !mine(id));
+		const sending = [...this.#outbox.unsent].filter(
+			([id, u]) => u.hidden && !this.inputs.has(id) && !mine(id),
+		);
+		return [
+			...this.queue.filter((q) => q.going),
+			...steering.map(([id, text]) => ({ id, text, going: "turn" as const })),
+			...this.queue.filter((q) => !q.going),
+			...sending.map(([id, u]) => ({
+				id,
+				text: u.message.text,
+				going: "host" as const,
+			})),
+		];
 	}
 
 	protected lost(message: string, after: number) {
@@ -123,7 +138,10 @@ export class Conversation extends ConversationThread {
 		this.#syncing = [];
 		try {
 			// Just updated: hostd answers once the old one has let go.
-			const view = await this.#outbox.ask<View>("chat_open", { conversation: this.id, peek: !take });
+			const view = await this.#outbox.ask<View>("chat_open", {
+				conversation: this.id,
+				peek: !take,
+			});
 			this.offline = false;
 			this.error = undefined;
 			this.#view(view);
@@ -151,6 +169,8 @@ export class Conversation extends ConversationThread {
 		this.released = v.released;
 		this.draft = v.draft;
 		this.asides = v.asides ?? [];
+		this.profile = v.profile ?? {};
+		this.parent = v.parent?.startsWith("chat:") ? v.parent.slice(5) : undefined;
 		this.applyQueue(v.queue);
 		this.asks.clear();
 		for (const ask of v.asks) this.asks.set(ask.id, ask);
@@ -239,17 +259,27 @@ export class Conversation extends ConversationThread {
 		const card = this.#trust?.card;
 		for (const [id, held] of this.#outbox.unsent)
 			if (!this.inputs.has(id)) {
-				if (!held.hidden) this.turns.push({ input: this.#outbox.bubble(id, held, card), turn: undefined });
+				if (!held.hidden)
+					this.turns.push({
+						input: this.#outbox.bubble(id, held, card),
+						turn: undefined,
+					});
 			} else if (held.waiting && card) {
 				// A Retry refused for trust: the card stands on the turn that is already there.
 				const at = this.turns.findIndex((t) => t.input.id === id);
-				this.turns[at] = { ...this.turns[at]!, input: { ...this.turns[at]!.input, trust: card } };
+				this.turns[at] = {
+					...this.turns[at]!,
+					input: { ...this.turns[at]!.input, trust: card },
+				};
 			}
 		// One card says it: the newest message that waits carries it.
 		const lowest = this.turns.findLastIndex((t) => t.input.trust);
 		for (let i = 0; i < lowest; i++)
 			if (this.turns[i]!.input.trust)
-				this.turns[i] = { ...this.turns[i]!, input: { ...this.turns[i]!.input, trustBelow: true } };
+				this.turns[i] = {
+					...this.turns[i]!,
+					input: { ...this.turns[i]!.input, trustBelow: true },
+				};
 		this.onchange();
 	}
 
@@ -273,11 +303,13 @@ export class Conversation extends ConversationThread {
 
 	/** Send, or queue while a turn runs. `clientId`: the same message again, which hostd takes once. */
 	async send(text: string, images: Attachment[] = [], clientId = crypto.randomUUID()): Promise<void> {
-		await this.#send({ client_id: clientId, text, images: images.map(toImage) });
+		const place = this.#place;
+		this.#place = undefined;
+		await this.#send({ client_id: clientId, text, images: images.map(toImage) }, place);
 	}
 
 	/** `false`: the folder has to be trusted first. */
-	async #send(message: WireMessage): Promise<boolean> {
+	async #send(message: WireMessage, place?: number): Promise<boolean> {
 		const id = message.client_id;
 		const busy = this.running !== undefined || this.queue.length > 0;
 		this.#draftTurn++;
@@ -286,6 +318,7 @@ export class Conversation extends ConversationThread {
 			at: this.#outbox.unsent.get(id)?.at ?? Date.now(),
 			state: "sending",
 			...(busy && !this.#outbox.unsent.has(id) ? { hidden: true } : {}),
+			...(place === undefined ? {} : { place }),
 		};
 		this.#outbox.add(id, held);
 		this.#publish();
@@ -301,13 +334,15 @@ export class Conversation extends ConversationThread {
 			await this.#outbox.unshelve(message);
 			if (this.released) await this.call("chat_open", { conversation: this.id });
 			this.released = false;
-			const r = await this.#outbox.withPictures<{ state: string; queued?: boolean }>(
-				"chat_send",
-				{ client_id: id, text: message.text },
-				message.images,
-			);
+			const r = await this.#outbox.withPictures<{
+				state: string;
+				queued?: boolean;
+			}>("chat_send", { client_id: id, text: message.text }, message.images);
 			this.error = undefined;
 			this.#outbox.uploaded(message.images);
+			const { place } = held;
+			if (r.queued && place !== undefined && place < this.queue.filter((q) => q.id !== id).length)
+				await this.#do("chat_queue", { op: { do: "move", client_id: id, to: place } });
 			// Its line may have arrived first; then hostd's copy is the one on screen.
 			if (this.#outbox.unsent.get(id) !== held) {
 				if (this.inputs.get(id)?.sent?.state === "sending") this.said(id, r.state);
@@ -377,7 +412,11 @@ export class Conversation extends ConversationThread {
 		this.#trusting = true;
 		try {
 			try {
-				await this.#outbox.ask("chat_trust", { dir: trust.dir, agent: this.agent, digest: trust.digest });
+				await this.#outbox.ask("chat_trust", {
+					dir: trust.dir,
+					agent: this.agent,
+					digest: trust.digest,
+				});
 			} catch (e) {
 				// What it would run changed since it was shown: the first send shows the new list.
 				if ((e as { code?: string }).code !== "chat.folder_not_trusted") {
@@ -403,22 +442,58 @@ export class Conversation extends ConversationThread {
 			(sent && {
 				client_id: turn,
 				text: sent.text,
-				images: (sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
+				images: (sent.images ?? []).map((p) => ({
+					mime: p.mime,
+					hash: p.hash!,
+				})),
 			});
 		if (!message) return;
 		if (this.unconfirmed.has(turn)) message = { ...message, client_id: crypto.randomUUID() };
 		await this.#send(message);
 	}
 
-	/** The message of a turn that failed, said again as a new one: hostd takes an id only once. */
+	/**
+	 * The message of a turn that failed, with what was said while it ran, again as a new one: hostd takes an id only
+	 * once.
+	 */
 	async again(turn: string): Promise<void> {
-		const sent = this.inputs.get(turn)?.sent;
-		if (!sent) return;
-		const images = await this.attachments(
-			(sent.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! })),
-		).catch((e) => void this.#failed(e));
+		const first = this.inputs.get(turn)?.sent;
+		if (!first) return;
+		const later = this.thread.turns.find((t) => t.id === turn)?.items.filter((i) => i.kind === "said") ?? [];
+		const all = [first, ...later];
+		const sent = {
+			text: all.map((s) => s.text).join("\n\n"),
+			images: all.flatMap((s) => s.images ?? []),
+		};
+		const images = await this.attachments(sent.images.map((p) => ({ mime: p.mime, hash: p.hash! }))).catch(
+			(e) => void this.#failed(e),
+		);
 		if (!images) return this.#publish();
 		await this.send(sent.text, images);
+	}
+
+	/**
+	 * A message that did not go, back to be changed. One that never reached hostd leaves the thread for the box; one the
+	 * thread already has stays there as it was.
+	 */
+	async takeBack(turn: string): Promise<{ text: string; images: Attachment[] } | undefined> {
+		const held = this.#outbox.unsent.get(turn)?.message;
+		const sent = this.inputs.get(turn)?.sent;
+		if (!held && !sent) return;
+		try {
+			if (held) await this.#outbox.unshelve(held);
+			const images = held
+				? (held.images ?? [])
+				: (sent!.images ?? []).map((p) => ({ mime: p.mime, hash: p.hash! }));
+			const back = { text: (held ?? sent!).text, images: await this.attachments(images) };
+			this.#outbox.remove(turn);
+			this.error = undefined;
+			return back;
+		} catch (e) {
+			this.#failed(e);
+		} finally {
+			this.#publish();
+		}
 	}
 
 	/** The person stays in the chat: hostd stops a release that waits for the turn. */
@@ -434,9 +509,13 @@ export class Conversation extends ConversationThread {
 	}
 
 	async stop(): Promise<void> {
-		if (this.running) this.patch(this.running, { stopping: true });
+		const turn = this.running;
+		if (turn) this.patch(turn, { stopping: true });
 		this.#publish();
-		await this.#do("chat_stop");
+		if ((await this.#do("chat_stop")) !== undefined || !turn) return;
+		// It did not arrive: the turn goes on, and Stop is there to be pressed again.
+		this.patch(turn, { stopping: false });
+		this.#publish();
 	}
 
 	async allow(req: string, allow: boolean, always = false): Promise<void> {
@@ -455,7 +534,11 @@ export class Conversation extends ConversationThread {
 	async reply(ask: string, answers: Record<string, string[]>): Promise<void> {
 		this.answers.set(ask, answers);
 		try {
-			await this.#outbox.ask("chat_answer", { conversation: this.id, ask, answer: { answers } });
+			await this.#outbox.ask("chat_answer", {
+				conversation: this.id,
+				ask,
+				answer: { answers },
+			});
 			this.error = undefined;
 		} catch (e) {
 			this.answers.delete(ask);
@@ -494,29 +577,19 @@ export class Conversation extends ConversationThread {
 	}
 
 	/** What the queue cards changed, one hostd operation per change. */
-	async requeue(next: Queued[]): Promise<void> {
-		const held = this.queue;
-		for (const q of held)
-			if (!next.some((n) => n.id === q.id))
-				await this.#do("chat_queue", { op: { do: "remove", client_id: q.id } });
-		const order = held.filter((q) => next.some((n) => n.id === q.id)).map((q) => q.id);
-		for (const [to, n] of next.entries()) {
-			const was = held.find((q) => q.id === n.id);
-			if (was && was.text !== n.text)
-				await this.#do("chat_queue", { op: { do: "edit", client_id: n.id, text: n.text } });
-			if (order[to] !== n.id) {
-				order.splice(order.indexOf(n.id), 1);
-				order.splice(to, 0, n.id);
-				await this.#do("chat_queue", { op: { do: "move", client_id: n.id, to } });
-			}
-		}
+	async requeue(wanted: Queued[]): Promise<void> {
+		for (const op of changesOf(this.queue, wanted)) await this.#do("chat_queue", { op });
 	}
 
 	/** A queued message back to be rewritten: its pictures first, and only then is hostd's copy removed. */
 	async takeQueued(q: Queued): Promise<Attachment[]> {
 		const images = await this.attachments(this.queuedImages.get(q.id) ?? []);
+		const place = this.queue.findIndex((x) => x.id === q.id);
 		try {
-			await this.#outbox.ask("chat_queue", { conversation: this.id, op: { do: "remove", client_id: q.id } });
+			await this.#outbox.ask("chat_queue", {
+				conversation: this.id,
+				op: { do: "remove", client_id: q.id },
+			});
 		} catch (e) {
 			this.#failed(e);
 			// hostd may have removed it: the words are kept here, under an id it will take again.
@@ -533,6 +606,7 @@ export class Conversation extends ConversationThread {
 			this.#publish();
 			throw e;
 		}
+		if (place >= 0) this.#place = Math.min(place, this.#place ?? place);
 		return images;
 	}
 
@@ -541,7 +615,10 @@ export class Conversation extends ConversationThread {
 		const out = [];
 		for (const [n, i] of images.entries()) {
 			const data = i.data ?? (await this.picture(i.hash!, false)).data;
-			if (!data) throw Object.assign(new Error("a picture is gone"), { code: "chat.picture_gone" });
+			if (!data)
+				throw Object.assign(new Error("a picture is gone"), {
+					code: "chat.picture_gone",
+				});
 			out.push(toAttachment({ mime: i.mime, data }, n));
 		}
 		return out;
@@ -549,12 +626,20 @@ export class Conversation extends ConversationThread {
 
 	/** New words into the running turn. The turn that ended meanwhile takes them as the next message. */
 	async steer(text: string, images: Attachment[] = []): Promise<void> {
-		const message = { client_id: crypto.randomUUID(), text, images: images.map(toImage) };
+		const message = {
+			client_id: crypto.randomUUID(),
+			text,
+			images: images.map(toImage),
+		};
+		this.#place = undefined;
+		this.#steering.set(message.client_id, text);
+		this.#publish();
 		try {
 			await this.#outbox.withPictures("chat_steer", { client_id: message.client_id, text }, message.images);
 			this.error = undefined;
 			this.#outbox.uploaded(message.images);
 		} catch (e) {
+			this.#steering.delete(message.client_id);
 			if (e && typeof e === "object" && "code" in e && e.code === "chat.unsupported")
 				return void (await this.#send(message));
 			this.#failed(e);
@@ -571,12 +656,24 @@ export class Conversation extends ConversationThread {
 	/** Ask beside the turn. A refusal is told on the question itself: nothing of it is the conversation's. */
 	async ask(id: string, question: string, after?: string): Promise<Aside> {
 		const topic = this.asides.find((a) => a.id === after)?.topic ?? id;
-		const mine: Aside = { id, topic, question, answer: "", state: "waiting", asked_ms: Date.now() };
+		const mine: Aside = {
+			id,
+			topic,
+			question,
+			answer: "",
+			state: "waiting",
+			asked_ms: Date.now(),
+		};
 		this.asides = placed(this.asides, mine);
 		this.onchange();
 		let kept: Aside;
 		try {
-			const args = { conversation: this.id, id, question, ...(after ? { after } : {}) };
+			const args = {
+				conversation: this.id,
+				id,
+				question,
+				...(after ? { after } : {}),
+			};
 			kept = (await this.call<{ aside: Aside }>("chat_aside", args)).aside;
 			// A push may have said more by now.
 			const now = this.asides.find((a) => a.id === id);
@@ -603,8 +700,16 @@ export class Conversation extends ConversationThread {
 		this.#publish();
 	}
 
+	/** Throws what hostd refused. */
+	async setProfile(change: Profile): Promise<void> {
+		const args = { conversation: this.id, ...change };
+		this.profile = (await this.call<{ profile: Profile }>("chat_profile", args)).profile;
+		this.onchange();
+	}
+
+	/** `model` empty: what the person set up for that engine. */
 	async switchEngine(agent: string, model: string): Promise<void> {
-		if ((await this.#do("chat_switch", { agent, model })) === undefined) return;
+		if ((await this.#do("chat_switch", { agent, ...(model ? { model } : {}) })) === undefined) return;
 		await this.open();
 	}
 
@@ -616,7 +721,11 @@ export class Conversation extends ConversationThread {
 			const refs = [];
 			for (const i of held) refs.push(await this.#outbox.upload(i));
 			if (turn !== this.#draftTurn) return;
-			await this.call("chat_draft", { conversation: this.id, text, images: refs });
+			await this.call("chat_draft", {
+				conversation: this.id,
+				text,
+				images: refs,
+			});
 		} catch {
 			// The app's own copy of the draft holds it.
 		}
@@ -630,7 +739,11 @@ export class Conversation extends ConversationThread {
 		const draft = this.draft;
 		if (!draft || !(await this.#outbox.holds(draft))) return draft;
 		this.draft = null;
-		await this.call("chat_draft", { conversation: this.id, text: "", images: [] }).catch(() => {});
+		await this.call("chat_draft", {
+			conversation: this.id,
+			text: "",
+			images: [],
+		}).catch(() => {});
 		return null;
 	}
 
@@ -646,7 +759,11 @@ export class Conversation extends ConversationThread {
 
 	/** Hand the session to a terminal. `running`: what happens to the turn that runs. */
 	async release(running?: "wait" | "stop"): Promise<{ argv: string[]; cwd: string; session_id?: string }> {
-		const r = await this.call<{ argv: string[]; cwd: string; session_id?: string }>("chat_release", {
+		const r = await this.call<{
+			argv: string[];
+			cwd: string;
+			session_id?: string;
+		}>("chat_release", {
 			conversation: this.id,
 			...(running ? { running } : {}),
 		});
@@ -655,7 +772,12 @@ export class Conversation extends ConversationThread {
 	}
 
 	#remember() {
-		keepCopy(this.store, { id: this.id, agent: this.agent, cwd: this.cwd, lines: this.lines });
+		keepCopy(this.store, {
+			id: this.id,
+			agent: this.agent,
+			cwd: this.cwd,
+			lines: this.lines,
+		});
 	}
 
 	#restore() {

@@ -5,6 +5,7 @@
 		"hostd.upgrade_failed",
 		"hostd.remote_unreachable",
 		"hostd.remote_connecting",
+		"hostd.unknown_command",
 		"hostd.upgraded",
 		"hostd.events_dropped",
 		"hostd.older"
@@ -61,7 +62,14 @@
 			"code": "hostd.remote_connecting",
 			"message": "other is still connecting; try again in a few seconds"
 		},
-		"no such file"
+		"no such file",
+		{
+			"args": {
+				"command": "computer_list"
+			},
+			"code": "hostd.unknown_command",
+			"message": "Atlas was updated, but its terminal host is still the old version and does not have this yet. Restart it to finish the update."
+		}
 	],
 	"status": [
 		{

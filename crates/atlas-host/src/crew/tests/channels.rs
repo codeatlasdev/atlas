@@ -976,7 +976,7 @@ async fn a_members_chat_is_held_to_their_role() {
     r.say(11, "/mode Pat bypass").await;
     r.told(11, "operator").await;
     r.say(11, "/mode Pat edits").await;
-    r.told(11, "Accept edits mode").await;
+    r.told(11, "Edits without asking").await;
     r.client.call("shutdown", json!({})).await.ok();
 }
 

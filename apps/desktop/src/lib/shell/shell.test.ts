@@ -126,12 +126,10 @@ test("history skips closed targets and is bounded", () => {
 });
 
 test("edge peek: hot zone, panel hit-test and intent transitions", () => {
-	expect(inHotZone("left", 4, 1000)).toBe(true);
-	expect(inHotZone("left", 20, 1000)).toBe(false);
-	expect(inHotZone("right", 995, 1000)).toBe(true);
-	expect(inPanel("left", 200, 1000, 260)).toBe(true);
-	expect(inPanel("left", 400, 1000, 260)).toBe(false);
-	expect(inPanel("right", 800, 1000, 260)).toBe(true);
+	expect(inHotZone(4)).toBe(true);
+	expect(inHotZone(20)).toBe(false);
+	expect(inPanel(200, 260)).toBe(true);
+	expect(inPanel(400, 260)).toBe(false);
 	expect(peekAction({ open: false }, { t: "move", hot: true, over: false })).toEqual({ do: "schedule-open" });
 	expect(peekAction({ open: false }, { t: "move", hot: false, over: false })).toEqual({ do: "cancel" });
 	expect(peekAction({ open: true }, { t: "move", hot: false, over: true })).toEqual({ do: "cancel" });

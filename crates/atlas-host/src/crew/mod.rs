@@ -201,6 +201,13 @@ pub(crate) async fn handle_coded(
     }
     match cmd {
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
+        HostCmd::CrewmateAttachmentPut {
+            id,
+            upload,
+            seq,
+            data_b64,
+            last,
+        } => t::attachment_put(hub, id, upload, seq, data_b64, last),
         HostCmd::CrewPrsReady {} => match hub.crew.hub_arc() {
             Some(h) => Ok(merge_ready::ready(&h).await),
             None => Err("the server is stopping".into()),
@@ -721,13 +728,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewmateList {} => c::list(hub),
         HostCmd::CrewmateDelete { id } => c::delete(hub, id).await,
 
-        HostCmd::CrewmateAttachmentPut {
-            id,
-            upload,
-            seq,
-            data_b64,
-            last,
-        } => t::attachment_put(hub, id, upload, seq, data_b64, last),
         HostCmd::CrewmateAttachment {
             id,
             task,

@@ -32,15 +32,67 @@ pub(crate) struct AgentMail {
     pub(super) why: Option<&'static str>,
 }
 
+/// Every `why` a message can carry. Each has its sentence in the app and in the CLI: their tests walk this list, as the
+/// fixture names it.
+#[cfg(test)]
+pub(super) const WHYS: &[&str] = &[
+    "permission",
+    "more_power",
+    "members",
+    "draft",
+    "busy",
+    "ended",
+    "limit",
+    "repeat",
+    "quiet",
+    "away",
+    "paused",
+    "silent",
+    "taken",
+    "failed",
+    "cancelled",
+    "engine",
+    "unknown",
+];
+
 /// The code of a refusal's reason, for a message that was kept.
 fn why_of(reason: &str) -> Option<&'static str> {
     match reason {
         "loop" | "rate" => Some("limit"),
         "repeated" => Some("repeat"),
         "quiet" => Some("quiet"),
-        "members" => Some("permission"),
-        "more_power" => Some("permission"),
-        "ended" => Some("ended"),
+        "members" => Some("members"),
+        "more_power" => Some("more_power"),
+        "ended" | "unknown_name" => Some("ended"),
+        "failed" => Some("failed"),
+        "cancelled" => Some("cancelled"),
+        // A chat engine's own refusal (`chat.*`).
+        code if code.starts_with("chat.") => Some("engine"),
+        _ => None,
+    }
+}
+
+/// What holds a waiting message.
+fn waits_on(m: &Message, to: Option<&Row>, quiet: bool) -> Option<&'static str> {
+    match m.reason.as_deref() {
+        Some("unknown") => return Some("unknown"),
+        Some("taken") => return Some("taken"),
+        _ => {}
+    }
+    if quiet && !m.from.is_person() {
+        return Some("quiet");
+    }
+    let Some(row) = to else {
+        // A terminal that is not listed has not reported since hostd started.
+        return (m.to.key.as_deref()?.starts_with("pane:")).then_some("silent");
+    };
+    match row.state {
+        "waiting" => Some("permission"),
+        "off" => Some("away"),
+        "paused" => Some("paused"),
+        _ if row.draft => Some("draft"),
+        "working" => Some("busy"),
+        "unknown" => Some("silent"),
         _ => None,
     }
 }
@@ -51,13 +103,7 @@ impl AgentMail {
         let to = row(&m.to);
         let why = match m.state {
             State::Refused => m.reason.as_deref().and_then(why_of),
-            State::Waiting if quiet && !m.from.is_person() => Some("quiet"),
-            State::Waiting => to.and_then(|r| match r.state {
-                "waiting" => Some("permission"),
-                _ if r.draft => Some("draft"),
-                "working" => Some("busy"),
-                _ => None,
-            }),
+            State::Waiting => waits_on(m, to, quiet),
             _ => None,
         };
         Self {
@@ -80,6 +126,9 @@ impl AgentMail {
 /// Tell the clients of a message's new state. It goes where the chats' own words go: never to a crewmate's client.
 pub(super) fn push(hub: &Hub, store: &mut Store, m: &Message) {
     hub.mail.wake.notify_one();
+    if m.channel.is_some() {
+        return;
+    }
     let rows = directory::rows(hub, store, None);
     // `ev` routes it in hostd and the desktop; `event` is the app's name for it.
     hub.broadcast_text(

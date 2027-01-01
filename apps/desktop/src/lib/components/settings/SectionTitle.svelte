@@ -25,8 +25,8 @@
 <style>
 	/* Heading of a block that holds several groups: stronger than a Group title, with a hairline above. */
 	.gtitle {
-		margin-top: 12px;
-		padding-top: 22px;
+		margin-top: 4px;
+		padding-top: 14px;
 		border-top: 0.5px solid var(--ca-outline-subtle);
 	}
 	.gtitle.first {
@@ -36,7 +36,7 @@
 	}
 	h3 {
 		margin: 0;
-		font-size: 15px;
+		font-size: 14px;
 		font-weight: 650;
 		letter-spacing: -0.01em;
 	}

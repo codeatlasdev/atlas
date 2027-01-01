@@ -117,7 +117,7 @@ fn queue_task(
     }
     let incoming = match attachments::resolve(store, id, images) {
         Ok(v) => v,
-        Err(e) => return refuse(e.into()),
+        Err(e) => return refuse(e),
     };
     attachments::discard_uploads(store, id, images);
     attachments::attach(store, id, &mut task, &incoming)?;
@@ -168,7 +168,7 @@ pub(crate) fn attachment_put(
     seq: u32,
     data_b64: String,
     last: bool,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     hub.crew
         .store
         .load_crewmate(&id)
@@ -593,7 +593,7 @@ fn answer_action_card(
                 }
                 let incoming = match attachments::resolve(&hub.crew.store, id, images) {
                     Ok(v) => v,
-                    Err(e) => return refused(e),
+                    Err(e) => return refused(e.into()),
                 };
                 attachments::discard_uploads(&hub.crew.store, id, images);
                 let mut stored = task.clone();

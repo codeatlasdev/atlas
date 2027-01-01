@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "cmd_channel_created": "60414da5c220",
+    "cmd_channel_deleted": "87b7d455d6e5",
+    "cmd_channel_err_bad_member": "93886b21d16c",
+    "cmd_channel_err_bad_name": "cc5372b9748a",
+    "cmd_channel_err_empty": "8323ea193f20",
+    "cmd_channel_err_forbidden": "454393625587",
+    "cmd_channel_err_limit": "20354ca24823",
+    "cmd_channel_err_not_found": "509961e4a312",
+    "cmd_channel_left": "036604f6a457",
+    "cmd_channel_none": "21a47f95d05f",
+    "cmd_channel_note_failed": "5d51f6a88fa9",
+    "cmd_channel_note_not_delivered": "f9b5be2d334a",
+    "cmd_channel_note_silent": "167cbbd389e3",
+    "cmd_channel_note_stopped": "3e1fa325b67a",
+    "cmd_channel_note_wake_limit": "26370cf73400",
+    "cmd_channel_person": "b292bba7a2bf",
+    "cmd_channel_posted": "87a8e333ccad",
+    "cmd_channel_stopped": "f4a4aa0438cc",
+    "cmd_channel_woke": "b692fdfdca6e",
+    "cmd_channel_woke_none": "1a23d3a8cde9"
+  }
+}

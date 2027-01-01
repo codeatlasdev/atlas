@@ -9,22 +9,43 @@
 // not mounted a server's tools yet answers "not found") is made again, argv[4] milliseconds later and up to 40 times, until one
 // returns; then the model ends its turn. argv[5], when given, is what each request reports as used, as JSON `{input, output,
 // cache_read, cache_write}` (Anthropic's `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
-// `cache_creation_input_tokens`): a test that reads the engine's usage back needs four numbers that differ.
+// `cache_creation_input_tokens`): a test that reads the engine's usage back needs four numbers that differ. A call with
+// `"helper": true` is made by a helper (whose first message says `HELPER:`) and by nobody else; the log's `helper` says whose
+// request it was, and `said` is every text of the user's side.
+// A POST to `/v1/responses` is the same script in OpenAI's Responses API (codex, opencode). A step with no `name` is the
+// model's words, which end the turn: with `after_file` the test holds the last instant of a turn.
 import fs from "node:fs";
 import http from "node:http";
 
-const calls = JSON.parse(process.argv[2]);
+const all = JSON.parse(process.argv[2]);
 const log = process.argv[3];
 const retry = Number(process.argv[4] || 0);
 const used = process.argv[5] ? JSON.parse(process.argv[5]) : null;
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+
+let replies = 0;
+function respond(res, call, n, words) {
+  const id = `resp_${++replies}`;
+  const send = (type, data) => sse(res, type, { type, ...data });
+  const item = call
+    ? { type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: call.name, arguments: JSON.stringify(call.input) }
+    : { type: "message", role: "assistant", id: `msg_${replies}`, content: [{ type: "output_text", text: words, annotations: [] }] };
+  send("response.created", { response: { id, created_at: 0, model: "m" } });
+  send("response.output_item.added", { output_index: 0, item: call ? { ...item, arguments: "" } : { ...item, content: [] } });
+  if (call) send("response.function_call_arguments.delta", { output_index: 0, item_id: item.id, delta: item.arguments });
+  else send("response.output_text.delta", { output_index: 0, content_index: 0, item_id: item.id, delta: words });
+  send("response.output_item.done", { output_index: 0, item });
+  send("response.completed", { response: { id, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } });
+  res.end();
+}
 
 http
   .createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", async () => {
-      if (req.method !== "POST" || !req.url.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
+      const responses = req.method === "POST" && req.url.startsWith("/v1/responses");
+      if (!responses && (req.method !== "POST" || !req.url.startsWith("/v1/messages") || req.url.includes("count_tokens"))) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(req.url.includes("count_tokens") ? '{"input_tokens":1}' : "{}");
       }
@@ -33,16 +54,28 @@ http
         j = JSON.parse(body);
       } catch {}
       // The agent's own request carries the built-in tools; claude's side requests (titles, summaries) do not.
-      const agent = (j.tools || []).some((t) => t.name === "Bash" || t.name === "bash");
-      const results = (j.messages || [])
-        .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
-        .filter((b) => b.type === "tool_result");
+      const agent = responses ? (j.tools || []).length > 0 : (j.tools || []).some((t) => t.name === "Bash" || t.name === "bash");
+      const items = Array.isArray(j.input) ? j.input : [];
+      const results = responses
+        ? items.filter((i) => i.type?.endsWith("_call_output")).map((i) => ({ tool_use_id: i.call_id, content: [{ text: typeof i.output === "string" ? i.output : JSON.stringify(i.output) }] }))
+        : (j.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result");
       const done = retry > 0 ? results.filter((r) => r.is_error !== true).length : results.length;
       const again = retry > 0 && results.length > done && results.length < 40;
+      const said = (responses ? items : j.messages || [])
+        .filter((m) => m.role === "user")
+        .flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text" || b.type === "input_text").map((b) => b.text)));
+      const helper = said.some((t) => t.includes("HELPER:"));
+      const calls = all.filter((c) => !!c.helper === helper);
       if (agent && log) {
         const text = (c) => (typeof c === "string" ? c : (c || []).map((x) => x.text ?? "").join(""));
         const entry = {
           offered: (j.tools || []).map((t) => t.name),
+          // The whole conversation it was sent, for a test that counts how often words are in it.
+          history: JSON.stringify(responses ? items : j.messages),
+          helper,
+          said,
+          // The instructions beside the conversation (Anthropic's `system`, Responses' `instructions`).
+          system: JSON.stringify(j.system ?? j.instructions ?? null),
           model: j.model ?? null,
           // What the agent asked for as reasoning: omp sends `thinking` (and `output_config.effort`), claude `output_config.effort`.
           thinking: j.thinking ?? null,
@@ -52,14 +85,18 @@ http
         fs.appendFileSync(log, JSON.stringify(entry) + "\n");
       }
       // A question beside the turn (`/btw`) carries the turn's tools and calls none: its answer is words of its own.
-      const beside = JSON.stringify(j.messages?.at(-1) ?? "").includes("BESIDE:");
-      const call = agent && !beside ? calls[done] : undefined;
+      const beside = JSON.stringify((responses ? items.filter((i) => i.role === "user") : j.messages)?.at(-1) ?? "").includes("BESIDE:");
+      const step = agent && !beside ? calls[done] : undefined;
+      // `text` is the words of a step that calls nothing.
+      const call = step?.name ? step : undefined;
+      const words = beside ? "answered beside" : (step?.text ?? "done");
       if (call && again) await new Promise((r) => setTimeout(r, retry));
       // A call that says when: `after_ms` makes the "model" take that long to ask for it.
-      if (call?.after_ms) await new Promise((r) => setTimeout(r, call.after_ms));
+      if (step?.after_ms) await new Promise((r) => setTimeout(r, step.after_ms));
       // `after_file` makes it wait for the test to write that file (30 s at most: the test then says what is missing).
-      for (let i = 0; call?.after_file && !fs.existsSync(call.after_file) && i < 600; i++) await new Promise((r) => setTimeout(r, 50));
+      for (let i = 0; step?.after_file && !fs.existsSync(step.after_file) && i < 600; i++) await new Promise((r) => setTimeout(r, 50));
       res.writeHead(200, { "content-type": "text/event-stream" });
+      if (responses) return respond(res, call, results.length, words);
       sse(res, "message_start", {
         message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: used ? { input_tokens: used.input, output_tokens: 1, cache_read_input_tokens: used.cache_read, cache_creation_input_tokens: used.cache_write } : { input_tokens: 1, output_tokens: 1 } },
       });
@@ -68,7 +105,7 @@ http
         sse(res, "content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
       } else {
         sse(res, "content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: beside ? "answered beside" : "done" } });
+        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: words } });
       }
       sse(res, "content_block_stop", { index: 0 });
       sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: used ? used.output : 1 } });

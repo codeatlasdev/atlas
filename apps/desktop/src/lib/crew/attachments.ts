@@ -60,34 +60,44 @@ const EXT: Record<string, string> = {
 	"image/webp": "webp",
 };
 
+/** What a file that is no picture is said to be: the crew server decides by its bytes, as here. */
+const FILE_MIME = "application/octet-stream";
+export const isPicture = (mime: string) => mime.startsWith("image/");
+
 /**
- * `files` added to the `pending` images: the ones that pass, and a message for each that did not (not an image
- * by its bytes, empty, over 5 MiB, or past the fourth). Order is kept; nothing is dropped silently.
+ * `files` added to the `pending` ones: those that pass, and a message for each that did not (empty, over 5 MiB, past
+ * the fourth, or no picture by its bytes where the server takes only those: `anyFile`). Order is kept; nothing is
+ * dropped silently.
  */
 export async function addImages(
 	pending: PendingImage[],
 	files: File[],
+	anyFile = false,
 ): Promise<{ images: PendingImage[]; errors: string[] }> {
 	const images = [...pending];
 	const errors: string[] = [];
 	for (const f of files) {
-		const shown = f.name || "image";
+		const shown = f.name || m.chat_image();
 		if (images.length >= MAX_ATTACHMENTS) {
-			errors.push(`A task takes at most ${MAX_ATTACHMENTS} images: ${shown} was not added`);
+			errors.push(m.chat_file_too_many({ count: MAX_ATTACHMENTS }));
 			continue;
 		}
 		if (f.size > MAX_BYTES) {
-			errors.push(`${shown} is over ${MAX_BYTES / (1024 * 1024)} MiB`);
+			errors.push(m.chat_file_too_big({ name: shown, mb: MAX_BYTES / (1024 * 1024) }));
 			continue;
 		}
 		const bytes = new Uint8Array(await f.arrayBuffer());
-		const mime = sniff(bytes);
+		if (!bytes.length) {
+			errors.push(m.chat_file_empty({ name: shown }));
+			continue;
+		}
+		const mime = sniff(bytes) ?? (anyFile ? FILE_MIME : null);
 		if (!mime) {
-			errors.push(`${shown} is not a png, jpeg, webp or gif image`);
+			errors.push(m.chat_file_not_picture({ name: shown }));
 			continue;
 		}
 		// A pasted screenshot has no name.
-		const name = f.name || `pasted-${Date.now()}-${images.length}.${EXT[mime]}`;
+		const name = f.name || `pasted-${Date.now()}-${images.length}.${EXT[mime] ?? "bin"}`;
 		images.push({ name, mime, bytes });
 	}
 	return { images, errors };

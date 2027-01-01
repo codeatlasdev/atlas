@@ -30,6 +30,9 @@
 			}
 		}
 	],
+	"native_tray_dock_mute": "Silenciar",
+	"native_tray_dock_pin": "Fixar",
+	"native_tray_dock_settings": "Ajustes do dock",
 	"native_tray_dock_show": [
 		{
 			"declarations": [
@@ -45,6 +48,8 @@
 			}
 		}
 	],
+	"native_tray_dock_unmute": "Reativar avisos",
+	"native_tray_dock_unpin": "Desafixar",
 	"native_tray_dock_window_title": "Dock do Atlas",
 	"native_tray_open": "Abrir o Atlas",
 	"native_tray_quit": [

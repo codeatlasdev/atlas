@@ -89,6 +89,7 @@ fn subagent(p: &Value, sink: &ToolSink<'_>) {
         },
         name: id,
         title: p["description"].as_str(),
+        brief: None,
         agent,
         state,
         result: None,

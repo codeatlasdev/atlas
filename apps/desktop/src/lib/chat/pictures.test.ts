@@ -64,7 +64,7 @@ describe("pictures", () => {
 			end("b"),
 			picture("h2", { call_id: "b" }),
 		]);
-		// While the turn runs, the last one looked at stays large under the steps.
+		// Nothing was done after it yet: it is still large, under the steps.
 		expect(kinds(v.blocks)).toEqual(["group", "stage"]);
 		// The one before it, of the same page, is under the comparison and in no strip meanwhile.
 		expect(hashes(v.blocks[0])).toBeUndefined();

@@ -1020,18 +1020,17 @@
 	.actions {
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		flex-wrap: wrap;
 		gap: 6px;
 	}
-	/* The primary button ("Update to 1.5.0-alpha.25 and relaunch · 27.0 MB") is the longest label in the sheet: it fills
-	   the row and, when the sheet is narrow, wraps its label instead of overflowing the edge. */
+	/* The primary button ("Update to 1.5.0-alpha.25 and relaunch · 27.0 MB") is the longest label in the sheet: when
+	   the sheet is narrow it wraps its label instead of overflowing the edge. */
 	.actions > :global(button) {
-		flex: 1 1 0;
 		min-width: 0;
 		max-width: 100%;
 		height: auto;
-		min-height: 36px;
-		padding-block: 6px;
+		padding-block: 4px;
 		white-space: normal;
 		text-wrap: balance;
 		line-height: 1.25;

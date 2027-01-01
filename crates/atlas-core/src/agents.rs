@@ -55,6 +55,10 @@ pub struct AgentDef {
     /// keeps the live wait.
     #[serde(default)]
     pub suspend: bool,
+    /// Its hooks report as soon as it starts (omp, claude `SessionStart`), so one of it that reported nothing is still
+    /// starting or waits for a sign-in. The others report from their first prompt.
+    #[serde(default)]
+    pub reports_at_start: bool,
     /// How a headless crewmate of this agent carries on a conversation another running task holds (`session: continue`,
     /// `crew::runner::session`): `flag`, in a copy the CLI makes when asked (claude `--fork-session`, opencode `--fork`); `own`,
     /// the CLI copies it by itself when the session is open in another process (omp, measured); `None`: it cannot, so the

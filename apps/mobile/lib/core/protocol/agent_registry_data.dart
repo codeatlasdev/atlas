@@ -11,6 +11,7 @@ class BuiltinAgent {
     required this.canAsk,
     required this.reportsUsd,
     required this.writesCommits,
+    required this.chats,
   });
 
   final String id;
@@ -30,6 +31,9 @@ class BuiltinAgent {
 
   /// Whether it can write an AI commit message (a verified one-shot run).
   final bool writesCommits;
+
+  /// Whether Atlas can hold a chat with it (else it runs only in a terminal).
+  final bool chats;
 }
 
 /// Every built-in agent, in display order.
@@ -43,6 +47,7 @@ const builtinAgents = <BuiltinAgent>[
     canAsk: true,
     reportsUsd: true,
     writesCommits: true,
+    chats: true,
   ),
   BuiltinAgent(
     id: 'claude',
@@ -53,6 +58,7 @@ const builtinAgents = <BuiltinAgent>[
     canAsk: true,
     reportsUsd: true,
     writesCommits: true,
+    chats: true,
   ),
   BuiltinAgent(
     id: 'codex',
@@ -63,6 +69,7 @@ const builtinAgents = <BuiltinAgent>[
     canAsk: false,
     reportsUsd: false,
     writesCommits: true,
+    chats: true,
   ),
   BuiltinAgent(
     id: 'opencode',
@@ -73,5 +80,6 @@ const builtinAgents = <BuiltinAgent>[
     canAsk: false,
     reportsUsd: true,
     writesCommits: false,
+    chats: true,
   ),
 ];

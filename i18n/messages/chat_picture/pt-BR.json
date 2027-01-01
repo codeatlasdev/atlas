@@ -1,4 +1,6 @@
 {
+	"chat_picture_assets": "Imagens e arquivos desta conversa",
+	"chat_picture_by_agent": "Imagem que o agente abriu",
 	"chat_picture_compare": "Antes e depois: arraste para comparar",
 	"chat_picture_copied": "Imagem copiada",
 	"chat_picture_denied": "Você não pode ver esta imagem",

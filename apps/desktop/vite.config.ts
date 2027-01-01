@@ -4,7 +4,13 @@ import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import { caThemePlugin } from "@codeatlasdev/ui/vite";
 import { defineConfig } from "vite";
 import { labBridge } from "./scripts/lab-bridge.ts";
-import { generateMessages, messagesWatcher, paraglideOptions, pseudoEnabled } from "./scripts/paraglide.ts";
+import {
+	generateMessages,
+	messagesWatcher,
+	oneReloadPerCompile,
+	paraglideOptions,
+	pseudoEnabled,
+} from "./scripts/paraglide.ts";
 import { pdfjsAssets } from "./scripts/pdfjs-assets.ts";
 
 export default defineConfig(({ command }) => {
@@ -14,6 +20,7 @@ export default defineConfig(({ command }) => {
 	generateMessages(pseudo);
 	return {
 		plugins: [
+			oneReloadPerCompile(),
 			messagesWatcher(pseudo),
 			paraglideVitePlugin({ ...paraglideOptions(pseudo) }),
 			caThemePlugin(),

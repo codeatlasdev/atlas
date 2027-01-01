@@ -15,6 +15,7 @@ export const CATEGORIES = [
 	"error",
 	"success",
 	"toggle",
+	"message-sent",
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];

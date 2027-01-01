@@ -1,7 +1,4 @@
 {
-	"shell_chrome_agent_state_idle": "Ocioso",
-	"shell_chrome_agent_state_needs_you": "Esperando por você",
-	"shell_chrome_agent_state_working": "Trabalhando",
 	"shell_chrome_corner_notice_dismiss": "Dispensar",
 	"shell_chrome_corner_stack_hidden_count": "+{count} mais",
 	"shell_chrome_corner_stack_more_notifications": "Mais notificações",
@@ -92,10 +89,6 @@
 	"shell_chrome_notifications": "Notificações",
 	"shell_chrome_pin_sidebar": "Fixar barra lateral",
 	"shell_chrome_restore_panes": "Restaurar divisões",
-	"shell_chrome_right_dock_error_title": "A barra lateral teve um erro",
-	"shell_chrome_right_dock_right_sidebar": "Barra lateral direita",
-	"shell_chrome_right_toggle_hide": "Ocultar barra lateral direita",
-	"shell_chrome_right_toggle_show": "Mostrar barra lateral direita",
 	"shell_chrome_show_sidebar": "Mostrar barra lateral",
 	"shell_chrome_space_dots_hide": "Ocultar ícones dos projetos",
 	"shell_chrome_space_dots_new": "Novo",

@@ -430,6 +430,9 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         if let Some(step) = &b.setup_step {
             v["setup_step"] = json!(step);
         }
+        if let Some(chat) = &b.from_chat {
+            v["from_chat"] = json!(chat);
+        }
         // Include triggers with computed next_fire.
         if !b.triggers.is_empty() {
             let now = now_s();
@@ -579,6 +582,7 @@ pub(crate) fn create(
         spoken_replies: false,
         created_at: now_s(),
         name_changed_at: None,
+        from_chat: None,
         session: Default::default(),
     };
     if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {

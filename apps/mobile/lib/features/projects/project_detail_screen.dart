@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/features/inbox/inbox_providers.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/latest_only.dart';
@@ -13,7 +14,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
-import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_launcher.dart';
 import 'package:atlas_mobile/features/git/changes_tile.dart';
@@ -205,7 +206,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
 
   void _openAgent(String pane, AgentStatus a) => pushScreen<void>(
     context,
-    AgentChatScreen(
+    ChatScreen.terminal(
       device: widget.device,
       paneKey: pane,
       initial: a,
@@ -370,9 +371,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
   List<Widget> _attention(ProjectSnapshot s) {
     final c = AtlasColors.of(context);
     return [
-      for (final (pane, a) in s.agents.where(
-        (x) => x.$2.state == 'blocked' || x.$2.state == 'waiting',
-      ))
+      for (final (pane, a) in s.agents.where((x) => agentNeedsYou(x.$2)))
         ProjectBanner(
           color: c.warning,
           icon: Icons.front_hand_rounded,

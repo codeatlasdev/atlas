@@ -21,7 +21,6 @@
 		MessageSquare,
 		Network,
 		UserPlus,
-		X,
 	} from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
@@ -29,8 +28,7 @@
 	import { loadSharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import AddMenu from "#lib/place/AddMenu.svelte";
 	import { peopleOf } from "#lib/place/people.ts";
-	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
-	import { hostingPlaces } from "#lib/place/places.ts";
+	import FirstCrewmate, { inviteDismissed } from "#lib/place/FirstCrewmate.svelte";
 	import { computers } from "#lib/computers/computers.svelte.ts";
 	import { runOn } from "#lib/computers/runOn.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -123,7 +121,7 @@
 		const { presence, step } = crewPresence(mate.hostKey, mate.crewmate);
 		return step || presenceLabel(presence);
 	}
-	const rows = $derived(projectRows(mine, past, mates, today, step));
+	const rows = $derived(projectRows(mine, past, mates, today, step, off));
 	// The steps of what runs now, for one that started before the page was open.
 	$effect(() => {
 		for (const { crewmate } of mates) {
@@ -138,7 +136,7 @@
 	// What the crew did arrives above the worktrees: they are drawn once it is in, so they never jump.
 	let settled = $state(false);
 	$effect(() => {
-		if (first.done && !(mates.length && (crew.boardLoading || !mail.asked))) settled = true;
+		if (first.done && !(mates.length && crew.boardLoading) && !(writable && !mail.asked)) settled = true;
 	});
 
 	let nextOpen = $state(false);
@@ -175,11 +173,15 @@
 		}
 	});
 
+	function off(mate: Mate): boolean {
+		const server = mate.hostKey && crew.servers.find((h) => h.key === mate.hostKey);
+		return !!server && crew.connOf(server) === "unreachable";
+	}
+
 	/** Where a crewmate lives and what it does now. A computer that is off says so: nothing is said to have ended. */
 	function doing(mate: Mate): string {
-		const server = crew.servers.find((h) => h.key === mate.hostKey);
 		const at = mate.hostKey ? crewServerLabel(mate.hostName) : here;
-		if (mate.hostKey && server && crew.connOf(server) === "unreachable") {
+		if (off(mate)) {
 			const since = dropped[mate.hostKey];
 			return `${at} · ${since ? m.place_computer_off_since({ time: dateTime(since, { hour: "2-digit", minute: "2-digit" }) }) : m.place_computer_off()}`;
 		}
@@ -194,12 +196,10 @@
 		mates.map((x) => ({ hostKey: x.hostKey, hostName: x.hostName, name: x.crewmate.name })),
 	);
 	const talkTabs = $derived(ws.doc.tabs.filter((t) => ws.worktree(t.worktreeId)?.repoId === project?.id));
+	/** Whether there is somebody here to write to, or to have written to: a crewmate, or an agent's tab. */
+	const writable = $derived(mates.length > 0 || talkTabs.some((t) => t.agent || t.conversation));
 	const messageAgent = (row: Row) =>
-		!mates.length
-			? undefined
-			: row.kind === "agent"
-				? () => (to = { tab: row.agent.tab, label: row.title })
-				: null;
+		row.kind === "agent" ? () => (to = { tab: row.agent.tab, label: row.title }) : null;
 
 	const here = $derived(upperFirst(m.common_os_your_computer()));
 	/** The computer a worktree is on, by its name; this one says so. */
@@ -254,7 +254,8 @@
 		toWorkbench(there);
 		const prompt = drafts[repo]?.trim();
 		// The words go only once an agent has them: a launch that fails keeps them.
-		if (await agents.launch(there, undefined, prompt ? { prompt } : { ask: true })) drafts[repo] = "";
+		if (await agents.launch(there, undefined, { ask: true, ...(prompt ? { prompt } : {}) }))
+			drafts[repo] = "";
 	}
 	const serverKeys = $derived([...new Set(mates.map((mate) => mate.hostKey))]);
 	$effect(() => {
@@ -262,19 +263,7 @@
 	});
 	const people = $derived(peopleOf(serverKeys, team.groups));
 
-	const DISMISSED = "atlas.place.inviteDismissed";
-	let dismissed = $state(localStorage.getItem(DISMISSED) === "1");
-	function dismiss() {
-		localStorage.setItem(DISMISSED, "1");
-		dismissed = true;
-	}
-	/** On this computer when it can host one, else on the first server that can; with neither, a server comes first. */
-	async function firstCrewmate() {
-		const [first] = await hostingPlaces();
-		if (!first) return crewOnboarding.openAt("connect");
-		if (project)
-			await recruit.start({ hostKey: first.id, project: { name: project.name, path: project.root } });
-	}
+	let dismissed = $state(inviteDismissed());
 	const addCrewmate = () =>
 		project && void recruit.start({ project: { name: project.name, path: project.root } });
 </script>
@@ -291,6 +280,7 @@
 				{#each groups as g (g.hostKey + g.id)}
 					<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />
 				{/each}
+				<Button size="sm" variant="ghost" onclick={() => toWorkbench()}>{m.place_open_workbench()}</Button>
 				<!-- Its room is kept while there is no crew, so nothing beside it moves when one arrives. -->
 				<span class:absent={!mates.length}>
 					<DropdownMenu align="end">
@@ -315,7 +305,6 @@
 						</DropdownMenuItem>
 					</DropdownMenu>
 				</span>
-				<Button size="sm" variant="ghost" onclick={() => toWorkbench()}>{m.place_open_workbench()}</Button>
 			{/snippet}
 		</ViewHeader>
 		<div class="body">
@@ -378,6 +367,22 @@
 						<Skeleton variant="rounded" height={44} />
 					</div>
 				{:else}
+					<!-- The person's main action comes first, before the lists that grow. -->
+					<form class="composer atlas-field" onsubmit={ask}>
+						<input
+							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
+							placeholder={m.place_ask_placeholder()}
+							aria-label={m.place_ask_placeholder()}
+						/>
+						<span class="with">
+							<AgentLogo agent={agents.defaultAgent} size={14} />
+							{agentLabel} · {startsOn}
+						</span>
+						<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
+							<ArrowUp size={15} />
+						</button>
+					</form>
+
 					{#if waiting}
 						<section aria-labelledby="waiting-title">
 							<h3 id="waiting-title">{m.chat_decision_region()} <span>{waiting}</span></h3>
@@ -416,21 +421,20 @@
 						{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
 					</section>
 
-					<!-- The person's main action: it stays in sight however long the lists are. -->
-					<form class="composer atlas-field" onsubmit={ask}>
-						<input
-							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
-							placeholder={m.place_ask_placeholder()}
-							aria-label={m.place_ask_placeholder()}
-						/>
-						<span class="with">
-							<AgentLogo agent={agents.defaultAgent} size={14} />
-							{agentLabel} · {startsOn}
-						</span>
-						<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
-							<ArrowUp size={15} />
-						</button>
-					</form>
+					{#if rows.away.length}
+						<section aria-labelledby="away-title">
+							<h3 id="away-title">{m.chat_wire_last_seen_working()} <span>{rows.away.length}</span></h3>
+							{#each rows.away as row (row.id)}
+								<WorkRow
+									{row}
+									where={where(row)}
+									age={age(row.since)}
+									onopen={() => open(row)}
+									onmessage={null}
+								/>
+							{/each}
+						</section>
+					{/if}
 
 					{#if seesOpen}
 						<Lazy
@@ -441,16 +445,7 @@
 
 					<!-- Nobody works while the person is away yet: one row, until the person has one or says no. -->
 					{#if crew.settled && !anyCrew && !dismissed}
-						<aside class="invite">
-							<FaceMark seed="nami" state="idle" size={28} />
-							<p>{m.place_invite_body()}</p>
-							<Button size="sm" variant="outlined" onclick={() => void firstCrewmate()}>
-								{m.crew_workspace_sidebar_header_new_crewmate()}
-							</Button>
-							<button class="dismiss" aria-label={m.common_action_close()} onclick={dismiss}>
-								<X size={14} />
-							</button>
-						</aside>
+						<FirstCrewmate {project} ondismiss={() => (dismissed = true)} />
 					{/if}
 
 					{#if rows.next.length}
@@ -483,7 +478,7 @@
 						</section>
 					{/if}
 					<!-- The messages are read after the page stands; the worktrees wait for them, so nothing is pushed. -->
-					{#if mates.length}
+					{#if writable}
 						<Lazy
 							load={() => import("#lib/place/ProjectTalk.svelte")}
 							props={{ mates: talkMates, tabs: talkTabs, to, onclose: () => (to = null) }}
@@ -557,12 +552,11 @@
 	}
 	.composer {
 		position: sticky;
-		bottom: 0;
+		top: 0;
 		z-index: 1;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		margin-top: -12px;
 		padding: 8px 8px 8px 14px;
 		/* The look of every field (`.atlas-field`), but filled: the lists pass under it. */
 		--ca-field-bg: var(--ca-surface-sunken);
@@ -602,22 +596,6 @@
 		background: var(--ca-brand-fill);
 		color: var(--ca-brand-contrast);
 	}
-	.invite {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		padding: 8px 10px;
-		border-radius: 12px;
-		border: 0.5px solid var(--ca-outline-subtle);
-	}
-	.invite p {
-		flex: 1;
-		min-width: 0;
-		margin: 0;
-		font-size: 12.5px;
-		color: var(--ca-text-secondary);
-	}
-	.dismiss,
 	.more {
 		display: inline-flex;
 		flex: none;
@@ -630,7 +608,6 @@
 		background: none;
 		color: var(--ca-text-secondary);
 	}
-	.dismiss:hover,
 	.more:hover {
 		background: var(--ca-action-hover);
 		color: var(--ca-text-primary);

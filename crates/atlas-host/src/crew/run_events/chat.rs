@@ -11,7 +11,7 @@ use std::time::Instant;
 use super::State;
 use crate::crew::engine::{TextEvent, ToolEvent};
 use crate::crew::store::{Task, TaskState};
-use crate::engine_events::{ChildKind, ChildTask, ItemState, MAX_TEXT, RunEvent};
+use crate::engine_events::{ChildKind, ChildTask, ItemState, MAX_TEXT, RunEvent, brief};
 use crate::server::Hub;
 
 /// The longest a child's name, title and a notice's parameter are, in characters.
@@ -84,6 +84,7 @@ pub(crate) struct Child<'a> {
     pub kind: ChildKind,
     pub name: &'a str,
     pub title: Option<&'a str>,
+    pub brief: Option<&'a str>,
     pub agent: Option<&'a str>,
     pub task: Option<ChildTask>,
     pub state: ItemState,
@@ -175,6 +176,10 @@ impl super::RunLog {
             kind: c.kind,
             name: text(c.name, MAX_NAME).unwrap_or_default(),
             title: c.title.and_then(|t| text(t, MAX_TITLE)),
+            // Its lines are kept: it is read whole, not as a label.
+            brief: c
+                .brief
+                .and_then(|t| brief(&hub.crew.audit.scrubbed_full(crewmate_id, t))),
             agent: c.agent.and_then(|t| text(t, MAX_NAME)),
             task: c.task,
             state: c.state,
@@ -186,11 +191,13 @@ impl super::RunLog {
                     state,
                     title: was_title,
                     agent: was_agent,
+                    brief: was_brief,
                     ..
                 }),
                 RunEvent::Child {
                     title,
                     agent,
+                    brief,
                     state: now,
                     ..
                 },
@@ -201,6 +208,7 @@ impl super::RunLog {
                 }
                 *title = title.take().or_else(|| was_title.clone());
                 *agent = agent.take().or_else(|| was_agent.clone());
+                *brief = brief.take().or_else(|| was_brief.clone());
             }
             o.children.insert(c.id.to_string(), event.clone());
             true
@@ -269,6 +277,7 @@ impl super::RunLog {
                 kind,
                 name,
                 title,
+                brief,
                 agent,
                 state,
                 result,
@@ -279,6 +288,7 @@ impl super::RunLog {
                     kind,
                     name,
                     title,
+                    brief,
                     agent,
                     task: None,
                     state,
@@ -356,6 +366,7 @@ pub(crate) fn delegated(hub: &Hub, crewmate_id: &str, child: &Task) {
             kind: ChildKind::Delegation,
             name: &name,
             title: title.as_deref(),
+            brief: None,
             agent: None,
             task: Some(ChildTask {
                 crewmate_id: crewmate_id.to_string(),

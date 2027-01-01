@@ -83,7 +83,8 @@ const names = () => rows().map((r) => r.querySelector(".name").textContent);
 
 test("a project lists its conversations and terminals, whichever copy they run in, and no worktree", () => {
 	expect(rows()).toHaveLength(0);
-	expect(el.querySelector("nav").textContent).toContain("Start the first conversation");
+	// Nothing open, nothing listed: New chat leads the sidebar and the box is on screen.
+	expect(el.querySelector("nav").textContent).not.toContain("Terminals and chats");
 	agent();
 	expect(names()).toEqual(["Fix the button", "Terminal"]);
 	expect(el.querySelector("nav").textContent).not.toContain("wt-59");

@@ -45,6 +45,11 @@
 	const project = (id: string) => store.projects.find((p) => p.id === id)?.name ?? "";
 	const there = (worktreeId: string) => computers.elsewhere(ws.worktree(worktreeId)?.computer)?.name;
 
+	const away = (hostKey: string) => {
+		const server = hostKey && crew.servers.find((h) => h.key === hostKey);
+		return !!server && crew.connOf(server) === "unreachable";
+	};
+
 	$effect(() => {
 		if (entries.length) loadOrigins(store.projects);
 	});
@@ -89,7 +94,9 @@
 						<ChevronRight class="go" size={16} aria-hidden="true" />
 					</button>
 					<div class="act">
-						<Button size="sm" onclick={() => showTab(a.tab)}>{m.place_answer()}</Button>
+						<Button size="sm" onclick={() => showTab(a.tab)}
+							>{a.state === "blocked" ? m.crew_run_attention_review() : m.place_answer()}</Button
+						>
 					</div>
 				</div>
 			</li>
@@ -100,6 +107,7 @@
 				(x) => x.hostKey === hostKey && x.crewmate.id === entry.crewmateId,
 			)?.crewmate}
 			{@const held = heldCall(entry, mate)}
+			{@const off = away(hostKey)}
 			{@const title = attentionTitle(entry, task, held)}
 			<li data-kind={entry.kind}>
 				<div class="item">
@@ -115,6 +123,7 @@
 						<span class="means">
 							{[
 								entry.crewmateName,
+								off ? m.place_computer_off() : undefined,
 								projectOfMate(hostKey, entry.crewmateId),
 								// A question or a command shown in full says what answering takes.
 								title === attentionTitle(entry) ? answerMeaning(entry) : undefined,
@@ -129,14 +138,17 @@
 						</span>
 						<ChevronRight class="go" size={16} aria-hidden="true" />
 					</button>
-					<div class="act">
-						<AttentionActions
-							{hostKey}
-							{entry}
-							{held}
-							onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
-						/>
-					</div>
+					<!-- A server that does not answer takes no answer. -->
+					{#if !off}
+						<div class="act">
+							<AttentionActions
+								{hostKey}
+								{entry}
+								{held}
+								onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
+							/>
+						</div>
+					{/if}
 				</div>
 			</li>
 		{/if}

@@ -1,22 +1,27 @@
 <script lang="ts">
 	import SearchField from "#lib/components/SearchField.svelte";
 	/**
-	 * RecruitPanel — hiring a crewmate as a short chat with the big living face: asleep until it can think, nodding at
-	 * every answer, dressing up as you answer, with a nameplate that fills as the conversation settles name, job and
-	 * project. It ends in an offer card; nothing exists on the crew server until Recruit. Cancel creates nothing and
+	 * RecruitPanel — hiring a crewmate as a short chat, drawn like any other: its face beside what it says, asleep until
+	 * it can think and dressing up as you answer, and chips in the header that fill with name, job and project. It ends in an offer card; nothing exists on the crew server until Recruit. Cancel creates nothing and
 	 * asks first; leaving keeps the conversation for the next time.
 	 * The crew workspace mounts it for `crewNav.panel` of kind recruit.
 	 */
 	import { tick, untrack } from "svelte";
-	import { Button, Spinner } from "@codeatlasdev/ui";
-	import { ArrowUp, Briefcase, CircleAlert, Dices, FolderGit2, RotateCw, UserRound } from "@lucide/svelte";
-	import CrewTyping from "#lib/crew/CrewTyping.svelte";
+	import { Button } from "@codeatlasdev/ui";
+	import { Briefcase, CircleAlert, Dices, FolderGit2, RotateCw, UserRound } from "@lucide/svelte";
+	import Column from "#lib/chat/Column.svelte";
+	import Composer from "#lib/chat/Composer.svelte";
+	import { saveDraft } from "#lib/chat/draft.ts";
+	import LiveRow from "#lib/chat/LiveRow.svelte";
+	import MessageText from "#lib/chat/MessageText.svelte";
+	import QuestionCard from "#lib/chat/QuestionCard.svelte";
+	import SentMessage from "#lib/chat/SentMessage.svelte";
+	import Speaker from "#lib/chat/Speaker.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import { charCount, projectLabel, type RecruitStep } from "#lib/crew/crewSetup.ts";
+	import { projectLabel, type RecruitStep } from "#lib/crew/crewSetup.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
-	import { msgIn, msgOut, optionIn } from "#lib/crew/motion.ts";
-	import "#lib/crew/chat/chat.css";
+	import { optionIn } from "#lib/crew/motion.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -53,6 +58,7 @@
 			}))
 		)
 			return;
+		saveDraft(draftKey, { text: "", images: [] });
 		f.dispose();
 		onclose();
 	}
@@ -138,13 +144,9 @@
 		lookEls[to]?.focus();
 	}
 
-	let thread = $state<HTMLElement>();
-	let box = $state<HTMLTextAreaElement>();
-	const toEnd = () => void tick().then(() => thread?.scrollTo({ top: thread.scrollHeight }));
-	$effect(() => {
-		void [flow.messages.length, flow.question, flow.typing, flow.step, flow.error];
-		toEnd();
-	});
+	let thread = $state<ReturnType<typeof Column>>();
+	let box = $state<ReturnType<typeof Composer>>();
+	const toEnd = () => thread?.toEnd();
 	$effect(() => {
 		void [flow.focusInput, flow.question];
 		void tick().then(() => box?.focus());
@@ -153,316 +155,300 @@
 		if (q?.step === "look") lookFocus = 0;
 	});
 
-	function send() {
-		void flow.answer({ text: flow.input });
+	/** The box's draft: of this question, so an answer given by a press leaves no words for the next. */
+	const draftKey = $derived(`recruit:${flow.faceSeed}:${q?.step}`);
+	/** Refused, the words stay in the box. */
+	async function send(text: string) {
+		const f = flow;
+		await f.answer({ text });
+		if (f.inputError) throw new Error(f.inputError);
 	}
-	function key(e: KeyboardEvent) {
-		if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-			e.preventDefault();
-			send();
-		}
-	}
+
+	/** What the crewmate said last and has no answer to yet: it stands with its face, under it. */
+	const answered = $derived(flow.messages.findLastIndex((x) => x.kind === "user") + 1);
+	const ask = $derived(
+		q && q.step !== "offer"
+			? {
+					question: q.text,
+					options:
+						q.step === "look"
+							? []
+							: shownOptions.map((o) => ({
+									key: o.id,
+									title: o.title,
+									...(o.subtitle ? { detail: o.subtitle } : {}),
+								})),
+				}
+			: undefined,
+	);
 </script>
 
-<section class="recruit chat-col" aria-label={m.crew_recruit_title()} style:--crew={flow.faceLook.color}>
-	<header class="top">
-		<div class="who">
-			<div class="stage">
-				<CrewmateFace
-					seed={flow.faceSeed}
-					look={flow.faceLook}
-					state={faceState}
-					size={132}
-					track
-					react={flow.react}
-					ack={flow.nod}
-					cheer={flow.cheer}
-				/>
-			</div>
-			{#if flow.waking}
-				<p class="waking" role="status">{m.crew_recruit_waking()}</p>
-			{:else if flow.step !== "offer"}
-				<!-- The offer card says all of it again, editable: the plate gives way to it instead of repeating it. -->
-				<ul class="plate" aria-label={m.crew_recruit_plate_label()}>
-					{#each plate as { id, Icon, field, value } (id)}
-						<li class="plate-chip {id}" class:set={!!value} title={value || undefined}>
-							<span class="sr">
-								{m.crew_recruit_plate_item({ field, value: value || m.crew_recruit_plate_pending() })}
-							</span>
-							<span class="plate-icon" aria-hidden="true"><Icon size={12} /></span>
-							{#key value}<span class="plate-value" aria-hidden="true">{value || "?"}</span>{/key}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</div>
+<section
+	class="recruit"
+	aria-label={m.crew_recruit_title()}
+	data-chat
+	tabindex="-1"
+	style:--crew={flow.faceLook.color}
+	style:--chat-accent={flow.faceLook.color}
+>
+	<header>
 		<h2>{m.crew_recruit_title()}</h2>
-		<Button variant="ghost" size="sm" onclick={cancel} disabled={flow.step === "offer" && flow.busy}>
-			{m.common_action_cancel()}
-		</Button>
+		<!-- The offer card says all of it again, editable: the plate gives way to it instead of repeating it. -->
+		{#if !flow.waking && flow.step !== "offer"}
+			<ul class="plate" aria-label={m.crew_recruit_plate_label()}>
+				{#each plate.filter((chip) => chip.value) as { id, Icon, field, value } (id)}
+					<li class="plate-chip {id}" title={value}>
+						<span class="sr">{m.crew_recruit_plate_item({ field, value })}</span>
+						<span class="plate-icon" aria-hidden="true"><Icon size={12} /></span>
+						<span class="plate-value" aria-hidden="true">{value}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<div class="cancel">
+			<Button variant="ghost" size="sm" onclick={cancel} disabled={flow.step === "offer" && flow.busy}>
+				{m.common_action_cancel()}
+			</Button>
+		</div>
 	</header>
 
-	<div class="thread" bind:this={thread} aria-live="polite">
-		{#each flow.messages as msg, i (i)}
-			{#if msg.kind === "crewmate"}
-				<div class="msg-in" in:msgIn>
-					<div class="msg-in-body"><div class="bubble in">{msg.text}</div></div>
-				</div>
+	<Column
+		bind:this={thread}
+		start={!flow.messages.length}
+		watch={() => [flow.messages.length, flow.question, flow.typing, flow.step, flow.error]}
+	>
+		{#each flow.messages.slice(0, answered) as msg, i (i)}
+			{#if msg.kind === "user"}
+				<SentMessage sent={{ text: msg.text }} open ontoggle={() => {}} />
 			{:else}
-				<div class="msg-out" in:msgOut><div class="bubble out">{msg.text}</div></div>
+				{#if flow.messages[i - 1]?.kind !== "crewmate"}
+					<Speaker name={flow.draft.name || m.crew_recruit_title()}>
+						{#snippet face()}<CrewmateFace
+								seed={flow.faceSeed}
+								look={flow.faceLook}
+								state="idle"
+								size={22}
+							/>{/snippet}
+					</Speaker>
+				{/if}
+				<MessageText text={msg.text} />
 			{/if}
 		{/each}
 
-		{#if flow.typing}
-			<div class="msg-in typing" in:msgIn>
-				<CrewTyping
-					seed={flow.faceSeed}
-					look={flow.draft.look}
-					label={m.crew_chat_setup_conversation_thinking()}
-				/>
+		<!-- One face from the first word to the last: it nods, dresses and cheers as the answers land. -->
+		<div class="now">
+			<Speaker name={flow.draft.name || m.crew_recruit_title()}>
+				{#snippet face()}<CrewmateFace
+						seed={flow.faceSeed}
+						look={flow.faceLook}
+						state={faceState}
+						size={40}
+						track
+						react={flow.react}
+						ack={flow.nod}
+						cheer={flow.cheer}
+					/>{/snippet}
+			</Speaker>
+		</div>
+		{#each flow.messages.slice(answered) as msg, i (i)}
+			<MessageText text={msg.text} />
+		{/each}
+
+		{#if flow.waking}
+			<div role="status">
+				<LiveRow live={{ kind: "writing" }} text={m.crew_recruit_waking()} />
 			</div>
+		{:else if flow.typing}
+			<LiveRow live={{ kind: "writing" }} text={m.crew_chat_setup_conversation_thinking()} />
 		{/if}
 
 		{#if flow.unreachable}
-			<div class="msg-in" in:msgIn>
-				<div class="msg-in-body">
-					<div class="bubble in" role="alert">
-						{flow.hostKey ? m.crew_recruit_unreachable({ server: flow.serverName }) : flow.unreachable}
-					</div>
-					{#if flow.hostKey}
-						<details>
-							<summary>{m.common_details()}</summary>
-							<span class="ca-selectable">{flow.unreachable}</span>
-						</details>
-					{/if}
-					<div class="retry">
-						<Button size="sm" variant="outlined" loading={flow.retrying} onclick={() => void flow.retry()}>
-							{#snippet leading()}<RotateCw size={14} />{/snippet}
-							{m.common_action_retry()}
-						</Button>
-					</div>
-				</div>
+			<div role="alert">
+				<MessageText
+					text={flow.hostKey ? m.crew_recruit_unreachable({ server: flow.serverName }) : flow.unreachable}
+				/>
+			</div>
+			{#if flow.hostKey}
+				<details>
+					<summary>{m.common_details()}</summary>
+					<span class="ca-selectable">{flow.unreachable}</span>
+				</details>
+			{/if}
+			<div>
+				<Button size="sm" variant="outlined" loading={flow.retrying} onclick={() => void flow.retry()}>
+					{#snippet leading()}<RotateCw size={14} />{/snippet}
+					{m.common_action_retry()}
+				</Button>
 			</div>
 		{/if}
 
-		{#if q}
-			<div class="msg-in" in:msgIn>
-				<div class="msg-in-body">
-					<div class="bubble in">{q.text}</div>
-					{#if filterable}
-						<div class="filter">
-							<SearchField
-								placeholder={m.crew_recruit_filter_projects()}
-								aria-label={m.crew_recruit_filter_projects()}
-								bind:value={filter}
-							/>
-						</div>
-						{#if noMatch}<p class="hint">{m.crew_recruit_filter_no_match()}</p>{/if}
-					{/if}
-					{#if q.options && q.step !== "look"}
-						<div class="ask-card setup-ask" class:scroll={filterable}>
-							{#each shownOptions as opt, oi (opt.id)}
-								<button
-									class="ask-option"
-									in:optionIn={{ index: oi }}
-									disabled={flow.busy}
-									onclick={() => void flow.answer({ option: opt.id })}
-								>
-									<span class="ask-key">{oi < 26 ? String.fromCharCode(65 + oi) : ""}</span>
-									<div class="ask-opt-body">
-										<span class="ask-opt-title">{opt.title}</span>
-										{#if opt.subtitle}<span class="ask-opt-sub">{opt.subtitle}</span>{/if}
-									</div>
-								</button>
-							{/each}
-						</div>
-					{/if}
-					{#if q.step === "look" && q.looks?.length}
-						{@const n = q.looks.length}
-						<div
-							class="looks"
-							role="radiogroup"
-							aria-label={q.text}
-							tabindex="-1"
-							onpointerleave={() => flow.tryLook(null)}
-						>
-							{#each q.looks as look, li (li)}
-								<button
-									class="look"
-									role="radio"
-									aria-checked="false"
-									aria-label={q.options?.[li]?.title}
-									tabindex={li === lookFocus ? 0 : -1}
-									style:--look={look.color}
-									bind:this={lookEls[li]}
-									in:optionIn={{ index: li }}
-									disabled={flow.busy}
-									onpointerenter={() => flow.tryLook(li)}
-									onfocus={() => {
-										lookFocus = li;
-										flow.tryLook(li);
-									}}
-									onblur={() => flow.tryLook(null)}
-									onkeydown={(e) => lookKey(e, li, n)}
-									onclick={() => void flow.answer({ option: `look:${li}` })}
-								>
-									<CrewmateFace seed={`${flow.faceSeed}:look:${li}`} {look} state="idle" size={84} />
-								</button>
-							{/each}
-							<button class="chip more" disabled={flow.busy} onclick={() => flow.shuffleLooks()}>
-								<span class="dice" aria-hidden="true"><Dices size={16} /></span>
-								<span>{m.crew_recruit_look_shuffle()}</span>
-							</button>
-						</div>
-					{/if}
-					{#if q.chips?.length}
-						<div class="chips">
-							{#each q.chips as chip, ci (chip)}
-								<button
-									class="chip"
-									in:optionIn={{ index: ci }}
-									disabled={flow.busy}
-									onclick={() => void flow.answer({ text: chip })}
-								>
-									<CrewmateFace seed={chip} state="idle" size={22} />
-									<span>{chip}</span>
-								</button>
-							{/each}
-							{#if q.step === "name"}
-								<button class="chip more" disabled={flow.busy} onclick={() => flow.moreNames()}>
-									<span class="dice" aria-hidden="true"><Dices size={16} /></span>
-									<span>{m.crew_recruit_more_names()}</span>
-								</button>
-							{/if}
-						</div>
-					{/if}
-					{#if q.step === "offer"}<Lazy
-							load={() => import("./OfferCard.svelte")}
-							props={{ flow, oncancel: cancel, onshown: toEnd }}
-						/>{/if}
-				</div>
+		{#if ask}
+			<div class="ask" class:long={filterable}>
+				<QuestionCard
+					{ask}
+					letters
+					onpick={flow.busy ? undefined : (option) => void flow.answer({ option })}
+					lead={filterable ? narrow : undefined}
+					actions={q?.looks?.length || q?.chips?.length ? more : undefined}
+				/>
 			</div>
+		{:else if q}
+			<MessageText text={q.text} />
+			<Lazy load={() => import("./OfferCard.svelte")} props={{ flow, oncancel: cancel, onshown: toEnd }} />
 		{/if}
-	</div>
 
-	{#if q?.input}
-		{@const used = charCount(flow.input)}
-		<div class="composer">
-			<!-- One box like the chat's: focus and errors show on the box itself, never as a ring around the text. -->
-			<div class="atlas-field box" data-invalid={flow.inputError ? "" : undefined} class:busy={flow.busy}>
-				<textarea
+		{#snippet foot()}
+			{#if q?.input}
+				<Composer
 					bind:this={box}
-					rows="1"
-					maxlength={q.input.max}
+					{draftKey}
+					plain
+					max={q.input.max}
+					invalid={!!flow.inputError}
 					placeholder={q.input.placeholder}
-					aria-label={q.text}
-					aria-invalid={flow.inputError ? "true" : undefined}
-					aria-describedby={flow.inputError ? "recruit-input-error" : undefined}
-					bind:value={flow.input}
+					blocked={flow.busy ? { title: "", held: true } : undefined}
 					oninput={() => (flow.inputError = "")}
-					onkeydown={key}></textarea>
-				<!-- The count only near the limit: a "0/200" on every question is noise. -->
-				{#if used >= q.input.max * 0.8}
-					<span class="count" class:over={used > q.input.max}>
-						{m.crew_recruit_counter({ count: used, max: q.input.max })}
-					</span>
-				{/if}
+					ondraft={(draft) => (flow.input = draft.text)}
+					onsend={send}
+					above={flow.inputError ? refused : undefined}
+				/>
+			{/if}
+		{/snippet}
+	</Column>
+</section>
+
+{#snippet narrow()}
+	<SearchField
+		placeholder={m.crew_recruit_filter_projects()}
+		aria-label={m.crew_recruit_filter_projects()}
+		bind:value={filter}
+	/>
+	{#if noMatch}<p class="hint">{m.crew_recruit_filter_no_match()}</p>{/if}
+{/snippet}
+
+{#snippet more()}
+	{#if q?.step === "look" && q.looks?.length}
+		{@const n = q.looks.length}
+		<div
+			class="looks"
+			role="radiogroup"
+			aria-label={q.text}
+			tabindex="-1"
+			onpointerleave={() => flow.tryLook(null)}
+		>
+			{#each q.looks as look, li (li)}
 				<button
-					class="send"
-					aria-label={m.crew_recruit_action_send()}
-					aria-busy={flow.busy}
-					disabled={flow.busy || !flow.input.trim()}
-					onclick={send}
+					class="look"
+					role="radio"
+					aria-checked="false"
+					aria-label={q.options?.[li]?.title}
+					tabindex={li === lookFocus ? 0 : -1}
+					style:--look={look.color}
+					bind:this={lookEls[li]}
+					in:optionIn={{ index: li }}
+					disabled={flow.busy}
+					onpointerenter={() => flow.tryLook(li)}
+					onfocus={() => {
+						lookFocus = li;
+						flow.tryLook(li);
+					}}
+					onblur={() => flow.tryLook(null)}
+					onkeydown={(e) => lookKey(e, li, n)}
+					onclick={() => void flow.answer({ option: `look:${li}` })}
 				>
-					{#if flow.busy}<Spinner size={16} />{:else}<ArrowUp size={18} />{/if}
+					<CrewmateFace seed={`${flow.faceSeed}:look:${li}`} {look} state="idle" size={64} />
 				</button>
-			</div>
-			{#if flow.inputError}
-				<p class="error" id="recruit-input-error" role="alert" in:msgIn>
-					<CircleAlert size={14} aria-hidden="true" />
-					<span>{flow.inputError}</span>
-					{#if flow.needsGithub}
-						<Button size="sm" variant="ghost" onclick={() => (githubCrew.openIntegrations = true)}>
-							{m.crew_recruit_connect_github()}
-						</Button>
-					{/if}
-				</p>
+			{/each}
+			<button class="chip more" disabled={flow.busy} onclick={() => flow.shuffleLooks()}>
+				<Dices size={14} aria-hidden="true" />
+				{m.crew_recruit_look_shuffle()}
+			</button>
+		</div>
+	{/if}
+	{#if q?.chips?.length}
+		<div class="chips">
+			{#each q.chips as chip, ci (chip)}
+				<button
+					class="chip"
+					in:optionIn={{ index: ci }}
+					disabled={flow.busy}
+					onclick={() => void flow.answer({ text: chip })}
+				>
+					<CrewmateFace seed={chip} state="idle" size={20} />
+					<span>{chip}</span>
+				</button>
+			{/each}
+			{#if q.step === "name"}
+				<button class="chip more" disabled={flow.busy} onclick={() => flow.moreNames()}>
+					<Dices size={14} aria-hidden="true" />
+					{m.crew_recruit_more_names()}
+				</button>
 			{/if}
 		</div>
 	{/if}
-</section>
+{/snippet}
+
+{#snippet refused()}
+	<p class="error" role="alert">
+		<CircleAlert size={14} aria-hidden="true" />
+		<span>{flow.inputError}</span>
+		{#if flow.needsGithub}
+			<Button size="sm" variant="ghost" onclick={() => (githubCrew.openIntegrations = true)}>
+				{m.crew_recruit_connect_github()}
+			</Button>
+		{/if}
+	</p>
+{/snippet}
 
 <style>
 	.recruit {
 		display: flex;
+		flex: 1;
 		flex-direction: column;
 		height: 100%;
 		min-height: 0;
+		outline: none;
 	}
-	.top {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		padding: 20px clamp(24px, 5%, 64px) 4px;
-	}
-	.who {
-		flex: none;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 6px;
-		/* Room for the empty nameplate from the start: it is wider than the face, and the title stepped aside for it. */
-		min-width: 150px;
-		max-width: 220px;
-	}
-	.stage {
-		flex: none;
-		width: 132px;
-		height: 132px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-	.waking {
-		margin: 0;
-		min-height: 24px;
-		font-size: 12.5px;
-		color: var(--ca-text-secondary);
-	}
-	/* The nameplate: small chips that fill with a pop as the conversation settles them. */
-	.plate {
-		list-style: none;
-		margin: 0;
-		padding: 0;
+	header {
 		display: flex;
 		flex-wrap: wrap;
-		justify-content: center;
+		flex: none;
+		align-items: center;
+		gap: 8px 12px;
+		min-height: 40px;
+		padding: var(--title-pad, 0px) 12px 0;
+		border-bottom: 0.5px solid var(--ca-outline-subtle);
+	}
+	h2 {
+		margin: 0;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
+	.cancel {
+		margin-left: auto;
+	}
+	.plate {
+		display: flex;
+		flex-wrap: wrap;
 		gap: 6px;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 	.plate-chip {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		max-width: 100%;
-		padding: 2px 9px 2px 7px;
+		min-width: 0;
+		max-width: 200px;
+		padding: 2px 8px;
+		border: 0.5px solid var(--ca-outline-default);
 		border-radius: 999px;
-		border: 1px dashed var(--ca-outline-subtle);
 		font-size: 12px;
-		color: var(--ca-text-secondary);
-		transition:
-			border-color 160ms,
-			background-color 160ms,
-			color 160ms;
-	}
-	.plate-chip.set {
-		border-style: solid;
-		border-color: color-mix(in oklab, var(--crew) 45%, var(--ca-outline-subtle));
-		background: color-mix(in oklab, var(--crew) 10%, var(--ca-surface-raised));
 		color: var(--ca-text-primary);
-	}
-	.plate-chip.name.set {
-		font-weight: 600;
 	}
 	.plate-icon {
 		/* On the middle of the letters beside it (#1531). */
@@ -475,20 +461,6 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-		animation: plate-pop 280ms var(--ca-ease-out, ease-out);
-	}
-	@keyframes plate-pop {
-		0% {
-			transform: scale(0.6);
-			opacity: 0;
-		}
-		70% {
-			transform: scale(1.12);
-			opacity: 1;
-		}
-		100% {
-			transform: scale(1);
-		}
 	}
 	.sr {
 		position: absolute;
@@ -499,237 +471,87 @@
 		clip-path: inset(50%);
 		white-space: nowrap;
 	}
-	/* The look step: four live faces to try on (pointing at one puts it on the big face), then pick. */
-	.looks {
+	.now {
+		margin-top: 8px;
+	}
+	details {
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+		overflow-wrap: anywhere;
+	}
+	.ask {
+		display: flex;
+		flex-direction: column;
+	}
+	.ask.long :global([data-card] ol) {
+		max-height: 320px;
+		overflow-y: auto;
+	}
+	.hint {
+		margin: 0;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.looks,
+	.chips {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 12px;
-		margin-top: 10px;
+		gap: 8px;
 	}
 	.look {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		padding: 8px;
-		border-radius: 22px;
-		border: 1px solid color-mix(in oklab, var(--look) 30%, var(--ca-outline-subtle));
-		background: color-mix(in oklab, var(--look) 8%, var(--ca-surface-raised));
-		cursor: pointer;
-		transition:
-			transform 140ms var(--ca-ease-out, ease-out),
-			border-color 140ms,
-			box-shadow 140ms;
+		padding: 6px;
+		border: 0.5px solid color-mix(in oklab, var(--look) 40%, var(--ca-outline-subtle));
+		border-radius: 14px;
+		background: var(--ca-surface-base);
+		cursor: default;
 	}
-	.look:hover:not(:disabled),
-	.look:focus-visible {
-		transform: translateY(-2px);
-		border-color: color-mix(in oklab, var(--look) 70%, transparent);
-		box-shadow: 0 6px 18px -8px color-mix(in oklab, var(--look) 70%, transparent);
+	.look:hover:not(:disabled) {
+		border-color: var(--look);
 	}
-	.look:focus-visible {
-		outline: 2px solid var(--ca-brand-main);
-		outline-offset: 2px;
-	}
-	.look:active:not(:disabled) {
-		transform: scale(0.97);
-	}
-	.look:disabled {
-		opacity: 0.5;
-	}
-	h2 {
-		flex: 1;
-		margin: 0;
-		font-size: 18px;
-		font-weight: 600;
-		color: var(--ca-text-primary);
-	}
-	.typing {
-		padding: 4px 0;
-	}
-	.setup-ask {
-		margin-top: 8px;
-	}
-	.setup-ask.scroll {
-		max-height: 320px;
-		overflow-y: auto;
-	}
-	.retry {
-		margin-top: 8px;
-	}
-	.filter {
-		margin-top: 8px;
-		max-width: 420px;
-	}
-	.hint {
-		margin: 6px 0 0;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-	}
-	.chips {
-		display: flex;
-		gap: 8px;
-		flex-wrap: wrap;
-		margin-top: 10px;
-	}
-	/* A name chip is a crewmate you could have: its face, the name, and it leans in when pointed at. */
 	.chip {
 		display: inline-flex;
 		align-items: center;
-		gap: 8px;
-		padding: 4px 14px 4px 5px;
+		gap: 6px;
+		height: 28px;
+		padding: 0 10px 0 6px;
+		border: 0.5px solid var(--ca-outline-subtle);
 		border-radius: 999px;
-		border: 1px solid color-mix(in oklab, var(--crew) 22%, var(--ca-outline-subtle));
-		background: color-mix(in oklab, var(--crew) 6%, var(--ca-surface-raised));
+		background: var(--ca-surface-base);
+		font: inherit;
+		font-size: 13px;
 		color: var(--ca-text-primary);
-		font-size: 14px;
-		font-weight: 500;
-		cursor: pointer;
-		transition:
-			transform 140ms var(--ca-ease-out, ease-out),
-			background-color 140ms,
-			border-color 140ms,
-			box-shadow 140ms;
+		cursor: default;
 	}
 	.chip:hover:not(:disabled) {
-		transform: translateY(-1px);
-		background: color-mix(in oklab, var(--crew) 16%, var(--ca-surface-raised));
-		border-color: color-mix(in oklab, var(--crew) 55%, transparent);
-		box-shadow: 0 4px 14px -6px color-mix(in oklab, var(--crew) 60%, transparent);
-	}
-	.chip:active:not(:disabled) {
-		transform: translateY(0) scale(0.97);
+		background: var(--ca-vibrancy-fill);
 	}
 	.chip.more {
 		padding-left: 10px;
-		border-style: dashed;
-		background: transparent;
 		color: var(--ca-text-secondary);
 	}
-	.chip.more:hover:not(:disabled) {
-		color: var(--ca-text-primary);
-	}
-	.dice {
-		display: inline-flex;
-		transition: transform 300ms var(--ca-ease-out, ease-out);
-	}
-	.chip.more:hover:not(:disabled) .dice {
-		transform: rotate(-35deg);
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.plate-value {
-			animation: none;
-		}
-		.plate-chip,
-		.look,
-		.look:hover:not(:disabled),
-		.look:focus-visible,
-		.look:active:not(:disabled) {
-			transition: none;
-			transform: none;
-		}
-		.chip,
-		.chip:hover:not(:disabled),
-		.chip:active:not(:disabled),
-		.dice,
-		.chip.more:hover:not(:disabled) .dice {
-			transition: none;
-			transform: none;
-		}
-	}
+	.look:disabled,
 	.chip:disabled {
 		opacity: 0.5;
 	}
-	.chip:focus-visible,
-	.send:focus-visible {
+	.look:focus-visible,
+	.chip:focus-visible {
 		outline: 2px solid var(--ca-brand-main);
 		outline-offset: 2px;
-	}
-	.composer {
-		padding: 8px clamp(24px, 5%, 64px) 20px;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-	/* The chat composer's box (crew/chat/Composer.svelte): raised pill, the border takes the crewmate's colour on focus with
-	   a soft halo, the error colour when the answer was refused. */
-	.box {
-		display: flex;
-		align-items: flex-end;
-		gap: 6px;
-		min-height: 52px;
-		padding: 8px 8px 8px 14px;
-		border-radius: var(--ca-radius-control);
-	}
-	.box.busy {
-		opacity: 0.85;
-	}
-	textarea {
-		flex: 1;
-		min-width: 0;
-		align-self: center;
-		resize: none;
-		border: 0;
-		outline: none;
-		background: none;
-		font: inherit;
-		font-size: 15px;
-		line-height: 1.5;
-		padding: 6px 0;
-		color: var(--ca-text-primary);
-		max-height: 192px;
-		field-sizing: content;
-	}
-	textarea::placeholder {
-		color: var(--ca-text-secondary);
-	}
-	.count {
-		font-size: 11px;
-		font-variant-numeric: tabular-nums;
-		color: var(--ca-text-secondary);
-		align-self: center;
-	}
-	.count.over {
-		color: var(--ca-semantic-error, #ef4444);
-	}
-	.send {
-		flex: none;
-		width: 36px;
-		height: 36px;
-		border-radius: 50%;
-		border: 0;
-		background: var(--crew, var(--ca-brand-main));
-		color: var(--ca-brand-contrast);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		cursor: default;
-		transition:
-			opacity 120ms ease,
-			transform 120ms ease;
-	}
-	.send:not(:disabled):active {
-		transform: scale(0.94);
-	}
-	.send:disabled {
-		opacity: 0.35;
 	}
 	.error {
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		margin: 0 18px;
+		margin: 0;
+		padding: 0 12px;
 		font-size: 12.5px;
-		line-height: 1.4;
-		color: color-mix(in oklab, var(--ca-semantic-error, #ef4444) 85%, var(--ca-text-primary));
+		color: color-mix(in oklab, var(--ca-semantic-error) 85%, var(--ca-text-primary));
 	}
 	.error :global(svg) {
 		flex: none;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.box,
-		.send {
-			transition: none;
-		}
 	}
 </style>

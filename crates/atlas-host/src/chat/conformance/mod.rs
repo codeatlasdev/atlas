@@ -186,6 +186,7 @@ impl Player {
     fn absorb(&mut self, mut out: Outs) {
         while let Some(next) = out.pop_front() {
             let seen = match next {
+                Out::Words(words) => json!({"words": words}),
                 Out::Write(frame) => {
                     self.unmatched.push_back(frame.clone());
                     self.played.writes.push(frame);
@@ -213,6 +214,8 @@ impl Player {
                 Out::Delta { id, text } => json!({"delta": [id, text]}),
                 Out::Read(client) => json!({"read": client}),
                 Out::Refused(client) => json!({"refused": client}),
+                Out::Holds(client) => json!({"holds": client}),
+                Out::Unheard(client) => json!({"unheard": client}),
                 Out::Session(id) => json!({"session": id}),
                 Out::AskGone(id) => json!({"gone": id}),
                 Out::NoResume => json!({"no_resume": true}),

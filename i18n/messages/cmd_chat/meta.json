@@ -56,6 +56,7 @@
 	"cmd_chat_err_forbidden": {
 		"description": "`atlas chat` output: err forbidden"
 	},
+	"cmd_chat_err_helper_gone": "atlas chat tell to a helper that ended",
 	"cmd_chat_err_hostd_down": {
 		"description": "`atlas chat` output: err hostd down"
 	},

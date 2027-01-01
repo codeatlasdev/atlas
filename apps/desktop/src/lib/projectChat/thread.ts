@@ -19,6 +19,8 @@ export interface Capabilities {
 	terminal?: boolean;
 	/** A question is answered beside the turn. */
 	aside?: boolean;
+	/** How words reach a helper. An older hostd does not say: through the main agent. */
+	helpers?: "direct" | "relay";
 }
 
 export interface Options {
@@ -80,9 +82,16 @@ type Line = NonNullable<ReturnType<typeof parseLine>>;
 export const settled = (p: unknown) => p === "done" || p === "failed" || p === "cancelled";
 
 const pictureOf = (raw: unknown, turn: string): PictureRef | undefined => {
-	const e = parseLine({ turn, seq: 1, event: { ...(raw as Raw), type: "picture" } })?.event;
+	const e = parseLine({
+		turn,
+		seq: 1,
+		event: { ...(raw as Raw), type: "picture" },
+	})?.event;
 	return e?.type === "picture" ? e.picture : undefined;
 };
+
+const pictured = (raw: unknown, turn: string): PictureRef[] =>
+	(Array.isArray(raw) ? raw : []).flatMap((one) => pictureOf(one, turn) ?? []);
 
 /** Each mode once (what is shown is keyed by it), the current one among them: claude calls `manual` "default". */
 export const listed = (o: Options): Options => ({
@@ -113,6 +122,8 @@ export abstract class ConversationThread {
 	protected unconfirmed = new Set<string>();
 	/** The pictures of the queued messages, by client id. */
 	protected queuedImages = new Map<string, WireImage[]>();
+	/** Words for a helper that its model has not had: what became of them changes their line. */
+	#unheard = new Map<string, { turn: string; event: Line["event"] }>();
 	#order: string[] = [];
 	/** Lines applied per turn: the fold numbers a turn's own lines, the wire numbers the conversation's. */
 	#local = new Map<string, number>();
@@ -136,13 +147,17 @@ export abstract class ConversationThread {
 		this.inputs.clear();
 		this.#asked.clear();
 		this.#askTurn.clear();
+		this.#unheard.clear();
 		this.cursor = { gen, seq: 0 };
 	}
 
 	/** The turns in the order they were first heard of. */
 	protected rows(): TurnData[] {
 		const by = new Map(this.thread.turns.map((t) => [t.id, t]));
-		return this.#order.map((id) => ({ input: this.inputs.get(id)!, turn: by.get(id) }));
+		return this.#order.map((id) => ({
+			input: this.inputs.get(id)!,
+			turn: by.get(id),
+		}));
 	}
 
 	protected get heard(): boolean {
@@ -160,13 +175,36 @@ export abstract class ConversationThread {
 		this.cursor.seq = line.seq;
 		this.lines.push(o);
 
-		const turn = line.turn;
 		const event = o.event as Raw;
 		if (event.type === "notice" && this.#notice(o, line)) return;
-		const prompt = o.prompt as { client_id: string; text: string; steer?: boolean } | undefined;
+		const prompt = o.prompt as
+			{ client_id: string; text: string; steer?: boolean; parent?: string; held?: boolean } | undefined;
+		// Words said to a helper stand in the turn that started it, whichever turn runs now.
+		if (prompt?.parent) {
+			const by = this.thread.turns.find((t) =>
+				t.items.some((i) => i.kind === "child" && i.id === prompt.parent),
+			);
+			if (by) line.turn = by.id;
+		}
+		if (line.event.type === "child" && typeof o.chat === "string") line.event.chat = o.chat;
+		const turn = line.turn;
 		if (prompt) {
 			this.taken(prompt.client_id);
-			this.#prompt(turn, prompt, o.pictures, line.ts);
+			if (prompt.steer) {
+				const images = pictured(o.pictures, turn);
+				const to = prompt.parent ? { parent: prompt.parent } : {};
+				line.event = {
+					type: "said",
+					id: prompt.client_id,
+					text: prompt.text,
+					images,
+					...to,
+				};
+				if (prompt.held) {
+					this.#unheard.set(prompt.client_id, { turn, event: line.event });
+					line.event = { ...line.event, state: "queued" };
+				}
+			} else this.#prompt(turn, prompt, o.pictures, line.ts);
 			if (o.terminal) this.patch(turn, { terminal: true });
 		}
 		if (o.ask) this.#held(o.ask as Ask, line);
@@ -193,14 +231,28 @@ export abstract class ConversationThread {
 
 	/** `true`: the notice is about the conversation, not a line of a turn. */
 	#notice(o: Raw, line: Line): boolean {
-		const { code, params = {} } = o.event as { code: string; params?: Record<string, string> };
+		const { code, params = {} } = o.event as {
+			code: string;
+			params?: Record<string, string>;
+		};
+		const told = code === "message" ? this.#unheard.get(params.id!) : undefined;
+		if (told) {
+			this.#unheard.delete(params.id!);
+			line.turn = told.turn;
+			line.event =
+				params.state === "read" ? told.event : ({ ...told.event, state: "unknown" } as Line["event"]);
+			return false;
+		}
 		if (code === "message") this.said(params.id!, params.state!);
-		else if (code === "queue") this.applyQueue(o.queue as { items: WireMessage[]; paused: boolean });
+		else if (code === "queue") this.applyQueue(o.queue as Parameters<typeof this.applyQueue>[0]);
 		else if (code === "options") this.options = listed(o.options as Options);
 		else if (code === "session_restarted") this.patch(line.turn, { cut: true });
 		else if (code === "turn_failed")
 			this.patch(line.turn, {
-				error: { title: this.words.turnFailed(params.why, this.agent), detail: params.why ?? "" },
+				error: {
+					title: this.words.turnFailed(params.why, this.agent),
+					detail: params.why ?? "",
+				},
 			});
 		else {
 			if (code === "engine_switched") {
@@ -208,7 +260,10 @@ export abstract class ConversationThread {
 				line.event = {
 					type: "notice",
 					code: "engine_switched",
-					params: { engine: params.to!, ...(Number(params.dropped) > 0 ? { lost: params.dropped! } : {}) },
+					params: {
+						engine: params.to!,
+						...(Number(params.dropped) > 0 ? { lost: params.dropped! } : {}),
+					},
 				};
 			}
 			return false;
@@ -245,7 +300,10 @@ export abstract class ConversationThread {
 				? asked.flatMap((q) =>
 						answers[q.id] === undefined
 							? []
-							: { question: q.question, text: [answers[q.id]!].flat().join(", ") },
+							: {
+									question: q.question,
+									text: [answers[q.id]!].flat().join(", "),
+								},
 					)
 				: [];
 		if (card && said.length)
@@ -279,19 +337,21 @@ export abstract class ConversationThread {
 		if (turn) this.#questions(turn);
 	}
 
-	protected applyQueue(q: { items: WireMessage[]; paused: boolean }) {
-		this.queue = dedupeBy(q.items, (m) => m.client_id).map((m) => ({ id: m.client_id, text: m.text }));
+	/** `steering`: those the running turn was given. An older hostd does not say. */
+	protected applyQueue(q: { items: WireMessage[]; paused: boolean; steering?: string[] }) {
+		this.queue = dedupeBy(q.items, (m) => m.client_id).map((m) => ({
+			id: m.client_id,
+			text: m.text,
+			...(q.steering?.includes(m.client_id) ? { going: "turn" as const } : {}),
+		}));
 		this.queuedImages = new Map(q.items.map((m) => [m.client_id, m.images ?? []]));
 		for (const m of q.items) this.taken(m.client_id);
 		this.paused = q.paused;
 	}
 
-	#prompt(turn: string, p: { text: string; steer?: boolean }, pictures: unknown, at: number) {
-		const images = (Array.isArray(pictures) ? pictures : [])
-			.map((raw) => pictureOf(raw, turn))
-			.filter((x): x is PictureRef => !!x);
+	#prompt(turn: string, { text }: { text: string }, pictures: unknown, at: number) {
+		const images = pictured(pictures, turn);
 		const held = this.inputs.get(turn)?.sent;
-		const text = p.steer && held ? `${held.text}\n\n${p.text}` : p.text;
 		const state = held?.state === "queued" || held?.state === "sending" ? undefined : held?.state;
 		this.patch(turn, {
 			trust: undefined,
@@ -300,6 +360,7 @@ export abstract class ConversationThread {
 			sent: {
 				text,
 				at,
+				receipt: "sent",
 				...(images.length ? { images } : held?.images ? { images: held.images } : {}),
 				...(state ? { state } : {}),
 			},
@@ -323,7 +384,10 @@ export abstract class ConversationThread {
 		const open = cards.find((c) => this.asks.has(c.id));
 		const ask = open?.question ?? cards.findLast((c) => c.question.answer)?.question;
 		const questions = cards.map((c) => c.question);
-		this.patch(turn, { ask, questions: questions.length ? questions : undefined });
+		this.patch(turn, {
+			ask,
+			questions: questions.length ? questions : undefined,
+		});
 	}
 
 	/** hostd's word on a message. `unknown` under a turn that already did something is not said: it was read. */
@@ -336,7 +400,7 @@ export abstract class ConversationThread {
 		if (state === "unknown") this.unconfirmed.add(id);
 		const next: Sent["state"] =
 			state === "not_sent" ? "failed" : state === "unknown" && !answered ? "unknown" : undefined;
-		const { state: _, ...sent } = held;
+		const { state: _, ...sent } = state === "read" ? { ...held, receipt: "got" as const } : held;
 		this.patch(id, { sent: next ? { ...sent, state: next } : sent });
 	}
 
@@ -375,13 +439,16 @@ export function questionsOf(ask: Ask): AskQuestion[] {
 	const by = new Map<string, AskQuestion>();
 	for (const el of doc.querySelectorAll<HTMLInputElement>("input[name], select[name], textarea[name]")) {
 		if (el.type === "hidden") continue;
+		// A choice's label names the choice; what is asked is its group's legend.
+		const choice = el.type === "radio" || el.type === "checkbox";
+		const asked = choice ? el.closest("fieldset")?.querySelector("legend") : el.closest("label");
 		const q = by.get(el.name) ?? {
 			id: el.name,
-			question: el.closest("label")?.textContent?.trim() || el.name,
+			question: asked?.textContent?.trim() || el.name,
 			options: [],
 		};
 		by.set(el.name, q);
-		if (el.type === "radio" || el.type === "checkbox") q.options!.push({ label: el.value });
+		if (choice) q.options!.push({ label: el.value });
 		for (const o of el.querySelectorAll("option")) q.options!.push({ label: o.value });
 	}
 	return [...by.values()];

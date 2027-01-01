@@ -1,0 +1,18 @@
+{
+	"chat_file_added": "new",
+	"chat_file_attach": "Attach files",
+	"chat_file_carried": "Files go with the message.",
+	"chat_file_deleted": "deleted",
+	"chat_file_drop": "Drop to attach",
+	"chat_file_drop_hint": "Pictures go in the message. Other files are linked from where they are.",
+	"chat_file_elsewhere": "This conversation runs on another computer, which cannot open files of this one. Pictures can be sent.",
+	"chat_file_empty": "{name} is empty.",
+	"chat_file_not_picture": "{name} is not a PNG, JPEG, WebP or GIF picture.",
+	"chat_file_only_pictures": "Only pictures can be sent here.",
+	"chat_file_open": "Open {name}",
+	"chat_file_preview": "See {name}",
+	"chat_file_remove": "Remove {name}",
+	"chat_file_renamed": "renamed",
+	"chat_file_too_big": "{name} is over {mb} MB, the most that can be sent here.",
+	"chat_file_too_many": "At most {count} files go with a message."
+}

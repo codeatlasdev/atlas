@@ -14,6 +14,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		if (cmd === "host_pty_list") return structuredClone(listed);
 		if (cmd === "host_call") {
+			// A chat of an earlier file still keeps its draft in this process.
+			if (!args.cmd.startsWith("pty_")) return {};
 			calls.push([args.cmd, args.args.pty, ...(args.args.dismiss ? ["dismiss"] : [])]);
 			if (args.cmd === "pty_return") listed = listed.map((p) => (p.pty === args.args.pty ? back(p.pty) : p));
 			// As hostd: resumed or dismissed, nothing is offered any more.

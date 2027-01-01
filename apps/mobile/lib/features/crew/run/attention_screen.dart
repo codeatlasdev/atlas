@@ -220,7 +220,10 @@ class AttentionList extends StatelessWidget {
             ? tile
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [tile, MergeReadyRows(item: items[i])],
+                children: [
+                  tile,
+                  MergeReadyRows(item: items[i]),
+                ],
               );
       },
     );

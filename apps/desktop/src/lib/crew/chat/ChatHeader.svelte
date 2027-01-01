@@ -8,7 +8,7 @@
 	 * task runs, and the offline banner of its crew server.
 	 */
 	import { untrack } from "svelte";
-	import { Terminal, TriangleAlert, X } from "@lucide/svelte";
+	import { Square, Terminal, TriangleAlert } from "@lucide/svelte";
 	import { ContextMenu, Spinner } from "@codeatlasdev/ui";
 	import { updatingServer } from "#lib/crew/workspace/updating.svelte.ts";
 	import type { Crewmate, CrewmateStatus } from "#lib/crew.ts";
@@ -149,10 +149,10 @@
 						class="head-btn"
 						disabled={!live}
 						onclick={onterminal}
+						aria-label={m.crew_chat_header_terminal()}
 						title={live ? m.crew_chat_header_watch_in_a_terminal() : m.crew_chat_header_terminal_starting()}
 					>
-						<Terminal size={14} aria-hidden="true" />
-						{m.crew_chat_header_terminal()}
+						<Terminal size={15} aria-hidden="true" />
 					</button>
 				{/if}
 				<button
@@ -160,10 +160,14 @@
 					disabled={stopping}
 					aria-busy={stopping}
 					onclick={onstop}
+					aria-label={stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
 					title={m.crew_chat_header_stop_the_current_task()}
 				>
-					<X size={14} aria-hidden="true" />
-					{stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
+					{#if stopping}<Spinner size={13} />{:else}<Square
+							size={12}
+							fill="currentColor"
+							aria-hidden="true"
+						/>{/if}
 				</button>
 			{/if}
 			<CrewmateMore {hostKey} {crewmate} />
@@ -192,8 +196,8 @@
 		align-items: center;
 		gap: 8px;
 		box-sizing: content-box;
-		padding: var(--title-pad) 16px 0 8px;
-		min-height: 44px;
+		padding: var(--title-pad) 12px 0;
+		min-height: 40px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 	}
 	:global(html.opaque-window) .header {
@@ -209,7 +213,7 @@
 		background: none;
 		border: none;
 		border-radius: 12px;
-		padding: 4px 10px 4px 4px;
+		padding: 2px 10px 2px 4px;
 		color: var(--ca-text-primary);
 		cursor: default;
 		transition: background 120ms;
@@ -266,14 +270,13 @@
 		gap: 6px;
 	}
 	.head-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		font: inherit;
-		font-size: 12px;
-		padding: 5px 10px;
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
 		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
 		background: none;
 		color: var(--ca-text-secondary);
 		cursor: default;
@@ -287,7 +290,6 @@
 	}
 	.head-btn.danger:hover:not(:disabled) {
 		color: var(--ca-semantic-error);
-		border-color: color-mix(in oklab, var(--ca-semantic-error) 40%, transparent);
 	}
 	.offline-banner.updating {
 		color: var(--ca-text-secondary);

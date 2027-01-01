@@ -3,7 +3,7 @@
 	opens (an empty chat gives its place), with the primary key it opens beside; Escape closes.
 -->
 <script lang="ts">
-	import { Button, Popover, SegmentedControl } from "@codeatlasdev/ui";
+	import { Popover, SegmentedControl } from "@codeatlasdev/ui";
 	import { History } from "@lucide/svelte";
 	import { tick, untrack } from "svelte";
 	import { errText } from "#lib/api.ts";
@@ -43,7 +43,7 @@
 	const KEPT = "atlas.sessionScope";
 	const SCOPES: { value: Scope; label: string }[] = [
 		{ value: "workspace", label: m.project_chat_sessions_here() },
-		{ value: "project", label: m.sidebar_right_scope_project() },
+		{ value: "project", label: m.project_chat_sessions_project() },
 		{ value: "all", label: m.project_chat_sessions_everywhere() },
 	];
 	const HEADS: Record<When, () => string> = {
@@ -142,23 +142,23 @@
 	onOpenChange={(v) => void opened(v)}
 >
 	{#snippet triggerChild(props)}
-		<Button
+		<button
+			type="button"
 			{...props}
-			size="sm"
-			variant="ghost"
+			class="history"
+			aria-label={m.project_chat_sessions()}
 			title={`${m.project_chat_sessions_hint()} (${kbd(SHORTCUT)})`}
 		>
-			{#snippet leading()}<History size={13} />{/snippet}
-			{m.project_chat_sessions()}
-		</Button>
+			<History size={15} />
+		</button>
 	{/snippet}
 	<div class="picker">
 		<input
 			class="atlas-field"
 			type="search"
 			role="combobox"
-			placeholder={m.sidebar_right_search_sessions()}
-			aria-label={m.sidebar_right_search_sessions()}
+			placeholder={m.project_chat_sessions_search()}
+			aria-label={m.project_chat_sessions_search()}
 			aria-expanded="true"
 			aria-controls="chat-sessions"
 			aria-activedescendant={rows[at] ? `session-${at}` : undefined}
@@ -170,7 +170,7 @@
 		<SegmentedControl
 			size="sm"
 			fullWidth
-			aria-label={m.sidebar_right_show_sessions_of()}
+			aria-label={m.project_chat_sessions_show()}
 			value={scope}
 			items={SCOPES}
 			onchange={(v) => {
@@ -178,7 +178,7 @@
 				localStorage.setItem(KEPT, scope);
 			}}
 		/>
-		{#if error}<p role="alert">{m.sidebar_right_sessions_failed({ error })}</p>{/if}
+		{#if error}<p role="alert">{m.project_chat_sessions_failed({ error })}</p>{/if}
 		<div
 			class="list"
 			id="chat-sessions"
@@ -207,7 +207,7 @@
 				</div>
 			{:else}
 				{#if found && !error}
-					<p>{query ? m.sidebar_right_no_match({ query }) : m.project_chat_sessions_none()}</p>
+					<p>{query ? m.project_chat_sessions_no_match({ query }) : m.project_chat_sessions_none()}</p>
 				{/if}
 			{/each}
 		</div>
@@ -241,18 +241,32 @@
 		font-weight: 600;
 		color: var(--ca-text-secondary);
 	}
+	.history {
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		color: var(--ca-text-secondary);
+	}
+	.history:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
 	button {
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		font: inherit;
+		cursor: default;
+	}
+	[role="option"] {
 		display: flex;
 		align-items: center;
 		gap: 10px;
 		width: 100%;
 		min-width: 0;
 		padding: 6px 8px;
-		border: 0;
-		border-radius: 8px;
-		background: none;
-		font: inherit;
-		cursor: default;
 	}
 	button.at {
 		background: var(--ca-vibrancy-fill);

@@ -59,7 +59,7 @@ const bar = (el) => Number(el.querySelector('[role="progressbar"]').getAttribute
 
 test("the SSH way keeps the install subtitle, scene and progress", async () => {
 	const { el } = await connectScreen();
-	expect(el.textContent).toContain("A Linux server you can SSH into");
+	expect(el.textContent).toContain("Your crewmates live and work on it");
 	expect(el.querySelector('[data-testid="connect-scene"]')).not.toBeNull();
 	expect(el.querySelector('[data-testid="join-art"]')).toBeNull();
 	expect(el.textContent).toContain("authorized_keys");

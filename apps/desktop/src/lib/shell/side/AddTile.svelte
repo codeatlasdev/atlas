@@ -75,7 +75,7 @@
 		color: var(--ca-brand-main);
 	}
 	.side-add:focus-visible {
-		outline: 2px solid var(--atlas-focus-ring, var(--ca-action-focus));
+		outline: 2px solid var(--atlas-focus-ring, var(--ca-brand-main));
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.box {

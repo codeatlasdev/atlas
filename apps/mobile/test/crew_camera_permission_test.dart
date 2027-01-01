@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/composer.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
 
 import 'support/fake_permissions.dart';
 
@@ -46,19 +48,13 @@ Future<_Picker> _pump(WidgetTester t, FakePermissions perms) async {
         home: Scaffold(
           body: Align(
             alignment: Alignment.bottomCenter,
-            child: ChatComposer(
-              controller: TextEditingController(),
-              sending: false,
-              online: true,
-              queued: 0,
-              onSend: (_, _, _) async => true,
-            ),
+            child: testComposer(controller: TextEditingController()),
           ),
         ),
       ),
     ),
   );
-  await t.tap(find.bySemanticsLabel('Attach image'));
+  await t.tap(find.bySemanticsLabel('Add'));
   await t.pumpAndSettle();
   return picker;
 }

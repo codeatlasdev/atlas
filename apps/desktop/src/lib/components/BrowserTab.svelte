@@ -7,6 +7,7 @@
 	import { DropdownMenu, DropdownMenuItem, toast, TextField } from "@codeatlasdev/ui";
 	import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, MousePointerClick, Square } from "@lucide/svelte";
 	import Art from "#lib/art/Art.svelte";
+	import PortsHere from "#lib/components/PortsHere.svelte";
 	import { api, errText } from "#lib/api.ts";
 	import { toUrl, rememberUrl, browserPanes } from "#lib/stores/browser.svelte.ts";
 	import { browserSurface } from "#lib/browserSync.ts";
@@ -251,6 +252,10 @@
 			<div class="state">
 				<p class="title">{m.workbench_new_tab_menu_new_tab()}</p>
 				<p class="dim">{m.workbench_browser_empty_hint({ key: kbd("cmd-l") })}</p>
+				{#if visible}<PortsHere
+						worktreeId={tab.worktreeId}
+						onopen={(url) => ((address = url), void go())}
+					/>{/if}
 			</div>
 		{:else if waiting}
 			<div class="state" role="status">

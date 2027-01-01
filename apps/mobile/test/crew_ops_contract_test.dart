@@ -67,7 +67,7 @@ void main() {
       expect(modeChange.summaryIn(_l), 'Changed mode: "ask" → "edits"');
       expect(
         by['approval_mode_changed']!.summaryIn(_l),
-        'Mode changed from Ask to Accept edits (answered by desktop)',
+        'Mode changed from Asks before acting to Edits without asking (answered by desktop)',
       );
       expect(by['secret_set']!.summaryIn(_l), 'Set secret GITHUB_TOKEN');
       expect(by['secret_read']!.summaryIn(_l), 'Used secret GITHUB_TOKEN');

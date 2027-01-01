@@ -1,0 +1,22 @@
+{
+	"cmd_channel_created": "Canal {name} criado: {id}",
+	"cmd_channel_deleted": "Canal excluído",
+	"cmd_channel_err_bad_member": "Um deles não é um agente que este computador conhece",
+	"cmd_channel_err_bad_name": "Dê ao canal um nome de até 60 caracteres",
+	"cmd_channel_err_empty": "Uma mensagem precisa de um texto de até 8 KB",
+	"cmd_channel_err_forbidden": "Só a sua pessoa pode fazer isso neste canal",
+	"cmd_channel_err_limit": "Limite atingido: um canal tem de 1 a 8 agentes, um agente cria no máximo 5 canais e há no máximo 100 canais",
+	"cmd_channel_err_not_found": "Esse canal não existe",
+	"cmd_channel_left": "Você saiu do canal",
+	"cmd_channel_none": "Nenhum canal",
+	"cmd_channel_note_failed": "{name} não conseguiu responder",
+	"cmd_channel_note_not_delivered": "{name} não recebeu: {why}",
+	"cmd_channel_note_silent": "{name} terminou sem dizer nada",
+	"cmd_channel_note_stopped": "{name} foi parado",
+	"cmd_channel_note_wake_limit": "Os agentes pararam de responder uns aos outros: envie uma mensagem para continuar",
+	"cmd_channel_person": "Você",
+	"cmd_channel_posted": "Publicado",
+	"cmd_channel_stopped": "Parado",
+	"cmd_channel_woke": "Acordou {names}",
+	"cmd_channel_woke_none": "Ninguém foi acordado: escreva @nome para acordar alguém"
+}

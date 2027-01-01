@@ -73,7 +73,7 @@ test("rebind replaces earlier user entries regardless of modifier order", () => 
 test("unbind removes every binding, defaults included", () => {
 	const m = merge(DEFAULT_KEYMAP, unbind(DEFAULT_KEYMAP, {}, "workspace::ToggleLeftDock"));
 	expect(bindingsOf("workspace::ToggleLeftDock", m)).toEqual([]);
-	expect(m.get("cmd-r")).toBe("workspace::ToggleRightDock");
+	expect(m.get("cmd-j")).toBe("workspace::ToggleBottomDock");
 });
 
 test("default keymap binds every stroke once and has the shell keys", () => {
@@ -95,7 +95,6 @@ test("default keymap binds every stroke once and has the shell keys", () => {
 	expect(m.get("cmd-9")).toBe("pane::ActivateLastItem");
 	expect(m.get("ctrl-cmd-1")).toBe("atlas::RecentWorktree1");
 	expect(m.get("shift-cmd-r")).toBe("atlas::RestartService");
-	expect(m.get("cmd-r")).toBe("workspace::ToggleRightDock");
 	expect(m.get("ctrl-9")).toBe("shell::Space9");
 	expect(label("alt-cmd-left")).toBe("⌥⌘←");
 });

@@ -97,7 +97,7 @@ test("off macOS the forwarded tab, quit and terminal keys are pushed and resolve
 			`${code} is pushed`,
 		).toBe(true);
 	}
-	// The page keeps what the keymap does not bind: Ctrl+F, F5, Ctrl+R (right dock is bound, F5 is not) …
+	// The page keeps what the keymap does not bind: Ctrl+F, F5 …
 	const kept = ["KeyF", "F5", "KeyC", "KeyV"];
 	for (const code of kept) {
 		const s = strokesOfBrowserKey(

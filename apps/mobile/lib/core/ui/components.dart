@@ -153,33 +153,37 @@ class TabTitle extends StatelessWidget {
   // size) the whole controls move under it, so the title never breaks inside a word ("Cr" / "ew").
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.md),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(
-        minWidth: double.infinity,
-        minHeight: kMinInteractiveDimension,
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Semantics(
-            header: true,
-            // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line
-            // instead of breaking inside the word.
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-            ),
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.sm, Space.sm),
+    child: _line(context),
+  );
+
+  Widget _line(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(
+      minWidth: double.infinity,
+      minHeight: kMinInteractiveDimension,
+    ),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        // A tab's screen opened over another says how to leave it.
+        if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
+        Semantics(
+          header: true,
+          // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line
+          // instead of breaking inside the word.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
-          if (actions.isNotEmpty)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
-            ),
-        ],
-      ),
+        ),
+        if (actions.isNotEmpty)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
+      ],
     ),
   );
 }

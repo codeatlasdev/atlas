@@ -86,30 +86,31 @@ fn top_key(line: &str) -> Option<String> {
 }
 
 /// The change the task made to the profile in `dir`, measured from `base` (the commit its work starts at).
-pub(crate) async fn changed(git: &Git, dir: &Path, base: &str) -> Option<Change> {
+pub(crate) async fn changed(git: &Git, dir: &Path, base: &str, to: Option<&str>) -> Option<Change> {
+    let mut args = vec![
+        "diff",
+        "--no-color",
+        "--no-renames",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U100000",
+        base,
+    ];
+    args.extend(to);
+    args.extend(["--", PATH]);
     let diff = git
-        .run(
-            Some(dir),
-            &[
-                "diff",
-                "--no-color",
-                "--no-renames",
-                "--no-ext-diff",
-                "--src-prefix=a/",
-                "--dst-prefix=b/",
-                "-U100000",
-                base,
-                "--",
-                PATH,
-            ],
-        )
+        .run(Some(dir), &args)
         .await
         .ok()
         .filter(|o| o.status.success())?;
     if let Some(change) = parse_diff(&String::from_utf8_lossy(&diff.stdout)) {
         return Some(change);
     }
-    // A file the task made and did not add to the index is not in `git diff`.
+    // Between two trees every new file is in the diff. Else a file the task made and did not add to the index is not.
+    if to.is_some() {
+        return None;
+    }
     let untracked = git
         .run(
             Some(dir),

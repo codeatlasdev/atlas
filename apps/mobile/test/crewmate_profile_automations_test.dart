@@ -10,12 +10,13 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
 import 'package:atlas_mobile/features/crew/chat/glass.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
+
+import 'support/fonts.dart';
 
 // Golden screenshots: CrewmateProfileScreen with 2 automations, and the editor sheet.
 // Incident: profile broke after removing the old crewmate_get; automations section is new.
@@ -136,7 +137,7 @@ Widget _wrap(Widget child, Transport transport) => ProviderScope(
     macStorageProvider.overrideWithValue(_Storage()),
     transportFactoryProvider.overrideWithValue((_, _) async => transport),
   ],
-  child: MaterialApp(theme: atlasTheme(), builder: atlasGround, home: child),
+  child: MaterialApp(theme: goldenTheme(), builder: atlasGround, home: child),
 );
 
 Future<void> _settle(WidgetTester t) async {
@@ -148,6 +149,7 @@ Future<void> _settle(WidgetTester t) async {
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 void main() {
+  setUpAll(loadFonts);
   const size = Size(393, 852); // iPhone 14 logical pixels
   // The profile grew by the Containers row, and the Short replies choice stacks in the test font (#1391): these two tests need the Automations section built, so they get more height (the
   // goldens keep the iPhone size they were made at).
@@ -230,7 +232,7 @@ void main() {
     await t.binding.setSurfaceSize(size);
     await t.pumpWidget(
       MaterialApp(
-        theme: atlasTheme(),
+        theme: goldenTheme(),
         builder: atlasGround,
         home: Builder(
           builder: (ctx) => Scaffold(

@@ -9,7 +9,7 @@ A picture tells a state: a person knows where they are with the words covered. I
 
 ## The world
 
-Atlas is a chart of your work: globe, map, route, harbour, ship, light and crew. The first run has the globe, the Crew introduction has the ship. State pictures are the chart's small notes: **the thing itself** (a folder, a server, a crewmate, a bell), standing on the sea, with a dashed route when something is on its way or was expected from somewhere.
+Atlas is a chart of your work: globe, map, route, harbour, ship, light and crew. The first run has the sea at night or in the morning, the Crew introduction has the ship. State pictures are the chart's small notes: **the thing itself** (a folder, a server, a crewmate, a bell), standing on the sea, with a dashed route when something is on its way or was expected from somewhere.
 
 | Part | Means |
 |---|---|

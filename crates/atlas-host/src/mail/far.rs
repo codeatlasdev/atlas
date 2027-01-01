@@ -208,6 +208,7 @@ pub(super) fn rows(hub: &Hub) -> Vec<Row> {
                 cwd: String::new(),
                 state: state_of(a, off.is_some()),
                 now: off.map(off_note).unwrap_or_else(|| a.title.clone()),
+                needs: None,
                 level: 0,
                 pane: None,
                 pty: None,

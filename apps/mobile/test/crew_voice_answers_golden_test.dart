@@ -26,6 +26,8 @@ import 'support/fake_permissions.dart';
 import 'support/fake_speech.dart';
 import 'support/voice_host.dart';
 
+import 'support/fonts.dart';
+
 const _frameKey = ValueKey('frame');
 
 Widget _frame(
@@ -38,7 +40,7 @@ Widget _frame(
     permissionsProvider.overrideWithValue(FakePermissions()),
   ],
   child: MaterialApp(
-    theme: atlasTheme(),
+    theme: goldenTheme(),
     locale: locale,
     localizationsDelegates: atlasLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -119,6 +121,7 @@ Future<void> _answered(
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('approval: the voice button under the answers', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 520));
     await t.pumpWidget(_frame(_approvalCard('allow'), FakeDictation()));

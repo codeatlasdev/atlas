@@ -4,6 +4,9 @@
 /// image only, with a retry: a phone without the `read` scope sees exactly this, never a broken thread.
 library;
 
+import 'package:atlas_mobile/features/chat/viewer.dart';
+import 'package:atlas_mobile/features/crew/chat/attachments.dart'
+    show LoadedImage;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -74,17 +77,58 @@ class TaskImageRow extends ConsumerWidget {
           alignment: alignEnd ? WrapAlignment.end : WrapAlignment.start,
           children: [
             for (final a in shown)
-              _TaskImage(
-                attachment: a,
-                request: (device, crewmateId, taskId, a.name),
-                onOpen: () =>
-                    openShot(context, ref, [...shown.map(shot)], shot(a)),
-              ),
+              if (!a.mime.startsWith('image/'))
+                _TaskFile(
+                  name: a.name,
+                  request: (device, crewmateId, taskId, a.name),
+                )
+              else
+                _TaskImage(
+                  attachment: a,
+                  request: (device, crewmateId, taskId, a.name),
+                  onOpen: () => openShot(context, ref, [
+                    for (final s in shown)
+                      if (s.mime.startsWith('image/')) shot(s),
+                  ], shot(a)),
+                ),
           ],
         ),
       ),
     );
   }
+}
+
+/// A file sent with a task: read when pressed, then shown or handed on.
+class _TaskFile extends ConsumerWidget {
+  const _TaskFile({required this.name, required this.request});
+  final String name;
+  final (MacDevice, String, String, String) request;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ActionChip(
+    avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
+    label: Text(name, overflow: TextOverflow.ellipsis),
+    onPressed: () async {
+      try {
+        // Held while it is read: nothing else listens to it.
+        final held = ref.listenManual(taskImageProvider(request), (_, _) {});
+        final LoadedImage file;
+        try {
+          file = await ref.read(taskImageProvider(request).future);
+        } finally {
+          held.close();
+        }
+        if (!context.mounted) return;
+        await openFile(context, name, file.mime, file.bytes);
+      } on Object {
+        ref.invalidate(taskImageProvider(request));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.mobile_chat_file_failed(name))),
+        );
+      }
+    },
+  );
 }
 
 class _TaskImage extends ConsumerWidget {

@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/composer.dart';
+
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/features/crew/chat/attachments.dart';
-import 'package:atlas_mobile/features/crew/chat/composer.dart';
 import 'package:atlas_mobile/features/crew/widgets/read_only_chip.dart';
 
 import 'support/fake_permissions.dart';
@@ -78,28 +78,19 @@ void main() {
       final controller = TextEditingController(text: 'which PRs are stuck');
       await t.pumpWidget(
         _app(
-          ChatComposer(
+          testComposer(
             controller: controller,
-            sending: false,
-            online: true,
-            queued: 0,
-            onSend:
-                (
-                  List<PendingImage> images,
-                  bool dictated,
-                  bool readOnly,
-                ) async {
-                  sent.add(readOnly);
-                  controller.clear();
-                  return true;
-                },
+            onSend: (s) => sent.add(s.readOnly),
           ),
         ),
       );
+      // Off, it is a line of "+"; on, a chip over the box says so.
       final chip = find.byKey(const ValueKey('read-only-switch'));
-      expect(chip, findsOneWidget);
-      await t.tap(chip);
-      await t.pump();
+      expect(chip, findsNothing);
+      await t.tap(find.bySemanticsLabel('Add'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Read-only'));
+      await t.pumpAndSettle();
       final sem = t.getSemantics(chip);
       expect(sem.label, 'Read-only');
       expect(sem.hint, contains('hostd refuses every call'));

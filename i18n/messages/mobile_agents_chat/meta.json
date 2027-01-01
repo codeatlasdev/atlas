@@ -1,6 +1,5 @@
 {
 	"mobile_agents_chat_chat_app_bar_subagent": "Subtitle of a subagent's chat: its agent's name, then that it is a subagent",
-	"mobile_agents_chat_chat_composer_agent_asked_something_its": "Text returned or tabled in chat_composer",
 	"mobile_agents_chat_chat_composer_agent_cannot_take_message": "Text returned or tabled in chat_composer",
 	"mobile_agents_chat_chat_composer_answer_request_above_first": "Text returned or tabled in chat_composer",
 	"mobile_agents_chat_chat_composer_commands": "Tooltip in chat_composer",

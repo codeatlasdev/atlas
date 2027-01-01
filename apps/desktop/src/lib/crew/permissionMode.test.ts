@@ -110,10 +110,14 @@ describe("colour", () => {
 	});
 
 	test("every mode has a label in both languages", async () => {
-		expect(["ask", "edits", "bypass"].map(modeLabel)).toEqual(["Ask", "Accept edits", "Bypass"]);
+		expect(["ask", "edits", "bypass"].map(modeLabel)).toEqual([
+			"Asks before acting",
+			"Edits without asking",
+			"Bypass",
+		]);
 		expect(await inLocale("pt-BR", () => ["ask", "edits", "bypass"].map(modeLabel))).toEqual([
-			"Perguntar",
-			"Aceitar edições",
+			"Pergunta antes de agir",
+			"Edita sem perguntar",
 			"Bypass",
 		]);
 	});

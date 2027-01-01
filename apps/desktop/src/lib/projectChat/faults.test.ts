@@ -2,6 +2,7 @@
 // The faults of atlas#1544's app review: words and pictures a person gave are never dropped by the app.
 import { expect, test } from "bun:test";
 import { viewTurn } from "#lib/chat/view.ts";
+import { until } from "../../../test/until.ts";
 import { Conversation } from "./conversation.ts";
 
 const words = {
@@ -530,4 +531,119 @@ test("a chat opened while hostd is being updated loads without an error", async 
 	expect(chat.error).toBeUndefined();
 	expect(chat.synced).toBe(true);
 	expect(chat.turns).toHaveLength(1);
+});
+
+const working = [
+	line(1, "a", running, said("a", "first")),
+	line(2, "a", { type: "tool_started", call_id: "t", tool: "Read", summary: "a.ts" }),
+	line(3, "a", { type: "tool_ended", call_id: "t", tool: "Read", ok: true }),
+];
+async function opened(log) {
+	const { h, make, sent: of } = host({ log });
+	const chat = make();
+	await chat.open();
+	return { chat, h, of };
+}
+const queueOf = (seq, items, steering = []) =>
+	line(seq, "", { type: "notice", code: "queue", params: {} }, { queue: { items, paused: false, steering } });
+
+// Reported 2026-12-31: Enter while the agent worked sent the words to a limbo; then the first message changed its text.
+test("words said while the agent works are in sight from the key press, and join the talk where they were said", async () => {
+	const { chat, h, of } = await opened(working);
+	let answer;
+	h.chat_steer = () => new Promise((done) => (answer = done));
+	const going = chat.steer("use pnpm");
+	expect(chat.waiting).toMatchObject([{ text: "use pnpm", going: "turn" }]);
+	await until(() => answer, "the call");
+	const id = of("chat_steer")[0].client_id;
+	chat.push(queueOf(4, [{ client_id: id, text: "use pnpm" }], [id]));
+	answer({ state: "accepted" });
+	await going;
+	expect(chat.waiting).toEqual([{ id, text: "use pnpm", going: "turn" }]);
+	chat.push(line(5, "a", running, { prompt: { client_id: id, text: "use pnpm", steer: true } }));
+	chat.push(queueOf(6, []));
+	expect(chat.waiting).toEqual([]);
+	expect(chat.turns).toHaveLength(1);
+	expect(chat.turns[0].input.sent.text).toBe("first");
+	const blocks = viewTurn(chat.turns[0].turn, chat.turns[0].input).blocks;
+	expect(blocks.map((b) => [b.kind, b.sent?.text])).toEqual([
+		["sent", "first"],
+		["call", undefined],
+		["sent", "use pnpm"],
+	]);
+});
+
+test("a message for the queue is in sight before hostd has it, behind those that wait already", async () => {
+	const { chat, h } = await opened([...working, queueOf(4, [{ client_id: "q", text: "then this" }])]);
+	let answer;
+	h.chat_send = () => new Promise((done) => (answer = done));
+	const going = chat.send("and that");
+	expect(chat.waiting.map((q) => [q.text, q.going])).toEqual([
+		["then this", undefined],
+		["and that", "host"],
+	]);
+	await until(() => answer, "the call");
+	answer({ state: "accepted", queued: true });
+	await going;
+});
+
+test("words hostd did not take leave the list: the box has them back", async () => {
+	const { chat, h } = await opened(working);
+	h.chat_steer = fail("hostd.closed");
+	await expect(chat.steer("use pnpm")).rejects.toThrow();
+	expect(chat.waiting).toEqual([]);
+});
+
+test("the newest message says how far it got, until something answers it", async () => {
+	const { chat } = await opened([working[0]]);
+	const receipt = () => viewTurn(chat.turns[0].turn, chat.turns[0].input).blocks[0].sent.receipt;
+	expect(receipt()).toBe("sent");
+	chat.push(line(2, "a", { type: "notice", code: "message", params: { id: "a", state: "read" } }));
+	expect(receipt()).toBe("got");
+	chat.push(line(3, "a", { type: "tool_started", call_id: "t", tool: "Read", summary: "a.ts" }));
+	expect(receipt()).toBeUndefined();
+});
+
+// The chat's edge cases, 2026-12-31: nothing the person did may be left in between.
+test("a stop hostd did not get is not 'Stopping' for ever", async () => {
+	const { chat, h } = await opened(working);
+	h.chat_stop = fail("hostd.closed");
+	await chat.stop();
+	expect(chat.turns[0].input.stopping).toBeFalsy();
+	expect(chat.error).toBe("hostd.closed");
+});
+
+test("a message that did not go can be taken back with its pictures, and is then nowhere else", async () => {
+	const { h, make, store } = host();
+	h.chat_send = fail("chat.engine_missing");
+	h.chat_picture_put = () => ({ hash: "h1" });
+	const chat = make();
+	await chat.open();
+	await chat.send("see", [{ id: "1", name: "a", url: "data:image/png;base64,QUJD" }]);
+	expect(bubbles(chat)).toEqual([["see", "failed"]]);
+	const back = await chat.takeBack(chat.turns[0].input.id);
+	expect([back.text, back.images.map((i) => i.url)]).toEqual(["see", ["data:image/png;base64,QUJD"]]);
+	expect([bubbles(chat), chat.error]).toEqual([[], undefined]);
+	expect(host({}, store).make().waiting).toEqual([]);
+});
+
+test("a queued message that was edited goes back to its place, not behind the others", async () => {
+	const { chat, h, of } = await opened([
+		...working,
+		queueOf(4, [
+			{ client_id: "q1", text: "one" },
+			{ client_id: "q2", text: "two" },
+		]),
+	]);
+	h.chat_send = () => ({ state: "accepted", queued: true });
+	await chat.takeQueued(chat.queue[0]);
+	chat.push(queueOf(5, [{ client_id: "q2", text: "two" }]));
+	await chat.send("one, better");
+	const id = of("chat_send")[0].client_id;
+	expect(of("chat_queue").map((a) => a.op)).toEqual([
+		{ do: "remove", client_id: "q1" },
+		{ do: "move", client_id: id, to: 0 },
+	]);
+	await chat.send("three");
+	expect(of("chat_queue")).toHaveLength(2);
 });

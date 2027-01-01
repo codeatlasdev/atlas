@@ -3,24 +3,31 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
+	import { Paperclip } from "@lucide/svelte";
 	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { makeRoomForCorner } from "#lib/shell/cornerClear.ts";
+	import { takesFiles } from "#lib/shell/fileDrop.ts";
+	import { PATH_TYPE } from "#lib/shell/pathDrag.ts";
 	import type { Attachment } from "./draft.ts";
 	import { provideFiles } from "./paths.ts";
 	import { conversationPictures } from "./pictures.ts";
 	import { providePictures, type PictureSource } from "./pictureSource.ts";
 	import PictureViewer from "./PictureViewer.svelte";
 	import type { PictureRef } from "./wire.ts";
+	import Assets from "./Assets.svelte";
 	import ChatTools from "./ChatTools.svelte";
 	import Composer from "./Composer.svelte";
 	import Dock, { type Decisions } from "./Dock.svelte";
+	import { isLoose, pastOf, writes } from "./composer.ts";
 	import { prefs } from "./prefs.svelte.ts";
 	import type { ChildItem } from "./model.ts";
 	import Start from "./Start.svelte";
+	import StartMore from "./StartMore.svelte";
+	import StartTitle from "./StartTitle.svelte";
 	import Strips from "./Strips.svelte";
 	import Thread from "./Thread.svelte";
 	import { viewTurn } from "./view.ts";
@@ -55,7 +62,7 @@
 		/** The crew place: its face fills a conversation with no messages yet. */
 		crewmate?: ComponentProps<typeof Start>["crewmate"];
 		/** The project place, for a conversation with no messages yet. */
-		project?: ComponentProps<typeof Start>["project"];
+		project?: ComponentProps<typeof StartMore> | undefined;
 		/** True things to start from, given by the place. */
 		starters?: ComponentProps<typeof Start>["starters"];
 		onstopchild?: ((child: ChildItem) => void) | undefined;
@@ -73,8 +80,18 @@
 		empty?: Snippet | undefined;
 		/** What waits for the person, drawn above the box instead of in the thread. */
 		decisions?: Decisions | undefined;
-		/** How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. */
-		files?: { root: string | undefined; open: (path: string, line?: number) => void } | undefined;
+		/**
+		 * How a path of `composer.files` opens, and the folder they are in. Absent: paths stay text. `openAny` opens a
+		 * whole path; `reads`: whether this app can look at it (it is not another computer's).
+		 */
+		files?:
+			| {
+					root: string | undefined;
+					open: (path: string, line?: number) => void;
+					openAny?: ((path: string) => void) | undefined;
+					reads?: ((path: string) => boolean) | undefined;
+			  }
+			| undefined;
 		/** What the place opens under the thread, that is of no turn. */
 		beside?: Snippet | undefined;
 	} = $props();
@@ -90,7 +107,38 @@
 			list: () => composer.files ?? [],
 			root: () => files?.root,
 			open: (path, line) => files?.open(path, line),
+			openAny: (path) => files?.openAny?.(path),
+			reads: (path) => files?.reads?.(path) ?? false,
 		});
+
+	/** Files are held over the conversation: anywhere on it is the message box. */
+	let over = $state(false);
+	const takes = () => !composer.blocked?.readOnly && viewing === undefined;
+	const taker = takesFiles({
+		takes,
+		over: (on) => (over = on),
+		drop: (paths) => void box?.link(paths).then(() => box?.focus()),
+	});
+	/** A file of the app's own explorer, which is a drag of the page. */
+	const ofPage = (e: DragEvent) => takes() && !!e.dataTransfer?.types.includes(PATH_TYPE);
+	function ondragover(e: DragEvent) {
+		if (!ofPage(e)) return;
+		e.preventDefault();
+		over = true;
+	}
+	function ondragleave(e: DragEvent) {
+		if (!root?.contains(e.relatedTarget as Node | null)) over = false;
+	}
+	function ondrop(e: DragEvent) {
+		if (!ofPage(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		over = false;
+		void box?.link([e.dataTransfer!.getData(PATH_TYPE)], true).then(() => box?.focus());
+	}
+
+	/** Typed or pasted with the focus on the conversation: it is for the box, which takes the key that is under way. */
+	const forBox = (e: Event) => takes() && isLoose(e.target);
 
 	/** The picture open in the viewer. */
 	let viewing = $state<number>();
@@ -188,12 +236,27 @@
 <div
 	bind:this={root}
 	class="chat"
+	data-ground
 	data-corner-room
 	use:makeRoomForCorner={turns.length > 0}
 	style:--chat-accent={accent}
 	data-chat
 	tabindex="-1"
+	role="presentation"
+	{ondragover}
+	{ondragleave}
+	{ondrop}
+	onkeydown={(e) => forBox(e) && writes(e) && box?.focus()}
+	onpaste={(e) => forBox(e) && box?.paste(e)}
+	{@attach taker}
 >
+	{#if over}
+		<div class="drop" role="status">
+			<Paperclip size={22} aria-hidden="true" />
+			<b>{m.chat_file_drop()}</b>
+			<span>{composer.nolinks ?? (composer.carries ? m.chat_file_carried() : m.chat_file_drop_hint())}</span>
+		</div>
+	{/if}
 	{#if turns.length}
 		<ChatTools
 			{root}
@@ -208,7 +271,7 @@
 		{#if turns.length === 0 && empty}
 			{@render empty()}
 		{:else if turns.length === 0}
-			<Start {crewmate} {project} {starters} offline={options.offline} />
+			{#if project}<StartTitle />{:else}<Start {crewmate} {starters} offline={options.offline} />{/if}
 		{:else}
 			<Thread
 				bind:transcript
@@ -222,21 +285,27 @@
 				onplan={(seen) => (planSeen = seen)}
 			/>
 		{/if}
-		<div class="dock">
+		<div class="dock" data-corner-floor>
 			{@render beside?.()}
-			{#if view}
-				<Strips
-					running={view.running}
-					plan={planSeen ? undefined : view.plan}
-					onstop={onstopchild}
-					onopen={actions?.openChild}
-				/>
-			{/if}
+			<div class="over">
+				{#if view}
+					<Strips
+						running={view.running}
+						plan={planSeen ? undefined : view.plan}
+						onstop={onstopchild}
+						onopen={actions?.openChild}
+					/>
+				{/if}
+				<Assets {turns} folder={options.folder} />
+			</div>
 			{#if docked}<Dock bind:this={dock} decisions={decisions!} {turns} {box} />{/if}
 			<!-- Nothing runs behind a folder not trusted, so there is nothing to stop or queue after. -->
 			<Composer
 				bind:this={box}
 				{...composer}
+				placeholder={composer.placeholder ?? (docked ? dock?.invites() : undefined)}
+				past={() => pastOf(turns)}
+				onfile={files?.openAny}
 				onsend={send}
 				onsendnow={composer.onsendnow &&
 					((q) => {
@@ -258,6 +327,8 @@
 				working={composer.working && !latest?.input.trust}
 			/>
 		</div>
+		<!-- After the box, which stays the same one when the first message leaves. -->
+		{#if turns.length === 0 && project && !empty}<StartMore {...project} />{/if}
 	</div>
 	{#if viewing !== undefined && pictures[viewing]}
 		<PictureViewer
@@ -284,8 +355,41 @@
 		min-height: 0;
 		background: var(--ca-surface-base);
 		outline: none;
-		/* The corner's cards stand in a band of their own over the conversation, away from what is written and pressed. */
-		padding-top: var(--corner-room, 0px);
+	}
+	/* Over everything and pressed through: what is under the pointer stays the conversation. */
+	.drop {
+		position: absolute;
+		inset: 8px;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 20px;
+		border: 1.5px dashed var(--chat-accent);
+		border-radius: 14px;
+		background: color-mix(in oklab, var(--chat-accent) 10%, var(--ca-surface-base) 82%);
+		text-align: center;
+		font-size: 13px;
+		color: var(--ca-text-secondary);
+		pointer-events: none;
+	}
+	.drop b {
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
+	.drop :global(svg) {
+		color: var(--chat-accent);
+	}
+	.over {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+	}
+	.over:empty {
+		display: none;
 	}
 	.behind {
 		display: contents;
@@ -301,7 +405,8 @@
 		gap: 6px;
 		width: 100%;
 		max-width: 776px;
-		margin: 0 auto;
+		/* The corner's cards stand in a band of their own over the box, away from what is written and pressed. */
+		margin: var(--corner-room, 0px) auto 0;
 		padding: 6px 20px 10px;
 		box-sizing: border-box;
 	}

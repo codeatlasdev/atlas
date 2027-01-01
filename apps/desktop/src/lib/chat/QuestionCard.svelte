@@ -22,6 +22,9 @@
 		actions,
 		boxed,
 		initial,
+		letters = false,
+		lead,
+		more,
 	}: {
 		ask: Question;
 		open?: boolean;
@@ -33,11 +36,19 @@
 		/** For a question that takes several options. */
 		onpickmany?: ((keys: string[]) => void) | undefined;
 		actions?: Snippet | undefined;
-		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there. */
-		boxed?: { takes: (e: KeyboardEvent) => boolean; write?: (() => void) | undefined } | undefined;
+		/** Docked above the box: its keys also count in the empty box, as `takes` says; free words are written there, and the box says so. */
+		boxed?: { takes: (e: KeyboardEvent) => boolean } | undefined;
 		/** What was chosen before, when the person goes back to it. */
 		initial?: string[] | undefined;
+		/** Options are A, B, C and answered by those keys too. */
+		letters?: boolean | undefined;
+		/** Over the options: what narrows them down. */
+		lead?: Snippet | undefined;
+		/** One more row after the options, given its key: a button with `kbd` and words, as the others. */
+		more?: Snippet<[string]> | undefined;
 	} = $props();
+	let last = $state<HTMLLIElement>();
+	const keyOf = (i: number) => (letters ? String.fromCharCode(65 + i) : i + 1);
 
 	const several = $derived(ask.multi === true && onpickmany !== undefined);
 	const chosen = new SvelteSet<string>();
@@ -62,6 +73,8 @@
 	$effect(look);
 
 	function onkeydown(e: KeyboardEvent) {
+		// Taken already: another question of this conversation answers one press.
+		if (e.defaultPrevented) return;
 		if (ask.answer || !open || !onpick || e.altKey || e.repeat) return;
 		if (boxed) {
 			if (!boxed.takes(e)) return;
@@ -78,7 +91,13 @@
 				return;
 		}
 		if (e.metaKey || e.ctrlKey) return;
-		const option = ask.options[Number(e.key) - 1];
+		const letter = letters && /^[a-z]$/i.test(e.key) ? e.key.toUpperCase().charCodeAt(0) - 65 : undefined;
+		const index = letter ?? Number(e.key) - 1;
+		if (more && index === ask.options.length) {
+			e.preventDefault();
+			return last?.querySelector("button")?.click();
+		}
+		const option = ask.options[index];
 		if (!option) return;
 		e.preventDefault();
 		choose(option.key);
@@ -104,8 +123,9 @@
 		/>
 	</div>
 {:else if open}
-	<Card title={ask.question}>
-		{#if ask.options.length}
+	<Card title={ask.question} calm>
+		{@render lead?.()}
+		{#if ask.options.length || more}
 			<ol>
 				{#each ask.options as option, i (i)}
 					<li>
@@ -115,17 +135,16 @@
 							aria-pressed={several ? chosen.has(option.key) : undefined}
 							onclick={() => choose(option.key)}
 						>
-							<kbd aria-hidden="true">{i + 1}</kbd>
+							<kbd aria-hidden="true">{keyOf(i)}</kbd>
 							<span
 								><b>{option.title}</b>{#if option.detail}<small>{option.detail}</small>{/if}</span
 							>
 						</button>
 					</li>
 				{/each}
+				{#if more}<li bind:this={last}>{@render more(String(keyOf(ask.options.length)))}</li>{/if}
 			</ol>
-			{#if boxed?.write}
-				<button type="button" class="else" onclick={boxed.write}>{m.chat_decision_else()}</button>
-			{:else if onpick && !boxed}
+			{#if onpick && !boxed && !letters}
 				<p>{presses ? m.chat_question_hint() : m.chat_question_write()}</p>
 			{/if}
 			{#if several}
@@ -150,17 +169,18 @@
 	ol {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 4px;
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	button {
+	ol :global(li > button) {
 		display: flex;
 		align-items: center;
 		gap: 10px;
 		width: 100%;
-		padding: 8px 10px;
+		min-height: 34px;
+		padding: 5px 10px;
 		border: 0.5px solid var(--ca-outline-subtle);
 		border-radius: 10px;
 		background: var(--ca-surface-base);
@@ -170,27 +190,30 @@
 		color: var(--ca-text-primary);
 		cursor: default;
 	}
-	button[aria-pressed="true"] {
+	ol :global(li > button[aria-pressed="true"]) {
 		border-color: var(--chat-accent, var(--ca-brand-main));
 		background: var(--ca-vibrancy-fill);
 	}
-	button:hover:not(:disabled) {
+	ol :global(li > button:hover:not(:disabled)) {
 		background: var(--ca-vibrancy-fill);
 	}
-	button span {
+	/* Name, then what it is on the same line; under it only where they do not fit. */
+	ol :global(li > button > span) {
 		display: flex;
-		flex-direction: column;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 8px;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	b {
+	ol :global(b) {
 		font-weight: 500;
 	}
 	small {
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
-	li kbd {
+	ol :global(kbd) {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -206,10 +229,6 @@
 		font-family: var(--mono);
 		font-size: 11px;
 		opacity: 0.7;
-	}
-	button.else {
-		border-style: dashed;
-		color: var(--ca-text-secondary);
 	}
 	p {
 		margin: 0;

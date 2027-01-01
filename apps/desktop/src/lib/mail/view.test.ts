@@ -1,9 +1,11 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
 import fixture from "#lib/__fixtures__/agent-mail-scene.json";
+import wire from "#lib/__fixtures__/agent-mail.json";
+import { inLocale } from "../../../test/locale.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { AgentMail } from "./types.ts";
-import { engineOf, ofTab, pairs, placePairs, splitName, stateOf, talks } from "./view.ts";
+import { engineOf, ofTab, pairs, placePairs, splitName, stateOf, talks, whyWords } from "./view.ts";
 
 const mail = fixture.mail as AgentMail[];
 
@@ -39,8 +41,28 @@ test("a message sits after the turn that was running when it was sent", () => {
 
 test("a state is said in words, with why it did not arrive", () => {
 	const refused = stateOf(mail.find((x) => x.id === "m5")!);
-	expect(refused).toMatchObject({ label: m.mail_state_refused(), why: m.mail_why_away(), step: -1 });
+	expect(refused).toMatchObject({
+		label: m.mail_state_refused(),
+		why: m.mail_why_away(),
+		step: -1,
+	});
 	expect(stateOf(mail.find((x) => x.id === "m4")!).step).toBe(1);
+});
+
+// The codes are hostd's own list, written into the wire file by its test.
+test("every reason hostd sends has its sentence in both languages", async () => {
+	expect(wire.whys.length).toBeGreaterThan(0);
+	const said = async (tag: "en" | "pt-BR") => inLocale(tag, () => wire.whys.map(whyWords));
+	const [en, pt] = [await said("en"), await said("pt-BR")];
+	for (const [i, code] of wire.whys.entries()) {
+		// The sentence of a code this app does not know names the code.
+		expect(en[i]).not.toBe(m.mail_why_other({ code }));
+		expect(pt[i]).not.toBe(en[i]);
+	}
+});
+
+test("a send with no known result is neither waiting nor delivered", () => {
+	expect(stateOf({ kind: "say", state: "waiting", why: "unknown" }).label).toBe(m.mail_state_unknown());
 });
 
 test("a name is read as worktree, engine and computer", () => {

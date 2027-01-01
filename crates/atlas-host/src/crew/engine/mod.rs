@@ -747,6 +747,8 @@ pub(crate) enum ToolEvent<'a> {
         kind: ChildKind,
         name: &'a str,
         title: Option<&'a str>,
+        /// The assignment it was given (`engine_events::brief`).
+        brief: Option<&'a str>,
         agent: Option<&'a str>,
         state: ItemState,
         result: Option<&'a str>,

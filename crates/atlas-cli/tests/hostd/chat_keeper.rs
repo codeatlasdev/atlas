@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::common::*;
 
 mod frames;
+mod tells;
 mod writes;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

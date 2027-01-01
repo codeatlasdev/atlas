@@ -1,4 +1,9 @@
 {
+	"mobile_markdown_callout_caution": "Caution",
+	"mobile_markdown_callout_important": "Important",
+	"mobile_markdown_callout_note": "Note",
+	"mobile_markdown_callout_tip": "Tip",
+	"mobile_markdown_callout_warning": "Warning",
 	"mobile_markdown_renderer_couldn_t_open": "Couldn't open {href}: {why}",
 	"mobile_markdown_renderer_no_app_can_open": "no app can open it",
 	"mobile_markdown_table_chart": "Chart",

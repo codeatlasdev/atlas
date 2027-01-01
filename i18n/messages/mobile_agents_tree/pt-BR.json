@@ -22,7 +22,7 @@
 	"mobile_agents_tree_now_strip_waiting_start": "Aguardando início",
 	"mobile_agents_tree_status_done": "concluído",
 	"mobile_agents_tree_status_failed": "com falha",
-	"mobile_agents_tree_status_idle": "ocioso",
+	"mobile_agents_tree_status_idle": "livre",
 	"mobile_agents_tree_status_queued": "na fila",
 	"mobile_agents_tree_status_running": "em execução",
 	"mobile_agents_tree_status_stopped": "parado",

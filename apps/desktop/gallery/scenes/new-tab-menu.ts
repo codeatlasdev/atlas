@@ -30,6 +30,10 @@ export default scene({
 		agent_list: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("omp", "omp")],
 		agent_command: { argv: ["omp"], env: {}, label: "omp" },
 		agent_bind: null,
+		// "New chat" opens the screen that asks.
+		git_files: [],
+		git_status: { branch: "main", upstream: null, ab: null, entries: [] },
+		worktree_create: { creation_id: "k" },
 		host_call: hostd({
 			pty_create: { pty: "p2" },
 			pty_attach: { cols: 80, rows: 24, title: "zsh", exited: null },
@@ -48,6 +52,8 @@ export default scene({
 			pty_resize: null,
 			pty_info: { argv: ["/bin/zsh"], fg: null, cwd_now: null },
 			fs_list: { entries: [] },
+			chat_models: { engines: { claude: { status: "ok", models: [{ id: "opus", label: "Opus" }] } } },
+			exec: { code: 1, stdout: "", stderr: "" },
 			chat_open: { conversation: "c3", agent: "omp", turns: [], seq: 0 },
 			chat_sessions: { sessions: [chat("c1", "omp", 2), chat("c2", "claude", 26)], more: false },
 		}),

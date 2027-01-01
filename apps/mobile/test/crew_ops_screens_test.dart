@@ -240,6 +240,11 @@ void main() {
       await openProfile(t);
       expect(find.text('Routines'), findsOneWidget);
       expect(find.text('Add routine'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('Usage'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Audit'), findsOneWidget);
       expect(find.text('Usage'), findsOneWidget);
       await end(t);

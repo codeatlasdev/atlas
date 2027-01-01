@@ -82,10 +82,14 @@ export const EMPTY_SNAPSHOT: TraySnapshot = {
 /** What a click in the popover asks the main window to do (`tray://action`). */
 export type TrayAction =
 	| { kind: "open" }
-	| { kind: "settings" }
+	/** `target`: the settings row to show (`resolveSection`). */
+	| { kind: "settings"; target?: string }
 	| { kind: "project"; id: string }
 	| { kind: "logs"; id: string; service: string }
 	| { kind: "agents"; tab: string | null }
+	/** From the agent dock: a crewmate's chat, and the tab of a chat started there. */
+	| { kind: "crewmate"; hostKey: string; id: string }
+	| { kind: "chat"; worktreeId: string; agent: string; conversation: string }
 	| { kind: "terminal" }
 	/** Start an agent in the selected project (the main window's own "new agent"). */
 	| { kind: "new-agent" }

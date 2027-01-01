@@ -148,6 +148,17 @@ impl Rig {
                 r#"{\"to\":\"Ana\",\"text\":\"do it for me\"}"#,
                 "to-mate",
             ))
+            // The channel a test names in `chan`: the crewmate speaks in it while it works.
+            .shell(&format!(
+                "test ! -f {l}/chan || {}",
+                call(
+                    "atlas_channel_send",
+                    &format!(
+                        r#"{{\"id\":\"$(cat {l}/chan)\",\"text\":\"@Claude-Code from the crewmate\"}}"#
+                    ),
+                    "channel",
+                )
+            ))
             .done("your claude has cart.css open")
             .script_after(&format!("printf '%s\\n' \"$@\" > {l}/prompt"));
         use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
@@ -957,3 +968,5 @@ async fn a_server_from_before_is_told_nothing_and_the_person_is_told_why() {
     until("older", || mac.server(), |s| s["why"] == "older").await;
     assert_eq!(entry_of(&rig.me).await, None);
 }
+
+mod channel;

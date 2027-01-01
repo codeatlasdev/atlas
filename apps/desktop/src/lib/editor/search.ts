@@ -444,7 +444,7 @@ export const findTheme = EditorView.theme({
 		margin: 0,
 		padding: "3px 6px",
 		// The panel is a lighter surface than the editor in dark themes.
-		borderColor: "var(--atlas-control-border-overlay, var(--ca-outline-default))",
+		borderColor: "var(--ca-field-border-color)",
 	},
 	".cm-find-row .cm-textfield.cm-find-invalid": { outline: "1px solid var(--ca-semantic-error)" },
 	".cm-find-replace": { paddingLeft: "22px" },

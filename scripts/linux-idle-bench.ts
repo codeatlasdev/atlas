@@ -112,7 +112,7 @@ export function levelLive(name: string, before: number, after: number, want: num
  * docs/perf/linux-webkit-study.md, "Gate", has the samples and what each budget catches. A state with a known cost joins by the
  * PR that removes it. `crew-unfocused` stays last: the order is the order of the run.
  */
-export const GATE_BUDGET: Record<string, number> = { welcome: 3, workspace: 4, "stack-running": 15, "terminal-idle": 6, "chat-stream": 140, "terminal-output": 510, "crew-unfocused": 8 };
+export const GATE_BUDGET: Record<string, number> = { welcome: 3, workspace: 4, "new-chat": 22, "stack-running": 15, "terminal-idle": 6, "chat-stream": 140, "terminal-output": 510, "crew-unfocused": 8 };
 
 /** Why the windows saved by a gate run fail: a gated state over its budget, or a gated state that was never measured (nothing measured must not read as a pass). */
 export function judgeGate(windows: Window[], budgets: Record<string, number> = GATE_BUDGET): string[] {
@@ -268,8 +268,12 @@ const JS = {
 	watchChat: `window.__benchGrown = 0; window.__benchChat?.disconnect(); const chat = [...document.querySelectorAll(".project-chat")].find((e) => e.checkVisibility({ visibilityProperty: true })); let seen = chat.textContent.length; window.__benchChat = new MutationObserver(() => { const now = chat.textContent.length; window.__benchGrown += Math.max(0, now - seen); seen = now; }); window.__benchChat.observe(chat, { subtree: true, childList: true, characterData: true }); return 1`,
 	closeChats: `window.__benchChat?.disconnect(); const ws = window.__atlas.ws; for (const t of ws.doc.tabs.filter((t) => t.kind === "chat")) ws.closeTab(t.id); return 1`,
 	terminal: (id: string, argv: string[]) => `const t = await window.__atlas.ws.newTerminal(${JSON.stringify(id)}, { argv: ${JSON.stringify(argv)}, label: "bench" }); await new Promise((r) => setTimeout(r, 2500)); return t.id`,
-	start: `[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Start")?.click(); return 1`,
-	stop: `[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Stop")?.click(); return 1`,
+	start: (id: string) => `const a = window.__atlas; await window.__TAURI_INTERNALS__.invoke("stack_start", { id: ${JSON.stringify(id)}, services: [], profiles: [] }); const panel = a.ws.doc.tabs.find((t) => t.kind === "services"); if (!panel) throw new Error("no Panel tab"); a.ws.activate(panel.id); return 1`,
+	stop: (id: string) => `await window.__TAURI_INTERNALS__.invoke("stack_stop", { id: ${JSON.stringify(id)} }); return 1`,
+	// An empty project opens with the message box ready to write in, and a blinking caret costs a composite per blink.
+	leave: `document.activeElement?.blur(); return 1`,
+	write: `document.querySelector(".new-chat textarea")?.focus(); return 1`,
+	writing: `return document.hasFocus() && document.activeElement?.matches(".new-chat textarea") ? 1 : 0`,
 	close: (tab: string) => `window.__atlas.ws.closeTab(${JSON.stringify(tab)}); return 1`,
 	scroll: `const el = [...document.querySelectorAll(".dock *")].find((e) => e.scrollHeight > e.clientHeight + 20 && getComputedStyle(e).overflowY !== "visible"); if (!el) throw new Error("no scrollable list in the dock"); window.__benchScroll = true; (function step(t0) { if (!window.__benchScroll) return; requestAnimationFrame((t) => { el.scrollTop = ((t - t0) * 0.1) % (el.scrollHeight - el.clientHeight); window.__benchFrames = (window.__benchFrames || 0) + 1; step(t0); }); })(performance.now()); return el.scrollHeight`,
 	// The crew workspace with three crewmates (idle, working, idle): every one draws a CrewmateFace with its own frame loop. Creating
@@ -282,6 +286,7 @@ const JS = {
 export const SCENARIOS = [
 	"welcome",
 	"workspace",
+	"new-chat",
 	"terminal-idle",
 	"terminal-output",
 	"chat-idle",
@@ -310,6 +315,13 @@ function openChat(c: Ctx): () => void {
 	return () => c.run(JS.closeChats);
 }
 
+/** The empty project's message box with the caret in it; returns what takes the caret away. */
+function writeNewChat(c: Ctx): () => void {
+	c.run(JS.write);
+	Object.assign(c.probe, { name: "the message box with the caret", kind: "level", want: 1, read: () => c.run(JS.writing) as number });
+	return () => c.run(JS.leave);
+}
+
 /** Puts the app in the state `name` measures and returns what undoes it. `welcome` needs an instance with no project: start it that way. */
 async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => void> {
 	const rpc = (argv: string[]) => c.run(JS.terminal(c.wt, argv)) as string;
@@ -318,14 +330,16 @@ async function enter(name: (typeof SCENARIOS)[number], c: Ctx): Promise<() => vo
 		case "welcome":
 			return () => {};
 		case "workspace":
-			c.run(JS.chord("KeyG"));
+			for (const js of [JS.chord("KeyG"), JS.leave]) c.run(js);
 			return () => {};
+		case "new-chat":
+			return writeNewChat(c);
 		case "stack-running":
-			// The two services are real listeners, so their dots turn from "starting" (pulsing) to ok.
-			c.run(JS.start);
+			// The Panel with two services. They are real listeners, so their dots turn from "starting" (pulsing) to ok.
+			c.run(JS.start(c.wt));
 			await Bun.sleep(8000);
 			c.probe = Object.assign(c.probe, { name: "services listening", kind: "level", want: 2, read: () => fixturePortsUsed!.filter((p) => spawnSync(["bash", "-c", `exec 3<>/dev/tcp/127.0.0.1/${p}`]).exitCode === 0).length });
-			return () => c.run(JS.stop);
+			return () => c.run(JS.stop(c.wt));
 		case "terminal-idle": {
 			const t = rpc(["bash", "--norc", "--noprofile", "-i"]);
 			return () => c.run(JS.close(t));

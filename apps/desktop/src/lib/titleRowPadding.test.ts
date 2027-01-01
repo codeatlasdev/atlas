@@ -59,7 +59,6 @@ const ROWS = [
 	["routes/(app)/ProjectHeader.svelte", "header"],
 	["lib/components/AgentsView.svelte", "header"],
 	["lib/components/LooseView.svelte", "header"],
-	["lib/components/RightSidebar.svelte", ".tabs"],
 ] as const;
 
 /** The row's padding-right with no caption band at all (macOS, or any window without custom chrome), in px. */

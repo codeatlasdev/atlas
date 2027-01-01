@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:atlas_mobile/features/agents/roster/roster_cache.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/app_info.dart';
@@ -15,7 +16,6 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/push/push_provider.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/grouped_list.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
@@ -58,6 +58,7 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (ok != true) return;
     await ref.read(macStorageProvider).removeDevice(device.nodeId);
+    await ref.read(rosterCacheProvider).forget(device.nodeId);
     ref.invalidate(pairedDevicesProvider);
   }
 
@@ -76,8 +77,8 @@ class SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.only(
-            bottom: Space.xxl + kFloatingBarScrollPad,
+          padding: EdgeInsets.only(
+            bottom: Space.xxl + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             TabTitle(context.l10n.mobile_app_settings),
@@ -117,6 +118,13 @@ class SettingsScreen extends ConsumerWidget {
                             .l10n
                             .mobile_settings_screen_atlas_desktop_settings_mobile,
                         onTap: () => context.push('/pair'),
+                      ),
+                      GroupRow(
+                        icon: Icons.groups_outlined,
+                        // i18n-ignore: product or engine name
+                        title: 'Atlas Crew',
+                        subtitle: context.l10n.mobile_chat_settings_crew,
+                        onTap: () => context.push('/agents/crew'),
                       ),
                     ],
                   ),

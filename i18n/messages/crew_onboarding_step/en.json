@@ -1,5 +1,5 @@
 {
-	"crew_onboarding_step_connect_body": "A Linux server you can SSH into, with systemd and sudo. Setup takes about two minutes.",
+	"crew_onboarding_step_connect_body": "Your crewmates live and work on it, day and night. Setup takes about two minutes.",
 	"crew_onboarding_step_connect_headline": "Add a crew server",
 	"crew_onboarding_step_engine_body": "Pick the AI your crewmate will use. Click one to install it on the server and sign in; it takes about a minute and runs on your own subscription or API key.",
 	"crew_onboarding_step_engine_headline": "Choose an engine",

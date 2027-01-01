@@ -43,7 +43,6 @@ export const MENU_COMMANDS = [
 	"atlas::Jump",
 	"shell::ToggleSidebar",
 	"workspace::ToggleLeftDock",
-	"workspace::ToggleRightDock",
 	"workspace::ToggleBottomDock",
 	"workspace::ToggleZoom",
 	"shell::ZoomIn",

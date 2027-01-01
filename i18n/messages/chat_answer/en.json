@@ -1,4 +1,5 @@
 {
+	"chat_answer_caution": "Caution",
 	"chat_answer_code_wrap": "Wrap lines",
 	"chat_answer_copied": "Copied",
 	"chat_answer_copy_answer_heading": "Answer",
@@ -6,11 +7,16 @@
 	"chat_answer_copy_markdown": "Copy as markdown source",
 	"chat_answer_copy_more": "More ways to copy",
 	"chat_answer_copy_you": "You",
+	"chat_answer_diagram_source": "Show the source",
 	"chat_answer_find": "Find in chat",
 	"chat_answer_find_count": "{at} of {total}",
 	"chat_answer_find_next": "Next match",
 	"chat_answer_find_none": "No results",
 	"chat_answer_find_previous": "Previous match",
+	"chat_answer_important": "Important",
+	"chat_answer_note": "Note",
 	"chat_answer_quote": "Quote",
-	"chat_answer_table_copy": "Copy table"
+	"chat_answer_table_copy": "Copy table",
+	"chat_answer_tip": "Tip",
+	"chat_answer_warning": "Warning"
 }

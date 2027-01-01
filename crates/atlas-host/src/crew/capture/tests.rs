@@ -482,8 +482,8 @@ impl Painted {
     }
 }
 
-/// Added to every page served: two frames in, the first one is on screen.
-const TELL_PAINTED: &str = "<script>requestAnimationFrame(()=>requestAnimationFrame(()=>fetch(\"/painted?LOAD\")))</script>";
+/// Added to every page served: the browser says its first content was painted, and two frames later it is on screen.
+const TELL_PAINTED: &str = "<script>new PerformanceObserver((l,o)=>{if(!l.getEntriesByName(\"first-contentful-paint\").length)return;o.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>fetch(\"/painted?LOAD\")))}).observe({type:\"paint\",buffered:true})</script>";
 
 /// Serve `FIXTURES` on a free port: `GET /<file>` is `<FIXTURES>/<file>` (a real navigation, so
 /// the layout-shift observer registered before it sees the load). `.svg` files are slow.

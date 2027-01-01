@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { onDestroy } from "svelte";
+	import { draftOf, keepDraft } from "#lib/crew/formDraft.ts";
 	/**
 	 * A crewmate's or a group's secrets (R8, #705): each with how an agent gets it (a lease it reads one command at a time,
 	 * or the environment), whether the owner revoked it, and the buttons that change that. Hostd sends names and state, never
 	 * a value; a server from before leases sends no `secrets` list and the controls stay out (`secrets.ts`).
 	 */
 	import { Button, Checkbox, TextField, toast } from "@codeatlasdev/ui";
-	import { Trash2 } from "@lucide/svelte";
+	import { Ban, RotateCcw, Trash2 } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { errText } from "#lib/api.ts";
 	import {
 		deleteGroupSecret,
@@ -38,12 +41,25 @@
 		onchange: () => void | Promise<void>;
 	} = $props();
 
-	let newName = $state("");
-	let newValue = $state("");
-	let newDescription = $state("");
-	let asEnv = $state(false);
-	let allowPrint = $state(false);
+	const draftKey = () => `secrets:${hostKey}:${JSON.stringify(owner)}`;
+	const was = draftOf<{ name: string; value: string; description: string; env: boolean; print: boolean }>(
+		draftKey(),
+	);
+	let newName = $state(was?.name ?? "");
+	let newValue = $state(was?.value ?? "");
+	let newDescription = $state(was?.description ?? "");
+	let asEnv = $state(was?.env ?? false);
+	let allowPrint = $state(was?.print ?? false);
 	let busy = $state(false);
+
+	onDestroy(() =>
+		keepDraft(
+			draftKey(),
+			newName || newValue || newDescription || asEnv || allowPrint
+				? { name: newName, value: newValue, description: newDescription, env: asEnv, print: allowPrint }
+				: undefined,
+		),
+	);
 
 	const nameOk = $derived(isSecretName(newName.trim()));
 	const inEnv = $derived(envRows(rows));
@@ -105,7 +121,8 @@
 {#if inEnv.length}
 	<div class="banner" role="status">
 		<span>{m.crew_secrets_env_banner({ count: inEnv.length })}</span>
-		<Button size="sm" onclick={moveAll} disabled={busy}>{m.crew_secrets_move_all()}</Button>
+		<Button variant="outlined" size="sm" onclick={moveAll} disabled={busy}>{m.crew_secrets_move_all()}</Button
+		>
 	</div>
 {/if}
 
@@ -125,26 +142,29 @@
 			{#if editable}
 				<div class="buttons">
 					{#if r.revoked}
-						<Button size="sm" onclick={() => void restore(r)} disabled={busy}>
-							{m.crew_secrets_restore()}
-						</Button>
+						<IconAction
+							label={m.crew_secrets_restore()}
+							icon={RotateCcw}
+							disabled={busy}
+							onclick={() => void restore(r)}
+						/>
 					{:else}
-						<Button size="sm" onclick={() => void move(r)} disabled={busy}>
+						<Button variant="ghost" tone="neutral" size="sm" onclick={() => void move(r)} disabled={busy}>
 							{r.mode === "env" ? m.crew_secrets_to_lease() : m.crew_secrets_to_env()}
 						</Button>
-						<Button size="sm" onclick={() => void revoke(r)} disabled={busy}>
-							{m.crew_secrets_revoke()}
-						</Button>
+						<IconAction
+							label={m.crew_secrets_revoke()}
+							icon={Ban}
+							disabled={busy}
+							onclick={() => void revoke(r)}
+						/>
 					{/if}
 					{#if group}
-						<button
-							class="icon"
-							aria-label={m.crew_group_config_secret_remove({ name: r.name })}
-							title={m.crew_group_config_secret_remove({ name: r.name })}
+						<IconAction
+							label={m.crew_group_config_secret_remove({ name: r.name })}
+							icon={Trash2}
 							onclick={() => void remove(r)}
-						>
-							<Trash2 size={13} />
-						</button>
+						/>
 					{/if}
 				</div>
 			{/if}
@@ -183,7 +203,7 @@
 	/>
 	<Checkbox bind:checked={asEnv} label={m.crew_secrets_env_option()} />
 	<Checkbox bind:checked={allowPrint} label={m.crew_secrets_print_option()} />
-	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>
+	<Button variant="outlined" size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>
 		{m.crew_group_config_secret_set()}
 	</Button>
 </div>
@@ -210,6 +230,9 @@
 		font-size: 12.5px;
 		background: var(--ca-surface-sunken);
 		border: 0.5px solid var(--ca-semantic-warning, var(--ca-outline-subtle));
+	}
+	.banner > :global(.ca-btn) {
+		flex: none;
 	}
 	.secret {
 		display: flex;
@@ -243,7 +266,7 @@
 		color: var(--ca-semantic-warning, var(--ca-text-primary));
 	}
 	.chip.danger {
-		color: var(--ca-semantic-danger, var(--ca-text-primary));
+		color: var(--ca-semantic-error);
 	}
 	.buttons {
 		display: flex;
@@ -257,20 +280,7 @@
 		gap: 8px;
 		align-items: center;
 	}
-	.icon {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 22px;
-		height: 22px;
-		border: none;
-		border-radius: 6px;
-		background: none;
-		color: var(--ca-text-secondary);
-		cursor: default;
-	}
-	.icon:hover {
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-primary);
+	.add > :global(.ca-btn) {
+		justify-self: end;
 	}
 </style>

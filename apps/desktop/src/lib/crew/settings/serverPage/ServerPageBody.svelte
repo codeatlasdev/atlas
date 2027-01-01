@@ -189,6 +189,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
 	class="server-page"
+	data-ground
 	bind:this={pageEl}
 	aria-label={m.crew_server_page_label({ name })}
 	onkeydown={keydown}
@@ -334,6 +335,7 @@
 
 <style>
 	.server-page {
+		position: relative;
 		flex: 1;
 		min-height: 0;
 		min-width: 0;

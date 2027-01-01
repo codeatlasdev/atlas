@@ -22,6 +22,8 @@ export type Row =
 export interface Rows {
 	/** Mine first, then the crew; the newest of each on top. */
 	working: Row[];
+	/** What the crew was doing when its server was last heard. */
+	away: Row[];
 	/** Queued crew tasks, in the order they run. */
 	next: Row[];
 	/** What ended today, and my agents that finished. */
@@ -37,12 +39,15 @@ export function projectRows(
 	mates: readonly Mate[],
 	today: number,
 	step: (mate: Mate) => string,
+	/** Whether its server does not answer. */
+	off: (mate: Mate) => boolean = () => false,
 ): Rows {
 	const mine = (state: OpenAgent["state"]): Row[] =>
 		agents
 			.filter((a) => a.state === state)
 			.map((a) => ({ kind: "agent", id: a.tab.id, agent: a, title: a.name, line: a.said, since: a.since }));
 	const theirs: Row[] = [];
+	const away: Row[] = [];
 	const next: Row[] = [];
 	const done: Row[] = [];
 	for (const mate of mates) {
@@ -51,7 +56,7 @@ export function projectRows(
 		const running = mate.tasks.find((t) => t.id === c.running_task?.id);
 		// A crewmate that asks something is in "waiting for you", not here.
 		if (c.running_task && c.state === "working")
-			theirs.push({
+			(off(mate) ? away : theirs).push({
 				kind: "crew",
 				id,
 				mate,
@@ -86,6 +91,7 @@ export function projectRows(
 		}));
 	return {
 		working: [...mine("working").sort(newest), ...theirs.sort(newest)],
+		away: away.sort(newest),
 		next: next.sort((a, b) => a.since - b.since),
 		done: [...mine("done"), ...sessions, ...done].sort(newest),
 	};

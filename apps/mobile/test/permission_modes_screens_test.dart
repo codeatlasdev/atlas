@@ -2,8 +2,7 @@
 // `crewmate_set_approval`, `crew_settings_*` and `agent_approve` the way crates/atlas-host does, coded refusals
 // included): the mode in the chat header and the crew list, switching it, Bypass hidden when the crew does not
 // allow it, a fixed control for an engine that cannot ask, live updates from another client, the three answers to a
-// prompt with an optional comment, the crew settings and the recruit sheet. Every screen is also laid out at the
-// largest text and the smallest phone.
+// prompt with an optional comment, the crew settings and the recruit sheet; every screen also at the largest sizes.
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +18,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
-import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/new_crewmate_sheet.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
@@ -34,6 +33,8 @@ import 'support/demo_harness.dart';
 import 'support/layout_harness.dart' as layout;
 
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
+const _asks = 'Asks before acting';
+const _edits = 'Edits without asking';
 
 /// The demo computer's transport, recording what the phone sends, and able to play another client (the desktop,
 /// Telegram) that sends a command of its own: the demo answers it and pushes what hostd would.
@@ -85,7 +86,7 @@ Future<void> _unmount(WidgetTester t) async {
   await t.pump(const Duration(seconds: 1));
 }
 
-Widget _chat(String id) => CrewmateChatScreen(device: _mac, crewmateId: id);
+Widget _chat(String id) => ChatScreen.crewmate(device: _mac, crewmateId: id);
 
 /// The mode button of the chat header.
 Finder get _modeButton => find.byType(ModeButton);
@@ -104,9 +105,9 @@ void main() {
     testWidgets('shows the mode, and a screen reader hears it', (t) async {
       final handle = t.ensureSemantics();
       await _pump(t, _chat('crewmate-1'));
-      expect(_inButton('Ask'), findsOneWidget);
+      expect(_inButton(_asks), findsOneWidget);
       expect(
-        find.bySemanticsLabel('Permission mode: Ask'),
+        find.bySemanticsLabel('Permission mode: Asks before acting'),
         findsWidgets,
         reason: 'the button says what mode it is in',
       );
@@ -116,13 +117,13 @@ void main() {
 
     testWidgets('only Bypass is amber', (t) async {
       await _pump(t, _chat('crewmate-1'));
-      final ask = _labelColor(t, 'Ask');
+      final ask = _labelColor(t, _asks);
       expect(ask, isNot(c.warning));
       await _computerSwitches(t, 'crewmate-1', 'bypass');
       expect(_inButton('Bypass'), findsOneWidget);
       expect(_labelColor(t, 'Bypass'), c.warning);
       await _computerSwitches(t, 'crewmate-1', 'edits');
-      expect(_labelColor(t, 'Accept edits'), isNot(c.warning));
+      expect(_labelColor(t, _edits), isNot(c.warning));
       await _unmount(t);
     });
 
@@ -130,10 +131,10 @@ void main() {
       t,
     ) async {
       await _pump(t, _chat('crewmate-1'));
-      expect(_inButton('Ask'), findsOneWidget);
+      expect(_inButton(_asks), findsOneWidget);
       await _computerSwitches(t, 'crewmate-1', 'edits');
-      expect(_inButton('Accept edits'), findsOneWidget);
-      expect(_inButton('Ask'), findsNothing);
+      expect(_inButton(_edits), findsOneWidget);
+      expect(_inButton(_asks), findsNothing);
       await _unmount(t);
     });
   });
@@ -147,8 +148,8 @@ void main() {
       await settle(t);
       expect(find.text('Permission mode for Reviewer'), findsOneWidget);
       // The three modes, each with what it lets run.
-      expect(find.text('Ask'), findsWidgets);
-      expect(find.text('Accept edits'), findsOneWidget);
+      expect(find.text(_asks), findsWidgets);
+      expect(find.text(_edits), findsOneWidget);
       expect(find.text('Bypass'), findsOneWidget);
       // Reviewer is working: the note about the next tool call is there.
       expect(
@@ -156,7 +157,7 @@ void main() {
         findsOneWidget,
       );
 
-      await t.tap(find.text('Accept edits'));
+      await t.tap(find.text(_edits));
       await settle(t);
 
       expect(_computer.calls('crewmate_set_approval'), [
@@ -164,12 +165,12 @@ void main() {
       ]);
       expect(
         find.text(
-          'Reviewer is now in Accept edits mode. It applies from the next tool call.',
+          'Reviewer: Edits without asking. It applies from the next tool call.',
         ),
         findsOneWidget,
       );
       expect(find.text('Permission mode for Reviewer'), findsNothing);
-      expect(_inButton('Accept edits'), findsOneWidget);
+      expect(_inButton(_edits), findsOneWidget);
       await _unmount(t);
     });
 
@@ -177,7 +178,7 @@ void main() {
       await _pump(t, _chat('crewmate-1'));
       await t.tap(_modeButton);
       await settle(t);
-      await t.tap(find.text('Ask').last);
+      await t.tap(find.text(_asks).last);
       await settle(t);
       expect(_computer.calls('crewmate_set_approval'), isEmpty);
       await _unmount(t);
@@ -194,7 +195,7 @@ void main() {
       await settle(t);
       await t.tap(_modeButton);
       await settle(t);
-      expect(find.text('Accept edits'), findsOneWidget);
+      expect(find.text(_edits), findsOneWidget);
       expect(find.text('Bypass'), findsNothing);
       await _unmount(t);
     });
@@ -220,7 +221,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Permission mode for Reviewer'), findsOneWidget);
-        expect(_inButton('Ask'), findsOneWidget, reason: 'nothing changed');
+        expect(_inButton(_asks), findsOneWidget, reason: 'nothing changed');
         await _unmount(t);
       },
     );
@@ -252,7 +253,7 @@ void main() {
           findsOneWidget,
         );
         // The other rows do nothing: the control is fixed.
-        await t.tap(find.text('Accept edits'));
+        await t.tap(find.text(_edits));
         await settle(t);
         expect(_computer.calls('crewmate_set_approval'), isEmpty);
         expect(find.text('Permission mode for Cx'), findsOneWidget);
@@ -269,7 +270,7 @@ void main() {
       await _pump(t, const CrewScreen());
       Finder badge(String mode) => find.widgetWithText(ModeBadge, mode);
       // Both demo crewmates ask; the logbook has a row for each.
-      expect(badge('Ask'), findsWidgets);
+      expect(badge(_asks), findsWidgets);
       expect(badge('Bypass'), findsNothing);
       await _computerSwitches(t, 'crewmate-2', 'bypass');
       expect(badge('Bypass'), findsWidgets);
@@ -278,7 +279,7 @@ void main() {
       );
       expect(amber.style?.color, c.warning);
       final calm = t.widget<Text>(
-        find.descendant(of: badge('Ask').first, matching: find.byType(Text)),
+        find.descendant(of: badge(_asks).first, matching: find.byType(Text)),
       );
       expect(calm.style?.color, isNot(c.warning));
       await _unmount(t);
@@ -532,7 +533,7 @@ void main() {
       await settle(t);
       await t.tap(find.text('Recruit'));
       await settle(t);
-      expect(find.text('Accept edits'), findsOneWidget);
+      expect(find.text(_edits), findsOneWidget);
       expect(find.text('Bypass'), findsNothing);
       await _unmount(t);
     });
@@ -589,8 +590,8 @@ void main() {
         ),
       );
       await t.pump();
-      expect(find.text('Perguntar'), findsOneWidget);
-      expect(find.text('Aceitar edições'), findsOneWidget);
+      expect(find.text('Pergunta antes de agir'), findsOneWidget);
+      expect(find.text('Edita sem perguntar'), findsOneWidget);
       expect(find.text('Bypass'), findsWidgets);
       expect(find.text('Permitir uma vez'), findsOneWidget);
       expect(find.text('Permitir nesta tarefa'), findsOneWidget);

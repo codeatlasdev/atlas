@@ -261,9 +261,9 @@ impl Inner {
                 v["value"].as_str()?.to_string(),
             ))
         });
-        cmd.current_dir(cwd)
+        cmd.current_dir(&cwd)
             .env_clear()
-            .envs(engine::environment(Some(&self.record.conversation)))
+            .envs(engine::environment(Some(&self.record.conversation), &cwd))
             .envs(env)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

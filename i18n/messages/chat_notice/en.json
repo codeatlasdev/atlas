@@ -2,6 +2,7 @@
 	"chat_notice_acp_no_pictures": "This agent takes no pictures: send the message without them",
 	"chat_notice_acp_stop": "The agent stopped before finishing: {reason}",
 	"chat_notice_acp_version": "This agent speaks ACP version {version}. Atlas speaks version 1",
+	"chat_notice_became_crewmate": "{name} is a crewmate now and goes on from here by itself",
 	"chat_notice_compaction": "Conversation compacted",
 	"chat_notice_dialog_cancelled": "A prompt was dismissed: {dialog}",
 	"chat_notice_engine_exited": "The engine stopped: {why}",

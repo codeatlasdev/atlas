@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { Bot, ChevronRight, SquareTerminal } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import type { ChildItem, ToolItem } from "./model.ts";
 	import { callText, childState, duration } from "./words.ts";
@@ -47,8 +48,10 @@
 </script>
 
 <button type="button" class="child" data-state={item.state} disabled={!onopen} onclick={() => onopen?.(item)}>
-	<span class="face" class:crew={item.childKind === "delegation"} aria-hidden="true">
-		{#if item.childKind === "delegation"}
+	<span class="face" class:crew={item.childKind === "delegation" && !item.chat} aria-hidden="true">
+		{#if item.chat && item.agent}
+			<AgentLogo agent={item.agent} size={15} />
+		{:else if item.childKind === "delegation"}
 			<CrewmateFace seed={item.task?.crewmate || item.name} state={alive ? "working" : "idle"} size={20} />
 		{:else if item.childKind === "background"}
 			<SquareTerminal size={14} />

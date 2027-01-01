@@ -213,6 +213,25 @@ export function showChat(
 	);
 }
 
+/** Show a conversation known by its id alone (a helper, or who started it), in the worktree it works in. */
+export async function goChat(
+	conversation: string,
+	from: { worktreeId: string; groupId?: string },
+): Promise<void> {
+	try {
+		const { agent, cwd } = await hostCall<{ agent: string; cwd: string }>("chat_open", {
+			conversation,
+			peek: true,
+		});
+		const at = ws.doc.worktrees.find((w) => !w.hostId && w.path === cwd)?.id ?? from.worktreeId;
+		const same = ws.home(at) === ws.home(from.worktreeId);
+		if (!same) ws.select(at);
+		showChat(at, agent, conversation, same ? from.groupId : undefined);
+	} catch (e) {
+		ws.fail(e);
+	}
+}
+
 /** The conversation of `agent` in the worktree: a new one, or the one of the engine session `session`. Why not is said. */
 export async function chatOf(
 	worktreeId: string,

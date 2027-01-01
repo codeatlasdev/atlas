@@ -186,6 +186,7 @@ export abstract class ConversationThread {
 			);
 			if (by) line.turn = by.id;
 		}
+		if (line.event.type === "child" && typeof o.chat === "string") line.event.chat = o.chat;
 		const turn = line.turn;
 		if (prompt) {
 			this.taken(prompt.client_id);

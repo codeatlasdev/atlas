@@ -17,6 +17,8 @@ let options = {};
 /** What hostd says of its own parts. */
 let partsOff = [];
 let capabilities = {};
+/** What else hostd says of the conversation. */
+let view = {};
 let release;
 /** What hostd answers words for a helper with. */
 let told = () => ({ state: "read" });
@@ -49,8 +51,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 				args: { part: "chat" },
 				message: "chat is off",
 			};
+		if (cmd === "chat_profile") return { profile: { name: args.name, instructions: args.instructions } };
 		if (cmd === "chat_open")
 			return {
+				...view,
 				agent: "claude",
 				cwd: "/w",
 				capabilities,
@@ -139,6 +143,7 @@ afterEach(() => {
 	calls.length = 0;
 	localStorage.clear();
 	capabilities = {};
+	view = {};
 	options = {};
 	partsOff = [];
 	disk = {};
@@ -693,4 +698,88 @@ test("Enter in an empty box sends what waits after a stop, and the line under it
 	await until(() => calls.some((c) => c[0] === "chat_queue"), "the queue");
 	expect(calls.find((c) => c[0] === "chat_queue")[1].op).toEqual({ do: "resume" });
 	expect(sentTexts()).toEqual([]);
+});
+
+const delegated = [
+	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+	line(
+		2,
+		"t",
+		{
+			type: "child",
+			id: "other",
+			kind: "delegation",
+			agent: "omp",
+			name: "shop/omp",
+			title: "check the docs",
+			state: "running",
+		},
+		{ chat: "other" },
+	),
+];
+
+test("a helper of another engine is in the list of helpers, opens its own chat, and stops alone", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const saved = { ...ws.doc };
+	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {} });
+	ws.doc.worktrees = [{ id: "w", repoId: "w", name: "w", path: "/w", isMain: true }];
+	ws.select("w");
+	try {
+		await open(delegated);
+		button("Helpers").click();
+		await until(() => (flushSync(), document.querySelector('li [data-state="running"]')), "the list");
+		const row = document.querySelector('li [data-state="running"]');
+		expect(row.textContent).toContain("shop/omp");
+		expect(row.textContent).toContain("check the docs");
+		row.click();
+		await until(() => ws.doc.tabs.some((t) => t.conversation === "other"), "its own chat");
+		// Not drawn over this one, as a helper inside the engine is.
+		expect(target.querySelector('.helper[role="dialog"]')).toBeNull();
+		calls.length = 0;
+		target.querySelector(".strips .count").click();
+		flushSync();
+		[...target.querySelectorAll(".strips li button")].find((b) => b.textContent.includes("Stop")).click();
+		await until(() => calls.some(([c]) => c === "chat_stop"), "the stop");
+		expect(calls.find(([c]) => c === "chat_stop")[1].conversation).toBe("other");
+		expect(ask.current).toBeNull();
+	} finally {
+		Object.assign(ws.doc, saved);
+	}
+});
+
+test("the chat says the name it was given, and leads back to who started it", async () => {
+	view = { profile: { name: "Marina" }, parent: "chat:boss" };
+	await open(done);
+	expect(target.querySelector("header .name").textContent).toContain("Marina");
+	calls.length = 0;
+	button("Back to who started it").click();
+	await until(() => calls.some(([c]) => c === "chat_open"), "the other chat");
+	expect(calls.find(([c]) => c === "chat_open")[1]).toMatchObject({ conversation: "boss", peek: true });
+});
+
+test("Customize keeps the name and the instructions, and nothing is sent to the engine", async () => {
+	await open(done);
+	calls.length = 0;
+	button("Customize").click();
+	await until(() => (flushSync(), document.querySelector(".profile textarea")), "the dialog");
+	const write = (field, text) => {
+		field.value = text;
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+	};
+	write(document.querySelector(".profile input"), "Marina");
+	write(document.querySelector(".profile textarea"), "Be brief.");
+	[...document.querySelectorAll("dialog button, [role=dialog] button")]
+		.find((b) => b.textContent.trim() === "Save")
+		.click();
+	await until(() => calls.some(([c]) => c === "chat_profile"), "the profile");
+	expect(calls.find(([c]) => c === "chat_profile")[1]).toMatchObject({
+		name: "Marina",
+		instructions: "Be brief.",
+	});
+	expect(calls.map(([c]) => c)).not.toContain("chat_send");
+	await until(
+		() => (flushSync(), target.querySelector("header .name").textContent.includes("Marina")),
+		"its name",
+	);
 });

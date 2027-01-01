@@ -93,6 +93,8 @@ export type Event =
 			agent?: string;
 			/** A delegation: whose task it is, to open its own run. */
 			task?: { crewmate: string; task: string };
+			/** A helper of any engine that is a conversation of its own: the one to open. */
+			chat?: string;
 			state: ChildState;
 			result?: string;
 	  }

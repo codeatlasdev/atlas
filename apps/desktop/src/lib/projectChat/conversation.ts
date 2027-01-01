@@ -49,6 +49,16 @@ interface View {
 	asks: Ask[];
 	/** An older hostd has none. */
 	asides?: Aside[];
+	profile?: Profile;
+	/** `chat:<conversation>` of the one that started it. */
+	parent?: string;
+}
+
+/** The name, look and instructions the person gave this agent, whatever engine it runs. */
+export interface Profile {
+	name?: string;
+	look?: unknown;
+	instructions?: string;
 }
 
 /** A running turn this quiet is read again from the record: a push hostd could not queue is never sent twice. */
@@ -70,6 +80,9 @@ export class Conversation extends ConversationThread {
 	/** What hostd refused last, in the app's words. */
 	error: string | undefined;
 	draft: WireMessage | null = null;
+	profile: Profile = {};
+	/** The conversation that started this one as its helper. */
+	parent: string | undefined;
 	/** The questions asked beside the turn. */
 	asides: Aside[] = [];
 	turns: TurnData[] = [];
@@ -181,6 +194,8 @@ export class Conversation extends ConversationThread {
 		this.released = v.released;
 		this.draft = v.draft;
 		this.asides = v.asides ?? [];
+		this.profile = v.profile ?? {};
+		this.parent = v.parent?.startsWith("chat:") ? v.parent.slice(5) : undefined;
 		this.applyQueue(v.queue);
 		this.asks.clear();
 		for (const ask of v.asks) this.asks.set(ask.id, ask);
@@ -728,6 +743,13 @@ export class Conversation extends ConversationThread {
 		const r = await this.#do<{ options: Options }>("chat_options", change);
 		if (r) this.options = listed({ ...r.options, ...change });
 		this.#publish();
+	}
+
+	/** Throws what hostd refused. */
+	async setProfile(change: Profile): Promise<void> {
+		const args = { conversation: this.id, ...change };
+		this.profile = (await this.call<{ profile: Profile }>("chat_profile", args)).profile;
+		this.onchange();
 	}
 
 	async switchEngine(agent: string, model: string): Promise<void> {

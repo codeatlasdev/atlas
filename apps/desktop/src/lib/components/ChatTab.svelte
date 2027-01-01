@@ -5,7 +5,10 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack, type ComponentProps } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
-	import { SquareTerminal } from "@lucide/svelte";
+	import { CornerLeftUp, SquareTerminal, UserPen } from "@lucide/svelte";
+	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import Helpers from "#lib/projectChat/Helpers.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import Chat from "#lib/chat/Chat.svelte";
 	import HostNotice from "#lib/components/HostNotice.svelte";
@@ -29,11 +32,12 @@
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
 	import { openPath } from "#lib/ctl.ts";
-	import { host } from "#lib/host.ts";
+	import { host, hostCall } from "#lib/host.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import {
 		engines,
+		goChat,
 		liveChat,
 		loadEngines,
 		nextWaiting,
@@ -410,8 +414,25 @@
 		!away || relativeTo(ws.worktree(tab.worktreeId)?.path ?? c.cwd, path) !== null;
 	const openAny = (path: string) => void openPath(path).catch((e) => toast.error(errText(e)));
 
-	/** No engine stops one helper alone: stopping it is stopping the turn, and that is said first. */
+	/** Every helper the conversation had, across its turns. */
+	const helpers = $derived(
+		turns.flatMap((t) =>
+			(t.turn?.items ?? []).filter((i): i is ChildItem => i.kind === "child" && i.childKind !== "background"),
+		),
+	);
+	/** One that is a conversation of its own opens as one; the others, over this one. */
+	function openHelper(child: ChildItem) {
+		if (child.chat) void goChat(child.chat, tab);
+		else opened = child.id;
+	}
+	const profile = $derived(v(() => c.profile));
+	const parent = $derived(v(() => c.parent));
+	let profiling = $state(false);
+
+	/** No engine stops one of its own helpers alone: stopping it is stopping the turn, and that is said first. */
 	async function stopHelper(child: ChildItem) {
+		if (child.chat)
+			return void hostCall("chat_stop", { conversation: child.chat }).catch((e) => toast.error(errText(e)));
 		if (!working) return void toast.info(m.project_chat_helper_no_stop());
 		const yes = await confirmDialog(m.project_chat_helper_stop_title({ name: child.name }), {
 			description: m.project_chat_helper_stop_description(),
@@ -454,9 +475,40 @@
 	<!-- Under the helper nothing takes focus or a press. -->
 	<div class="behind" inert={!!helper}>
 		<header>
+			{#if parent}
+				<Button
+					size="sm"
+					variant="ghost"
+					title={m.project_chat_parent_about()}
+					onclick={() => void goChat(parent, tab)}
+				>
+					{#snippet leading()}<CornerLeftUp size={13} />{/snippet}
+					{m.project_chat_parent()}
+				</Button>
+			{/if}
+			{#if profile.look}<CrewmateFace
+					seed={c.id}
+					look={profile.look}
+					state={working ? "working" : "idle"}
+					size={20}
+				/>{/if}
 			<AgentLogo {agent} size={14} />
-			<span class="name">{about ?? label}</span>
+			<span class="name"
+				>{[profile.name, about ?? (profile.name ? undefined : label)].filter(Boolean).join(" · ")}</span
+			>
 			<span class="grow"></span>
+			{#if helpers.length}<Helpers {helpers} {agent} onopen={openHelper} />{/if}
+			{#if !offline && !chatOff && !unopened}
+				<Button
+					size="sm"
+					variant="ghost"
+					title={m.project_chat_profile_about()}
+					onclick={() => (profiling = true)}
+				>
+					{#snippet leading()}<UserPen size={13} />{/snippet}
+					{m.project_chat_profile()}
+				</Button>
+			{/if}
 			{#if v(() => c.capabilities.terminal)}
 				<Button
 					size="sm"
@@ -525,7 +577,7 @@
 				readPicture={full}
 				onstopchild={(child) => void stopHelper(child)}
 				actions={{
-					openChild: (child) => (opened = child.id),
+					openChild: openHelper,
 					retry: (turn) => void c.retry(turn),
 					edit: (turn) => void c.takeBack(turn).then((back) => back && chat?.write(back.text, back.images)),
 					continue: () => void c.send(m.common_action_continue()),
@@ -609,6 +661,13 @@
 		/>
 	{/if}
 </div>
+
+{#if profiling}
+	<Lazy
+		load={() => import("#lib/projectChat/ProfileDialog.svelte")}
+		props={{ conversation: c, onclose: () => (profiling = false) }}
+	/>
+{/if}
 
 {#snippet beside()}
 	<Asides

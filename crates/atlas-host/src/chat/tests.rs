@@ -874,7 +874,10 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
         images: Vec::new(),
         about: None,
     };
-    assert_eq!(d.turn_args(&message).unwrap().last().unwrap(), "go");
+    assert!(!d.turn_args(&message).unwrap().contains(&"go".to_string()));
+    let mut given = driver::Outs::new();
+    d.prompt(&message, &mut given);
+    assert_eq!(Vec::from(given), [driver::Out::Words("go".into())]);
     let recorded = include_str!("../crew/engine/testdata/opencode.jsonl");
     let mut out = driver::Outs::new();
     for line in recorded.lines() {

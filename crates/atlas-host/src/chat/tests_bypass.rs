@@ -223,8 +223,7 @@ fn opencode_runs_with_auto_only_in_bypass() {
             d.set(driver::Setting::Mode, mode, &mut out).unwrap();
         }
         let args = d.turn_args(&message()).unwrap();
-        // The words come last, and are no flag.
-        args[..args.len() - 1].contains(&"--auto".to_string())
+        args.contains(&"--auto".to_string())
     };
     assert!(!auto(None));
     assert!(auto(Some("bypassPermissions")));

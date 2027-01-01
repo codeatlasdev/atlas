@@ -186,6 +186,7 @@ impl Player {
     fn absorb(&mut self, mut out: Outs) {
         while let Some(next) = out.pop_front() {
             let seen = match next {
+                Out::Words(words) => json!({"words": words}),
                 Out::Write(frame) => {
                     self.unmatched.push_back(frame.clone());
                     self.played.writes.push(frame);

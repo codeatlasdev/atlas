@@ -21,7 +21,7 @@ tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Checkbox", "Spinner");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: Welcome } = await import("./Welcome.svelte");
-const { welcome } = await import("./welcome.svelte.ts");
+const { welcome } = await import("./firstRunState.svelte.ts");
 const { engines } = await import("#lib/projectChat/chats.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 

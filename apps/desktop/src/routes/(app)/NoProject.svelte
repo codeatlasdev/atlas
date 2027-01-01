@@ -3,7 +3,7 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { showFirstProject, showStanding } from "#lib/onboarding/flow.ts";
 	import { onboarding } from "#lib/onboarding/state.svelte.ts";
-	import { welcome } from "#lib/onboarding/welcome.svelte.ts";
+	import { welcome } from "#lib/onboarding/firstRunState.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 
 	// The standing state is a fresh start: after "Skip for now" the flow sits at `done`, which renders no steps,

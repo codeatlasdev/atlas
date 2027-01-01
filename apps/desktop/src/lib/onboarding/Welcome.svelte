@@ -18,7 +18,7 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { discovery } from "#lib/stores/discovery.svelte.ts";
 	import { ACTIONS, choiceMeta, testId } from "./flow.ts";
-	import { welcome as w } from "./welcome.svelte.ts";
+	import { welcome as w } from "./firstRunState.svelte.ts";
 
 	let { onfinish, onskip }: { onfinish: () => void; onskip?: () => void } = $props();
 

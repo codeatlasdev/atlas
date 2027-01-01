@@ -48,5 +48,6 @@ async fn agent_send_types_nothing_into_the_shell_an_agent_left() {
             .contains("touch"),
         "{screen}"
     );
+    c.call("pty_kill", json!({"pty": pty})).await.ok();
     c.call("shutdown", json!({})).await.ok();
 }

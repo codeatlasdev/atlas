@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::tests_one_agent::{Host, answers, hangs, phone_code, phone_ok};
+use super::tests_one_agent::{Host, answers, answers_each, hangs, phone_code, phone_ok};
 
 // A member of a crew server is not the owner: none of the owner's chats, whatever their role and scopes.
 #[tokio::test(flavor = "multi_thread")]
@@ -284,4 +284,40 @@ async fn a_file_goes_to_no_crewmate_no_shell_and_from_no_member() {
     for pty in [crew, shell, mine] {
         h.ok("pty_kill", json!({"pty": pty})).await;
     }
+}
+
+/// "Finished" was read before "it waits for you": what one agent writes arrives in the order it was written.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_that_wait_together_arrive_in_the_order_they_were_written() {
+    let h = Host::new().await;
+    h.script("claude", &answers_each(6));
+    let to = h.open("claude").await;
+    let hub = crate::crew::tests::fixture::hub_of(&h.path("hostd")).await;
+    for n in 0..6 {
+        let from = ("chat:other".to_string(), "other".to_string());
+        let (id, text) = (format!("m{n}"), format!("step {n}"));
+        crate::mail::report(&hub, from, &format!("chat:{to}"), &id, &text).unwrap();
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let mut said = Vec::new();
+    for _ in 0..600 {
+        said = h
+            .thread(&to)
+            .await
+            .iter()
+            .filter_map(|l| {
+                l["prompt"]["text"]
+                    .as_str()?
+                    .split("step ")
+                    .nth(1)?
+                    .get(..1)
+            })
+            .map(String::from)
+            .collect();
+        if said.len() == 6 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(said, ["0", "1", "2", "3", "4", "5"]);
 }

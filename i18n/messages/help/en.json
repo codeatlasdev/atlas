@@ -31,6 +31,7 @@
 	"help_cmd_dev_stop": "Stop it and every service it started",
 	"help_cmd_dev_url": "Where a service answers",
 	"help_cmd_doctor": "Find what is wrong and how to fix it",
+	"help_cmd_folder": "Put chats and crewmates in folders",
 	"help_cmd_init": "Add Atlas to this folder",
 	"help_cmd_machine": "What the computer is busy with: heavy jobs, memory, disk",
 	"help_cmd_machine_add": "Add a computer of yours",

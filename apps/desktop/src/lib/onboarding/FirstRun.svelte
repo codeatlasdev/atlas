@@ -3,7 +3,7 @@
 	import { escapeEvent, primaryEvent } from "./flow.ts";
 	import Welcome from "./Welcome.svelte";
 	import { onboarding } from "./state.svelte.ts";
-	import { welcome } from "./welcome.svelte.ts";
+	import { welcome } from "./firstRunState.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	// A project showing up through any other path (CLI, the sidebar) ends the welcome.

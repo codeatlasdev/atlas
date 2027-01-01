@@ -264,12 +264,14 @@ type Steps = (Vec<(String, String)>, Vec<(Message, String)>, Vec<Message>);
 fn step(hub: &Arc<Hub>) -> Steps {
     hub.mail.with(hub, |store| {
         let now = now_ms();
-        let open: Vec<Message> = store
+        let mut open: Vec<Message> = store
             .messages
             .values()
             .filter(|m| m.open())
             .cloned()
             .collect();
+        // Oldest first: two that wait for one agent are read in the order they were written.
+        open.sort_by_key(|m| (m.sent_at, m.id.clone()));
         let rows = directory::rows(hub, store, None);
         let mut idle: Vec<(String, String)> = Vec::new();
         let mut chats = Vec::new();

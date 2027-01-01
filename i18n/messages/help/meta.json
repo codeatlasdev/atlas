@@ -126,6 +126,7 @@
 		"description": "atlas help screens: cmd_doctor",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_folder": "One line of atlas --help: what the command atlas folder does",
 	"help_cmd_init": {
 		"description": "atlas help screens: cmd_init",
 		"distinct": "a line of the help screens"

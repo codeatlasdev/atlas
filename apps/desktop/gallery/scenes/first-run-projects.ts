@@ -1,5 +1,5 @@
 import { discovery } from "#lib/stores/discovery.svelte.ts";
-import { welcome } from "#lib/onboarding/welcome.svelte.ts";
+import { welcome } from "#lib/onboarding/firstRunState.svelte.ts";
 import { scene } from "../scene.ts";
 import { backend, hostd } from "./common.ts";
 

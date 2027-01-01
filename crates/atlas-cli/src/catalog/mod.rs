@@ -15,7 +15,10 @@ use clap::Command;
 /// `help_cmd_<name>`.
 pub const GROUPS: [(&str, &[&str]); 4] = [
     ("work", &["work", "dev", "deploy"]),
-    ("agents", &["agent", "chat", "term", "crew", "setup"]),
+    (
+        "agents",
+        &["agent", "chat", "folder", "term", "crew", "setup"],
+    ),
     ("computer", &["app", "machine", "update", "doctor"]),
     ("project", &["init", "config"]),
 ];
@@ -38,6 +41,7 @@ const READS: &[&str] = &[
     "agent",
     "agent ls",
     "agent read",
+    "agent roles",
     "app browser screenshot",
     "app browser snapshot",
     "app capture status",
@@ -55,6 +59,7 @@ const READS: &[&str] = &[
     "chat list",
     "chat models",
     "chat sessions",
+    "folder list",
     "config check",
     "config explain",
     "config schema",
@@ -110,6 +115,12 @@ const WRITES: &[&str] = &[
     "machine rename",
     "machine share",
     "agent ask",
+    "agent start",
+    "chat tell",
+    "folder create",
+    "folder delete",
+    "folder move",
+    "folder rename",
     "agent inbox",
     "agent quiet",
     "agent reply",

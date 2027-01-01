@@ -86,9 +86,11 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
             }
         }
     }
+    let chats = record::all(&hub.dir);
     for adapter in adapter::ALL.iter() {
         if let Some(entry) = cache.get_mut(adapter.agent()) {
             entry["capabilities"] = json!(adapter.capabilities());
+            say_modes(entry, adapter.as_ref(), &chats);
             drop_commands(entry);
         }
     }
@@ -109,6 +111,19 @@ pub(crate) fn list(hub: &Arc<Hub>, refresh: bool, bins: &Bins) -> Value {
         cache.insert(agent.into(), entry);
     }
     json!({ "engines": cache })
+}
+
+/// The permission modes a new chat of the engine offers (`modes`) and the one it would start in (`mode`, left out when
+/// only the engine's own settings say).
+fn say_modes(entry: &mut Value, adapter: &dyn adapter::Adapter, chats: &[record::Record]) {
+    if !adapter.capabilities().modes {
+        return;
+    }
+    let driver = adapter.driver(PathBuf::new(), None);
+    entry["modes"] = json!(super::cards::offered(&driver.options().modes));
+    if let Some(mode) = super::opening::starting_mode(chats, adapter.agent()) {
+        entry["mode"] = mode.into();
+    }
 }
 
 /// A hundred of them in a list of models: whoever wants them asks `chat_commands`.
@@ -146,6 +161,7 @@ fn refresh(hub: &Arc<Hub>, adapter: AdapterRef, program: PathBuf) {
             probing.remove(&key);
         }
         value["capabilities"] = json!(adapter.capabilities());
+        say_modes(&mut value, adapter.as_ref(), &record::all(&hub.dir));
         drop_commands(&mut value);
         let line = json!({"ev": "chat_models", "agent": agent, "engine": value});
         hub.broadcast_cap(PUSH_CHAT, line.to_string());

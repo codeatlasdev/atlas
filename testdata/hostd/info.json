@@ -6,6 +6,7 @@
     "hostname": "string",
     "keeper_missing": "number",
     "lab": "null",
+    "limits": "object",
     "live_ptys": "number",
     "pid": "number",
     "proto": "number",

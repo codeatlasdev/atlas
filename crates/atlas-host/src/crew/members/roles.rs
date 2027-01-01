@@ -148,7 +148,7 @@ impl Ability {
             Ability::See => "see this crew",
             Ability::Task => "send or cancel tasks",
             Ability::Answer => "answer cards and approvals",
-            Ability::Mode => "switch a crewmate between Ask and Edits",
+            Ability::Mode => "switch a crewmate between asking and editing without asking",
             Ability::Rails => "answer what a rail or a guard holds",
             Ability::Policy => "change the rules a crewmate works under",
             Ability::Budgets => "change or raise a budget",

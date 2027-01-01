@@ -19,8 +19,9 @@ fn who() -> Value {
 
 pub(super) fn schema_start() -> Value {
     schema(
-        &["engine", "task"],
-        json!({"engine": {"type": "string", "description": "the helper's engine: claude, codex, omp or opencode"},
+        &["task"],
+        json!({"engine": {"type": "string", "description": "the helper's engine: claude, codex, omp or opencode; may be left out with a role that says it"},
+            "role": {"type": "string", "description": "a role of this repository (.atlas/agents/<name>.md)"},
             "task": {"type": "string", "description": "what the helper is to do, with all it needs to know: it does not see your conversation"},
             "name": {"type": "string", "description": "a name for it"},
             "model": {"type": "string", "description": "the model it uses"},
@@ -31,10 +32,11 @@ pub(super) fn schema_start() -> Value {
 }
 
 pub(super) async fn start(args: &Value) -> ToolResult {
-    let (engine, task) = (required(args, "engine")?, required(args, "task")?);
+    let (engine, task) = (opt_str(args, "engine")?, required(args, "task")?);
     let mut argv = vec!["start".to_string()];
     for (key, flag) in [
         ("name", "--name"),
+        ("role", "--role"),
         ("model", "--model"),
         ("effort", "--effort"),
         ("client_id", "--client-id"),
@@ -46,7 +48,9 @@ pub(super) async fn start(args: &Value) -> ToolResult {
     if args.get("worktree").and_then(Value::as_bool) == Some(true) {
         argv.push("--worktree".into());
     }
-    argv.extend(["--".into(), engine.into(), task.into()]);
+    argv.push("--".into());
+    argv.extend(engine.map(String::from));
+    argv.push(task.into());
     atlas(&argv.iter().map(String::as_str).collect::<Vec<_>>()).await
 }
 

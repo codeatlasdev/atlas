@@ -117,6 +117,7 @@ pub(super) fn rows(hub: &Hub) -> Vec<Row> {
                 None => "idle",
             };
             Row {
+                needs: None,
                 name,
                 key: key(&c.id),
                 engine: c
@@ -632,6 +633,7 @@ mod tests {
             cwd: String::new(),
             state: "working",
             now: "cart of shop/claude".into(),
+            needs: None,
             level: 0,
             pane: None,
             pty: None,

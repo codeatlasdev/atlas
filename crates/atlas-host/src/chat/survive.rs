@@ -481,6 +481,7 @@ impl Inner {
         news: impl Fn(News) + Send + 'static,
     ) -> Option<Engine> {
         let keeper = cx.hub.chat.keeper()?;
+        let env = self.driver.turn_env();
         let dir = record::dir(&cx.hub.dir, &self.record.conversation)?;
         let started = Journal::create(&dir, self.epoch, self.driver.snapshot()).and_then(|j| {
             let keep = super::engine::Keep {
@@ -489,7 +490,9 @@ impl Inner {
                 journal: Arc::new(Mutex::new(j)),
             };
             let chat = &self.record.conversation;
-            Engine::spawn_kept(keep, chat, program, args, cwd, piped, self.epoch, news)
+            Engine::spawn_kept(
+                keep, chat, program, args, &env, cwd, piped, self.epoch, news,
+            )
         });
         started
             .inspect_err(|e| {

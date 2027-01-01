@@ -510,7 +510,8 @@ impl Inner {
         let sent = self.sent(cx.hub, &message, carry.as_deref());
         self.start_engine(cx, out)?;
         if let Some(args) = self.driver.turn_args(&sent) {
-            self.spawn(cx, &args, false)?;
+            // Its input is what `prompt` says, then the end.
+            self.spawn(cx, &args, true)?;
         }
         self.log(Input::Prompt(message, carry));
         self.driver.prompt(&sent, out);
@@ -592,9 +593,13 @@ impl Inner {
         let engine = match kept {
             Some(engine) => engine,
             None => Engine::spawn_for(
-                Some(&self.record.conversation),
                 &program,
                 &args,
+                &{
+                    let mut env = self.driver.turn_env();
+                    env.push(("ATLAS_CHAT_ID".into(), self.record.conversation.clone()));
+                    env
+                },
                 &cwd,
                 piped,
                 epoch,
@@ -620,6 +625,11 @@ impl Inner {
                 Out::Write(frame) => {
                     if let Some(engine) = &self.engine {
                         engine.write(&frame);
+                    }
+                }
+                Out::Words(words) => {
+                    if let Some(engine) = &mut self.engine {
+                        engine.last_words(words);
                     }
                 }
                 Out::Event(event) => {

@@ -47,23 +47,21 @@ async fn rows(phone: &mut Phone) -> Vec<Value> {
 
 /// Waits for a push that says `chat` changed and after which its row is as `is` says.
 async fn told(phone: &mut Phone, what: &str, chat: &str, is: impl Fn(Option<&Value>) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let ours = |p: &Value| p["ev"] == "agent_session" && p["conversation"] == chat;
+    let deadline = Instant::now() + atlas_core::scaling::HANG;
+    let mut told = false;
     while Instant::now() < deadline {
-        let got = phone
-            .pushes_until(2000, |p| {
-                p["ev"] == "agent_session" && p["conversation"] == chat
-            })
-            .await;
-        if !got
-            .iter()
-            .any(|p| p["ev"] == "agent_session" && p["conversation"] == chat)
-        {
+        if !told {
+            told = phone.pushes_until(2000, ours).await.iter().any(ours);
             continue;
         }
+        // Read again and again once told: a busy chat is read from its record, which knows of no card, and a push
+        // that came before a reply was taken with it.
         let all = rows(phone).await;
         if is(all.iter().find(|r| r["conversation"] == chat)) {
             return;
         }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("never told: {what}: {:#?}", rows(phone).await);
 }

@@ -161,6 +161,7 @@ fn may_say(hub: &Arc<Hub>, a: &Agent, conversation: &str, text: &mut String) -> 
         if let Err(refused) = may_write(store, me, to) {
             return Some(refused);
         }
+        crate::chat::delegate::asked(hub, &a.key, conversation);
         if !text.is_empty() {
             *text = deliver::envelope_of(&me.name, text);
         }

@@ -27,7 +27,7 @@ pub(crate) fn answers() -> String {
 }
 
 /// [`answers`] for `turns` messages of one engine.
-fn answers_each(turns: usize) -> String {
+pub(crate) fn answers_each(turns: usize) -> String {
     let one = answers();
     let next: Vec<&str> = one
         .lines()
@@ -573,9 +573,11 @@ async fn a_helper_of_another_engine_waits_finishes_and_tells_its_parent_once() {
     )
     .await;
     h.helper_until(&parent, "done").await;
+    // Once that it waited for a person, once how it ended.
     let reports = h.reports(&parent).await;
-    assert_eq!(reports.len(), 1, "{reports:#?}");
-    assert!(reports[0].contains("finished"), "{}", reports[0]);
+    assert_eq!(reports.len(), 2, "{reports:#?}");
+    assert!(reports[0].contains("waiting"), "{}", reports[0]);
+    assert!(reports[1].contains("finished"), "{}", reports[1]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

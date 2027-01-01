@@ -13,6 +13,7 @@ fn row(name: &str, key: &str, state: &'static str, draft: bool) -> Row {
         cwd: "/work/shop-cli".into(),
         state,
         now: "Fixing the login test".into(),
+        needs: None,
         level: 0,
         pane: Some("pane-1".into()),
         pty: Some(format!("pty-{key}")),
@@ -173,9 +174,9 @@ fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
     let mut next = sent(&mut store, "a", "b", "hello", now - REPEAT_MS);
     next.id = "new".into();
     // Ten minutes later it is a new message.
-    assert_eq!(reason(limits(&store, &next, now)), None);
+    assert_eq!(reason(limits(&store, &next, now, false, false)), None);
     assert_eq!(
-        reason(limits(&store, &next, now - 1)),
+        reason(limits(&store, &next, now - 1, false, false)),
         Some("repeated".into())
     );
     // Both directions count for the pair, and another pair has its own count.
@@ -184,13 +185,19 @@ fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
         sent(&mut store, from, to, &format!("n{i}"), now - 1000 - i);
     }
     next.text = "one more".into();
-    assert_eq!(reason(limits(&store, &next, now)), Some("rate".into()));
+    assert_eq!(
+        reason(limits(&store, &next, now, false, false)),
+        Some("rate".into())
+    );
     let mut other = next.clone();
     other.to.key = Some("pane:c".into());
     other.to.name = "c".into();
-    assert_eq!(reason(limits(&store, &other, now)), None);
+    assert_eq!(reason(limits(&store, &other, now, false, false)), None);
     next.depth = DEPTH_MAX + 1;
-    assert_eq!(reason(limits(&store, &next, now)), Some("loop".into()));
+    assert_eq!(
+        reason(limits(&store, &next, now, false, false)),
+        Some("loop".into())
+    );
 }
 
 #[test]

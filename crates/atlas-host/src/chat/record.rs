@@ -130,6 +130,9 @@ pub(crate) struct Record {
     /// This chat is another agent's helper (`chat_delegate`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<super::delegate::Delegation>,
+    /// An agent opened it: what it was given chose nothing for the person.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_agent: bool,
     /// What a later build of the same version wrote and this one does not know.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

@@ -40,6 +40,7 @@ mod plan;
 mod profile;
 mod record;
 mod request;
+pub mod roles;
 mod servers;
 mod session;
 mod sessions;
@@ -73,6 +74,8 @@ mod tests_one_agent_fixtures;
 #[cfg(all(test, unix))]
 mod tests_real;
 #[cfg(all(test, unix))]
+mod tests_teams;
+#[cfg(all(test, unix))]
 mod tests_trust;
 
 use std::collections::HashMap;
@@ -85,6 +88,7 @@ use serde_json::{Map, Value};
 
 use crate::server::Hub;
 use atlas_core::progress::Failure;
+pub(crate) use commands::IMAGES_MAX;
 pub(crate) use driver::{Answer, Image};
 
 /// The `chat_*` commands.
@@ -153,6 +157,9 @@ pub enum Cmd {
         project: Option<String>,
         #[serde(default)]
         worktree: Option<String>,
+        /// The permission mode of a new chat, one of `chat_models`' `modes`. Only a person chooses it.
+        #[serde(default)]
+        mode: Option<String>,
     },
     /// Send a message. `client_id` is the client's own: the same one is never sent twice. While a turn runs it is
     /// queued. What the text marks with `@` is told to the engine with it: `@changes`, `@mcp:<server>`, and another
@@ -290,6 +297,8 @@ pub enum Cmd {
     /// one `child` event, its result written back once. `conversation` names the parent for a person; an agent is the
     /// one hostd proves. Replies `{id, conversation, name}`.
     ChatDelegate {
+        /// Left out with a `role` that says its engine.
+        #[serde(default)]
         agent: String,
         task: String,
         #[serde(default)]
@@ -303,6 +312,9 @@ pub enum Cmd {
         client_id: String,
         #[serde(default)]
         conversation: Option<String>,
+        /// A role of the repository (`.atlas/agents/<name>.md`).
+        #[serde(default)]
+        role: Option<String>,
     },
     /// The name, look and instructions of the agent of a chat; an empty one clears. Replies `{profile}`.
     ChatProfile {
@@ -467,6 +479,7 @@ fn for_a_person(cmd: &Cmd) -> bool {
         Cmd::ChatAnswer { .. }
             | Cmd::ChatTrust { .. }
             | Cmd::ChatOptions { mode: Some(_), .. }
+            | Cmd::ChatOpen { mode: Some(_), .. }
             | Cmd::ChatDebug { .. }
             | Cmd::ChatClose { delete: true, .. }
             | Cmd::ChatRelease { .. }
@@ -568,6 +581,7 @@ pub(crate) async fn handle_conn(hub: &Arc<Hub>, cmd: Cmd, conn: u64) -> Result<V
         worktree,
         client_id,
         conversation,
+        role,
     } = cmd
     else {
         return handle_coded(hub, cmd, &origin).await;
@@ -604,6 +618,7 @@ pub(crate) async fn handle_conn(hub: &Arc<Hub>, cmd: Cmd, conn: u64) -> Result<V
         worktree,
         client_id,
         conversation,
+        role,
     };
     delegate::start(hub, asker, ask).await
 }
@@ -624,6 +639,8 @@ pub(crate) struct Facts {
     pub agent: String,
     pub cwd: PathBuf,
     pub running: bool,
+    /// What it waits for a person for: `approval` or `question`.
+    pub needs: Option<&'static str>,
     /// A terminal has the session.
     pub released: bool,
     pub mode: Option<String>,
@@ -639,6 +656,7 @@ fn facts_of(hub: &Hub, record: &record::Record, client_id: Option<&str>) -> Fact
         agent: record.agent.clone(),
         cwd: record.cwd.clone(),
         running: record.running.is_some(),
+        needs: None,
         released: record.released,
         mode: record.mode.clone(),
         steers: adapter::of(&commands::home(hub), &record.agent)
@@ -658,7 +676,12 @@ pub(crate) fn asks_a_question(hub: &Hub, conversation: &str, ask: &str) -> bool 
 pub(crate) fn facts(hub: &Hub, conversation: &str, client_id: Option<&str>) -> Option<Facts> {
     let open = hub.chat.open.lock().get(conversation).cloned();
     match open {
-        Some(chat) => Some(facts_of(hub, &chat.inner.lock().record, client_id)),
+        Some(chat) => {
+            let inner = chat.inner.lock();
+            let mut facts = facts_of(hub, &inner.record, client_id);
+            facts.needs = overview::status(&inner).needs();
+            Some(facts)
+        }
         None => record::load(&hub.dir, conversation).map(|r| facts_of(hub, &r, client_id)),
     }
 }

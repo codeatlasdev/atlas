@@ -137,7 +137,18 @@ pub(super) fn summary(record: &Record) -> Value {
     v
 }
 
+/// The most pictures of one message (`info.limits.files`).
+pub(crate) const IMAGES_MAX: usize = 8;
+
 pub(super) fn check_message(client_id: &str, text: &str, images: usize) -> Result<(), Failure> {
+    if images > IMAGES_MAX {
+        return Err(fail(
+            error::BAD_UPLOAD,
+            json!({ "max_files": IMAGES_MAX }),
+            "atlas chat send <conversation> <text> --image <file>",
+            format!("a message takes {IMAGES_MAX} pictures at most"),
+        ));
+    }
     if client_id.is_empty() || (text.trim().is_empty() && images == 0) {
         return Err(fail(
             error::EMPTY,

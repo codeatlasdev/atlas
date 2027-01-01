@@ -136,6 +136,8 @@ pub(crate) enum Outcome {
 pub(crate) enum Out {
     /// One frame for the engine's stdin.
     Write(Value),
+    /// All a process of one turn is given on its stdin, as it is: the end of its input follows.
+    Words(String),
     Event(RunEvent),
     /// An event and the input or output of its call (the person's own files: never on a crew wire).
     Detail(RunEvent, Value),
@@ -283,6 +285,11 @@ pub(crate) trait Driver: Send {
     #[cfg_attr(windows, allow(dead_code))]
     fn restore(&mut self, state: Value);
     /// An engine that runs one process per turn: the arguments of the turn that sends `message`. `None`: the process
+    /// What the next process is told by its environment, over the person's.
+    fn turn_env(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     /// stays and reads its stdin.
     fn turn_args(&mut self, _message: &Message) -> Option<Vec<String>> {
         None

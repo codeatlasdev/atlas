@@ -82,9 +82,13 @@ pub(crate) struct Delegation {
     pub ends: u32,
     #[serde(default)]
     reported: u32,
-    /// The parent has the result of a turn that was done: later turns are the person's own talk with the helper.
+    /// The parent owes nothing: it has the result of what it asked for, and later turns are the person's own talk with
+    /// the helper. Words of the parent open it again ([`asked`]).
     #[serde(default)]
     delivered: bool,
+    /// A helper of this one reported when this many of its turns had ended: its own result waits for a turn after that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    awaits: Option<u32>,
     /// How the last turn ended: `done`, `failed` or `cancelled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
@@ -128,7 +132,7 @@ pub(super) enum Asker {
     Person,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Request {
     pub agent: String,
     pub task: String,
@@ -138,6 +142,7 @@ pub(super) struct Request {
     pub worktree: bool,
     pub client_id: String,
     pub conversation: Option<String>,
+    pub role: Option<String>,
 }
 
 struct Parent {
@@ -195,24 +200,40 @@ fn parent_of(
 fn mode_for(engine: &str, cap: u8) -> &'static str {
     match cap {
         2 => BYPASS,
-        1 if engine == "claude" => "acceptEdits",
+        1 if matches!(engine, "claude" | "opencode") => "acceptEdits",
         _ => MANUAL,
     }
 }
 
-/// A new worktree of the project `cwd` is in.
-async fn new_worktree(hub: &Hub, cwd: &Path) -> Result<PathBuf, atlas_core::progress::Failure> {
+/// The most uncommitted files an answer names.
+const LEFT_MAX: usize = 20;
+
+/// A new worktree of the repository `cwd` is in, which Atlas gets to know if it does not, and the files changed there
+/// and not committed: the worktree does not have them.
+async fn new_worktree(
+    hub: &Hub,
+    cwd: &Path,
+) -> Result<(PathBuf, Vec<String>), atlas_core::progress::Failure> {
     let dir = hub.data_dir();
     let bad = |why: String| refused(error::BAD_FOLDER, json!({ "cwd": cwd }), &why);
-    let root = crate::agents::place::checkout(cwd).unwrap_or_else(|| cwd.to_path_buf());
-    let main = crate::agents::place::main_checkout(&root).unwrap_or(root);
-    let project = crate::projects::entries(dir)
-        .map_err(bad)?
-        .into_iter()
-        .find(|e| Path::new(&e.root) == main)
-        .ok_or_else(|| {
-            bad("this folder is not a project Atlas knows: no worktree can be made".into())
-        })?;
+    let Some(root) = crate::agents::place::checkout(cwd) else {
+        return Err(bad(
+            "this folder is not in a git repository: start the helper without a worktree".into(),
+        ));
+    };
+    let main = crate::agents::place::main_checkout(&root).unwrap_or_else(|| root.clone());
+    let project = atlas_work::worktrees::repo::register(dir, &main).map_err(bad)?;
+    let mut git = tokio::process::Command::new("git");
+    atlas_core::sys::CommandExt::no_window(&mut git)
+        .args(["--no-optional-locks", "status", "--porcelain", "-z"])
+        .current_dir(&root);
+    let status = git.output().await.map_err(|e| bad(e.to_string()))?;
+    let left = String::from_utf8_lossy(&status.stdout)
+        .split('\0')
+        .filter_map(|l| l.get(3..))
+        .take(LEFT_MAX)
+        .map(String::from)
+        .collect();
     let made = atlas_work::worktrees::local::create(
         dir,
         &project.id,
@@ -224,13 +245,109 @@ async fn new_worktree(hub: &Hub, cwd: &Path) -> Result<PathBuf, atlas_core::prog
         .as_str()
         .or_else(|| made["worktree"]["path"].as_str())
         .ok_or_else(|| bad("the worktree was made without a folder".into()))?;
-    Ok(path.into())
+    Ok((path.into(), left))
+}
+
+/// The agent `parent` wrote to its helper `conversation`: how what it asked ends is reported again.
+pub(crate) fn asked(hub: &Arc<Hub>, parent: &str, conversation: &str) {
+    let Ok(helper) = chat(hub, conversation) else {
+        return;
+    };
+    helper.with(hub, |inner, cx, _| {
+        if let Some(d) = &mut inner.record.delegation
+            && d.parent == parent
+            && d.delivered
+        {
+            d.delivered = false;
+            // What ended before these words is not their answer.
+            d.reported = d.ends;
+            inner.save(cx.hub);
+        }
+    });
+}
+
+/// The helper `conversation` answered a question of its parent with a reply: that is the report of it.
+pub(crate) fn answered(hub: &Hub, parent: &str, conversation: &str) {
+    // It answers from a turn of its own: the chat is open.
+    let Some(helper) = hub.chat.open.lock().get(conversation).cloned() else {
+        return;
+    };
+    let mut inner = helper.inner.lock();
+    if let Some(d) = &mut inner.record.delegation
+        && d.parent == parent
+    {
+        d.delivered = true;
+        inner.save(hub);
+    }
+}
+
+/// Whether one of `a` and `b` (session keys) is the helper of the other.
+pub(crate) fn paired(hub: &Hub, a: &str, b: &str) -> bool {
+    let of = |helper: &str, parent: &str| {
+        helper
+            .strip_prefix("chat:")
+            .and_then(|c| record::load(&hub.dir, c))
+            .and_then(|r| r.delegation)
+            .is_some_and(|d| d.parent == parent)
+    };
+    of(a, b) || of(b, a)
+}
+
+/// Whether a helper of `key` works or has something to say: what `key` ends with is not its result yet.
+fn waits_for_helpers(hub: &Hub, key: &str) -> bool {
+    record::all(&hub.dir).iter().any(|r| {
+        r.delegation.as_ref().is_some_and(|d| {
+            d.parent == key
+                && (r.running.is_some()
+                    || (!r.queue.is_empty() && !r.paused)
+                    || (d.ends > d.reported && !d.delivered))
+        })
+    })
+}
+
+/// `parent` was just written a result of a helper: its own waits for a turn that ends after this.
+fn heard(hub: &Arc<Hub>, parent: &str) {
+    let Some(Ok(parent)) = parent.strip_prefix("chat:").map(|c| chat(hub, c)) else {
+        return;
+    };
+    parent.with(hub, |inner, cx, _| {
+        if let Some(d) = &mut inner.record.delegation {
+            d.awaits = Some(d.ends);
+            inner.save(cx.hub);
+        }
+    });
 }
 
 /// `chat_delegate`.
 pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answered {
     commands::check_message(&ask.client_id, &ask.task, 0)?;
     let parent = parent_of(hub, asker, ask.conversation.clone())?;
+    let mut ask = ask;
+    let role = ask
+        .role
+        .as_deref()
+        .map(|name| super::roles::load(&parent.cwd, name))
+        .transpose()
+        .map_err(|why| refused(error::UNSUPPORTED, json!({}), &why))?;
+    // What the caller says wins; the role only lowers what the helper may do.
+    let mut level = parent.level;
+    if let Some(role) = &role {
+        if ask.agent.is_empty() {
+            ask.agent = role.engine.clone().unwrap_or_default();
+        }
+        ask.model = ask.model.take().or_else(|| role.model.clone());
+        ask.effort = ask.effort.take().or_else(|| role.effort.clone());
+        if let Some(mode) = role.chat_mode() {
+            level = level.min(crate::mail::level(&ask.agent, Some(mode), &[]));
+        }
+    }
+    if ask.agent.is_empty() {
+        return Err(refused(
+            error::UNSUPPORTED,
+            json!({}),
+            "say which engine: claude, codex, omp or opencode (or an `engine:` line in the role)",
+        ));
+    }
     let _one = hub.chat.delegating.lock().await;
     let mine: Vec<Record> = record::all(&hub.dir)
         .into_iter()
@@ -270,10 +387,10 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
         ));
     }
     commands::startable(hub, &ask.agent)?;
-    let cwd = if ask.worktree {
+    let (cwd, left) = if ask.worktree {
         new_worktree(hub, &parent.cwd).await?
     } else {
-        parent.cwd.clone()
+        (parent.cwd.clone(), Vec::new())
     };
     let conversation = opening::create(
         hub,
@@ -282,13 +399,19 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
         None,
         "agent:delegate",
     )?;
-    if let Some(name) = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        super::profile::set(hub, &conversation, Some(name.into()), None, None)
+    let name = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let instructions = role
+        .as_ref()
+        .map(|r| r.instructions.as_str())
+        .filter(|i| !i.is_empty());
+    if name.is_some() || instructions.is_some() {
+        let (name, instructions) = (name.map(Into::into), instructions.map(Into::into));
+        super::profile::set(hub, &conversation, name, None, instructions)
             .inspect_err(|_| record::remove(&hub.dir, &conversation))?;
     }
     let helper = chat(hub, &conversation)?;
     let sent = helper.with(hub, |inner, cx, out| {
-        inner.record.mode = Some(mode_for(&ask.agent, parent.level).into());
+        inner.record.mode = Some(mode_for(&ask.agent, level).into());
         if ask.model.is_some() {
             inner.record.model = ask.model.clone();
             inner.record.effort = None;
@@ -301,7 +424,7 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
             client_id: ask.client_id.clone(),
             brief: ask.task.clone(),
             depth: parent.depth + 1,
-            cap: parent.level,
+            cap: level,
             ..Delegation::default()
         });
         commands::may_start(cx.hub, inner)?;
@@ -318,7 +441,11 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
         record::remove(&hub.dir, &conversation);
         return Err(failure);
     }
-    Ok(answer(&conversation, &cwd, &ask.agent))
+    let mut made = answer(&conversation, &cwd, &ask.agent);
+    if !left.is_empty() {
+        made["uncommitted"] = left.into();
+    }
+    Ok(made)
 }
 
 /// Report what changed of the helper `conversation` to its parent, soon: the caller may hold the chat.
@@ -382,6 +509,18 @@ fn words(name: &str, agent: &str, state: ItemState, result: Option<&str>) -> Str
     }
 }
 
+fn waits_for_person(name: &str, agent: &str, status: Status) -> String {
+    let what = if status == Status::Approval {
+        "a permission"
+    } else {
+        "an answer"
+    };
+    format!(
+        "Your helper {name} ({agent}) is waiting for {what} from your person, who gives it in Atlas. Tell them; do not \
+         wait in a loop."
+    )
+}
+
 /// Tell the parent what its helper `conversation` is doing, and once a turn of it ends, how it ended.
 pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     // A hostd that hands over or takes over tells nothing: one of the two owns the mail.
@@ -395,7 +534,13 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     let Some(d) = record.delegation.clone() else {
         return;
     };
+    let key = crate::mail::chat_key(conversation);
+    // A lead that says it waits for its workers has no result yet.
+    let held = status == Status::Idle
+        && d.outcome.as_deref() == Some("done")
+        && (d.awaits.is_some_and(|at| d.ends <= at) || waits_for_helpers(hub, &key));
     let state = match status {
+        _ if held => ItemState::Running,
         Status::Approval | Status::Question => ItemState::Waiting,
         Status::Working if d.limit.is_some() => ItemState::Waiting,
         Status::Working => ItemState::Running,
@@ -413,10 +558,13 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
     let result = match state {
         ItemState::Done => record.last.clone(),
         ItemState::Failed => d.why.clone(),
-        ItemState::Waiting => d.limit.clone(),
+        ItemState::Waiting => match status {
+            Status::Approval => Some("permission".into()),
+            Status::Question => Some("answer".into()),
+            _ => d.limit.clone(),
+        },
         _ => None,
     };
-    let key = crate::mail::chat_key(conversation);
     let name = crate::mail::names(
         hub,
         &[(key.clone(), record.cwd.clone(), record.agent.clone())],
@@ -429,10 +577,16 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
         show(hub, &record, &d, &name, (state, result.clone()));
     }
     let report = ended && d.ends > d.reported && !d.delivered;
-    let warn =
-        state == ItemState::Waiting && d.limit.is_some() && d.limit_long && d.warned <= d.ends;
+    let person = matches!(status, Status::Approval | Status::Question);
+    let warn = state == ItemState::Waiting
+        && (person || d.limit.is_some() && d.limit_long)
+        && d.warned <= d.ends;
     if report || warn {
-        let text = words(&name, &record.agent, state, result.as_deref());
+        let text = if warn && person {
+            waits_for_person(&name, &record.agent, status)
+        } else {
+            words(&name, &record.agent, state, result.as_deref())
+        };
         let waits = if warn { "-waiting" } else { "" };
         let id = format!("delegate-{conversation}-{}{waits}", d.ends);
         if let Err(e) = crate::mail::report(hub, (key, name), &d.parent, &id, &text) {
@@ -440,6 +594,7 @@ pub(super) async fn settle(hub: &Arc<Hub>, conversation: &str) {
             eprintln!("atlas chat {conversation}: cannot report to the parent: {e}");
             return;
         }
+        heard(hub, &d.parent);
     }
     if !news && !report && !warn {
         return;

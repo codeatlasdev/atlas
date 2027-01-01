@@ -246,14 +246,15 @@
     },
     "chat_delegate": {
       "optional": [
+        "agent",
         "conversation",
         "effort",
         "model",
         "name",
+        "role",
         "worktree"
       ],
       "required": [
-        "agent",
         "client_id",
         "task"
       ]
@@ -296,6 +297,7 @@
         "agent",
         "conversation",
         "cwd",
+        "mode",
         "peek",
         "project",
         "session_id",

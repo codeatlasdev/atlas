@@ -44,7 +44,7 @@ impl Status {
         }
     }
 
-    fn needs(self) -> Option<&'static str> {
+    pub(super) fn needs(self) -> Option<&'static str> {
         match self {
             Self::Approval => Some("approval"),
             Self::Question => Some("question"),

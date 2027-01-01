@@ -53,6 +53,7 @@
 	"cmd_agent_err_repeated": {
 		"description": "`atlas agent` output: err repeated"
 	},
+	"cmd_agent_err_sandbox": "CLI refusal inside an engine's command sandbox",
 	"cmd_agent_err_too_long": {
 		"description": "`atlas agent` output: err too long"
 	},
@@ -74,6 +75,7 @@
 	"cmd_agent_inbox_empty": {
 		"description": "`atlas agent` output: inbox empty"
 	},
+	"cmd_agent_left_out": "after starting a helper in a new worktree",
 	"cmd_agent_msg_answered": {
 		"description": "`atlas agent` output: msg answered"
 	},
@@ -92,6 +94,8 @@
 	"cmd_agent_msg_waiting": {
 		"description": "`atlas agent` output: msg waiting"
 	},
+	"cmd_agent_needs_approval": "atlas agent ls: what a waiting agent waits for",
+	"cmd_agent_needs_question": "atlas agent ls: what a waiting agent waits for",
 	"cmd_agent_none": {
 		"description": "`atlas agent` output: none"
 	},
@@ -101,6 +105,7 @@
 	"cmd_agent_quiet_on": {
 		"description": "`atlas agent` output: quiet on"
 	},
+	"cmd_agent_roles_none": "atlas agent roles with none",
 	"cmd_agent_said_nothing": {
 		"description": "`atlas agent` output: said nothing"
 	},

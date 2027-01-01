@@ -27,6 +27,8 @@ pub(crate) struct Row {
     pub state: &'static str,
     /// What it does now, in its own words.
     pub now: String,
+    /// Of one that waits: for an `approval` or a `question`.
+    pub needs: Option<&'static str>,
     /// What it may do without asking: 0 asks, 1 edits, 2 everything.
     pub level: u8,
     pub pane: Option<String>,
@@ -65,9 +67,13 @@ impl Row {
         } else {
             "agent"
         };
-        json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
+        let mut row = json!({"name": self.name, "kind": kind, "engine": self.engine, "worktree": self.worktree,
             "cwd": self.cwd, "state": self.state, "now": self.now, "tab": self.tab(),
-            "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you})
+            "computer": self.far.as_ref().map_or(computer, |f| f.computer.as_str()), "you": you});
+        if let Some(needs) = self.needs {
+            row["needs"] = needs.into();
+        }
+        row
     }
 }
 
@@ -213,6 +219,7 @@ struct Seen {
     cwd: String,
     state: &'static str,
     now: String,
+    needs: Option<&'static str>,
     level: u8,
     pane: Option<String>,
     pty: Option<String>,
@@ -288,6 +295,7 @@ fn terminals(hub: &Hub, store: &Store, caller: Option<&Agent>) -> Vec<Seen> {
         let mut argv = s.meta.argv.clone();
         argv.extend(front.into_iter().flatten());
         out.push(Seen {
+            needs: asking.contains(&pane).then_some("approval"),
             key: who::pane_key(&pane, &engine),
             level: level(&engine, modes.get(&pane).map(String::as_str), &argv),
             engine,
@@ -331,7 +339,10 @@ fn seen_chat(c: crate::chat::Facts, caller: Option<&Agent>) -> Seen {
         key,
         engine: c.agent,
         cwd: c.cwd.to_string_lossy().into_owned(),
-        state: if c.running || calling {
+        needs: c.needs,
+        state: if c.needs.is_some() {
+            "waiting"
+        } else if c.running || calling {
             "working"
         } else {
             "idle"
@@ -356,6 +367,7 @@ fn row_of(s: Seen, name: String, worktree: String) -> Row {
         cwd: s.cwd,
         state: s.state,
         now: s.now,
+        needs: s.needs,
         level: s.level,
         pane: s.pane,
         pty: s.pty,

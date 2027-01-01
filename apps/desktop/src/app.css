@@ -575,11 +575,13 @@ html[data-resting] *::after {
 .ca-floating {
 	--ca-radius-lg: 14px;
 }
-/* In the kit's layer and one class stronger than its resting look, so its own hover, press and disabled still decide. */
+/* The fill is an inner shadow: the kit's own background stays free to say hover and press, and its disabled look drops
+   the shadow by itself. */
 @layer ca.components {
-	.ca-btn.ca-btn--outlined {
-		background: var(--atlas-glass);
-		box-shadow: inset 0 1px 0 var(--atlas-light);
+	.ca-btn--outlined {
+		box-shadow:
+			inset 0 1px 0 var(--atlas-light),
+			inset 0 0 0 100px var(--atlas-glass);
 	}
 }
 .ca-btn--danger.ca-btn--outlined {

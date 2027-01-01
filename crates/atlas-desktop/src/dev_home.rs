@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::agent_mode::Mode;
 
-/// Set by `bun run desktop:dev` (the maintainer's own window on his own HOME) and by the headless CI checks.
+/// Set by `bun run desktop:dev` (a person's own window, on a HOME it prepares) and by the headless CI checks.
 pub const ALLOW: &str = "ATLAS_ALLOW_HOME";
 
 /// Why this process must not start, `None` when it may. Asked before anything opens or writes.
@@ -23,7 +23,7 @@ pub fn refusal() -> Option<String> {
         // i18n-ignore: developer builds only, printed before anything (the language lives in HOME)
         format!(
             "atlas-desktop: refusing to start: {} is not an installed build and would use your real ~/.atlas.\n\
-             For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` sets {ALLOW}=1 to use your own.",
+             For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` opens a window with hot reload (it sets {ALLOW}=1).",
             exe.display()
         )
     })

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "aa1f89748516b27663938575cdb2ac8675a4c3ae"
+source_sha: "f7d50534b9545931fb8af4cc1681d8d49a0c6ad0"
 translation: machine
 ---
 
@@ -176,7 +176,9 @@ bun run desktop:dev        # hot reload: Vite + o shell do Tauri; mudanças em R
 atlas link --desktop       # faz de /Applications/Atlas.app o seu bundle de debug
 ```
 
-**"refusing to start … is not an installed build" (saída 3).** Um build de debug, ou um rodado de dentro do `target/` do cargo, não toca no seu `~/.atlas` sem que você mande: ele para antes de abrir uma janela ou gravar um arquivo. Para uma instância isolada, rode `bun run desktop:agent`; o `bun run desktop:dev` usa o seu próprio HOME porque define `ATLAS_ALLOW_HOME=1`.
+**Um comando, para você e para um agente.** O `bun run desktop:dev` guarda o estado do app de desenvolvimento em `~/.atlas-dev`, criado a partir dos seus projetos e ajustes, então o Atlas instalado pode continuar aberto. Os seus logins e ferramentas são os de verdade (no Windows, o estado também é). `--fresh` esquece o estado de desenvolvimento para mostrar o primeiro uso, `--real-home` usa o seu `~/.atlas` de verdade (feche antes o app instalado), `--dry-run --json` diz o que rodaria. Nunca o embrulhe num script: o que faltar vai para `scripts/desktop-dev.ts`.
+
+**"refusing to start … is not an installed build" (saída 3).** Um build de debug, ou um rodado de dentro do `target/` do cargo, não toca no seu `~/.atlas` sem que você mande: ele para antes de abrir uma janela ou gravar um arquivo. Para uma instância isolada, rode `bun run desktop:agent`; o `bun run desktop:dev` define `ATLAS_ALLOW_HOME=1` sozinho.
 
 Enquanto estiver ligado, o app mostra um selo **Dev build** e se recusa a atualizar por cima do seu build.
 

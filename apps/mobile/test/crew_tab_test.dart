@@ -24,7 +24,7 @@ void main() {
 
   // 1. Flat list order — Needs-you card above the main crewmate list
   testWidgets('flat list order and chips', (t) async {
-    await t.binding.setSurfaceSize(const Size(393, 852));
+    await t.binding.setSurfaceSize(const Size(393, 1100));
     await t.pumpWidget(demoWrap(const CrewScreen(), [mac]));
     await settle(t);
 

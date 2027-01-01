@@ -362,9 +362,13 @@ class TerminalChatSource extends ChatSource {
     // Grouped once per history, so the blocks keep their identity.
     final of = (_history, recapLast, lastDuration);
     if (_groupedOf != of) {
-      _grouped = groupTimeline(
-        _history.items,
-        recapLast: recapLast,
+      _grouped = foldSteps(
+        groupTimeline(
+          _history.items,
+          recapLast: recapLast,
+          lastDuration: lastDuration,
+        ),
+        running: !recapLast,
         lastDuration: lastDuration,
       );
       _groupedOf = of;
@@ -418,6 +422,7 @@ class TerminalChatSource extends ChatSource {
   static Object _keyOf(TimelineBlock b, Map<Object, int> seen) {
     final what = switch (b) {
       ToolGroup(:final calls) => (ToolGroup, calls.first.id),
+      StepsFold(:final calls) => (StepsFold, calls.first.id),
       SubagentsBlock(:final call) => (SubagentsBlock, call.id),
       ItemBlock(item: UserItem(:final text)) => (UserItem, text),
       ItemBlock(item: AssistantItem(:final text)) => (AssistantItem, text),

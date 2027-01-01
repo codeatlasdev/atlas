@@ -22,14 +22,16 @@ export const WAIVERS: Waiver[] = [
 		rule: "moved",
 		file: "MessageText.svelte",
 		sometimes: true,
-		reason: "a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+		reason:
+			"a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
 	},
 	{
 		scene: "chat-next-everything",
 		rule: "moved",
 		file: "AnswerRow.svelte",
 		sometimes: true,
-		reason: "a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
+		reason:
+			"a diagram takes its own height once it is drawn, which nobody knows before; the newest words stay in sight",
 	},
 	{
 		scene: "chat-next-everything",

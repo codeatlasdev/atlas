@@ -1,11 +1,11 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-// The edge of every field (#1533) reads 3:1 at rest, under the pointer, in focus and in error, in every built-in theme
-// and in imported editor themes: against each surface a field sits on and against the field's own fill. The edge is
-// translucent, so it is measured as painted: over the fill (a border is drawn over its own element's background).
+// At rest a field is a soft fill with a hairline (app.css). What says something by its edge alone reads 3:1, in every
+// built-in theme and in imported editor themes, against the surface and against a field's own fill: the focus, an error,
+// a switch, and every field when the system asks for more contrast.
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { contrast, over, parseHex } from "./color.ts";
-import { FIELD_FILL, complete } from "./derive.ts";
+import { contrast, over } from "./color.ts";
+import { complete } from "./derive.ts";
 import { parseVscodeTheme } from "./import/vscode.ts";
 import { parseFamily } from "./schema.ts";
 
@@ -35,67 +35,35 @@ const imported = [
 	),
 );
 
-const PAGE = ["background", "editor.background", "surface.background"];
-const DIALOG = ["elevated_surface.background"];
+const SURFACES = ["background", "editor.background", "surface.background", "elevated_surface.background"];
+/** app.css `--ca-field-bg`: the text colour's share of a field's fill. */
+const FIELD_FILL = 0.04;
 const rgb = (c: string) => c.slice(0, 7);
-/** `color` over `under` as the 8-bit screen paints it: alpha is a byte, and each premultiplied term rounds on its own. */
-const painted = (color: string, under: string, alpha = parseHex(color).a) => {
-	const a = Math.round(alpha * 255);
-	const top = parseHex(color);
-	const bottom = parseHex(under);
-	const channel = (t: number, b: number) =>
-		Math.min(255, Math.round((t * a) / 255) + Math.round((b * (255 - a)) / 255))
-			.toString(16)
-			.padStart(2, "0");
-	return `#${channel(top.r, bottom.r)}${channel(top.g, bottom.g)}${channel(top.b, bottom.b)}`;
-};
-/** app.css `--ca-field-border-hover`: `color-mix(in srgb, edge, text 35%)`, which mixes premultiplied. */
-const hover = (edge: string, text: string) => {
-	const { a } = parseHex(edge);
-	const alpha = 0.65 * a + 0.35;
-	return `${over(rgb(text), rgb(edge), 0.35 / alpha)}${Math.round(alpha * 255)
-		.toString(16)
-		.padStart(2, "0")}`;
-};
-
-describe("the field edge is 3:1 in every state", () => {
+describe("an edge that means something is 3:1", () => {
 	for (const t of [...builtIn, ...imported])
 		test(`${t.name} (${t.appearance})`, () => {
 			const s = complete(t.style, t.appearance);
 			const fails: string[] = [];
-			for (const [surfaces, soft] of [
-				[PAGE, s["border.control_soft"]],
-				[DIALOG, s["border.control_overlay"]],
-			])
-				for (const key of surfaces) {
-					const surface = rgb(s[key]);
-					const fill = painted(s.text, surface, FIELD_FILL);
-					const states = {
-						rest: soft,
-						hover: hover(soft, s.text),
-						focus: s["border.selected"],
-						error: s.error,
-						"more contrast": s["border.control"],
-					};
-					for (const [state, color] of Object.entries(states)) {
-						const line = painted(color, fill);
-						for (const [side, under] of [
-							["outside", surface],
-							["inside", fill],
-						]) {
-							const r = contrast(line, under);
-							if (r < 3) fails.push(`${state} ${side} on ${key}: ${r.toFixed(2)}`);
-						}
+			for (const key of SURFACES) {
+				const surface = rgb(s[key]);
+				const fill = over(rgb(s.text), surface, FIELD_FILL);
+				const states = {
+					focus: s["border.selected"],
+					error: s.error,
+					"more contrast, switch, checkbox, radio": s["border.control"],
+				};
+				for (const [state, color] of Object.entries(states))
+					for (const [side, under] of [
+						["outside", surface],
+						["inside", fill],
+					]) {
+						const r = contrast(rgb(color), under);
+						if (r < 3) fails.push(`${state} ${side} on ${key}: ${r.toFixed(2)}`);
 					}
-					// The example in an empty field reads, and is weaker than a value.
-					const example = over(rgb(s["text.muted"]), fill, 0.8);
-					expect(contrast(example, fill)).toBeGreaterThanOrEqual(3);
-					expect(contrast(example, fill)).toBeLessThan(contrast(rgb(s.text), fill));
-				}
-			// A switch, checkbox or radio (edge and off knob) is drawn with the strong colour, on a page or in a dialog.
-			for (const key of [...PAGE, ...DIALOG]) {
-				const r = contrast(rgb(s["border.control"]), rgb(s[key]));
-				if (r < 3) fails.push(`switch, checkbox, radio on ${key}: ${r.toFixed(2)}`);
+				// The example in an empty field reads, and is weaker than a value.
+				const example = over(rgb(s["text.muted"]), fill, 0.8);
+				expect(contrast(example, fill)).toBeGreaterThanOrEqual(3);
+				expect(contrast(example, fill)).toBeLessThan(contrast(rgb(s.text), fill));
 			}
 			expect(fails).toEqual([]);
 		});

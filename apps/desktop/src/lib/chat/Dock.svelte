@@ -366,8 +366,8 @@
 		align-items: flex-start;
 		gap: 8px;
 		padding: 14px 16px;
-		border: 1.5px solid var(--ca-semantic-warning);
-		border-radius: 14px;
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 30%, transparent);
+		border-radius: 18px;
 		background: color-mix(in oklab, var(--ca-semantic-warning) 7%, var(--ca-surface-raised));
 		overflow-wrap: anywhere;
 	}

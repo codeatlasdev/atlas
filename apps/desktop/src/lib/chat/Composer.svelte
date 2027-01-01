@@ -659,7 +659,15 @@
 		flex-direction: column;
 		gap: 4px;
 		padding: 8px 8px 6px;
-		border-radius: var(--ca-radius-xl);
+		border-radius: 20px;
+		background: var(--ca-surface-raised);
+		box-shadow:
+			inset 0 1px 0 var(--atlas-light),
+			0 12px 32px -16px rgb(0 0 0 / 0.35);
+	}
+	/* It has the focus for as long as the person talks: the caret and a little more edge say it, not a bright frame. */
+	.box:focus-within {
+		border-color: color-mix(in srgb, var(--ca-text-primary) 24%, transparent);
 	}
 	.write {
 		position: relative;
@@ -771,7 +779,7 @@
 		gap: 8px;
 		padding: 8px 12px;
 		border-radius: 12px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
 		background: color-mix(in oklab, var(--ca-semantic-warning) 8%, var(--ca-surface-raised));
 		font-size: 13px;
 	}

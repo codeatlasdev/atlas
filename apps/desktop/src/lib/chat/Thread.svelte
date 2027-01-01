@@ -305,7 +305,7 @@
 		justify-content: space-between;
 		gap: 8px;
 		padding: 10px 14px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
 		border-radius: 12px;
 		font-size: 13px;
 	}

@@ -538,42 +538,67 @@ html[data-resting] *::after {
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
 }
 
-/* One look for every field (#1533): the kit's `outlined` variant (app.html: `data-ca-field`), one edge on four sides
-   on a faint tint of the text colour. The edge is the theme's softest colour that still reads 3:1 (theme/derive.ts,
-   `FIELD_FILL` is the 3% below). Corner and heights are the kit's tokens, so buttons, selects, segmented controls and
-   number fields share them; a field 26px high or less takes the smaller corner, or it reads as a pill.
-   States: rest; hover, the same edge a little stronger; focus, the accent edge and a soft ring; error, one red edge. */
+/* The glass of the app. What a person writes in or presses is a soft fill of the text colour with a hairline and a thread
+   of light on its upper edge; what floats is a surface with the same hairline, the same light and a wide soft shadow.
+   A strong edge means something: the focus, an error, or that the system asks for more contrast (below).
+   The kit's `outlined` variant draws the fields (app.html: `data-ca-field`); the corner and the heights are its tokens,
+   so buttons, selects, segmented controls and number fields share them. */
 :root {
 	--ca-radius-control: 10px;
 	--ca-control-height: 38px;
 	--ca-control-height-sm: 32px;
-	--ca-outline-control: var(--atlas-control-border, var(--ca-text-secondary));
-	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 3%, transparent);
+	--atlas-hairline: color-mix(in srgb, var(--ca-text-primary) 11%, transparent);
+	--atlas-light: rgb(255 255 255 / 0.55);
+	--atlas-depth: 0 1px 2px rgb(20 20 30 / 0.05), 0 16px 48px -12px rgb(20 20 30 / 0.2);
+	--ca-outline-control: var(--atlas-hairline);
+	--ca-field-bg: color-mix(in srgb, var(--ca-text-primary) 4%, transparent);
+	/* One coloured button to a screen, the main one: the others are glass. */
+	--ca-btn-secondary-brand: 0%;
+	--ca-seg-brand: 0%;
+	--atlas-glass: color-mix(in srgb, var(--ca-text-primary) 6%, transparent);
 }
-/* Dialogs and menus are a lighter surface in dark themes: their edge is solved against it too. */
-:where(dialog, [role="dialog"], [popover], .ca-floating) {
-	--ca-outline-control: var(--atlas-control-border-overlay, var(--ca-text-secondary));
+.dark {
+	--atlas-light: rgb(255 255 255 / 0.07);
+	--atlas-depth: 0 1px 2px rgb(0 0 0 / 0.3), 0 20px 56px -12px rgb(0 0 0 / 0.65);
 }
 /* Said on both, because the kit resolves these where it declares them, not where they are read. */
 :root,
 :where(dialog, [role="dialog"], [popover], .ca-floating) {
 	--ca-edge-boundary: var(--ca-outline-control);
 	--ca-field-border-color: var(--ca-edge-boundary);
-	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 35%);
+	--ca-field-border-hover: color-mix(in srgb, var(--ca-outline-control), var(--ca-text-primary) 14%);
+	--ca-overlay-border: var(--atlas-hairline);
+	--ca-overlay-shadow: var(--atlas-depth), inset 0 1px 0 var(--atlas-light);
+	--ca-sheet-border: var(--atlas-hairline);
+	--ca-sheet-shadow: var(--atlas-depth), inset 0 1px 0 var(--atlas-light);
+}
+.ca-floating {
+	--ca-radius-lg: 14px;
+}
+.ca-btn--outlined:not(:disabled, [aria-disabled="true"]) {
+	box-shadow: inset 0 1px 0 var(--atlas-light);
+}
+.ca-btn--outlined:not(:disabled, [aria-disabled="true"], :hover, :active) {
+	background: var(--atlas-glass);
+}
+.ca-btn--danger.ca-btn--outlined {
+	border-color: color-mix(in srgb, var(--ca-semantic-error) 24%, transparent);
 }
 /* A switch, checkbox or radio keeps the strong edge and knob: they are small marks, not boxes, and a translucent one
    reads as disabled. */
+.ca-switch,
+.ca-checkbox,
 [role="switch"],
 [role="checkbox"],
-[role="radio"],
+[role="radio"]:not(.ca-seg__item),
 input:is([type="checkbox"], [type="radio"]) {
 	--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
 	--ca-edge-boundary: var(--ca-outline-control);
 }
 @media (prefers-contrast: more) {
-	:root,
-	:where(dialog, [role="dialog"], [popover], .ca-floating) {
+	:root {
 		--ca-outline-control: var(--atlas-control-border-strong, var(--ca-text-secondary));
+		--atlas-hairline: var(--ca-outline-control);
 	}
 }
 /* The kit adds a second red line under an error (codeatlasdev/ui#3067) and has a public token for it on `TextField`

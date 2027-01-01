@@ -125,7 +125,7 @@
 		align-items: center;
 		gap: 8px 10px;
 		padding: 10px 14px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 26%, transparent);
 		border-radius: 12px;
 		font-size: 13px;
 		color: var(--ca-text-primary);

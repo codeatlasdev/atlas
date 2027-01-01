@@ -139,6 +139,11 @@ impl Session {
         let _ = tokio::task::spawn_blocking(move || reap_session_tree(&dir, &id)).await;
     }
 
+    /// Where the files sent to this terminal are kept (`pane_file_put`), as long as its record.
+    pub(crate) fn files_dir(&self) -> std::path::PathBuf {
+        self.dir.join(format!("{}.files", self.id))
+    }
+
     pub fn remove_files(&self) {
         // Under the buffer lock, so a scrollback rewrite in flight sees `gone` and does not bring
         // the file back (a terminal nobody closed, to the next hostd start).
@@ -150,6 +155,7 @@ impl Session {
         let _ = std::fs::remove_file(meta_path(&self.dir, &self.id));
         let _ = std::fs::remove_file(super::batch_path(&self.dir, &self.id));
         super::back::remove(&self.dir, &self.id);
+        let _ = std::fs::remove_dir_all(self.files_dir());
         drop(b);
         self.input.forget();
         self.unhold(false);

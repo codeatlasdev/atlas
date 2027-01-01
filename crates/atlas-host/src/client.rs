@@ -317,6 +317,7 @@ const QUICK: &[&str] = &[
     "pty_resize",
     "pty_restore",
     "pty_signal",
+    "pane_file_put",
     "pty_write",
     "push_forget",
     "push_register",

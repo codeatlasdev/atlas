@@ -1,7 +1,10 @@
 //! The refusals and the limits of one agent on every surface, and what an older phone keeps seeing.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::tests_one_agent::{Host, answers, hangs, phone_code, phone_ok};
@@ -137,4 +140,148 @@ async fn an_older_phone_gets_the_same_rows_when_chats_exist() {
     let after = phone_ok(&mut phone, "agents_overview", json!({})).await;
     assert_eq!(after.to_string(), before.to_string());
     h.ok("pty_kill", json!({"pty": pty})).await;
+}
+
+/// A terminal of pane `pane` with an agent of the person's in it, as its hook says.
+async fn agent_pane(h: &Host, pane: &str) -> Value {
+    let pty = h
+        .ok(
+            "pty_create",
+            json!({"cwd": h.path("work"), "argv": ["sh", "-c", "sleep 60"], "scope": {"pane_key": pane}}),
+        )
+        .await["pty"]
+        .clone();
+    let dir = h.path("hostd");
+    let body = json!({"agent": "claude", "pane_key": pane,
+        "payload": {"event": "session_start", "session_id": pane, "cwd": h.path("work")}});
+    tokio::task::spawn_blocking(move || {
+        crate::mobile::tests::post_hook(&dir, "/hook/claude", body)
+    })
+    .await
+    .unwrap();
+    for _ in 0..200 {
+        if h.overview().await.iter().any(|r| r["pane"] == pane) {
+            return pty;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no agent in {pane}");
+}
+
+fn piece(pane: &str, upload: &str, seq: u32, last: bool, body: &str, name: &str) -> Value {
+    json!({"pane": pane, "upload": upload, "seq": seq, "last": last, "name": name,
+        "data": STANDARD.encode(body)})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_sent_to_a_terminal_agent_stays_in_its_folder_until_the_terminal_goes() {
+    let h = Host::new().await;
+    let info = h.ok("info", json!({})).await;
+    assert!(
+        info["caps"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("pane_files")),
+        "{info}"
+    );
+    let pty = agent_pane(&h, "p-file").await;
+    let mut phone = h.phone(&["read", "act"]).await;
+    let first = piece("p-file", "u1", 0, false, "one ", "../../../x/notes.txt");
+    phone_ok(&mut phone, "pane_file_put", first.clone()).await;
+    // A piece said again is taken once.
+    let again = piece("p-file", "u1", 0, false, "one ", "notes.txt");
+    phone_ok(&mut phone, "pane_file_put", again).await;
+    let v = phone_ok(
+        &mut phone,
+        "pane_file_put",
+        piece("p-file", "u1", 1, true, "two", "../../../x/notes.txt"),
+    )
+    .await;
+    let path = PathBuf::from(v["path"].as_str().unwrap());
+    let folder = h.path("hostd").canonicalize().unwrap();
+    assert!(
+        path.canonicalize().unwrap().starts_with(&folder),
+        "{path:?}"
+    );
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "one two");
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600);
+
+    let late = piece("p-file", "u2", 3, false, "x", "a");
+    assert_eq!(
+        phone_code(&mut phone, "pane_file_put", late).await,
+        "chat.bad_upload"
+    );
+    let half = "x".repeat(600 * 1024);
+    for seq in 0..86 {
+        let r = phone
+            .call(
+                "pane_file_put",
+                piece("p-file", "big", seq, false, &half, "big"),
+            )
+            .await
+            .unwrap();
+        if r["ok"] == false {
+            assert_eq!(r["code"], "chat.bad_upload", "{r}");
+            assert!(seq >= 85, "refused under 50 MiB, at piece {seq}: {r}");
+        }
+    }
+
+    h.ok("pty_kill", json!({"pty": pty})).await;
+    assert!(!path.exists(), "the file outlived the terminal's record");
+    let gone = piece("p-file", "u3", 0, true, "x", "a");
+    assert_eq!(
+        phone_code(&mut phone, "pane_file_put", gone).await,
+        "pane.ended"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_goes_to_no_crewmate_no_shell_and_from_no_member() {
+    let h = Host::new().await;
+    let mine = agent_pane(&h, "p-mine").await;
+    let crew = h
+        .ok(
+            "pty_create",
+            json!({"cwd": h.path("work"), "argv": ["sh", "-c", "sleep 60"], "scope": {"pane_key": "crew:c1:t1"}}),
+        )
+        .await["pty"]
+        .clone();
+    let shell = h
+        .ok(
+            "pty_create",
+            json!({"cwd": h.path("work"), "argv": ["sh", "-c", "sleep 60"], "scope": {"pane_key": "p-shell"}}),
+        )
+        .await["pty"]
+        .clone();
+    let mut phone = h.phone(&["read", "act"]).await;
+    let to = |pane: &str| piece(pane, "u1", 0, true, "x", "a");
+    assert_eq!(
+        phone_code(&mut phone, "pane_file_put", to("crew:c1:t1")).await,
+        "pane.crewmate"
+    );
+    assert_eq!(
+        phone_code(&mut phone, "pane_file_put", to("p-shell")).await,
+        "pane.ended"
+    );
+    let mut viewer = h.phone(&["read"]).await;
+    assert_eq!(
+        phone_code(&mut viewer, "pane_file_put", to("p-mine")).await,
+        "device.forbidden"
+    );
+    let member = h
+        .ok("member_add", json!({"name": "Bia", "role": "operator"}))
+        .await["member"]["id"]
+        .clone();
+    let devices = h.ok("mobile_devices", json!({})).await;
+    let node = devices["devices"][0]["node_id"].clone();
+    h.ok("member_assign", json!({"id": member, "node_id": node}))
+        .await;
+    let r = phone.call("pane_file_put", to("p-mine")).await.unwrap();
+    assert_eq!(r["ok"], false, "{r}");
+    for pty in [crew, shell, mine] {
+        h.ok("pty_kill", json!({"pty": pty})).await;
+    }
 }

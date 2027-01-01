@@ -36,6 +36,7 @@ mod lines;
 mod lsp;
 mod mail;
 pub mod mobile;
+mod pane_files;
 pub mod paths;
 mod projects;
 pub mod protocol;
@@ -48,6 +49,7 @@ pub mod service;
 mod testbed;
 mod update;
 pub mod upgrade;
+mod uploads;
 
 pub use client::HostClient;
 

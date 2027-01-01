@@ -721,6 +721,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::AgentHistory { .. }
         | C::AgentsOverview { .. } => Scope::Read,
         C::Chat(chat) => chats::scope(chat)?,
+        // As `chat_file_put`.
+        C::PaneFilePut { .. } => Scope::Act,
         C::ProjectList {} | C::ProjectDetail { .. } | C::ProjectLogs { .. } | C::Info {} => {
             Scope::Read
         }

@@ -157,6 +157,8 @@ pub(crate) struct Hub {
         reason = "read by the chat commands, which `crate::chat` declares"
     )]
     pub(crate) chat: crate::chat::Chats,
+    /// One piece of a `pane_file_put` at a time.
+    pub(crate) pane_uploads: Mutex<()>,
     /// Messages between agents (`crate::mail`).
     pub(crate) mail: crate::mail::Mail,
     /// Whether this daemon was started as a crew server (`ATLAS_CREW_HOST=1`). What is only true of a dedicated server
@@ -222,6 +224,7 @@ impl Hub {
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
+            pane_uploads: Default::default(),
             mail: Default::default(),
             crew_host: true,
             local_crew: AtomicBool::new(false),
@@ -900,6 +903,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         mobile,
         crew,
         chat: Default::default(),
+        pane_uploads: Default::default(),
         mail: Default::default(),
         crew_host: opts.crew_host,
         local_crew: AtomicBool::new(lab.is_none() && crate::crew::place::hosted(dir)),
@@ -1724,6 +1728,7 @@ async fn answer(
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewTaskUnblock { .. }
@@ -1778,6 +1783,7 @@ async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::handlers::secrets::handle(hub, cmd, &origin)
         }
+        cmd @ HostCmd::PaneFilePut { .. } => crate::pane_files::answer(hub, cmd).await,
         // A project chat's failures carry a code and the next step (`chat.*`).
         HostCmd::Chat(cmd) => crate::chat::handle_conn(hub, cmd, conn_id).await,
         // The people of the server and their roles (`crew.member.*`), owner only.
@@ -1980,6 +1986,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 .map_err(String::from)
         }
         HostCmd::AgentInterrupt { pane } => agent_interrupt(hub, &pane),
+        HostCmd::PaneFilePut { .. } => Err("handled by answer".into()),
         HostCmd::AgentLaunch {
             project,
             agent,
@@ -2141,7 +2148,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         }
         crewmate @ (HostCmd::CrewmateList {}
         | HostCmd::CrewmateDelete { .. }
-        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateAttachment { .. }
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewAttention {}
@@ -2246,6 +2252,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewValue { .. }

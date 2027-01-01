@@ -148,7 +148,7 @@ pub(super) async fn prepare_task(
         &format!(
             "{beside}{profile}{}{}{commits}{secrets}{}{}{}{}{}",
             crate::mail::crewmates::prompt_line(hub, crewmate, task),
-            attachments::prompt_block(&staged),
+            attachments::prompt_block(&staged, &task.attachments),
             crate::crew::resources::prompt_note(
                 hub,
                 &crewmate.id,

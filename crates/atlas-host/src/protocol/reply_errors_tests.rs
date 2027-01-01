@@ -231,6 +231,20 @@ async fn reply_errors_json_contract() {
         "too large",
     ));
     chats.extend(crate::agents::serve::samples());
+    chats.push(crate::pane_files::refused(
+        crate::pane_files::CREWMATE,
+        "p1",
+    ));
+    chats.push(crate::pane_files::refused(crate::pane_files::ENDED, "p1"));
+    for failure in [
+        crate::crew::attachments::too_big("notes.pdf"),
+        crate::crew::attachments::too_many(4, "a task takes at most 4 files, got 5".into()),
+    ] {
+        let atlas_core::progress::Failure::Coded(c) = failure else {
+            panic!("no code");
+        };
+        chats.push(c);
+    }
     chats.push(crate::agent_input::refused("p1", "needs_person"));
     chats.push(crate::mail::sample());
     chats.extend(crate::computers::samples());

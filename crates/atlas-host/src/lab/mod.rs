@@ -63,6 +63,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::PtyRunning { .. }
         | C::PtyRead { .. }
         | C::PtyWrite { .. }
+        | C::PaneFilePut { .. }
         | C::PtySignal { .. }
         | C::AgentSend { .. }
         | C::Agents {}

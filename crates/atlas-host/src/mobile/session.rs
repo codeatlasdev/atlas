@@ -186,7 +186,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         let mut cmd = req.cmd;
         // The chats here are the owner's: a member of a crew server reaches none, whatever their role.
         if dev.member.is_some() {
-            if matches!(cmd, HostCmd::Chat(_)) {
+            if matches!(cmd, HostCmd::Chat(_) | HostCmd::PaneFilePut { .. }) {
                 let _ = tx.force(protocol::reply_failure(
                     id,
                     Err(super::chats::refused("member")),

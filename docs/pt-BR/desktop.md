@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "e8e51560a04f155586bb7a9a3c60ec89ce484cd9"
+source_sha: "516266dbc610b7d2f71e12b2c6aa0b072d0f262b"
 translation: machine
 ---
 
@@ -238,6 +238,20 @@ Cada projeto lista as suas **worktrees do git** na página dele (clique no nome 
 Excluir uma worktree para a stack dela, roda `worktree.archive`, remove o checkout e exclui a branch, a menos que ela não tenha sofrido merge (nesse caso é mantida, e um toast avisa). Configurações → Workspaces define a pasta das worktrees e o prefixo do nome das branches, e **Limpar** lista as worktrees com tamanho, último commit e estado do git. Worktrees criadas fora do Atlas são importadas.
 
 Barra lateral: glifo = estado do agente (spinner trabalhando, `?` esperando por você, ✓ concluído, • ocioso) e um chip para o pull request. Cada card de serviço mostra a sua [URL com nome](cli.md#atlas-dev-proxy) (`http://web.shop--coral.localhost`) com botões para abrir no navegador do app ou no do sistema e para copiar; um worktree em outra máquina mantém o botão de porta, aberto por um forward ssh, porque um nome `.localhost` resolve para esta máquina. Na página do projeto, ⌘-clique seleciona várias worktrees; ⌘⇧⌫ exclui a seleção ou a linha sob o ponteiro. **Agentes** tem todos os agentes abertos, pelo que cada um precisa, em lista ou em board; embaixo da lista, o **Histórico** tem uma linha para cada sessão que terminou.
+
+### Pastas do projeto
+
+Uma pessoa pode organizar as conversas e os crewmates de um projeto em **pastas** com nome na barra lateral. Crie uma pelo **+** do projeto (**Nova pasta…**) ou pelo menu de uma conversa ou crewmate (**Mover para pasta**), ou arraste a linha até ela. O menu da pasta renomeia, dá cor ou desenho, sobe, desce e exclui; o que estava nela volta para a lista, e **Desfazer** traz a pasta de volta. Cada coisa fica em no máximo uma pasta, e a pasta não muda nada do que está nela.
+
+Quem guarda as pastas é o hostd (`<hostd dir>/folders.json`), então o `atlas folder` ([CLI](cli.md#atlas-folder)) vê as mesmas. Os grupos de um servidor de crew aparecem como essas mesmas pastas, com o nome do servidor: as regras deles continuam no servidor.
+
+### Canais
+
+Um **canal** é uma conversa só com vários agentes de um projeto: conversas de qualquer motor neste computador e crewmates. Crie um pelo **+** do projeto (**Novo canal…**) ou pelo menu de uma pasta, em **Falar com todos**. Ele aparece em **Canais** na barra lateral.
+
+Escreva `@` e um nome para perguntar só a um (`@all` pergunta a todos). Sem nome, a mensagem vai para quem você chamou por último, ou para todos; a linha sob a caixa diz para quem antes de você apertar Enter. Cada um recebe o que foi dito desde a última leitura, marcado com quem disse, quando estiver livre: um canal nunca acrescenta palavras a um turno em andamento. As últimas palavras dele naquele turno são a resposta no canal.
+
+A resposta de um agente só acorda outro quando o cita com `@`, sob as mesmas regras de qualquer mensagem entre agentes, e no máximo seis vezes depois de cada mensagem sua; a conversa avisa quando esse limite é atingido. Ela também diz quem não recebeu uma mensagem e por quê. Há **Parar** para um agente e para todos. Quem guarda os canais é o hostd, então eles sobrevivem a um reinício.
 
 ### Pastas simples
 

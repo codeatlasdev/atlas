@@ -23,6 +23,7 @@
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import FolderRow from "#lib/folders/FolderRow.svelte";
 	import GroupMenu from "#lib/place/GroupMenu.svelte";
 	import { publishOrder } from "#lib/place/order.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -58,6 +59,8 @@
 	const active = $derived(crew.activeCrewmates.filter(listedHere));
 	const archived = $derived(crew.archivedCrewmates);
 	let archivedOpen = $state(false);
+	/** A server's folders a person closed here; a filter opens them. */
+	let closedGroups = $state<Record<string, boolean>>({});
 	/** Nobody on the crew: the invitation is the whole list, so it stands in the middle of it, not over a hole. */
 	const alone = $derived(active.length === 0 && archived.length === 0);
 	const nonFavCrewmates = $derived(
@@ -178,20 +181,32 @@
 				/>
 			{/if}
 			{#each listedGroups as g (g.hostKey + g.id)}
-				<div class="side-title host-hd group-hd" data-status={g.status}>
-					<span class="group-name">{g.name}</span>
-					{#if g.status === "paused"}
-						<span class="status-tag">{m.crew_status_paused()}</span>
-					{/if}
-					<span class="group-server">{g.hostName}</span>
-					<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />
+				{@const open = !closedGroups[g.hostKey + g.id] || !!needle}
+				<!-- A crew server's group is a folder of its crewmates: the same row as a project's folder. -->
+				<div class="server-folder" data-status={g.status}>
+					<FolderRow
+						name={g.name}
+						{open}
+						count={g.crewmates.length}
+						ontoggle={() => (closedGroups[g.hostKey + g.id] = open)}
+					>
+						{#snippet aside()}
+							{#if g.status === "paused"}
+								<span class="status-tag">{m.crew_status_paused()}</span>
+							{/if}
+							<span class="group-server">{g.hostName}</span>
+						{/snippet}
+						{#snippet menu()}<GroupMenu hostKey={g.hostKey} id={g.id} name={g.name} />{/snippet}
+					</FolderRow>
 				</div>
-				{#if g.empty}
-					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
+				{#if open}
+					{#if g.empty}
+						<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
+					{/if}
+					{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+						<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
+					{/each}
 				{/if}
-				{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-					<div animate:flip={slide()}>{@render crewmateRow(hostKey, crewmate)}</div>
-				{/each}
 			{/each}
 			{#each listed as section (section.hostKey)}
 				{#if sections.length > 1 || laidOut.groups.length > 0}
@@ -257,26 +272,16 @@
 		margin-top: 4px;
 	}
 
-	/* A crew group (#804): its name, and the crew server it lives on as a property of the group. */
-	.group-hd :global(.group-more) {
+	.server-folder {
+		padding: 4px var(--side-hit) 0 0;
+	}
+	.server-folder :global(.group-more) {
 		opacity: 0;
 	}
-	.group-hd:hover :global(.group-more),
-	.group-hd:focus-within :global(.group-more),
-	.group-hd :global(.group-more[aria-expanded="true"]) {
+	.server-folder:hover :global(.group-more),
+	.server-folder:focus-within :global(.group-more),
+	.server-folder :global(.group-more[aria-expanded="true"]) {
 		opacity: 1;
-	}
-	.group-hd {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 8px;
-	}
-	.group-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: var(--ca-text-primary);
 	}
 	.group-server {
 		flex: none;
@@ -284,7 +289,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 400;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
 	}
 	/* A paused group: the same tag a paused crewmate wears. */
 	.status-tag {

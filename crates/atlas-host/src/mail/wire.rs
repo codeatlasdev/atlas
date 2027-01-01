@@ -126,6 +126,9 @@ impl AgentMail {
 /// Tell the clients of a message's new state. It goes where the chats' own words go: never to a crewmate's client.
 pub(super) fn push(hub: &Hub, store: &mut Store, m: &Message) {
     hub.mail.wake.notify_one();
+    if m.channel.is_some() {
+        return;
+    }
     let rows = directory::rows(hub, store, None);
     // `ev` routes it in hostd and the desktop; `event` is the app's name for it.
     hub.broadcast_text(

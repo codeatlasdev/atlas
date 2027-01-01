@@ -16,7 +16,7 @@
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import { peopleRoom } from "#lib/place/peopleRoom.ts";
+	import { keepPeopleRoom, peopleRoom } from "#lib/place/peopleRoom.ts";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
@@ -34,6 +34,10 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
+	import { dropItem } from "#lib/folders/drag.ts";
+	import { chatItem, folders } from "#lib/folders/folders.svelte.ts";
+	import ChannelList from "#lib/channels/ChannelList.svelte";
+	import { channels } from "#lib/channels/channels.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorkList from "./sidebar/WorkList.svelte";
@@ -59,6 +63,23 @@
 
 	let repos = $derived(store.sorted.filter((p) => !p.parent));
 	let activeRepo = $derived(repos.find((r) => r.id === shell.activeId) ?? null);
+	/** Folders are of projects of this computer. */
+	const folderRoot = $derived(
+		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
+	);
+	$effect(() => {
+		if (folderRoot) {
+			void folders.load(folderRoot);
+			void channels.load(folderRoot);
+		}
+	});
+	let looseOver = $state(false);
+	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
+	const foldersRoom = $derived(`folders:${activeRepo?.id}`);
+	let foldersHeight = $state(0);
+	$effect(() => {
+		if (foldersHeight) keepPeopleRoom(foldersRoom, foldersHeight);
+	});
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
 		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
@@ -111,8 +132,12 @@
 	}
 
 	onMount(() => {
+		/** Whether what is held over the window is a file: a row dragged inside the app brings no path. */
+		let files = true;
 		const off = getCurrentWebview().onDragDropEvent((e) => {
 			const d = e.payload;
+			if (d.type === "enter") files = d.paths?.length !== 0;
+			if (!files) return void (dropping = false);
 			if (filesDragged(d, window.devicePixelRatio)) return void (dropping = false);
 			if (d.type === "leave") dropping = false;
 			if (d.type !== "over" && d.type !== "enter" && d.type !== "drop") return;
@@ -259,7 +284,12 @@
 						style:height="{peopleRoom(activeRepo.id)}px"
 					></div>{/snippet}
 			</Lazy>
-			{#if !activeRepo.missing && rows.length}
+			{@const root = folderRoot}
+			{@const loose = rows.filter(
+				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
+			)}
+			{#if root}<ChannelList {root} filter={sidebar.filter} />{/if}
+			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -267,7 +297,27 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
-				<WorkList {rows} repoId={activeRepo.id} />
+				{#if root && folders.of(root).length}
+					<div class="folders" bind:clientHeight={foldersHeight}>
+						<Lazy
+							load={() => import("#lib/folders/FolderList.svelte")}
+							props={{ root, rows, filter: sidebar.filter }}
+						>
+							{#snippet pending()}<div style:height="{peopleRoom(foldersRoom)}px"></div>{/snippet}
+						</Lazy>
+					</div>
+				{/if}
+				<div
+					class="unfiled"
+					class:over={looseOver}
+					role="presentation"
+					{...dropItem(
+						(item) => root && void folders.put(root, item, null),
+						(is) => (looseOver = is),
+					)}
+				>
+					<WorkList rows={loose} repoId={activeRepo.id} {root} />
+				</div>
 			{/if}
 			{@render creating(activeRepo.id)}
 		{/if}
@@ -307,6 +357,9 @@
 	</nav>
 	<SidebarFooter />
 </aside>
+{#if channels.creating}
+	<Lazy load={() => import("#lib/channels/NewChannel.svelte")} props={{}} />
+{/if}
 
 <!-- Closed, another project still shows what waits for the person or works; open, everything in it. -->
 {#snippet project(r: ProjectView)}
@@ -422,6 +475,18 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	.folders {
+		flex: none;
+	}
+	/* Dropped here, a thing leaves its folder: a little room under the last row takes it. */
+	.unfiled {
+		flex: none;
+		min-height: 10px;
+		border-radius: 8px;
+	}
+	.unfiled.over {
+		background: color-mix(in oklab, var(--ca-brand-main) 12%, transparent);
 	}
 	/* The list under the project never gives its room up. */
 	.people-room {

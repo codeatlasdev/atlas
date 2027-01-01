@@ -130,6 +130,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "approval_input_proof",
         PUSH_CHAT, // The `chat_*` commands and pushes (`crate::chat`).
         crate::mail::CAP,
+        crate::folders::CAP,
+        crate::channels::CAP,
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -2391,6 +2393,12 @@ pub enum HostCmd {
     /// the chat's.
     #[serde(skip_deserializing)]
     Computer(crate::computers::Cmd),
+    /// The `project_folder_*` commands (cap `folders`), declared in [`crate::folders`] and read like the chat's.
+    #[serde(skip_deserializing)]
+    Folder(crate::folders::Cmd),
+    /// The `channel_*` commands (cap `channels`), declared in [`crate::channels`] and read like the chat's.
+    #[serde(skip_deserializing)]
+    Channel(crate::channels::Cmd),
 }
 
 impl HostCmd {

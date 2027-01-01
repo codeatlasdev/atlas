@@ -18,6 +18,80 @@ export interface Waiver {
 
 export const WAIVERS: Waiver[] = [
 	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "CrewmateListRow.svelte",
+		sometimes: true,
+		reason: "a crewmate's row slides in as it arrives",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "CrewmateListRow.svelte",
+		sometimes: true,
+		reason: "a crewmate's row slides in as it arrives",
+	},
+	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "ChannelList.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "sidebar-folders",
+		rule: "moved",
+		file: "FolderRow.svelte",
+		sometimes: true,
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "ChannelList.svelte",
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "moved",
+		file: "FolderRow.svelte",
+		sometimes: true,
+		reason:
+			"the first run of a project only: after it the room its crew takes is remembered (place/peopleRoom)",
+	},
+	{
+		scene: "channel-new",
+		rule: "moved",
+		file: "NewChannel.svelte",
+		reason: "a dialog in the middle of the window grows once when the project's crewmates are first read",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "dead-control",
+		file: "AddMenu.svelte",
+		reason: "the open folder menu covers the rows under it, as a menu does",
+	},
+	{
+		scene: "channel-new",
+		rule: "text-lost",
+		file: "NewChannel.svelte",
+		reason: "leaving the dialog is Escape, which cancels it: the next one starts from its folder again",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "dead-control",
+		file: "CrewmateMore.svelte",
+		reason: "the open folder menu covers the rows under it, as a menu does",
+	},
+	{
+		scene: "sidebar-folder-menu",
+		rule: "text-lost",
+		file: "SearchField.svelte",
+		reason: "leaving this scene is Escape, which is also how the filter is cleared",
+	},
+	{
 		scene: "chat-queue",
 		rule: "untranslated",
 		file: "",

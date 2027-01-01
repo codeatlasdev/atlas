@@ -470,7 +470,9 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewServers {}
         | C::CrewHostStart {}
         | C::CrewCall { .. }
-        | C::Computer(_) => Ability::Computer,
+        | C::Computer(_)
+        | C::Folder(_)
+        | C::Channel(_) => Ability::Computer,
     }
 }
 

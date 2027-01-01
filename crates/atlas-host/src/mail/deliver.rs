@@ -49,6 +49,10 @@ fn quoted(text: &str) -> String {
 
 /// What the receiver reads.
 pub(crate) fn envelope(m: &Message) -> String {
+    // A channel wrote the words around it: the answer is what the turn says, not a command.
+    if m.channel.is_some() {
+        return m.text.clone();
+    }
     let body = if m.from.is_person() || m.from.is_far_person() {
         format!("Message from your person, sent through Atlas.\n{}", m.text)
     } else if m.reply_to.is_some() {
@@ -223,27 +227,35 @@ pub(crate) async fn run(hub: Weak<Hub>) {
         tokio::time::sleep(TICK).await;
         let Some(hub) = hub.upgrade() else { return };
         // A hostd that takes over or hands over writes nothing: one of the two owns the mail.
-        if !hub.mail.has_open()
-            || hub.chat.held()
+        if hub.chat.held()
             || hub.lab.is_some()
             || hub.handing.load(std::sync::atomic::Ordering::SeqCst)
         {
             continue;
         }
-        let shared = hub.clone();
-        let Ok((idle, chats, mates)) = tokio::task::spawn_blocking(move || step(&shared)).await
-        else {
-            continue;
-        };
-        for m in mates {
-            crewmates::advance(&hub, &m);
-        }
-        for (id, pane) in idle {
-            nudge(&hub, &pane, &id).await;
-        }
-        for (m, conversation) in chats {
-            chat(&hub, m, &conversation).await;
-        }
+        run_once(&hub).await;
+    }
+}
+
+/// One tick: take the answers of the channels, then each waiting message one step.
+pub(crate) async fn run_once(hub: &Arc<Hub>) {
+    let channels = hub.clone();
+    let _ = tokio::task::spawn_blocking(move || crate::channels::settle(&channels)).await;
+    if !hub.mail.has_open() {
+        return;
+    }
+    let shared = hub.clone();
+    let Ok((idle, chats, mates)) = tokio::task::spawn_blocking(move || step(&shared)).await else {
+        return;
+    };
+    for m in mates {
+        crewmates::advance(hub, &m);
+    }
+    for (id, pane) in idle {
+        nudge(hub, &pane, &id).await;
+    }
+    for (m, conversation) in chats {
+        chat(hub, m, &conversation).await;
     }
 }
 
@@ -390,7 +402,8 @@ async fn chat(hub: &Arc<Hub>, m: Message, conversation: &str) {
                 &m,
                 conversation,
                 client_id,
-                facts.running && facts.steers,
+                // The turn of a channel is its own: its last words are the answer.
+                facts.running && facts.steers && m.channel.is_none(),
             )
             .await
         }
@@ -437,6 +450,7 @@ mod tests {
     #[test]
     fn what_the_receiver_reads_says_whose_words_they_are_and_quotes_them() {
         let m = Message {
+            channel: None,
             id: "ab12".into(),
             client_id: None,
             from: Party {

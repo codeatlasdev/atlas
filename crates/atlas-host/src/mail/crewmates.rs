@@ -411,7 +411,7 @@ fn start(hub: &Hub, id: &str, m: &Message) {
         return;
     }
     let person = m.from.is_person() || m.from.is_far_person();
-    let prompt = if person {
+    let prompt = if person || m.channel.is_some() {
         m.text.clone()
     } else {
         super::deliver::envelope_of(&m.from.name, &m.text)
@@ -470,6 +470,7 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
             return;
         };
         let reply = Message {
+            channel: m.channel.clone(),
             id,
             client_id: None,
             from: m.to.clone(),
@@ -479,7 +480,11 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
             reply_to: Some(m.id.clone()),
             sent_at: now,
             expires_at: now.saturating_add(WAITS_MS),
-            state: State::Waiting,
+            // The channel takes it from the record: nobody is to be handed it.
+            state: match m.channel {
+                Some(_) => State::Read,
+                None => State::Waiting,
+            },
             reason: None,
             depth: m.depth.saturating_add(1),
             nudged: false,

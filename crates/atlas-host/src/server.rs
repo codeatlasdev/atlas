@@ -147,6 +147,9 @@ pub(crate) struct Hub {
     pub(crate) agents: Arc<crate::agents::AgentHub>,
     /// The computers this one reaches, and the open routes to them (`crate::computers`).
     pub(crate) computers: crate::computers::Computers,
+    /// One change of `folders.json` at a time.
+    pub(crate) folders: Mutex<()>,
+    pub(crate) channels: crate::channels::Channels,
     /// Atlas Mobile: identity, paired phones, pairing codes (`crate::mobile`).
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
     /// Crewmate runner: manages crewmate definitions, task queues, push/telegram delivery.
@@ -221,6 +224,8 @@ impl Hub {
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
             computers: crate::computers::Computers::load(dir),
+            folders: Default::default(),
+            channels: Default::default(),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
             chat: Default::default(),
@@ -900,6 +905,8 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
         computers: crate::computers::Computers::load(dir),
+        folders: Default::default(),
+        channels: Default::default(),
         mobile,
         crew,
         chat: Default::default(),
@@ -1618,6 +1625,8 @@ async fn answer(
         HostCmd::PtyRestore { pty } => crate::close::restore(hub, &pty),
         HostCmd::WorktreeRemove { id } => crate::projects::remove_worktree(hub, &id).await,
         HostCmd::Computer(cmd) => crate::computers::command(hub, cmd, conn_id).await,
+        HostCmd::Folder(cmd) => crate::folders::handle(hub, cmd, &hub.origin_of(conn_id)),
+        HostCmd::Channel(cmd) => crate::channels::handle_conn(hub, cmd, conn_id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -2233,6 +2242,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         HostCmd::PtyAttach { .. }
         | HostCmd::PtyAttachRaw { .. }
         | HostCmd::Computer(_)
+        | HostCmd::Folder(_)
+        | HostCmd::Channel(_)
         | HostCmd::FsWatch { .. }
         | HostCmd::FsUnwatch { .. }
         | HostCmd::Shutdown {}

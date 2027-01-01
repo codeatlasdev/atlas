@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: 1d757a7bba5259ea0c4c7b16a43d8b9ba0458c04
+source_sha: "c97b51d410fdd5d1dc0df994dcef292b1c945dd2"
 translation: machine
 ---
 
@@ -445,6 +445,18 @@ O navegador embutido. O `snapshot` lista os elementos interativos visíveis com 
 ```text
 atlas app open <path> [--worktree W]
 atlas app diff [--worktree W]
+```
+
+## `atlas folder`
+
+As pastas em que uma pessoa organiza as conversas e os crewmates de um projeto (veja [Pastas do projeto](desktop.md#pastas-do-projeto)). O projeto é o do diretório atual; `--project DIR` indica outro. `--json` imprime um documento com `ok` e, numa recusa, `code` e `message`. Sai com 0 quando faz e 1 quando recusa.
+
+```sh
+atlas folder list
+atlas folder create "Release" [--color blue] [--icon rocket]
+atlas folder rename Release "Próxima release"
+atlas folder move chat:<conversa> --to Release         # sem --to: volta para a lista
+atlas folder delete Release                            # o que estava nela volta para a lista
 ```
 
 ## `atlas machine`

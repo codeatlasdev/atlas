@@ -6,6 +6,7 @@
 //! connection from another computer names itself `computer:<name>` (`Hub::origin_of`); only it may say who sent a
 //! message, and that name is kept as the suffix of the sender.
 
+mod channel;
 pub(crate) mod crewmates;
 mod deliver;
 mod directory;
@@ -32,6 +33,9 @@ use serde_json::{Value, json};
 use crate::protocol::HostCmd;
 use crate::server::Hub;
 
+pub(crate) use channel::{channel_done, channel_send, channel_state, channel_stop, crewmate_row};
+#[cfg(all(test, unix))]
+pub(crate) use deliver::run_once;
 pub(crate) use deliver::{hook, run};
 pub(crate) use guard::guard;
 use send::{Sender, put, receiver, sender, unknown_sender};
@@ -254,6 +258,7 @@ pub(crate) fn report(
             .map_or_else(|| to.to_string(), |n| n.name.clone());
         let now = now_ms();
         let m = Message {
+            channel: None,
             id: atlas_core::sys::random_hex(4)?,
             client_id: Some(client_id.to_string()),
             depth: 1,
@@ -594,6 +599,8 @@ fn state_of(hub: &Hub, caller: &Caller, id: &str, taking: bool) -> Result<Value,
             .messages
             .get(id)
             .filter(|m| party_of(caller, m))
+            // A channel shows its own.
+            .filter(|m| m.channel.is_none())
             .cloned()
             .ok_or_else(|| {
                 refusal(

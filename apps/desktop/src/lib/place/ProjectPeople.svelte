@@ -5,6 +5,8 @@
 	 */
 	import { untrack } from "svelte";
 	import { UserPlus } from "@lucide/svelte";
+	import { dragItem } from "#lib/folders/drag.ts";
+	import { crewItem, folders } from "#lib/folders/folders.svelte.ts";
 	import SectionHead from "#lib/place/SectionHead.svelte";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
@@ -50,10 +52,12 @@
 		);
 	});
 	const needle = $derived(filter.trim().toLocaleLowerCase());
+	/** The ones in a folder are listed there. */
 	const shown = $derived(
 		mates.filter(
 			(e) =>
-				!needle || [e.crewmate.name, e.crewmate.role].some((t) => t.toLocaleLowerCase().includes(needle)),
+				!folders.holding(project.root, crewItem(e.hostKey, e.crewmate.id)) &&
+				(!needle || [e.crewmate.name, e.crewmate.role].some((t) => t.toLocaleLowerCase().includes(needle))),
 		),
 	);
 
@@ -108,14 +112,17 @@
 		<SectionHead label={m.place_group_crewmates()} {project} kind="crewmate" />
 		<div class="people" role="list">
 			{#each shown as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-				<CrewmateListRow
-					{hostKey}
-					{crewmate}
-					compact
-					active={on(hostKey, crewmate.id)}
-					unread={crew.hasUnread(hostKey, crewmate.id)}
-					onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
-				/>
+				<div role="listitem" draggable="true" ondragstart={dragItem(crewItem(hostKey, crewmate.id))}>
+					<CrewmateListRow
+						{hostKey}
+						{crewmate}
+						compact
+						root={project.root}
+						active={on(hostKey, crewmate.id)}
+						unread={crew.hasUnread(hostKey, crewmate.id)}
+						onclick={() => void crewNav.openChat(hostKey, crewmate.id)}
+					/>
+				</div>
 			{/each}
 		</div>
 	{/if}

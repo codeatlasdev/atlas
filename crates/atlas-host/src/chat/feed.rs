@@ -148,6 +148,28 @@ fn said_in(log: &str) -> Vec<(bool, String)> {
         .collect()
 }
 
+/// Of the turn whose prompt is `client_id`: how it ended, and the last words of the agent in it.
+pub(super) fn turn_in(dir: &Path, client_id: &str) -> Option<(Option<String>, String)> {
+    let log = Log::events(dir).read();
+    let mut all = lines(&log).skip_while(|v| v["prompt"]["client_id"] != client_id);
+    let turn = all.next()?["turn"].as_str()?.to_string();
+    let (mut ended, mut text) = (None, String::new());
+    for v in all.filter(|v| v["turn"] == turn.as_str()) {
+        let event = &v["event"];
+        match (event["type"].as_str(), event["phase"].as_str()) {
+            (Some("message"), _) if event["parent"].is_null() => {
+                text = event["text"].as_str().unwrap_or_default().to_string();
+            }
+            (Some("phase"), Some(phase @ ("done" | "failed" | "cancelled"))) => {
+                ended = Some(phase.to_string());
+                break;
+            }
+            _ => {}
+        }
+    }
+    Some((ended, text))
+}
+
 /// [`Feed::words`] of the record in `dir`, whoever has it open.
 pub(crate) fn words_in(dir: &Path) -> Vec<(bool, String)> {
     said_in(&Log::events(dir).read())

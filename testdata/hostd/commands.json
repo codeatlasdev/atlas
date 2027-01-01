@@ -145,6 +145,59 @@
         "scope"
       ]
     },
+    "channel_create": {
+      "optional": [],
+      "required": [
+        "members",
+        "name",
+        "project"
+      ]
+    },
+    "channel_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_get": {
+      "optional": [
+        "since"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_list": {
+      "optional": [
+        "project"
+      ],
+      "required": []
+    },
+    "channel_send": {
+      "optional": [],
+      "required": [
+        "client_id",
+        "id",
+        "text"
+      ]
+    },
+    "channel_stop": {
+      "optional": [
+        "member"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "channel_update": {
+      "optional": [
+        "members",
+        "name"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "chat_answer": {
       "optional": [],
       "required": [
@@ -1884,6 +1937,56 @@
     },
     "project_detail": {
       "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "project_folder_create": {
+      "optional": [
+        "color",
+        "icon",
+        "items"
+      ],
+      "required": [
+        "name",
+        "project"
+      ]
+    },
+    "project_folder_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "project_folder_list": {
+      "optional": [
+        "project"
+      ],
+      "required": []
+    },
+    "project_folder_put": {
+      "optional": [
+        "folder"
+      ],
+      "required": [
+        "item"
+      ]
+    },
+    "project_folder_restore": {
+      "optional": [],
+      "required": [
+        "folder",
+        "position"
+      ]
+    },
+    "project_folder_update": {
+      "optional": [
+        "collapsed",
+        "color",
+        "icon",
+        "name",
+        "position"
+      ],
       "required": [
         "id"
       ]

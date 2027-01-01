@@ -749,7 +749,10 @@ pub(crate) async fn answer(
                 let rev = rev.as_deref();
                 let v = if *chats {
                     let terminals = overview_reply(sessions, &agents, None, crew_server);
-                    crate::chat::overview::merge(&shared, terminals, rev)
+                    crate::channels::merge(
+                        &shared,
+                        crate::chat::overview::merge(&shared, terminals, rev),
+                    )
                 } else {
                     overview_reply(sessions, &agents, rev, crew_server)
                 };

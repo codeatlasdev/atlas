@@ -17,6 +17,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/pair/pair_screen.dart';
 
 import 'support/fake_permissions.dart';
@@ -132,7 +133,12 @@ Future<_Rig> _pump(
           return (computer ?? _Computer.new)();
         }),
       ],
-      child: MaterialApp.router(theme: atlasTheme(), routerConfig: router),
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: atlasTheme(),
+        builder: atlasGround,
+        routerConfig: router,
+      ),
     ),
   );
   await t.tap(find.text('open pair'));

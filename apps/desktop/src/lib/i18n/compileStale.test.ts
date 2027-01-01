@@ -63,6 +63,19 @@ test("an edited catalog or surface list makes the compiled messages stale; an ol
 	expect(isStale(false, dirs)).toBe(true);
 });
 
+// Incident (2027-01-01): `ui:check` left a development compile, `svelte-kit sync` then took its catalog away, and the
+// gate's suite failed on a file nobody would write again.
+test("a development compile whose pseudo catalog is gone is stale", () => {
+	const dirs = compiled();
+	const pseudo = join(dirs.app, ".i18n/en-XA.json");
+	writeFileSync(join(dirs.app, "src/lib/paraglide/runtime.js"), 'export const locales = ["en", "en-XA"];');
+	writeFileSync(pseudo, "{}");
+	at(pseudo, 1_000);
+	expect(isStale(true, dirs)).toBe(false);
+	rmSync(pseudo);
+	expect(isStale(true, dirs)).toBe(true);
+});
+
 // A delete or a rename leaves no file with a newer time: only the folder that lost or renamed the entry says so.
 test.each([
 	["a deleted catalog", (m: string) => rmSync(join(m, "panel/en.json"))],

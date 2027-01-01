@@ -265,6 +265,8 @@ export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): b
 		return true;
 	}
 	if (mtime(join(dirs.app, "src/lib/i18n/messages.gen.ts")) === 0) return true;
+	// `svelte-kit sync` reads vite.config.ts, which writes the catalogs of a release and takes this one away.
+	if (pseudo && mtime(join(dirs.app, ".i18n", `${PSEUDO_LOCALE}.json`)) === 0) return true;
 	// The page's data is built from the catalogs and the changelog: no data yet, or a changelog newer than the build, is stale too.
 	if (mtime(join(dirs.app, "src/lib/crew/news.gen.json")) === 0 && mtime(join(dirs.repo, "CHANGELOG.md")) > 0)
 		return true;

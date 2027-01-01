@@ -30,9 +30,7 @@ void main() {
     await settle(t);
   });
 
-  testWidgets('ChatScreen: send task shows queued then done', (
-    t,
-  ) async {
+  testWidgets('ChatScreen: send task shows queued then done', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     await t.pumpWidget(
       demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
@@ -63,29 +61,28 @@ void main() {
     await settle(t);
   });
 
-  testWidgets(
-    'ChatScreen: clearing the text takes the send button back',
-    (t) async {
-      await t.binding.setSurfaceSize(const Size(393, 852));
-      await t.pumpWidget(
-        demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
-          mac,
-        ]),
-      );
-      await settle(t);
-      final field = find.byType(TextField);
-      final emptyWidth = t.getSize(field).width;
-      await t.enterText(field, 'x');
-      await settle(t);
-      await t.enterText(field, '   ');
-      await settle(t);
-      // Only spaces is nothing to send.
-      expect(find.bySemanticsLabel('Send'), findsNothing);
-      expect(t.getSize(field).width, emptyWidth);
-      await t.pumpWidget(const SizedBox());
-      await settle(t);
-    },
-  );
+  testWidgets('ChatScreen: clearing the text takes the send button back', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(393, 852));
+    await t.pumpWidget(
+      demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
+        mac,
+      ]),
+    );
+    await settle(t);
+    final field = find.byType(TextField);
+    final emptyWidth = t.getSize(field).width;
+    await t.enterText(field, 'x');
+    await settle(t);
+    await t.enterText(field, '   ');
+    await settle(t);
+    // Only spaces is nothing to send.
+    expect(find.bySemanticsLabel('Send'), findsNothing);
+    expect(t.getSize(field).width, emptyWidth);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+  });
 
   testWidgets('Crew tab shows crewmate needing approval in inbox', (t) async {
     await t.binding.setSurfaceSize(const Size(393, 852));

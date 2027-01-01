@@ -70,12 +70,12 @@ void main() {
   testWidgets('each tab reports its own index', (t) async {
     final tapped = <int>[];
     await _pump(t, FloatingTabBar(currentIndex: 0, onTabSelected: tapped.add));
-    for (final label in ['Computers', 'Atlas Crew', 'Inbox', 'Settings']) {
+    for (final label in ['Projects', 'Agents', 'Inbox', 'Settings']) {
       await t.tap(find.bySemanticsLabel(RegExp('^$label')));
     }
     expect(tapped, [
       AtlasTab.computers.index,
-      AtlasTab.crew.index,
+      AtlasTab.agents.index,
       AtlasTab.inbox.index,
       AtlasTab.settings.index,
     ]);
@@ -108,7 +108,7 @@ void main() {
 
   for (final (name, index, count) in [
     ('computers', 0, 0),
-    ('crew_inbox3', 1, 3),
+    ('agents_inbox3', 1, 3),
     ('inbox_open', 2, 3),
   ]) {
     testWidgets('golden: $name', (t) async {

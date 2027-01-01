@@ -109,5 +109,4 @@ void main() {
     await t.pumpWidget(app(task));
     expect(find.text('Quiet run: nobody is told'), findsOneWidget);
   });
-
 }

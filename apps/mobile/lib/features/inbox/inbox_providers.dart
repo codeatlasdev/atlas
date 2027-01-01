@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/chat/chat_screen.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
+import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
@@ -23,6 +24,43 @@ class AgentAttention extends Attention {
   final String pane;
   final AgentStatus status;
 }
+
+/// A chat of the computer waiting for an approval or an answer.
+class ChatAttention extends Attention {
+  const ChatAttention(
+    super.device, {
+    required this.conversation,
+    required this.title,
+    required this.agent,
+    required this.approval,
+    this.project,
+  });
+  final String conversation;
+  final String title;
+  final String agent;
+  final String? project;
+
+  /// Else it asked a question.
+  final bool approval;
+}
+
+/// The chats of an overview that wait for the person (a terminal's row is already an [AgentAttention]).
+List<ChatAttention> chatsThatNeedYou(MacDevice device, Overview? overview) => [
+  for (final a in overview?.agents.values ?? const <Map<String, dynamic>>[])
+    if (a['kind'] == 'chat' && a['needs'] != null)
+      ChatAttention(
+        device,
+        conversation: a['conversation'] as String,
+        title:
+            (a['profile'] as Map?)?['name'] as String? ??
+            a['title'] as String? ??
+            a['name'] as String? ??
+            '',
+        agent: a['agent'] as String? ?? '',
+        project: a['project'] as String?,
+        approval: a['needs'] == 'approval',
+      ),
+];
 
 class ServiceAttention extends Attention {
   const ServiceAttention(super.device, this.project, this.service);
@@ -52,6 +90,7 @@ List<Attention> attentionFor(
   required List<ProjectInfo> projects,
   required Map<String, AgentStatus> live,
   required List<CrewmateEntry> crewmates,
+  Overview? overview,
 }) {
   final agents = <Attention>[];
   final failed = <Attention>[];
@@ -68,6 +107,7 @@ List<Attention> attentionFor(
   }
   return [
     ...agents,
+    ...chatsThatNeedYou(device, overview),
     for (final b in crewmates)
       if (crewmateNeedsYou(b)) CrewmateAttention(device, b),
     ...failed,
@@ -90,6 +130,9 @@ final inboxProvider = Provider.autoDispose<List<Attention>>((ref) {
             : ref.watch(agentStatusMapNotifierProvider(device)).value ??
                   const {},
         crewmates: ref.watch(crewProvider(device)).value?.crewmates ?? const [],
+        overview: device.via != null
+            ? null
+            : ref.watch(agentsOverviewProvider(device)),
       ),
   ];
 });
@@ -266,6 +309,12 @@ void openAttention(BuildContext context, Attention item) => switch (item) {
         initial: status,
         title: '${status.agent} · ${project.name}',
       ),
+      root: true,
+    ),
+  ChatAttention(:final device, :final conversation, :final title) =>
+    pushScreen<void>(
+      context,
+      ChatScreen.chat(device: device, conversation: conversation, title: title),
       root: true,
     ),
   ServiceAttention(:final device, :final project) => context.push(

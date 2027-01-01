@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/push/push_provider.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
-import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_screen.dart';
 import 'package:atlas_mobile/features/home/dashboard.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/home/onboarding.dart';
@@ -44,18 +44,18 @@ class _GatedStorage extends DemoStorage {
   }
 }
 
-enum _Tab { home, crew, inbox, settings }
+enum _Tab { home, agents, inbox, settings }
 
 final _page = <_Tab, Finder>{
   _Tab.home: find.byType(HomeScreen, skipOffstage: false),
-  _Tab.crew: find.byType(CrewScreen, skipOffstage: false),
+  _Tab.agents: find.byType(AgentsScreen, skipOffstage: false),
   _Tab.inbox: find.byType(InboxScreen, skipOffstage: false),
   _Tab.settings: find.byType(SettingsScreen, skipOffstage: false),
 };
 
 Finder _barItem(_Tab tab) => switch (tab) {
   _Tab.home => find.byType(CodeXmlIcon),
-  _Tab.crew => find.byType(ShipFlagIcon),
+  _Tab.agents => find.byIcon(Icons.smart_toy_rounded),
   _Tab.inbox => find.byIcon(Icons.notifications_rounded),
   _Tab.settings => find.byIcon(Icons.settings_rounded),
 };
@@ -206,7 +206,7 @@ void main() {
       for (final tab in [_Tab.home, _Tab.settings]) tab: offset(tab),
     };
 
-    for (final away in [_Tab.crew, _Tab.inbox]) {
+    for (final away in [_Tab.agents, _Tab.inbox]) {
       await _visit(t, away);
     }
     for (final tab in [_Tab.home, _Tab.settings]) {
@@ -249,7 +249,7 @@ void main() {
     testWidgets('from another tab', (t) async {
       await _launch(t);
       await settle(t);
-      await _visit(t, _Tab.crew);
+      await _visit(t, _Tab.agents);
 
       final probe = _probe(t, parts);
       await t.tap(_barItem(_Tab.settings));
@@ -387,7 +387,7 @@ void main() {
       1.0,
       reason: 'the home was still fading 150 ms after it showed',
     );
-    for (final other in ['crew', 'inbox', 'settings']) {
+    for (final other in ['agents', 'inbox', 'settings']) {
       expect(
         probe.visibleFrames(other),
         isEmpty,

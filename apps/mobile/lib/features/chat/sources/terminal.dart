@@ -239,10 +239,7 @@ class TerminalChatSource extends ChatSource {
 
   Future<void> _say(String text) => _ref
       .read(outboxProvider.notifier)
-      .add(
-        device,
-        prepare(Outgoing(id: newClientId(), to: key, text: text)),
-      );
+      .add(device, prepare(Outgoing(id: newClientId(), to: key, text: text)));
 
   Future<void> _command() async {
     final context = _context;
@@ -441,8 +438,9 @@ class TerminalChatSource extends ChatSource {
     });
     // A message the computer took: the transcript has it in a moment.
     ref.listen(outboxProvider, (prev, next) {
-      final left =
-          (prev ?? const []).where((o) => o.to == key && !next.contains(o));
+      final left = (prev ?? const []).where(
+        (o) => o.to == key && !next.contains(o),
+      );
       if (left.isNotEmpty) _feed.refresh();
     });
     final all =
@@ -489,10 +487,7 @@ class TerminalChatSource extends ChatSource {
     final seen = <Object, int>{};
     final entries = [
       if (assignment != null && assignment.isNotEmpty)
-        ThreadEntry(
-          'assignment-$_focus',
-          (_) => AssignmentCard(assignment),
-        ),
+        ThreadEntry('assignment-$_focus', (_) => AssignmentCard(assignment)),
       for (final b in blocks)
         ThreadEntry(
           _keyOf(b, seen),
@@ -528,7 +523,6 @@ class TerminalChatSource extends ChatSource {
       steer: steer,
       focus: _composerFocus,
       shown: relays,
-      attachNote: l.mobile_chat_attach_not_in_terminal,
       hint: _sub != null && canType
           ? (steer
                 ? l.mobile_agents_chat_chat_composer_steer_main_about(subName!)
@@ -632,8 +626,7 @@ class TerminalChatSource extends ChatSource {
             approval: approval,
             onAnswer: (allow) =>
                 answerAgentApproval(context, ref, device, approval, allow),
-            loadInput: (pane, req) =>
-                loadApprovalInput(ref, device, pane, req),
+            loadInput: (pane, req) => loadApprovalInput(ref, device, pane, req),
           ),
         if (_error != null)
           Padding(

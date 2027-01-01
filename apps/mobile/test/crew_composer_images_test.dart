@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/features/chat/outbox.dart';
+
 import 'support/composer.dart';
 
 import 'package:atlas_mobile/core/demo/demo_computer.dart';

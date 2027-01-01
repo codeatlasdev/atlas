@@ -1,5 +1,4 @@
-/// A chat's profile (name, instructions) and "Make it a crewmate". The look is left to the desktop: a crewmate's
-/// can be changed in its profile once it exists.
+/// A chat's profile (name, look, instructions) and "Make it a crewmate".
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,7 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/features/chat/look_picker.dart';
 
 /// The longest instructions hostd keeps (`chat_profile`).
 const maxInstructions = 8 * 1024;
@@ -48,6 +48,7 @@ class _ProfileState extends ConsumerState<_Profile> {
   late final _words = TextEditingController(
     text: widget.crewmate ? '' : widget.profile.instructions,
   );
+  late Map<String, dynamic>? _look = widget.profile.look;
   bool _busy = false;
   Object? _error;
 
@@ -74,12 +75,13 @@ class _ProfileState extends ConsumerState<_Profile> {
               'conversation': widget.conversation,
               'name': name,
               if (words.isNotEmpty) 'role': words,
-              if (widget.profile.look != null) 'look': widget.profile.look,
+              'look': ?_look,
             })
           : await mux.call('chat_profile', {
               'conversation': widget.conversation,
               'name': name,
               'instructions': words,
+              'look': ?_look,
             });
       if (reply['ok'] != true) {
         failure = HostRefusal.fromReply(reply, computer: true);
@@ -134,6 +136,12 @@ class _ProfileState extends ConsumerState<_Profile> {
                   labelText: l.mobile_chat_profile_name,
                 ),
                 onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: Space.md),
+              LookPicker(
+                seed: widget.conversation,
+                look: _look,
+                onChanged: (look) => setState(() => _look = look),
               ),
               const SizedBox(height: Space.md),
               TextField(

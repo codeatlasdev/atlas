@@ -58,6 +58,13 @@ class ChatFeed extends ChangeNotifier {
     if (link == null || link.isClosed || _disposed) return;
     _reading = true;
     try {
+      // The lines first, the view after: what waits and what is queued are then the newest there is.
+      final since = await link.call('chat_since', {
+        'conversation': conversation,
+        if (state.seq > 0) ...{'gen': state.gen, 'seq': state.seq},
+      });
+      if (_disposed) return;
+      if (since['ok'] != true) return _fail(since);
       // `peek`: reading a chat a terminal holds must not take it back.
       final opened = await link.call('chat_open', {
         'conversation': conversation,
@@ -67,12 +74,6 @@ class ChatFeed extends ChangeNotifier {
       if (opened['ok'] != true) return _fail(opened);
       view = (opened['data'] as Map).cast<String, dynamic>();
       released = view!['released'] == true;
-      final since = await link.call('chat_since', {
-        'conversation': conversation,
-        if (state.seq > 0) ...{'gen': state.gen, 'seq': state.seq},
-      });
-      if (_disposed) return;
-      if (since['ok'] != true) return _fail(since);
       final data = (since['data'] as Map).cast<String, dynamic>();
       final gen = (data['gen'] as num?)?.toInt() ?? 0;
       final events = [
@@ -96,7 +97,6 @@ class ChatFeed extends ChangeNotifier {
           state.apply(line);
         }
       }
-      // The view is newer than the lines for what waits and what is queued.
       state.view(view!);
       error = null;
       _changed();

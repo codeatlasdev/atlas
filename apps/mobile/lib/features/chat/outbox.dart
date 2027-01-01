@@ -134,6 +134,9 @@ class Outgoing {
   final bool dictated;
   final bool readOnly;
   SendState state;
+
+  /// How much of its attachments the computer has, while they go up.
+  double? progress;
   HostRefusal? refusal;
   final int at;
 
@@ -479,7 +482,19 @@ class Outbox extends Notifier<List<Outgoing>> {
   }
 
   /// [a] sent in pieces; the reply of the last one.
+  /// [part] of [a] is there, the ones before it whole.
+  void _progress(Outgoing o, double part, Attachment a) {
+    final total = o.files.fold(0, (sum, f) => sum + f.size);
+    if (total == 0) return;
+    final before = o.files
+        .takeWhile((f) => f != a)
+        .fold(0, (sum, f) => sum + f.size);
+    o.progress = (before + part * a.size) / total;
+    state = [...state];
+  }
+
   Future<Map<String, dynamic>> _pieces(
+    Outgoing o,
     Multiplexer mux,
     String cmd,
     Attachment a,
@@ -497,6 +512,7 @@ class Outbox extends Notifier<List<Outgoing>> {
         'last': seq == count - 1,
       });
       if (reply['ok'] != true) throw _Refused(reply);
+      _progress(o, (seq + 1) / count, a);
     }
     return (reply['data'] as Map).cast<String, dynamic>();
   }
@@ -508,6 +524,7 @@ class Outbox extends Notifier<List<Outgoing>> {
     for (final a in o.files) {
       if (a.remote == null) {
         final done = await _pieces(
+          o,
           mux,
           a.image ? 'chat_picture_put' : 'chat_file_put',
           a,
@@ -560,6 +577,7 @@ class Outbox extends Notifier<List<Outgoing>> {
           'last': seq == count - 1,
         });
         if (reply['ok'] != true) throw _Refused(reply);
+        _progress(o, (seq + 1) / count, a);
       }
       attachments.add({'name': a.name, 'mime': a.mime, 'upload': upload});
     }

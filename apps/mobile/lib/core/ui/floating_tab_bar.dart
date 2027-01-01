@@ -186,9 +186,9 @@ class _ShipFlagPainter extends CustomPainter {
 // ── FloatingTabBar ─────────────────────────────────────────────────────────
 
 /// The app's tabs, in bar order.
-enum AtlasTab { computers, agents, crew, inbox, settings }
+enum AtlasTab { computers, agents, inbox, settings }
 
-/// Icon-only tab bar floating above content: a rounded slab, icons spread
+/// Tab bar floating above content, each tab with its name: a rounded slab, icons spread
 /// evenly, the selected one on a lighter rounded square. Inbox with pending
 /// items, while not selected, turns into an inverted pill with its count.
 class FloatingTabBar extends StatelessWidget {
@@ -205,10 +205,10 @@ class FloatingTabBar extends StatelessWidget {
   /// Items waiting in the Inbox; 0 hides the pill.
   final int inboxCount;
 
-  static const double _slot = 56.0;
-  static const double _pad = 10.0;
-  static const double _gap = 18.0;
-  static const int _tabs = 5;
+  static const double _slot = 76.0;
+  static const double _pad = 6.0;
+  static const double _gap = 8.0;
+  static const int _tabs = 4;
   static const double _innerRadius = 16.0;
   // About 30% of the bar's height: rounded, but a slab, not a pill.
   static const double _outerRadius = 24.0;
@@ -231,7 +231,7 @@ class FloatingTabBar extends StatelessWidget {
       builder: icon,
     );
 
-    // On a narrow phone the gaps close first, then the slots shrink: five tabs always fit.
+    // On a narrow phone the gaps close first, then the slots shrink: every tab always fits.
     return LayoutBuilder(
       builder: (context, box) {
         final room = box.maxWidth - 2 * _pad - 1;
@@ -270,7 +270,7 @@ class FloatingTabBar extends StatelessWidget {
           children: [
             item(
               AtlasTab.computers,
-              context.l10n.mobile_ui_floating_tab_bar_computers,
+              context.l10n.mobile_chat_tab_projects,
               (color) => CodeXmlIcon(color: color, size: 25),
               slot,
             ),
@@ -278,14 +278,6 @@ class FloatingTabBar extends StatelessWidget {
               AtlasTab.agents,
               context.l10n.mobile_agents_tab_title,
               (color) => Icon(Icons.smart_toy_rounded, color: color, size: 26),
-              slot,
-            ),
-            item(
-              AtlasTab.crew,
-              // i18n-ignore: product or engine name
-              'Atlas Crew',
-              (color) =>
-                  ShipFlagIcon(color: color, accentColor: color, size: 30),
               slot,
             ),
             item(
@@ -375,54 +367,79 @@ class _TabItemState extends State<_TabItem> {
           child: AnimatedContainer(
             duration: d,
             curve: Curves.easeOutCubic,
-            height: widget.size,
+            // Square for the icon, and the name under it, at whatever size the phone writes.
+            height:
+                52 +
+                MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: 1.3)
+                    .scale(11),
             width: widget.size,
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(FloatingTabBar._innerRadius),
             ),
             // Unread count: a small badge on the icon's corner, popping in and out.
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: fg),
-                  duration: d,
-                  curve: Motion.ease,
-                  builder: (_, color, _) => widget.builder(color ?? fg),
-                ),
-                Positioned(
-                  top: 9,
-                  right: 7,
-                  child: AnimatedScale(
-                    // Hidden while the Inbox itself is open: you are reading it.
-                    scale: badge ? 1 : 0,
-                    duration: d,
-                    curve: Curves.easeOutBack,
-                    child: Container(
-                      constraints: const BoxConstraints(minWidth: 18),
-                      height: 18,
-                      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-                      decoration: BoxDecoration(
-                        color: c.accent,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: c.raised, width: 2),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        !badge
-                            ? ''
-                            : widget.count > 99
-                            ? '99+'
-                            : '${widget.count}',
-                        style: Theme.of(context).textTheme.labelSmall!.copyWith(
-                          color: c.onAccent,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
+                Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    TweenAnimationBuilder<Color?>(
+                      tween: ColorTween(end: fg),
+                      duration: d,
+                      curve: Motion.ease,
+                      builder: (_, color, _) => widget.builder(color ?? fg),
+                    ),
+                    Positioned(
+                      top: -6,
+                      right: -12,
+                      child: AnimatedScale(
+                        // Hidden while the Inbox itself is open: you are reading it.
+                        scale: badge ? 1 : 0,
+                        duration: d,
+                        curve: Curves.easeOutBack,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 18),
+                          height: 18,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.accent,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: c.raised, width: 2),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            !badge
+                                ? ''
+                                : widget.count > 99
+                                ? '99+'
+                                : '${widget.count}',
+                            style: Theme.of(context).textTheme.labelSmall!
+                                .copyWith(
+                                  color: c.onAccent,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1,
+                                ),
+                          ),
                         ),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                ExcludeSemantics(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.3),
+                    style: Theme.of(context).textTheme.labelSmall!
+                        .copyWith(color: fg, height: 1.2),
                   ),
                 ),
               ],

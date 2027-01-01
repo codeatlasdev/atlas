@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/explained.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/core/voice/dictation.dart';
 import 'package:atlas_mobile/core/voice/dictation_controller.dart';
 import 'package:atlas_mobile/core/voice/platform_dictation.dart';
@@ -126,10 +127,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     final chat = _draftOf;
     // While dictating the field shows words that are not the person's yet.
     if (chat == null || _dictation.active) return;
-    _outbox.saveDraft(
-      chat,
-      Draft(text: controller.text, files: [..._files]),
-    );
+    _outbox.saveDraft(chat, Draft(text: controller.text, files: [..._files]));
   }
 
   @override
@@ -324,15 +322,13 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       if (mounted) {
         _fail(
           Explained(
-            l.mobile_crew_chat_composer_picker_failed(
-              switch (source) {
-                AttachSource.camera => l.mobile_crew_chat_composer_source_camera,
-                AttachSource.gallery => l.mobile_crew_chat_composer_source_library,
-                AttachSource.files => l.mobile_chat_attach_file,
-                AttachSource.paste => l.mobile_chat_attach_paste,
-              },
-              l.mobile_problem_no_words,
-            ),
+            l.mobile_crew_chat_composer_picker_failed(switch (source) {
+              AttachSource.camera => l.mobile_crew_chat_composer_source_camera,
+              AttachSource.gallery =>
+                l.mobile_crew_chat_composer_source_library,
+              AttachSource.files => l.mobile_chat_attach_file,
+              AttachSource.paste => l.mobile_chat_attach_paste,
+            }, l.mobile_problem_no_words),
             '$e',
           ),
         );
@@ -463,114 +459,110 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       spec.enabled &&
                       (value.text.trim().isNotEmpty ||
                           !spec.needsText && _files.isNotEmpty);
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      // Attach: pictures and files; what was picked waits above the field.
-                      if (spec.photos || spec.files)
-                        Padding(
-                          padding: const EdgeInsets.only(right: Space.sm),
-                          child: _Disabled(
-                            off: !spec.enabled,
-                            child: GlassRoundButton(
-                              icon: spec.files
-                                  ? Icons.add_rounded
-                                  : Icons.add_photo_alternate_outlined,
-                              label:
-                                  context.l10n.mobile_crew_chat_composer_attach,
-                              onTap: _attach,
-                            ),
+                  final parts = <Widget>[
+                    // Attach: pictures and files; what was picked waits above the field.
+                    if (spec.photos || spec.files)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Space.sm),
+                        child: _Disabled(
+                          off: !spec.enabled,
+                          child: GlassRoundButton(
+                            icon: spec.files
+                                ? Icons.add_rounded
+                                : Icons.add_photo_alternate_outlined,
+                            label:
+                                context.l10n.mobile_crew_chat_composer_attach,
+                            onTap: _attach,
                           ),
                         ),
-                      if (spec.onCommands != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: Space.sm),
-                          child: _Tip(
-                            context
+                      ),
+                    if (spec.onCommands != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Space.sm),
+                        child: _Tip(
+                          context
+                              .l10n
+                              .mobile_agents_chat_chat_composer_commands,
+                          GlassRoundButton(
+                            icon: Icons.code_rounded,
+                            label: context
                                 .l10n
                                 .mobile_agents_chat_chat_composer_commands,
-                            GlassRoundButton(
-                              icon: Icons.code_rounded,
-                              label: context
-                                  .l10n
-                                  .mobile_agents_chat_chat_composer_commands,
-                              onTap: spec.onCommands!,
-                            ),
+                            onTap: spec.onCommands!,
                           ),
                         ),
-                      Expanded(
-                        child: GlassPill(
-                          child: TextField(
-                            controller: controller,
-                            enabled: spec.enabled,
-                            focusNode: spec.focus,
-                            minLines: 1,
-                            maxLines: 6,
-                            cursorColor: c.text,
-                            textCapitalization: TextCapitalization.sentences,
-                            style: Theme.of(context).textTheme.titleMedium!
+                      ),
+                    Expanded(
+                      child: GlassPill(
+                        child: TextField(
+                          controller: controller,
+                          enabled: spec.enabled,
+                          focusNode: spec.focus,
+                          minLines: 1,
+                          maxLines: 6,
+                          cursorColor: c.text,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: Theme.of(context).textTheme.titleMedium!
+                              .copyWith(
+                                color: c.text,
+                                height: 1.35,
+                                fontWeight: FontWeight.w400,
+                              ),
+                          decoration: InputDecoration(
+                            hintText:
+                                spec.hint ??
+                                (online
+                                    ? context
+                                          .l10n
+                                          .mobile_crew_chat_composer_hint
+                                    : context
+                                          .l10n
+                                          .mobile_crew_chat_composer_hint_offline),
+                            hintStyle: Theme.of(context).textTheme.titleMedium!
                                 .copyWith(
-                                  color: c.text,
-                                  height: 1.35,
+                                  color: c.faint,
                                   fontWeight: FontWeight.w400,
                                 ),
-                            decoration: InputDecoration(
-                              hintText:
-                                  spec.hint ??
-                                  (online
-                                      ? context
-                                            .l10n
-                                            .mobile_crew_chat_composer_hint
-                                      : context
-                                            .l10n
-                                            .mobile_crew_chat_composer_hint_offline),
-                              hintStyle: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium!
-                                  .copyWith(
-                                    color: c.faint,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                              border: InputBorder.none,
-                              isCollapsed: true,
-                              // The app theme gives every field a filled box; the pill is it.
-                              filled: false,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.fromLTRB(
-                                22,
-                                15,
-                                22,
-                                15,
-                              ),
+                            border: InputBorder.none,
+                            isCollapsed: true,
+                            // The app theme gives every field a filled box; the pill is it.
+                            filled: false,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              22,
+                              15,
+                              22,
+                              15,
                             ),
                           ),
                         ),
                       ),
-                      if (spec.voice)
-                        Padding(
-                          padding: const EdgeInsets.only(left: Space.sm),
-                          child: _Disabled(
-                            off: !spec.enabled,
-                            child: GlassRoundButton(
-                              icon: Icons.mic_none_rounded,
-                              label: context.l10n.mobile_voice_dictate,
-                              onTap: _dictate,
-                            ),
+                    ),
+                    if (spec.voice)
+                      Padding(
+                        padding: const EdgeInsets.only(left: Space.sm),
+                        child: _Disabled(
+                          off: !spec.enabled,
+                          child: GlassRoundButton(
+                            icon: Icons.mic_none_rounded,
+                            label: context.l10n.mobile_voice_dictate,
+                            onTap: _dictate,
                           ),
                         ),
-                      _SendSlot(
-                        shown: ready,
-                        fieldColor: c.overlay.withValues(alpha: .82),
-                        child: _Tip(
-                          spec.steer
-                              ? context
-                                    .l10n
-                                    .mobile_agents_chat_chat_composer_steer
-                              : context
-                                    .l10n
-                                    .mobile_agents_chat_chat_composer_send_message,
-                          Semantics(
+                      ),
+                    _SendSlot(
+                      shown: ready,
+                      fieldColor: c.overlay.withValues(alpha: .82),
+                      child: _Tip(
+                        spec.steer
+                            ? context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_steer
+                            : context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_send_message,
+                        Semantics(
                           button: true,
                           label: spec.steer
                               ? context
@@ -602,24 +594,46 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                             ),
                           ),
                         ),
-                        ),
                       ),
-                      if (spec.onStop case final stop?)
-                        Padding(
-                          padding: const EdgeInsets.only(left: Space.sm),
-                          child: _Disabled(
-                            off: spec.stopping,
-                            child: _Tip(
-                              context.l10n.mobile_projects_stack_stop,
-                              GlassRoundButton(
-                                icon: Icons.stop_rounded,
-                                label: context.l10n.mobile_projects_stack_stop,
-                                onTap: stop,
-                              ),
+                    ),
+                    if (spec.onStop case final stop?)
+                      Padding(
+                        padding: const EdgeInsets.only(left: Space.sm),
+                        child: _Disabled(
+                          off: spec.stopping,
+                          child: _Tip(
+                            context.l10n.mobile_projects_stack_stop,
+                            GlassRoundButton(
+                              icon: Icons.stop_rounded,
+                              label: context.l10n.mobile_projects_stack_stop,
+                              onTap: stop,
                             ),
                           ),
                         ),
-                    ],
+                      ),
+                  ];
+                  // A small screen with large text: with three buttons beside it the field would be a few letters
+                  // wide, so it takes a line of its own and they sit under it.
+                  if (isNarrow(context) &&
+                      (spec.onCommands != null || spec.onStop != null)) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(children: [parts.whereType<Expanded>().single]),
+                        const SizedBox(height: Space.xs),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            for (final w in parts)
+                              if (w is! Expanded) w,
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: parts,
                   );
                 },
               ),
@@ -674,8 +688,7 @@ class _Tip extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      Tooltip(message: message, child: child);
+  Widget build(BuildContext context) => Tooltip(message: message, child: child);
 }
 
 /// [child] dimmed and untouchable while [off].

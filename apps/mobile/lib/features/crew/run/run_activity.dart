@@ -146,8 +146,7 @@ class _RunActivityState extends ConsumerState<RunActivity> {
       pictures: (pictures, {required stage}) => stage
           ? PictureStage(shots: [...pictures.map(shot)])
           : PictureStrip(shots: [...pictures.map(shot)]),
-      openChild: (child) =>
-          child.crewmateId == null || child.taskId == null
+      openChild: (child) => child.crewmateId == null || child.taskId == null
           ? null
           : () => pushScreen<void>(
               context,

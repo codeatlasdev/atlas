@@ -122,7 +122,9 @@ Future<void> _launch(WidgetTester t) async {
 }
 
 Future<void> _openCrew(WidgetTester t) async {
-  await t.tap(find.bySemanticsLabel('Atlas Crew').first);
+  await t.tap(find.byIcon(Icons.smart_toy_rounded));
+  await settle(t);
+  await t.tap(find.byTooltip('Atlas Crew'));
   await settle(t);
   // The demo computer offers a crew server once; not part of this.
   final later = find.text('Not now');

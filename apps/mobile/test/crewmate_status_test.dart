@@ -356,15 +356,12 @@ void main() {
   group('the chat of a paused and an archived crewmate', () {
     Future<ProviderContainer> open(WidgetTester t) async {
       await t.pumpWidget(
-        demoWrap(
-          ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'),
-          [mac],
-        ),
+        demoWrap(ChatScreen.crewmate(device: mac, crewmateId: 'crewmate-1'), [
+          mac,
+        ]),
       );
       await settle(t);
-      return ProviderScope.containerOf(
-        t.element(find.byType(ChatScreen)),
-      );
+      return ProviderScope.containerOf(t.element(find.byType(ChatScreen)));
     }
 
     TextField field(WidgetTester t) =>

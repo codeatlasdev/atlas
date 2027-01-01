@@ -273,7 +273,9 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('Send offline keeps the message, waiting for the computer', (t) async {
+    testWidgets('Send offline keeps the message, waiting for the computer', (
+      t,
+    ) async {
       final handle = t.ensureSemantics();
       final link = await _pump(t, chat());
       await link.goOffline(t);
@@ -323,7 +325,9 @@ void main() {
     );
     Widget omp() => chat('demo-omp', 'omp', 'done');
 
-    testWidgets('Send offline keeps the message, waiting for the computer', (t) async {
+    testWidgets('Send offline keeps the message, waiting for the computer', (
+      t,
+    ) async {
       final link = await _pump(t, omp());
       await link.goOffline(t);
 

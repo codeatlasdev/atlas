@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atlas_mobile/core/demo/demo_agents.dart';
 import 'package:atlas_mobile/core/demo/demo_bus.dart';
+import 'package:atlas_mobile/core/demo/demo_chats.dart';
 import 'package:atlas_mobile/core/demo/demo_crew_server.dart';
 import 'package:atlas_mobile/core/demo/demo_git.dart';
 import 'package:atlas_mobile/core/demo/demo_projects.dart';
@@ -33,6 +34,7 @@ class _DemoComputer implements Transport {
     agents = DemoAgents(bus);
     projects = DemoProjects(bus, agents);
     terminal = DemoTerminal(bus, agents);
+    chats = DemoChats(bus);
     crew = DemoCrewServer(bus);
     _tick = Timer.periodic(
       const Duration(seconds: 3),
@@ -45,6 +47,7 @@ class _DemoComputer implements Transport {
   late final DemoAgents agents;
   late final DemoProjects projects;
   late final DemoTerminal terminal;
+  late final DemoChats chats;
   late final DemoCrewServer crew;
   final _git = DemoGit();
 
@@ -70,6 +73,7 @@ class _DemoComputer implements Transport {
         agents.handle(cmd ?? '', args) ??
         terminal.handle(cmd ?? '', args) ??
         crew.handle(cmd ?? '', args) ??
+        chats.handle(cmd ?? '', args) ??
         _own(cmd, args);
     final reply = r.error == null
         ? {'id': req['id'], 'ok': true, 'data': r.data}
@@ -141,7 +145,8 @@ class _DemoComputer implements Transport {
       case 'info':
         data = {
           'proto': kAppProto,
-          'caps': ['mobile', 'crew', 'crewmate_status'],
+          'caps': ['mobile', 'crew', 'crewmate_status', 'one_agent'],
+          'scopes': ['read', 'act', 'approve'],
           'version': '1.0.0',
           'hostname': 'Demo MacBook',
         };

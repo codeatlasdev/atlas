@@ -14,6 +14,8 @@ import 'package:atlas_mobile/features/agents/helpers_line.dart';
 import 'package:atlas_mobile/features/agents/now.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
 import 'package:atlas_mobile/features/agents/tree/now_strip.dart';
+import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
+import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart'
     show loadApprovalInput;
 
@@ -52,6 +54,12 @@ NowAct rowAct(AppLocalizations l, AgentRow row) {
   };
 }
 
+/// A profile's or a crewmate's name first, else the conversation's title, else the computer's name for it.
+String rowTitle(AppLocalizations l, AgentRow row) =>
+    row.name != null && (row.kind == AgentKind.crew || row.look != null)
+    ? row.name!
+    : agentTitle(l, row.status, historyTitle: row.title ?? row.name);
+
 /// One agent: who, where, what it does now and since when, and its subagents as counts. One that asks
 /// for permission is answered here.
 class AgentRowTile extends ConsumerWidget {
@@ -61,16 +69,24 @@ class AgentRowTile extends ConsumerWidget {
   /// Its computer is not connected: the row is what was last known, and nothing can be answered.
   final bool away;
 
-  void _open(BuildContext context) => pushScreen<void>(
-    context,
-    ChatScreen.terminal(
-      device: row.device,
-      paneKey: row.pane,
-      initial: row.status,
-      title: agentTitle(context.l10n, row.status, historyTitle: row.title),
-    ),
-    root: true,
-  );
+  void _open(BuildContext context) =>
+      pushScreen<void>(context, switch (row.kind) {
+        AgentKind.chat => ChatScreen.chat(
+          device: row.device,
+          conversation: row.conversation!,
+          title: rowTitle(context.l10n, row),
+        ),
+        AgentKind.crew => ChatScreen.crewmate(
+          device: row.device,
+          crewmateId: row.crewmate!,
+        ),
+        AgentKind.terminal => ChatScreen.terminal(
+          device: row.device,
+          paneKey: row.pane,
+          initial: row.status,
+          title: rowTitle(context.l10n, row),
+        ),
+      }, root: true);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -84,7 +100,7 @@ class AgentRowTile extends ConsumerWidget {
     // Read as one thing: who, where, what it does and since when. The answer buttons stay their own.
     final spoken = [
       agentLabel(l, row.status.agent),
-      agentTitle(l, row.status, historyTitle: row.title),
+      rowTitle(l, row),
       ?row.project,
       row.device.name,
       act.text,
@@ -181,14 +197,22 @@ class _Who extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AgentLogo(row.status.agent, size: 28),
+        if (row.kind == AgentKind.crew || row.look != null)
+          Crewmate(
+            seed: row.crewmate ?? row.pane,
+            look: row.look,
+            state: CrewState.idle,
+            size: 28,
+          )
+        else
+          AgentLogo(row.status.agent, size: 28),
         const SizedBox(width: Space.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                agentTitle(context.l10n, row.status, historyTitle: row.title),
+                rowTitle(context.l10n, row),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.bodyLarge!.copyWith(fontWeight: FontWeight.w600),

@@ -64,11 +64,8 @@ class ChatScreen extends ConsumerStatefulWidget {
     required String crewmateId,
     String? scrollToTaskId,
   }) : this(
-         () => CrewChatSource(
-           device,
-           crewmateId,
-           scrollToTaskId: scrollToTaskId,
-         ),
+         () =>
+             CrewChatSource(device, crewmateId, scrollToTaskId: scrollToTaskId),
          key: key,
        );
 
@@ -164,8 +161,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final model = _source.watch(context, ref);
     final device = _source.device;
-    final online =
-        ref.watch(connectionNotifierProvider(device)).value != null;
+    final online = ref.watch(connectionNotifierProvider(device)).value != null;
     final key = _source.key;
     final waiting = [
       for (final o in ref.watch(outboxProvider))
@@ -203,59 +199,61 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => model.onTouch?.call(),
       child: PopScope(
-      canPop: model.canPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) model.onBack?.call();
-      },
-      child: Scaffold(
-        backgroundColor: c.ground,
-        appBar: _header(context, model),
-        body: LayoutBuilder(
-          builder: (context, body) => Column(
-            children: [
-              ?model.banner?.call(body.maxHeight),
-              Expanded(child: _threadView(context, model, shown)),
-              // What waits for an answer: it scrolls inside its share, so the composer never leaves the screen.
-              // Arriving or leaving, it grows from the composer's edge instead of shoving the thread in one frame.
-              MotionSize(
-                duration: Motion.slow,
-                alignment: Alignment.bottomCenter,
-                child: model.footer.isEmpty
-                    ? const SizedBox(width: double.infinity)
-                    : ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: body.maxHeight * .25,
-                        ),
-                        child: SingleChildScrollView(
-                          reverse: true,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: model.footer,
+        canPop: model.canPop,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) model.onBack?.call();
+        },
+        child: Scaffold(
+          backgroundColor: c.ground,
+          appBar: _header(context, model),
+          body: LayoutBuilder(
+            builder: (context, body) => Column(
+              children: [
+                ?model.banner?.call(body.maxHeight),
+                Expanded(child: _threadView(context, model, shown)),
+                // What waits for an answer: it scrolls inside its share, so the composer never leaves the screen.
+                // Arriving or leaving, it grows from the composer's edge instead of shoving the thread in one frame.
+                // The bound is outside the animation: when the keyboard takes room, the card never animates
+                // down from a height that no longer exists.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: body.maxHeight * (model.asking ? .5 : .25),
+                  ),
+                  child: MotionSize(
+                    duration: Motion.slow,
+                    alignment: Alignment.bottomCenter,
+                    child: model.footer.isEmpty
+                        ? const SizedBox(width: double.infinity)
+                        : SingleChildScrollView(
+                            reverse: !model.asking,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: model.footer,
+                            ),
                           ),
-                        ),
-                      ),
-              ),
-              if (model.composer.shown)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: body.maxHeight * model.composer.share,
+                  ),
                 ),
-                child: SingleChildScrollView(
-                  reverse: true,
-                  child: ChatComposer(
-                      key: ValueKey(_generation),
-                      controller: _text,
-                      spec: model.composer,
-                      online: online,
-                      chat: key,
-                      onSend: _send,
+                if (model.composer.shown)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: body.maxHeight * model.composer.share,
                     ),
-                ),
-              ),
-            ],
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: ChatComposer(
+                        key: ValueKey(_generation),
+                        controller: _text,
+                        spec: model.composer,
+                        online: online,
+                        chat: key,
+                        onSend: _send,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -270,7 +268,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       kToolbarHeight,
       scale.scale(16 * 1.4 * (narrow ? 2 : 1) + 12 * 1.4) + 16,
     ].reduce((a, b) => a > b ? a : b);
-    final below = model.below == null ? 0.0 : [48.0, scale.scale(20) + 16].reduce((a, b) => a > b ? a : b);
+    final below = model.below == null
+        ? 0.0
+        : [48.0, scale.scale(20) + 16].reduce((a, b) => a > b ? a : b);
     final subtitle = model.subtitle;
     return AppBar(
       titleSpacing: 0,
@@ -389,9 +389,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ? null
           : (d) => model.onSwipe!(d.primaryVelocity ?? 0),
       child: Align(
-        alignment: model.fromTop
-            ? Alignment.topCenter
-            : Alignment.bottomCenter,
+        alignment: model.fromTop ? Alignment.topCenter : Alignment.bottomCenter,
         child: list,
       ),
     );
@@ -445,52 +443,57 @@ class _Unsent extends StatelessWidget {
     final failed = message.state == SendState.failed;
     final files = message.files.map((f) => f.name).join(', ');
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (message.text.isNotEmpty) UserBubble(message.text),
-          if (files.isNotEmpty)
-            Text(
-              files,
-              textAlign: TextAlign.end,
-              style: small.copyWith(color: c.muted),
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (message.text.isNotEmpty) UserBubble(message.text),
+        if (files.isNotEmpty)
+          Text(
+            files,
+            textAlign: TextAlign.end,
+            style: small.copyWith(color: c.muted),
+          ),
+        const SizedBox(height: Space.xs),
+        if (!failed && message.progress != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs),
+            child: SizedBox(
+              width: 140,
+              child: LinearProgressIndicator(value: message.progress),
             ),
-          const SizedBox(height: Space.xs),
-          if (!failed)
-            Text(
-              message.state == SendState.waiting
-                  ? l.mobile_chat_send_waiting(computer)
-                  : l.mobile_chat_send_sending,
-              textAlign: TextAlign.end,
-              style: small.copyWith(color: c.muted),
-            )
-          else if (message.refusal case final r?) ...[
-            ProblemLine(
-              refusal?.call(r) ?? r,
-              computer: computer,
-              style: small.copyWith(color: c.error),
-            ),
-          ],
-          if (failed || message.state == SendState.waiting)
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: Space.sm,
-              children: [
-                if (failed)
-                  TextButton(
-                    onPressed: onRetry,
-                    child: Text(l.mobile_crew_run_retry),
-                  ),
-                TextButton(
-                  onPressed: onEdit,
-                  child: Text(l.common_action_edit),
-                ),
-                TextButton(
-                  onPressed: onDelete,
-                  child: Text(l.common_action_delete),
-                ),
-              ],
-            ),
+          ),
+        if (!failed)
+          Text(
+            message.state == SendState.waiting
+                ? l.mobile_chat_send_waiting(computer)
+                : l.mobile_chat_send_sending,
+            textAlign: TextAlign.end,
+            style: small.copyWith(color: c.muted),
+          )
+        else if (message.refusal case final r?) ...[
+          ProblemLine(
+            refusal?.call(r) ?? r,
+            computer: computer,
+            style: small.copyWith(color: c.error),
+          ),
         ],
+        if (failed || message.state == SendState.waiting)
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: Space.sm,
+            children: [
+              if (failed)
+                TextButton(
+                  onPressed: onRetry,
+                  child: Text(l.mobile_crew_run_retry),
+                ),
+              TextButton(onPressed: onEdit, child: Text(l.common_action_edit)),
+              TextButton(
+                onPressed: onDelete,
+                child: Text(l.common_action_delete),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

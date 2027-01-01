@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:atlas_mobile/features/agents/roster/start_agent.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
@@ -28,6 +31,9 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   /// The filters: a computer's node id and a project's name; null is all.
   String? _computer;
   String? _project;
+
+  /// Families the person opened or closed, by computer and row.
+  final _open = <String, bool>{};
 
   Future<void> _refresh(List<MacDevice> devices) async {
     for (final d in devices) {
@@ -73,11 +79,36 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       for (final m in shown)
         if (m.away) m.device.nodeId,
     };
+    // A crew server reached through a computer has crewmates and nothing else.
+    final servers = [
+      for (final d in listed.value ?? const <MacDevice>[])
+        if (d.via != null && (computer == null || d.via?.nodeId == computer)) d,
+    ];
     final rows = [
+      for (final d in servers)
+        for (final m in ref.watch(crewProvider(d)).value?.crewmates ?? const [])
+          if (!m.isArchived) crewRow(d, m),
       for (final m in shown)
         for (final r in m.rows)
-          if (project == null || r.project == project) r,
+          if (project == null ||
+              r.project == project ||
+              r.kind == AgentKind.crew)
+            r,
     ]..sort(compareRows);
+    final all = families(rows);
+    // A computer whose Atlas predates the one list: its chats are not here, and an update brings them.
+    final old = [
+      for (final m in shown)
+        if (!m.away &&
+            (ref.watch(hostInfoProvider(m.device)).value?.hasOneAgent ??
+                    true) ==
+                false)
+          m.device,
+    ];
+    final live = [
+      for (final m in shown)
+        if (!m.away && !m.loading) m.device,
+    ];
     final loading = !listed.hasValue || shown.any((m) => m.loading);
 
     final children = <Widget>[
@@ -85,6 +116,18 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       TabTitle(
         l.mobile_agents_tab_title,
         actions: [
+          if (live.isNotEmpty)
+            IconButton(
+              tooltip: l.mobile_chat_start_title,
+              icon: const Icon(Icons.add_rounded),
+              onPressed: () => startAgent(context, live),
+            ),
+          IconButton(
+            // i18n-ignore: product or engine name
+            tooltip: 'Atlas Crew',
+            icon: ShipFlagIcon(color: c.muted, accentColor: c.muted, size: 26),
+            onPressed: () => context.push('/agents/crew'),
+          ),
           if (devices.length > 1)
             _FilterMenu(
               all: l.mobile_agents_tab_all_computers,
@@ -126,11 +169,33 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
               ),
             ),
           ),
+      for (final d in old)
+        _pad(
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Text(
+              l.mobile_chat_list_update(d.name),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          ),
+        ),
     ];
     AgentGroup? group;
-    for (final row in rows) {
-      if (row.group != group) {
-        group = row.group;
+    // A family is filed where its most urgent member stands.
+    AgentGroup groupOf((AgentRow, List<AgentRow>) f) =>
+        f.$2.isNotEmpty && f.$2.first.group.index < f.$1.group.index
+        ? f.$2.first.group
+        : f.$1.group;
+    Widget tile(AgentRow row) => AgentRowTile(
+      row,
+      key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
+      away: away.contains(row.device.nodeId),
+    );
+    for (final family in all) {
+      final (row, helpers) = family;
+      if (groupOf(family) != group) {
+        group = groupOf(family);
         children.add(
           _pad(
             SectionHeader(switch (group) {
@@ -138,19 +203,34 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
               AgentGroup.working => l.mobile_agents_agent_info_working,
               AgentGroup.idle => l.mobile_agents_agent_info_idle,
               AgentGroup.done => l.mobile_agents_agent_info_done,
-            }, count: rows.where((r) => r.group == group).length),
+            }, count: all.where((f) => groupOf(f) == group).length),
           ),
         );
       }
+      children.add(_pad(tile(row)));
+      if (helpers.isEmpty) continue;
+      final key = '${row.device.nodeId}/${row.pane}';
+      final waiting = helpers.any((h) => h.group == AgentGroup.needsYou);
+      // Folded, unless one of them waits for the person.
+      final open = _open[key] ?? waiting;
       children.add(
         _pad(
-          AgentRowTile(
-            row,
-            key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
-            away: away.contains(row.device.nodeId),
+          _Fold(
+            helpers,
+            open: open,
+            onTap: () => setState(() => _open[key] = !open),
           ),
         ),
       );
+      if (open) {
+        children.addAll([
+          for (final helper in helpers)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.lg, 0),
+              child: tile(helper),
+            ),
+        ]);
+      }
     }
     final Widget? state = rows.isNotEmpty
         ? null
@@ -160,12 +240,32 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         ? EmptyState(
             title: l.mobile_agents_tab_no_computer,
             message: l.mobile_agents_tab_pair_first,
+            action: FilledButton(
+              onPressed: () => context.push('/pair'),
+              child: Text(l.mobile_chat_list_pair),
+            ),
           )
-        : away.length == shown.length
-        ? null
         : EmptyState(
-            title: l.mobile_agents_agent_hub_screen_no_agents_yet,
-            message: l.mobile_agents_agent_hub_screen_start_one_from_project,
+            title: live.isEmpty
+                ? l.mobile_chat_list_unreachable(
+                    listAnd(l, [for (final d in devices) d.name]),
+                  )
+                : l.mobile_agents_agent_hub_screen_no_agents_yet,
+            message: live.isEmpty
+                ? l.mobile_chat_list_unreachable_message
+                : l.mobile_chat_list_none_running(
+                    listAnd(l, [for (final d in live) d.name]),
+                  ),
+            action: FilledButton(
+              onPressed: live.isEmpty
+                  ? () => _refresh(devices)
+                  : () => startAgent(context, live),
+              child: Text(
+                live.isEmpty
+                    ? l.mobile_crew_run_retry
+                    : l.mobile_chat_start_title,
+              ),
+            ),
           );
     return Scaffold(
       body: SafeArea(
@@ -192,6 +292,42 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     padding: const EdgeInsets.symmetric(horizontal: Space.lg),
     child: child,
   );
+}
+
+/// "3 helpers · 1 needs you", which opens them.
+class _Fold extends StatelessWidget {
+  const _Fold(this.helpers, {required this.open, required this.onTap});
+  final List<AgentRow> helpers;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final needs = helpers.where((h) => h.group == AgentGroup.needsYou).length;
+    final working = helpers.where((h) => h.group == AgentGroup.working).length;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: onTap,
+        icon: Icon(
+          open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+          size: 18,
+        ),
+        style: TextButton.styleFrom(
+          foregroundColor: needs > 0 ? c.warning : c.muted,
+        ),
+        label: Text(
+          [
+            l.mobile_chat_list_helpers(helpers.length),
+            if (needs > 0) l.mobile_agents_tab_count_waiting(needs),
+            if (working > 0) l.mobile_agents_tab_count_working(working),
+          ].join(' · '),
+        ),
+      ),
+    );
+  }
 }
 
 /// A filter as one chip that opens its choices; [selected] null means [all].

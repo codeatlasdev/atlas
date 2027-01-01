@@ -118,6 +118,13 @@ class SettingsScreen extends ConsumerWidget {
                             .mobile_settings_screen_atlas_desktop_settings_mobile,
                         onTap: () => context.push('/pair'),
                       ),
+                      GroupRow(
+                        icon: Icons.groups_outlined,
+                        // i18n-ignore: product or engine name
+                        title: 'Atlas Crew',
+                        subtitle: context.l10n.mobile_chat_settings_crew,
+                        onTap: () => context.push('/agents/crew'),
+                      ),
                     ],
                   ),
                   // What the phone lets Atlas do, with the way to change it. Only the rows that exist on this phone

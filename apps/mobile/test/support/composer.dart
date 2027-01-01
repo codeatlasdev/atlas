@@ -33,10 +33,7 @@ Widget testComposer({
     voice: voice,
     readOnlySwitch: true,
   ),
-  onSend: (text, files, {required dictated, required readOnly}) => onSend?.call((
-    text: text,
-    files: files,
-    dictated: dictated,
-    readOnly: readOnly,
-  )),
+  onSend: (text, files, {required dictated, required readOnly}) => onSend?.call(
+    (text: text, files: files, dictated: dictated, readOnly: readOnly),
+  ),
 );

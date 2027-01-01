@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
+import 'package:atlas_mobile/core/protocol/chat_wire.dart' show oneAgentCap;
+import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
@@ -20,6 +23,8 @@ import 'package:atlas_mobile/features/projects/projects_provider.dart';
 /// The last `agents_overview` of a computer: its rows by pane, and the revision they are.
 class Overview {
   const Overview(this.agents, this.rev);
+
+  /// By row id: a terminal's pane, or `chat:<conversation>`.
   final Map<String, Map<String, dynamic>> agents;
   final String? rev;
 }
@@ -68,18 +73,21 @@ class AgentsOverview extends Notifier<Overview?> {
     _soon?.cancel();
     _soon = null;
     final mux = ref.read(connectionNotifierProvider(device)).value;
-    if (_inFlight || mux == null || !mux.caps.contains(agentSessionsCap)) {
-      return;
-    }
+    if (_inFlight || mux == null) return;
+    final chats = mux.caps.contains(oneAgentCap);
+    if (!chats && !mux.caps.contains(agentSessionsCap)) return;
     _inFlight = true;
     try {
-      final resp = await mux.call('agents_overview', {'rev': _last?.rev ?? ''});
+      final resp = await mux.call('agents_overview', {
+        'rev': _last?.rev ?? '',
+        if (chats) 'chats': true,
+      });
       if (!ref.mounted || resp['ok'] != true) return;
       final data = (resp['data'] as Map).cast<String, dynamic>();
       if (data['unchanged'] == true) return;
       final next = Overview({
         for (final a in (data['agents'] as List?) ?? const [])
-          (a as Map)['pane'] as String: a.cast<String, dynamic>(),
+          ((a as Map)['id'] ?? a['pane']) as String: a.cast<String, dynamic>(),
       }, data['rev'] as String?);
       _last = next;
       state = next;
@@ -93,6 +101,9 @@ class AgentsOverview extends Notifier<Overview?> {
   }
 }
 
+/// What a row of the list is.
+enum AgentKind { terminal, chat, crew }
+
 /// The order of the list.
 enum AgentGroup { needsYou, working, idle, done }
 
@@ -101,7 +112,12 @@ class AgentRow {
     required this.device,
     required this.pane,
     required this.status,
+    this.kind = AgentKind.terminal,
     this.title,
+    this.name,
+    this.parent,
+    this.look,
+    this.queued = 0,
     this.project,
     this.worktree,
     this.now,
@@ -112,7 +128,26 @@ class AgentRow {
   });
 
   final MacDevice device;
+
+  /// The row's id: a terminal's pane, `chat:<conversation>`, or `crew:<crewmate>`.
   final String pane;
+  final AgentKind kind;
+
+  /// What the computer calls it (a profile's or a crewmate's name, else the directory's).
+  final String? name;
+
+  /// The row it is a helper of.
+  final String? parent;
+  final Map<String, dynamic>? look;
+  final int queued;
+
+  /// The conversation of a chat row, and of a terminal row whose session is a chat too.
+  String? get conversation =>
+      kind == AgentKind.chat ? pane.substring('chat:'.length) : null;
+
+  /// The crewmate of a crew row.
+  String? get crewmate =>
+      kind == AgentKind.crew ? pane.substring('crew:'.length) : null;
 
   /// The pane's status: the pushed one, else the overview's state.
   final AgentStatus status;
@@ -161,6 +196,68 @@ class ComputerAgents {
 /// The last rows of each computer, kept while it is away (and while the tab is not watched).
 final rosterCacheProvider = Provider<Map<String, ComputerAgents>>((_) => {});
 
+/// A crewmate as a row of the same list.
+AgentRow crewRow(MacDevice device, CrewmateEntry m) {
+  final since = (m.last?.ts ?? 0) * 1000;
+  final pending = m.pendingApproval;
+  return AgentRow(
+    device: device,
+    pane: 'crew:${m.id}',
+    kind: AgentKind.crew,
+    name: m.name,
+    title: m.name,
+    look: m.look,
+    queued: m.queued,
+    now: m.last?.text,
+    question: pending == null && m.state == 'needs_you',
+    status: AgentStatus(
+      state: pending != null
+          ? 'blocked'
+          : switch (m.state) {
+              // i18n-ignore: a protocol state
+              'working' => 'working',
+              // i18n-ignore: a protocol state
+              'needs_you' => 'waiting',
+              // i18n-ignore: a protocol state
+              _ => 'idle',
+            },
+      agent: m.agent,
+      updatedAt: since,
+      stateStartedAt: since,
+    ),
+  );
+}
+
+/// The list as it is drawn: who has no parent in it, each with its helpers, both in [compareRows] order. A family
+/// stands where its most urgent member would.
+List<(AgentRow, List<AgentRow>)> families(List<AgentRow> rows) {
+  final ids = {for (final r in rows) (r.device.nodeId, r.pane)};
+  final children = <(String, String), List<AgentRow>>{};
+  final roots = <AgentRow>[];
+  for (final r in rows) {
+    final parent = r.parent;
+    if (parent != null && ids.contains((r.device.nodeId, parent))) {
+      children.putIfAbsent((r.device.nodeId, parent), () => []).add(r);
+    } else {
+      roots.add(r);
+    }
+  }
+  // Helpers of helpers are shown under the one at the top.
+  List<AgentRow> under(AgentRow r) => [
+    for (final c
+        in children[(r.device.nodeId, r.pane)] ?? const <AgentRow>[]) ...[
+      c,
+      ...under(c),
+    ],
+  ];
+  final out = [for (final r in roots) (r, under(r)..sort(compareRows))];
+  AgentRow first((AgentRow, List<AgentRow>) f) =>
+      f.$2.isNotEmpty && f.$2.first.group.index < f.$1.group.index
+      ? f.$2.first
+      : f.$1;
+  return out..sort((a, b) => compareRows(first(a), first(b)));
+}
+
 /// The rows of one computer out of what is known about it.
 List<AgentRow> agentRows(
   MacDevice device, {
@@ -168,6 +265,7 @@ List<AgentRow> agentRows(
   required Map<String, AgentApproval> approvals,
   required List<ProjectInfo> projects,
   Overview? overview,
+  List<CrewmateEntry> crewmates = const [],
 }) {
   final where = <String, (ProjectInfo, AgentStatus)>{
     for (final p in projects)
@@ -175,6 +273,8 @@ List<AgentRow> agentRows(
   };
   final panes = {...?overview?.agents.keys, ...statuses.keys};
   return [
+    for (final m in crewmates)
+      if (!m.isArchived) crewRow(device, m),
     for (final pane in panes)
       () {
         final o = overview?.agents[pane];
@@ -192,15 +292,21 @@ List<AgentRow> agentRows(
           device: device,
           pane: pane,
           status: status,
+          kind: o?['kind'] == 'chat' ? AgentKind.chat : AgentKind.terminal,
           title: o?['title'] as String? ?? status.title,
+          name: (o?['profile'] as Map?)?['name'] as String?,
+          parent: o?['parent'] as String?,
+          look: (o?['look'] as Map?)?.cast<String, dynamic>(),
+          queued: (o?['queued'] as num?)?.toInt() ?? 0,
           project: o?['project'] as String? ?? project?.name,
           worktree:
               o?['worktree'] as String? ??
               (project?.worktree == true ? project?.branch : null),
-          now: o?['now'] as String?,
+          now: o?['now'] as String? ?? o?['last'] as String?,
           approval: approvals[pane],
           question:
-              status.state == 'waiting' ||
+              o?['needs'] == 'question' ||
+              status.state == 'waiting' && o?['needs'] != 'approval' ||
               status.state == 'working' && o?['needs'] == 'question',
           helpers: HelperCounts.fromJson(
             (o?['subs'] as Map?)?.cast<String, dynamic>(),
@@ -246,6 +352,9 @@ final computerAgentsProvider = Provider.autoDispose
               .approvals,
           projects: projects ?? const [],
           overview: overview,
+          // A computer with no crew, or one this phone may not read, adds no rows.
+          crewmates:
+              ref.watch(crewProvider(device)).value?.crewmates ?? const [],
         ),
         readAt: DateTime.now(),
       );

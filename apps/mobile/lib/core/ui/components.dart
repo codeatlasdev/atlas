@@ -163,6 +163,8 @@ class TabTitle extends StatelessWidget {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          // A tab's screen opened over another says how to leave it.
+          if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
           Semantics(
             header: true,
             // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line

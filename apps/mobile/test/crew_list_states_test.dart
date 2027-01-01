@@ -230,10 +230,7 @@ void main() {
       final gate = Completer<List<CrewmateTask>>();
       await t.pumpWidget(
         demoWrap(
-          ChatScreen.crewmate(
-            device: _mac,
-            crewmateId: 'crewmate-working',
-          ),
+          ChatScreen.crewmate(device: _mac, crewmateId: 'crewmate-working'),
           [_mac],
           overrides: [
             crewmateTasksProvider.overrideWith2(

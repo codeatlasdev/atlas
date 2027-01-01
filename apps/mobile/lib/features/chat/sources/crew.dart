@@ -78,9 +78,8 @@ class CrewChatSource extends ChatSource {
   }
 
   @override
-  void typed(String text) => text.trim().isEmpty
-      ? _presence.stoppedTyping()
-      : _presence.typing();
+  void typed(String text) =>
+      text.trim().isEmpty ? _presence.stoppedTyping() : _presence.typing();
 
   /// This phone's chat, said to hostd while it is open, and who else is in it (#1316).
   late final ChatPresence _presence;
@@ -139,9 +138,7 @@ class CrewChatSource extends ChatSource {
     _life = AppLifecycleListener(
       onHide: () => _ref.read(crewRunProvider(device).notifier).leave(),
       onShow: () {
-        final thread = _ref.read(
-          crewmateTasksProvider((device, crewmateId)),
-        );
+        final thread = _ref.read(crewmateTasksProvider((device, crewmateId)));
         for (final t in thread.value ?? const <CrewmateTask>[]) {
           if (t.state != 'running') continue;
           unawaited(
@@ -375,10 +372,7 @@ class CrewChatSource extends ChatSource {
   void _openProfile(CrewmateEntry crewmate, String hostName) {
     pushScreen<void>(
       _context,
-      CrewmateProfileScreen(
-        device: device,
-        crewmateId: crewmateId,
-      ),
+      CrewmateProfileScreen(device: device, crewmateId: crewmateId),
     );
   }
 
@@ -438,17 +432,14 @@ class CrewChatSource extends ChatSource {
     final crewmate = crewData?.crewmates
         .where((b) => b.id == crewmateId)
         .firstOrNull;
-    final tasksAsync = ref.watch(
-      crewmateTasksProvider((device, crewmateId)),
-    );
+    final tasksAsync = ref.watch(crewmateTasksProvider((device, crewmateId)));
     // `value` keeps the last answer while the thread reloads or fails to refresh: the history stays, under the
     // offline strip. Without one yet it is a spinner or an error, never "Say hi".
     final tasks = tasksAsync.value ?? const <CrewmateTask>[];
     final loading = tasksAsync.isLoading && !tasksAsync.hasValue;
     if (tasksAsync.hasValue) _noteArrivals(tasks);
     final error = tasksAsync.hasValue ? null : tasksAsync.error;
-    final online =
-        ref.watch(connectionNotifierProvider(device)).value != null;
+    final online = ref.watch(connectionNotifierProvider(device)).value != null;
     final pa = crewmate?.pendingApproval;
     if (pa != null) _held[pa.req] = pa;
     final queued = crewmate?.queued ?? 0;
@@ -506,8 +497,7 @@ class CrewChatSource extends ChatSource {
             onRunAgain: _runAgain,
             people: people,
             onAnswer: asks ? (d) => _approve(pa, d) : null,
-            loadInput: (pane, req) =>
-                loadApprovalInput(ref, device, pane, req),
+            loadInput: (pane, req) => loadApprovalInput(ref, device, pane, req),
             voiceAnswer: asks && voiceOn
                 ? (words, lang) => _byVoice(pa, words, lang)
                 : null,
@@ -531,9 +521,7 @@ class CrewChatSource extends ChatSource {
         state: state,
         size: 34,
       ),
-      onTitle: crewmate != null
-          ? () => _openProfile(crewmate, hostName)
-          : null,
+      onTitle: crewmate != null ? () => _openProfile(crewmate, hostName) : null,
       actions: [
         // While it works: stop it. Otherwise nothing; the name opens the profile.
         if (running != null)
@@ -592,8 +580,7 @@ class CrewChatSource extends ChatSource {
             else
               OfflineStrip(
                 device: device,
-                suffix: l
-                    .mobile_crew_chat_crewmate_chat_screen_history_shown,
+                suffix: l.mobile_crew_chat_crewmate_chat_screen_history_shown,
               ),
           ],
         ),
@@ -607,9 +594,8 @@ class CrewChatSource extends ChatSource {
               data: (_) => const SizedBox.shrink(),
               errorTitle:
                   l.mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread,
-              onRetry: () => ref.invalidate(
-                crewmateTasksProvider((device, crewmateId)),
-              ),
+              onRetry: () =>
+                  ref.invalidate(crewmateTasksProvider((device, crewmateId))),
             ),
       empty: tasks.isNotEmpty || loading || error != null
           ? null
@@ -625,8 +611,7 @@ class CrewChatSource extends ChatSource {
                   : l.mobile_crew_chat_empty_title(name),
               message: l.mobile_crew_chat_empty_message,
             ),
-      refusal: (r) =>
-          r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
+      refusal: (r) => r.code == crewmateArchived ? crewmateRefusal(l, r) : null,
       footer: [
         // The approval that matches no task of the thread.
         if (pa != null && approvalTaskId == null)

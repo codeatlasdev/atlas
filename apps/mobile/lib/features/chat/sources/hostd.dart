@@ -35,6 +35,27 @@ import 'package:atlas_mobile/features/chat/thread_feed.dart';
 import 'package:atlas_mobile/features/crew/run/run_activity.dart';
 import 'package:atlas_mobile/features/crew/run/run_view.dart';
 
+/// A permission mode and an effort in the words the desktop uses; one this build does not know keeps its own.
+String modeName(AppLocalizations l, String mode) => switch (mode) {
+  'default' || 'manual' => l.mobile_chat_mode_ask,
+  'acceptEdits' => l.mobile_chat_mode_edits,
+  'plan' => l.mobile_chat_mode_plan,
+  'auto' => l.mobile_chat_mode_auto,
+  'dontAsk' => l.mobile_chat_mode_deny,
+  'bypassPermissions' => l.mobile_crew_mode_bypass,
+  _ => mode,
+};
+
+String effortName(AppLocalizations l, String effort) => switch (effort) {
+  'minimal' => l.mobile_chat_effort_minimal,
+  'low' => l.mobile_chat_effort_low,
+  'medium' => l.mobile_chat_effort_medium,
+  'high' => l.mobile_chat_effort_high,
+  'xhigh' => l.mobile_chat_effort_xhigh,
+  'max' => l.mobile_chat_effort_max,
+  _ => effort,
+};
+
 class HostdChatSource extends ChatSource {
   HostdChatSource(this.device, this.conversation, {this.title});
 
@@ -87,8 +108,7 @@ class HostdChatSource extends ChatSource {
     final state = _feed.state;
     final running = _feed.view?['running'] == true || _turnOpen(state);
     final steer =
-        running &&
-        (_feed.view?['capabilities'] as Map?)?['steer'] == true;
+        running && (_feed.view?['capabilities'] as Map?)?['steer'] == true;
     return Outgoing(
       id: message.id,
       to: message.to,
@@ -213,10 +233,7 @@ class HostdChatSource extends ChatSource {
           ) => [
             if (choices.isNotEmpty) ...[
               ListTile(
-                title: Text(
-                  title,
-                  style: Theme.of(sheet).textTheme.titleSmall,
-                ),
+                title: Text(title, style: Theme.of(sheet).textTheme.titleSmall),
               ),
               for (final (id, label) in choices)
                 ListTile(
@@ -241,11 +258,11 @@ class HostdChatSource extends ChatSource {
                     ], o.model),
                   if (caps.effort)
                     ...pick(l.mobile_chat_options_effort, 'effort', [
-                      for (final e in o.effortsNow) (e, e),
+                      for (final e in o.effortsNow) (e, effortName(l, e)),
                     ], o.effort),
                   if (caps.modes && (host?.canApprove ?? true))
                     ...pick(l.mobile_chat_options_mode, 'mode', [
-                      for (final m in o.modes) (m, m),
+                      for (final m in o.modes) (m, modeName(l, m)),
                     ], o.mode),
                 ],
               ),
@@ -275,22 +292,19 @@ class HostdChatSource extends ChatSource {
     }
   }
 
-  Future<Uint8List?> _picture(String hash) =>
-      _pictures[hash] ??= () async {
-        final mux = _link();
-        final reply = await mux?.call('chat_picture', {
-          'conversation': conversation,
-          'hash': hash,
-          'thumb': true,
-        });
-        final data = reply?['ok'] == true
-            ? (reply!['data'] as Map)['data']
-            : null;
-        if (data is String) return base64.decode(data);
-        // Not kept: asked again next time it is drawn.
-        unawaited(Future.microtask(() => _pictures.remove(hash)));
-        return null;
-      }();
+  Future<Uint8List?> _picture(String hash) => _pictures[hash] ??= () async {
+    final mux = _link();
+    final reply = await mux?.call('chat_picture', {
+      'conversation': conversation,
+      'hash': hash,
+      'thumb': true,
+    });
+    final data = reply?['ok'] == true ? (reply!['data'] as Map)['data'] : null;
+    if (data is String) return base64.decode(data);
+    // Not kept: asked again next time it is drawn.
+    unawaited(Future.microtask(() => _pictures.remove(hash)));
+    return null;
+  }();
 
   Widget _thumbs(List<String> hashes, {bool end = false}) => Wrap(
     alignment: end ? WrapAlignment.end : WrapAlignment.start,
@@ -383,11 +397,15 @@ class HostdChatSource extends ChatSource {
               child: _thumbs(prompt.pictures, end: true),
             ),
           if (_feed.state.sends[prompt.clientId] case final send?
-              when send != 'read')
+              // Read, and nothing came yet: "got it".
+              when send != 'read' || running && t.run.items.isEmpty)
             Text(
-              send == 'accepted'
-                  ? context.l10n.mobile_chat_send_accepted
-                  : context.l10n.mobile_chat_send_not_taken,
+              switch (send) {
+                'accepted' => context.l10n.mobile_chat_send_accepted,
+                'read' => context.l10n.mobile_chat_send_got,
+                'unknown' => context.l10n.mobile_chat_send_unconfirmed,
+                _ => context.l10n.mobile_chat_send_not_taken,
+              },
               textAlign: TextAlign.end,
               style: small.copyWith(color: c.muted),
             ),
@@ -396,8 +414,7 @@ class HostdChatSource extends ChatSource {
         RunBlocks(
           view: view,
           run: t.run,
-          running:
-              state == TurnState.running || state == TurnState.waiting,
+          running: state == TurnState.running || state == TurnState.waiting,
           state: state,
           live: live.isEmpty ? null : live,
           from: started,
@@ -441,12 +458,7 @@ class HostdChatSource extends ChatSource {
         .read(outboxProvider.notifier)
         .add(
           device,
-          Outgoing(
-            id: newClientId(),
-            to: key,
-            text: text,
-            helper: child.id,
-          ),
+          Outgoing(id: newClientId(), to: key, text: text, helper: child.id),
         );
   }
 
@@ -519,7 +531,11 @@ class HostdChatSource extends ChatSource {
       title: name,
       subtitle: [
         if (agent.isNotEmpty) agentLabel(l, agent),
-        ?state.options.model,
+        // What the engine calls the model, not its id.
+        ?state.options.models
+            .where((m) => m.id == state.options.model)
+            .firstOrNull
+            ?.label,
         ?(view['cwd'] as String?)?.split('/').last,
       ].join(' · '),
       avatar: AgentLogo(agent, size: 30),
@@ -583,6 +599,7 @@ class HostdChatSource extends ChatSource {
             )
           : null,
       onRefresh: _feed.load,
+      asking: state.asks.isNotEmpty,
       footer: [
         for (final ask in state.asks.values)
           if (ask.question)
@@ -598,10 +615,8 @@ class HostdChatSource extends ChatSource {
               key: ValueKey(ask.id),
               ask: ask,
               canApprove: canApprove,
-              onAnswer: (allow, {always = false}) => _answer(ask, {
-                'allow': allow,
-                if (always) 'always': true,
-              }),
+              onAnswer: (allow, {always = false}) =>
+                  _answer(ask, {'allow': allow, if (always) 'always': true}),
             ),
         for (final child in helpers)
           ListTile(
@@ -696,9 +711,7 @@ class HostdChatSource extends ChatSource {
             : running && !caps.steer
             ? l.mobile_chat_hint_queues
             : null,
-        onStop: running && canAct
-            ? () => _call('chat_stop', const {})
-            : null,
+        onStop: running && canAct ? () => _call('chat_stop', const {}) : null,
         onCommands: canAct && !released ? _commands : null,
       ),
     );

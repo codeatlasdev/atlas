@@ -37,6 +37,7 @@ class ComposerSpec {
     this.focus,
     this.note,
   });
+
   /// False where nothing can ever be written: no composer at all.
   final bool shown;
   final bool enabled;
@@ -96,6 +97,7 @@ class ChatModel {
     this.onRefresh,
     this.banner,
     this.footer = const [],
+    this.asking = false,
     this.refusal,
     this.canPop = true,
     this.onBack,
@@ -142,6 +144,9 @@ class ChatModel {
 
   /// Between the thread and the composer: what waits for the person, the queue, who works.
   final List<Widget> footer;
+
+  /// The footer holds a card to answer: it gets more room and is read from its top.
+  final bool asking;
 
   /// Words a refusal of this conversation has better than hostd's.
   final Object? Function(HostRefusal refusal)? refusal;

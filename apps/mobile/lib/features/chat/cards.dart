@@ -149,26 +149,33 @@ class _ChatQuestionCardState extends State<ChatQuestionCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final q in widget.ask.questions) ...[
-            Text(q.question, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              q.question,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: Space.xs),
             for (final (value, label, detail) in q.options)
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _chosen[q.id]?.contains(value) ?? false,
-                title: Text(label),
-                subtitle: detail == null
-                    ? null
-                    : Text(detail, style: small.copyWith(color: c.muted)),
-                onChanged: !widget.enabled
-                    ? null
-                    : (on) => setState(() {
-                        final set = _chosen.putIfAbsent(q.id, () => {});
-                        if (!q.multi) set.clear();
-                        on == true ? set.add(value) : set.remove(value);
-                        _written[q.id]?.clear();
-                      }),
+              // The card paints its own ground: the row needs a surface of its own for its touch feedback.
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _chosen[q.id]?.contains(value) ?? false,
+                  title: Text(label),
+                  subtitle: detail == null
+                      ? null
+                      : Text(detail, style: small.copyWith(color: c.muted)),
+                  onChanged: !widget.enabled
+                      ? null
+                      : (on) => setState(() {
+                          final set = _chosen.putIfAbsent(q.id, () => {});
+                          if (!q.multi) set.clear();
+                          on == true ? set.add(value) : set.remove(value);
+                          _written[q.id]?.clear();
+                        }),
+                ),
               ),
             TextField(
               controller: _written.putIfAbsent(q.id, TextEditingController.new),

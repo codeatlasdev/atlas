@@ -44,6 +44,8 @@ GoRouter buildRouter() {
   final cover = BarCoverWatch();
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
+    // Where the crew was a tab of its own.
+    redirect: (_, state) => state.uri.path == '/crew' ? '/agents/crew' : null,
     routes: [
       // ── Shell: one branch per tab; the bar is visible here ─────────────────
       StatefulShellRoute(
@@ -61,24 +63,24 @@ GoRouter buildRouter() {
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [
-              GoRoute(path: '/agents', builder: (_, _) => const AgentsScreen()),
+              GoRoute(
+                path: '/agents',
+                builder: (_, _) => const AgentsScreen(),
+                // The crew servers: where crewmates are made and set up.
+                routes: [
+                  GoRoute(path: 'crew', builder: (_, _) => const CrewScreen()),
+                ],
+              ),
             ],
           ),
-          // Branch 2 – Atlas Crew
-          StatefulShellBranch(
-            observers: [cover.observer()],
-            routes: [
-              GoRoute(path: '/crew', builder: (_, _) => const CrewScreen()),
-            ],
-          ),
-          // Branch 3 – Inbox
+          // Branch 2 – Inbox
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [
               GoRoute(path: '/inbox', builder: (_, _) => const InboxScreen()),
             ],
           ),
-          // Branch 4 – Settings
+          // Branch 3 – Settings
           StatefulShellBranch(
             observers: [cover.observer()],
             routes: [

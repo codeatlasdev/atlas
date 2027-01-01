@@ -526,7 +526,9 @@ void main() {
       await _unmount(t);
     });
 
-    testWidgets('a refused message stays and Retry sends the same one', (t) async {
+    testWidgets('a refused message stays and Retry sends the same one', (
+      t,
+    ) async {
       var lost = true;
       final pc = _Spy(
         demoTransport(),
@@ -540,7 +542,11 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       await t.tap(find.byTooltip('Send message'));
       await _settle(t, 400);
-      expect(find.text('ship it'), findsOneWidget, reason: 'it stays on screen');
+      expect(
+        find.text('ship it'),
+        findsOneWidget,
+        reason: 'it stays on screen',
+      );
       lost = false;
       await t.tap(find.text('Try again'));
       await _settle(t, 400);

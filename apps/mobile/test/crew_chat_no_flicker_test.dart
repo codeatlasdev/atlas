@@ -583,8 +583,6 @@ void main() {
       },
     );
 
-
-
     testWidgets('opening the profile and coming back flashes nothing', (
       t,
     ) async {

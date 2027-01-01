@@ -75,11 +75,9 @@ class ChatOptions {
     models: [
       for (final m in (j['models'] as List?) ?? const [])
         if (m is Map)
-          ModelChoice(
-            '${m['id']}',
-            '${m['label'] ?? m['id']}',
-            [for (final e in (m['efforts'] as List?) ?? const []) '$e'],
-          ),
+          ModelChoice('${m['id']}', '${m['label'] ?? m['id']}', [
+            for (final e in (m['efforts'] as List?) ?? const []) '$e',
+          ]),
     ],
     efforts: [for (final e in (j['efforts'] as List?) ?? const []) '$e'],
     modes: [for (final e in (j['modes'] as List?) ?? const []) '$e'],
@@ -322,7 +320,11 @@ class ChatThreadState {
     seq = n;
     version++;
     final at = ((line['ts'] as num?)?.toInt() ?? 0) * 1000;
-    final event = (line['event'] as Map?)?.cast<String, dynamic>() ?? const {};
+    // A delegation's line names the helper's conversation beside the event.
+    final event = {
+      ...?(line['event'] as Map?)?.cast<String, dynamic>(),
+      if (line['chat'] != null) 'chat': line['chat'],
+    };
     final type = event['type'];
     final turnId = line['turn'] as String? ?? '';
     final prompt = line['prompt'];

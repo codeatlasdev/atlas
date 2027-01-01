@@ -8,7 +8,7 @@ import { hostCall } from "#lib/host.ts";
 import type { InviteRecord } from "#lib/crew/invite/invite.ts";
 import { hasInvites, listInvites, renewInvite, revokeInvite } from "#lib/crew/people/invitesWire.ts";
 import { myRole, parsePeople, type People, type RoleId } from "#lib/crew/people/people.ts";
-import { isUnknownCommand } from "#lib/crew/voice/status.svelte.ts";
+import { unknownCommand } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 
 /** What this computer last read of its own role on each server (by routing key). */
@@ -183,7 +183,9 @@ export class PeopleStore {
 			if (typeof r?.code !== "string" || r.code === "") throw new Error(m.crew_people_bad_list());
 			return { code: r.code };
 		} catch (e) {
-			return { error: isUnknownCommand(e, "crew_telegram_link") ? m.crew_people_telegram_old() : errText(e) };
+			return {
+				error: unknownCommand(e) === "crew_telegram_link" ? m.crew_people_telegram_old() : errText(e),
+			};
 		} finally {
 			delete this.busy[`tg-${member}`];
 		}

@@ -6,7 +6,6 @@
 	import TabGroupView from "#lib/components/panes/TabGroupView.svelte";
 	import SearchDock from "#lib/search/SearchDock.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import RightDock from "#lib/shell/RightDock.svelte";
 	import { docks, showExplorerOnce } from "#lib/stores/docks.svelte.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
 	import { leaves, ws } from "#lib/stores/workspace.svelte.ts";
@@ -104,7 +103,6 @@
 			{#if prefs.value.project_panel.dock === "right" && docks.left && !docks.zoomed}
 				{@render dockPanel(wt.id, "right")}
 			{/if}
-			<RightDock zoomed={docks.zoomed} />
 		{/key}
 	{/if}
 </section>

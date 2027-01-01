@@ -39,8 +39,11 @@ class ScriptedComputer implements Transport {
   Iterable<Map<String, dynamic>> sent(String cmd) =>
       calls.where((c) => c.$1 == cmd).map((c) => c.$2);
 
+  /// A computer whose hostd stopped: the link is held and nothing comes over it.
+  bool silent = false;
+
   void _add(String line) {
-    if (!_lines.isClosed) _lines.add(line);
+    if (!silent && !_lines.isClosed) _lines.add(line);
   }
 
   /// A push, as hostd sends it.

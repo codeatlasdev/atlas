@@ -41,6 +41,8 @@ await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit(
 	"Button",
+	"Button/IconButton",
+	"Tooltip",
 	"Dialog",
 	"EmptyState",
 	"TextField",
@@ -127,9 +129,9 @@ test("two phones that both sent 'Atlas Mobile' are told apart; their actions are
 	expect(rows[1].textContent).toContain("View only");
 	// Rename / Activity / Unpair sit in the header control (beside the name), not under the permissions.
 	for (const r of rows) {
-		const header = [...r.querySelectorAll(".control button")].map((b) => b.textContent.trim());
+		const header = [...r.querySelectorAll(".control button")].map((b) => b.getAttribute("aria-label"));
 		expect(header).toEqual(["Rename", "Activity", "Unpair"]);
-		expect(r.querySelector(".below").textContent).not.toContain("Unpair");
+		expect(r.querySelector('.below [aria-label="Unpair"]')).toBeNull();
 	}
 	// The five switches are folded away under "Edit permissions", in View and Control groups.
 	expect(rows[0].querySelectorAll('input[role="switch"]').length).toBe(5);
@@ -151,9 +153,7 @@ test("a permission toggled in the list is sent as scopes in canonical order", as
 test("Unpair asks first, and only the confirmation revokes", async () => {
 	devices = [phone("a3f9c2"), phone("7c1de0")];
 	const t = await render(MobileSettings);
-	const unpair = [...t.querySelectorAll(".control button")].filter(
-		(b) => b.textContent.trim() === "Unpair",
-	)[1];
+	const unpair = t.querySelectorAll('.control button[aria-label="Unpair"]')[1];
 	unpair.click();
 	await settle();
 	expect(calls.some((c) => c.cmd === "mobile_revoke")).toBe(false);
@@ -172,7 +172,7 @@ test("Unpair asks first, and only the confirmation revokes", async () => {
 test("Rename sends the trimmed name, and an empty one is not sent", async () => {
 	devices = [phone("a3f9c2")];
 	const t = await render(MobileSettings);
-	button(t, "Rename").click();
+	t.querySelector('button[aria-label="Rename"]').click();
 	await settle();
 	const dialog = document.querySelector("dialog");
 	const input = dialog.querySelector("input");
@@ -193,7 +193,7 @@ test("Activity reads the phone's log when it is opened", async () => {
 	devices = [phone("a3f9c2")];
 	const t = await render(MobileSettings);
 	expect(calls.some((c) => c.cmd === "mobile_activity")).toBe(false);
-	button(t, "Activity").click();
+	t.querySelector('button[aria-label="Activity"]').click();
 	await settle();
 	expect(calls.find((c) => c.cmd === "mobile_activity").args).toEqual({ node_id: "a3f9c2", limit: 20 });
 	expect(t.querySelector(".activity").textContent).toContain(m.mobile_phone_activity_empty());

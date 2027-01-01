@@ -39,6 +39,17 @@ pub(crate) enum SendState {
     Unknown,
 }
 
+/// The person's words for one helper.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Tell {
+    pub client_id: String,
+    pub helper: String,
+    pub text: String,
+    /// The engine has the words; the helper's model has not been given them.
+    #[serde(default)]
+    pub held: bool,
+}
+
 impl SendState {
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -81,6 +92,12 @@ pub(crate) struct Record {
     /// That message, until its turn ends: a crash before its line reached the thread must not lose the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sending: Option<Message>,
+    /// Words given to a helper that the engine has not answered for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tells: Vec<Tell>,
+    /// What held the engine's process to its mode when it started ([`super::adapter::Adapter::mode_args`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_to: Vec<String>,
     /// The engine process, so a later hostd can end one that outlived this one.
     #[serde(default)]
     pub pid: Option<u32>,
@@ -107,15 +124,38 @@ pub(crate) struct Record {
     pub asides: Vec<Aside>,
     #[serde(default)]
     pub updated_ms: u64,
+    /// The end of the last thing the engine said, for lists that must not read the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// The name, look and instructions the person gave this agent (`chat_profile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<super::profile::Profile>,
+    /// This chat is another agent's helper (`chat_delegate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<super::delegate::Delegation>,
+    /// An agent opened it: what it was given chose nothing for the person.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_agent: bool,
     /// What a later build of the same version wrote and this one does not know.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
-/// The first line that says something, cut to what a list shows.
+/// The first line that says something, cut to what a list shows. A linked file alone on its line (`@/path`,
+/// `@"/a path"`, as the desktop writes one) is said by its name.
 pub(super) fn title_of(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    Some(line.chars().take(80).collect())
+    let file = line.strip_prefix("@\"").and_then(|l| l.strip_suffix('"'));
+    let file = file.or_else(|| {
+        line.strip_prefix('@')
+            .filter(|l| !l.contains(char::is_whitespace))
+    });
+    let windows = |f: &str| f.as_bytes().get(1) == Some(&b':');
+    let name = file
+        .filter(|f| f.starts_with(['/', '\\']) || windows(f))
+        .and_then(|f| f.rsplit(['/', '\\']).next())
+        .filter(|name| !name.is_empty());
+    Some(name.unwrap_or(line).chars().take(80).collect())
 }
 
 impl Record {
@@ -408,6 +448,24 @@ impl Log {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_never_is_the_path_of_a_linked_file() {
+        let title = |t: &str| title_of(t).unwrap();
+        assert_eq!(
+            title("\n@\"/Users/ana/Doc umentos/plano final.pdf\"\n@/a/b.ts"),
+            "plano final.pdf"
+        );
+        assert_eq!(title("@C:\\Users\\ana\\x.md"), "x.md");
+        for words in [
+            "@src/cart.ts",
+            "@/etc/hosts is wrong",
+            "@session:a-12345678",
+            "Fix it",
+        ] {
+            assert_eq!(title(words), words);
+        }
+    }
 
     /// Run alone in a process of its own: the limit is the process's.
     #[test]

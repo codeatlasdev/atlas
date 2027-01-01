@@ -3,44 +3,80 @@
 	long is decided from the text, so nothing jumps after it is measured.
 -->
 <script lang="ts">
+	import { Check, CheckCheck } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import FileChip from "./FileChip.svelte";
+	import { chips, cutFiles } from "./files.ts";
+	import { useFiles } from "./paths.ts";
 	import { box } from "./pictures.ts";
 	import PictureView from "./PictureView.svelte";
+	import Speaker from "./Speaker.svelte";
 	import type { Sent } from "./view.ts";
 
 	let {
 		sent,
 		open,
+		joined,
 		ontoggle,
 		onretry,
 		onedit,
 	}: {
 		sent: Sent;
+		/** Said while the answer was on its way: the agent has it. */
+		joined?: boolean | undefined;
 		open: boolean;
 		ontoggle: () => void;
 		onretry?: (() => void) | undefined;
 		onedit?: (() => void) | undefined;
 	} = $props();
 
-	const long = $derived(sent.text.length > 600 || sent.text.split("\n").length > 8);
+	const files = useFiles();
+	const said = $derived(cutFiles(sent.text));
+	const long = $derived(said.text.length > 600 || said.text.split("\n").length > 8);
+	/** One picture is looked at; several are told apart. */
+	const room = $derived<[number, number]>(sent.images?.length === 1 ? [340, 240] : [180, 135]);
 </script>
 
 <div class="sent">
-	{#if sent.author}<div class="author">{sent.author}</div>{/if}
+	{#if sent.author}<Speaker name={sent.author} end />{/if}
+	{#if sent.to}<div class="to">{sent.to}</div>{/if}
 	{#if sent.images?.length}
 		<div class="images">
 			{#each sent.images as picture, i (`${i}:${picture.hash}`)}
-				<PictureView {picture} {...box(picture, 160, 120)} />
+				<PictureView {picture} {...box(picture, ...room)} />
 			{/each}
 		</div>
 	{/if}
-	{#if sent.text}
-		<div class="bubble ca-selectable" class:clipped={long && !open}>{sent.text}</div>
+	{#if said.files.length || sent.files?.length}
+		<div class="images">
+			{#each chips(said.files) as file (file.path)}
+				<FileChip {...file} onopen={files?.openAny} />
+			{/each}
+			{#each sent.files ?? [] as name, i (i)}
+				<FileChip path={name} {name} />
+			{/each}
+		</div>
+	{/if}
+	{#if said.text}
+		<div class="bubble ca-selectable" class:clipped={long && !open}>{said.text}</div>
 	{/if}
 	{#if long}
 		<button type="button" class="link" aria-expanded={open} onclick={ontoggle}
 			>{open ? m.chat_show_less() : m.chat_show_all()}</button
 		>
+	{/if}
+	{#if joined || sent.receipt}
+		<div class="receipt" data-receipt={joined ? "joined" : sent.receipt}>
+			{#if sent.receipt === "sent"}<Check size={12} aria-hidden="true" />{:else}<CheckCheck
+					size={12}
+					aria-hidden="true"
+				/>{/if}
+			{joined
+				? m.chat_receipt_joined()
+				: sent.receipt === "sent"
+					? m.chat_receipt_sent()
+					: m.chat_receipt_got()}
+		</div>
 	{/if}
 	{#if sent.state && sent.state !== "read" && !(sent.quiet && sent.state === "queued" && !sent.error)}
 		<div class="state" data-state={sent.state}>
@@ -75,7 +111,7 @@
 		min-width: 0;
 		padding-top: 12px;
 	}
-	.author,
+	.to,
 	.state {
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
@@ -112,6 +148,20 @@
 	.state[data-state="failed"],
 	.state[data-state="unknown"] {
 		color: var(--ca-semantic-error);
+	}
+	.receipt {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+	}
+	.receipt :global(svg) {
+		position: relative;
+		top: 0.75px;
+	}
+	.receipt:not([data-receipt="sent"]) :global(svg) {
+		color: var(--chat-accent);
 	}
 	.why {
 		color: var(--ca-text-secondary);

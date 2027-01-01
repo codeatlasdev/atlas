@@ -2,6 +2,7 @@
   {
     "id": "omp",
     "chat": true,
+    "reports_at_start": true,
     "label": "omp",
     "bin": "omp",
     "setup": "omp",
@@ -37,6 +38,7 @@
   {
     "id": "claude",
     "chat": true,
+    "reports_at_start": true,
     "label": "Claude Code",
     "bin": "claude",
     "setup": "claude-code",
@@ -62,6 +64,7 @@
   {
     "id": "codex",
     "chat": true,
+    "reports_at_start": false,
     "label": "Codex",
     "bin": "codex",
     "setup": "codex",
@@ -97,6 +100,7 @@
   {
     "id": "opencode",
     "chat": true,
+    "reports_at_start": false,
     "label": "OpenCode",
     "bin": "opencode",
     "setup": "opencode",

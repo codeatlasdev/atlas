@@ -1,4 +1,7 @@
 {
+	"native_notify_agent_asks": "The agent is asking you something. Open it in Atlas to answer.",
+	"native_notify_agent_not_ready": "The agent is not ready yet: it may be starting or asking you to sign in. Open it in Atlas.",
+	"native_notify_agent_not_taken": "The agent did not take your message. Open it in Atlas to see why.",
 	"native_notify_alert_copy_details": "Copy details",
 	"native_notify_alert_crashed": "The page's web process crashed twice in a row, so Atlas has nothing to show.",
 	"native_notify_alert_details": "Details are in:\n  {stderr}\n  {app}\n\nInclude them when you report it: {url}",

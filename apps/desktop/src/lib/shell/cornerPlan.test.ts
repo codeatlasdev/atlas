@@ -192,3 +192,21 @@ describe("flipStart: where a moved card begins so it glides instead of jumping",
 		expect(flipStart(10, 10.3, 0)).toBe(0);
 	});
 });
+
+describe("several toasts are a deck: one whole, the others behind it", () => {
+	const t = (id, seq, kind = "toast") => claim(id, kind, seq);
+
+	test("the newest is whole; each older one is one step further back", () => {
+		expect(planCorner([t("a", 1), t("b", 2), t("c", 3)], ui()).behind).toEqual({ b: 1, a: 2 });
+		expect(planCorner([t("a", 1)], ui()).behind).toEqual({});
+	});
+
+	test("an error is never behind, and nothing hides behind an error", () => {
+		expect(planCorner([t("old", 1), t("err", 2, "alert"), t("new", 3)], ui()).behind).toEqual({});
+		expect(planCorner([t("err", 1, "alert"), t("a", 2), t("b", 3)], ui()).behind).toEqual({ a: 1 });
+	});
+
+	test("reached by the pointer or the keyboard, every one is whole", () => {
+		expect(planCorner([t("a", 1), t("b", 2)], ui({ deckOpen: true })).behind).toEqual({});
+	});
+});

@@ -37,8 +37,7 @@ function leaveFlow(slot: HTMLElement) {
 	// A card that left before it was ever laid out has no place to hold: it fades where it is.
 	if (at !== undefined) {
 		slot.style.position = "absolute";
-		if (at.top) slot.style.top = `${-at.from}px`;
-		else slot.style.bottom = `${at.from}px`;
+		slot.style.bottom = `${at}px`;
 		slot.style.left = slot.style.right = "var(--corner-bleed)";
 		slot.style.width = "auto";
 	}
@@ -48,7 +47,7 @@ function leaveFlow(slot: HTMLElement) {
 /** Back before its fade ended (Svelte keeps the same element): it takes its room in the column again. */
 function stay(slot: HTMLElement) {
 	delete slot.dataset.leaving;
-	for (const property of ["position", "top", "bottom", "left", "right", "width", "pointer-events"])
+	for (const property of ["position", "bottom", "left", "right", "width", "pointer-events"])
 		slot.style.removeProperty(property);
 }
 
@@ -67,10 +66,9 @@ export function cornerFlow(node: Element, { out = false }: { out?: boolean } = {
 }
 
 /**
- * Where each card rested the last time the corner was laid out, measured from the edge its column hangs from: the
- * distance of its bottom edge from the column's, or, in a column hung from the top of a chat, minus its distance down.
+ * Where each card rested the last time the corner was laid out: the distance of its bottom edge from the column's.
  */
-const rested = new WeakMap<Element, { from: number; top: boolean }>();
+const rested = new WeakMap<Element, number>();
 let queued = false;
 /** A card that grows moves the ones above it without a new order: a column's size changes, after layout. */
 const watched = new WeakSet<HTMLElement>();
@@ -95,10 +93,8 @@ const moved = () => document.dispatchEvent(new Event("cardsmoved"));
 /** The cards that take room in the column. */
 const RESTING = "[data-corner-card]:not([data-leaving])";
 
-function restOf(host: HTMLElement, el: HTMLElement) {
-	const top = host.hasAttribute("data-corner-top");
-	return { from: top ? -el.offsetTop : host.offsetHeight - (el.offsetTop + el.offsetHeight), top };
-}
+/** How far a card's bottom rests from the column's. */
+const restOf = (host: HTMLElement, el: HTMLElement) => host.offsetHeight - (el.offsetTop + el.offsetHeight);
 
 /** Lay out is done (or about to be): glide whatever moved. Coalesced to once per microtask, before paint. */
 export function requestFlip() {
@@ -125,9 +121,8 @@ function flip() {
 			const now = restOf(host, el);
 			const was = rested.get(el);
 			rested.set(el, now);
-			// A column that changed edges went somewhere else altogether: nothing to glide from.
-			if (!animate || was?.top !== now.top || typeof el.animate !== "function") continue;
-			const from = flipStart(was.from, now.from, shownOffset(el));
+			if (!animate || was === undefined || typeof el.animate !== "function") continue;
+			const from = flipStart(was, now, shownOffset(el));
 			if (from === 0) continue;
 			for (const a of el.getAnimations?.() ?? []) a.cancel();
 			el.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], {

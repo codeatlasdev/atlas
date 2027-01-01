@@ -14,6 +14,8 @@ import 'support/golden_frame.dart';
 
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
+import 'support/fonts.dart';
+
 class _BoardFixture extends StatelessWidget {
   const _BoardFixture();
 
@@ -329,6 +331,7 @@ class _BoardCardStub extends StatelessWidget {
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('board: cards in every column', (tester) async {
     await tester.binding.setSurfaceSize(const Size(393, 852));
     await tester.pumpWidget(goldenFrame(const _BoardFixture()));

@@ -71,7 +71,7 @@ describe("bun run rules", () => {
 	});
 
 	test.each([
-		["a picture", '<EmptyState title="x">\n  {#snippet art()}<Art scene="no-ports" />{/snippet}\n</EmptyState>\n'],
+		["a picture", '<EmptyState title="x">\n  {#snippet art()}<Art scene="no-output" />{/snippet}\n</EmptyState>\n'],
 		["a named exemption", '<!-- art: none, a spinner is the picture here -->\n<EmptyState title="x" />\n'],
 	])("an empty state with %s passes", (_what, text) => {
 		const r = changed({ "apps/desktop/src/lib/a.svelte": text });

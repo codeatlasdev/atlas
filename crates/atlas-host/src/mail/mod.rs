@@ -6,6 +6,7 @@
 //! connection from another computer names itself `computer:<name>` (`Hub::origin_of`); only it may say who sent a
 //! message, and that name is kept as the suffix of the sender.
 
+mod channel;
 pub(crate) mod crewmates;
 mod deliver;
 mod directory;
@@ -13,6 +14,7 @@ pub(crate) mod far;
 mod guard;
 mod publish;
 mod send;
+mod stop;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -32,7 +34,14 @@ use serde_json::{Value, json};
 use crate::protocol::HostCmd;
 use crate::server::Hub;
 
+pub(crate) use channel::{
+    calling_row, channel_answered, channel_done, channel_of, channel_opened, channel_send,
+    channel_state, channel_stop, crewmate_row, may_meet, may_name, named, row_of, rows, talking,
+};
+#[cfg(all(test, unix))]
+pub(crate) use deliver::run_once;
 pub(crate) use deliver::{hook, run};
+pub(crate) use directory::Row;
 pub(crate) use guard::guard;
 use send::{Sender, put, receiver, sender, unknown_sender};
 pub(crate) use store::Message;
@@ -59,6 +68,9 @@ const WAITS_MS: u64 = 24 * 3_600_000;
 const PAIR_PER_HOUR: usize = 30;
 /// The most replies in a row with no person in between.
 const DEPTH_MAX: u8 = 5;
+/// The same two for a helper and the one that started it: thirty rounds of review, and a night of them.
+const TEAM_DEPTH_MAX: u8 = 60;
+const TEAM_PER_HOUR: usize = 120;
 /// The same text to the same agent within this long is the same message.
 const REPEAT_MS: u64 = 10 * 60_000;
 const HOUR_MS: u64 = 3_600_000;
@@ -97,7 +109,7 @@ struct Conn {
 pub(crate) struct Mail {
     /// Loaded on first use: a successor reads what its predecessor wrote last.
     store: Mutex<Option<Store>>,
-    /// Messages that are waiting or delivered, so a hook with nothing to carry costs a load.
+    /// Messages to a session that are waiting or delivered, so a hook with nothing to carry costs a load.
     open: AtomicUsize,
     conns: Mutex<HashMap<u64, Conn>>,
     /// The permission mode each pane's hooks last reported.
@@ -162,7 +174,12 @@ impl Mail {
         let mut guard = self.store.lock();
         let store = guard.get_or_insert_with(|| Store::load(&hub.dir, now_ms()));
         let out = f(store);
-        let open = store.messages.values().filter(|m| m.open()).count();
+        // An answer that waits for the person needs no tick and no hook.
+        let open = store
+            .messages
+            .values()
+            .filter(|m| m.open() && m.to.key.is_some())
+            .count();
         self.open.store(open, Ordering::Release);
         out
     }
@@ -171,6 +188,140 @@ impl Mail {
         self.open.load(Ordering::Acquire) != 0
     }
 }
+
+pub(crate) use who::chat_key;
+
+/// A message as the agent of the session `key` sends it: a test cannot be that process.
+#[cfg(all(test, unix))]
+pub(crate) fn put_as(hub: &Hub, key: &str, put: Value) -> Result<Value, Failure> {
+    let agent = who::Agent {
+        key: key.into(),
+        pty: None,
+    };
+    let put = serde_json::from_value(put).map_err(|e| Failure::from(e.to_string()))?;
+    send::put(hub, sender(hub, &Caller::Agent(agent))?, put)
+}
+
+/// The terminal (pty id) of the live agent of the person's in pane `pane`.
+pub(crate) fn agent_terminal(hub: &Hub, pane: &str) -> Option<String> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, None)
+            .into_iter()
+            .find(|r| r.pane.as_deref() == Some(pane) && r.crewmate.is_none())
+            .and_then(|r| r.pty)
+    })
+}
+pub(crate) use who::pane_key;
+
+/// The directory's name of each `(key, folder, engine)`, given now to one that has none. Never call it while a chat is
+/// locked: the directory reads the chats.
+pub(crate) fn names(hub: &Hub, of: &[(String, std::path::PathBuf, String)]) -> Vec<String> {
+    hub.mail.with(hub, |store| {
+        // The whole directory reads every terminal's processes and every chat's record: only when one here has no name
+        // yet, so that it is numbered after the sessions that were there first.
+        let named = |key: &String| store.names.get(key).is_some_and(|n| n.ended_day.is_none());
+        if !of.iter().all(|(key, ..)| named(key)) {
+            directory::rows(hub, store, None);
+        }
+        let mut new = false;
+        let names = of
+            .iter()
+            .map(|(key, cwd, engine)| {
+                let (name, given) = directory::name_for(store, key, cwd, engine);
+                new |= given;
+                name
+            })
+            .collect();
+        if new {
+            store.save_names();
+        }
+        names
+    })
+}
+
+/// The name a person gave the session `key`, made unique, or with `None` a default one again. Answers the name it has.
+pub(crate) fn rename(
+    hub: &Hub,
+    key: &str,
+    cwd: &std::path::Path,
+    engine: &str,
+    name: Option<&str>,
+) -> String {
+    hub.mail.with(hub, |store| {
+        let given = directory::rename(store, key, cwd, engine, name);
+        store.save_names();
+        given
+    })
+}
+
+/// What a helper of an agent ends with, written to the agent that asked for it as mail. The same `client_id` is kept
+/// once, also across a restart.
+pub(crate) fn report(
+    hub: &Hub,
+    from: (String, String),
+    to: &str,
+    client_id: &str,
+    text: &str,
+) -> std::io::Result<()> {
+    hub.mail.with(hub, |store| {
+        if store
+            .messages
+            .values()
+            .any(|m| m.client_id.as_deref() == Some(client_id))
+        {
+            return Ok(());
+        }
+        let to_name = store
+            .names
+            .get(to)
+            .map_or_else(|| to.to_string(), |n| n.name.clone());
+        let now = now_ms();
+        let m = Message {
+            channel: None,
+            id: atlas_core::sys::random_hex(4)?,
+            client_id: Some(client_id.to_string()),
+            depth: 1,
+            from: store::Party {
+                name: from.1,
+                key: Some(from.0),
+            },
+            to: store::Party {
+                name: to_name,
+                key: Some(to.to_string()),
+            },
+            kind: Kind::Say,
+            text: text.to_string(),
+            reply_to: None,
+            sent_at: now,
+            expires_at: now.saturating_add(WAITS_MS),
+            state: State::Waiting,
+            reason: None,
+            nudged: false,
+            delivered_at: None,
+            read_at: None,
+            tries: 0,
+            task: None,
+            read_only: false,
+        };
+        store.put(m.clone())?;
+        push(hub, store, &m);
+        Ok(())
+    })
+}
+
+/// How much the agent of a connection-proven session may do without asking, and where it works. `None`: it is not
+/// listed.
+pub(crate) fn standing(hub: &Hub, agent: &who::Agent) -> Option<(u8, std::path::PathBuf)> {
+    hub.mail.with(hub, |store| {
+        directory::rows(hub, store, Some(agent))
+            .into_iter()
+            .find(|r| r.key == agent.key)
+            .map(|r| (r.level, r.cwd.into()))
+    })
+}
+
+pub(crate) use directory::level;
+pub(crate) use who::Agent;
 
 /// Who connection `id` is. A connection hostd does not hold (a phone's session) is the person's.
 pub(crate) async fn caller(hub: &Arc<Hub>, id: u64) -> Caller {
@@ -236,14 +387,19 @@ pub(crate) fn sample() -> Coded {
     )
 }
 
+/// What holds a waiting message that its receiver's row cannot say; `None`: nothing any more.
+fn hold(hub: &Hub, store: &mut Store, id: &str, why: Option<&str>) {
+    update(hub, store, id, |m| m.reason = why.map(str::to_string));
+}
+
 /// Change the message `id`, keep it and tell the clients.
 fn update(hub: &Hub, store: &mut Store, id: &str, change: impl FnOnce(&mut Message)) {
     let Some(mut m) = store.messages.get(id).cloned() else {
         return;
     };
-    let was = m.state;
+    let was = (m.state, m.reason.clone());
     change(&mut m);
-    let moved = was != m.state;
+    let moved = was != (m.state, m.reason.clone());
     if store.put(m.clone()).is_ok() && moved {
         push(hub, store, &m);
     }
@@ -315,6 +471,7 @@ pub(crate) fn is(cmd: &HostCmd) -> bool {
             | HostCmd::MailList { .. }
             | HostCmd::MailRead { .. }
             | HostCmd::MailQuiet { .. }
+            | HostCmd::MailStop { .. }
             | HostCmd::MailCrewSees { .. }
             | HostCmd::MyWork { .. }
     )
@@ -407,6 +564,7 @@ fn command(hub: &Arc<Hub>, cmd: HostCmd, caller: &Caller, origin: &str) -> Resul
             )
         }
         HostCmd::MailQuiet { on } => quiet(hub, caller, on),
+        HostCmd::MailStop { who } => stop::stop(hub, caller, &who),
         HostCmd::MailCrewSees { cwd, on, server } => {
             // Anyone may close it; only a person opens it again.
             if on == Some(true) {
@@ -462,6 +620,8 @@ fn state_of(hub: &Hub, caller: &Caller, id: &str, taking: bool) -> Result<Value,
             .messages
             .get(id)
             .filter(|m| party_of(caller, m))
+            // A channel shows its own.
+            .filter(|m| m.channel.is_none())
             .cloned()
             .ok_or_else(|| {
                 refusal(
@@ -478,6 +638,10 @@ fn state_of(hub: &Hub, caller: &Caller, id: &str, taking: bool) -> Result<Value,
             .cloned();
         if taking && let Some(r) = &reply {
             take(hub, store, caller, r);
+        }
+        // The person has this one on screen.
+        if taking && matches!(caller, Caller::Person) && m.to.is_person() {
+            read(hub, store, id);
         }
         let rows = directory::rows(hub, store, None);
         let view = |m: &Message| AgentMail::of(m, &rows, store.quiet);
@@ -520,9 +684,12 @@ fn list(
             .collect();
         found.sort_by_key(|m| (m.sent_at, m.id.clone()));
         found.drain(..found.len().saturating_sub(LISTED));
-        if inbox {
-            for m in &found {
+        for m in &found {
+            if inbox {
                 take(hub, store, caller, m);
+            } else if matches!(caller, Caller::Person) && m.to.is_person() {
+                // It reached the app's list. Read is for when it is on screen.
+                delivered(hub, store, &m.id);
             }
         }
         let rows = directory::rows(hub, store, None);

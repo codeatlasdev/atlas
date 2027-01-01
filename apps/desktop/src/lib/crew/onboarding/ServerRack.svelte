@@ -24,29 +24,29 @@
 <style>
 	.unit {
 		fill: var(--ob-panel, var(--ca-surface-base));
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 2;
 		transition: stroke 300ms;
 	}
 
 	.vent {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 1.5;
 		stroke-linecap: round;
 		opacity: 0.8;
 	}
 
 	.led {
-		fill: var(--ob-line-idle, var(--ca-border-subtle));
+		fill: var(--ob-line-idle, var(--ca-outline-subtle));
 		transition: fill 300ms;
 	}
 
 	.active .unit {
-		stroke: var(--ob-accent, var(--ca-accent));
+		stroke: var(--ob-accent, var(--ca-brand-main));
 	}
 
 	.active .led {
-		fill: var(--ob-accent, var(--ca-accent));
+		fill: var(--ob-accent, var(--ca-brand-main));
 		animation: ob-led 1100ms ease-in-out infinite;
 	}
 
@@ -67,11 +67,11 @@
 	}
 
 	.failed .unit {
-		stroke: var(--ob-danger, var(--ca-danger));
+		stroke: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.failed .led {
-		fill: var(--ob-danger, var(--ca-danger));
+		fill: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	@keyframes ob-led {

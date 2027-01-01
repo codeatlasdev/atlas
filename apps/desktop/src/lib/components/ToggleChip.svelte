@@ -27,7 +27,7 @@
 		cursor: pointer;
 	}
 	.toggle.on {
-		background: var(--ca-surface-raised, var(--ca-bg-default));
+		background: var(--ca-surface-raised, var(--ca-surface-base));
 		color: var(--ca-text-primary);
 		border-color: var(--ca-text-secondary, var(--ca-text-primary));
 	}

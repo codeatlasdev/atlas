@@ -15,14 +15,12 @@
 	"mobile_crew_chat_attachments_over_mib": "Text returned or tabled in attachments",
 	"mobile_crew_chat_attachments_task_takes_at_most": "Text returned or tabled in attachments",
 	"mobile_crew_chat_choose_action_choose_option": "Text returned or tabled in choose_action",
-	"mobile_crew_chat_composer_attach": "Screen reader label of the attach button in the message bar",
 	"mobile_crew_chat_composer_hint": "Hint in the empty message field of a crewmate's chat",
 	"mobile_crew_chat_composer_hint_offline": "Hint in the message field while the phone cannot reach the crew server",
 	"mobile_crew_chat_composer_picker_failed": "Shown when the camera or photo library fails to open; source is the camera or the photo library",
 	"mobile_crew_chat_composer_send": "Screen reader label of the send button in the message bar",
 	"mobile_crew_chat_composer_source_camera": "The camera, named in the sentence that says it could not be opened",
 	"mobile_crew_chat_composer_source_library": "The photo library, named in the sentence that says it could not be opened i18n-distinct: pt-BR carries its article (a biblioteca de fotos) because it follows 'abrir' in a sentence; the sheet option is the bare noun.",
-	"mobile_crew_chat_composer_tasks_queued": "Under the message bar: tasks waiting; plural",
 	"mobile_crew_chat_composer_too_many": "Shown when the user tries to attach more images than a task takes",
 	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Text returned or tabled in crewmate_chat_screen",
 	"mobile_crew_chat_crewmate_chat_screen_history_shown": "Text returned or tabled in crewmate_chat_screen",
@@ -90,6 +88,5 @@
 	"mobile_crew_chat_trigger_github": "Automation offered by a crewmate: GitHub events of a repository",
 	"mobile_crew_chat_trigger_schedule": "Automation offered by a crewmate: a cron schedule",
 	"mobile_crew_chat_trigger_service": "Automation offered by a crewmate: a service state",
-	"mobile_crew_chat_trigger_webhook": "Automation offered by a crewmate: a webhook",
-	"mobile_crew_chat_working_row_working": "Text in working_row"
+	"mobile_crew_chat_trigger_webhook": "Automation offered by a crewmate: a webhook"
 }

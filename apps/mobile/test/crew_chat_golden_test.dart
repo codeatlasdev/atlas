@@ -10,6 +10,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 
 import 'support/golden_frame.dart';
 
+import 'support/fonts.dart';
+
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
 final _now = DateTime(2026, 10, 30, 14, 0, 0).millisecondsSinceEpoch;
@@ -384,6 +386,7 @@ class _TaskPairStub extends StatelessWidget {
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('chat: running task with 2 step groups and add_trigger card', (
     tester,
   ) async {

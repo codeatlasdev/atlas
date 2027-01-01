@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 // What a held call is named from: only what the call really holds; anything built from several stays itself.
 import { describe, expect, test } from "bun:test";
-import { actOf, allowedBy } from "./act.ts";
+import { actOf, allowedBy, besides } from "./act.ts";
 
 const run = (command: string) => actOf({ tool: "Bash", input: { command } });
 
@@ -88,6 +88,17 @@ describe("the act of a held call", () => {
 			kind: "other",
 			detail: expect.stringContaining('"title": "x"'),
 		});
+	});
+
+	test("a read is said by its file, whatever the engine calls the argument, and what else it asks stays in sight", () => {
+		for (const input of [
+			{ path: "/w/shop/note.txt", limit: 5 },
+			{ file_path: "/w/shop/note.txt", limit: 5 },
+		]) {
+			const act = actOf({ tool: "read", cwd: "/w/shop", input });
+			expect(act).toEqual({ kind: "read", path: "note.txt", full: "/w/shop/note.txt" });
+			expect(besides(act, input)).toEqual(["limit: 5"]);
+		}
 	});
 
 	test("the session rule says what the engine's own spelling lets through, no more and no less", () => {

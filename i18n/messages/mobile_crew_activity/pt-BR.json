@@ -196,6 +196,7 @@
 	"mobile_crew_activity_notice_compaction": "Conversa compactada",
 	"mobile_crew_activity_notice_dialog": "Uma pergunta do engine foi cancelada",
 	"mobile_crew_activity_notice_fallback": "Mudou para o modelo reserva {model}",
+	"mobile_crew_activity_notice_mode_next_turn": "O novo modo vale a partir da sua próxima mensagem",
 	"mobile_crew_activity_notice_restarted": "A sessão começou de novo",
 	"mobile_crew_activity_picture": "Imagem",
 	"mobile_crew_activity_picture_broken": "Não foi possível ler esta imagem",

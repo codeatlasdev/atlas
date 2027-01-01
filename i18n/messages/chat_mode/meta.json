@@ -7,6 +7,7 @@
 	"chat_mode_deny_about": "First contact with a chat: mode deny about",
 	"chat_mode_edits": "Permission mode",
 	"chat_mode_edits_about": "First contact with a chat: mode edits about",
+	"chat_mode_own": "Permission mode button of a chat when the engine follows rules of its own settings; {engine} is its name",
 	"chat_mode_plan": "Permission mode",
 	"chat_mode_plan_about": "First contact with a chat: mode plan about"
 }

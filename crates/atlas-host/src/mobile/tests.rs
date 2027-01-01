@@ -147,7 +147,7 @@ impl Phone {
     }
 
     /// Dial as a given identity (the same phone reconnecting).
-    async fn dial_as(info: &Value, key: iroh::SecretKey) -> Self {
+    pub(crate) async fn dial_as(info: &Value, key: iroh::SecretKey) -> Self {
         let builder = Endpoint::builder(iroh::endpoint::presets::Minimal).secret_key(key);
         let ep = super::loopback_only(builder).unwrap().bind().await.unwrap();
         assert_all_loopback(&ep.bound_sockets());
@@ -669,7 +669,6 @@ async fn agent_send_types_only_into_an_idle_or_done_agent() {
     assert!(text.matches("hello-agent").count() >= 2, "{text:?}");
     c.call("shutdown", json!({})).await.ok();
 }
-
 /// Contract with Settings → Integrations → Mobile: `apps/desktop/src/lib/__fixtures__/mobile-*.json` are
 /// this producer's output (random parts pinned), read by `settings/mobile.test.ts`, whose
 /// pairing URL the phone's `pair_url_test.dart` parses. `UPDATE_FIXTURES=1` rewrites them.
@@ -1574,7 +1573,10 @@ fn fake_desktop(socket: &Path, reply: Value) -> std::sync::Arc<parking_lot::Mute
 
 /// A project with one worktree in a hostd dir; returns (project id, worktree id, worktree path).
 #[cfg(unix)]
-async fn project_with_worktree(hostd: &Path, repo: &Path) -> (String, String, std::path::PathBuf) {
+pub(crate) async fn project_with_worktree(
+    hostd: &Path,
+    repo: &Path,
+) -> (String, String, std::path::PathBuf) {
     let git = |dir: &Path, args: &[&str]| {
         let o = std::process::Command::new("git")
             .arg("-C")

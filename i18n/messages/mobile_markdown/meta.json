@@ -1,4 +1,9 @@
 {
+	"mobile_markdown_callout_caution": "Title of a callout in an agent's answer, GitHub's [!CAUTION]",
+	"mobile_markdown_callout_important": "Title of a callout in an agent's answer, GitHub's [!IMPORTANT]",
+	"mobile_markdown_callout_note": "Title of a callout in an agent's answer, GitHub's [!NOTE]",
+	"mobile_markdown_callout_tip": "Title of a callout in an agent's answer, GitHub's [!TIP]",
+	"mobile_markdown_callout_warning": "Title of a callout in an agent's answer, GitHub's [!WARNING]",
 	"mobile_markdown_renderer_couldn_t_open": "Text in markdown_renderer",
 	"mobile_markdown_renderer_no_app_can_open": "Text returned or tabled in markdown_renderer",
 	"mobile_markdown_table_chart": "Text returned or tabled in markdown_table",

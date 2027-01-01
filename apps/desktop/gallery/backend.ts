@@ -34,6 +34,11 @@ function shrinks(saved: unknown, patch: unknown): boolean {
 	});
 }
 
+/** What a scene's answer throws when refusing is the point of the scene: the page gets `wire`, and it is no hole. */
+export class Refusal {
+	constructor(readonly wire: unknown) {}
+}
+
 export function installBackend(handlers: Record<string, unknown>, state: State, locale: string): Fake {
 	const fake: Fake = {
 		state,
@@ -72,6 +77,7 @@ export function installBackend(handlers: Record<string, unknown>, state: State, 
 				try {
 					if (typeof h === "function") answer = await h(args);
 				} catch (e) {
+					if (e instanceof Refusal) throw e.wire;
 					// A scene's answer that cannot answer is a hole in the scene, not a finding.
 					fake.unmocked.push(`${cmd} (${e instanceof Error ? e.message : e})`);
 					throw e;

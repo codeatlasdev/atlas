@@ -17,6 +17,7 @@ mod crew;
 mod crew_keeper;
 mod crew_upgrade;
 mod devenv;
+mod helpers_real;
 mod idle;
 mod keeper;
 mod keeper_faults;

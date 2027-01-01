@@ -196,6 +196,7 @@
 	"mobile_crew_activity_notice_compaction": "Conversation compacted",
 	"mobile_crew_activity_notice_dialog": "A question the engine asked was cancelled",
 	"mobile_crew_activity_notice_fallback": "Switched to the fallback model {model}",
+	"mobile_crew_activity_notice_mode_next_turn": "The new mode starts with your next message",
 	"mobile_crew_activity_notice_restarted": "The session started again",
 	"mobile_crew_activity_picture": "Picture",
 	"mobile_crew_activity_picture_broken": "This picture could not be read",

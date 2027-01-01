@@ -29,19 +29,14 @@ function defined(): Set<string> {
 	return set;
 }
 
-/** Files another change owns until it lands (#1360): their tokens are fixed in that change, not here. */
-const WAITING = ["lib/crew/profile/CrewmateProfile.svelte"];
-
-test("every kit token a crew screen reads without a fallback exists", () => {
+// Incident (maintainer, 2027-01-01): "Not granted" in Settings was 3.02:1 on its card. It read
+// `var(--ca-warning-main, #b45309)`: a fallback of a token nobody defines is one colour for every theme, so a fallback
+// excuses nothing here.
+test("every kit token a screen reads exists, also when the use has a fallback", () => {
 	const known = defined();
 	const missing: string[] = [];
-	for (const f of files(join(SRC, "lib"), /\.(css|svelte)$/)) {
-		const rel = relative(SRC, f);
-		if (WAITING.includes(rel)) continue;
-		// A token read as the fallback of another (`var(--ob-accent, var(--ca-accent))`) is a chain someone chose.
-		for (const m of readFileSync(f, "utf8").matchAll(/(?<!var\(--[a-z0-9-]+,\s?)var\((--ca-[a-z0-9-]+)\)/g)) {
-			if (!known.has(m[1])) missing.push(`${rel}: ${m[1]}`);
-		}
-	}
+	for (const f of files(SRC, /\.(css|svelte)$/))
+		for (const m of readFileSync(f, "utf8").matchAll(/var\(\s*(--ca-[a-z0-9-]+)/g))
+			if (!known.has(m[1])) missing.push(`${relative(SRC, f)}: ${m[1]}`);
 	expect([...new Set(missing)].sort()).toEqual([]);
 });

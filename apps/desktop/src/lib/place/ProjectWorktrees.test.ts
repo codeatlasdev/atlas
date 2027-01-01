@@ -70,3 +70,40 @@ test("removing the empty ones names only those git says hold nothing and nobody 
 	remove().click();
 	expect(sidebar.deleteIds).toEqual(["clean"]);
 });
+
+test("the latest worktrees show and the rest wait behind their number", async () => {
+	const ids = Array.from({ length: 9 }, (_, i) => `w${i}`);
+	const shop = { id: "shop", name: "shop", root: "/p/shop", parent: null };
+	store.projects = [
+		shop,
+		...ids.map((id) => ({
+			id,
+			name: id,
+			root: `/w/${id}`,
+			branch: `feat/${id}`,
+			parent: "shop",
+			running: true,
+		})),
+	];
+	ws.doc.worktrees = ids.map((id, i) => ({
+		id,
+		repoId: "shop",
+		path: `/w/${id}`,
+		name: id,
+		lastActivityAt: i,
+	}));
+	ws.doc.tabs = [];
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(ProjectWorktrees, { target, props: { project: shop } }));
+	done = () => (unmount(app), target.remove());
+	const more = () => [...target.querySelectorAll("button.fold")].at(0);
+	await until(() => (flushSync(), !!more()), "the list read");
+	expect(target.querySelectorAll("li")).toHaveLength(6);
+	expect(target.textContent).toContain("feat/w8");
+	expect(target.textContent).not.toContain("feat/w2");
+	expect(more().textContent.trim()).toBe("Show 3 more");
+	more().click();
+	flushSync();
+	expect(target.querySelectorAll("li")).toHaveLength(9);
+});

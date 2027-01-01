@@ -9,6 +9,7 @@
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { formatBytes } from "#lib/viewers/kind.ts";
+	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { Button } from "@codeatlasdev/ui";
 
@@ -16,20 +17,21 @@
 
 	/** `undefined`: not read yet; `null`: the server could not say. */
 	let budget = $state<MemoryBudget | null | undefined>(undefined);
+	let why = $state("");
 	$effect(() => {
 		if (online)
 			untrack(
 				() =>
 					void loadMemoryBudget(hostKey).then(
 						(b) => (budget = b),
-						() => (budget ??= null),
+						(e) => ((budget ??= null), (why = errText(e))),
 					),
 			);
 	});
 	/** Said from the start, so nothing under it moves when the answer arrives. */
 	const memory = $derived.by(() => {
 		if (budget === undefined) return m.crew_settings_browsers_row_checking();
-		if (budget === null) return m.crew_server_page_home_unread();
+		if (budget === null) return [m.crew_server_page_home_unread(), why].filter(Boolean).join(" · ");
 		const total = budget.mem_total === null ? null : formatBytes(budget.mem_total);
 		if (budget.caps_sum === 0)
 			return total === null

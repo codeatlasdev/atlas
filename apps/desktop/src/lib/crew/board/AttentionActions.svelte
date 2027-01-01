@@ -36,6 +36,8 @@
 
 	const values = $derived(inPlaceValues(entry, held));
 	const review = $derived(needsReview(entry, held));
+	/** A yes of any kind is among the answers. Without one, looking comes first: No is never where Yes was in the row above. */
+	const positive = $derived(values.some((v) => v !== "deny" && v !== "dismiss"));
 	let busy = $state<string | null>(null);
 
 	async function answer(value: string) {
@@ -65,6 +67,7 @@
 	</div>
 {:else if values.length > 0 || review}
 	<div class="actions" role="group" aria-label={m.crew_run_attention_actions({ name: entry.crewmateName })}>
+		{#if review && !positive}{@render look()}{/if}
 		{#each values as v, i (v)}
 			<Button
 				size="sm"
@@ -80,22 +83,17 @@
 				{/if}
 			</Button>
 		{/each}
-		{#if review}
-			<!-- Alone it is the row's one action and looks like one; beside the answers it is the quieter way. -->
-			<Button
-				size="sm"
-				variant={values.length ? "ghost" : "filled"}
-				disabled={busy !== null}
-				onclick={onopen}
-			>
-				<!-- What was asked is answered; only work to look at is reviewed. -->
-				{entry.kind === "question" || entry.kind === "card"
-					? m.place_answer()
-					: m.crew_run_attention_review()}
-			</Button>
-		{/if}
+		{#if review && positive}{@render look()}{/if}
 	</div>
 {/if}
+
+{#snippet look()}
+	<!-- Alone it is the row's one action and looks like one; beside the answers it is the quieter way. -->
+	<Button size="sm" variant={positive ? "ghost" : "filled"} disabled={busy !== null} onclick={onopen}>
+		<!-- What was asked is answered; only work to look at is reviewed. -->
+		{entry.kind === "question" || entry.kind === "card" ? m.place_answer() : m.crew_run_attention_review()}
+	</Button>
+{/snippet}
 
 <style>
 	.waiting {

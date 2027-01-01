@@ -104,6 +104,31 @@
       "core": false,
       "group": "agents",
       "name": "atlas_agent_send"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_channels"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_channel_read"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_channel_send"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_channel_create"
+    },
+    {
+      "core": false,
+      "group": "agents",
+      "name": "atlas_channel_leave"
     }
   ],
   "effective": {
@@ -293,6 +318,36 @@
         "granted": true,
         "group": "agents",
         "name": "atlas_agent_send"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_channels"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_channel_read"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_channel_send"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_channel_create"
+      },
+      {
+        "core": false,
+        "granted": true,
+        "group": "agents",
+        "name": "atlas_channel_leave"
       }
     ]
   },

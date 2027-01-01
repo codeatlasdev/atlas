@@ -317,7 +317,7 @@
 		border: 1px solid color-mix(in oklab, var(--ring) 22%, var(--ca-outline-subtle));
 		background:
 			radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--ring) 16%, transparent), transparent 60%),
-			color-mix(in oklab, var(--ca-text-primary) 4%, var(--ca-surface-raised, var(--ca-surface)));
+			color-mix(in oklab, var(--ca-text-primary) 4%, var(--ca-surface-raised));
 		box-shadow:
 			0 1px 0 color-mix(in oklab, white 6%, transparent) inset,
 			0 12px 32px -18px color-mix(in oklab, var(--ring) 45%, transparent);
@@ -356,8 +356,8 @@
 		height: 22px;
 		border-radius: 50%;
 		background: var(--ring);
-		color: var(--ca-text-on-brand, white);
-		box-shadow: 0 0 0 2px var(--ca-surface-raised, var(--ca-surface));
+		color: var(--ca-brand-contrast);
+		box-shadow: 0 0 0 2px var(--ca-surface-raised);
 		opacity: 0;
 		transform: scale(0.6);
 		transition:
@@ -580,7 +580,7 @@
 		font: inherit;
 		font-size: 14px;
 		font-weight: 600;
-		color: var(--ca-text-on-brand, white);
+		color: var(--ca-brand-contrast);
 		background: var(--ring);
 		box-shadow: 0 6px 18px -8px color-mix(in oklab, var(--ring) 80%, transparent);
 		cursor: default;

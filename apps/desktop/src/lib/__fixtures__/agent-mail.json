@@ -75,13 +75,34 @@
       "computer": "k51q",
       "cwd": "/work/shop-cli",
       "engine": "claude",
+      "item": "pane:a:claude",
       "kind": "agent",
       "name": "shop-cli/claude",
       "now": "Fixing the login test",
+      "project": "/work/shop-cli",
       "state": "idle",
       "tab": "pty-pane:a:claude",
       "worktree": "shop-cli",
       "you": false
     }
+  ],
+  "whys": [
+    "permission",
+    "more_power",
+    "members",
+    "draft",
+    "busy",
+    "ended",
+    "limit",
+    "repeat",
+    "quiet",
+    "away",
+    "paused",
+    "silent",
+    "taken",
+    "failed",
+    "cancelled",
+    "engine",
+    "unknown"
   ]
 }

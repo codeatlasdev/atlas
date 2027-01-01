@@ -8,6 +8,7 @@ use tokio::io::BufReader;
 
 use super::{Scope, line_scope, scope_here};
 use crate::protocol::{self, HostCmd, Request};
+use crate::pty::Out;
 use crate::server::{Hub, LongLine, read_line};
 
 /// Test hook: a pause right after the reply to a successful `pair`, which widens any window in which the phone
@@ -32,70 +33,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     let m = hub.mobile.clone();
 
     if m.device(&node).is_none() {
-        // A device with no pairing may preview an invite before it redeems it (the join sheet shows the server, the role
-        // and what it can do first), so it gets a few requests; anything that does not pair it ends the connection.
-        let mut asked = 0;
-        let (id, res, how) = loop {
-            if asked >= MAX_UNPAIRED_REQUESTS {
-                break (0, Err("not paired".into()), "pair");
-            }
-            let line = read_line(&mut lines, LongLine::Close)
-                .await
-                .unwrap_or_default();
-            let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-            let id = v["id"].as_u64().unwrap_or(0);
-            let a = &v["args"];
-            asked += 1;
-            let res: Result<Value, protocol::Failure> = match v["cmd"].as_str() {
-                Some("pair") if a["kind"].as_str() == Some(super::OWN) => {
-                    super::own::pair(&hub, &conn, &node, a).await
-                }
-                Some("pair") => m
-                    .pair(
-                        &node,
-                        a["code"].as_str().unwrap_or_default(),
-                        a["name"].as_str().unwrap_or("phone"),
-                        a["kind"].as_str(),
-                    )
-                    .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
-                    .map_err(Into::into),
-                Some("invite_preview") => {
-                    let r = crate::crew::members::invites::preview(
-                        &hub,
-                        &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
-                    );
-                    if r.is_ok() {
-                        let _ = tx.force(protocol::reply_failure(id, r));
-                        continue;
-                    }
-                    r
-                }
-                Some("invite_redeem") => crate::crew::members::invites::redeem(
-                    &hub,
-                    &node,
-                    crate::crew::members::invites::Join {
-                        token: &m.invite_secret(&node, a["invite"].as_str().unwrap_or_default()),
-                        name: a["name"].as_str().unwrap_or_default(),
-                        device: a["device"].as_str().unwrap_or_default(),
-                        kind: a["kind"].as_str(),
-                        github: a["github"].as_str(),
-                    },
-                )
-                .await
-                .map(|mut d| {
-                    m.spend_invite_code(a["invite"].as_str().unwrap_or_default());
-                    d["hostname"] = json!(crate::server::hostname());
-                    d
-                }),
-                _ => Err("not paired".into()),
-            };
-            let how = if v["cmd"] == "invite_redeem" {
-                "invite_redeem"
-            } else {
-                "pair"
-            };
-            break (id, res, how);
-        };
+        let (id, res, how) = join(&hub, &conn, &node, &mut lines, &tx).await;
         let res_ok = res.is_ok();
         if !res_ok {
             let _ = tx.force(protocol::reply_failure(id, res));
@@ -148,6 +86,11 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 // The phone's own queue is full: it is not reading. Stop draining `push`, so
                 // that fills to its cap too and the pty drops this phone (`pty_dropped`; the
                 // phone reattaches with replay) instead of hostd buffering for it.
+                let line = if dev.scopes.contains(&Scope::Approve) {
+                    line
+                } else {
+                    super::chats::hide_in_line(line)
+                };
                 while tx.send(line.clone()).is_err() {
                     if tx.is_closed() {
                         return;
@@ -184,7 +127,10 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 // role refuses nothing).
                 let refusal = crate::crew::members::authorize(&hub, conn_id, &req.cmd)
                     .err()
-                    .unwrap_or_else(|| e.to_string().into());
+                    .unwrap_or_else(|| match req.cmd {
+                        HostCmd::Chat(_) => super::chats::refused(e),
+                        _ => e.to_string().into(),
+                    });
                 let _ = tx.force(protocol::reply_failure(id, Err(refusal)));
                 continue;
             }
@@ -237,10 +183,40 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 _ => {}
             }
         }
-        match req.cmd {
+        let mut cmd = req.cmd;
+        // The chats here are the owner's: a member of a crew server reaches none, whatever their role.
+        if dev.member.is_some() {
+            if matches!(cmd, HostCmd::Chat(_) | HostCmd::PaneFilePut { .. }) {
+                let _ = tx.force(protocol::reply_failure(
+                    id,
+                    Err(super::chats::refused("member")),
+                ));
+                continue;
+            }
+            if let HostCmd::AgentsOverview { chats, .. } = &mut cmd {
+                *chats = false;
+            }
+        }
+        match cmd {
+            // A phone is told its own scopes, so a view-only one shows no dead buttons.
+            HostCmd::Info {} => {
+                let mut info = hub.info();
+                info["scopes"] = json!(dev.scopes);
+                let _ = tx.force(protocol::reply(id, Ok(info)));
+            }
+            HostCmd::Chat(chat) if !dev.scopes.contains(&Scope::Approve) => {
+                let (hub, tx) = (hub.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let mut reply = crate::chat::handle_conn(&hub, chat, conn_id).await;
+                    if let Ok(v) = &mut reply {
+                        super::chats::hide_inputs(v);
+                    }
+                    let _ = tx.force(protocol::reply_failure(id, reply));
+                });
+            }
             // Answered here and not by `server::answer_for`, so its member is asked about here too.
             HostCmd::PtyAttach { .. }
-                if let Err(f) = crate::crew::members::authorize(&hub, conn_id, &req.cmd) =>
+                if let Err(f) = crate::crew::members::authorize(&hub, conn_id, &cmd) =>
             {
                 let _ = tx.force(protocol::reply_failure(id, Err(f)));
             }
@@ -257,7 +233,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 let _ = tx.force(protocol::reply(id, res));
             }
             HostCmd::AgentSend { .. } if raw["args"]["command_id"].is_string() => {
-                super::sends::spawn(&hub, &node, req.cmd, conn_id, id, &tx, line);
+                super::sends::spawn(&hub, &node, cmd, conn_id, id, &tx, line);
             }
             cmd => {
                 tokio::spawn(crate::care::daemon::answer_guarded(
@@ -282,6 +258,79 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     drop(tx);
     let _ = writer.await;
     conn.close(0u32.into(), b"bye");
+}
+
+/// What a connection that is not paired asks until one request pairs it or ends it: `(id, reply, how)`. A device with no
+/// pairing may preview an invite before it redeems it (the join sheet shows the server, the role and what it can do
+/// first), so it gets a few requests; anything that does not pair it ends the connection.
+async fn join(
+    hub: &Arc<Hub>,
+    conn: &Connection,
+    node: &str,
+    lines: &mut BufReader<iroh::endpoint::RecvStream>,
+    tx: &Out,
+) -> (u64, Result<Value, protocol::Failure>, &'static str) {
+    let m = &hub.mobile;
+    let mut asked = 0;
+    loop {
+        if asked >= MAX_UNPAIRED_REQUESTS {
+            break (0, Err("not paired".into()), "pair");
+        }
+        let line = read_line(lines, LongLine::Close).await.unwrap_or_default();
+        let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        let id = v["id"].as_u64().unwrap_or(0);
+        let a = &v["args"];
+        asked += 1;
+        let res: Result<Value, protocol::Failure> = match v["cmd"].as_str() {
+            Some("pair") if a["kind"].as_str() == Some(super::OWN) => {
+                super::own::pair(hub, conn, node, a).await
+            }
+            Some("pair") => m
+                .pair(
+                    node,
+                    a["code"].as_str().unwrap_or_default(),
+                    a["name"].as_str().unwrap_or("phone"),
+                    a["kind"].as_str(),
+                )
+                .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
+                .map_err(Into::into),
+            Some("invite_preview") => {
+                let r = crate::crew::members::invites::preview(
+                    hub,
+                    &m.invite_secret(node, a["invite"].as_str().unwrap_or_default()),
+                );
+                if r.is_ok() {
+                    let _ = tx.force(protocol::reply_failure(id, r));
+                    continue;
+                }
+                r
+            }
+            Some("invite_redeem") => crate::crew::members::invites::redeem(
+                hub,
+                node,
+                crate::crew::members::invites::Join {
+                    token: &m.invite_secret(node, a["invite"].as_str().unwrap_or_default()),
+                    name: a["name"].as_str().unwrap_or_default(),
+                    device: a["device"].as_str().unwrap_or_default(),
+                    kind: a["kind"].as_str(),
+                    github: a["github"].as_str(),
+                },
+            )
+            .await
+            .map(|mut d| {
+                m.spend_invite_code(a["invite"].as_str().unwrap_or_default());
+                d["hostname"] = json!(crate::server::hostname());
+                d
+            }),
+            _ => Err("not paired".into()),
+        };
+        let how = if v["cmd"] == "invite_redeem" {
+            "invite_redeem"
+        } else {
+            "pair"
+        };
+        break (id, res, how);
+    }
 }
 
 /// Answers here, and says so, a `ping` (proof of life for a phone that heard nothing for a moment: nothing to read,

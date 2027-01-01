@@ -1,4 +1,5 @@
 /** Pure mapping from the terminal host's state to the facts the LSP status reducer reads. */
+import { unknownCommand } from "#lib/hostText.ts";
 import type { HostFacts } from "#lib/lsp/status.ts";
 
 /** The fields of the host store this mapping reads (the store has more). */
@@ -24,12 +25,11 @@ export function hostFacts(h: HostLike): Required<HostFacts> {
 }
 
 /**
- * An old `atlas hostd` rejects `lsp_*` with serde's `unknown variant` (it predates the commands).
- * That is the one reliable sign the host is too old even before its caps were reconciled.
+ * An old `atlas hostd` does not have the `lsp_*` commands: the one reliable sign the host is too old even before its
+ * caps were reconciled.
  */
 export function isHostTooOld(err: unknown): boolean {
-	const text = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-	return /unknown variant `lsp_\w+`/.test(text);
+	return unknownCommand(err).startsWith("lsp_");
 }
 
 /** The `lsp_open` request body (field names are the Rust side's, see `HostCmd::LspOpen`). */

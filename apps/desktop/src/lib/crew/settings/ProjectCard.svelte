@@ -129,7 +129,7 @@
 					placeholder={m.crew_recruit_placeholder_project()}
 					bind:value={typed}
 				/>
-				<Button size="sm" type="submit" disabled={busy !== null || !typed.trim()}>
+				<Button variant="outlined" size="sm" type="submit" disabled={busy !== null || !typed.trim()}>
 					{busy === "link" ? m.crew_settings_project_linking() : m.crew_settings_project_link()}
 				</Button>
 			</form>

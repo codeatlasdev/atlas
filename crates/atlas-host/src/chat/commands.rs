@@ -9,13 +9,15 @@ use serde_json::{Map, Value, json};
 use super::adapter::{self, Adapter, AdapterRef};
 use super::driver::{BYPASS, MANUAL, Message, Setting, uuid};
 use super::error::{self, fail};
+use super::opening;
 use super::pictures;
 use super::record::{self, Record, SendState, Unreadable};
 use super::session::{Bins, Chat, Inner, STOP_GRACE};
-use super::terminal::{release, take_back};
+use super::terminal::release;
 use super::trust;
 use super::{
-    Answer, Cmd, QueueOp, aside, feed, handoff, lifecycle, menu, models, sessions, upload,
+    Answer, Cmd, QueueOp, aside, crewmate, delegate, feed, handoff, lifecycle, menu, midway,
+    models, profile, sessions, upload,
 };
 use crate::server::Hub;
 use atlas_core::progress::Failure;
@@ -49,7 +51,7 @@ pub(super) fn home(hub: &Hub) -> PathBuf {
     })
 }
 
-fn adapter_of(hub: &Hub, agent: &str) -> Result<AdapterRef, Failure> {
+pub(super) fn adapter_of(hub: &Hub, agent: &str) -> Result<AdapterRef, Failure> {
     adapter::of(&home(hub), agent).ok_or_else(|| {
         fail(
             error::UNKNOWN_ENGINE,
@@ -87,11 +89,18 @@ async fn picture(hub: &Arc<Hub>, conversation: &str, hash: String, thumb: bool) 
 }
 
 /// `f` on a thread that may block, so no other connection waits for it.
-async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+pub(super) async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     match tokio::task::spawn_blocking(f).await {
         Ok(done) => done,
         Err(e) => std::panic::resume_unwind(e.into_panic()),
     }
+}
+
+/// Refused for an engine that has no chat here or is not installed.
+pub(super) fn startable(hub: &Hub, agent: &str) -> Result<(), Failure> {
+    adapter_of(hub, agent)?;
+    bins(hub)(agent).map_err(|why| error::missing(agent, &why))?;
+    Ok(())
 }
 
 /// The chat of `conversation`, read from its record the first time.
@@ -128,28 +137,18 @@ pub(super) fn summary(record: &Record) -> Value {
     v
 }
 
-fn view(inner: &Inner) -> Value {
-    let mut v = summary(&inner.record);
-    v["capabilities"] = json!(inner.adapter.capabilities());
-    v["options"] = inner.options_value();
-    v["queue"] = inner.queue_value();
-    v["draft"] = json!(inner.record.draft);
-    v["asides"] = aside::view(inner);
-    v["asks"] = inner
-        .asks
-        .iter()
-        .map(|(id, a)| {
-            let mut card = a.show.clone();
-            card["id"] = id.clone().into();
-            card["tool"] = a.tool.clone().into();
-            card["kind"] = if a.question { "question" } else { "approval" }.into();
-            card
-        })
-        .collect();
-    v
-}
+/// The most pictures of one message (`info.limits.files`).
+pub(crate) const IMAGES_MAX: usize = 8;
 
-fn check_message(client_id: &str, text: &str, images: usize) -> Result<(), Failure> {
+pub(super) fn check_message(client_id: &str, text: &str, images: usize) -> Result<(), Failure> {
+    if images > IMAGES_MAX {
+        return Err(fail(
+            error::BAD_UPLOAD,
+            json!({ "max_files": IMAGES_MAX }),
+            "atlas chat send <conversation> <text> --image <file>",
+            format!("a message takes {IMAGES_MAX} pictures at most"),
+        ));
+    }
     if client_id.is_empty() || (text.trim().is_empty() && images == 0) {
         return Err(fail(
             error::EMPTY,
@@ -182,8 +181,24 @@ fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
     })
 }
 
-fn since(hub: &Arc<Hub>, conversation: &str, r#gen: u64, seq: u64) -> Answered {
-    Ok(chat(hub, conversation)?.inner.lock().feed.since(r#gen, seq))
+/// The most of a paged `chat_since` reply's events, in bytes: a phone drops a line over 1 MiB.
+const PAGE_BYTES: usize = 600 * 1024;
+
+fn since(
+    hub: &Arc<Hub>,
+    conversation: &str,
+    r#gen: u64,
+    seq: u64,
+    page: Option<(Option<u64>, Option<usize>)>,
+) -> Answered {
+    let chat = chat(hub, conversation)?;
+    let inner = chat.inner.lock();
+    let page = page.map(|(before, limit)| feed::Page {
+        before,
+        limit: limit.unwrap_or(usize::MAX).max(1),
+        bytes: PAGE_BYTES,
+    });
+    Ok(inner.feed.since(r#gen, seq, page))
 }
 
 fn frames(hub: &Arc<Hub>, conversation: &str) -> Answered {
@@ -211,18 +226,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             agent,
         } => menu::answer(hub, conversation.as_deref(), agent),
-        Cmd::ChatOpen {
-            conversation,
-            agent,
-            cwd,
-            session_id,
-            peek,
-        } => {
-            // Bringing a session in reads a whole file and writes the thread.
-            let (hub, origin) = (hub.clone(), origin.to_string());
-            off_runtime(move || open(&hub, conversation, agent, cwd, session_id, peek, &origin))
-                .await
-        }
+        cmd @ Cmd::ChatOpen { .. } => opening::command(hub, cmd, origin).await,
         Cmd::ChatTrust {
             dir,
             agent,
@@ -241,15 +245,18 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             text,
             images,
         } => steer(hub, &conversation, client_id, text, images),
-        Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
-        Cmd::ChatStop { conversation } => stop(hub, &conversation, origin),
-        Cmd::ChatAside {
+        Cmd::ChatTell {
             conversation,
-            id,
-            question,
-            after,
-        } => aside::ask(hub, &conversation, id, &question, after.as_deref()),
-        Cmd::ChatAsideStop { conversation, id } => aside::stop(hub, &conversation, &id),
+            client_id,
+            helper,
+            text,
+        } => midway::tell(hub, &conversation, [client_id, helper, text]).await,
+        Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
+        Cmd::ChatStop { conversation } => {
+            let stopped = stop(hub, &conversation, origin)?;
+            delegate::stop_helpers(hub, &conversation, origin);
+            Ok(stopped)
+        }
         Cmd::ChatAnswer {
             conversation,
             ask,
@@ -261,35 +268,36 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             effort,
             mode,
         } => options(hub, &conversation, model, effort, mode),
-        Cmd::ChatModels { refresh } => Ok(models::list(hub, refresh, &*bins(hub))),
+        Cmd::ChatModels { refresh, cwd } => {
+            let hub = hub.clone();
+            off_runtime(move || Ok(models::list(&hub, refresh, cwd.as_deref(), &*bins(&hub)))).await
+        }
         Cmd::ChatSwitch {
             conversation,
             agent,
             model,
             dry_run,
         } => switch(hub, &conversation, &agent, model, dry_run).await,
-        Cmd::ChatDraft {
-            conversation,
-            text,
-            images,
-        } => upload::draft(hub, &conversation, text, images),
         Cmd::ChatSince {
             conversation,
             r#gen,
             seq,
-        } => since(hub, &conversation, r#gen, seq),
-        Cmd::ChatPicture {
-            conversation,
-            hash,
-            thumb,
-        } => picture(hub, &conversation, hash, thumb).await,
-        Cmd::ChatPicturePut {
-            conversation,
-            upload,
-            seq,
-            data,
-            last,
-        } => upload::put(hub, &conversation, &upload, seq, &data, last),
+            before,
+            limit,
+        } => {
+            let paged = before.is_some() || limit.is_some() || origin.starts_with("phone:");
+            let page = paged.then_some((before, limit));
+            since(hub, &conversation, r#gen, seq, page)
+        }
+        cmd @ (Cmd::ChatAside { .. }
+        | Cmd::ChatAsideStop { .. }
+        | Cmd::ChatDraft { .. }
+        | Cmd::ChatFilePut { .. }
+        | Cmd::ChatDelegate { .. }
+        | Cmd::ChatProfile { .. }
+        | Cmd::ChatToCrewmate { .. }
+        | Cmd::ChatPicture { .. }
+        | Cmd::ChatPicturePut { .. }) => keeping(hub, cmd, origin).await,
         Cmd::ChatDebug { conversation } => frames(hub, &conversation),
         Cmd::ChatRelease {
             conversation,
@@ -302,118 +310,70 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
     }
 }
 
-fn open(
-    hub: &Arc<Hub>,
-    conversation: Option<String>,
-    agent: Option<String>,
-    cwd: Option<PathBuf>,
-    session_id: Option<String>,
-    peek: bool,
-    origin: &str,
-) -> Answered {
-    let conversation = match conversation {
-        Some(id) => id,
-        None => create(hub, agent, cwd, session_id, origin)?,
-    };
-    let chat = chat(hub, &conversation)?;
-    chat.with(hub, |inner, cx, _| {
-        if !peek {
-            // The person stays: a release still waiting for the turn is over.
-            if std::mem::take(&mut inner.releasing) {
-                cx.chat.ended.send_modify(|n| *n += 1);
-            }
-            take_back(cx.hub, inner)?;
+/// [`run`] for what a chat keeps beside its thread: side questions, the draft, pictures, files, its profile and what it becomes.
+async fn keeping(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
+    match cmd {
+        Cmd::ChatAside {
+            conversation,
+            id,
+            question,
+            after,
+        } => aside::ask(hub, &conversation, id, &question, after.as_deref()),
+        Cmd::ChatAsideStop { conversation, id } => aside::stop(hub, &conversation, &id),
+        Cmd::ChatDraft {
+            conversation,
+            text,
+            images,
+        } => upload::draft(hub, &conversation, text, images),
+        Cmd::ChatFilePut {
+            conversation,
+            upload,
+            seq,
+            data,
+            last,
+            name,
+        } => upload::put_file(hub, &conversation, &upload, seq, &data, last, &name),
+        Cmd::ChatDelegate { .. } => Err(fail(
+            error::FORBIDDEN,
+            json!({}),
+            "atlas agent start <engine> <task>",
+            "a helper is started by a client's own request",
+        )),
+        Cmd::ChatProfile {
+            conversation,
+            name,
+            look,
+            instructions,
+        } => profile::set(hub, &conversation, name, look, instructions),
+        Cmd::ChatToCrewmate {
+            conversation,
+            name,
+            role,
+            look,
+            group,
+        } => {
+            let ask = crewmate::Request {
+                name,
+                role,
+                look,
+                group,
+            };
+            crewmate::make(hub, &conversation, ask, origin)
         }
-        Ok(view(inner))
-    })
-}
-
-fn create(
-    hub: &Hub,
-    agent: Option<String>,
-    cwd: Option<PathBuf>,
-    session_id: Option<String>,
-    origin: &str,
-) -> Result<String, Failure> {
-    let agent = agent.unwrap_or_default();
-    let adapter = adapter_of(hub, &agent)?;
-    // It ends up in a command line.
-    if session_id.as_ref().is_some_and(|s| {
-        s.is_empty()
-            || !s
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-            || s.starts_with('-')
-    }) {
-        return Err(fail(
-            error::BAD_SESSION,
-            json!({}),
-            "atlas chat open --agent <agent> --cwd <folder>",
-            "that is no session id",
-        ));
+        Cmd::ChatPicture {
+            conversation,
+            hash,
+            thumb,
+        } => picture(hub, &conversation, hash, thumb).await,
+        Cmd::ChatPicturePut {
+            conversation,
+            upload,
+            seq,
+            data,
+            last,
+        } => upload::put(hub, &conversation, &upload, seq, &data, last),
+        _ => unreachable!("`run` sends only these here"),
     }
-    // Where the session began is where its engine finds it again, whatever folder the client is in.
-    let began = session_id
-        .as_deref()
-        .and_then(|id| handoff::session_file(&home(hub), &agent, id))
-        .and_then(|file| sessions::head(&file))
-        .map(|head| head.cwd)
-        .filter(|cwd| cwd.is_absolute() && cwd.is_dir());
-    let cwd = began.or(cwd).unwrap_or_default();
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err(fail(
-            error::BAD_FOLDER,
-            json!({ "cwd": cwd }),
-            "atlas chat open --agent <agent> --cwd <folder>",
-            "the folder of a chat must exist",
-        ));
-    }
-    if let Some(session) = &session_id
-        && let Some(found) = record::all(&hub.dir)
-            .into_iter()
-            .find(|r| r.agent == agent && r.session_id.as_deref() == Some(session))
-    {
-        return Ok(found.conversation);
-    }
-    if record::full(&hub.dir) {
-        return Err(fail(
-            error::TOO_MANY,
-            json!({}),
-            "atlas chat delete <conversation>",
-            "this host holds as many chats as it keeps: delete one first",
-        ));
-    }
-    let resumable = session_id.is_some();
-    // A new chat goes on with what the person last chose for this engine, whatever the project.
-    let mut before = record::all(&hub.dir);
-    before.retain(|r| r.agent == agent);
-    before.sort_unstable_by_key(|r| std::cmp::Reverse(r.updated_ms));
-    // Each by itself: a chat an agent opened chose nothing.
-    let last = |of: fn(&Record) -> &Option<String>| before.iter().find_map(|r| of(r).clone());
-    let record = Record {
-        model: last(|r| &r.model),
-        effort: last(|r| &r.effort),
-        // The mode is a person's word: an agent does not open a chat that is let do more than it is.
-        mode: last(|r| &r.mode).filter(|_| !origin.starts_with("agent:")),
-        conversation: crate::paths::new_id(),
-        agent,
-        cwd,
-        session_id: session_id.or_else(|| adapter.mints_session().then(uuid)),
-        resumable,
-        // A session from elsewhere is read in as if a terminal had had it.
-        released: resumable,
-        updated_ms: feed::now().as_millis() as u64,
-        ..Record::default()
-    };
-    record::save(&hub.dir, &record).map_err(|e| {
-        fail(
-            error::STORE,
-            json!({}),
-            "atlas doctor",
-            format!("cannot keep the chat: {e}"),
-        )
-    })?;
-    Ok(record.conversation)
 }
 
 /// The next step never closes a person's shell: there only the agent is quit, and the chat opened again.
@@ -777,6 +737,9 @@ fn options(
         }
         if inner.bypasses() {
             inner.allow_waiting(cx.hub, out);
+        }
+        if inner.record.running.is_some() && inner.held_otherwise() {
+            inner.say(cx.hub, "mode_next_turn", &[], Map::new());
         }
         Ok(json!({"options": inner.options_value(), "capabilities": inner.adapter.capabilities()}))
     })

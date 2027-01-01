@@ -17,6 +17,7 @@ pub(crate) const RELEASE_CANCELLED: &str = "chat.release_cancelled";
 pub(crate) const UNSUPPORTED: &str = "chat.unsupported";
 pub(crate) const ASK_GONE: &str = "chat.ask_gone";
 pub(crate) const NOT_QUEUED: &str = "chat.not_queued";
+pub(crate) const HELPER_GONE: &str = "chat.helper_gone";
 pub(crate) const EMPTY: &str = "chat.empty_message";
 pub(crate) const STORE: &str = "chat.store_failed";
 pub(crate) const RECORD_NEWER: &str = "chat.record_newer";
@@ -28,6 +29,10 @@ pub(crate) const MODELS_FAILED: &str = "chat.models_failed";
 pub(crate) const FORBIDDEN: &str = "chat.forbidden";
 pub(crate) const BAD_ANSWER: &str = "chat.bad_answer";
 pub(crate) const BAD_UPLOAD: &str = "chat.bad_upload";
+pub(crate) const BAD_PROFILE: &str = "chat.bad_profile";
+pub(crate) const BAD_FILE: &str = "chat.bad_file";
+pub(crate) const HELPER_LIMIT: &str = "chat.helper_limit";
+pub(crate) const NO_CREW: &str = "chat.crew_off";
 pub(crate) const NOT_TRUSTED: &str = "chat.folder_not_trusted";
 
 pub(crate) fn fail(code: &'static str, args: Value, next: &str, why: impl Into<String>) -> Failure {
@@ -71,6 +76,15 @@ pub(crate) fn unsupported(agent: &str, what: &str) -> Failure {
     )
 }
 
+pub(crate) fn helper_gone(conversation: &str) -> Failure {
+    fail(
+        HELPER_GONE,
+        json!({ "conversation": conversation }),
+        &format!("atlas chat send {conversation} <text>"),
+        "that helper is not running: ask the main agent to pass it on",
+    )
+}
+
 pub(crate) fn missing(agent: &str, why: &str) -> Failure {
     let install = atlas_core::agents::get(agent)
         .map(|a| a.install.as_str())
@@ -100,6 +114,7 @@ pub(crate) fn samples() -> Vec<Coded> {
         UNSUPPORTED,
         ASK_GONE,
         NOT_QUEUED,
+        HELPER_GONE,
         EMPTY,
         STORE,
         FORBIDDEN,
@@ -111,6 +126,10 @@ pub(crate) fn samples() -> Vec<Coded> {
         UPGRADING,
         BAD_ANSWER,
         BAD_UPLOAD,
+        BAD_PROFILE,
+        BAD_FILE,
+        HELPER_LIMIT,
+        NO_CREW,
     ]
     .map(|code| {
         let args = json!({"agent": "codex", "root": "/work/shop"});

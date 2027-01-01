@@ -5,7 +5,7 @@
 //! working in keeps the keyboard focus. Only `NSPanel` honours that style bit, so the window's class is swapped for
 //! a runtime subclass of `NSPanel` (`object_setClass`, the technique tauri-nspanel uses; `NSPanel` adds no instance
 //! variables to `NSWindow`, which [`layout_allows_swap`] checks before it swaps). The subclass answers
-//! `canBecomeKeyWindow` from a flag: false while the dock is the idle pill (it can never take the key from another app), true while the composer is
+//! `canBecomeKeyWindow` from a flag: false while only the dock's bar is up (it can never take the key from another app), true while a popover is
 //! open (the input must receive keys).
 //!
 //! What the panel is: floating level above ordinary windows and (via `fullScreenAuxiliary`) over fullscreen apps,
@@ -19,7 +19,7 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::sel;
 use objc2_app_kit::{NSWindowCollectionBehavior, NSWindowStyleMask};
 
-/// Whether the panel may become the key window (the composer is open).
+/// Whether the panel may become the key window (a popover is open).
 static KEY_ALLOWED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_key_allowed(on: bool) {
@@ -67,6 +67,55 @@ pub fn layout_allows_swap(
     subclass: usize,
 ) -> bool {
     panel == window_base && subclass == panel && object >= subclass
+}
+
+/// Let the dock's page hear the pointer while Atlas is not the app in front: a WebKit view only tracks it in the key
+/// window, which the bar never is, so names on hover and the tucked bar would be dead. `view` is the `WKWebView*`.
+pub fn track_hover(view: *mut std::ffi::c_void) {
+    use objc2::rc::{Allocated, Retained};
+    use objc2_foundation::NSRect;
+    /// `NSTrackingMouseEnteredAndExited | MouseMoved | ActiveAlways | InVisibleRect`.
+    const OPTIONS: usize = 0x01 | 0x02 | 0x80 | 0x200;
+    let Some(class) = AnyClass::get(c"NSTrackingArea") else {
+        return;
+    };
+    // SAFETY: `view` is Tauri's live WKWebView (an NSView and the responder of these events), main thread; the view
+    // keeps the area and `InVisibleRect` makes the rectangle follow it.
+    unsafe {
+        let Some(view) = view.cast::<AnyObject>().as_ref() else {
+            return;
+        };
+        let area: Allocated<AnyObject> = objc2::msg_send![class, alloc];
+        let area: Retained<AnyObject> = objc2::msg_send![
+            area,
+            initWithRect: NSRect::ZERO,
+            options: OPTIONS,
+            owner: view,
+            userInfo: None::<&AnyObject>,
+        ];
+        let _: () = objc2::msg_send![view, addTrackingArea: &*area];
+    }
+}
+
+/// Move and size the window `ns` in one step. `(x, y, w, h)` in points from the top-left of the primary display, as
+/// Tauri counts them; AppKit counts from the bottom-left. Main thread.
+pub fn set_frame(ns: *mut std::ffi::c_void, (x, y, w, h): (f64, f64, f64, f64)) {
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let (Some(screen), w_) = (AnyClass::get(c"NSScreen"), ns.cast::<AnyObject>()) else {
+        return;
+    };
+    // SAFETY: Tauri's live NSWindow on the main thread; `+screens` is never nil and its first is the primary display.
+    unsafe {
+        let Some(win) = w_.as_ref() else { return };
+        let screens: *mut AnyObject = objc2::msg_send![screen, screens];
+        let primary: *mut AnyObject = objc2::msg_send![screens, firstObject];
+        let Some(primary) = primary.as_ref() else {
+            return;
+        };
+        let of: NSRect = objc2::msg_send![primary, frame];
+        let frame = NSRect::new(NSPoint::new(x, of.size.height - y - h), NSSize::new(w, h));
+        let _: () = objc2::msg_send![win, setFrame: frame, display: true];
+    }
 }
 
 /// Turn the Tauri window `ns` (an `NSWindow*`) into the dock panel. Main thread (called from `build`).
@@ -150,7 +199,7 @@ pub fn ensure_nonactivating(ns: *mut std::ffi::c_void) -> bool {
     a.safe()
 }
 
-/// Make the (non-activating) panel the key window so the composer input receives keys, without activating the app.
+/// Make the (non-activating) panel the key window so a message box receives keys, without activating the app.
 /// Only the user's app calls this (`dock::dock_keys` is a no-op wall in agent mode, see the guard test).
 pub fn make_key(win: &tauri::Window) {
     let Ok(ns) = win.ns_window() else { return };
@@ -160,9 +209,9 @@ pub fn make_key(win: &tauri::Window) {
     }
 }
 
-/// The capture overlay needs Esc and Space like the composer needs typing: while it is up, key status is allowed and
+/// The capture overlay needs Esc and Space like a popover needs typing: while it is up, key status is allowed and
 /// the given window becomes key (still without activating the app). Closing it revokes both. The dock keeps its own
-/// say: the composer re-enables the flag when it opens.
+/// say: a popover re-enables the flag when it opens.
 pub fn overlay_keys(win: Option<&tauri::Window>) {
     // An agent instance never takes key status (it would steal the user's keyboard): the wall is here, in the one
     // place every capture window asks, not at each caller.

@@ -22,7 +22,7 @@
 	"native_capture_clipboard_text": {
 		"description": "Error when copying recognised text."
 	},
-	"native_capture_dock_summon": "Name of the agent dock's summon action (the key that opens its composer) inside the sentence Settings shows when a capture key equals a dock key. Same action as the dock's Settings row.",
+	"native_capture_dock_summon": "Name of the agent dock's summon action (the key that opens the last agent's chat) inside the sentence Settings shows when a capture key equals a dock key. Same action as the dock's Settings row.",
 	"native_capture_dock_toggle": "Name of the agent dock's hide or show action inside the sentence Settings shows when a capture key equals a dock key. Same action as the dock's Settings row.",
 	"native_capture_dock_unavailable": {
 		"description": "Error when sending a capture to an agent."

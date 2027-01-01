@@ -61,6 +61,8 @@
 	"crew_news_nothing_you_typed_is_lost_when_you_look_try": "Digite uma nota num cartão de aprovação, abra o quadro e volte.",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_title": "Uma conversa por issue, pull request ou chat",
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Abra as configurações de um crewmate, escolha Uma conversa por issue ou chat em Conversa e peça a ele duas issues diferentes: cada uma mantém a própria conversa.",
+	"crew_news_one_way_to_talk_title": "Um só jeito de conversar",
+	"crew_news_one_way_to_talk_try": "Abra Novo crewmate e responda às perguntas com A, B, C ou D.",
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_title": "Pessoas de fora do crew conversam com um crewmate por um app, cada uma com a própria identidade",
 	"crew_news_people_outside_the_crew_talk_to_a_crewmate_try": "Nas configurações do Crew, ligue o endpoint AG-UI e crie um token **Para usuários finais**; chame duas vezes com dois ids `end_user` diferentes: cada pessoa ganha uma conversa própria, e o time vê \"<nome> (via <nome do token>)\" na tarefa.",
 	"crew_news_people_with_a_role_on_one_server_title": "Pessoas com um papel em um servidor",

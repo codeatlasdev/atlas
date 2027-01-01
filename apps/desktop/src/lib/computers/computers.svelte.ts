@@ -10,6 +10,8 @@ class Computers {
 	/** The first read is done: before it, nothing says "only this computer". */
 	ready = $state(false);
 	error = $state<string>();
+	/** The read was refused because the terminal host still running is older than the app. */
+	hostOld = $state(false);
 	requests = $state<AccessRequest[]>([]);
 	/** What was chosen before, per project. */
 	remembered = $state<Remembered>();

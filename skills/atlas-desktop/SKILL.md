@@ -107,4 +107,4 @@ These require the app UI or another tool:
 
 - Accept approval prompts that an agent in `manual` mode raised (⌘-click in the app).
 - Operate the native Design Mode (use the app to capture UI elements).
-- Control the right sidebar or Settings (use ⌘⌥B / ⌘,).
+- Control Settings (use ⌘,).

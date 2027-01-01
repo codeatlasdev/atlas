@@ -60,11 +60,15 @@ atlas dev stop           stop everything gracefully
 
 **Agent.** A coding agent CLI (omp, Claude Code, Codex) running in a worktree terminal. Hooks report its state to the app: working, waiting for you, done.
 
-**Dock.** A side or bottom region around the panes: the left dock holds the explorer, search and source control; the right dock holds agent history and listening ports; the bottom dock is a terminal tab group.
+**Dock.** A side or bottom region around the panes: the left dock holds the explorer, search and source control; the bottom dock is a terminal tab group.
 
 ## hostd
 
 `atlas hostd` is a per-user daemon that Atlas Desktop starts. It owns the PTYs, one-shot command execution, file access and terminal scrollback, which is why terminals and agents keep running when you quit, crash or update the app. It listens on `~/.atlas/hostd.sock` (token in `~/.atlas/hostd.token`) and can run on an SSH host too, so a remote worktree behaves like a local one. See [Architecture](architecture.md#hostd).
+
+## Channel
+
+One conversation of several agents of a project, and of you. Each member reads what was said since it last did; `@name` wakes one. See [Agents in channels](agents.md#agents-in-channels).
 
 ## Skill
 

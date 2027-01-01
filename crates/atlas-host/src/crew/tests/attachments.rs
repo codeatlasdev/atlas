@@ -156,16 +156,6 @@ async fn a_task_that_breaks_a_rule_is_refused_whole_and_leaves_nothing() {
             ),
             "at most 4",
         ),
-        (
-            "wrong magic bytes, declared png",
-            json!([sent("shell.png", b"#!/bin/sh\nrm -rf ~")]),
-            "not a png, jpeg, webp or gif",
-        ),
-        (
-            "svg",
-            json!([sent("x.svg", b"<svg onload=alert(1)/>")]),
-            "not a png",
-        ),
         ("empty", json!([sent("e.png", b"")]), "empty"),
         (
             "bad base64",
@@ -200,6 +190,97 @@ async fn a_task_that_breaks_a_rule_is_refused_whole_and_leaves_nothing() {
                 .is_none(),
         "files left behind"
     );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Any file may go with a task; only what its bytes say is a picture is shown as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_takes_any_file_and_says_its_limits_in_the_refusal() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let script = format!(
+        "for a in \"$@\"; do last=\"$a\"; done\n\
+         printf '%s' \"$last\" > {out}/prompt.txt\n\
+         printf '{{\"type\":\"result\",\"session_id\":\"s1\",\"result\":\"seen\",\"is_error\":false}}\\n'\n\
+         exit 0",
+        out = tmp.path().display(),
+    );
+    let bin = fake_agent(tmp.path(), "claude-engine", &script);
+    crate::crew::engine::set_test_engine_bin(Some(&bin.to_string_lossy()));
+    let client = daemon(&dir).await;
+    let info = client.call("info", json!({})).await.unwrap();
+    assert!(
+        info["caps"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("crew_files")),
+        "{info}"
+    );
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Reads", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "claude"}, "workdir": work.to_string_lossy()}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let v = send(
+        &client,
+        &id,
+        json!([
+            sent("../../notes of today.PDF", b"%PDF-1.7 hello"),
+            sent("shot.txt", PNG)
+        ]),
+    )
+    .await
+    .unwrap();
+    let task_id = v["task"]["id"].as_str().unwrap().to_string();
+    let atts = v["task"]["attachments"].as_array().unwrap();
+    assert_eq!(atts[0]["name"], "notes_of_today.PDF", "{v}");
+    assert_eq!(atts[0]["mime"], "application/octet-stream");
+    assert_eq!(atts[1]["name"], "shot.png");
+    assert_eq!(atts[1]["mime"], "image/png");
+    wait_task_state(&client, &id, &task_id, "done", atlas_core::scaling::HANG).await;
+    let staged = work.join(format!(".atlas/attachments/{task_id}/notes_of_today.PDF"));
+    assert_eq!(std::fs::read(&staged).unwrap(), b"%PDF-1.7 hello");
+    let prompt = std::fs::read_to_string(tmp.path().join("prompt.txt")).unwrap();
+    assert!(prompt.contains("2 files"), "{prompt}");
+    assert!(prompt.contains("notes_of_today.PDF"), "{prompt}");
+
+    let over = vec![0u8; crate::crew::attachments::MAX_BYTES + 1];
+    for (seq, part) in over.chunks(crate::crew::attachments::CHUNK).enumerate() {
+        let r = client
+            .call(
+                "crewmate_attachment_put",
+                json!({"id": id, "upload": "bigupload1", "seq": seq, "data_b64": B64.encode(part)}),
+            )
+            .await;
+        if let Err(e) = r {
+            let coded = e.downcast_ref::<atlas_core::progress::Coded>();
+            let coded = coded.unwrap_or_else(|| panic!("no code: {e}"));
+            assert_eq!(coded.code, "crew.attachment.too_big");
+            assert_eq!(coded.args["max_bytes"], crate::crew::attachments::MAX_BYTES);
+        }
+    }
+    let five: Vec<Value> = (0..5).map(|i| sent(&format!("{i}.txt"), b"x")).collect();
+    let refused = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "p", "source": "test", "attachments": five}),
+        )
+        .await
+        .unwrap_err();
+    let coded = refused.downcast_ref::<atlas_core::progress::Coded>();
+    let coded = coded.unwrap_or_else(|| panic!("no code: {refused}"));
+    assert_eq!(coded.code, "crew.attachment.too_many");
+    assert_eq!(coded.args["max"], 4);
     client.call("shutdown", json!({})).await.ok();
 }
 

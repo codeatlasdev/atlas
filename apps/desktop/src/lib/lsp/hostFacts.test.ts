@@ -44,6 +44,7 @@ test("the terminals a restart would end are listed by title and folder", () => {
 // Defect (host skew): a 0.6.2 host answers `lsp_open` with `bad request: unknown variant ...`. The
 // client reported that as "could not reach the language server host, restart the app", so F12 and
 // ⌘-click did nothing useful and the real fix (restart the terminal host) was never offered.
+import { hostRejection } from "#lib/hostText.ts";
 import { isHostTooOld } from "./hostFacts.ts";
 
 test("the exact reply of an old hostd to an lsp command reads as 'host too old'", () => {
@@ -51,6 +52,13 @@ test("the exact reply of an old hostd to an lsp command reads as 'host too old'"
 		"bad request: unknown variant `lsp_open`, expected one of `pty_create`, `pty_attach`, `pty_list`";
 	expect(isHostTooOld(reply)).toBe(true);
 	expect(isHostTooOld(new Error(reply))).toBe(true);
+});
+
+test("the code the shell gives that reply reads as 'host too old' for an lsp command only", async () => {
+	const refusal = (command: string) =>
+		hostRejection({ code: "hostd.unknown_command", args: { command }, message: "older" });
+	expect(isHostTooOld(await refusal("lsp_open"))).toBe(true);
+	expect(isHostTooOld(await refusal("computer_list"))).toBe(false);
 });
 
 test("other failures are not blamed on the host version", () => {

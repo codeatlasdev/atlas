@@ -14,7 +14,8 @@ const NOISE = / (data-(ca-focus|highlighted|hovered|pressed|focus-visible|focuse
 
 const visible = (el: Element) => {
 	const r = el.getBoundingClientRect();
-	if (r.width < 2 || r.height < 2) return false;
+	// Under something that covers it on purpose: out of reach of the pointer and the keys.
+	if (r.width < 2 || r.height < 2 || el.closest("[inert]")) return false;
 	return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
 };
 /** Toasts are the window's, not the scene's. */

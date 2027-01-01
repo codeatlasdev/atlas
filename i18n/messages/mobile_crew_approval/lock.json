@@ -38,8 +38,8 @@
     "mobile_crew_approval_input_too_large": "fdd88e65b4d6",
     "mobile_crew_approval_input_unseen": "c1b78bd53d5b",
     "mobile_crew_approval_more": "1982a986b3e0",
-    "mobile_crew_approval_rail_no_auto": "2afc8baa1857",
-    "mobile_crew_approval_rail_protected_path": "b098b9cac089",
+    "mobile_crew_approval_rail_no_auto": "d781135cbf45",
+    "mobile_crew_approval_rail_protected_path": "879343721fba",
     "mobile_crew_approval_reasked": "1dbf22d7661f",
     "mobile_crew_approval_resolved_allow": "f4afb5360241",
     "mobile_crew_approval_resolved_deny": "2962c63adc4d",
@@ -47,7 +47,6 @@
     "mobile_crew_approval_stale": "18e276ded8c3",
     "mobile_crew_approval_suspended": "2d1413af1b57",
     "mobile_crew_approval_task_note": "573b366a1c51",
-    "mobile_crew_approval_wants_to_run": "b035b2282616",
     "mobile_crew_approval_wants_to_run_unknown": "52cbc33ed516"
   }
 }

@@ -72,6 +72,9 @@ export type Event =
 	| { type: "approval_held"; req: string; tool: string; expiresAt: number; rule?: string; callId?: string }
 	| { type: "approval_resolved"; req: string; decision: string; source: string; by?: string; reason?: string }
 	| { type: "phase"; phase: Phase; on?: WaitOn }
+	/** The person's words into the running turn, once the engine has them. Made by a place, not on the wire. */
+	/** `state`: words for a helper that its model has not had yet, or nobody knows. */
+	| { type: "said"; id: string; text: string; images: PictureRef[]; state?: "queued" | "unknown" }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
 	| { type: "stalled"; secs: number }
@@ -85,9 +88,13 @@ export type Event =
 			kind: ChildKind;
 			name: string;
 			title?: string;
+			/** The whole task it was given. */
+			brief?: string;
 			agent?: string;
 			/** A delegation: whose task it is, to open its own run. */
 			task?: { crewmate: string; task: string };
+			/** A helper of any engine that is a conversation of its own: the one to open. */
+			chat?: string;
 			state: ChildState;
 			result?: string;
 	  }
@@ -215,6 +222,7 @@ function childEvent(e: Raw): Event {
 		kind: one(e.kind, ["subagent", "delegation", "background"], "subagent"),
 		name: str(e.name),
 		...some("title", str(e.title)),
+		...some("brief", str(e.brief)),
 		...some("agent", str(e.agent)),
 		...some("task", task ? { crewmate: str(task.crewmate_id), task: str(task.task_id) } : undefined),
 		state: one(e.state, ["running", "waiting", "done", "failed", "cancelled", "unknown"], "unknown"),

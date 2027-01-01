@@ -9,6 +9,8 @@ import 'package:atlas_mobile/core/ui/components.dart';
 
 import 'support/golden_frame.dart';
 
+import 'support/fonts.dart';
+
 class _Fixture extends StatelessWidget {
   const _Fixture();
 
@@ -94,6 +96,7 @@ class _Fixture extends StatelessWidget {
 }
 
 void main() {
+  setUpAll(loadFonts);
   testWidgets('chip and attention card variants', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(393, 940);

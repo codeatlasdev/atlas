@@ -386,11 +386,11 @@ void main() {
       final e = AuditEntry.fromJson(_modes('audit_approval_mode_changed'));
       expect(
         e.summaryIn(_l),
-        'Mode changed from Accept edits to Bypass (answered by desktop)',
+        'Mode changed from Edits without asking to Bypass (answered by desktop)',
       );
       expect(
         e.summaryIn(_pt),
-        'Modo alterado de Aceitar edições para Bypass (respondido por desktop)',
+        'Modo alterado de Edita sem perguntar para Bypass (respondido por desktop)',
       );
       expect(auditKindLabelIn(_en, e.kind), 'Mode changed');
       expect(auditKindLabelIn(_pt, e.kind), 'Modo alterado');

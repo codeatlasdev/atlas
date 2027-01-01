@@ -175,7 +175,9 @@ bun run desktop:dev        # hot reload: Vite + the Tauri shell; Rust changes re
 atlas link --desktop       # make /Applications/Atlas.app your debug bundle
 ```
 
-**"refusing to start … is not an installed build" (exit 3).** A debug build, or one run from cargo's `target/`, does not touch your `~/.atlas` unless it is told to: it stops before it opens a window or writes a file. For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` uses your own HOME because it sets `ATLAS_ALLOW_HOME=1`.
+**One command, for you and for an agent.** `bun run desktop:dev` keeps the dev app's state in `~/.atlas-dev`, started from your projects and settings, so your installed Atlas can stay open. Your sign-ins and tools are the real ones (on Windows the state is too). `--fresh` forgets the dev state to show the first run, `--real-home` uses your real `~/.atlas` (close the installed app first), `--dry-run --json` says what would run. Never wrap it in a script: what it lacks goes into `scripts/desktop-dev.ts`.
+
+**"refusing to start … is not an installed build" (exit 3).** A debug build, or one run from cargo's `target/`, does not touch your `~/.atlas` unless it is told to: it stops before it opens a window or writes a file. For an isolated instance run `bun run desktop:agent`; `bun run desktop:dev` sets `ATLAS_ALLOW_HOME=1` itself.
 
 While linked, the app shows a **Dev build** badge and refuses to update over your build.
 

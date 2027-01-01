@@ -10,16 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
-import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
+
+import 'support/fonts.dart';
 
 Widget _frame(CrewmatePendingApproval a, Locale locale) => RepaintBoundary(
   key: const ValueKey('frame'),
   child: ProviderScope(
     child: MaterialApp(
-      theme: atlasTheme(),
+      theme: goldenTheme(),
       locale: locale,
       localizationsDelegates: atlasLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -39,6 +40,7 @@ Widget _frame(CrewmatePendingApproval a, Locale locale) => RepaintBoundary(
 );
 
 void main() {
+  setUpAll(loadFonts);
   final a = CrewmatePendingApproval.fromJson(
     (jsonDecode(
       File('../../testdata/crew/crew_approval_merge_conditions.json')

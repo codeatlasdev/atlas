@@ -2,7 +2,7 @@
 import { toast } from "@codeatlasdev/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { api, errText } from "#lib/api.ts";
-import { coded } from "#lib/hostText.ts";
+import { coded, unknownCommand } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { promptDialog } from "#lib/stores/ask.svelte.ts";
 import { listen } from "@tauri-apps/api/event";
@@ -22,14 +22,18 @@ export async function load() {
 		listening = true;
 		void listen("computers://changed", () => void load());
 		void listen<AccessRequest>("computers://request", (e) => computers.requests.push(e.payload));
+		// The restarted host is current: what the old one refused is read again.
+		void listen("host://reconnected", () => void (computers.hostOld && load()));
 	}
 	try {
 		const [list] = await Promise.all([invoke<Computer[]>("computers_list").catch(coded), readRemembered()]);
 		computers.list = dedupeBy(list, (c) => c.id);
 		computers.error = undefined;
+		computers.hostOld = false;
 		computers.ready = true;
 	} catch (e) {
 		computers.error = errText(e);
+		computers.hostOld = unknownCommand(e) !== "";
 	}
 }
 

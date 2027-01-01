@@ -454,3 +454,110 @@ async fn an_omp_test_run_that_errored_does_not_prove_the_claim() {
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
 }
+
+/// A repository of a person with no remote, in the middle of their own work: a test weakened and not committed, and a
+/// scratch file of theirs at the root.
+fn dirty_project(root: &Path) -> std::path::PathBuf {
+    let p = project(root);
+    git(&p, &["symbolic-ref", "-d", "refs/remotes/origin/HEAD"]);
+    git(&p, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    their_own_work(&p);
+    p
+}
+
+fn their_own_work(p: &Path) {
+    std::fs::write(p.join("src/tests.rs"), "#[test]\nfn adds() {\n}\n").unwrap();
+    std::fs::write(p.join("debug.log"), "mine\n").unwrap();
+}
+
+/// Run one task whose agent does `work` in `proj`, and give back how it ended.
+async fn run_on(root: &Path, proj: &Path, work: &str) -> Value {
+    let agent = fake_agent(
+        root,
+        "claude",
+        &format!("{work}\n{}", Hooks::new().done("Done.").script()),
+    );
+    use_agent_bin(&agent);
+    let client = daemon(&root.join("hostd")).await;
+    let id = crewmate_on(&client, proj).await;
+    let task = send(&client, &id, "Do what I asked.").await;
+    let mut seen = Value::Null;
+    for _ in 0..600 {
+        seen = task_of(&client, &id, &task).await;
+        if matches!(
+            seen["state"].as_str(),
+            Some("done" | "failed" | "waiting_action")
+        ) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    seen
+}
+
+fn reviewed(task: &Value) -> Vec<String> {
+    task["review"]["files"]
+        .as_array()
+        .map(|files| {
+            files
+                .iter()
+                .map(|f| f["path"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// A crewmate made from a local chat works in the person's own folder: "1 file changed +1" for a task that only read,
+// and the person's own work judged as the agent's.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_person_had_before_the_task_is_not_the_agents_work() {
+    let _bin = lock_agent_bin().await;
+    let cases: [(&str, &str, &[&str]); 3] = [
+        ("reads", "cat src/tests.rs > /dev/null", &[]),
+        (
+            "commits",
+            "echo b > src/b.rs; git add src/b.rs; git -c user.name=a -c user.email=a@a -c commit.gpgsign=false commit -qm b",
+            &["src/b.rs"],
+        ),
+        ("leaves a change", "echo c > src/c.rs", &["src/c.rs"]),
+    ];
+    for remote in [false, true] {
+        for (what, work, changed) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let proj = if remote {
+                let p = project(tmp.path());
+                their_own_work(&p);
+                p
+            } else {
+                dirty_project(tmp.path())
+            };
+            let index = std::fs::read(proj.join(".git/index")).unwrap();
+            let task = run_on(tmp.path(), &proj, work).await;
+            assert_eq!(task["state"], "done", "{what}, remote {remote}: {task:#}");
+            assert_eq!(
+                reviewed(&task),
+                changed,
+                "{what}, remote {remote}: {task:#}"
+            );
+            if what == "reads" {
+                let after = std::fs::read(proj.join(".git/index")).unwrap();
+                assert_eq!(after, index, "the person's index was written");
+            }
+        }
+    }
+}
+
+// What the agent itself does to the person's unfinished files is still judged.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_goes_on_with_the_persons_unfinished_test_is_still_checked() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = dirty_project(tmp.path());
+    let task = run_on(tmp.path(), &proj, "rm src/tests.rs").await;
+    assert_eq!(task["state"], "waiting_action", "{task:#}");
+    let reasons = task["action"]["reasons"].to_string();
+    assert!(reasons.contains("deletes the test file"), "{reasons}");
+    assert!(!reasons.contains("debug.log"), "{reasons}");
+}

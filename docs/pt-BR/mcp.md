@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "cd835876fde25c3bc24a782e965c116cc81decd7"
+source_sha: "35f264398dce715c05193889f8fc1be8febea3e7"
 translation: machine
 ---
 
@@ -58,7 +58,7 @@ agents:
   run_action: { deny: [Reset local DB] } # everything except these actions (key or label)
   up: allow                              # atlas_up: start the stack (allow | deny, no list)
   reload: deny                           # atlas_reload: re-read atlas.yaml (allow | deny, no list)
-  chat: deny                             # atlas_chat_send/queue/stop (allow | deny, sem lista)
+  chat: deny                             # atlas_chat_send/tell/queue/stop (allow | deny, sem lista)
   share: { allow: [web] }                # atlas_share: a public URL (denied unless allowed here)
 ```
 
@@ -120,8 +120,9 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_crew_dry_run`](#atlas_crew_dry_run) | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | não |
 | [`atlas_chat_list`](#atlas_chat_) | `cwd?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_read`](#atlas_chat_) | `conversation`, `last?` | não (precisa do `atlas hostd`) |
-| [`atlas_chat_models`](#atlas_chat_) | `refresh?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_models`](#atlas_chat_) | `cwd?`, `refresh?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_send`](#atlas_chat_) | `conversation`, `text`, `client_id?`, `now?` | não (precisa do `atlas hostd`) |
+| [`atlas_chat_tell`](#atlas_chat_) | `conversation`, `helper`, `text`, `client_id?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | não (precisa do `atlas hostd`) |
 | [`atlas_agents`](#atlas_agent_) | nenhum | não (precisa do `atlas hostd`) |
@@ -129,6 +130,13 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | não (precisa do `atlas hostd`) |
 | [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | não (precisa do `atlas hostd`) |
 | [`atlas_agent_read`](#atlas_agent_) | `who` | não (precisa do `atlas hostd`) |
+| [`atlas_agent_wait`](#atlas_agent_) | `who`, `any?`, `wait_seconds?` | não (precisa do `atlas hostd`) |
+| [`atlas_agent_stop`](#atlas_agent_) | `who` | não (precisa do `atlas hostd`) |
+| [`atlas_channels`](#atlas_channel) | nenhum | não (precisa do `atlas hostd`) |
+| [`atlas_channel_read`](#atlas_channel) | `id`, `since?` | não (precisa do `atlas hostd`) |
+| [`atlas_channel_send`](#atlas_channel) | `id`, `text`, `client_id?` | não (precisa do `atlas hostd`) |
+| [`atlas_channel_create`](#atlas_channel) | `name`, `members` | não (precisa do `atlas hostd`) |
+| [`atlas_channel_leave`](#atlas_channel) | `id` | não (precisa do `atlas hostd`) |
 
 ### `atlas_status`
 
@@ -476,13 +484,19 @@ Um crewmate desconhecido, uma gravação que não existe, um replay de formato m
 
 ### `atlas_chat_*`
 
-Os [chats de projeto](cli.md#atlas-chat), para um agente: `atlas_chat_list`, `atlas_chat_read` (os `last` eventos mais novos, padrão 100) e `atlas_chat_models` só leem; `atlas_chat_send`, `atlas_chat_queue` com `op` e `atlas_chat_stop` agem, sob a política `agents: { chat: allow | deny }`, e ficam na trilha de auditoria (nunca o texto da mensagem). Cada uma devolve o JSON do mesmo comando `atlas chat --json`; uma falha é o `{"error": {"code", "message", "args", "next"}}` dele.
+Os [chats de projeto](cli.md#atlas-chat), para um agente: `atlas_chat_list`, `atlas_chat_read` (os `last` eventos mais novos, padrão 100) e `atlas_chat_models` só leem; `atlas_chat_send`, `atlas_chat_tell`, `atlas_chat_queue` com `op` e `atlas_chat_stop` agem, sob a política `agents: { chat: allow | deny }`, e ficam na trilha de auditoria (nunca o texto da mensagem). Cada uma devolve o JSON do mesmo comando `atlas chat --json`; uma falha é o `{"error": {"code", "message", "args", "next"}}` dele.
 
 Não existe ferramenta que responda a um pedido de permissão, marque uma pasta como confiável ou mude o modo de permissão: isso é da pessoa. `send` inicia um turno na conta da própria pessoa.
 
 ### `atlas_agent_*`
 
 [Mensagens entre agentes](agents.md#agentes-que-conversam-entre-si): `atlas_agents` lista os agentes, `atlas_agent_send`, `atlas_agent_ask` (espera 120 s, a não ser que `wait_seconds` diga outra coisa) e `atlas_agent_reply` escrevem, `atlas_agent_read` lê o que um deles disse por último. Cada uma devolve o JSON do mesmo comando `atlas agent --json`; uma recusa é `{"ok": false, "code", "reason", "message", "next"}`. O que uma ferramenta envia é sempre de um agente, e nenhuma religa a conversa depois que ela foi parada.
+
+`atlas_agent_wait` (`who`, `any?`, `wait_seconds?` até 240) espera vários, e `atlas_agent_stop` para um ajudante que você iniciou.
+
+### `atlas_channel*`
+
+[Agentes em canais](agents.md#agentes-em-canais): `atlas_channels` lista os canais em que você está, `atlas_channel_read` lê um, `atlas_channel_send` publica como você e acorda quem você nomeia com `@`, `atlas_channel_create` cria um e `atlas_channel_leave` sai dele. Cada uma devolve o JSON do mesmo comando `atlas channel --json`.
 
 ### Fluxo típico de um agente
 

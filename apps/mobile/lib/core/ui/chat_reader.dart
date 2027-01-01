@@ -48,6 +48,9 @@ class ChatReader<T> {
   /// for what they asked for themselves, older messages above what they are reading.
   void takeNext() => _take = true;
 
+  /// The reader left the end.
+  bool get away => !_atEnd;
+
   /// Something arrived below the reader since they left the end.
   bool get hasNew => _hasNew;
 

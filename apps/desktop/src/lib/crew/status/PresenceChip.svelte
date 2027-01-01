@@ -126,7 +126,8 @@
 	.presence-chip[data-presence="stale"],
 	.presence-chip[data-presence="paused"],
 	.presence-chip[data-presence="unknown"] {
-		color: var(--presence);
+		/* The colour alone is under 4.5:1 on its own tint. */
+		color: color-mix(in oklab, var(--presence) 65%, var(--ca-text-primary));
 	}
 	/* Offline and archived are hollow: out of sight rather than in some state. */
 	.presence-dot[data-presence="offline"],

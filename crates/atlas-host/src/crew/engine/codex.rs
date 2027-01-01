@@ -433,6 +433,7 @@ fn collab(item: &Value, sink: &ToolSink<'_>) {
             kind: ChildKind::Subagent,
             name: "agent",
             title,
+            brief: None,
             agent: None,
             state,
             result: agent["message"].as_str(),

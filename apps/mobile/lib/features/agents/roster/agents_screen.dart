@@ -4,19 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/components.dart';
-import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/skeleton.dart';
-import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 import 'package:atlas_mobile/features/agents/roster/agent_row_tile.dart';
+import 'package:atlas_mobile/features/agents/roster/agents_drawer.dart';
+import 'package:atlas_mobile/features/agents/roster/old_chats.dart';
+import 'package:atlas_mobile/features/agents/roster/start_agent.dart';
 import 'package:atlas_mobile/features/agents/roster/roster.dart';
-import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/agents/roster/roster_view.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 
-/// The Agents tab: every agent of every paired computer, whatever its project. Who needs you first,
-/// then who works, who is idle and who finished.
+/// Where the app opens: every agent of every paired computer. Who needs you first, then who works, then the
+/// rest, newest first; the pinned ones as faces on top. Everything else is in the drawer.
 class AgentsScreen extends ConsumerStatefulWidget {
   const AgentsScreen({super.key});
 
@@ -28,6 +28,17 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   /// The filters: a computer's node id and a project's name; null is all.
   String? _computer;
   String? _project;
+
+  /// Families the person opened or closed, by computer and row.
+  final _open = <String, bool>{};
+
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh(List<MacDevice> devices) async {
     for (final d in devices) {
@@ -48,194 +59,164 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final c = AtlasColors.of(context);
-    final listed = ref.watch(crewDevicesProvider);
-    final devices = [
-      for (final d in listed.value ?? const <MacDevice>[])
-        if (d.via == null) d,
-    ];
-    final computers = [
-      for (final d in devices) ref.watch(computerAgentsProvider(d)),
-    ];
-    final projects = {
-      for (final m in computers)
-        for (final r in m.rows) ?r.project,
-    }.toList()..sort();
-    // A filter whose computer or project is gone says nothing: it is dropped.
-    final computer = devices.any((d) => d.nodeId == _computer)
-        ? _computer
-        : null;
-    final project = projects.contains(_project) ? _project : null;
-    final shown = [
-      for (final m in computers)
-        if (computer == null || m.device.nodeId == computer) m,
-    ];
-    final away = {
-      for (final m in shown)
-        if (m.away) m.device.nodeId,
-    };
-    final rows = [
-      for (final m in shown)
-        for (final r in m.rows)
-          if (project == null || r.project == project) r,
-    ]..sort(compareRows);
-    final loading = !listed.hasValue || shown.any((m) => m.loading);
-
+    final query = _search.text.trim();
+    final v = RosterView.watch(
+      ref,
+      l,
+      computer: _computer,
+      project: _project,
+      query: query.toLowerCase(),
+    );
+    final Widget? state = v.rows.isNotEmpty
+        ? null
+        : v.loading
+        ? const ListSkeleton()
+        : RosterEmpty(v, onRetry: () => _refresh(v.devices));
+    final old = oldChatResults(
+      context,
+      ref,
+      devices: v.live,
+      rows: v.rows,
+      query: query,
+    );
     final children = <Widget>[
-      // The filters sit in the title's line: no band of their own between the title and the list.
-      TabTitle(
-        l.mobile_agents_tab_title,
-        actions: [
-          if (devices.length > 1)
-            _FilterMenu(
-              all: l.mobile_agents_tab_all_computers,
-              selected: computer,
-              options: {for (final d in devices) d.nodeId: d.name},
-              onSelected: (v) => setState(() => _computer = v),
-            ),
-          if (projects.length > 1)
-            _FilterMenu(
-              all: l.mobile_agents_tab_all_projects,
-              selected: project,
-              options: {for (final p in projects) p: p},
-              onSelected: (v) => setState(() => _project = v),
-            ),
-        ],
+      ...rosterNotices(context, v, onRetry: () => _refresh(v.devices)),
+      ..._families(v, searching: query.isNotEmpty),
+      if (query.isNotEmpty &&
+          v.found.isEmpty &&
+          old.found.isEmpty &&
+          v.rows.isNotEmpty)
+        NoMatch(query),
+      ...old.found,
+      ...old.notes,
+    ];
+    return Scaffold(
+      drawer: AgentsDrawer(
+        computers: {for (final d in v.devices) d.nodeId: d.name},
+        computer: v.computer,
+        onComputer: (d) => setState(() => _computer = d),
+        projects: v.projects,
+        project: v.project,
+        onProject: (p) => setState(() => _project = p),
       ),
-      for (final m in shown)
-        if (m.away)
-          _pad(
-            Padding(
-              padding: const EdgeInsets.only(top: Space.sm),
-              child: Row(
-                children: [
-                  Icon(Icons.cloud_off_rounded, size: 14, color: c.warning),
-                  const SizedBox(width: Space.sm),
-                  Expanded(
-                    child: Text(
-                      m.readAt == null
-                          ? l.mobile_agents_tab_away(m.device.name)
-                          : l.mobile_agents_tab_away_since(
-                              m.device.name,
-                              agoText(l, m.readAt!.millisecondsSinceEpoch),
-                            ),
-                      style: Theme.of(context).textTheme.bodySmall!
-                          .copyWith(color: c.muted),
-                    ),
-                  ),
-                ],
+      body: SafeArea(
+        child: Column(
+          children: [
+            AgentsHeader(
+              onNew: v.live.isEmpty ? null : () => startAgent(context, v.live),
+            ),
+            Expanded(
+              child: RefreshIndicator(
+                color: c.accent,
+                onRefresh: () => _refresh(v.devices),
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: Space.lg),
+                  itemCount: children.length + (state == null ? 0 : 1),
+                  itemBuilder: (_, i) => i < children.length
+                      ? children[i]
+                      : SizedBox(height: 420, child: state),
+                ),
               ),
             ),
-          ),
-    ];
-    AgentGroup? group;
-    for (final row in rows) {
-      if (row.group != group) {
-        group = row.group;
-        children.add(
-          _pad(
-            SectionHeader(switch (group) {
-              AgentGroup.needsYou => l.mobile_crew_run_needs_you,
-              AgentGroup.working => l.mobile_agents_agent_info_working,
-              AgentGroup.idle => l.mobile_agents_agent_info_idle,
-              AgentGroup.done => l.mobile_agents_agent_info_done,
-            }, count: rows.where((r) => r.group == group).length),
-          ),
-        );
-      }
-      children.add(
-        _pad(
-          AgentRowTile(
-            row,
-            key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
-            away: away.contains(row.device.nodeId),
-          ),
-        ),
-      );
-    }
-    final Widget? state = rows.isNotEmpty
-        ? null
-        : loading
-        ? const ListSkeleton()
-        : devices.isEmpty
-        ? EmptyState(
-            title: l.mobile_agents_tab_no_computer,
-            message: l.mobile_agents_tab_pair_first,
-          )
-        : away.length == shown.length
-        ? null
-        : EmptyState(
-            title: l.mobile_agents_agent_hub_screen_no_agents_yet,
-            message: l.mobile_agents_agent_hub_screen_start_one_from_project,
-          );
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
-          color: c.accent,
-          onRefresh: () => _refresh(devices),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(
-              bottom: Space.xxl + kFloatingBarScrollPad,
+            RosterSearch(
+              controller: _search,
+              live: v.live,
+              onChanged: () => setState(() {}),
             ),
-            itemCount: children.length + (state == null ? 0 : 1),
-            itemBuilder: (_, i) => i < children.length
-                ? children[i]
-                : SizedBox(height: 420, child: state),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  static Widget _pad(Widget child) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-    child: child,
-  );
+  /// Each agent's row, its helpers under it.
+  List<Widget> _families(RosterView v, {required bool searching}) {
+    Widget tile(AgentRow row, [Widget? trailing]) => AgentRowTile(
+      row,
+      key: ValueKey('agent-${row.device.nodeId}-${row.pane}'),
+      away: v.away.contains(row.device.nodeId),
+      showProject: v.projects.length > 1 && v.project == null,
+      trailing: trailing,
+    );
+    return [
+      for (final (row, helpers) in v.families)
+        if (helpers.isEmpty)
+          tile(row)
+        else ...[
+          tile(
+            row,
+            _Fold(
+              helpers,
+              open: _isOpen(row, helpers, searching),
+              onTap: () => setState(
+                () => _open[rowKey(row)] = !_isOpen(row, helpers, searching),
+              ),
+            ),
+          ),
+          if (_isOpen(row, helpers, searching))
+            for (final helper in helpers)
+              Padding(
+                padding: const EdgeInsets.only(left: Space.xxl),
+                child: tile(helper),
+              ),
+        ],
+    ];
+  }
+
+  /// Folded, unless one of them waits for the person or a search found it.
+  bool _isOpen(AgentRow row, List<AgentRow> helpers, bool searching) =>
+      searching ||
+      (_open[rowKey(row)] ??
+          helpers.any((h) => h.group == AgentGroup.needsYou));
 }
 
-/// A filter as one chip that opens its choices; [selected] null means [all].
-class _FilterMenu extends StatelessWidget {
-  const _FilterMenu({
-    required this.all,
-    required this.selected,
-    required this.options,
-    required this.onSelected,
-  });
-
-  final String all;
-  final String? selected;
-
-  /// Value to label.
-  final Map<String, String> options;
-  final void Function(String? value) onSelected;
+class _Fold extends StatelessWidget {
+  const _Fold(this.helpers, {required this.open, required this.onTap});
+  final List<AgentRow> helpers;
+  final bool open;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    final label = options[selected] ?? all;
-    return PopupMenuButton<String>(
-      tooltip: label,
-      // A menu cannot return null as a choice: the empty string is "all".
-      onSelected: (v) => onSelected(v.isEmpty ? null : v),
-      itemBuilder: (_) => [
-        PopupMenuItem(value: '', child: Text(all)),
-        for (final e in options.entries)
-          PopupMenuItem(value: e.key, child: Text(e.value)),
-      ],
-      // As wide as its chip (it shares the title's line), as tall as a finger needs.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-        child: Center(
-          widthFactor: 1,
-          child: Padding(
-            padding: const EdgeInsets.only(left: Space.sm),
-            child: AtlasChip(
-              label,
-              leading: const ChipIcon(Icons.expand_more_rounded),
-              tone: selected == null ? c.muted : c.accent,
-              outlined: true,
-              selected: selected != null,
+    final l = context.l10n;
+    final needs = helpers.where((h) => h.group == AgentGroup.needsYou).length;
+    final working = helpers.where((h) => h.group == AgentGroup.working).length;
+    final color = needs > 0 ? c.warning : c.muted;
+    final said = [
+      l.mobile_chat_list_helpers(helpers.length),
+      if (needs > 0) l.mobile_chat_list_need_you(needs),
+      if (working > 0) l.mobile_agents_tab_count_working(working),
+    ].join(' · ');
+    return Tooltip(
+      message: said,
+      child: Semantics(
+        button: true,
+        label: said,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Space.radiusSm),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 56),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 18,
+                  color: color,
+                ),
+                Text(
+                  '${helpers.length}',
+                  style: Theme.of(context).textTheme.labelSmall!
+                      .copyWith(color: color),
+                ),
+              ],
             ),
           ),
         ),

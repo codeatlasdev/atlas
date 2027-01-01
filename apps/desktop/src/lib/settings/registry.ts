@@ -109,7 +109,7 @@ function item(i: ItemIds): ItemDef {
 			return t.label();
 		},
 		get description() {
-			return t.description();
+			return t.description?.() ?? "";
 		},
 		...(t.keywords && { keywords: t.keywords }),
 		...(i.aliases && { aliases: i.aliases }),

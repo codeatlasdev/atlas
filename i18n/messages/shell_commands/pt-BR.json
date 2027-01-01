@@ -138,7 +138,6 @@
 	"shell_commands_toggle_left_dock": "Alternar dock esquerdo",
 	"shell_commands_toggle_pane_zoom": "Ampliar divisão",
 	"shell_commands_toggle_project_panel": "Alternar Arquivos",
-	"shell_commands_toggle_right_sidebar": "Alternar barra lateral direita",
 	"shell_commands_toggle_sidebar": "Alternar barra lateral",
 	"shell_commands_toggle_terminal_panel": "Alternar terminal",
 	"shell_commands_unsaved_body": "Não salvo em disco: {names}",

@@ -216,7 +216,7 @@
 		height: 28px;
 		background: color-mix(
 			in oklab,
-			var(--ca-surface-raised, var(--ca-bg-default)) 92%,
+			var(--ca-surface-raised, var(--ca-surface-base)) 92%,
 			var(--ca-text-primary) 8%
 		);
 		border-bottom: 0.5px solid var(--rv-line);
@@ -274,7 +274,7 @@
 		background: var(--rv-tint);
 	}
 	.tr .ix {
-		background: var(--ca-surface-raised, var(--ca-bg-default));
+		background: var(--ca-surface-raised, var(--ca-surface-base));
 	}
 	.td {
 		flex: none;

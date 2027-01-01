@@ -1,7 +1,7 @@
 ---
 title: "O que é o Atlas"
 source: product.md
-source_sha: "18252bf567eb7853068abfcf410ba76606698e05"
+source_sha: "e4efa3760a67f54b780f12166a10f7644c0f39d7"
 translation: machine
 ---
 
@@ -22,6 +22,8 @@ Uma palavra para cada coisa, a mesma no app, no celular, na CLI, na documentaç�
 | **Crewmate** | Um agente autônomo com nome, memória e trabalho próprios. Participa de um projeto ou de vários. |
 | **Computador** | Tudo que roda o Atlas: um notebook, um desktop, um servidor. Um servidor é um computador que fica sempre ligado. |
 | **Agente** | Uma execução de um agente de código: sempre para um participante, em um projeto, em um computador. |
+| **Canal** | Uma conversa de uma pessoa com vários agentes de um projeto. |
+| **Pasta** | Conversas e crewmates de um projeto que uma pessoa mantém juntos. Muda só como aparecem na lista; um grupo de crew aparece como uma pasta. |
 | **Tarefa** | Uma coisa a fazer, na mão de um participante. |
 | **Mensagem** | Palavras de um participante ou agente para outro, sobre um projeto ou uma tarefa. |
 

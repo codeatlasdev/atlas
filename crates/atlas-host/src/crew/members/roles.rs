@@ -62,7 +62,7 @@ pub enum Ability {
     Task,
     /// Answer a question, a card or a held call (not what a rail holds, not a secret, not a budget).
     Answer,
-    /// Switch a crewmate between Ask and Edits.
+    /// Switch a crewmate between asking and editing without asking.
     Mode,
     /// Answer what a rail or one of Atlas's guards holds.
     Rails,
@@ -148,7 +148,7 @@ impl Ability {
             Ability::See => "see this crew",
             Ability::Task => "send or cancel tasks",
             Ability::Answer => "answer cards and approvals",
-            Ability::Mode => "switch a crewmate between Ask and Edits",
+            Ability::Mode => "switch a crewmate between asking and editing without asking",
             Ability::Rails => "answer what a rail or a guard holds",
             Ability::Policy => "change the rules a crewmate works under",
             Ability::Budgets => "change or raise a budget",
@@ -401,6 +401,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::PtyAttachRaw { .. }
         | C::PtyDetach { .. }
         | C::PtyWrite { .. }
+        | C::PaneFilePut { .. }
         | C::PtyResize { .. }
         | C::PtySignal { .. }
         | C::PtyKill { .. }
@@ -416,6 +417,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::MailList { .. }
         | C::MailRead { .. }
         | C::MailQuiet { .. }
+        | C::MailStop { .. }
         | C::MailCrewSees { .. }
         | C::MyWork { .. }
         | C::PtyOpen { .. }
@@ -469,7 +471,9 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewServers {}
         | C::CrewHostStart {}
         | C::CrewCall { .. }
-        | C::Computer(_) => Ability::Computer,
+        | C::Computer(_)
+        | C::Folder(_)
+        | C::Channel(_) => Ability::Computer,
     }
 }
 

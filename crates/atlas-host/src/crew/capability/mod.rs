@@ -62,7 +62,7 @@ pub(crate) struct Builtin {
 }
 
 /// Every tool of hostd's own MCP server (`crew::mcp`): a test keeps this list and `tools/list` the same.
-pub(crate) const BUILTIN: [Builtin; 21] = [
+pub(crate) const BUILTIN: [Builtin; 26] = [
     Builtin {
         name: "approve",
         group: "approval",
@@ -147,16 +147,48 @@ pub(crate) const BUILTIN: [Builtin; 21] = [
         name: "atlas_agent_send",
         group: "agents",
     },
+    Builtin {
+        name: "atlas_channels",
+        group: "agents",
+    },
+    Builtin {
+        name: "atlas_channel_read",
+        group: "agents",
+    },
+    Builtin {
+        name: "atlas_channel_send",
+        group: "agents",
+    },
+    Builtin {
+        name: "atlas_channel_create",
+        group: "agents",
+    },
+    Builtin {
+        name: "atlas_channel_leave",
+        group: "agents",
+    },
 ];
 
 /// The tool of hostd's own server that the agent route `sub` serves, or `None` for a route that is not one of its tools
 /// (`ask` is core, `git_credential` is the git helper's, `capabilities` is `my_capabilities`'s and `tools/list`'s).
 pub(crate) fn route_tool(sub: &str, body: &Value) -> Option<String> {
     match sub {
-        "set_profile" | "capture" | "locate" | "ui_gate" | "set_ui" | "delegate"
-        | "task_status" | "my_tasks" | "gate" | "atlas_agents" | "atlas_agent_send" => {
-            Some(sub.to_string())
-        }
+        "set_profile"
+        | "capture"
+        | "locate"
+        | "ui_gate"
+        | "set_ui"
+        | "delegate"
+        | "task_status"
+        | "my_tasks"
+        | "gate"
+        | "atlas_agents"
+        | "atlas_agent_send"
+        | "atlas_channels"
+        | "atlas_channel_read"
+        | "atlas_channel_send"
+        | "atlas_channel_create"
+        | "atlas_channel_leave" => Some(sub.to_string()),
         "dev" => Some(body["tool"].as_str().unwrap_or_default().to_string()),
         _ => None,
     }
@@ -864,6 +896,8 @@ mod tests {
             "set_profile",
             "atlas_agents",
             "atlas_agent_send",
+            "atlas_channels",
+            "atlas_channel_send",
         ] {
             assert_eq!(route_tool(r, &none).as_deref(), Some(r));
         }

@@ -34,6 +34,8 @@ export interface BuiltinAgent {
 	can_ask: boolean;
 	/** Whether a headless crewmate can end its run at a held tool call and continue the same session after the answer (#712). */
 	suspend: boolean;
+	/** Its hooks report as soon as it starts. */
+	reports_at_start: boolean;
 	/** How a crewmate carries on a conversation another running task holds: `flag` (a copy the CLI makes), `own` (the CLI copies it by itself), null (a new one). */
 	fork: string | null;
 	/** How a crewmate takes its task's standing rules as a system prompt: `every` run, only in a `new_session` it starts, or null (in the prompt). */

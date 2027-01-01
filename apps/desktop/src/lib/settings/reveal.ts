@@ -9,6 +9,7 @@ export async function revealSetting(pane: () => HTMLElement | undefined, id: str
 	if (!wanted()) return;
 	const row = pane()?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
 	if (!row) return;
+	row.closest("details")?.setAttribute("open", "");
 	row.scrollIntoView({ block: "center", behavior: "smooth" });
 	row.classList.add("flash");
 	setTimeout(() => row.classList.remove("flash"), 1500);

@@ -6,6 +6,7 @@ mod affected;
 #[cfg(test)]
 mod affected_tests;
 mod agents;
+mod channels;
 mod chat;
 mod crew_dry_run;
 pub mod logs;

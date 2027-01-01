@@ -27,6 +27,7 @@
 		DropdownMenuSub,
 		DropdownMenuSubTrigger,
 	} from "@codeatlasdev/ui";
+	import MoveToFolder from "#lib/folders/MoveToFolder.svelte";
 	import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 	import { modeLabel, modeLocked, modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 	import { type ContextAction, handleContextAction, handleMode } from "#lib/crew/workspace/actions.svelte.ts";
@@ -35,7 +36,11 @@
 	import { moveToGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { hostKey, crewmate }: { hostKey: string; crewmate: Crewmate } = $props();
+	let {
+		hostKey,
+		crewmate,
+		folder,
+	}: { hostKey: string; crewmate: Crewmate; folder?: { root: string; item: string } | undefined } = $props();
 
 	const actions = $derived(crew.statusActionsOf(hostKey, crewmate));
 	const isFirstMate = $derived(firstMate.is(hostKey, crewmate.id));
@@ -84,6 +89,7 @@
 	</DropdownMenuRadioGroup>
 </DropdownMenuSub>
 
+{#if folder}<MoveToFolder root={folder.root} item={folder.item} />{/if}
 {#if hasGroups}
 	<DropdownMenuItem onclick={() => void moveToGroup(hostKey, crewmate.id)}>
 		{#snippet icon()}<FolderInput size={14} />{/snippet}

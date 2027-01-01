@@ -445,6 +445,18 @@ atlas app open <path> [--worktree W]
 atlas app diff [--worktree W]
 ```
 
+## `atlas folder`
+
+The folders a person keeps a project's chats and crewmates in (see [Folders](desktop.md#folders)). The project is the one of the current directory; `--project DIR` names another. `--json` prints one document with `ok`, and on a refusal `code` and `message`. Exit 0 done, 1 refused.
+
+```sh
+atlas folder list
+atlas folder create "Release" [--color blue] [--icon rocket]
+atlas folder rename Release "Next release"
+atlas folder move chat:<conversation> --to Release     # without --to: back to the list
+atlas folder delete Release                            # what was in it goes back to the list
+```
+
 ## `atlas machine`
 
 ```text
@@ -586,6 +598,7 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
 
 ```bash
+atlas agent start codex "review the last commit"  # another engine as your helper (`--name`, `--model`, `--effort`, `--worktree`)
 atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
 atlas agent send feat-cli/claude "main is red: do not land yet"
 atlas agent ask api/omp "which port does the API use?" --wait=300
@@ -593,13 +606,36 @@ atlas agent reply <id> "3000"
 atlas agent inbox                             # what was written to you; a person sees every message
 atlas agent read api/omp                      # what it said last
 atlas agent wait <id>                         # or a name: until its turn ends
+atlas agent wait api/omp web/codex            # several: until all are ready (`--any`: the first)
+atlas agent stop api/omp                      # stop its turn; an agent stops only helpers it started
 atlas agent crew off                          # this project's crewmates stop seeing your agents
 atlas agent quiet on                          # stop all messages between agents; only a person turns it off
 ```
 
+`start` makes a chat of that engine whose parent is you: it never has more permission than you, its result is written to you once when it ends (or why it failed), and stopping you stops it. An agent starts at most 8 at a time, three levels deep. A person says for which chat with `--chat <conversation>`; stop one alone with `atlas chat stop <conversation>`.
+
 Who sends is told by the terminal host from the process that calls, never by a flag: a command in your own shell is yours, a command an agent runs is that agent's. An agent cannot write to one that may do more than it without asking, send the same text to the same one twice in 10 minutes, send more than 30 messages an hour to one, or answer more than 5 times in a row with no person in between. A message holds 8 KB and waits 24 hours.
 
+`wait` with several targets answers `targets` (each one's `state` and `done`) and `ready`; when the time runs out it exits 75 with the ones that are ready.
+
 `--json` prints one document with `ok`; a refusal has `code` (`mail.refused`), `reason`, `message` and `next`. Exit 0 done, 1 refused or failed, 2 usage, 75 a wait ran out (`next` says how to go on waiting).
+
+## `atlas channel`
+
+A channel is one conversation of several agents of a project, and of you. See [Agents in channels](agents.md#agents-in-channels).
+
+```bash
+atlas channel create "Release" api/omp web/codex   # members by their names in `atlas agent ls`
+atlas channel ls
+atlas channel read <id>                            # members and what was said (`--since SEQ`)
+atlas channel send <id> "@web-codex is it ready?"  # @name wakes that member
+atlas channel add <id> docs/claude
+atlas channel leave <id>                           # an agent leaves
+atlas channel stop <id>                            # a person stops what the members do for it
+atlas channel delete <id>                          # a person only
+```
+
+An agent sees only the channels it is a member of. `--json`, refusals (`channel.refused` with the `channel.*` code in `reason`, or `mail.refused`) and exit codes are those of [`atlas agent`](#atlas-agent).
 
 ## `atlas crew`
 
@@ -690,12 +726,13 @@ atlas chat commands <chat>|<engine> [WORD...]
 atlas chat open <chat> | --agent claude|codex|omp|opencode|<acp> [--cwd DIR] [--session ID]
 atlas chat open <chat> --terminal [--wait | --stop] [--dry-run]
 atlas chat send <chat> <text|-> [--client-id ID] [--image FILE]... [--now]
+atlas chat tell <chat> <helper> <text|-> [--client-id ID]
 atlas chat aside <chat> [QUESTION] [--after ID]
 atlas chat follow <chat> [--turn ID] [--since SEQ]
 atlas chat queue <chat> [--edit ID TEXT | --move ID PLACE | --remove ID | --resume]
 atlas chat stop <chat> [--dry-run]
 atlas chat answer <chat> <request> --allow [--always] | --deny | --choose QUESTION=ANSWER... | --cancel
-atlas chat models [--refresh] [--wait SECONDS]
+atlas chat models [--cwd DIR] [--refresh] [--wait SECONDS]
 atlas chat delete <chat> [--dry-run]
 atlas chat switch <chat> [--agent A] [--model M] [--effort E] [--mode P] [--dry-run]
 atlas chat export <chat> [--format md|json] [-o FILE] [--debug]
@@ -710,6 +747,12 @@ The chats of your projects' own coding agents, without the app, through `atlas h
 `atlas chat sessions` lists what you can go back to on this computer, whatever engine it is of and wherever it ran: the chats of Atlas, and the sessions `omp`, `claude` and `codex` keep themselves, a terminal outside Atlas included (`opencode` and ACP agents: the ones that began in Atlas). What is open now comes first, then the newest. An agent's helpers, a crewmate's tasks and a session nothing was said in are not conversations of yours, so they are left out. `chat_sessions` of `atlas hostd` answers the same to every client.
 
 `atlas chat open --agent <engine> --session <id>` goes on with one in a chat, in the folder it began in. When that folder is gone (a deleted worktree), it goes on in `--cwd` as a new session that is given the text of the conversation. A session that a terminal of Atlas has is refused until the agent there is quit; `outside: true` in `--json` says that something else wrote in it less than a minute ago.
+
+### The model a chat runs
+
+A new chat runs what you set up in the engine itself: Claude Code's `settings.json`, Codex's `config.toml`, the `default` role of omp, OpenCode's `opencode.json`, each with the project's own file over yours. Atlas keeps no default of its own and never asks you to pick. `atlas chat models --cwd <folder>` says what that is there: `*` marks the model, and in `--json` each engine has `default: {model, effort, mode}` and each model of omp its `roles`. The engine is asked in the folder only once you trust what the folder would run (`untrusted: true` until then); no turn starts, and nothing of yours is changed.
+
+A model or an effort you choose in a chat is that chat's. The permission mode you choose goes on to your next chats of that engine. Until you choose one, the engine's own rules apply: omp, for instance, allows everything unless `tools.approvalMode` says otherwise. omp takes a mode only when it starts, so a change made while it works starts with your next message.
 
 ### What `/` starts
 

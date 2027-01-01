@@ -20,6 +20,7 @@ import TerminalSettings from "../TerminalSettings.svelte";
 import WorkspaceSettings from "../WorkspaceSettings.svelte";
 import AgentHooks from "./AgentHooks.svelte";
 import CaptureSettings from "./CaptureSettings.svelte";
+import DockSettings from "./DockSettings.svelte";
 import GeneralPage from "./GeneralPage.svelte";
 import NotificationsPage from "./NotificationsPage.svelte";
 import ShellLinks from "./ShellLinks.svelte";
@@ -42,6 +43,7 @@ export const PAGE_COMPONENTS: Record<PageKey, Component> = {
 	general: GeneralPage,
 	appearance: AppearanceSettings,
 	notifications: NotificationsPage,
+	dock: DockSettings,
 	capture: CaptureSettings,
 	keyboard: ShortcutSettings,
 	help: HelpSettings,

@@ -107,13 +107,29 @@ impl Git {
     /// future is dropped (a cancelled task). `cwd: None` is hostd's own directory (only for
     /// [`Git::local`]: a crewmate's git always has a tree).
     pub async fn run(&self, cwd: Option<&Path>, args: &[&str]) -> Result<Output, String> {
-        self.run_with(cwd, args, false).await
+        self.run_with(cwd, args, false, None).await
     }
 
     /// [`Git::run`] for a command that talks to the network (`clone`, `fetch`, `pull`). Run as a
     /// crewmate it gets the crewmate's own GitHub token if it has one ([`Git::with_token`]) and none otherwise.
     pub async fn run_net(&self, cwd: Option<&Path>, args: &[&str]) -> Result<Output, String> {
-        self.run_with(cwd, args, true).await
+        self.run_with(cwd, args, true, None).await
+    }
+
+    /// [`Git::run`] with `GIT_INDEX_FILE` set to `index`. Only hostd's own git: the spawn helper takes no environment.
+    pub async fn run_with_index(
+        &self,
+        cwd: &Path,
+        index: &Path,
+        args: &[&str],
+    ) -> Result<Output, String> {
+        match &self.0 {
+            How::Local { .. } => self.run_with(Some(cwd), args, false, Some(index)).await,
+            #[cfg(unix)]
+            How::Crewmate { .. } => {
+                Err("git error: no index of hostd's for a crewmate's git".into())
+            }
+        }
     }
 
     async fn run_with(
@@ -121,6 +137,7 @@ impl Git {
         cwd: Option<&Path>,
         args: &[&str],
         net: bool,
+        index: Option<&Path>,
     ) -> Result<Output, String> {
         match &self.0 {
             How::Local { token } => {
@@ -145,6 +162,9 @@ impl Git {
                 }
                 if let Some(d) = cwd {
                     cmd.current_dir(d);
+                }
+                if let Some(index) = index {
+                    cmd.env("GIT_INDEX_FILE", index);
                 }
                 proc::run_bounded(&mut cmd, "git", proc::call_deadline())
                     .await

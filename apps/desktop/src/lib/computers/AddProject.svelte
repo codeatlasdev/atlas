@@ -107,7 +107,7 @@
 	<li>
 		<button class="open" disabled={!!off} onclick={pick} title={name}>
 			<Icon size={14} />
-			<span>{name}</span>
+			<span translate="no">{name}</span>
 			{#if off}<small>{off}</small>{/if}
 			<ChevronRight size={14} />
 		</button>

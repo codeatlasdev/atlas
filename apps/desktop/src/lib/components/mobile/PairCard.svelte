@@ -256,7 +256,7 @@
 		font-size: 11px;
 		font-weight: 650;
 		background: color-mix(in oklab, var(--ca-brand-main) 16%, transparent);
-		color: var(--ca-brand-main);
+		color: var(--ca-brand-text);
 	}
 	.live {
 		display: flex;

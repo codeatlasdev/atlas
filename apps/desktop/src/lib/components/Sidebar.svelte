@@ -1,18 +1,28 @@
 <script lang="ts">
-	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
+	/** Left sidebar: filter, fixed views, the open project and what is open in it. The other projects are in the strip below. */
 	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
-	import { BellRing, Bot, ChevronRight, Columns3, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
+	import {
+		BellRing,
+		Bot,
+		ChevronRight,
+		Columns3,
+		MessageSquarePlus,
+		PanelLeftClose,
+		Pin,
+		RefreshCw,
+	} from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import { peopleRoom } from "#lib/place/peopleRoom.ts";
+	import { keepPeopleRoom, peopleRoom } from "#lib/place/peopleRoom.ts";
 	import SidePlace from "#lib/shell/side/SidePlace.svelte";
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
-	import { IDE, named, register } from "#lib/keymap.svelte.ts";
+	import { IDE, named, register, runCommand } from "#lib/keymap.svelte.ts";
+	import { filesDragged } from "#lib/shell/fileDrop.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
 	import { swipe } from "#lib/shell/swipe.ts";
@@ -24,6 +34,8 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { worktrees } from "#lib/stores/worktrees.svelte.ts";
+	import { dropItem } from "#lib/folders/drag.ts";
+	import { chatItem, folders } from "#lib/folders/folders.svelte.ts";
 	import ProjectHead from "./sidebar/ProjectHead.svelte";
 	import SidebarFooter from "./sidebar/SidebarFooter.svelte";
 	import WorkList from "./sidebar/WorkList.svelte";
@@ -49,6 +61,26 @@
 
 	let repos = $derived(store.sorted.filter((p) => !p.parent));
 	let activeRepo = $derived(repos.find((r) => r.id === shell.activeId) ?? null);
+	/** Folders are of projects of this computer. */
+	const folderRoot = $derived(
+		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
+	);
+	$effect(() => {
+		if (folderRoot) void folders.load(folderRoot);
+	});
+	let looseOver = $state(false);
+	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
+	const foldersRoom = $derived(`folders:${activeRepo?.id}`);
+	let foldersHeight = $state(0);
+	$effect(() => {
+		if (foldersHeight) keepPeopleRoom(foldersRoom, foldersHeight);
+	});
+	/** The channels arrive after the first screen too, in the room they had. */
+	const channelsRoom = $derived(`channels:${activeRepo?.id}`);
+	let channelsHeight = $state<number>();
+	$effect(() => {
+		if (channelsHeight !== undefined) keepPeopleRoom(channelsRoom, channelsHeight);
+	});
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
 		Math.max(0, ...[r, ...sidebar.kids(r.id)].map((p) => ws.worktree(p.id)?.lastActivityAt ?? Date.now()));
@@ -66,10 +98,6 @@
 	let unused = $derived(rest.filter((x) => x.place === "unused").map((x) => x.r));
 	/** Projects whose folder is not there; the open one stays where it is, and its worktrees are in its page. */
 	let gone = $derived(repos.filter((p) => p.missing && p.id !== shell.activeId && sidebar.matchesProject(p)));
-	/** "Other projects" is collapsed by default; a filter opens it so matches are never hidden. */
-	let allOpen = $state(false);
-
-	let listOpen = $derived(allOpen || filtering);
 	const needing = $derived(open.filter((a) => a.state === "blocked" || a.state === "waiting").length);
 	const working = $derived(open.filter((a) => a.state === "working").length);
 	const waiting = $derived(needing + crewWaiting.count);
@@ -105,8 +133,13 @@
 	}
 
 	onMount(() => {
+		/** Whether what is held over the window is a file: a row dragged inside the app brings no path. */
+		let files = true;
 		const off = getCurrentWebview().onDragDropEvent((e) => {
 			const d = e.payload;
+			if (d.type === "enter") files = d.paths?.length !== 0;
+			if (!files) return void (dropping = false);
+			if (filesDragged(d, window.devicePixelRatio)) return void (dropping = false);
 			if (d.type === "leave") dropping = false;
 			if (d.type !== "over" && d.type !== "enter" && d.type !== "drop") return;
 			const rect = asideEl?.getBoundingClientRect();
@@ -179,7 +212,7 @@
 						aria-label={hideLabel}
 						onclick={toggleSidebar}
 					>
-						{#if docks.sidebar}<PanelLeftClose size={15} />{:else}<Pin size={14} />{/if}
+						{#if docks.sidebar}<PanelLeftClose size={14} />{:else}<Pin size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>
@@ -194,7 +227,7 @@
 						disabled={refreshing}
 						onclick={refresh}
 					>
-						{#if refreshing}<Spinner size={13} />{:else}<RefreshCw size={14} />{/if}
+						{#if refreshing}<Spinner size={14} />{:else}<RefreshCw size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>
@@ -202,6 +235,14 @@
 	</SideTop>
 	<nav class="list">
 		<SidePlaces>
+			<!-- First, whatever is on screen: everything else here is found by having talked to somebody. -->
+			{#if ws.selected && !ws.selected.hostId}
+				<SidePlace
+					icon={MessageSquarePlus}
+					label={m.project_chat_new()}
+					onclick={() => runCommand("atlas::NewAgentChat")}
+				/>
+			{/if}
 			<SidePlace
 				icon={Bot}
 				label={m.shell_commands_agents()}
@@ -209,7 +250,7 @@
 				count={working}
 				onclick={() => (ws.view = "agents")}
 			/>
-			{#if crewWaiting.mates.length}
+			{#if crewWaiting.any}
 				<SidePlace
 					icon={Columns3}
 					label={m.crew_workspace_view_bar_board()}
@@ -244,7 +285,21 @@
 						style:height="{peopleRoom(activeRepo.id)}px"
 					></div>{/snippet}
 			</Lazy>
-			{#if !activeRepo.missing && (rows.length || !filtering)}
+			{@const root = folderRoot}
+			{@const loose = rows.filter(
+				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
+			)}
+			{#if root}
+				<div class="folders" bind:clientHeight={channelsHeight}>
+					<Lazy
+						load={() => import("#lib/channels/ChannelList.svelte")}
+						props={{ root, filter: sidebar.filter }}
+					>
+						{#snippet pending()}<div style:height="{peopleRoom(channelsRoom)}px"></div>{/snippet}
+					</Lazy>
+				</div>
+			{/if}
+			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -252,20 +307,34 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
-				<WorkList {rows} repoId={activeRepo.id} empty={store.loaded && !filtering} />
+				{#if root && folders.of(root).length}
+					<div class="folders" bind:clientHeight={foldersHeight}>
+						<Lazy
+							load={() => import("#lib/folders/FolderList.svelte")}
+							props={{ root, rows, filter: sidebar.filter }}
+						>
+							{#snippet pending()}<div style:height="{peopleRoom(foldersRoom)}px"></div>{/snippet}
+						</Lazy>
+					</div>
+				{/if}
+				<div
+					class="unfiled"
+					class:over={looseOver}
+					role="presentation"
+					{...dropItem(
+						(item) => root && void folders.put(root, item, null),
+						(is) => (looseOver = is),
+					)}
+				>
+					<WorkList rows={loose} repoId={activeRepo.id} {root} />
+				</div>
 			{/if}
 			{@render creating(activeRepo.id)}
 		{/if}
-		{#if others.length}
-			<SideSection
-				label={activeRepo ? m.sidebar_other_projects() : m.shell_chrome_space_dots_projects()}
-				count={others.length}
-				open={listOpen}
-				ontoggle={() => (allOpen = !allOpen)}
-			/>
-			{#if listOpen}
-				{#each others as r (r.id)}{@render project(r)}{/each}
-			{/if}
+		<!-- The strip at the bottom has every project in use; here they are only when they are looked for. -->
+		{#if filtering && others.length}
+			<span class="side-title side-head">{m.sidebar_other_projects()}</span>
+			{#each others as r (r.id)}{@render project(r)}{/each}
 		{/if}
 		{#if unused.length}
 			{@render group("unused", m.sidebar_group_unused(), unused.length)}
@@ -413,6 +482,20 @@
 	}
 	.item.creating {
 		color: var(--ca-text-secondary);
+	}
+	.folders {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+	}
+	/* Dropped here, a thing leaves its folder: a little room under the last row takes it. */
+	.unfiled {
+		flex: none;
+		min-height: 10px;
+		border-radius: 8px;
+	}
+	.unfiled.over {
+		background: color-mix(in oklab, var(--ca-brand-main) 12%, transparent);
 	}
 	/* The list under the project never gives its room up. */
 	.people-room {

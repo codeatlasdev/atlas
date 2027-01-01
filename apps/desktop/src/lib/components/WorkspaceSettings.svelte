@@ -149,10 +149,7 @@
 		/>
 	</Row>
 	{#if branchPrefix === "custom"}
-		<Row
-			label={m.settings_general_workspace_custom_prefix()}
-			description={m.settings_general_workspace_text_to_put_before_each()}
-		>
+		<Row label={m.settings_general_workspace_custom_prefix()}>
 			<TextInput
 				label={m.settings_general_workspace_custom_prefix()}
 				placeholder={m.settings_general_workspace_team()}
@@ -191,10 +188,7 @@
 		/>
 	</Row>
 	{#if auto.mode === "idle"}
-		<Row
-			label={m.settings_general_workspace_idle_for_days()}
-			description={m.settings_general_workspace_days_without_agent_activity_before()}
-		>
+		<Row label={m.settings_general_workspace_idle_for_days()}>
 			<TextInput
 				label={m.settings_general_workspace_idle_for_days()}
 				value={String(auto.days)}
@@ -217,15 +211,8 @@
 	{/each}
 </Group>
 
-<Group
-	title={m.settings_general_workspace_clean_up()}
-	description={m.settings_general_workspace_linked_worktrees_take_disk_space()}
->
-	<Row
-		id="ws-cleanup"
-		label={m.settings_general_workspace_linked_worktrees()}
-		description={m.settings_general_workspace_tick_the_ones_you_no()}
-	>
+<Group title={m.settings_general_workspace_clean_up()}>
+	<Row id="ws-cleanup" label={m.settings_general_workspace_linked_worktrees()}>
 		<Button size="sm" variant="glass" disabled={!linked.length} onclick={scan}>
 			{m.settings_general_workspace_scan()}
 		</Button>

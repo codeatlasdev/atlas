@@ -60,12 +60,14 @@ class HomeHeader extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Space.lg,
-        Space.md,
         Space.xs,
+        Space.sm,
         Space.sm,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (ModalRoute.of(context)?.canPop ?? false) const BackButton(),
           const AtlasLogo(size: 34),
           const SizedBox(width: Space.md),
           Expanded(

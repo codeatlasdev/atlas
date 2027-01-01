@@ -29,7 +29,7 @@ beforeEach(() => {
 describe("crew_voice_status failures", () => {
 	test("an older hostd that does not know the command is unsupported", async () => {
 		reply = () => {
-			throw "bad request: unknown variant `crew_voice_status`, expected one of `info`, `ping`";
+			throw { code: "hostd.unknown_command", args: { command: "crew_voice_status" }, message: "older" };
 		};
 		await voiceStatus.load("ssh:me@box");
 		expect(voiceStatus.loaded["ssh:me@box"]).toBe(true);

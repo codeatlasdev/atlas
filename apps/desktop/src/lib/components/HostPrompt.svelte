@@ -52,7 +52,7 @@
 		overflow-y: auto;
 		border-radius: 8px;
 		background: var(--ca-surface-sunken);
-		box-shadow: inset 0 0 0 0.5px var(--ca-border-subtle, var(--ca-vibrancy-separator));
+		box-shadow: inset 0 0 0 0.5px var(--ca-outline-subtle);
 	}
 	.ptys li {
 		padding: 5px 8px;

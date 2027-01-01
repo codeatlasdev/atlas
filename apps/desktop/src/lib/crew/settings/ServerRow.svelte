@@ -228,6 +228,7 @@
 	<div class="actions">
 		{#if mode === "offline"}
 			<Button
+				variant="outlined"
 				disabled={crew.servers.find((h) => h.key === hostKey)?.retrying}
 				onclick={() => void crew.retryServer(hostKey)}
 			>

@@ -82,7 +82,7 @@ describe("a card that waits for an end user", () => {
 		expect(target.textContent).toContain(task.action.question);
 		for (const o of task.action.options) expect(target.textContent).toContain(o);
 		expect(target.textContent).toContain("Waiting for Eduardo (via Koatla)");
-		expect(target.querySelectorAll("button.ask-option")).toHaveLength(0);
+		expect(target.querySelectorAll("[data-card] li > button")).toHaveLength(0);
 		expect(target.querySelector("input, textarea")).toBeNull();
 		// Only what the team may still do: end the task.
 		const buttons = [...target.querySelectorAll("button")];
@@ -101,7 +101,7 @@ describe("a card that waits for an end user", () => {
 		const target = setup(undefined);
 		await settle();
 		// Every option, and the "Other" row.
-		expect(target.querySelectorAll("button.ask-option").length).toBe(task.action.options.length + 1);
+		expect(target.querySelectorAll("[data-card] li > button").length).toBe(task.action.options.length + 1);
 		expect(target.textContent).not.toContain("Waiting for");
 	});
 });

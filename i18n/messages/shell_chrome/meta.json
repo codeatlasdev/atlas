@@ -1,7 +1,4 @@
 {
-	"shell_chrome_agent_state_idle": "State of an agent in the right sidebar list: it is open and doing nothing.",
-	"shell_chrome_agent_state_needs_you": "State of an agent in the right sidebar list: it waits for the person (approval or an answer).",
-	"shell_chrome_agent_state_working": "State of an agent in the right sidebar list: it is working.",
 	"shell_chrome_corner_notice_dismiss": "Accessible name of the × on a notification card in the corner: closes that card.",
 	"shell_chrome_corner_stack_hidden_count": "Visible label of the fold row's button: how many notifications are hidden. {count} is a number.",
 	"shell_chrome_corner_stack_more_notifications": "Accessible name of the row that folds the toasts that do not fit in the corner.",
@@ -30,10 +27,6 @@
 	"shell_chrome_notifications": "Name of the corner column where toasts and cards stack, and title of the bell's popover.",
 	"shell_chrome_pin_sidebar": "Button of the projects sidebar while it only peeks from the window edge",
 	"shell_chrome_restore_panes": "Header button shown while one pane is zoomed and hides the others",
-	"shell_chrome_right_dock_error_title": "Title of the error card that replaces the right sidebar when it crashes.",
-	"shell_chrome_right_dock_right_sidebar": "Accessible name of the hidden right sidebar that slides in from the window's right edge.",
-	"shell_chrome_right_toggle_hide": "Tooltip and accessible name of the header button while the right sidebar is pinned.",
-	"shell_chrome_right_toggle_show": "Tooltip and accessible name of the header button while the right sidebar is hidden.",
 	"shell_chrome_show_sidebar": "Header button shown while the projects sidebar is hidden",
 	"shell_chrome_space_dots_hide": "Accessible name of the button over the row of project icons that folds it away",
 	"shell_chrome_space_dots_new": "Word under the + tile of the project strip",

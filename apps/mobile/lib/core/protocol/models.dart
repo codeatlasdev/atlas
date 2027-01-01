@@ -44,6 +44,9 @@ class AgentStatus {
   /// The session's title (omp names it; null until it has one).
   final String? title;
 
+  /// It left its terminal (the session ended or the program exited): nothing written to it arrives.
+  final bool ended;
+
   const AgentStatus({
     required this.state,
     required this.agent,
@@ -57,6 +60,7 @@ class AgentStatus {
     this.worktreeId,
     this.tabId,
     this.title,
+    this.ended = false,
   });
 
   factory AgentStatus.fromJson(Map<String, dynamic> j) => AgentStatus(
@@ -72,6 +76,7 @@ class AgentStatus {
     worktreeId: j['worktree_id'] as String?,
     tabId: j['tab_id'] as String?,
     title: j['title'] as String?,
+    ended: j['ended'] == true,
   );
 
   @override
@@ -79,10 +84,11 @@ class AgentStatus {
       other is AgentStatus &&
       other.state == state &&
       other.updatedAt == updatedAt &&
-      other.title == title;
+      other.title == title &&
+      other.ended == ended;
 
   @override
-  int get hashCode => Object.hash(state, updatedAt, title);
+  int get hashCode => Object.hash(state, updatedAt, title, ended);
 
   /// `[{pane_key, status}]` → `(pane key, status)` pairs; absent means none.
   static List<(String, AgentStatus)> paneList(Object? raw) => [
@@ -256,6 +262,6 @@ class MacDevice {
 /// Returns true when the agent state allows sending chat messages.
 /// Only `idle` and `done` states allow sending.
 bool canSendChat(AgentStatus? status) {
-  if (status == null) return false;
+  if (status == null || status.ended) return false;
   return status.state == 'idle' || status.state == 'done';
 }

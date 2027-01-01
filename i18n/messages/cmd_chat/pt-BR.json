@@ -24,6 +24,7 @@
 	"cmd_chat_err_engine_missing": "{agent} não está instalado neste computador.",
 	"cmd_chat_err_folder_not_trusted": "Você ainda não marcou {folder} como confiável. Nenhum engine foi iniciado. Esta pasta executaria:",
 	"cmd_chat_err_forbidden": "Um crewmate não pode usar os chats dos seus projetos.",
+	"cmd_chat_err_helper_gone": "Esse ajudante não está em execução: peça ao agente principal para repassar.",
 	"cmd_chat_err_hostd_down": "O hostd não está em execução.",
 	"cmd_chat_err_hostd_old": "O hostd em execução não tem chat. Atualize-o.",
 	"cmd_chat_err_message_removed": "A mensagem foi removida da fila antes de ser enviada.",

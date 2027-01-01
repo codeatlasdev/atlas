@@ -138,7 +138,7 @@
 		font-size: 11px;
 		padding: 3px 6px;
 		border-radius: 5px;
-		border: 0.5px solid var(--atlas-control-border, var(--ca-outline-default));
+		border: 0.5px solid var(--ca-field-border-color);
 		background: transparent;
 		color: var(--ca-text-secondary);
 		cursor: pointer;

@@ -6,6 +6,8 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { sinceWords } from "#lib/computers/view.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { mail } from "./mail.svelte.ts";
+	import { whenOnScreen } from "./onScreen.ts";
 	import Party from "./Party.svelte";
 	import Route from "./Route.svelte";
 	import type { AgentMail } from "./types.ts";
@@ -15,6 +17,12 @@
 		$props();
 
 	const clock = useNow(60_000);
+
+	/** An answer to the person is read when it was on screen, not when it arrived. */
+	const read = (x: AgentMail) => (node: Element) => {
+		if (x.to !== "person" || (x.state !== "waiting" && x.state !== "delivered")) return;
+		return whenOnScreen(node, () => void mail.seen(x.id));
+	};
 </script>
 
 {#snippet line(x: AgentMail)}
@@ -26,7 +34,7 @@
 		<span class="state {view.tone}">{view.label}</span>
 		<time class="time">{sinceWords(x.at, clock.now)}</time>
 	</div>
-	<p class="text ca-selectable">{x.text}</p>
+	<p class="text ca-selectable" {@attach read(x)}>{x.text}</p>
 	{#if view.why}<p class="why">{view.why}</p>{/if}
 {/snippet}
 

@@ -9,6 +9,8 @@
 	"sound_policy_discovery_done_label": "Projects found",
 	"sound_policy_error_description": "A soft tick when an action fails.",
 	"sound_policy_error_label": "Errors",
+	"sound_policy_message_sent_description": "When your message goes to an agent.",
+	"sound_policy_message_sent_label": "Message sent",
 	"sound_policy_service_failed_description": "A service crashed or could not start.",
 	"sound_policy_service_failed_label": "Service failed",
 	"sound_policy_stack_up_description": "When every service of a stack is healthy.",

@@ -22,7 +22,7 @@
 	"pairing_seen_other_link": "That link is not from Atlas pairing.",
 	"pairing_seen_ssh": "SSH: Atlas installs itself on {target} and connects.",
 	"pairing_seen_wrong_computer": "That link adds one of your computers. Use it in Computers and servers, Add.",
-	"pairing_seen_wrong_digits": "A 6-digit code does not add a computer. On the other one choose Show a code.",
+	"pairing_seen_wrong_digits": "A 6-digit code does not add a computer. On the other one choose Connect from another computer.",
 	"pairing_seen_wrong_invite": "That is an invite to a crew server. Use it in Add a crew server.",
 	"pairing_send_link": "Send a link instead"
 }

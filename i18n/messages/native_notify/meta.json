@@ -1,4 +1,7 @@
 {
+	"native_notify_agent_asks": "Why a message to an agent in a terminal was not typed: it waits for an answer or for leave. The words stay in the box. i18n-allow glossary:agent",
+	"native_notify_agent_not_ready": "Why a message to an agent in a terminal was not typed. The words stay in the box. i18n-allow glossary:agent",
+	"native_notify_agent_not_taken": "Shown when a message was typed into an agent's terminal and the agent never reported it. The words stay in the box. i18n-allow glossary:agent",
 	"native_notify_alert_copy_details": "Button of the native error dialog (Linux) that copies the diagnostics report to the clipboard.",
 	"native_notify_alert_crashed": "First paragraph of the native error dialog (Linux) when the web process crashed twice within a short time.",
 	"native_notify_alert_details": "Rest of the native error dialog: the two log files and the page to report it on. {stderr} and {app} are file paths, {url} the issue page.",

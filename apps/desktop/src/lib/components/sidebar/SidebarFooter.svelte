@@ -23,7 +23,7 @@
 			onclick={updates.showWhatsNew}
 			aria-label={m.shell_commands_update_to({ version: updates.release?.version ?? "" })}
 		>
-			<Sparkles size={13} />
+			<Sparkles size={14} />
 			<span>{m.shell_commands_update_to({ version: updates.release?.version ?? "" })}</span>
 		</button>
 	{/if}
@@ -37,19 +37,21 @@
 					onclick={openChip}
 					aria-label={chip.label}
 				>
-					{#if chip.tone === "busy"}<Spinner size={12} />{:else}<TerminalSquare size={13} />{/if}
+					{#if chip.tone === "busy"}<Spinner size={12} />{:else}<TerminalSquare size={14} />{/if}
 					<span>{chip.label}</span>
 				</button>
 			{/snippet}
 		</Tip>
 	{/if}
 	<SpaceDots />
-	<SidePlace
-		icon={Server}
-		label={m.place_computers_title()}
-		active={ws.view === "computers"}
-		onclick={() => (ws.view = "computers")}
-	/>
+	{#snippet place()}
+		<SidePlace
+			icon={Server}
+			label={m.place_computers_title()}
+			active={ws.view === "computers"}
+			onclick={() => (ws.view = "computers")}
+		/>
+	{/snippet}
 </SideFooter>
 
 <style>

@@ -9,6 +9,7 @@
 		stack = false,
 		children,
 		lead,
+		state,
 		below,
 	}: {
 		label: string;
@@ -20,6 +21,8 @@
 		children?: Snippet;
 		/** Icon or logo before the label (an agent, a device). */
 		lead?: Snippet;
+		/** How it stands, beside the name: a `StatusChip`. Never loose text among the buttons. */
+		state?: Snippet;
 		/** Full-width content under the row (previews, notices). */
 		below?: Snippet;
 	} = $props();
@@ -33,7 +36,9 @@
 		<div class="ident">
 			{#if lead}<span class="lead">{@render lead()}</span>{/if}
 			<div class="text">
-				<span class="label">{label}</span>
+				<span class="name"
+					><span class="label">{label}</span>{#if state}{@render state()}{/if}</span
+				>
 				{#if description}<span class="desc">{description}</span>{/if}
 				{#if ownerOnly?.reason}<span class="desc reason">{ownerOnly.reason}</span>{/if}
 			</div>
@@ -45,7 +50,7 @@
 
 <style>
 	.row {
-		padding: 13px 16px;
+		padding: 9px 12px;
 		min-width: 0;
 	}
 	.main {
@@ -53,7 +58,7 @@
 		align-items: center;
 		justify-content: space-between;
 		flex-wrap: wrap;
-		gap: 10px 24px;
+		gap: 8px 16px;
 	}
 	/* The icon and the text are one group: the free width of the row goes between the group and the control, never
 	   between an icon and the name it belongs to. */
@@ -89,10 +94,16 @@
 	.text {
 		display: flex;
 		flex-direction: column;
-		gap: 3px;
+		gap: 2px;
 		flex: 0 1 auto;
 		min-width: 0;
 		max-width: 62ch;
+	}
+	.name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
 	}
 	.label {
 		font-size: 13px;
@@ -122,7 +133,11 @@
 		justify-content: flex-start;
 	}
 	.below {
-		margin-top: 10px;
+		margin-top: 8px;
+	}
+	/* Its content is often conditional: nothing to say takes no room. */
+	.below:not(:has(*)) {
+		display: none;
 	}
 	.row:global(.flash) {
 		animation: flash 1.4s ease-out;

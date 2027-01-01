@@ -4,31 +4,10 @@
 	queues for after), else Enter queues; the line under the box says which before the key is pressed. Stop and Escape
 	stop. A signed-out engine or a read-only conversation is said above the box, with the way out, before anything is sent.
 -->
-<script lang="ts" module>
-	import type { Attachment as Held } from "./draft.ts";
-
-	const asDataUrls = (files: File[]): Promise<Held[]> =>
-		Promise.all(
-			files
-				.filter((file) => file.type.startsWith("image/"))
-				.map(
-					(file) =>
-						new Promise<Held>((done, failed) => {
-							const reader = new FileReader();
-							reader.onload = () =>
-								done({ id: crypto.randomUUID(), name: file.name, url: reader.result as string });
-							reader.onerror = () => failed(reader.error);
-							reader.readAsDataURL(file);
-						}),
-				),
-		);
-</script>
-
 <script lang="ts">
-	import { ArrowUp, ImagePlus, Square, X } from "@lucide/svelte";
-	import { Button } from "@codeatlasdev/ui";
+	import { ArrowUp, Paperclip, Square } from "@lucide/svelte";
+	import { Button, toast } from "@codeatlasdev/ui";
 	import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
-	import { toast } from "@codeatlasdev/ui";
 	import ComposerMenu from "./ComposerMenu.svelte";
 	import { pushHistory } from "./composer.ts";
 	import {
@@ -45,12 +24,19 @@
 		type Point,
 		type Row,
 	} from "./menu.ts";
+	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { sound } from "#lib/sound/sound.svelte.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import ContextRing from "./ContextRing.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { hydrateDraft, loadDraft, saveDraft, type Attachment, type Draft } from "./draft.ts";
+	import BoxBlocked from "./BoxBlocked.svelte";
+	import BoxFiles from "./BoxFiles.svelte";
+	import { cutFiles, pastedPaths, withFiles } from "./files.ts";
 	import type { Queued } from "./queue.ts";
+	import { asDataUrls } from "./asPictures.ts";
+	import { clipboardFiles, exists, pickFiles, pictureAt } from "./reach.ts";
 	import QueueCards from "./QueueCards.svelte";
 
 	export interface Blocked {
@@ -92,13 +78,22 @@
 		onresume,
 		placeholder: words,
 		above,
+		place,
 		onkey,
 		oninput,
 		accept = asDataUrls,
+		nolinks,
+		carries,
+		onfile,
 		ondraft,
 		says,
 		busy,
 		onescape,
+		past,
+		plain = false,
+		compact = false,
+		max,
+		invalid = false,
 	}: {
 		/** The conversation the draft belongs to. */
 		draftKey: string;
@@ -147,11 +142,19 @@
 		placeholder?: string | undefined;
 		/** Inside the composer, over the box. */
 		above?: Snippet | undefined;
+		/** The first line inside the box: where what is written will work. */
+		place?: Snippet | undefined;
 		/** Asked about every key first; `true` takes it. */
 		onkey?: ((e: KeyboardEvent) => boolean) | undefined;
 		oninput?: ((text: string) => void) | undefined;
 		/** What of the picked, pasted or dropped files to attach: the place validates and limits. */
 		accept?: ((files: File[], held: Attachment[]) => Promise<Attachment[]>) | undefined;
+		/** Why a file of this computer that is no picture cannot be sent from here. Absent: it is linked where it is. */
+		nolinks?: string | undefined;
+		/** Reads the file at a path of this computer: where a message takes the contents of any file, never its path. */
+		carries?: ((path: string) => Promise<File>) | undefined;
+		/** Opens a linked file. */
+		onfile?: ((path: string) => void) | undefined;
 		/** The draft, whenever it changes: a place that keeps it elsewhere. */
 		ondraft?: ((draft: Draft) => void) | undefined;
 		/** What Enter does with what is written now, when it is not the usual: the button and the line under say it. */
@@ -160,20 +163,39 @@
 		busy?: string | undefined;
 		/** Closes what the place has open over the box; `false`: nothing is, and Escape stops the turn. */
 		onescape?: (() => boolean) | undefined;
+		/** What was said in the conversation, newest first: the up arrow goes through it. */
+		past?: (() => string[]) | undefined;
+		/** Words only, as typed: no `/` or `@` list, no pictures, no files. */
+		plain?: boolean | undefined;
+		/** One row, the send button beside the words, no line under: a box inside a card. */
+		compact?: boolean | undefined;
+		/** The most characters the place takes; the count shows near it. */
+		max?: number | undefined;
+		/** What was written was refused: the box says so, the place says why. */
+		invalid?: boolean | undefined;
 	} = $props();
+	const pictured = $derived(takesPictures && !plain);
 
 	// Read again only for another conversation: a place may rebuild the props at any moment, and what was just sent is
 	// still in storage until the box's own effect runs.
 	const key = $derived(draftKey);
-	const held = $derived(loadDraft(key));
+	const held = $derived.by(() => {
+		const draft = loadDraft(key);
+		return { ...draft, ...cutFiles(draft.text) };
+	});
 	let text = $derived(held.text);
 	let images = $derived(held.images);
+	/** The files linked, by their whole path: chips here, lines after the words on the wire. */
+	let linked = $derived(held.files);
+	const whole = $derived(withFiles(text, linked));
 	let box = $state<HTMLTextAreaElement>();
 	let behind = $state<HTMLElement>();
-	let picker = $state<HTMLInputElement>();
 	let dismissed = $state("");
 	let history: string[] = [];
 	let recalled = -1;
+	/** Files being read into the box, and the Enter that waits for them. */
+	let reading = $state(0);
+	let asked = $state<{ of: string; queued: boolean }>();
 	let gone = false;
 	onDestroy(() => (gone = true));
 	const listId = $props.id();
@@ -200,7 +222,7 @@
 	const rows = $derived(word ? rowsFor(word, { commands, own, files, points, used }) : []);
 	/** A name nothing answers to is said, and sent as it was written; after a command's argument there is nothing to say. */
 	const listed = $derived(
-		!!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
+		!plain && !!word && (rows.length > 0 || (word.opens && word.of === undefined && word.query !== "")),
 	);
 	const pointing = $derived(word?.mark === "@");
 	$effect(() => {
@@ -211,11 +233,23 @@
 	const paths = $derived(new Set(files));
 	const paint = $derived(painted(text, commands, own, (name) => paths.has(name) || isPoint(name, points)));
 	const ready = $derived(
-		!blocked?.readOnly && !blocked?.held && !loading && (text.trim() !== "" || images.length > 0),
+		!blocked?.readOnly &&
+			!blocked?.held &&
+			!loading &&
+			(text.trim() !== "" || images.length > 0 || linked.length > 0),
 	);
 	/** Atlas's own command, written whole: it is done here and now, and nothing is sent. */
-	const mine = $derived(images.length ? undefined : ownIn(text, own));
-	const said = $derived(mine?.own.says ?? says?.(text, images.length));
+	const mine = $derived(images.length || linked.length ? undefined : ownIn(text, own));
+	const empty = $derived(!text.trim() && !images.length && !linked.length);
+	/** What waits since a stop or a failure: Enter on nothing written lets it go. */
+	const resumes = $derived(
+		empty && paused && !working && !answering && !blocked && !!onresume && queue.length > 0,
+	);
+	const said = $derived(
+		mine?.own.says ??
+			says?.(whole, images.length) ??
+			(asked?.of === key ? m.chat_send_reading() : resumes ? m.chat_queue_resume_hint() : undefined),
+	);
 	/** Enter reaches the running turn: not while a question waits or the card above has its own use for the words. */
 	const steers = $derived(working && !answering && !said && !!onsteer);
 	const placeholder = $derived(
@@ -242,7 +276,7 @@
 	});
 
 	$effect(() => {
-		const draft = { text, images };
+		const draft = { text: whole, images };
 		saveDraft(draftKey, draft);
 		// The place keeps the bytes: it is told once they are here.
 		if (!loading) ondraft?.(draft);
@@ -254,15 +288,18 @@
 		incoming.map((p) => (there.some((h) => h.id === p.id) ? { ...p, id: crypto.randomUUID() } : p));
 
 	/** Words and pictures that come back to the conversation `of`: ahead of what is written there, replacing nothing. */
-	function giveBack(of: string, words: string, pictures: Attachment[]) {
+	function giveBack(of: string, message: string, pictures: Attachment[]) {
+		const back = cutFiles(message);
 		if (!gone && of === key) {
 			images = [...distinct(pictures, images), ...images];
-			text = joined(words, text);
+			linked = [...new Set([...back.files, ...linked])];
+			text = joined(back.text, text);
 			return;
 		}
 		const draft = loadDraft(of);
+		const there = cutFiles(draft.text);
 		saveDraft(of, {
-			text: joined(words, draft.text),
+			text: withFiles(joined(back.text, there.text), [...new Set([...back.files, ...there.files])]),
 			images: [...distinct(pictures, draft.images), ...draft.images],
 		});
 	}
@@ -286,7 +323,24 @@
 		void put(next.text, next.cursor);
 	}
 
+	/** Reads files into the box. An Enter pressed meanwhile sends once they are in, not if one could not be taken. */
+	async function reads<T>(work: () => Promise<T>): Promise<T> {
+		const held = images.length + linked.length;
+		reading++;
+		try {
+			return await work();
+		} finally {
+			if (!--reading && asked) {
+				const { of, queued } = asked;
+				asked = undefined;
+				if (!gone && of === key && images.length + linked.length > held) void send(queued);
+			}
+		}
+	}
+
 	async function send(queued = false) {
+		if (reading && !blocked?.readOnly && !blocked?.held) return void (asked = { of: key, queued });
+		if (resumes) return onresume!();
 		if (!ready) return;
 		if (mine) {
 			const { own, words } = mine;
@@ -295,28 +349,113 @@
 			return;
 		}
 		const deliver = steers && !queued ? onsteer! : onsend;
-		const [of, sent, pictures] = [key, text.trim(), images];
-		history = pushHistory(history, sent);
+		const [of, sent, pictures] = [key, withFiles(text.trim(), linked), images];
+		if (sent) history = pushHistory(history, sent);
 		recalled = -1;
-		((text = ""), (images = []));
+		((text = ""), (images = []), (linked = []));
 		try {
 			await deliver(sent, pictures);
+			sound.play("message-sent");
 		} catch {
 			// The place says why; the words are not lost.
 			giveBack(of, sent, pictures);
 		}
 	}
 
-	/** Pictures dropped, pasted, picked or taken from the conversation. */
-	export async function attach(list: Iterable<File> | null | undefined) {
+	/** Pictures dropped, pasted or taken from the conversation. */
+	export const attach = (list: Iterable<File> | null | undefined) => reads(() => attached(list));
+	async function attached(list: Iterable<File> | null | undefined) {
 		const picked = [...(list ?? [])];
 		if (!picked.length) return;
-		if (!takesPictures) return void toast.error(m.chat_no_pictures());
+		if (!pictured) return void toast.error(m.chat_no_pictures());
+		// Bytes with no path: there is nothing to link.
+		if (accept === asDataUrls && !picked.some((f) => f.type.startsWith("image/")))
+			return void toast.error(m.chat_file_only_pictures());
 		const of = key;
 		const added = await accept(picked, images);
 		if (!added.length) return;
 		if (!gone && of === key) images = [...images, ...added];
 		else giveBack(of, "", added);
+	}
+
+	/**
+	 * Files by their path, from any folder: a picture goes with the message, anything else is linked where it is.
+	 * `there`: the path is one of the conversation's own computer.
+	 */
+	export const link = (paths: readonly string[], there = false) => reads(() => linkedTo(paths, there));
+	async function linkedTo(paths: readonly string[], there: boolean) {
+		const of = key;
+		if (carries) {
+			const read = await Promise.all(
+				paths.map((path) => carries(path).catch((e) => void toast.error(errText(e)))),
+			);
+			return attached(read.filter((file) => file !== undefined));
+		}
+		const read = await Promise.all(
+			paths.map(async (path) => ({ path, picture: pictured ? await pictureAt(path) : undefined })),
+		);
+		await attached(read.flatMap((r) => r.picture ?? []));
+		const others = read.filter((r) => !r.picture).map((r) => r.path);
+		if (!others.length) return;
+		if (nolinks && !there) return void toast.error(nolinks);
+		if (!gone && of === key) linked = [...new Set([...linked, ...others])];
+		else giveBack(of, withFiles("", others), []);
+	}
+
+	async function choose() {
+		try {
+			await link(await pickFiles());
+		} catch (e) {
+			toast.error(errText(e));
+		}
+		box?.focus();
+	}
+
+	/** Written as if typed, so that undo takes it back. */
+	function insert(words: string) {
+		box?.focus();
+		if (document.execCommand?.("insertText", false, words)) return;
+		const [from, to] = [box?.selectionStart ?? text.length, box?.selectionEnd ?? text.length];
+		void put(text.slice(0, from) + words + text.slice(to), from + words.length);
+	}
+
+	function onpaste(e: ClipboardEvent) {
+		const files = [...(e.clipboardData?.files ?? [])];
+		const words = e.clipboardData?.getData("text/plain") ?? "";
+		if (files.length) {
+			// A spreadsheet or a document adds a picture of the words: the words are what was copied. A file manager
+			// adds the files' names or paths, which are never wanted as words.
+			if (words.trim() && !files.some((f) => f.name && words.includes(f.name))) return;
+			e.preventDefault();
+			void reads(async () => {
+				const paths = await clipboardFiles();
+				await (paths.length ? linkedTo(paths, false) : attached(files));
+			});
+			return;
+		}
+		const paths = nolinks || plain ? [] : pastedPaths(words);
+		if (!paths.length) return;
+		e.preventDefault();
+		void reads(async () => {
+			const there = await Promise.all(paths.map(exists));
+			if (there.every(Boolean)) await linkedTo(paths, false);
+			else insert(words);
+		});
+	}
+	/** Pasted outside the box, and meant for it. */
+	export function paste(e: ClipboardEvent) {
+		box?.focus();
+		onpaste(e);
+		if (e.defaultPrevented) return;
+		e.preventDefault();
+		insert(e.clipboardData?.getData("text/plain") ?? "");
+	}
+
+	/** A message sent before, as it was: its files are chips again. */
+	function recall(message: string) {
+		const back = cutFiles(message);
+		linked = back.files;
+		void put(back.text);
 	}
 
 	/** The box's words and where the cursor is, for dictation. */
@@ -385,12 +524,14 @@
 		} else if (e.key === "Escape" && working && onstop) {
 			e.preventDefault();
 			onstop();
-		} else if (e.key === "ArrowUp" && (text === "" || recalled >= 0) && recalled + 1 < history.length) {
+		} else if (e.key === "ArrowUp" && (recalled >= 0 || empty)) {
+			if (recalled < 0) history = [...new Set([...history, ...(past?.() ?? [])])].filter(Boolean);
+			if (recalled + 1 >= history.length) return;
 			e.preventDefault();
-			void put(history[++recalled]!);
+			recall(history[++recalled]!);
 		} else if (e.key === "ArrowDown" && recalled >= 0) {
 			e.preventDefault();
-			void put(--recalled < 0 ? "" : history[recalled]!);
+			recall(--recalled < 0 ? "" : history[recalled]!);
 		}
 	}
 </script>
@@ -407,16 +548,9 @@
 			onedit={(q) => void edit(q)}
 		/>
 	{/if}
-	{#if blocked}
-		<div class="blocked" role="status">
-			<span>{blocked.title}</span>
-			{#if blocked.action && blocked.onaction}<Button size="sm" onclick={blocked.onaction}
-					>{blocked.action}</Button
-				>{/if}
-		</div>
-	{/if}
+	{#if blocked?.title}<BoxBlocked {...blocked} />{/if}
 	{@render above?.()}
-	<div class="atlas-field box">
+	<div class="atlas-field box chat-box" class:compact data-invalid={invalid ? "" : undefined}>
 		{#if listed && word}
 			<ComposerMenu
 				id={listId}
@@ -429,20 +563,9 @@
 				onpick={take}
 			/>
 		{/if}
-		{#if images.length}
-			<div class="images">
-				{#each images as image (image.id)}
-					<span class="thumb">
-						<img src={image.url || undefined} alt={image.name} />
-						<button
-							type="button"
-							aria-label={m.chat_remove_image()}
-							title={m.chat_remove_image()}
-							onclick={() => (images = images.filter((x) => x.id !== image.id))}><X size={11} /></button
-						>
-					</span>
-				{/each}
-			</div>
+		{@render place?.()}
+		{#if images.length || linked.length}
+			<BoxFiles bind:images bind:linked onopen={onfile} onclosed={() => box?.focus()} />
 		{/if}
 		<div class="write">
 			<!-- Behind the letters: a mark on what the engine will take as a command, a skill or a file. -->
@@ -455,7 +578,9 @@
 				bind:value={text}
 				rows="1"
 				{placeholder}
+				maxlength={max}
 				aria-label={placeholder}
+				aria-invalid={invalid ? "true" : undefined}
 				aria-autocomplete="list"
 				aria-controls={listed ? listId : undefined}
 				aria-activedescendant={rows.length ? `${listId}-${at}` : undefined}
@@ -468,39 +593,31 @@
 				oninput={() => {
 					// Edited, it is a draft again and not a message recalled.
 					recalled = -1;
+					asked = undefined;
 					writing = true;
 					look();
 					oninput?.(box!.value);
 				}}
-				onpaste={(e) => attach(e.clipboardData?.files)}
-				ondrop={(e) => {
-					if (!e.dataTransfer?.files.length) return;
-					e.preventDefault();
-					attach(e.dataTransfer.files);
-				}}></textarea>
+				{onpaste}></textarea>
 		</div>
 		<div class="bar">
-			{#if takesPictures}
-				<input
-					bind:this={picker}
-					type="file"
-					accept="image/*"
-					multiple
-					hidden
-					onchange={(e) => attach(e.currentTarget.files)}
-				/>
+			{#if !plain && (takesPictures || !nolinks)}
 				<button
 					type="button"
 					class="round"
-					aria-label={m.chat_attach()}
-					title={m.chat_attach()}
-					onclick={() => picker?.click()}><ImagePlus size={15} /></button
+					aria-label={nolinks ? m.chat_attach() : m.chat_file_attach()}
+					title={nolinks ? m.chat_attach() : m.chat_file_attach()}
+					onclick={() => void choose()}><Paperclip size={15} /></button
 				>
 			{/if}
 			{#if models}<ModelPicker {...models} bind:this={modelPicker} />{/if}
 			{@render pills?.()}
 			<!-- Together at the right, also on a line of their own in a narrow pane. -->
 			<div class="end">
+				<!-- Only near the limit: a count on every message is noise. -->
+				{#if max && text.length >= max * 0.8}<span class="count" class:over={text.length > max}
+						>{m.crew_recruit_counter({ count: text.length, max })}</span
+					>{/if}
 				{#if context}<ContextRing {...context} />{/if}
 				{#if working && onstop}
 					<button
@@ -509,6 +626,15 @@
 						aria-label={m.chat_stop()}
 						title={m.chat_stop()}
 						onclick={onstop}><Square size={12} fill="currentColor" /></button
+					>
+				{/if}
+				{#if steers && ready}
+					<!-- The other choice of the key, where it can be seen and pressed. -->
+					<button
+						type="button"
+						class="later"
+						title={m.chat_steer_later_about({ key: kbd("cmd-enter") })}
+						onclick={() => void send(true)}>{m.chat_steer_later()}</button
 					>
 				{/if}
 				{#if !working || ready}
@@ -524,12 +650,14 @@
 			</div>
 		</div>
 	</div>
-	<div class="under">
-		{said ??
-			(working
-				? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : (busy ?? m.chat_send_queues())} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
-				: m.chat_send_hint())}
-	</div>
+	{#if !compact}
+		<div class="under">
+			{said ??
+				(working
+					? `${steers ? m.chat_steer_hint({ key: kbd("cmd-enter") }) : (busy ?? m.chat_send_queues())} · ${m.chat_stop_hint({ key: m.common_keys_escape() })}`
+					: m.chat_send_hint())}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -546,11 +674,28 @@
 		flex-direction: column;
 		gap: 4px;
 		padding: 8px 8px 6px;
-		border-radius: var(--ca-radius-xl);
+	}
+	.box.compact {
+		flex-direction: row;
+		align-items: flex-end;
+		padding: 4px;
 	}
 	.write {
 		position: relative;
 		display: flex;
+	}
+	.compact .write {
+		flex: 1;
+		min-width: 0;
+		align-self: center;
+	}
+	.count {
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+		color: var(--ca-text-secondary);
+	}
+	.count.over {
+		color: var(--ca-semantic-error);
 	}
 	/* One over the other, letter by letter: the same font, room and breaks. */
 	.paint,
@@ -620,6 +765,22 @@
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
+	.later {
+		height: 28px;
+		padding: 0 10px;
+		border: 0.5px solid var(--ca-outline-default);
+		border-radius: 14px;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		white-space: nowrap;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.later:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
 	.round.send,
 	.round.stop {
 		background: var(--chat-accent);
@@ -633,48 +794,5 @@
 		padding: 0 12px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
-	}
-	.blocked {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 8px 12px;
-		border-radius: 12px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-warning) 55%, transparent);
-		background: color-mix(in oklab, var(--ca-semantic-warning) 8%, var(--ca-surface-raised));
-		font-size: 13px;
-	}
-	.images {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding: 0 4px;
-	}
-	.thumb {
-		position: relative;
-	}
-	.thumb img {
-		display: block;
-		width: 56px;
-		height: 56px;
-		object-fit: cover;
-		border-radius: 10px;
-	}
-	.thumb button {
-		position: absolute;
-		top: -4px;
-		right: -4px;
-		display: grid;
-		place-items: center;
-		width: 18px;
-		height: 18px;
-		padding: 0;
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 50%;
-		background: var(--ca-surface-raised);
-		color: var(--ca-text-primary);
-		cursor: default;
 	}
 </style>

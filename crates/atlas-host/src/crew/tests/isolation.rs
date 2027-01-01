@@ -409,6 +409,7 @@ async fn a_crewmate_without_a_user_is_provisioned_by_its_first_task_and_keeps_it
             spoken_replies: false,
             created_at: 1,
             name_changed_at: None,
+            from_chat: None,
             session: Default::default(),
         })
         .unwrap();

@@ -28,7 +28,7 @@
 		flex-direction: column;
 		gap: 8px;
 		padding: 12px 14px;
-		border: 1px solid color-mix(in oklab, var(--ca-semantic-error) 55%, transparent);
+		border: 1px solid color-mix(in oklab, var(--ca-semantic-error) 26%, transparent);
 		border-radius: 12px;
 		background: color-mix(in oklab, var(--ca-semantic-error) 8%, var(--ca-surface-raised));
 		font-size: 13.5px;

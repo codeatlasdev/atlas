@@ -5,8 +5,9 @@
 	 * `prefs` is assigned from Rust's reply alone. Recording a hotkey: click its button, press the chord; Esc cancels.
 	 */
 	import { holdKeys } from "#lib/modalOpen.ts";
-	import { Button, Select, Switch, toast } from "@codeatlasdev/ui";
-	import { FileImage, Film, Image } from "@lucide/svelte";
+	import { Button, Select, StatusChip, Switch, toast } from "@codeatlasdev/ui";
+	import { FileImage, Film, Image, RotateCcw, X } from "@lucide/svelte";
+	import IconAction from "#lib/components/IconAction.svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount } from "svelte";
 	import { useHold } from "#lib/settings/hold.ts";
@@ -17,6 +18,7 @@
 	import Group from "#lib/settings/Group.svelte";
 	import NumInput from "#lib/settings/NumInput.svelte";
 	import LoadError from "#lib/settings/LoadError.svelte";
+	import More from "#lib/settings/More.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import * as history from "#lib/shots/history.ts";
 	import {
@@ -210,14 +212,12 @@
 		{recording === field ? m.settings_capture_key_press() : keyLabel(stroke)}
 	</Button>
 	{#if stroke && recording !== field}
-		<Button
-			size="sm"
-			variant="ghost"
-			aria-label={m.settings_capture_key_clear_aria({ action: label })}
+		<IconAction
+			label={m.settings_capture_key_clear()}
+			name={m.settings_capture_key_clear_aria({ action: label })}
+			icon={X}
 			onclick={() => prefs && save({ ...prefs, keys: { ...prefs.keys, [field]: "" } })}
-		>
-			{m.settings_capture_key_clear()}
-		</Button>
+		/>
 	{/if}
 {/snippet}
 
@@ -234,7 +234,7 @@
 	<LoadError what="capture" error={loadError} />
 {/if}
 
-<Group title={m.capture_quick_page_capture()} description={m.settings_capture_group_capture_description()}>
+<Group title={m.capture_quick_page_capture()}>
 	{#if prefs}
 		<Row
 			id="capture-permission"
@@ -242,21 +242,24 @@
 			description={m.settings_capture_permission_description()}
 			stack
 		>
-			<span class="state" class:ok={granted === true} role="status">
-				{granted === null
-					? m.settings_capture_permission_checking()
-					: granted
-						? m.settings_capture_permission_granted()
-						: m.settings_capture_permission_not_granted()}
-			</span>
+			{#snippet state()}
+				<StatusChip
+					status={granted === null ? "neutral" : granted ? "success" : "warning"}
+					label={granted === null
+						? m.settings_capture_permission_checking()
+						: granted
+							? m.settings_capture_permission_granted()
+							: m.settings_capture_permission_not_granted()}
+				/>
+			{/snippet}
 			{#if !granted}
 				<Button size="sm" variant="filled" onclick={grant}>{m.settings_capture_permission_grant()}</Button>
 				<!-- macOS applies the grant to a new process only, and terminals and agents live in the host. -->
-				<Button size="sm" variant="outlined" onclick={() => run(() => invoke("relaunch"))}>
+				<Button size="sm" variant="ghost" onclick={() => run(() => invoke("relaunch"))}>
 					{m.settings_updates_restart_atlas()}
 				</Button>
 			{/if}
-			<Button size="sm" variant="outlined" onclick={() => run(() => invoke("shots_open_settings"))}>
+			<Button size="sm" variant="ghost" onclick={() => run(() => invoke("shots_open_settings"))}>
 				{m.settings_capture_permission_open_settings()}
 			</Button>
 		</Row>
@@ -271,19 +274,17 @@
 				onchange={(enabled) => prefs && save({ ...prefs, enabled })}
 			/>
 		</Row>
-		<Row
-			id="capture-folder"
-			label={m.settings_capture_folder_label()}
-			description={m.settings_capture_folder_description()}
-		>
+		<Row id="capture-folder" label={m.settings_capture_folder_label()}>
 			<span class="path" title={prefs.folder || DEFAULT_DIR}>
 				{prefs.folder ? tilde(prefs.folder) : m.settings_capture_folder_default({ folder: DEFAULT_DIR })}
 			</span>
 			<Button size="sm" variant="outlined" onclick={pickFolder}>{m.settings_capture_folder_choose()}</Button>
 			{#if prefs.folder}
-				<Button size="sm" variant="ghost" onclick={() => prefs && save({ ...prefs, folder: "" })}>
-					{m.settings_capture_folder_reset()}
-				</Button>
+				<IconAction
+					label={m.settings_capture_folder_reset()}
+					icon={RotateCcw}
+					onclick={() => prefs && save({ ...prefs, folder: "" })}
+				/>
 			{/if}
 		</Row>
 	{/if}
@@ -418,11 +419,7 @@
 					prefs && save({ ...prefs, still: { ...prefs.still, captureOnRelease } })}
 			/>
 		</Row>
-		<Row
-			id="capture-timer"
-			label={m.settings_capture_timer_label()}
-			description={m.settings_capture_timer_description()}
-		>
+		<Row id="capture-timer" label={m.settings_capture_timer_label()}>
 			<div class="select">
 				<Select
 					size="sm"
@@ -450,39 +447,33 @@
 				/>
 			</div>
 		</Row>
-		<Row
-			id="capture-hide-icons"
-			label={m.settings_capture_hide_icons_label()}
-			description={m.settings_capture_hide_icons_description()}
-		>
-			<Switch
-				aria-label={m.settings_capture_hide_icons_label()}
-				checked={prefs.still.hideIcons}
-				onchange={(hideIcons) => prefs && save({ ...prefs, still: { ...prefs.still, hideIcons } })}
-			/>
-		</Row>
-		<Row
-			id="capture-window-shadow"
-			label={m.settings_capture_window_shadow_label()}
-			description={m.settings_capture_window_shadow_description()}
-		>
-			<Switch
-				aria-label={m.settings_capture_window_shadow_label()}
-				checked={prefs.still.windowShadow}
-				onchange={(windowShadow) => prefs && save({ ...prefs, still: { ...prefs.still, windowShadow } })}
-			/>
-		</Row>
-		<Row
-			id="capture-window-padding"
-			label={m.settings_capture_window_background_label()}
-			description={m.settings_capture_window_background_description()}
-		>
-			<Switch
-				aria-label={m.settings_capture_window_background_label()}
-				checked={prefs.still.windowPadding}
-				onchange={(windowPadding) => prefs && save({ ...prefs, still: { ...prefs.still, windowPadding } })}
-			/>
-		</Row>
+		<More>
+			<Row id="capture-hide-icons" label={m.settings_capture_hide_icons_label()}>
+				<Switch
+					aria-label={m.settings_capture_hide_icons_label()}
+					checked={prefs.still.hideIcons}
+					onchange={(hideIcons) => prefs && save({ ...prefs, still: { ...prefs.still, hideIcons } })}
+				/>
+			</Row>
+			<Row id="capture-window-shadow" label={m.settings_capture_window_shadow_label()}>
+				<Switch
+					aria-label={m.settings_capture_window_shadow_label()}
+					checked={prefs.still.windowShadow}
+					onchange={(windowShadow) => prefs && save({ ...prefs, still: { ...prefs.still, windowShadow } })}
+				/>
+			</Row>
+			<Row
+				id="capture-window-padding"
+				label={m.settings_capture_window_background_label()}
+				description={m.settings_capture_window_background_description()}
+			>
+				<Switch
+					aria-label={m.settings_capture_window_background_label()}
+					checked={prefs.still.windowPadding}
+					onchange={(windowPadding) => prefs && save({ ...prefs, still: { ...prefs.still, windowPadding } })}
+				/>
+			</Row>
+		</More>
 	</Group>
 
 	<Group title={m.capture_quick_title_recording()}>
@@ -506,11 +497,7 @@
 				/>
 			</div>
 		</Row>
-		<Row
-			id="capture-clicks"
-			label={m.settings_capture_clicks_label()}
-			description={m.settings_capture_clicks_description()}
-		>
+		<Row id="capture-clicks" label={m.settings_capture_clicks_label()}>
 			<Switch
 				aria-label={m.settings_capture_clicks_label()}
 				checked={prefs.recording.clicks}
@@ -564,11 +551,7 @@
 	</Group>
 
 	<Group title={m.settings_capture_group_after()}>
-		<Row
-			id="capture-copy"
-			label={m.capture_editor_page_copy_to_clipboard()}
-			description={m.settings_capture_copy_description()}
-		>
+		<Row id="capture-copy" label={m.capture_editor_page_copy_to_clipboard()}>
 			<Switch
 				aria-label={m.capture_editor_page_copy_to_clipboard()}
 				checked={prefs.after.copy}
@@ -586,80 +569,60 @@
 				onchange={(quickAccess) => prefs && save({ ...prefs, after: { ...prefs.after, quickAccess } })}
 			/>
 		</Row>
-		<Row
-			id="capture-dismiss"
-			label={m.settings_capture_dismiss_label()}
-			description={m.settings_capture_dismiss_description()}
-		>
-			<NumInput
-				label={m.settings_capture_dismiss_seconds_label()}
-				unit="s"
-				value={prefs.after.dismissSecs}
-				onchange={(n) => count(n, 0, 60, (p, dismissSecs) => ({ ...p, after: { ...p.after, dismissSecs } }))}
-			/>
-		</Row>
-		<Row
-			id="capture-corner"
-			label={m.settings_capture_corner_label()}
-			description={m.settings_capture_corner_description()}
-		>
-			<div class="select">
-				<Select
-					size="sm"
-					aria-label={m.settings_capture_corner_label()}
-					value={prefs.quick.position}
-					options={cornerOptions()}
-					onchange={(v) =>
-						prefs &&
-						save({ ...prefs, quick: { ...prefs.quick, position: v as CapturePrefs["quick"]["position"] } })}
-				/>
-			</div>
-		</Row>
-		<Row
-			id="capture-stack"
-			label={m.settings_capture_stack_label()}
-			description={m.settings_capture_stack_description()}
-		>
-			<NumInput
-				label={m.settings_capture_stack_label()}
-				unit={m.settings_capture_stack_unit()}
-				value={prefs.quick.stack}
-				onchange={(n) => count(n, 1, 8, (p, stack) => ({ ...p, quick: { ...p.quick, stack } }))}
-			/>
-		</Row>
-		<Row
-			id="capture-sound"
-			label={m.settings_capture_sound_label()}
-			description={m.settings_capture_sound_description()}
-		>
+		<Row id="capture-sound" label={m.settings_capture_sound_label()}>
 			<Switch
 				aria-label={m.settings_capture_sound_label()}
 				checked={prefs.after.sound}
 				onchange={(sound) => prefs && save({ ...prefs, after: { ...prefs.after, sound } })}
 			/>
 		</Row>
-		<Row
-			id="capture-highlight"
-			label={m.settings_capture_highlight_label()}
-			description={m.settings_capture_highlight_description()}
-		>
-			<Switch
-				aria-label={m.settings_capture_highlight_label()}
-				checked={prefs.highlightCursor}
-				onchange={(highlightCursor) => prefs && save({ ...prefs, highlightCursor })}
-			/>
-		</Row>
+		<More>
+			<Row
+				id="capture-dismiss"
+				label={m.settings_capture_dismiss_label()}
+				description={m.settings_capture_dismiss_description()}
+			>
+				<NumInput
+					label={m.settings_capture_dismiss_seconds_label()}
+					unit="s"
+					value={prefs.after.dismissSecs}
+					onchange={(n) =>
+						count(n, 0, 60, (p, dismissSecs) => ({ ...p, after: { ...p.after, dismissSecs } }))}
+				/>
+			</Row>
+			  <Row id="capture-corner" label={m.settings_capture_corner_label()}>
+				<div class="select">
+					<Select
+						size="sm"
+						aria-label={m.settings_capture_corner_label()}
+						value={prefs.quick.position}
+						options={cornerOptions()}
+						onchange={(v) =>
+							prefs &&
+							save({ ...prefs, quick: { ...prefs.quick, position: v as CapturePrefs["quick"]["position"] } })}
+					/>
+				</div>
+			</Row>
+			<Row id="capture-stack" label={m.settings_capture_stack_label()}>
+				<NumInput
+					label={m.settings_capture_stack_label()}
+					unit={m.settings_capture_stack_unit()}
+					value={prefs.quick.stack}
+					onchange={(n) => count(n, 1, 8, (p, stack) => ({ ...p, quick: { ...p.quick, stack } }))}
+				/>
+			</Row>
+			<Row id="capture-highlight" label={m.settings_capture_highlight_label()}>
+				<Switch
+					aria-label={m.settings_capture_highlight_label()}
+					checked={prefs.highlightCursor}
+					onchange={(highlightCursor) => prefs && save({ ...prefs, highlightCursor })}
+				/>
+			</Row>
+		</More>
 	</Group>
 
-	<Group
-		title={m.settings_capture_group_history()}
-		description={m.settings_capture_group_history_description()}
-	>
-		<Row
-			id="capture-history-size"
-			label={m.settings_capture_history_size_label()}
-			description={m.settings_capture_history_size_description()}
-		>
+	<Group title={m.settings_capture_group_history()}>
+		<Row id="capture-history-size" label={m.settings_capture_history_size_label()}>
 			<NumInput
 				label={m.settings_capture_history_size_label()}
 				unit={m.settings_capture_history_unit()}
@@ -719,13 +682,6 @@
 {/if}
 
 <style>
-	.state {
-		font-size: 12px;
-		color: var(--ca-warning-main, #b45309);
-	}
-	.state.ok {
-		color: var(--ca-success-main, #15803d);
-	}
 	.select {
 		min-width: 190px;
 	}
@@ -747,8 +703,8 @@
 		margin-top: 4px;
 		padding: 9px 12px;
 		border-radius: 8px;
-		border: 1px solid color-mix(in srgb, var(--ca-warning-main, #b45309) 45%, transparent);
-		background: color-mix(in srgb, var(--ca-warning-main, #b45309) 10%, transparent);
+		border: 1px solid color-mix(in srgb, var(--ca-semantic-warning) 45%, transparent);
+		background: color-mix(in srgb, var(--ca-semantic-warning) 10%, transparent);
 		font-size: 12px;
 		line-height: 1.45;
 		color: var(--ca-text-primary);
@@ -764,15 +720,15 @@
 		line-height: 1.4;
 	}
 	.verdict.warn {
-		color: var(--ca-warning-main, #b45309);
+		color: var(--ca-semantic-warning);
 	}
 	.verdict.refused {
-		color: var(--ca-error-main, #b91c1c);
+		color: var(--ca-semantic-error);
 	}
 	.clash {
 		padding: 10px 16px;
 		font-size: 12px;
-		color: var(--ca-error-main, #b91c1c);
+		color: var(--ca-semantic-error);
 	}
 	.empty {
 		margin: 0;

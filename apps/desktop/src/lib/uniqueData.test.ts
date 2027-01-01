@@ -5,7 +5,7 @@ import { parseNotes } from "./updates.ts";
 import { parseToolchainStatus } from "./crew/toolchain/wire.ts";
 import { parseCapabilities } from "./crew/capabilities.ts";
 import { partials } from "./crew/settings/digest.ts";
-import { portRows } from "./shell/rightPanel.ts";
+import { portRows } from "./ports.ts";
 
 // A merged CHANGELOG can carry "### Fixed" twice: What's new keys groups by heading.
 test("release notes: a heading written twice is one group with every line", () => {

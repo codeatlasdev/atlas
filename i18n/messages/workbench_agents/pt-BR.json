@@ -1,11 +1,10 @@
 {
 	"workbench_agents_add_project": "Adicionar projeto",
 	"workbench_agents_all_projects": "Todos os projetos",
-	"workbench_agents_all_states": "Todos os estados",
 	"workbench_agents_choose_worktree": "Escolher worktree",
 	"workbench_agents_clear_filters": "Limpar filtros",
 	"workbench_agents_column_done": "Concluído",
-	"workbench_agents_column_idle": "Ocioso",
+	"workbench_agents_column_idle": "Livre",
 	"workbench_agents_empty_filtered": "Nada corresponde a esses filtros.",
 	"workbench_agents_empty_no_activity_here": "Inicie um agente neste projeto. O andamento aparece aqui.",
 	"workbench_agents_empty_no_project": "Adicione um projeto primeiro. Os agentes que você iniciar nele mostram o andamento aqui.",

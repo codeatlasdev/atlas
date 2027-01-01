@@ -10,9 +10,17 @@
  * against exactly what the app ships.
  */
 import { compile } from "@inlang/paraglide-js";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withCompileLock } from "./compile-lock.ts";
 import { PSEUDO_LOCALE, pseudoEnabled } from "./pseudo-env.ts";
@@ -157,6 +165,35 @@ export function writeOsMessages(): void {
 	if (next !== current) writeFileSync(OS_MESSAGES, next);
 }
 
+/**
+ * Vite plugin: however many compiled messages change at once, the page reloads once, after the last one. Vite asks for a
+ * reload per file, and a compile writes thousands: the page never got to open, and after 30 s the app said that it could
+ * not display its window (2027-01-01).
+ */
+export function oneReloadPerCompile(quietMs = 250) {
+	const dir = join(root, "src/lib/paraglide/");
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return {
+		name: "atlas-i18n-one-reload",
+		enforce: "pre" as const,
+		hotUpdate: {
+			order: "pre" as const,
+			handler(
+				this: { environment: { name: string; hot: { send(payload: { type: "full-reload" }): void } } },
+				{ file }: { file: string },
+			) {
+				if (!file.startsWith(dir)) return;
+				if (this.environment.name === "client") {
+					const { hot } = this.environment;
+					clearTimeout(timer);
+					timer = setTimeout(() => hot.send({ type: "full-reload" }), quietMs);
+				}
+				return [];
+			},
+		},
+	};
+}
+
 /** Vite plugin: regenerate `.i18n` when a message under i18n/messages changes, so Paraglide recompiles. */
 export function messagesWatcher(pseudo: boolean) {
 	const dir = join(repo, "i18n/messages");
@@ -252,18 +289,58 @@ export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): b
 }
 
 /**
+ * The build kind of the messages already compiled. Tests and `i18n:compile` keep it: a dev server running in the same
+ * checkout has the pseudo-locale, they do not need it gone, and taking it out rewrites every message under the open page.
+ * `vite build` says its own kind, so a release never has it.
+ */
+export function compiledKind(app = root): boolean {
+	if (pseudoEnabled()) return true;
+	try {
+		return readFileSync(join(app, "src/lib/paraglide/runtime.js"), "utf8").includes(`"${PSEUDO_LOCALE}"`);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * `compile`, writing only what differs and removing only what is gone: whoever reads the folder meanwhile (a dev server,
+ * a type check) finds every message, and sees only the changed ones change.
+ */
+async function compileInPlace(options: Parameters<typeof compile>[0]): Promise<void> {
+	const out = resolve(options.outdir ?? "");
+	const made = new Set<string>();
+	const writeFile = async (path: string, data: string) => {
+		made.add(path);
+		if ((await fs.promises.readFile(path, "utf8").catch(() => undefined)) !== data)
+			await fs.promises.writeFile(path, data);
+	};
+	await compile({
+		...options,
+		cleanOutdir: false,
+		fs: { ...fs, promises: { ...fs.promises, writeFile } } as unknown as typeof fs,
+	});
+	for (const e of readdirSync(out, { recursive: true, withFileTypes: true })) {
+		const path = join(e.parentPath, e.name);
+		if (e.isFile() && !made.has(path)) rmSync(path, { force: true });
+	}
+	// What `isStale` reads: compiled now, also when no word changed.
+	const now = new Date();
+	utimesSync(join(out, "messages.js"), now, now);
+}
+
+/**
  * Compile the catalogs to `src/lib/paraglide`; with `onlyIfStale`, only when they changed since. Several processes can ask
  * at once (every file of `bun test --parallel` runs the preload): one generates `.i18n` and compiles, the rest wait for
  * it (`compile-lock.ts`). Generating outside the lock let four workers write and remove `.i18n/project.inlang` at once
  * (EPERM in a full gate, #906).
  */
-export async function compileMessages(onlyIfStale = false, pseudo = pseudoEnabled()): Promise<void> {
+export async function compileMessages(onlyIfStale = false, pseudo = compiledKind()): Promise<void> {
 	const build = async () => {
 		generateMessages(pseudo);
 		const cwd = process.cwd();
 		process.chdir(root);
 		try {
-			await compile({ ...paraglideOptions(pseudo) });
+			await compileInPlace(paraglideOptions(pseudo));
 		} finally {
 			process.chdir(cwd);
 		}

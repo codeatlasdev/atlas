@@ -4,7 +4,6 @@
 -->
 <script lang="ts">
 	import {
-		ArrowUp,
 		ChevronLeft,
 		ChevronRight,
 		CornerDownLeft,
@@ -13,9 +12,12 @@
 		X,
 	} from "@lucide/svelte";
 	import { Button, Spinner } from "@codeatlasdev/ui";
-	import { tick } from "svelte";
+	import { onDestroy, tick } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
+	import Composer from "#lib/chat/Composer.svelte";
+	import { saveDraft } from "#lib/chat/draft.ts";
 	import MessageText from "#lib/chat/MessageText.svelte";
+	import SentMessage from "#lib/chat/SentMessage.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { exchanges, unfinished, type Aside } from "./aside.ts";
 
@@ -42,8 +44,10 @@
 	let open = $state(false);
 	/** The exchange on screen; none: a new one is being written. */
 	let topic = $state<string>();
-	let words = $state("");
-	let field = $state<HTMLTextAreaElement>();
+	let box = $state<ReturnType<typeof Composer>>();
+	/** This sheet's own draft, gone with it. */
+	const draftKey = `aside:${crypto.randomUUID()}`;
+	onDestroy(() => saveDraft(draftKey, { text: "", images: [] }));
 	let body = $state<HTMLElement>();
 
 	const all = $derived(exchanges(asides));
@@ -91,16 +95,10 @@
 		});
 	}
 
-	function send() {
-		const question = words.trim();
-		if (!question) return;
-		words = "";
-		put(question, last);
-	}
-
 	function write() {
-		words = "";
-		void tick().then(() => field?.focus());
+		void tick().then(() => {
+			box?.write("");
+		});
 	}
 
 	function close() {
@@ -184,7 +182,7 @@
 		{#if shown.length}
 			<div class="body" bind:this={body} aria-live="polite" aria-busy={!!last && unfinished(last)}>
 				{#each shown as a (a.id)}
-					<p class="question ca-selectable">{a.question}</p>
+					<SentMessage sent={{ text: a.question }} open ontoggle={() => {}} />
 					{#if a.answer}<MessageText text={a.answer} streaming={a.state === "running"} />{/if}
 					{#if unfinished(a)}
 						<div class="state">
@@ -221,27 +219,15 @@
 				{/each}
 			</div>
 		{/if}
-		<div class="atlas-field ask">
-			<textarea
-				bind:this={field}
-				bind:value={words}
-				rows="1"
-				placeholder={shown.length ? m.chat_aside_more() : m.chat_aside_first({ engine })}
-				aria-label={shown.length ? m.chat_aside_more() : m.chat_aside_first({ engine })}
-				onkeydown={(e) => {
-					if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-					e.preventDefault();
-					send();
-				}}></textarea>
-			<button
-				type="button"
-				class="icon send"
-				aria-label={m.chat_aside_send()}
-				title={m.chat_aside_send()}
-				aria-disabled={!words.trim()}
-				onclick={send}><ArrowUp size={14} /></button
-			>
-		</div>
+		<Composer
+			bind:this={box}
+			{draftKey}
+			plain
+			compact
+			placeholder={shown.length ? m.chat_aside_more() : m.chat_aside_first({ engine })}
+			says={() => m.chat_aside_send()}
+			onsend={(question) => put(question, last)}
+		/>
 	</section>
 {/if}
 
@@ -350,18 +336,6 @@
 		overscroll-behavior: contain;
 		scrollbar-gutter: stable;
 	}
-	.question {
-		margin: 0;
-		font-size: 13.5px;
-		font-weight: 600;
-		line-height: 1.5;
-		overflow-wrap: anywhere;
-		white-space: pre-wrap;
-		color: var(--ca-text-primary);
-	}
-	.state + .question {
-		margin-top: 8px;
-	}
 	.state {
 		display: flex;
 		flex-wrap: wrap;
@@ -377,40 +351,5 @@
 	}
 	.state .failed {
 		color: var(--ca-semantic-error);
-	}
-	.ask {
-		display: flex;
-		flex: none;
-		align-items: end;
-		gap: 4px;
-		padding: 4px 4px 4px 10px;
-	}
-	textarea {
-		flex: 1;
-		min-width: 0;
-		max-height: 96px;
-		padding: 4px 0;
-		border: 0;
-		outline: none;
-		resize: none;
-		field-sizing: content;
-		background: none;
-		font: inherit;
-		font-size: 13.5px;
-		line-height: 1.4;
-		color: var(--ca-text-primary);
-	}
-	.send {
-		border-radius: 50%;
-		background: var(--chat-accent, var(--ca-brand-main));
-		color: var(--ca-surface-base);
-	}
-	.send:hover:not([aria-disabled="true"]) {
-		background: var(--chat-accent, var(--ca-brand-main));
-		color: var(--ca-surface-base);
-	}
-	.send[aria-disabled="true"] {
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-secondary);
 	}
 </style>

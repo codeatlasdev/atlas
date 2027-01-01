@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { dedupeBy } from "#lib/dedupe.ts";
 import { m } from "#lib/i18n/m.ts";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -65,12 +66,18 @@ interface Inbox {
 	read: boolean;
 	/** A chat's question or decision: what the body says in place of the last words. */
 	ask?: "asks" | "decision";
+	/** An agent's answer to the person: it opens the messages, not a tab. */
+	mail?: { id: string; from: string };
 }
 
 /** Hooks are authoritative; the title fallback only applies after this much hook silence. */
 const HOOK_GRACE_MS = 5_000;
-const INBOX_MAX = 50;
-const ATTENTION: Record<string, true> = { done: true, waiting: true, blocked: true };
+export const INBOX_MAX = 50;
+const ATTENTION: Record<string, true> = {
+	done: true,
+	waiting: true,
+	blocked: true,
+};
 
 class Agents {
 	list = $state<AgentInfo[]>([]);
@@ -87,7 +94,7 @@ class Agents {
 	private pressure = new PressureNotice();
 	/** Installed agents and whether their hooks are on (hostd `agent_integrations`). */
 	integrations = $state<AgentIntegration[]>([]);
-	private focused = true;
+	focused = true;
 	private off: UnlistenFn[] = [];
 	/** Working/idle from terminal output, for custom agents (no hooks unless they call `atlas hook`). */
 	private activity = activityTracker((pane, state) => {
@@ -99,9 +106,15 @@ class Agents {
 		const s = await api.settings();
 		if (typeof s.defaultAgent === "string") this.defaultAgent = s.defaultAgent;
 		if (s.notifications && typeof s.notifications === "object")
-			this.notify = { ...this.notify, ...(s.notifications as Partial<PressureSettings>) };
+			this.notify = {
+				...this.notify,
+				...(s.notifications as Partial<PressureSettings>),
+			};
 		const win = getCurrentWindow();
 		this.focused = await win.isFocused();
+		// What arrived while the app was closed is told too, so the list is read now and not when a page wants it.
+		// Not part of the first screen, so loaded beside it.
+		void import("#lib/mail/notice.ts").then((n) => n.tellAnswers());
 		this.off.push(
 			await win.onFocusChanged(({ payload }) => {
 				this.focused = payload;
@@ -210,11 +223,23 @@ class Agents {
 		if (w && away) w.unread = true;
 		const { title, body } = noticeText(e, w?.name);
 		this.inbox = [
-			{ id: uid(), ts: Date.now(), worktreeId: tab.worktreeId, tabId: tab.id, title, body, read: false },
+			{
+				id: uid(),
+				ts: Date.now(),
+				worktreeId: tab.worktreeId,
+				tabId: tab.id,
+				title,
+				body,
+				read: false,
+			},
 			...this.inbox,
 		].slice(0, INBOX_MAX);
 		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible }))
-			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+			void invoke("agent_notify", {
+				title,
+				body,
+				sound: this.notify.sound,
+			}).catch(() => {});
 	}
 
 	/** Which worktree the agent of this tab works in now (#1439). */
@@ -291,7 +316,11 @@ class Agents {
 		const body = this.inboxBody(entry);
 		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
 		if (this.notify.enabled && (away || !this.notify.suppressWhenFocused))
-			void invoke("agent_notify", { title, body, sound: this.notify.sound }).catch(() => {});
+			void invoke("agent_notify", {
+				title,
+				body,
+				sound: this.notify.sound,
+			}).catch(() => {});
 	}
 
 	/** What a project chat is doing, where every list reads the state of an agent. */
@@ -336,7 +365,12 @@ class Agents {
 			read: false,
 		};
 		this.inbox = [entry, ...this.inbox].slice(0, INBOX_MAX);
-		if (shouldNotify(this.notify, { windowFocused: this.focused, tabVisible: visible }))
+		if (
+			shouldNotify(this.notify, {
+				windowFocused: this.focused,
+				tabVisible: visible,
+			})
+		)
 			void invoke("agent_notify", {
 				title: entry.title,
 				body: this.inboxBody(entry),
@@ -399,16 +433,17 @@ class Agents {
 		}
 		const tabId = uid();
 		try {
-			const cmd = await invoke<{ argv: string[]; env: Record<string, string>; label: string }>(
-				"agent_command",
-				{
-					agent,
-					tabId,
-					worktreeId,
-					prompt: opts.prompt ?? null,
-					resume: opts.resume ?? null,
-				},
-			);
+			const cmd = await invoke<{
+				argv: string[];
+				env: Record<string, string>;
+				label: string;
+			}>("agent_command", {
+				agent,
+				tabId,
+				worktreeId,
+				prompt: opts.prompt ?? null,
+				resume: opts.resume ?? null,
+			});
 			const t = await ws.newTerminal(worktreeId, {
 				tabId,
 				argv: cmd.argv,
@@ -449,7 +484,7 @@ class Agents {
 	async send(tabId: string, text: string) {
 		const t = ws.tab(tabId);
 		if (!t?.pty) return false;
-		await invoke("agent_send", { pty: t.pty, text });
+		await invoke("agent_send", { tab: t.id, agent: t.agent ?? "", pty: t.pty, text });
 		return true;
 	}
 
@@ -465,7 +500,7 @@ class Agents {
 	/** Ask hostd which installed agents have their hooks on. */
 	async checkIntegrations() {
 		const r = await invoke<{ agents: AgentIntegration[] }>("agent_integrations").catch(() => null);
-		if (r) this.integrations = r.agents;
+		if (r) this.integrations = dedupeBy(r.agents, (a) => a.id);
 	}
 
 	/** Turn an agent's hooks on (`atlas setup <agent> --apply`), then check again. */
@@ -473,7 +508,9 @@ class Agents {
 		const a = this.integrations.find((a) => a.id === id);
 		if (!a) return;
 		const r = await host
-			.exec("/", ["atlas", "setup", a.setup, "--apply"], { timeout_ms: 120_000 })
+			.exec("/", ["atlas", "setup", a.setup, "--apply"], {
+				timeout_ms: 120_000,
+			})
 			.catch((e) => {
 				toast.error(errText(e));
 				return null;

@@ -38,7 +38,8 @@
 	function doing(c: Crewmate): string {
 		if (!online) return "";
 		const { presence, step } = crewPresence(hostKey, c);
-		return presenceLabel(presence, step);
+		// What it works on is in the rows above; here, that it does.
+		return presenceLabel(presence, c.state === "working" ? undefined : step);
 	}
 </script>
 

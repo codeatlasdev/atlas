@@ -8,12 +8,14 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use super::acp_host::Shells;
 use super::adapter::{Adapter, AdapterRef};
 use super::commands;
-use super::driver::{Answer, Ask, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid};
+use super::driver::{
+    Answer, Ask, BYPASS, Driver, Message, Out, Outcome, Outs, Setting, notice, uuid,
+};
 use super::engine::{Engine, News};
 use super::error;
 use super::feed::{self, Feed};
@@ -22,7 +24,9 @@ use super::journal::{self, Input};
 use super::marks;
 use super::menu;
 use super::models;
+use super::overview;
 use super::pictures;
+use super::profile;
 use super::record::{self, Log, Record, SendState};
 use super::upload;
 use crate::engine_events::{ItemState, RunEvent};
@@ -64,6 +68,8 @@ pub(super) struct Inner {
     /// Messages added to the running turn that the engine has not taken yet, by client id. Each stays in the queue
     /// until it is taken: on disk, and ours again if the turn ends without it.
     pub(super) steering: Vec<String>,
+    /// Who waits for the engine's word on a helper's message is woken.
+    pub(super) told: Arc<Notify>,
     /// Sub-agents and background work the engine says are still alive.
     pub(super) background: std::collections::HashSet<String>,
     /// The commands hostd runs for the engine (ACP).
@@ -79,6 +85,8 @@ pub(super) struct Inner {
     /// The engine that was given the side question.
     pub(super) aside_epoch: u64,
     pub(super) bins: Arc<Bins>,
+    /// What clients were last told of this chat (`overview::signature`).
+    pub(super) shown: (u64, overview::Status),
 }
 
 /// `known`: the commands to offer until the engine says its own.
@@ -94,23 +102,6 @@ pub(super) fn driver_for(
     let mut driver = adapter.driver(record.cwd.clone(), session);
     driver.expect(known);
     driver
-}
-
-/// The values of the environment a debug view must not show.
-fn secrets() -> &'static [String] {
-    static SECRETS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        atlas_core::login_env::vars()
-            .into_iter()
-            .filter(|(k, v)| {
-                v.len() >= 8
-                    && ["KEY", "TOKEN", "SECRET", "PASSWORD"]
-                        .iter()
-                        .any(|m| k.contains(m))
-            })
-            .map(|(_, v)| v)
-            .collect()
-    });
-    &SECRETS
 }
 
 pub(super) fn map(key: &str, value: Value) -> Map<String, Value> {
@@ -148,10 +139,14 @@ impl Chat {
             aside_due: false,
             aside_epoch: 0,
             steering: Vec::new(),
+            told: Default::default(),
             background: Default::default(),
             shells: Default::default(),
             bins,
+            shown: (0, overview::Status::Idle),
         };
+        let mut inner = inner;
+        inner.shown = overview::signature(&inner);
         let chat = Arc::new(Self {
             inner: Mutex::new(inner),
             ended: watch::channel(0).0,
@@ -173,6 +168,7 @@ impl Chat {
         let result = f(&mut inner, &cx, &mut out);
         inner.drain(&cx, out);
         inner.settle_asides(&cx);
+        overview::notice(hub, &mut inner);
         // What the person did is applied, the frames it made in the journal.
         if let Some(journal) = inner.journal() {
             journal.lock().done();
@@ -232,7 +228,7 @@ impl Inner {
             .nth(FRAME_MAX)
             .map_or(line.len(), |(at, _)| at);
         let mut line = std::borrow::Cow::Borrowed(&line[..cut]);
-        for secret in secrets() {
+        for secret in super::engine::secrets() {
             if line.contains(secret.as_str()) {
                 line = line.replace(secret.as_str(), "***").into();
             }
@@ -278,8 +274,9 @@ impl Inner {
         );
     }
 
+    /// `steering`: the ones of `items` given to the running turn, which has not said it took them.
     pub(super) fn queue_value(&self) -> Value {
-        json!({"items": self.record.queue, "paused": self.record.paused})
+        json!({"items": self.record.queue, "paused": self.record.paused, "steering": self.steering})
     }
 
     /// Tell the queue as it stands, and keep it.
@@ -308,6 +305,7 @@ impl Inner {
 
     /// The running turn will never end: say so, and hold the queue for the person.
     pub(super) fn cut(&mut self, hub: &Hub) {
+        self.drop_tells(hub);
         let Some(running) = self.record.running.clone() else {
             return;
         };
@@ -321,6 +319,11 @@ impl Inner {
                 on: None,
             };
             self.emit(hub, phase, prompt);
+        }
+        if let Some(d) = &mut self.record.delegation {
+            d.ended(&Outcome::Failed(
+                "Atlas was restarted while it worked".into(),
+            ));
         }
         self.say(hub, "session_restarted", &[], Map::new());
         // What the engine asked died with it.
@@ -367,6 +370,12 @@ impl Inner {
         message.about = marks::about(cx.hub, &message.text);
         self.forget_lost_session(cx.hub);
         let before = self.record.clone();
+        if let Some(words) = profile::tell(&mut self.record) {
+            message.about = Some(match message.about.take() {
+                Some(about) => format!("{words}\n\n{about}"),
+                None => words,
+            });
+        }
         self.turns += 1;
         self.warmed = false;
         self.stopping = false;
@@ -475,20 +484,41 @@ impl Inner {
         out: &mut Outs,
     ) -> Result<(), String> {
         let sent = self.sent(cx.hub, &message, carry.as_deref());
+        if self.held_otherwise()
+            && let Some(engine) = self.take_engine()
+        {
+            engine.kill();
+        }
         self.start_engine(cx, out)?;
         if let Some(args) = self.driver.turn_args(&sent) {
-            self.spawn(cx, &args, false)?;
+            // Its input is what `prompt` says, then the end.
+            self.spawn(cx, &args, true)?;
         }
         self.log(Input::Prompt(message, carry));
         self.driver.prompt(&sent, out);
         Ok(())
     }
 
+    /// The engine runs, and was started for another mode than the chat is in now: it takes one only at its start. Held to
+    /// more than Bypass it may stay, as hostd says yes to what it asks.
+    pub(super) fn held_otherwise(&self) -> bool {
+        let mode = self.record.mode.as_deref();
+        self.engine.is_some()
+            && mode.is_some_and(|m| m != BYPASS)
+            && self.adapter.mode_args(mode) != self.record.held_to
+    }
+
     /// The engine that stays between turns, when there is none.
     pub(super) fn start_engine(&mut self, cx: &Cx<'_>, out: &mut Outs) -> Result<(), String> {
         if self.engine.is_none() {
             let session = self.record.session_id.clone().unwrap_or_default();
-            if let Some(args) = self.adapter.args(&session, self.record.resumable) {
+            if let Some(mut args) = self.adapter.args(&session, self.record.resumable) {
+                if self.record.agent == "omp" {
+                    let overlay = super::engine::omp_overlay(&cx.hub.dir)?;
+                    args.push(format!("--config={}", overlay.display()));
+                }
+                self.record.held_to = self.adapter.mode_args(self.record.mode.as_deref());
+                args.extend(self.record.held_to.iter().cloned());
                 let known = self.options().commands.clone();
                 self.driver = driver_for(self.adapter.as_ref(), &self.record, known);
                 self.spawn(cx, &args, true)?;
@@ -547,9 +577,13 @@ impl Inner {
         let engine = match kept {
             Some(engine) => engine,
             None => Engine::spawn_for(
-                Some(&self.record.conversation),
                 &program,
                 &args,
+                &{
+                    let mut env = self.driver.turn_env();
+                    env.push(("ATLAS_CHAT_ID".into(), self.record.conversation.clone()));
+                    env
+                },
                 &cwd,
                 piped,
                 epoch,
@@ -577,10 +611,16 @@ impl Inner {
                         engine.write(&frame);
                     }
                 }
+                Out::Words(words) => {
+                    if let Some(engine) = &mut self.engine {
+                        engine.last_words(words);
+                    }
+                }
                 Out::Event(event) => {
                     if let RunEvent::Child { id, state, .. } = &event {
                         self.child(id, *state);
                     }
+                    self.hears(&event);
                     self.emit(cx.hub, event, Map::new());
                 }
                 Out::Detail(event, detail) => {
@@ -604,9 +644,17 @@ impl Inner {
                         self.save(cx.hub);
                     }
                 }
+                Out::Read(client) if self.answered_tell(cx.hub, &client, SendState::Read) => {}
+                Out::Refused(client) if self.answered_tell(cx.hub, &client, SendState::NotSent) => {
+                }
+                Out::Holds(client) => self.held_tell(cx.hub, &client),
+                Out::Unheard(client) => {
+                    self.answered_tell(cx.hub, &client, SendState::Unknown);
+                }
                 Out::Read(client) => {
                     self.record.resumable = true;
                     self.record.carry = None;
+                    profile::taken(&mut self.record);
                     if self.steering.contains(&client) {
                         self.taken(cx.hub, &client);
                     }
@@ -673,58 +721,6 @@ impl Inner {
                 chat.inner.lock().feed.flush(&hub);
             });
         }
-    }
-
-    /// Give the queued message `id` to the running turn. `Ok(false)`: the engine cannot take it now.
-    /// `Err`: the record was not written, and the engine got nothing.
-    pub(super) fn steer(&mut self, hub: &Hub, id: &str, out: &mut Outs) -> Result<bool, Failure> {
-        let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
-            return Ok(false);
-        };
-        if self.engine.is_none() {
-            return Ok(false);
-        }
-        upload::present(hub, self, &self.record.queue[at])?;
-        // Ahead of what still waits, after what went to the turn before it.
-        let message = self.record.queue.remove(at);
-        let ahead = self
-            .record
-            .queue
-            .iter()
-            .take_while(|m| self.steering.contains(&m.client_id))
-            .count();
-        self.record.queue.insert(ahead, message.clone());
-        self.record.mark(id, SendState::Accepted);
-        if !self.save(hub) {
-            return Err(error::store(&self.record.conversation));
-        }
-        let message = Message {
-            about: marks::about(hub, &message.text),
-            ..message
-        };
-        self.log(Input::Steer(message.clone()));
-        let sent = self.loaded(hub, message);
-        let taken = self.driver.steer(&sent, out).is_ok();
-        if taken {
-            self.steering.push(id.into());
-        }
-        Ok(taken)
-    }
-
-    /// The running turn has the message: it leaves the queue for the thread.
-    pub(super) fn taken(&mut self, hub: &Hub, id: &str) {
-        self.steering.retain(|i| i != id);
-        let Some(at) = self.record.queue.iter().position(|m| m.client_id == id) else {
-            return;
-        };
-        let message = self.record.queue.remove(at);
-        let extra = self.prompt_line(hub, &message, true);
-        let running = RunEvent::Phase {
-            phase: "running",
-            on: None,
-        };
-        self.emit(hub, running, extra);
-        self.queue_changed(hub);
     }
 
     pub(super) fn set(&mut self, what: Setting, value: &str, out: &mut Outs) -> bool {
@@ -809,6 +805,7 @@ impl Inner {
         }
         self.background.clear();
         self.shells = Default::default();
+        self.drop_tells(cx.hub);
         if let Some(dir) = record::dir(&cx.hub.dir, &self.record.conversation) {
             handoff::forget_process(&dir);
             if self.record.running.is_none() {
@@ -853,23 +850,14 @@ impl Inner {
             return;
         };
         self.feed.close(cx.hub);
-        let waiting: Vec<String> = self.asks.keys().cloned().collect();
-        for id in waiting {
-            self.asks.remove(&id);
-            self.emit(
-                cx.hub,
-                RunEvent::ApprovalResolved {
-                    req: id,
-                    decision: "timeout".into(),
-                    source: "none".into(),
-                },
-                Map::new(),
-            );
-        }
+        self.expire_asks(cx.hub);
         let unread = matches!(
             self.record.state_of(&running),
             Some(SendState::Accepted | SendState::NotSent | SendState::Unknown)
         );
+        if let Some(d) = &mut self.record.delegation {
+            d.ended(&outcome);
+        }
         let phase = match &outcome {
             Outcome::Done => "done",
             Outcome::Stopped => {
@@ -894,6 +882,15 @@ impl Inner {
             engine.kill();
         }
         self.shells.forget_released();
+        // Stopped before the engine of one process per turn said the name of its session: the next one starts another
+        // session, which is told what was said.
+        if outcome == Outcome::Stopped
+            && self.record.session_id.is_none()
+            && self.adapter.args("", false).is_none()
+        {
+            let words = self.feed.words();
+            self.record.carry = (!words.is_empty()).then(|| commands::carried(&words).0);
+        }
         self.phase(cx.hub, phase, None);
         self.record.running = None;
         self.record.sending = None;
@@ -988,6 +985,7 @@ impl Inner {
 
     /// Take the engine away to end it: nothing it says after this is heard.
     pub(super) fn take_engine(&mut self) -> Option<Engine> {
+        self.told.notify_waiters();
         self.background.clear();
         self.shells = Default::default();
         self.engine.take()

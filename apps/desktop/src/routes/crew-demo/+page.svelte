@@ -195,7 +195,7 @@
 	.states button {
 		padding: 6px 14px;
 		border-radius: 999px;
-		border: 1px solid var(--ca-border-subtle, #ccc);
+		border: 1px solid var(--ca-outline-subtle);
 		background: none;
 		color: var(--ca-text-secondary);
 		cursor: pointer;

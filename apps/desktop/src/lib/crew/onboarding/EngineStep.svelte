@@ -74,7 +74,7 @@
 	}
 
 	.engine-card:hover:not(:disabled) {
-		border-color: var(--ca-accent, #4f8ef7);
+		border-color: var(--ca-brand-main);
 		box-shadow: 0 2px 12px rgba(79, 142, 247, 0.12);
 	}
 
@@ -83,7 +83,7 @@
 	}
 
 	.engine-card.selected {
-		border-color: var(--ca-accent, #4f8ef7);
+		border-color: var(--ca-brand-main);
 		box-shadow:
 			0 0 0 3px rgba(79, 142, 247, 0.15),
 			0 4px 16px rgba(79, 142, 247, 0.12);
@@ -142,7 +142,7 @@
 	}
 
 	.err-text {
-		color: var(--ca-danger, #ef4444) !important;
+		color: var(--ca-semantic-error) !important;
 	}
 
 	.engine-status {
@@ -161,7 +161,7 @@
 	}
 	.engine-status.badge-action {
 		background: rgba(79, 142, 247, 0.12);
-		color: var(--ca-accent, #4f8ef7);
+		color: var(--ca-brand-main);
 		cursor: pointer;
 	}
 	.engine-status.badge-busy {
@@ -173,7 +173,7 @@
 	}
 	.engine-status.badge-error {
 		background: rgba(239, 68, 68, 0.12);
-		color: var(--ca-danger, #ef4444);
+		color: var(--ca-semantic-error);
 		cursor: pointer;
 	}
 	.engine-card.selected .engine-status.badge-action {

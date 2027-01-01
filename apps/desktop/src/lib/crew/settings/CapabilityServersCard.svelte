@@ -151,7 +151,12 @@
 				<small>{m.crew_capabilities_form_trusted_hint()}</small>
 				<div class="buttons">
 					<Button size="sm" variant="ghost" onclick={() => (form = null)}>{m.common_action_cancel()}</Button>
-					<Button size="sm" type="submit" disabled={saving || !form.name.trim() || !form.command.trim()}>
+					<Button
+						variant="outlined"
+						size="sm"
+						type="submit"
+						disabled={saving || !form.name.trim() || !form.command.trim()}
+					>
 						{m.common_action_save()}
 					</Button>
 				</div>

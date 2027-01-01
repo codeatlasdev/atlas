@@ -178,13 +178,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "a product name, the same in every language",
 	},
 	{
-		scene: "new-chat",
-		rule: "untranslated",
-		file: "",
-		selector: "Claude Code",
-		reason: "a product name, the same in every language",
-	},
-	{
 		scene: "notices-deck",
 		rule: "way-out",
 		file: "",

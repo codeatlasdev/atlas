@@ -447,7 +447,7 @@
 	}
 	.tag {
 		flex: none;
-		padding: 0 6px;
+		padding: 0 6px 1px;
 		border-radius: 999px;
 		font-size: 11px;
 		line-height: 16px;

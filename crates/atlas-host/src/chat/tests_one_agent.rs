@@ -736,6 +736,17 @@ async fn a_chat_becomes_a_crewmate_that_asks_as_the_chat_did() {
     assert_eq!(made["crewmate"]["mode"], "ask", "{made}");
     assert_eq!(made["crewmate"]["role"], "Keep the shop.");
     let id = made["crewmate"]["id"].as_str().unwrap();
+    assert_eq!(made["crewmate"]["from_chat"], chat.as_str(), "{made}");
+    h.ok(
+        "crewmate_create",
+        json!({"name": "Rui", "role": "r", "agent": "claude"}),
+    )
+    .await;
+    let listed = h.ok("crewmate_list", json!({})).await;
+    let listed = listed["crewmates"].as_array().unwrap();
+    let of = |name: &str| listed.iter().find(|c| c["name"] == name).unwrap();
+    assert_eq!(of("Nami")["from_chat"], chat.as_str(), "{listed:#?}");
+    assert!(of("Rui").get("from_chat").is_none(), "{listed:#?}");
     let memory = std::fs::read_to_string(h.path("hostd/crew").join(id).join("memory.md"));
     let all = h.ok("crewmate_memory", json!({"id": id})).await;
     assert!(all.to_string().contains("done"), "{all} {memory:?}");

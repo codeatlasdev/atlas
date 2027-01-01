@@ -74,6 +74,8 @@ http
           history: JSON.stringify(responses ? items : j.messages),
           helper,
           said,
+          // The instructions beside the conversation (Anthropic's `system`, Responses' `instructions`).
+          system: JSON.stringify(j.system ?? j.instructions ?? null),
           model: j.model ?? null,
           // What the agent asked for as reasoning: omp sends `thinking` (and `output_config.effort`), claude `output_config.effort`.
           thinking: j.thinking ?? null,
@@ -85,14 +87,16 @@ http
       // A question beside the turn (`/btw`) carries the turn's tools and calls none: its answer is words of its own.
       const beside = JSON.stringify((responses ? items.filter((i) => i.role === "user") : j.messages)?.at(-1) ?? "").includes("BESIDE:");
       const step = agent && !beside ? calls[done] : undefined;
+      // `text` is the words of a step that calls nothing.
       const call = step?.name ? step : undefined;
+      const words = beside ? "answered beside" : (step?.text ?? "done");
       if (call && again) await new Promise((r) => setTimeout(r, retry));
       // A call that says when: `after_ms` makes the "model" take that long to ask for it.
       if (step?.after_ms) await new Promise((r) => setTimeout(r, step.after_ms));
       // `after_file` makes it wait for the test to write that file (30 s at most: the test then says what is missing).
       for (let i = 0; step?.after_file && !fs.existsSync(step.after_file) && i < 600; i++) await new Promise((r) => setTimeout(r, 50));
       res.writeHead(200, { "content-type": "text/event-stream" });
-      if (responses) return respond(res, call, results.length, beside ? "answered beside" : "done");
+      if (responses) return respond(res, call, results.length, words);
       sse(res, "message_start", {
         message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: used ? { input_tokens: used.input, output_tokens: 1, cache_read_input_tokens: used.cache_read, cache_creation_input_tokens: used.cache_write } : { input_tokens: 1, output_tokens: 1 } },
       });
@@ -101,7 +105,7 @@ http
         sse(res, "content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
       } else {
         sse(res, "content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: beside ? "answered beside" : "done" } });
+        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: words } });
       }
       sse(res, "content_block_stop", { index: 0 });
       sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: used ? used.output : 1 } });

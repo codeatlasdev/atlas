@@ -223,7 +223,7 @@
 	}
 	.empty-clear {
 		font-size: 12px;
-		color: var(--ca-accent, var(--ca-text-secondary));
+		color: var(--ca-brand-main);
 		background: none;
 		border: none;
 		padding: 0;

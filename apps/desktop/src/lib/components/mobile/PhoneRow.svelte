@@ -217,7 +217,7 @@
 		width: 9px;
 		height: 9px;
 		border-radius: 50%;
-		background: var(--ca-success-main, #30d158);
+		background: var(--ca-semantic-success);
 		box-shadow: 0 0 0 2px var(--ca-surface-raised);
 	}
 	.access {
@@ -236,7 +236,7 @@
 		color: var(--ca-text-primary);
 	}
 	.level[data-kind="full"] {
-		background: color-mix(in oklab, var(--ca-warning-main, #ff9f0a) 18%, transparent);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 18%, transparent);
 	}
 	.detail {
 		font-size: 12px;

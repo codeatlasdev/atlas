@@ -300,7 +300,7 @@
 	.error {
 		margin: 0;
 		font-size: 12px;
-		color: var(--ca-semantic-danger, var(--ca-semantic-warning));
+		color: var(--ca-semantic-error);
 	}
 	.team {
 		display: flex;

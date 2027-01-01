@@ -90,7 +90,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--ob-panel, var(--ca-surface-base));
-		border: 2px solid var(--ob-line-idle, var(--ca-border-subtle));
+		border: 2px solid var(--ob-line-idle, var(--ca-outline-subtle));
 		transition:
 			transform 500ms cubic-bezier(0.34, 1.2, 0.64, 1),
 			border-color 250ms,

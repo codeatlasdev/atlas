@@ -9,6 +9,7 @@
 		stack = false,
 		children,
 		lead,
+		state,
 		below,
 	}: {
 		label: string;
@@ -20,6 +21,8 @@
 		children?: Snippet;
 		/** Icon or logo before the label (an agent, a device). */
 		lead?: Snippet;
+		/** How it stands, beside the name: a `StatusChip`. Never loose text among the buttons. */
+		state?: Snippet;
 		/** Full-width content under the row (previews, notices). */
 		below?: Snippet;
 	} = $props();
@@ -33,7 +36,9 @@
 		<div class="ident">
 			{#if lead}<span class="lead">{@render lead()}</span>{/if}
 			<div class="text">
-				<span class="label">{label}</span>
+				<span class="name"
+					><span class="label">{label}</span>{#if state}{@render state()}{/if}</span
+				>
 				{#if description}<span class="desc">{description}</span>{/if}
 				{#if ownerOnly?.reason}<span class="desc reason">{ownerOnly.reason}</span>{/if}
 			</div>
@@ -94,6 +99,12 @@
 		min-width: 0;
 		max-width: 62ch;
 	}
+	.name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+	}
 	.label {
 		font-size: 13px;
 		font-weight: 550;
@@ -123,6 +134,10 @@
 	}
 	.below {
 		margin-top: 10px;
+	}
+	/* Its content is often conditional: nothing to say takes no room. */
+	.below:not(:has(*)) {
+		display: none;
 	}
 	.row:global(.flash) {
 		animation: flash 1.4s ease-out;

@@ -111,7 +111,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--ca-surface-base);
-		border: 1.5px solid var(--ob-line-idle, var(--ca-border-subtle));
+		border: 1.5px solid var(--ob-line-idle, var(--ca-outline-subtle));
 	}
 
 	.engine :global(svg) {

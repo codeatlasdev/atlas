@@ -59,7 +59,7 @@
 </script>
 
 <Dialog bind:open={u.open} size="xl" chromeless title={m.settings_general_settings()} class="settings-dialog">
-	<div class="wrap">
+	<div class="wrap" data-ground>
 		<SettingsNav {searching} />
 
 		<div class="pane" bind:this={paneEl}>
@@ -119,6 +119,7 @@
 		overflow: hidden;
 	}
 	.wrap {
+		position: relative;
 		display: grid;
 		grid-template-columns: 232px minmax(0, 1fr);
 		height: 100%;

@@ -367,7 +367,7 @@
 	.face:hover .face-edit,
 	.face:focus-visible .face-edit {
 		background: var(--ca-brand-main);
-		color: var(--ca-text-on-brand);
+		color: var(--ca-brand-contrast);
 	}
 	.who {
 		flex: 1;

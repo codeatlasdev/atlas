@@ -104,7 +104,7 @@
 	}
 
 	.txt {
-		stroke: var(--ob-line-idle, var(--ca-border-subtle));
+		stroke: var(--ob-line-idle, var(--ca-outline-subtle));
 		stroke-width: 5;
 		stroke-linecap: round;
 	}
@@ -164,7 +164,7 @@
 	.grants li {
 		padding: 4px 10px;
 		border-radius: 999px;
-		border: 1px solid var(--ob-line-idle, var(--ca-border-subtle));
+		border: 1px solid var(--ob-line-idle, var(--ca-outline-subtle));
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}

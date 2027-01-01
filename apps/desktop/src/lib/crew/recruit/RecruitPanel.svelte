@@ -475,7 +475,7 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-		animation: plate-pop 280ms var(--ca-ease-out, ease-out);
+		animation: plate-pop 280ms ease-out;
 	}
 	@keyframes plate-pop {
 		0% {
@@ -517,7 +517,7 @@
 		background: color-mix(in oklab, var(--look) 8%, var(--ca-surface-raised));
 		cursor: pointer;
 		transition:
-			transform 140ms var(--ca-ease-out, ease-out),
+			transform 140ms ease-out,
 			border-color 140ms,
 			box-shadow 140ms;
 	}
@@ -586,7 +586,7 @@
 		font-weight: 500;
 		cursor: pointer;
 		transition:
-			transform 140ms var(--ca-ease-out, ease-out),
+			transform 140ms ease-out,
 			background-color 140ms,
 			border-color 140ms,
 			box-shadow 140ms;
@@ -611,7 +611,7 @@
 	}
 	.dice {
 		display: inline-flex;
-		transition: transform 300ms var(--ca-ease-out, ease-out);
+		transition: transform 300ms ease-out;
 	}
 	.chip.more:hover:not(:disabled) .dice {
 		transform: rotate(-35deg);

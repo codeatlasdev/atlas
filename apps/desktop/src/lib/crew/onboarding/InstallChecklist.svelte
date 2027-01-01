@@ -90,7 +90,7 @@
 		flex: 1;
 		height: 2px;
 		margin: 0 6px;
-		background: var(--ob-line-idle, var(--ca-border-subtle));
+		background: var(--ob-line-idle, var(--ca-outline-subtle));
 		transition: background 300ms;
 	}
 
@@ -113,7 +113,7 @@
 		justify-content: center;
 		font-size: 11px;
 		font-weight: 600;
-		border: 2px solid var(--ob-line-idle, var(--ca-border-subtle));
+		border: 2px solid var(--ob-line-idle, var(--ca-outline-subtle));
 		background: var(--ca-surface-base);
 		transition:
 			background 300ms,
@@ -135,8 +135,8 @@
 	}
 
 	.failed .dot {
-		background: var(--ob-danger, var(--ca-danger));
-		border-color: var(--ob-danger, var(--ca-danger));
+		background: var(--ob-danger, var(--ca-semantic-error));
+		border-color: var(--ob-danger, var(--ca-semantic-error));
 		color: var(--ca-surface-base);
 	}
 
@@ -163,7 +163,7 @@
 	}
 
 	.now b.bad {
-		color: var(--ob-danger, var(--ca-danger));
+		color: var(--ob-danger, var(--ca-semantic-error));
 	}
 
 	.sr-only {

@@ -292,23 +292,23 @@ html.ground-holes .space-wash {
 [data-ground] {
 	isolation: isolate;
 }
-:is(.content, .space-layer > .ground, [data-ground])::before,
-:is(.content, .space-layer > .ground, [data-ground])::after {
+:is(.content, .ground, [data-ground])::before,
+:is(.content, .ground, [data-ground])::after {
 	content: "";
 	position: absolute;
 	inset: 0;
 	z-index: -1;
 	pointer-events: none;
 }
-:is(.content, .space-layer > .ground, [data-ground])::before {
-	background: var(--ca-brand-main);
-	opacity: 0.13;
+:is(.content, .ground, [data-ground])::before {
+	/* The tint is in the color, not in `opacity`: the contrast audit reads the color. */
+	background: color-mix(in oklab, var(--ca-brand-main) 13%, transparent);
 	mask:
 		url("#lib/assets/contours.svg") center / cover no-repeat,
 		linear-gradient(200deg, #000 5%, rgb(0 0 0 / 0.35) 55%, rgb(0 0 0 / 0.2));
 	mask-composite: intersect;
 }
-:is(.content, .space-layer > .ground, [data-ground])::after {
+:is(.content, .ground, [data-ground])::after {
 	background:
 		radial-gradient(
 			70% 55% at 88% -8%,
@@ -320,6 +320,16 @@ html.ground-holes .space-wash {
 			color-mix(in oklab, var(--ca-brand-main) 9%, transparent),
 			transparent 75%
 		);
+}
+.ground {
+	display: none;
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+html.ground-holes .ground {
+	display: block;
+	background: var(--ca-surface-base);
 }
 html.ground-holes .content::before,
 html.ground-holes .content::after {
@@ -422,7 +432,7 @@ html.ground-holes .content::after {
 		font-style: normal;
 		font-weight: var(--ca-font-weight-regular);
 		line-height: var(--ca-line-height-body);
-		letter-spacing: var(--ca-text-body-tracking, normal);
+		letter-spacing: normal;
 		text-transform: none;
 		text-align: start;
 		text-indent: 0;

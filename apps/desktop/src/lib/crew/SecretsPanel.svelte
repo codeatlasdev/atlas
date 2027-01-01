@@ -243,7 +243,7 @@
 		color: var(--ca-semantic-warning, var(--ca-text-primary));
 	}
 	.chip.danger {
-		color: var(--ca-semantic-danger, var(--ca-text-primary));
+		color: var(--ca-semantic-error);
 	}
 	.buttons {
 		display: flex;

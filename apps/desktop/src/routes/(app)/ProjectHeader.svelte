@@ -324,7 +324,7 @@
 		padding: 1px 7px;
 		border-radius: 10px;
 		font-size: 11px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+		color: var(--ca-text-secondary);
 		background: color-mix(in oklab, var(--ca-text-secondary) 10%, transparent);
 	}
 	.dot {

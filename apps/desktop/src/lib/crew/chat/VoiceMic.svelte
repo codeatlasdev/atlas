@@ -137,14 +137,14 @@
 		opacity: 0.5;
 	}
 	.voice-mic.live {
-		color: var(--ca-semantic-danger, #d33);
+		color: var(--ca-semantic-error);
 		border-color: currentColor;
 	}
 	.live-label {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		color: var(--ca-semantic-danger, #d33);
+		color: var(--ca-semantic-error);
 	}
 	.dot {
 		width: 7px;
@@ -171,7 +171,7 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 8px;
-		color: var(--ca-semantic-danger, #d33);
+		color: var(--ca-semantic-error);
 	}
 	.link {
 		background: none;

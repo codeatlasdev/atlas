@@ -34,7 +34,8 @@
 	);
 	/** Before the first words the screen asks one thing: the offer waits until something was said, or a terminal is up. */
 	let asked = $derived(
-		focused && !(focused.kind === "chat" && focused.label === builtinAgent(focused.agent ?? "")?.label),
+		focused?.kind === "terminal" ||
+			(focused?.kind === "chat" && focused.label !== builtinAgent(focused.agent ?? "")?.label),
 	);
 	function dismiss(id: string) {
 		localStorage.setItem(dismissedKey(id), "1");

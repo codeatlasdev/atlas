@@ -263,7 +263,7 @@
 						style:height="{peopleRoom(activeRepo.id)}px"
 					></div>{/snippet}
 			</Lazy>
-			{#if !activeRepo.missing && (rows.length || !filtering)}
+			{#if !activeRepo.missing && rows.length}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -271,7 +271,7 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
-				<WorkList {rows} repoId={activeRepo.id} empty={store.loaded && !filtering} />
+				<WorkList {rows} repoId={activeRepo.id} />
 			{/if}
 			{@render creating(activeRepo.id)}
 		{/if}

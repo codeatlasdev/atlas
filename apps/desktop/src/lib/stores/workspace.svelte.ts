@@ -255,12 +255,13 @@ class Workspace {
 		this.ensureLayout(id);
 		this.ensurePanel(id);
 		const now = this.focusedTab(id);
-		if (!now || pinned(now) || now.worktreeId === id) return;
+		if (now && (pinned(now) || now.worktreeId === id)) return;
 		const own = this.tabsOf(id).filter((t) => !pinned(t));
 		const last = this.mru(id).find((tab) => own.some((t) => t.id === tab)) ?? own.at(-1)?.id;
-		// Nothing of its own is open: the Panel, which shows the services of the copy looked at.
-		const show = last ?? this.tabsIn(id).find(pinned)?.id;
-		if (show) this.activate(show);
+		if (last) return this.activate(last);
+		// Nothing of its own is open: no tab in front, which is the screen that asks what to work on.
+		const g = this.focusedGroup(id);
+		if (g) g.activeTab = null;
 	}
 
 	#look(id: string) {
@@ -410,7 +411,8 @@ class Workspace {
 		const keep = panels.find((p) => this.group(p.groupId)?.activeTab === p.id) ?? panels[0];
 		for (const p of panels) if (p !== keep) this.closeTab(p.id, true, true);
 		if (!keep) {
-			this.openTab(home, { kind: "services", label: "Panel" }, first.id);
+			// Behind: a project opens on its message box, and the Panel is one press away.
+			this.openTab(home, { kind: "services", label: "Panel" }, first.id, false);
 			return;
 		}
 		keep.worktreeId = home;
@@ -439,7 +441,7 @@ class Workspace {
 			? 0
 			: Math.max(floor, g.activeTab ? g.order.indexOf(g.activeTab) + 1 : g.order.length);
 		g.order.splice(at, 0, t.id);
-		if (front || !g.activeTab) this.activate(t.id);
+		if (front || !(g.activeTab || pinned(t))) this.activate(t.id);
 		return this.tab(t.id)!;
 	}
 
@@ -510,7 +512,11 @@ class Workspace {
 		if (snap) this.doc.closed[home] = pushClosed(this.doc.closed[home] ?? [], snap);
 		if (g) {
 			g.order = g.order.filter((x) => x !== tabId);
-			if (g.activeTab === tabId) g.activeTab = g.order[Math.min(i, g.order.length - 1)] ?? null;
+			if (g.activeTab === tabId) {
+				const next = g.order[Math.min(i, g.order.length - 1)];
+				// The last one closed gives way to the message box, not to the services.
+				g.activeTab = next && (pinned(t) || !pinned(this.tab(next))) ? next : null;
+			}
 		}
 		this.doc.tabs = this.doc.tabs.filter((x) => x.id !== tabId);
 		const r = this.doc.recentTabs[home];

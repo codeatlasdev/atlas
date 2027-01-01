@@ -5,6 +5,7 @@
  * (`crates/atlas-core/src/state/workspace.rs`).
  */
 import { leaves, removeLeaf } from "#lib/stores/layout.ts";
+import { pinned } from "#lib/stores/tabs.ts";
 import type { Doc, Tab } from "#lib/stores/workspaceTypes.ts";
 
 /** What a window keeps besides its panes and tabs. */
@@ -41,6 +42,12 @@ export function placeLoose(doc: Doc, home: string) {
 	first.activeTab ??= first.order[0] ?? null;
 }
 
+/** As the app opens: a window with nothing but its Panel starts on the message box, which is no tab in front. */
+export function restToAsk(doc: Doc) {
+	const used = new Set(doc.tabs.filter((t) => !pinned(t)).map((t) => homeOf(doc, t.worktreeId)));
+	for (const g of doc.groups) if (!used.has(g.worktreeId)) g.activeTab = null;
+}
+
 /** Drop a pane with no tab. The last one of a window and the bottom dock's stay. */
 export function dropIfEmpty(doc: Doc, groupId: string) {
 	const g = doc.groups.find((x) => x.id === groupId);
@@ -59,8 +66,9 @@ export function unplace(doc: Doc, home: string, ids: Set<string>) {
 	for (const g of touched) {
 		const at = g.order.indexOf(g.activeTab ?? "");
 		g.order = g.order.filter((id) => !ids.has(id));
-		if (g.activeTab && ids.has(g.activeTab))
-			g.activeTab = g.order[Math.max(0, Math.min(at, g.order.length - 1))] ?? null;
+		if (!g.activeTab || !ids.has(g.activeTab)) continue;
+		const next = g.order[Math.max(0, Math.min(at, g.order.length - 1))];
+		g.activeTab = next && !pinned(doc.tabs.find((t) => t.id === next)) ? next : null;
 	}
 	for (const g of touched) dropIfEmpty(doc, g.id);
 	const recent = doc.recentTabs[home];

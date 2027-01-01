@@ -160,8 +160,8 @@
 			await copyPicture(source.read(current));
 			copied = current.hash;
 			marked("copied").success(m.chat_picture_copied());
-		} catch (e) {
-			toast.error(errText(e));
+		} catch {
+			toast.error(m.viewers_files_image_viewer_copy_failed());
 		}
 	}
 

@@ -125,6 +125,10 @@ test("a picture that is not PNG is on the clipboard as PNG, asked for inside the
 		expect(wrote).toHaveLength(1);
 		await asked;
 		expect((await wrote[0].data["image/png"]).type).toBe("image/png");
+		// One that cannot be decoded is said, though the clipboard took the promise.
+		globalThis.createImageBitmap = async () => Promise.reject(new Error("Cannot decode"));
+		const broken = copyPicture(Promise.resolve(new Blob(["?"], { type: "image/webp" })));
+		expect(await broken.catch((e) => e.message)).toBe("Cannot decode");
 	} finally {
 		[globalThis.ClipboardItem, globalThis.createImageBitmap, globalThis.OffscreenCanvas] = held;
 		if (held[3]) Object.defineProperty(navigator, "clipboard", held[3]);

@@ -128,6 +128,7 @@
 	"cmd_agent_server_unreachable": {
 		"description": "A crew server in the answer of `atlas agent crew`: what it is told, or why not. {server} is its name."
 	},
+	"cmd_agent_started": "atlas agent start: Started {agent}",
 	"cmd_agent_state_ended": {
 		"description": "`atlas agent` output: state ended"
 	},

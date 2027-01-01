@@ -63,9 +63,10 @@ async fn words_to_a_helper_reach_it_alone_once_and_stand_in_the_thread_as_said_t
         "direct"
     );
     let first = tell(&chat, "t1", "Alpha", "use the old parser");
-    assert_eq!(rig.ok("chat_tell", first.clone()).await["state"], "read");
+    let held = json!({"state": "accepted", "held": true});
+    assert_eq!(rig.ok("chat_tell", first.clone()).await, held);
     // The same id again: answered, and not written again.
-    assert_eq!(rig.ok("chat_tell", first).await["state"], "read");
+    assert_eq!(rig.ok("chat_tell", first).await, held);
     rig.ok("chat_tell", tell(&chat, "t2", "Beta", "stop at the tests"))
         .await;
     let written: Vec<Value> = rig
@@ -89,6 +90,68 @@ async fn words_to_a_helper_reach_it_alone_once_and_stand_in_the_thread_as_said_t
             ("Beta", "stop at the tests")
         ]
     );
+}
+
+/// omp says yes when it holds the words. Only the helper's own `message_start` says its model got them, and a helper
+/// that ends without one leaves it unknown.
+#[tokio::test(flavor = "multi_thread")]
+async fn words_a_helper_holds_are_read_when_it_gets_them_and_unknown_if_it_ends_without() {
+    let rig = Rig::new();
+    let got = r#"{"type":"subagent_event","payload":{"id":"Alpha","event":{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"use the old parser"}]}}}}"#;
+    let over = r#"{"type":"subagent_lifecycle","payload":{"id":"Beta","agent":"task","status":"completed","parentToolCallId":"toolu_0"}}"#;
+    let answers = [TOOK[0], TOOK[1], got, TOOK[0], TOOK[1], over];
+    let chat = helpers_up(&rig, &with_helpers(&answers)).await;
+    let state = |id: &'static str, state: &'static str| {
+        move |l: &Value| l["event"]["params"]["id"] == id && l["event"]["params"]["state"] == state
+    };
+    let first = tell(&chat, "t1", "Alpha", "use the old parser");
+    rig.ok("chat_tell", first).await;
+    rig.until(&chat, "read", state("t1", "read")).await;
+    let second = tell(&chat, "t2", "Beta", "stop at the tests");
+    rig.ok("chat_tell", second).await;
+    rig.until(&chat, "unknown", state("t2", "unknown")).await;
+    // Each stands once in the thread.
+    assert_eq!(
+        said_to(&rig.thread(&chat).await),
+        [
+            ("Alpha", "use the old parser"),
+            ("Beta", "stop at the tests")
+        ]
+    );
+    // The helpers' own events are asked for only while words wait.
+    let levels: Vec<Value> = rig
+        .log("in.log")
+        .into_iter()
+        .filter(|v| v["type"] == "set_subagent_subscription")
+        .map(|v| v["level"].clone())
+        .collect();
+    assert_eq!(
+        levels,
+        ["progress", "events", "progress", "events", "progress"]
+    );
+}
+
+/// A plain `abort` has omp start a turn with what it holds at once: the words went to a stopped chat's model.
+#[test]
+fn a_stop_takes_back_what_omp_holds() {
+    let adapter = adapter::of(std::path::Path::new("/nobody"), "omp").unwrap();
+    let mut d = adapter.driver("/work".into(), None);
+    let stop = |d: &mut dyn driver::Driver| {
+        let mut out = driver::Outs::new();
+        d.interrupt(&mut out);
+        match out.pop_front() {
+            Some(driver::Out::Write(frame)) => frame["type"].clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(stop(&mut *d), "abort");
+    let message = driver::Message {
+        client_id: "m2".into(),
+        text: "also this".into(),
+        ..driver::Message::default()
+    };
+    d.steer(&message, &mut driver::Outs::new()).unwrap();
+    assert_eq!(stop(&mut *d), "abort_and_restore_queue");
 }
 
 #[tokio::test(flavor = "multi_thread")]

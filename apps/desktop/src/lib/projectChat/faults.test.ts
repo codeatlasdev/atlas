@@ -603,3 +603,47 @@ test("the newest message says how far it got, until something answers it", async
 	chat.push(line(3, "a", { type: "tool_started", call_id: "t", tool: "Read", summary: "a.ts" }));
 	expect(receipt()).toBeUndefined();
 });
+
+// The chat's edge cases, 2026-12-31: nothing the person did may be left in between.
+test("a stop hostd did not get is not 'Stopping' for ever", async () => {
+	const { chat, h } = await opened(working);
+	h.chat_stop = fail("hostd.closed");
+	await chat.stop();
+	expect(chat.turns[0].input.stopping).toBeFalsy();
+	expect(chat.error).toBe("hostd.closed");
+});
+
+test("a message that did not go can be taken back with its pictures, and is then nowhere else", async () => {
+	const { h, make, store } = host();
+	h.chat_send = fail("chat.engine_missing");
+	h.chat_picture_put = () => ({ hash: "h1" });
+	const chat = make();
+	await chat.open();
+	await chat.send("see", [{ id: "1", name: "a", url: "data:image/png;base64,QUJD" }]);
+	expect(bubbles(chat)).toEqual([["see", "failed"]]);
+	const back = await chat.takeBack(chat.turns[0].input.id);
+	expect([back.text, back.images.map((i) => i.url)]).toEqual(["see", ["data:image/png;base64,QUJD"]]);
+	expect([bubbles(chat), chat.error]).toEqual([[], undefined]);
+	expect(host({}, store).make().waiting).toEqual([]);
+});
+
+test("a queued message that was edited goes back to its place, not behind the others", async () => {
+	const { chat, h, of } = await opened([
+		...working,
+		queueOf(4, [
+			{ client_id: "q1", text: "one" },
+			{ client_id: "q2", text: "two" },
+		]),
+	]);
+	h.chat_send = () => ({ state: "accepted", queued: true });
+	await chat.takeQueued(chat.queue[0]);
+	chat.push(queueOf(5, [{ client_id: "q2", text: "two" }]));
+	await chat.send("one, better");
+	const id = of("chat_send")[0].client_id;
+	expect(of("chat_queue").map((a) => a.op)).toEqual([
+		{ do: "remove", client_id: "q1" },
+		{ do: "move", client_id: id, to: 0 },
+	]);
+	await chat.send("three");
+	expect(of("chat_queue")).toHaveLength(2);
+});

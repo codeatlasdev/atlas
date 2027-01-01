@@ -15,5 +15,6 @@
 		}
 	],
 	"chat_queue_going": "Chega ao agente no próximo passo",
+	"chat_queue_resume_hint": "Enter envia o que está esperando",
 	"chat_queue_title": "Mensagens que o agente ainda não leu"
 }

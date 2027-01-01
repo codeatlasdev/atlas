@@ -58,6 +58,14 @@ export function renderChat(code: string, s: (k: string) => string | undefined): 
 			const root = s("root");
 			return root === undefined ? undefined : m.chat_wire_folder_not_trusted({ root });
 		}
+		case "chat.bad_profile":
+			return m.chat_wire_bad_profile();
+		case "chat.bad_file":
+			return m.chat_wire_bad_file();
+		case "chat.helper_limit":
+			return m.chat_wire_helper_limit();
+		case "chat.crew_off":
+			return m.chat_wire_crew_off();
 		case "chat.bad_answer":
 			return m.chat_wire_bad_answer();
 		case "chat.bad_upload":

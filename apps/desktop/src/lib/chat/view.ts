@@ -454,6 +454,12 @@ function surveyOf(items: readonly Item[], staged: ReadonlySet<Item>, compared: P
 	return { now, said, stage, byCall };
 }
 
+/** The helpers of a turn, and the calls that started them: an engine may name a helper apart from its call. */
+function helpersOf(items: readonly Item[]) {
+	const kids = items.filter((i) => i.kind === "child");
+	return { children: new Set(kids.map((i) => i.id)), spawned: new Set(kids.map((i) => i.parent)) };
+}
+
 /** The items of a turn as blocks, in order. Words are never inside a group; what needs a person breaks one. */
 function blocksOf(
 	items: readonly Item[],
@@ -463,7 +469,7 @@ function blocksOf(
 ): Block[] {
 	const over = isSettled(phase);
 	const live = phase !== undefined && !over;
-	const children = new Set(items.filter((i) => i.kind === "child").map((i) => i.id));
+	const { children, spawned } = helpersOf(items);
 	const inChild = (i: Item) => i.parent !== undefined && children.has(i.parent);
 	const planned = items.some((i) => i.kind === "plan");
 	const staged = onStage(items, live);
@@ -498,7 +504,13 @@ function blocksOf(
 		if (inChild(i) || refused.has(i)) continue;
 		if (i.kind === "tool") {
 			// A running call is the live row's; the call that spawned a child is the child's row.
-			if (i.status === "running" || children.has(i.callId) || (planned && isPlanTool(i.tool))) continue;
+			if (
+				i.status === "running" ||
+				children.has(i.callId) ||
+				spawned.has(i.callId) ||
+				(planned && isPlanTool(i.tool))
+			)
+				continue;
 			// In a turn that settled well the steps fold, but what failed stays in sight on its own.
 			if (folding && i.status === "failed") out.push(withPictures({ kind: "call", key: i.id, call: i }, [i]));
 			else run.push(i);
@@ -513,8 +525,9 @@ function blocksOf(
 		if (i.kind === "message") {
 			if (i.text) out.push({ kind: "message", key: `m:${i.id}`, item: i });
 		} else if (i.kind === "said") {
-			const sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
-			out.push({ kind: "sent", key: `s:${i.id}`, sent, joined: true });
+			const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
+			if (i.state) sent.state = i.state;
+			out.push({ kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) });
 		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });

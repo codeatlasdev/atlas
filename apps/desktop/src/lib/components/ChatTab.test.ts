@@ -17,6 +17,8 @@ let options = {};
 /** What hostd says of its own parts. */
 let partsOff = [];
 let capabilities = {};
+/** What else hostd says of the conversation. */
+let view = {};
 let release;
 /** What hostd answers words for a helper with. */
 let told = () => ({ state: "read" });
@@ -49,8 +51,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 				args: { part: "chat" },
 				message: "chat is off",
 			};
+		if (cmd === "chat_profile") return { profile: { name: args.name, instructions: args.instructions } };
 		if (cmd === "chat_open")
 			return {
+				...view,
 				agent: "claude",
 				cwd: "/w",
 				capabilities,
@@ -99,6 +103,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 
 // Imported after the mock: a static import would bind the real Tauri API first.
+const { m } = await import("#lib/i18n/m.ts");
 const ChatTab = (await import("./ChatTab.svelte")).default;
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { hostHealth } = await import("#lib/hostHealth.svelte.ts");
@@ -138,6 +143,7 @@ afterEach(() => {
 	calls.length = 0;
 	localStorage.clear();
 	capabilities = {};
+	view = {};
 	options = {};
 	partsOff = [];
 	disk = {};
@@ -311,7 +317,7 @@ test("an empty chat says the mode and what is true of the folder; pressing a row
 	log = [];
 	mounted = mount(ChatTab, { target, props: { tab } });
 	await until(() => target.textContent.includes("2 commits not pushed"), "the fact");
-	expect(target.textContent).toContain("Asks before acting.");
+	expect(target.textContent).toContain("It asks before it edits a file");
 	button("Ask it to push").click();
 	await until(() => target.querySelector("textarea").value.includes("feat/x"), "the words in the box");
 	expect(calls.map((c) => c[0])).not.toContain("chat_send");
@@ -538,6 +544,32 @@ test("words on a running helper's page go to that helper and stand in its thread
 	expect([...target.querySelectorAll(".sent .bubble")].map((b) => b.textContent)).toEqual(["go"]);
 });
 
+test("words a helper's model has not had say they wait, then that it got them, in the same place", async () => {
+	capabilities = { helpers: "direct", steer: true };
+	told = () => ({ state: "accepted", held: true });
+	await open(helperTurn);
+	const { pane, write, press } = helperPage();
+	write("use the old parser");
+	press("Enter");
+	await until(() => messages().length, "the command");
+	const { client_id, text } = messages()[0][1];
+	const conversation = `tab${n}`;
+	const push = (seq, event, extra) =>
+		liveChat(conversation).conversation.push(line(seq, "t", event, { conversation, ...extra }));
+	push(
+		6,
+		{ type: "notice", code: "told", params: { helper: "k" } },
+		{ prompt: { client_id, text, steer: true, parent: "k", held: true } },
+	);
+	await until(() => pane.querySelector('.sent [data-state="queued"]'), "it waits");
+	expect(pane.querySelector(".sent [data-receipt]")).toBeNull();
+	expect(pane.querySelector('[role="status"]')?.textContent ?? "").not.toContain("no confirmation");
+	push(7, { type: "notice", code: "message", params: { id: client_id, state: "read" } });
+	await until(() => pane.querySelector('.sent [data-receipt="joined"]'), "it was read");
+	expect(pane.querySelectorAll(".sent [data-state]")).toHaveLength(0);
+	expect([...pane.querySelectorAll(".sent .bubble")].filter((b) => b.textContent === text)).toHaveLength(1);
+});
+
 test("a helper that is over refuses: the words stay, and go through the main agent", async () => {
 	capabilities = { helpers: "direct", steer: true };
 	told = () => {
@@ -602,4 +634,152 @@ test("a conversation that could not be opened says so, takes no message, and ope
 	await until(() => !target.textContent.includes("Could not open"), "the conversation");
 	press("Enter");
 	await until(() => sentTexts().length, "the message");
+});
+
+// The box, 2026-12-31: what a person does without waiting for it.
+test("Enter while a dropped picture is still being read sends both together, once", async () => {
+	disk = { "/tmp/shot.png": PNG };
+	await open(done);
+	const { box, write, press } = boxOf();
+	copied = ["/tmp/shot.png"];
+	write("look at this");
+	paste(box, "shot.png", [new File([PNG], "shot.png", { type: "image/png" })]);
+	press("Enter");
+	expect(sentTexts()).toEqual([]);
+	await until(() => sentTexts().length, "the message");
+	expect(sentTexts()).toEqual([["look at this", [{ mime: "image/png", hash: "h1" }]]]);
+	expect([box.value, target.querySelector(".thumb")]).toEqual(["", null]);
+});
+
+test("the up arrow brings back what was said in this conversation, also after the tab was opened again", async () => {
+	await open([
+		...done,
+		line(3, "u", { type: "phase", phase: "running" }, { prompt: { client_id: "u", text: "second" } }),
+		line(4, "u", { type: "phase", phase: "done" }),
+	]);
+	const { box, press } = boxOf();
+	press("ArrowUp");
+	expect(box.value).toBe("second");
+	press("ArrowUp");
+	expect(box.value).toBe("go");
+	press("ArrowDown");
+	press("ArrowDown");
+	expect(box.value).toBe("");
+});
+
+test("typing or pasting with the focus on the conversation writes in the box; a shortcut or a button does not", async () => {
+	await open(done);
+	const { box } = boxOf();
+	const chat = target.querySelector("[data-chat]");
+	const key = (on, init) =>
+		on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+	chat.focus();
+	key(chat, { key: "c", metaKey: true });
+	key(chat, { key: " " });
+	expect(document.activeElement).toBe(chat);
+	const press = target.querySelector(".composer button");
+	press.focus();
+	key(press, { key: "a" });
+	expect(document.activeElement).toBe(press);
+	chat.focus();
+	key(chat, { key: "a" });
+	expect(document.activeElement).toBe(box);
+	chat.focus();
+	paste(chat, "pasted words");
+	await until(() => box.value === "pasted words", "the words");
+});
+
+test("Enter in an empty box sends what waits after a stop, and the line under it says so", async () => {
+	const waits = { items: [{ client_id: "q", text: "then this" }], paused: true };
+	await open([...done, line(3, "", { type: "notice", code: "queue", params: {} }, { queue: waits })]);
+	const { press } = boxOf();
+	expect(target.querySelector(".under").textContent).toContain(m.chat_queue_resume_hint());
+	press("Enter");
+	await until(() => calls.some((c) => c[0] === "chat_queue"), "the queue");
+	expect(calls.find((c) => c[0] === "chat_queue")[1].op).toEqual({ do: "resume" });
+	expect(sentTexts()).toEqual([]);
+});
+
+const delegated = [
+	line(1, "t", { type: "phase", phase: "running" }, { prompt: { client_id: "t", text: "go" } }),
+	line(
+		2,
+		"t",
+		{
+			type: "child",
+			id: "other",
+			kind: "delegation",
+			agent: "omp",
+			name: "shop/omp",
+			title: "check the docs",
+			state: "running",
+		},
+		{ chat: "other" },
+	),
+];
+
+test("a helper of another engine is in the list of helpers, opens its own chat, and stops alone", async () => {
+	const { ws } = await import("#lib/stores/workspace.svelte.ts");
+	const saved = { ...ws.doc };
+	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {} });
+	ws.doc.worktrees = [{ id: "w", repoId: "w", name: "w", path: "/w", isMain: true }];
+	ws.select("w");
+	try {
+		await open(delegated);
+		button("Helpers").click();
+		await until(() => (flushSync(), document.querySelector('li [data-state="running"]')), "the list");
+		const row = document.querySelector('li [data-state="running"]');
+		expect(row.textContent).toContain("shop/omp");
+		expect(row.textContent).toContain("check the docs");
+		row.click();
+		await until(() => ws.doc.tabs.some((t) => t.conversation === "other"), "its own chat");
+		// Not drawn over this one, as a helper inside the engine is.
+		expect(target.querySelector('.helper[role="dialog"]')).toBeNull();
+		calls.length = 0;
+		target.querySelector(".strips .count").click();
+		flushSync();
+		[...target.querySelectorAll(".strips li button")].find((b) => b.textContent.includes("Stop")).click();
+		await until(() => calls.some(([c]) => c === "chat_stop"), "the stop");
+		expect(calls.find(([c]) => c === "chat_stop")[1].conversation).toBe("other");
+		expect(ask.current).toBeNull();
+	} finally {
+		Object.assign(ws.doc, saved);
+	}
+});
+
+test("the chat says the name it was given, and leads back to who started it", async () => {
+	view = { profile: { name: "Marina" }, parent: "chat:boss" };
+	await open(done);
+	expect(target.querySelector("header .name").textContent).toContain("Marina");
+	calls.length = 0;
+	button("Back to who started it").click();
+	await until(() => calls.some(([c]) => c === "chat_open"), "the other chat");
+	expect(calls.find(([c]) => c === "chat_open")[1]).toMatchObject({ conversation: "boss", peek: true });
+});
+
+test("Customize keeps the name and the instructions, and nothing is sent to the engine", async () => {
+	await open(done);
+	calls.length = 0;
+	button("Customize").click();
+	await until(() => (flushSync(), document.querySelector(".profile textarea")), "the dialog");
+	const write = (field, text) => {
+		field.value = text;
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+	};
+	write(document.querySelector(".profile input"), "Marina");
+	write(document.querySelector(".profile textarea"), "Be brief.");
+	[...document.querySelectorAll("dialog button, [role=dialog] button")]
+		.find((b) => b.textContent.trim() === "Save")
+		.click();
+	await until(() => calls.some(([c]) => c === "chat_profile"), "the profile");
+	expect(calls.find(([c]) => c === "chat_profile")[1]).toMatchObject({
+		name: "Marina",
+		instructions: "Be brief.",
+	});
+	expect(calls.map(([c]) => c)).not.toContain("chat_send");
+	await until(
+		() => (flushSync(), target.querySelector("header .name").textContent.includes("Marina")),
+		"its name",
+	);
 });

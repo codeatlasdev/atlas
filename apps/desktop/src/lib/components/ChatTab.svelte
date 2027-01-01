@@ -5,7 +5,10 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack, type ComponentProps } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
-	import { SquareTerminal } from "@lucide/svelte";
+	import { CornerLeftUp, SquareTerminal, UserPen } from "@lucide/svelte";
+	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import Helpers from "#lib/projectChat/Helpers.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import Chat from "#lib/chat/Chat.svelte";
 	import HostNotice from "#lib/components/HostNotice.svelte";
@@ -29,11 +32,12 @@
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
 	import { openPath } from "#lib/ctl.ts";
-	import { host } from "#lib/host.ts";
+	import { host, hostCall } from "#lib/host.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import {
 		engines,
+		goChat,
 		liveChat,
 		loadEngines,
 		nextWaiting,
@@ -43,7 +47,7 @@
 		toTerminal,
 		waitingElsewhere,
 	} from "#lib/projectChat/chats.svelte.ts";
-	import { defaultMode, modeMeaning, modeName } from "#lib/chat/modes.ts";
+	import { defaultMode, modeMeaning } from "#lib/chat/modes.ts";
 	import Asides from "#lib/projectChat/Asides.svelte";
 	import { ChatMenu, ownCommands } from "#lib/projectChat/chatMenu.svelte.ts";
 	import { factsOf } from "#lib/projectChat/facts.ts";
@@ -58,8 +62,17 @@
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { proposeName, typedNames } from "#lib/branchName.ts";
-	import WhereChoice from "#lib/projectChat/WhereChoice.svelte";
-	import { keepWhere, moveToWorktree, whereOf, type Held, type Where } from "#lib/projectChat/where.ts";
+	import Moving from "#lib/projectChat/Moving.svelte";
+	import PlaceChips from "#lib/projectChat/PlaceChips.svelte";
+	import { shell } from "#lib/shell/shell.svelte.ts";
+	import {
+		keepWhere,
+		moveToProject,
+		moveToWorktree,
+		whereOf,
+		type Held,
+		type Where,
+	} from "#lib/projectChat/where.ts";
 
 	let { tab }: { tab: Tab } = $props();
 
@@ -222,10 +235,7 @@
 	/** The folder and the sessions both answered: they are shown in one go, so neither pushes the other down. */
 	const known = $derived(!!folder?.settled && !!recent);
 	const modeNow = $derived(v(() => c.options.mode ?? defaultMode(c.options.modes ?? [])));
-	const rules = $derived.by(() => {
-		const meaning = modeNow && modeMeaning(modeNow);
-		return meaning ? { name: modeName(modeNow!), meaning } : undefined;
-	});
+	const rules = $derived(modeNow && modeMeaning(modeNow));
 
 	let typed: ReturnType<typeof setTimeout> | undefined;
 	/** hostd was told of the first words of this message: it starts the engine then, so the send does not wait for it. */
@@ -404,8 +414,25 @@
 		!away || relativeTo(ws.worktree(tab.worktreeId)?.path ?? c.cwd, path) !== null;
 	const openAny = (path: string) => void openPath(path).catch((e) => toast.error(errText(e)));
 
-	/** No engine stops one helper alone: stopping it is stopping the turn, and that is said first. */
+	/** Every helper the conversation had, across its turns. */
+	const helpers = $derived(
+		turns.flatMap((t) =>
+			(t.turn?.items ?? []).filter((i): i is ChildItem => i.kind === "child" && i.childKind !== "background"),
+		),
+	);
+	/** One that is a conversation of its own opens as one; the others, over this one. */
+	function openHelper(child: ChildItem) {
+		if (child.chat) void goChat(child.chat, tab);
+		else opened = child.id;
+	}
+	const profile = $derived(v(() => c.profile));
+	const parent = $derived(v(() => c.parent));
+	let profiling = $state(false);
+
+	/** No engine stops one of its own helpers alone: stopping it is stopping the turn, and that is said first. */
 	async function stopHelper(child: ChildItem) {
+		if (child.chat)
+			return void hostCall("chat_stop", { conversation: child.chat }).catch((e) => toast.error(errText(e)));
 		if (!working) return void toast.info(m.project_chat_helper_no_stop());
 		const yes = await confirmDialog(m.project_chat_helper_stop_title({ name: child.name }), {
 			description: m.project_chat_helper_stop_description(),
@@ -448,13 +475,47 @@
 	<!-- Under the helper nothing takes focus or a press. -->
 	<div class="behind" inert={!!helper}>
 		<header>
+			{#if parent}
+				<Button
+					size="sm"
+					variant="ghost"
+					tone="neutral"
+					title={m.project_chat_parent_about()}
+					onclick={() => void goChat(parent, tab)}
+				>
+					{#snippet leading()}<CornerLeftUp size={13} />{/snippet}
+					{m.project_chat_parent()}
+				</Button>
+			{/if}
+			{#if profile.look}<CrewmateFace
+					seed={c.id}
+					look={profile.look}
+					state={working ? "working" : "idle"}
+					size={20}
+				/>{/if}
 			<AgentLogo {agent} size={14} />
-			<span class="name">{about ?? label}</span>
+			<span class="name"
+				>{[profile.name, about ?? (profile.name ? undefined : label)].filter(Boolean).join(" · ")}</span
+			>
 			<span class="grow"></span>
+			{#if helpers.length}<Helpers {helpers} {agent} onopen={openHelper} />{/if}
+			{#if !offline && !chatOff && !unopened}
+				<Button
+					size="sm"
+					variant="ghost"
+					tone="neutral"
+					title={m.project_chat_profile_about()}
+					onclick={() => (profiling = true)}
+				>
+					{#snippet leading()}<UserPen size={13} />{/snippet}
+					{m.project_chat_profile()}
+				</Button>
+			{/if}
 			{#if v(() => c.capabilities.terminal)}
 				<Button
 					size="sm"
 					variant="ghost"
+					tone="neutral"
 					title={shortcutFor("atlas::ToggleChatTerminal")}
 					disabled={offline}
 					onclick={leave}
@@ -504,10 +565,7 @@
 				options={{ offline, folder: c.cwd }}
 				empty={talk.length ? mailOnly : undefined}
 				project={{
-					name: ws.worktree(tab.worktreeId)?.name ?? label,
-					detail: ws.worktree(tab.worktreeId)?.branch,
 					facts: known ? facts : [],
-					quiet: known && !recent?.length,
 					recent: known && recent?.length ? recentList : undefined,
 					rules,
 				}}
@@ -522,8 +580,9 @@
 				readPicture={full}
 				onstopchild={(child) => void stopHelper(child)}
 				actions={{
-					openChild: (child) => (opened = child.id),
+					openChild: openHelper,
 					retry: (turn) => void c.retry(turn),
+					edit: (turn) => void c.takeBack(turn).then((back) => back && chat?.write(back.text, back.images)),
 					continue: () => void c.send(m.common_action_continue()),
 					terminal: v(() => c.capabilities.terminal) ? leave : undefined,
 					trust: (_, yes) => (yes ? void c.trust(true) : void refuse()),
@@ -577,7 +636,8 @@
 						written = d.text;
 						keep(d);
 					},
-					above: offersWhere || moving ? whereChoice : undefined,
+					above: moving ? creating : undefined,
+					place: ready && !unopened && !turns.length && !moving ? chips : undefined,
 					onstop: () => void c.stop(),
 					onescape: () => asides?.escape() ?? false,
 					onqueue: (q) => void c.requeue(q),
@@ -605,6 +665,13 @@
 	{/if}
 </div>
 
+{#if profiling}
+	<Lazy
+		load={() => import("#lib/projectChat/ProfileDialog.svelte")}
+		props={{ conversation: c, onclose: () => (profiling = false) }}
+	/>
+{/if}
+
 {#snippet beside()}
 	<Asides
 		bind:this={asides}
@@ -621,17 +688,22 @@
 	<RecentSessions sessions={recent!} {from} onall={() => (picking = true)} />
 {/snippet}
 
-{#snippet whereChoice()}
-	<WhereChoice
-		{where}
-		name={moving?.name ?? proposed}
-		folder={ws.worktree(tab.worktreeId)?.branch}
-		creating={moving?.held.map((h) => h.text)}
+{#snippet creating()}<Moving name={moving!.name} held={moving!.held.map((h) => h.text)} />{/snippet}
+
+{#snippet chips()}
+	<PlaceChips
+		worktreeId={tab.worktreeId}
+		where={offersWhere ? where : undefined}
+		name={proposed}
 		onwhere={(next) => {
 			chosen = next;
 			keepWhere(repo, next);
 		}}
 		onname={(next) => typedNames.set(c.id, (branch = next))}
+		onproject={(id) => {
+			shell.select(id);
+			void moveToProject(tab, agent, id);
+		}}
 	/>
 {/snippet}
 

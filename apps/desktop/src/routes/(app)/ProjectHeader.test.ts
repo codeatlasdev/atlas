@@ -79,7 +79,7 @@ test("a project without atlas.yaml still shows the detected config, Save and Sta
 	expect(t.querySelector('[data-stub="panel-ops"]')).not.toBeNull();
 });
 
-test("with no service in the config, Start is off and says why; unread or with one, it works", () => {
+test("with no service in the config the header says nothing of services; unread or with one, it does", () => {
 	const saved = store.configs;
 	const start = (t) => [...t.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start");
 	const at = (services) => {
@@ -88,8 +88,9 @@ test("with no service in the config, Start is off and says why; unread or with o
 		return start(header(views.detected));
 	};
 	try {
-		expect(at([]).disabled).toBe(true);
-		expect(start(document.body).title).toBe("No services yet");
+		expect(at([])).toBeUndefined();
+		expect(document.body.querySelector("header .pill")).toBeNull();
+		expect(document.body.querySelector("header").textContent).not.toContain("Auto-detected");
 		expect(at([{ name: "web" }]).disabled).toBe(false);
 		expect(at(undefined).disabled).toBe(false);
 	} finally {

@@ -42,6 +42,7 @@
 	"cmd_agent_server_older": "{server} is told nothing: update Atlas on it",
 	"cmd_agent_server_on": "{server} knows what your agents do in this project",
 	"cmd_agent_server_unreachable": "{server} is not reached now: Atlas keeps trying",
+	"cmd_agent_started": "Started {agent}",
 	"cmd_agent_state_ended": "ended",
 	"cmd_agent_state_idle": "idle",
 	"cmd_agent_state_needs_you": "waiting for you",

@@ -347,7 +347,9 @@ impl Inner {
             self.emit(hub, phase, prompt);
         }
         if let Some(d) = &mut self.record.delegation {
-            d.ended(&Outcome::Failed("Atlas was restarted while it worked".into()));
+            d.ended(&Outcome::Failed(
+                "Atlas was restarted while it worked".into(),
+            ));
         }
         self.say(hub, "session_restarted", &[], Map::new());
         // What the engine asked died with it.
@@ -646,8 +648,13 @@ impl Inner {
                         self.save(cx.hub);
                     }
                 }
-                Out::Read(client) if self.answered_tell(cx.hub, &client, true) => {}
-                Out::Refused(client) if self.answered_tell(cx.hub, &client, false) => {}
+                Out::Read(client) if self.answered_tell(cx.hub, &client, SendState::Read) => {}
+                Out::Refused(client) if self.answered_tell(cx.hub, &client, SendState::NotSent) => {
+                }
+                Out::Holds(client) => self.held_tell(cx.hub, &client),
+                Out::Unheard(client) => {
+                    self.answered_tell(cx.hub, &client, SendState::Unknown);
+                }
                 Out::Read(client) => {
                     self.record.resumable = true;
                     self.record.carry = None;
@@ -911,6 +918,15 @@ impl Inner {
             engine.kill();
         }
         self.shells.forget_released();
+        // Stopped before the engine of one process per turn said the name of its session: the next one starts another
+        // session, which is told what was said.
+        if outcome == Outcome::Stopped
+            && self.record.session_id.is_none()
+            && self.adapter.args("", false).is_none()
+        {
+            let words = self.feed.words();
+            self.record.carry = (!words.is_empty()).then(|| commands::carried(&words).0);
+        }
         self.phase(cx.hub, phase, None);
         self.record.running = None;
         self.record.sending = None;

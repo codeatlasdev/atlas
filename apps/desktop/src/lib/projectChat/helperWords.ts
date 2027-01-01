@@ -19,9 +19,10 @@ export class HelperWords {
 		this.#telling.set(key, client_id);
 		try {
 			const args = { conversation: this.conversation.id, client_id, helper, text };
-			const r = await this.outbox.ask<{ state: string }>("chat_tell", args);
+			const r = await this.outbox.ask<{ state: string; held?: boolean }>("chat_tell", args);
 			this.#telling.delete(key);
-			return r.state;
+			// Held: its own line says so, and says when the helper got it.
+			return r.held ? "held" : r.state;
 		} catch (e) {
 			if (!this.offline(e)) this.#telling.delete(key);
 			throw e;

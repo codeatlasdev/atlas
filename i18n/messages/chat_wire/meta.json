@@ -1,14 +1,18 @@
 {
 	"chat_wire_ask_gone": "Failure of a project chat (chat.ask_gone)",
 	"chat_wire_bad_answer": "Failure of a project chat (chat.bad_answer)",
+	"chat_wire_bad_file": "Failure of a project chat (chat.bad_file)",
 	"chat_wire_bad_folder": "Failure of a project chat (chat.bad_folder)",
+	"chat_wire_bad_profile": "Failure of a project chat (chat.bad_profile)",
 	"chat_wire_bad_session": "Failure of a project chat (chat.bad_session)",
 	"chat_wire_bad_upload": "Failure of a project chat (chat.bad_upload)",
 	"chat_wire_busy": "Failure of a project chat (chat.busy)",
+	"chat_wire_crew_off": "Failure of a project chat (chat.crew_off)",
 	"chat_wire_empty_message": "Failure of a project chat (chat.empty_message)",
 	"chat_wire_engine_missing": "Failure of a project chat (chat.engine_missing)",
 	"chat_wire_folder_not_trusted": "Failure of a project chat (chat.folder_not_trusted)",
 	"chat_wire_forbidden": "Failure of a project chat (chat.forbidden)",
+	"chat_wire_helper_limit": "Failure of a project chat (chat.helper_limit)",
 	"chat_wire_not_queued": "Failure of a project chat (chat.not_queued)",
 	"chat_wire_picture_gone": "Failure of a project chat (chat.picture_gone)",
 	"chat_wire_record_newer": {

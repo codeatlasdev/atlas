@@ -43,6 +43,7 @@
     "cmd_agent_server_older": "7916f352141e",
     "cmd_agent_server_on": "a0ba467eb01f",
     "cmd_agent_server_unreachable": "f4cbd0c81b55",
+    "cmd_agent_started": "5de190eaf91f",
     "cmd_agent_state_ended": "0f27529487e9",
     "cmd_agent_state_idle": "7d124c1a7f40",
     "cmd_agent_state_needs_you": "89b67d3b1cbe",

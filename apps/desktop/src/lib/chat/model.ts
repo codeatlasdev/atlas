@@ -82,7 +82,14 @@ export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<s
 export type PlanEntry = Base & { kind: "plan"; items: PlanItem[] };
 export type QuestionItem = Base & { kind: "question"; open: boolean; at: number };
 /** What the person said while the turn ran. */
-export type SaidItem = Base & { kind: "said"; text: string; images: PictureRef[]; at: number };
+export type SaidItem = Base & {
+	kind: "said";
+	text: string;
+	images: PictureRef[];
+	at: number;
+	/** Absent: the agent has it. */
+	state?: "queued" | "unknown";
+};
 export type Item =
 	| ToolItem
 	| SaidItem
@@ -323,7 +330,9 @@ function event(t: Turn, line: Line): Turn {
 		case "said": {
 			const { type: kind, ...words } = e;
 			const at = find(t.items, kind, e.id);
-			return { ...t, items: put(t.items, { kind, ...words, ord: line.seq, at: line.ts }, at) };
+			// Said again with what became of it: it stays where it was said.
+			const { ord, at: when } = at < 0 ? { ord: line.seq, at: line.ts } : (t.items[at] as SaidItem);
+			return { ...t, items: put(t.items, { kind, ...words, ord, at: when }, at) };
 		}
 		case "text":
 			return { ...t, reply: withoutAction(e.text) };

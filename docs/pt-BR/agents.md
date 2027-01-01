@@ -1,7 +1,7 @@
 ---
 title: "Configuração dos agentes"
 source: agents.md
-source_sha: b6af804ee6ad751c8db786d593c2b10dc75924a0
+source_sha: ad9fe8d41dc67f5a438864dd7fa2224b6509d92e
 translation: machine
 ---
 
@@ -213,6 +213,12 @@ Documentação usada: [MCP](https://developers.openai.com/codex/mcp), [skills](h
 | O Claude Code ignora a entrada do `.mcp.json` do projeto | Aprove no prompt interativo, ou rode `claude mcp reset-project-choices`. |
 | O Codex não roda os hooks do atlas | Confie neles uma vez: `/hooks` no Codex. Eles são ignorados até serem revisados. |
 | O Codex ignora `<project>/.codex/` | O projeto precisa ser confiável no Codex (`projects.<path>.trust_level = "trusted"`). |
+
+## Ajudantes de qualquer engine, e um agente em todo lugar
+
+Um agente inicia um ajudante de outro engine com `atlas_agent_start` (`atlas agent start`). O ajudante é um chat de projeto comum: você pode abri-lo, responder seus cards e conversar com ele. Na conversa do pai ele é uma delegação que diz se está rodando, esperando você, pronta ou com falha e o motivo; quando um turno dele termina, o resultado chega ao pai uma vez, mesmo que o terminal host tenha reiniciado no meio. Ele trabalha na pasta do pai (ou em uma worktree nova) e nunca com mais permissão que o pai; um ajudante omp de um agente que pede permissão é iniciado com `--approval-mode`.
+
+Um chat pode receber nome, aparência e instruções (`chat_profile`). O engine recebe as instruções com a próxima mensagem depois de uma mudança, e de novo depois de trocar de engine ou de sessão. `chat_to_crewmate` cria um crewmate a partir de um chat, com o engine, o modelo, a pasta e a conversa como primeira memória; o chat continua.
 
 ## Agentes que conversam entre si
 

@@ -1779,9 +1779,7 @@ async fn answer(
             crate::crew::handlers::secrets::handle(hub, cmd, &origin)
         }
         // A project chat's failures carry a code and the next step (`chat.*`).
-        HostCmd::Chat(cmd) => {
-            crate::chat::handle_conn(hub, cmd, conn_id).await
-        }
+        HostCmd::Chat(cmd) => crate::chat::handle_conn(hub, cmd, conn_id).await,
         // The people of the server and their roles (`crew.member.*`), owner only.
         cmd @ (HostCmd::MemberList {}
         | HostCmd::MemberPrefs {}
@@ -2134,11 +2132,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             Ok(json!({}))
         }
         HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
-        HostCmd::Chat(cmd) => {
-            crate::chat::handle_conn(hub, cmd, conn_id)
-                .await
-                .map_err(String::from)
-        }
+        HostCmd::Chat(cmd) => crate::chat::handle_conn(hub, cmd, conn_id)
+            .await
+            .map_err(String::from),
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
                 .map_err(String::from)

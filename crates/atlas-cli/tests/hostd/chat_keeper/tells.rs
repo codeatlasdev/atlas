@@ -55,7 +55,13 @@ async fn words_written_to_a_helper_before_hostd_dies_are_told_once() {
     rig.open_gate("answer");
     let t = until(&c, &chat, "the words", |l| l["prompt"]["parent"] == "Alpha").await;
     assert_eq!(said_to_alpha(&t), 1, "{t:#?}");
-    assert_eq!(call(&c, "chat_tell", words(&chat)).await["state"], "read");
+    // omp holds them; only the helper's own events say its model got them.
+    let again = call(&c, "chat_tell", words(&chat)).await;
+    assert_eq!(
+        (again["state"].as_str(), again["held"].as_bool()),
+        (Some("accepted"), Some(true)),
+        "{again}"
+    );
     assert_eq!(written(&rig), 1);
 }
 

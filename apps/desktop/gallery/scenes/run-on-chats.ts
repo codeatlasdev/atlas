@@ -1,14 +1,14 @@
 import menus from "#lib/__fixtures__/chat-commands.json";
-import WelcomeChats from "#lib/components/WelcomeChats.svelte";
+import NewChat from "#lib/projectChat/NewChat.svelte";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { computerBackend, loadComputers, placed } from "../computers.ts";
 import { hostd } from "./common.ts";
 import { scene } from "../scene.ts";
 
-/** The empty worktree's way into a chat, on another computer. */
+/** A worktree with nothing open: the first screen of a chat, which will run on another computer. */
 export default scene({
-	component: () => Promise.resolve({ default: WelcomeChats }),
-	props: { worktreeId: "shop" },
+	component: () => Promise.resolve({ default: NewChat }),
+	props: { worktreeId: "shop", agent: "claude" },
 	backend: {
 		...computerBackend,
 		projects_list: placed,

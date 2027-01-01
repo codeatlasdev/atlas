@@ -1,7 +1,6 @@
 <script lang="ts">
 	/** The notifications bell every main-column header carries, at the start of its actions. */
 	import { m } from "#lib/i18n/m.ts";
-	import { mail } from "#lib/mail/mail.svelte.ts";
 	import InboxBell from "#lib/shell/InboxBell.svelte";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
@@ -13,8 +12,10 @@
 		if (!n) return;
 		n.read = true;
 		if (n.mail) {
-			mail.page = "messages";
-			ws.view = "agents";
+			void import("#lib/mail/mail.svelte.ts").then(({ mail }) => {
+				mail.page = "messages";
+				ws.view = "agents";
+			});
 			return;
 		}
 		ws.view = "worktree";

@@ -70,7 +70,8 @@ pub(super) fn tell(record: &mut Record) -> Option<String> {
     let words = profile.instructions.as_deref().unwrap_or_default();
     let digest = hash(words);
     let had = profile.told.as_deref();
-    let note = if had == Some(taker(record, &digest).as_str()) || (words.is_empty() && had.is_none())
+    let note = if had == Some(taker(record, &digest).as_str())
+        || (words.is_empty() && had.is_none())
     {
         None
     } else if words.is_empty() {
@@ -161,7 +162,13 @@ pub(super) fn set(
     // Outside the chat's lock: the directory reads chats.
     if renamed.is_some() {
         let shown = profile["name"].as_str();
-        let given = crate::mail::rename(hub, &crate::mail::chat_key(conversation), &cwd, &agent, shown);
+        let given = crate::mail::rename(
+            hub,
+            &crate::mail::chat_key(conversation),
+            &cwd,
+            &agent,
+            shown,
+        );
         let mut profile = profile;
         if profile.get("name").is_some() {
             profile["name"] = given.into();

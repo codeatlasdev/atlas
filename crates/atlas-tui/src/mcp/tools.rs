@@ -270,6 +270,12 @@ const TOOLS: &[ToolDef] = &[
         schema: super::agents::schema_read,
         control: None,
     },
+    ToolDef {
+        name: "atlas_agent_start",
+        description: "Start a helper of any engine (claude, codex, omp, opencode) in a chat of its own, with no more permission than yours: {id, conversation, name}. Its result is written to you when it ends; do not poll it.",
+        schema: super::agents::schema_start,
+        control: None,
+    },
 ];
 
 fn schema_no_args() -> Value {
@@ -617,6 +623,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_agent_ask" => super::agents::ask(args).await,
         "atlas_agent_reply" => super::agents::reply(args).await,
         "atlas_agent_read" => super::agents::read(args).await,
+        "atlas_agent_start" => super::agents::start(args).await,
         "atlas_chat_list" => super::chat::list(args).await,
         "atlas_chat_read" => super::chat::read(args).await,
         "atlas_chat_models" => super::chat::models(args).await,
@@ -1450,7 +1457,8 @@ mod tests {
                 "atlas_agent_send",
                 "atlas_agent_ask",
                 "atlas_agent_reply",
-                "atlas_agent_read"
+                "atlas_agent_read",
+                "atlas_agent_start"
             ]
         );
         for t in c.as_array().unwrap() {

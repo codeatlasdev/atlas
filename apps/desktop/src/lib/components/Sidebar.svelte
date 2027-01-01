@@ -2,7 +2,16 @@
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
 	import { IconButton, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { primaryKey } from "#lib/keys.ts";
-	import { BellRing, Bot, ChevronRight, Columns3, PanelLeftClose, Pin, RefreshCw } from "@lucide/svelte";
+	import {
+		BellRing,
+		Bot,
+		ChevronRight,
+		Columns3,
+		MessageSquarePlus,
+		PanelLeftClose,
+		Pin,
+		RefreshCw,
+	} from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import Tip from "#lib/components/Tip.svelte";
@@ -12,7 +21,7 @@
 	import SidePlaces from "#lib/shell/side/SidePlaces.svelte";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import SideTop from "#lib/shell/side/SideTop.svelte";
-	import { IDE, named, register } from "#lib/keymap.svelte.ts";
+	import { IDE, named, register, runCommand } from "#lib/keymap.svelte.ts";
 	import { filesDragged } from "#lib/shell/fileDrop.ts";
 	import { shell } from "#lib/shell/shell.svelte.ts";
 	import { spaceSwipe } from "#lib/shell/gestures.ts";
@@ -204,6 +213,14 @@
 	</SideTop>
 	<nav class="list">
 		<SidePlaces>
+			<!-- First, whatever is on screen: everything else here is found by having talked to somebody. -->
+			{#if ws.selected && !ws.selected.hostId}
+				<SidePlace
+					icon={MessageSquarePlus}
+					label={m.project_chat_new()}
+					onclick={() => runCommand("atlas::NewAgentChat")}
+				/>
+			{/if}
 			<SidePlace
 				icon={Bot}
 				label={m.shell_commands_agents()}

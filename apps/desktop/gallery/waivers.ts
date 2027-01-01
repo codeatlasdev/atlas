@@ -217,13 +217,6 @@ export const WAIVERS: Waiver[] = [
 		reason: "`agent_list` has one row per id (`agent::registry::customs` drops a repeated one, with tests)",
 	},
 	{
-		scene: "settings-agents",
-		rule: "dead-control",
-		file: "AgentSettings.svelte",
-		selector: "Add command",
-		reason: "in the refused state the refusal's own notice sits over the bottom corner until it is closed",
-	},
-	{
 		scene: "machine",
 		rule: "crash",
 		file: "MachineDrawerBody.svelte",
@@ -248,12 +241,6 @@ export const WAIVERS: Waiver[] = [
 		rule: "crash",
 		file: "ShellLinks.svelte",
 		reason: "`shell_info` lists a fixed set of tools (`shell_env::info`), so none repeats",
-	},
-	{
-		scene: "settings-capture",
-		rule: "way-out",
-		file: "LoadError.svelte",
-		reason: "the error fills the page; the Settings dialog around it has navigation to leave",
 	},
 	{
 		scene: "settings-capture",

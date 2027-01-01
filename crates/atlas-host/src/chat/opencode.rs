@@ -180,7 +180,10 @@ impl Driver for Opencode {
     fn turn_args(&mut self, m: &Message) -> Option<Vec<String>> {
         self.unread = Some(m.client_id.clone());
         (self.failed, self.stopped, self.held) = (None, false, None);
-        let mut args: Vec<String> = ["run", "--format", "json"].map(String::from).to_vec();
+        // Its own server for the turn: with the shared background one, a stopped turn would go on inside it.
+        let mut args: Vec<String> = ["run", "--format", "json", "--standalone"]
+            .map(String::from)
+            .to_vec();
         for (flag, value) in [
             ("--session", &self.session),
             ("--model", &self.options.model),
@@ -192,7 +195,11 @@ impl Driver for Opencode {
         if self.options.mode.as_deref() == Some(BYPASS) {
             args.push("--auto".into());
         }
-        args.extend(["--".into(), m.with_about(&m.text)]);
+        // Last, and with no `--` before it: opencode 2.0.16 then gives its model the words twice. A space keeps words
+        // that begin with a dash from being read as a flag.
+        let words = m.with_about(&m.text);
+        let dash = if words.starts_with('-') { " " } else { "" };
+        args.push(format!("{dash}{words}"));
         Some(args)
     }
 

@@ -187,7 +187,8 @@ test("the words in the box stay until an agent has them", async () => {
 		flushSync();
 	};
 	await send();
-	expect(launch).toHaveBeenCalled();
+	// Started by the person: a chat, unless they chose a terminal.
+	expect(launch.mock.calls[0][2]).toEqual({ ask: true, prompt: "fix the build" });
 	ws.view = "project";
 	expect(field.value).toBe("fix the build");
 	launch.mockResolvedValue({ id: "t" });

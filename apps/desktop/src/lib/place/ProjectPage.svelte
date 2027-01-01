@@ -252,7 +252,8 @@
 		toWorkbench(there);
 		const prompt = drafts[repo]?.trim();
 		// The words go only once an agent has them: a launch that fails keeps them.
-		if (await agents.launch(there, undefined, prompt ? { prompt } : { ask: true })) drafts[repo] = "";
+		if (await agents.launch(there, undefined, { ask: true, ...(prompt ? { prompt } : {}) }))
+			drafts[repo] = "";
 	}
 	const serverKeys = $derived([...new Set(mates.map((mate) => mate.hostKey))]);
 	$effect(() => {
@@ -376,6 +377,22 @@
 						<Skeleton variant="rounded" height={44} />
 					</div>
 				{:else}
+					<!-- The person's main action comes first, before the lists that grow. -->
+					<form class="composer atlas-field" onsubmit={ask}>
+						<input
+							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
+							placeholder={m.place_ask_placeholder()}
+							aria-label={m.place_ask_placeholder()}
+						/>
+						<span class="with">
+							<AgentLogo agent={agents.defaultAgent} size={14} />
+							{agentLabel} · {startsOn}
+						</span>
+						<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
+							<ArrowUp size={15} />
+						</button>
+					</form>
+
 					{#if waiting}
 						<section aria-labelledby="waiting-title">
 							<h3 id="waiting-title">{m.chat_decision_region()} <span>{waiting}</span></h3>
@@ -413,22 +430,6 @@
 						{/each}
 						{#if idle}<p class="none">{m.place_nothing_running()}</p>{/if}
 					</section>
-
-					<!-- The person's main action: it stays in sight however long the lists are. -->
-					<form class="composer atlas-field" onsubmit={ask}>
-						<input
-							bind:value={() => drafts[project.id] ?? "", (v) => (drafts[project.id] = v)}
-							placeholder={m.place_ask_placeholder()}
-							aria-label={m.place_ask_placeholder()}
-						/>
-						<span class="with">
-							<AgentLogo agent={agents.defaultAgent} size={14} />
-							{agentLabel} · {startsOn}
-						</span>
-						<button class="send" type="submit" aria-label={m.shell_commands_new_agent_session()}>
-							<ArrowUp size={15} />
-						</button>
-					</form>
 
 					{#if seesOpen}
 						<Lazy
@@ -555,12 +556,11 @@
 	}
 	.composer {
 		position: sticky;
-		bottom: 0;
+		top: 0;
 		z-index: 1;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		margin-top: -12px;
 		padding: 8px 8px 8px 14px;
 		/* The look of every field (`.atlas-field`), but filled: the lists pass under it. */
 		--ca-field-bg: var(--ca-surface-sunken);

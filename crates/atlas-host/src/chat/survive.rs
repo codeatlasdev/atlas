@@ -175,7 +175,14 @@ impl Inner {
         let pending: Vec<String> = running
             .iter()
             .chain(&self.steering)
-            .chain(self.record.tells.iter().map(|t| &t.client_id))
+            // One the engine said it holds is not in doubt.
+            .chain(
+                self.record
+                    .tells
+                    .iter()
+                    .filter(|t| !t.held)
+                    .map(|t| &t.client_id),
+            )
             .filter(|id| self.record.state_of(id) == Some(SendState::Accepted))
             .cloned()
             .collect();

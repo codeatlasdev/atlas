@@ -50,6 +50,8 @@ qrcode = { version = "0.15", default-features = false, features = ["std"] }
 toml_edit = { version = "0.25.20", default-features = false, features = ["parse", "display"] }
 
 [dev-dependencies]
+# Runs the suite as a person before any thread exists (`atlas_core::agents::run_suite_as_a_person`).
+ctor = "1.0"
 # Test processes resolve English unless a test asks otherwise (`atlas_core::lang::TEST_ENV`);
 # `scaling::HANG` is the ceiling for tests that wait on a real event.
 atlas-core = { path = "../atlas-core", features = ["test-fixtures"] }

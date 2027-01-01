@@ -44,9 +44,6 @@ fn hostd(dir: &std::path::Path, env: &[(&'static str, String)]) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for marker in atlas_core::agents::agent_markers() {
-        cmd.env_remove(marker);
-    }
     cmd.envs(env.iter().map(|(k, v)| (*k, v)))
         .env("ATLAS_MOBILE_RELAY", "0")
         .env("ATLAS_MOBILE_LOOPBACK", "1");
@@ -230,9 +227,6 @@ impl Rig {
             .env(paths::DIR_ENV, self.dir())
             .env("ATLAS_LANG", "en")
             .stdin(Stdio::null());
-        for marker in atlas_core::agents::agent_markers() {
-            cmd.env_remove(marker);
-        }
         cmd.output().unwrap()
     }
 

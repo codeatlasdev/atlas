@@ -134,6 +134,8 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+# Runs the suite as a person before any thread exists (`atlas_core::agents::run_suite_as_a_person`).
+ctor = "1.0"
 # `tauri::test`: the pin wall is tested through the real IPC pipeline on the mock runtime (shots/pin.rs).
 tauri = { version = "2", features = ["test"] }
 serde_norway = { workspace = true }

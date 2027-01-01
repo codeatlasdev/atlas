@@ -99,6 +99,7 @@ test("renders real Rust payload", () => {
 - Most tests are fast and focused. Integration is the sweet spot for app code (Fowler, *TestPyramid*; Vocke, *The Practical Test Pyramid*; Dodds, *Testing Trophy*).
 - Keep e2e tests few: they are slow and flaky, and their failures do not locate the bug (Google, *Just Say No to More End-to-End Tests*).
 - Classify tests by **size** (small/medium/large: what resources they may touch), not by name (Google, *Test Sizes*).
+- **A suite that talks to hostd runs as a person, whoever starts it.** hostd refuses an agent what is a person's, and an agent runs the tests too. A new test binary with a hostd client calls `atlas_core::agents::run_suite_as_a_person()` from a `ctor` (`crates/atlas-cli/tests/hostd/main.rs`); never strip the markers test by test, never leave the session to make a test pass.
 - Test the lowest level that can catch the bug. A bug that escaped a level means a test belongs at that level.
 
 ## 6. Property-based tests for parsers, encoders, normalizers

@@ -5,6 +5,7 @@
 import { $ } from "bun";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { freeBytes, gb } from "../lib/worktrees.ts";
 import { bash } from "../sh.ts";
 import { recordGate, TTL_MS } from "./proof.ts";
 import type { Graph, Planned } from "./plan.ts";
@@ -162,6 +163,9 @@ function toolchain(area: string, cwd: string): string {
 	return `${process.platform} ${process.arch} bun ${Bun.version} ${own}`;
 }
 
+/** The least free disk a heavy check starts with. Below it a build dies at the linker, with an error that names no disk. */
+export const MIN_FREE_HEAVY = 10 * 1024 ** 3;
+
 export interface Opts {
 	cwd: string;
 	/** How to call this gate again (`bun run check`), for the rerun commands. */
@@ -175,6 +179,8 @@ export interface Opts {
 	/** A pass of this run proves the tree (proof.ts): `base` is the commit the changed files were taken against, null
 	 * when every check ran. Absent: nothing is proven (a list of files from stdin, no change at all). */
 	proves?: { base: string | null };
+	/** The free bytes of the volume of a path (tests). */
+	free?: (path: string) => number;
 }
 
 /** Runs `cmds` (printing each; with `dry` only printing) and reports every result. */
@@ -192,6 +198,12 @@ export async function run(cmds: Planned[], opts: Opts): Promise<Report> {
 	const report: Report = { gate, resume: opts.resume === true, code: 0, seconds: 0, tree: null, results: [] };
 	if (opts.dry) {
 		for (const c of selected) console.log(`▶ ${c.id}: ${c.cmd}${queued(c)}`);
+		return report;
+	}
+	const free = selected.some((c) => c.heavy) && env.GITHUB_ACTIONS !== "true" ? (opts.free ?? freeBytes)(cwd) : Infinity;
+	if (free < MIN_FREE_HEAVY) {
+		console.error(`nothing ran: ${gb(free)} free on the disk, a build needs ${gb(MIN_FREE_HEAVY)}. Run \`bun run sweep\` in a worktree of yours that is done (\`bun run status\` lists them): it deletes only what the next build makes again.`);
+		report.code = 1;
 		return report;
 	}
 

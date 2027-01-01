@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { CHECKS } from "./map.ts";
 import { localProof } from "./proof.ts";
 import { type Planned, plan } from "./plan.ts";
-import { argvOf, readProofs, readState, run, workspaceMeta } from "./run.ts";
+import { argvOf, MIN_FREE_HEAVY, readProofs, readState, run, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -113,7 +113,7 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 		/** A check that records one line per run and then does `then`. */
 		const check = (id: string, then = "true", heavy = false): Planned => ({ id, area: "scripts", cmd: `echo . >> "${out}/${id}"; ${then}`, why: [], ...(heavy ? { heavy } : {}) });
 		const runs = (id: string) => (existsSync(join(out, id)) ? readFileSync(join(out, id), "utf8").trim().split("\n").length : 0);
-		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[] } = {}) => run(cmds, { cwd, gate: "bun run check", env: DEV, ...o });
+		const gate = (cmds: Planned[], o: { resume?: boolean; only?: string[]; free?: () => number } = {}) => run(cmds, { cwd, gate: "bun run check", env: DEV, free: () => MIN_FREE_HEAVY, ...o });
 		return { cwd, out, check, runs, gate };
 	};
 
@@ -126,6 +126,16 @@ describe("the gate runs every check, at once where it can, and resumes on the sa
 			["light-bad", 1, "bun run check --only light-bad"],
 			["heavy-bad", 3, "bun run check --only heavy-bad"],
 		]);
+	});
+
+	// Incident (2027-01-01): a gate on a disk with 234 MB left ended in "linking with `cc` failed", which names no disk.
+	test("with too little disk for a build nothing runs and the gate fails, but light checks alone still run", async () => {
+		const r = repo();
+		const free = () => MIN_FREE_HEAVY - 1;
+		const refused = await r.gate([r.check("light"), r.check("heavy", "true", true)], { free });
+		expect([refused.code, refused.results.length, r.runs("light"), r.runs("heavy")]).toEqual([1, 0, 0, 0]);
+		const light = await r.gate([r.check("light"), r.check("heavy", "true", true)], { free, only: ["light"] });
+		expect([light.code, r.runs("light"), r.runs("heavy")]).toEqual([0, 1, 0]);
 	});
 
 	test("light checks run while a heavy one does", async () => {

@@ -203,6 +203,20 @@ pub fn inside_agent(env: impl Fn(&str) -> Option<String>) -> bool {
     agent_markers().any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
+/// Takes the markers of whoever runs the tests out of this process, so the suite's clients, and every command it starts,
+/// are the person's. An agent runs these suites as well as a person does: without this, hostd refuses its tests what it
+/// refuses an agent. A test about an agent sets its marker itself.
+///
+/// # Safety
+/// Only from a `ctor`: no other thread may run.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub unsafe fn run_suite_as_a_person() {
+    for marker in agent_markers() {
+        // SAFETY: the caller is the only thread.
+        unsafe { std::env::remove_var(marker) };
+    }
+}
+
 /// Whether `home` is the `HOME` of an instance an agent started for its own tests (`atlas desktop --agent`):
 /// `/tmp/atlas-agent-<name>/home`. Nothing of the person's lives there.
 pub fn agent_instance_home(home: &std::path::Path) -> bool {

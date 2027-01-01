@@ -137,9 +137,6 @@ impl Rig {
             .env(paths::DIR_ENV, self.dir())
             .env("ATLAS_LANG", "en")
             .stdin(Stdio::null());
-        for marker in atlas_core::agents::agent_markers() {
-            cmd.env_remove(marker);
-        }
         let out = cmd.output().unwrap();
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert!(out.status.success(), "{args:?}: {v}");

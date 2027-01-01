@@ -34,3 +34,9 @@ mod service;
 mod term_return;
 mod term_send;
 mod upgrade;
+
+#[ctor::ctor(unsafe)]
+fn suite() {
+    // SAFETY: before `main`, this is the only thread.
+    unsafe { atlas_core::agents::run_suite_as_a_person() };
+}

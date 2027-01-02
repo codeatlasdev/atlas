@@ -554,7 +554,7 @@ impl Omp {
                 items: crate::engine_events::from_omp(&details["phases"], str::to_string),
             }));
         }
-        self.jobs.call(&tool, &input, details, ok, out);
+        self.jobs.call((id, &tool), &input, details, ok, out);
         let files = if ok {
             self.files(&tool, &input, details)
         } else {

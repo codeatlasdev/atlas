@@ -8,7 +8,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import type { ChildItem } from "./model.ts";
 	import type { TurnView } from "./view.ts";
-	import { duration } from "./words.ts";
+	import { childState, duration } from "./words.ts";
 	import { tickWhile } from "./tick.svelte.ts";
 
 	let {
@@ -40,10 +40,12 @@
 		{#if running.length}
 			<button type="button" class="count" aria-expanded={open} onclick={() => (open = !open)}>
 				<i aria-hidden="true"></i>
-				{running.length === 1
-					? `${running[0]!.title || running[0]!.name} · ${duration(clock.now - running[0]!.startedAt)}`
-					: m.chat_running_count({ count: running.length - waiting })}
+				{m.chat_running_count({ count: running.length - waiting })}
 				{#if waiting}· {m.chat_waiting_count({ count: waiting })}{/if}
+				{#if running.length === 1}
+					<span class="one">· {running[0]!.title || running[0]!.name}</span>
+					<span>· {duration(clock.now - running[0]!.startedAt)}</span>
+				{/if}
 				<span class="chev" class:open aria-hidden="true"><ChevronUp size={13} /></span>
 			</button>
 			{#if open}
@@ -51,8 +53,7 @@
 					{#each running as child (child.id)}
 						<li>
 							<span class="text"><b>{child.name}</b> {child.title ?? ""}</span>
-							<span class="side">{child.state === "waiting" ? m.chat_state_waiting() : m.chat_working()}</span
-							>
+							<span class="side">{childState(child.state, child.childKind === "background")}</span>
 							<span class="side">{duration(clock.now - child.startedAt)}</span>
 							{#if onopen}
 								<Button size="sm" variant="ghost" tone="neutral" onclick={() => onopen(child)}
@@ -73,6 +74,12 @@
 {/if}
 
 <style>
+	.one {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
 	.strips {
 		flex: 1;
 		min-width: 0;

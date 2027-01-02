@@ -74,7 +74,11 @@ class AgentWords extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(from, style: TextStyle(color: c.muted, fontSize: 12)),
+          Text(
+            from,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
           AssistantText(text),
         ],
       ),

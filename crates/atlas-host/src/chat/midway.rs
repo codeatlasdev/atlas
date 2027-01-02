@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::adapter::HelperWay;
 use super::commands::{Answered, chat, check_message, released};
@@ -196,6 +196,28 @@ impl Inner {
         }
         self.save(hub);
         self.told.notify_waiters();
+    }
+
+    /// The queue as a client is given it: of another agent's message, its words and who it is.
+    pub(super) fn queue_value(&self) -> Value {
+        let items: Vec<Value> = self
+            .record
+            .queue
+            .iter()
+            .map(|m| {
+                let mut item = json!(m);
+                if let Some(item) = item.as_object_mut()
+                    && let Some(shown) = item.remove("shown")
+                {
+                    item.insert("text".into(), shown["text"].clone());
+                    if !shown["from"].is_null() {
+                        item.insert("from".into(), shown["from"].clone());
+                    }
+                }
+                item
+            })
+            .collect();
+        json!({"items": items, "paused": self.record.paused, "steering": self.steering})
     }
 
     /// The running turn has the message: it leaves the queue for the thread.

@@ -17,13 +17,14 @@ fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-fn told(id: &str, title: &str, state: ItemState, out: &mut Outs) {
+/// `call`: the one that left it behind, which its row stands for.
+fn told(id: &str, command: &str, call: Option<&str>, state: ItemState, out: &mut Outs) {
     out.push_back(Out::Event(RunEvent::Child {
         id: id.into(),
-        parent: None,
+        parent: call.map(Into::into),
         kind: ChildKind::Background,
-        name: id.into(),
-        title: (!title.is_empty()).then(|| title.to_string()),
+        name: if command.is_empty() { id } else { command }.into(),
+        title: None,
         brief: None,
         agent: None,
         task: None,
@@ -41,14 +42,14 @@ impl Jobs {
             _ => return,
         };
         if let Some(title) = self.0.remove(id) {
-            told(id, &title, state, out);
+            told(id, &title, None, state, out);
         }
     }
 
     /// A call of `tool` ended: it may have left a job behind, brought the end of some, or stopped one.
     pub(super) fn call(
         &mut self,
-        tool: &str,
+        (call, tool): (&str, &str),
         input: &Value,
         details: &Value,
         ok: bool,
@@ -60,7 +61,7 @@ impl Jobs {
             let run = input["command"].as_str().or(input["title"].as_str());
             let title = summarize(run.unwrap_or_default());
             if !id.is_empty() {
-                told(id, &title, ItemState::Running, out);
+                told(id, &title, Some(call), ItemState::Running, out);
                 self.0.insert(id.into(), title);
             }
         }
@@ -102,7 +103,7 @@ impl Jobs {
     /// omp says nothing can wake it any more: how what is still listed ended was not said.
     pub(super) fn settled(&mut self, out: &mut Outs) {
         for (id, title) in std::mem::take(&mut self.0) {
-            told(&id, &title, ItemState::Unknown, out);
+            told(&id, &title, None, ItemState::Unknown, out);
         }
     }
 }
@@ -144,7 +145,7 @@ mod tests {
                 (
                     e["id"].as_str().unwrap(),
                     e["state"].as_str().unwrap(),
-                    e["title"].as_str().unwrap_or_default(),
+                    e["name"].as_str().unwrap_or_default(),
                 )
             })
             .collect()
@@ -175,8 +176,12 @@ mod tests {
         frames.push(json!({"type": "tool_execution_end", "toolCallId": "k", "toolName": "write", "isError": false,
             "result": {"content": []}}));
         frames.push(json!({"type": "session_settled"}));
+        let events = told(&mut omp, &frames);
+        let first = events.iter().find(|e| e["type"] == "child").unwrap();
+        // Its row stands for the call, which would read as finished.
+        assert_eq!(first["parent"], "a");
         assert_eq!(
-            children(&told(&mut omp, &frames)),
+            children(&events),
             [
                 ("a", "running", "cargo test"),
                 ("b", "running", "bun run check"),

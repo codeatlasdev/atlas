@@ -44,7 +44,11 @@
 	);
 </script>
 
-<article class="theirs" class:brief class:ask={from.ask} aria-label={`${kind}: ${from.name}`}>
+<article
+	class="theirs"
+	class:waits={state === "waiting" || state === "delivered" || state === "read" || (from.ask && !state)}
+	aria-label={`${kind}: ${from.name}`}
+>
 	<header>
 		{#if from.kind === "parent"}
 			<!-- The one that started this helper: Back and the parent button lead to it. -->
@@ -89,16 +93,13 @@
 		min-width: 0;
 		padding: 9px 12px 10px;
 		border: 1px solid var(--ca-outline-subtle);
-		border-left: 3px solid var(--ca-semantic-info, var(--ca-outline-default));
+		border-left: 3px solid var(--ca-outline-default);
 		border-radius: 6px 14px 14px 6px;
 		background: var(--ca-surface-raised);
 		text-align: left;
 	}
-	.ask {
+	.waits {
 		border-left-color: var(--ca-semantic-warning);
-	}
-	.brief {
-		border-left-color: var(--ca-text-secondary);
 	}
 	header {
 		display: flex;

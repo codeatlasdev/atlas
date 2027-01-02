@@ -275,27 +275,6 @@ impl Inner {
     }
 
     /// `steering`: the ones of `items` given to the running turn, which has not said it took them.
-    pub(super) fn queue_value(&self) -> Value {
-        let items: Vec<Value> = self
-            .record
-            .queue
-            .iter()
-            .map(|m| {
-                let mut item = json!(m);
-                if let Some(item) = item.as_object_mut()
-                    && let Some(shown) = item.remove("shown")
-                {
-                    item.insert("text".into(), shown["text"].clone());
-                    if !shown["from"].is_null() {
-                        item.insert("from".into(), shown["from"].clone());
-                    }
-                }
-                item
-            })
-            .collect();
-        json!({"items": items, "paused": self.record.paused, "steering": self.steering})
-    }
-
     /// Tell the queue as it stands, and keep it.
     pub(super) fn queue_changed(&mut self, hub: &Hub) -> bool {
         if self.record.queue.is_empty() {

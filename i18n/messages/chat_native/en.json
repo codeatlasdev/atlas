@@ -1,0 +1,18 @@
+{
+	"chat_native_agent_read": "Read what agent {name} did",
+	"chat_native_agent_read_now": "Reading what agent {name} did",
+	"chat_native_agent_wrote": "Wrote to agent {name}",
+	"chat_native_agent_wrote_now": "Writing to agent {name}",
+	"chat_native_agents": "Looked at which agents are open",
+	"chat_native_agents_now": "Looking at which agents are open",
+	"chat_native_job": "Looked at job {name}",
+	"chat_native_job_now": "Looking at job {name}",
+	"chat_native_job_stopped": "Stopped job {name}",
+	"chat_native_job_stopping": "Stopping job {name}",
+	"chat_native_job_writing": "Typing into job {name}",
+	"chat_native_job_wrote": "Typed into job {name}",
+	"chat_native_jobs": "Looked at what runs in the background",
+	"chat_native_jobs_now": "Looking at what runs in the background",
+	"chat_native_waited": "Waited for a job or a message",
+	"chat_native_waiting": "Waiting for a job or a message"
+}

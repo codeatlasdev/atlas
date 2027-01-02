@@ -1,0 +1,10 @@
+{
+	"chat_from_answer": "Answer from an agent",
+	"chat_from_answering": "Answer to: {question}",
+	"chat_from_asked": "Question to",
+	"chat_from_brief": "Task from an agent",
+	"chat_from_message": "Message from an agent",
+	"chat_from_question": "Question from an agent",
+	"chat_from_sent": "Message to",
+	"chat_from_unanswered": "Waiting for an answer"
+}

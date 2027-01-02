@@ -99,10 +99,11 @@ export function callText(
 	}
 }
 
-export function childState(state: ChildItem["state"]): string {
+/** `command`: a background job runs; an agent works. */
+export function childState(state: ChildItem["state"], command = false): string {
 	switch (state) {
 		case "running":
-			return m.chat_working();
+			return command ? m.chat_state_running() : m.chat_working();
 		case "waiting":
 			return m.chat_state_waiting();
 		case "done":

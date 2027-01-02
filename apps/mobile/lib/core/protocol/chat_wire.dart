@@ -342,7 +342,7 @@ class ChatThreadState {
             params: {
               'id': said.clientId,
               'text': said.text,
-              if (said.from case final from?) 'from': from,
+              'from': ?said.from,
             },
             seq: t.run.seq,
             at: at,

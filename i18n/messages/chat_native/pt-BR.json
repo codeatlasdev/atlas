@@ -1,0 +1,18 @@
+{
+	"chat_native_agent_read": "Leu o que o agente {name} fez",
+	"chat_native_agent_read_now": "Lendo o que o agente {name} fez",
+	"chat_native_agent_wrote": "Escreveu ao agente {name}",
+	"chat_native_agent_wrote_now": "Escrevendo ao agente {name}",
+	"chat_native_agents": "Viu quais agentes estão abertos",
+	"chat_native_agents_now": "Vendo quais agentes estão abertos",
+	"chat_native_job": "Viu o trabalho {name}",
+	"chat_native_job_now": "Vendo o trabalho {name}",
+	"chat_native_job_stopped": "Parou o trabalho {name}",
+	"chat_native_job_stopping": "Parando o trabalho {name}",
+	"chat_native_job_writing": "Digitando no trabalho {name}",
+	"chat_native_job_wrote": "Digitou no trabalho {name}",
+	"chat_native_jobs": "Viu o que roda em segundo plano",
+	"chat_native_jobs_now": "Vendo o que roda em segundo plano",
+	"chat_native_waited": "Esperou um trabalho ou uma mensagem",
+	"chat_native_waiting": "Esperando um trabalho ou uma mensagem"
+}

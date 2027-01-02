@@ -64,7 +64,7 @@
 			<span class="who" title={kind}><b>{item.name}</b><span class="sr"> {kind}</span></span>
 			<span class="title" title={item.title}>{item.title ?? ""}</span>
 			<span class="end">
-				<span class="state">{childState(item.state)}</span>
+				<span class="state">{childState(item.state, item.childKind === "background")}</span>
 				<!-- One event only: how long it ran is not known. -->
 				{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
 				{#if failed && onopen}<span class="open">{m.common_action_open()}</span>{/if}

@@ -435,7 +435,8 @@ async fn send(hub: &Arc<Hub>, m: &Message, conversation: &str, client_id: String
     if let crate::chat::Cmd::ChatSend { shown, .. } | crate::chat::Cmd::ChatSteer { shown, .. } =
         &mut cmd
     {
-        *shown = crate::chat::origin::Shown::of_mail(m);
+        let theirs = crate::chat::origin::Shown::of_mail(m);
+        *shown = theirs;
     }
     let Err(failure) = crate::chat::handle_coded(hub, cmd, "mail").await else {
         hub.mail.with(hub, |s| {

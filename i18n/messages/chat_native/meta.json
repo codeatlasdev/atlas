@@ -1,0 +1,18 @@
+{
+	"chat_native_agent_read": "A tool call of an agent, in its chat",
+	"chat_native_agent_read_now": "A tool call of an agent, in its chat",
+	"chat_native_agent_wrote": "A tool call of an agent, in its chat",
+	"chat_native_agent_wrote_now": "A tool call of an agent, in its chat",
+	"chat_native_agents": "A tool call of an agent, in its chat",
+	"chat_native_agents_now": "A tool call of an agent, in its chat",
+	"chat_native_job": "A tool call of an agent, in its chat",
+	"chat_native_job_now": "A tool call of an agent, in its chat",
+	"chat_native_job_stopped": "A tool call of an agent, in its chat",
+	"chat_native_job_stopping": "A tool call of an agent, in its chat",
+	"chat_native_job_writing": "A tool call of an agent, in its chat",
+	"chat_native_job_wrote": "A tool call of an agent, in its chat",
+	"chat_native_jobs": "A tool call of an agent, in its chat",
+	"chat_native_jobs_now": "A tool call of an agent, in its chat",
+	"chat_native_waited": "A tool call of an agent, in its chat",
+	"chat_native_waiting": "A tool call of an agent, in its chat"
+}

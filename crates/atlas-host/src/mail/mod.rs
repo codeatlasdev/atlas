@@ -47,8 +47,10 @@ pub(crate) use deliver::{hook, run};
 pub(crate) use directory::Row;
 pub(crate) use guard::guard;
 use send::{Sender, put, receiver, sender, unknown_sender};
+#[cfg(test)]
+pub(crate) use store::Party;
 use store::Store;
-pub(crate) use store::{Kind, Message, Party, State};
+pub(crate) use store::{Kind, Message, State};
 pub(crate) use who::Caller;
 use wire::{AgentMail, push};
 

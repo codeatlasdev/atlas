@@ -237,47 +237,9 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             digest,
             dry_run,
         } => trust_folder(hub, &dir, agent.as_deref(), digest.as_deref(), dry_run),
-        Cmd::ChatSend {
-            conversation,
-            client_id,
-            text,
-            images,
-            shown,
-        } => send(
-            hub,
-            &conversation,
-            super::driver::Message {
-                client_id,
-                text,
-                images,
-                about: None,
-                shown,
-            },
-        ),
-        Cmd::ChatSteer {
-            conversation,
-            client_id,
-            text,
-            images,
-            shown,
-        } => steer(
-            hub,
-            &conversation,
-            super::driver::Message {
-                client_id,
-                text,
-                images,
-                about: None,
-                shown,
-            },
-        ),
-        Cmd::ChatTell {
-            conversation,
-            client_id,
-            helper,
-            text,
-            shown,
-        } => midway::tell(hub, &conversation, [client_id, helper, text], shown).await,
+        cmd @ (Cmd::ChatSend { .. } | Cmd::ChatSteer { .. } | Cmd::ChatTell { .. }) => {
+            saying(hub, cmd).await
+        }
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
         Cmd::ChatStop { conversation } => {
             let stopped = stop(hub, &conversation, origin)?;
@@ -334,6 +296,54 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             delete,
         } => lifecycle::close(hub, &conversation, delete).await,
+    }
+}
+
+/// [`run`] for words into a chat.
+async fn saying(hub: &Arc<Hub>, cmd: Cmd) -> Answered {
+    match cmd {
+        Cmd::ChatSend {
+            conversation,
+            client_id,
+            text,
+            images,
+            shown,
+        } => send(
+            hub,
+            &conversation,
+            super::driver::Message {
+                client_id,
+                text,
+                images,
+                about: None,
+                shown,
+            },
+        ),
+        Cmd::ChatSteer {
+            conversation,
+            client_id,
+            text,
+            images,
+            shown,
+        } => steer(
+            hub,
+            &conversation,
+            super::driver::Message {
+                client_id,
+                text,
+                images,
+                about: None,
+                shown,
+            },
+        ),
+        Cmd::ChatTell {
+            conversation,
+            client_id,
+            helper,
+            text,
+            shown,
+        } => midway::tell(hub, &conversation, [client_id, helper, text], shown).await,
+        _ => unreachable!("run hands over words only"),
     }
 }
 

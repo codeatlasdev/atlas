@@ -680,7 +680,7 @@ export const STATES: Record<string, () => Props> = {
 				events: [
 					fx.running,
 					...fx.call("a", "bash", "cargo test --workspace"),
-					child("bg_1", "bg_1", "background", "running", { title: "cargo test --workspace" }),
+					child("bg_1", "cargo test --workspace", "background", "running", { parent: "a" }),
 					child("Reviewer", "Reviewer", "subagent", "running", { title: "Review the parser" }),
 					fx.start("w", "wait", ""),
 				],

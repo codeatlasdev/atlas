@@ -279,6 +279,17 @@ function heldEvent(e: Raw): Event {
 	};
 }
 
+function saidEvent(e: Raw): Event {
+	return {
+		type: "said",
+		id: str(e.id),
+		text: str(e.text),
+		images: pictureRefs(e.images) ?? [],
+		...some("state", e.state === "queued" || e.state === "unknown" ? e.state : undefined),
+		...some("from", fromOf(e.from)),
+	};
+}
+
 function parseEvent(e: Raw): Event {
 	switch (e.type) {
 		case "tool_started":
@@ -304,14 +315,7 @@ function parseEvent(e: Raw): Event {
 		case "text":
 			return { type: e.type, text: str(e.text) };
 		case "said":
-			return {
-				type: e.type,
-				id: str(e.id),
-				text: str(e.text),
-				images: pictureRefs(e.images) ?? [],
-				...some("state", e.state === "queued" || e.state === "unknown" ? e.state : undefined),
-				...some("from", fromOf(e.from)),
-			};
+			return saidEvent(e);
 		case "plan":
 			return { type: e.type, items: plan(e.items) };
 		case "stalled":

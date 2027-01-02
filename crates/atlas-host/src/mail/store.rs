@@ -67,6 +67,11 @@ impl Party {
     }
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Message {
     pub id: String,
@@ -87,9 +92,9 @@ pub(crate) struct Message {
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// How many agent messages in a row led to this one.
-    #[serde(default)]
-    pub depth: u8,
+    /// Not delivered before this: a runaway is slowed ([`super::send::held_ms`]). 0: at once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_before: u64,
     /// The line that says mail waits was typed for it.
     #[serde(default)]
     pub nudged: bool,

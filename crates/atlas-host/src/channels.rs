@@ -3,7 +3,7 @@
 //! `crate::mail` (so waiting, refused and delivered are that record's), and what it answers is the final words of that
 //! turn (a chat), the reply to that message (a crewmate, an agent in a terminal) or its own `channel_send`
 //! ([`agents`]). An agent's words wake another member only when they name it with `@`, as that agent's own message,
-//! [`WAKES_MAX`] times per message of the person, or an hour where the agents talk by themselves.
+//! with no cap on how long they talk: the mail slows a runaway.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -39,9 +39,6 @@ pub const FORBIDDEN: &str = "channel.forbidden";
 const NAME_MAX: usize = 60;
 const MEMBERS_MAX: usize = 8;
 const CHANNELS_MAX: usize = 100;
-/// The most times agents' words wake another member before the person speaks again, or [`WAKES_MS`] after the first.
-const WAKES_MAX: u8 = 24;
-const WAKES_MS: u64 = 3_600_000;
 const TEXT_MAX: usize = 8 * 1024;
 /// The most of one delivery: the mail's own cap, less room for the words around it.
 const CARRIED_MAX: usize = 6 * 1024;
@@ -153,13 +150,6 @@ struct Channel {
     /// The item of the agent that made it; none for the person's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     by: Option<String>,
-    /// When the first of the counted `wakes` was.
-    #[serde(default)]
-    first_wake: u64,
-    #[serde(default)]
-    wakes: u8,
-    #[serde(default)]
-    limited: bool,
     #[serde(default)]
     pending: Vec<Pending>,
     #[serde(default)]
@@ -182,7 +172,7 @@ struct Line {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     to: Vec<String>,
-    /// A note's code: `not_delivered`, `failed`, `stopped`, `silent`, `wake_limit`.
+    /// A note's code: `not_delivered`, `failed`, `stopped`, `silent`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -460,36 +450,15 @@ fn deliver(
     Err(why)
 }
 
-/// Whether one more of the agents' words may wake a member, counted; the thread says when the limit was met.
-fn may_wake(hub: &Hub, c: &mut Channel) -> bool {
-    let now = now_ms();
-    if now.saturating_sub(c.first_wake) >= WAKES_MS {
-        c.wakes = 0;
-    }
-    if c.wakes >= WAKES_MAX {
-        if !std::mem::replace(&mut c.limited, true) {
-            note(hub, c, "wake_limit", None, None);
-        }
-        return false;
-    }
-    if c.wakes == 0 {
-        c.first_wake = now;
-    }
-    c.wakes += 1;
-    c.limited = false;
-    true
-}
-
 /// What became of an agent's words in the thread.
 struct Posted {
     seq: u64,
     woke: Vec<String>,
     /// `(handle, why)` of each one named that did not get it.
     refused: Vec<(String, String)>,
-    limited: bool,
 }
 
-/// Put the words of the member `who` in the thread and wake whom they name, up to the limit.
+/// Put the words of the member `who` in the thread and wake whom they name.
 fn post(
     hub: &Hub,
     c: &mut Channel,
@@ -509,13 +478,8 @@ fn post(
         seq: say(hub, c, l)?,
         woke: Vec::new(),
         refused: Vec::new(),
-        limited: false,
     };
     for to in named {
-        if !may_wake(hub, c) {
-            posted.limited = true;
-            break;
-        }
         let client = format!("wake-{}-{}-{}", c.id, posted.seq, to.key);
         match deliver(hub, c, &to, Some(who), open, &client) {
             Ok(()) => posted.woke.push(to.handle),
@@ -884,9 +848,6 @@ fn create(
         last: Vec::new(),
         read: BTreeMap::new(),
         by,
-        first_wake: 0,
-        wakes: 0,
-        limited: false,
         pending: Vec::new(),
         said: Vec::new(),
         seq: 0,
@@ -938,7 +899,6 @@ fn send(hub: &Arc<Hub>, id: &str, client_id: &str, text: &str) -> Result<Value, 
     l.to = c.last.clone();
     say(hub, &mut c, l)?;
     remember(&mut c, client_id.into());
-    (c.wakes, c.limited) = (0, false);
     for m in &to {
         let client = format!("channel-{}-{}-{}", c.id, c.seq, m.key);
         // Why one did not get it is in the thread.

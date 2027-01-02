@@ -64,6 +64,8 @@ pub struct Paths {
     pub plugin_dir: PathBuf,
     /// The `omp` binary, when found on `PATH`.
     pub omp_bin: Option<PathBuf>,
+    /// omp's link to the plugin (`~/.omp/plugins/node_modules/atlas-omp`).
+    pub linked: PathBuf,
     pub skills: SkillsTarget,
     /// Legacy parent directories emptied by uninstall are pruned up to (not including) this.
     pub boundary: PathBuf,
@@ -84,6 +86,7 @@ impl Paths {
             hook: base.join("hooks").join("pre").join("atlas.ts"),
             plugin_dir: env.home.join(".atlas").join("omp-plugin"),
             omp_bin: env.omp_bin.clone(),
+            linked: env.home.join(".omp/plugins/node_modules").join(PLUGIN_NAME),
             skills: shared_skills_target(env),
             boundary,
         })
@@ -406,9 +409,11 @@ pub fn user_mcp_is_owned(env: &Env) -> bool {
 }
 
 /// `atlas update` gate: has a previous `atlas setup omp --apply` put the plugin (or the legacy
-/// hook) here?
+/// hook) here? omp's link to a plugin folder that is gone counts: omp then loads nothing of Atlas and says nothing, and
+/// the refresh writes it again.
 pub fn installed(paths: &Paths) -> bool {
-    paths.plugin_dir.join("package.json").is_file()
+    paths.linked.is_symlink()
+        || paths.plugin_dir.join("package.json").is_file()
         || std::fs::read_to_string(&paths.hook).is_ok_and(|c| hook_is_owned(&c))
 }
 
@@ -430,6 +435,19 @@ mod tests {
                 .unwrap()
                 .contains(env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    // The folder was deleted and omp kept its link: omp loaded nothing of Atlas, and no update brought it back.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_plugin_folder_that_is_gone_is_still_set_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = Env::for_test(tmp.path());
+        let paths = Paths::resolve(&env, Scope::User, None).unwrap();
+        assert!(!installed(&paths));
+        std::fs::create_dir_all(paths.linked.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&paths.plugin_dir, &paths.linked).unwrap();
+        assert!(installed(&paths));
     }
 
     #[test]

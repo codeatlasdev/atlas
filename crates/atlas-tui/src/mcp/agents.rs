@@ -179,6 +179,10 @@ pub(super) async fn list() -> ToolResult {
     atlas(&["ls"]).await
 }
 
+pub(super) async fn inbox() -> ToolResult {
+    atlas(&["inbox"]).await
+}
+
 pub(super) async fn send(args: &Value) -> ToolResult {
     let (to, text) = (required(args, "to")?, required(args, "text")?);
     let id = opt_str(args, "client_id")?.map(|id| format!("--client-id={id}"));

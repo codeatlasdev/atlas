@@ -98,6 +98,9 @@ pub enum Event {
     SessionEnd,
     /// The agent guard alone.
     Guard,
+    /// Claude Code: its own `SendMessage`, which does not reach the agents of Atlas.
+    #[value(name = "peer-message")]
+    PeerMessage,
     /// git `pre-push`: the refs on stdin.
     #[value(name = "pre-push")]
     PrePush,
@@ -116,6 +119,7 @@ impl Event {
             Event::StopFailure => "stop-failure",
             Event::SessionEnd => "session-end",
             Event::Guard => "guard",
+            Event::PeerMessage => "peer-message",
             Event::PrePush => "pre-push",
         }
     }
@@ -124,7 +128,7 @@ impl Event {
     fn json_name(self) -> &'static str {
         match self {
             Event::SessionStart => "SessionStart",
-            Event::PreToolUse | Event::Guard => "PreToolUse",
+            Event::PreToolUse | Event::Guard | Event::PeerMessage => "PreToolUse",
             Event::PrePush => "PrePush",
             Event::UserPromptSubmit => "UserPromptSubmit",
             Event::PostToolUse => "PostToolUse",
@@ -162,6 +166,17 @@ impl AtlasCommand for HookArgs {
             }
             return Ok(());
         }
+        if self.event == Event::PeerMessage {
+            // Only an agent of Atlas can write through it: anywhere else its own tool is all there is.
+            if !super::agent_intro::inside_atlas() {
+                return Ok(());
+            }
+            let agents = super::agent_intro::listed().await;
+            if let Some(reason) = native_message_refusal(&raw, &agents) {
+                println!("{}", wire(self.harness, Event::Guard, &reason));
+            }
+            return Ok(());
+        }
         // omp's own extension reports to Atlas Desktop (`atlas_status.ts`).
         let mut mail = None;
         if self.event != Event::Guard && self.harness != Harness::Omp {
@@ -174,7 +189,12 @@ impl AtlasCommand for HookArgs {
             }
             return Ok(());
         }
-        let out = respond(self.harness, self.event, &raw);
+        let mut out = respond(self.harness, self.event, &raw);
+        if self.event == Event::SessionStart
+            && let Some(intro) = super::agent_intro::intro().await
+        {
+            out = Some(with_mail(self.event, out, &intro));
+        }
         if let Some(out) = match mail {
             Some(mail) => Some(with_mail(self.event, out, &mail)),
             None => out,
@@ -183,6 +203,21 @@ impl AtlasCommand for HookArgs {
         }
         Ok(())
     }
+}
+
+/// Why a `SendMessage` of the engine is refused: it names an agent of Atlas, which only Atlas reaches. Any other
+/// target (its own subagents and teammates, sessions Atlas does not know) is the engine's business.
+fn native_message_refusal(stdin: &str, agents: &[Value]) -> Option<String> {
+    let input: Value = serde_json::from_str(stdin).ok()?;
+    let to = input["tool_input"]["to"].as_str()?.trim_start_matches('@');
+    agents
+        .iter()
+        .any(|a| a["you"] != true && a["name"] == to)
+        .then(|| {
+            format!(
+                "\"{to}\" is an agent of Atlas: send it with the tool atlas_agent_send (or atlas_agent_ask to wait for the answer), with to=\"{to}\"."
+            )
+        })
 }
 
 /// The hook's answer with the mail hostd gave in it: added context after a tool and at the start of a session; at
@@ -286,6 +321,21 @@ fn wire(harness: Harness, event: Event, text: &str) -> String {
 #[cfg(test)]
 mod decision_tests {
     use super::*;
+
+    #[test]
+    fn a_native_message_to_an_atlas_agent_names_the_atlas_tool_and_others_pass() {
+        let agents = [
+            json!({"name": "shop/omp", "you": false}),
+            json!({"name": "shop/claude", "you": true}),
+        ];
+        let call = |to: &str| {
+            json!({"tool_name": "SendMessage", "tool_input": {"to": to, "message": "hi"}})
+                .to_string()
+        };
+        let reason = native_message_refusal(&call("@shop/omp"), &agents).unwrap();
+        assert!(reason.contains("atlas_agent_send"), "{reason}");
+        assert_eq!(native_message_refusal(&call("researcher"), &agents), None);
+    }
 
     #[test]
     fn mail_joins_what_the_hook_already_said() {

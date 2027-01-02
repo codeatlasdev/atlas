@@ -257,7 +257,10 @@ export function wrappedActions(): { selector: string; source: string; detail: st
 		const heights = buttons.map((b) => b.offsetHeight);
 		const tallest = Math.max(...heights);
 		if (tallest - Math.min(...heights) > 1)
-			found.push({ b: buttons[heights.indexOf(tallest)]!, detail: `the footer's buttons are ${heights.join(", ")}px tall` });
+			found.push({
+				b: buttons[heights.indexOf(tallest)]!,
+				detail: `the footer's buttons are ${heights.join(", ")}px tall`,
+			});
 		return found.map(({ b, detail }) => ({ selector: describe(b).selector, source: source(b), detail }));
 	});
 }

@@ -16,7 +16,6 @@
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
 	import HostNotice from "#lib/components/HostNotice.svelte";
-	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import WorkspaceEmpty from "#lib/crew/workspace/WorkspaceEmpty.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
@@ -141,7 +140,6 @@
 		{:else}
 			<ViewHeader>
 				{#snippet start()}
-					<ShowSidebar />
 					<h2>{m.crew_workspace_view_bar_chat()}</h2>
 				{/snippet}
 			</ViewHeader>

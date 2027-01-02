@@ -7,6 +7,8 @@
 	 * with no sign of the run for 10 seconds it says it is still starting, never silent. Terminal / Stop show while a
 	 * task runs, and the offline banner of its crew server.
 	 */
+	import BackButton from "#lib/shell/BackButton.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { untrack } from "svelte";
 	import { Square, Terminal, TriangleAlert } from "@lucide/svelte";
 	import { ContextMenu, Spinner } from "@codeatlasdev/ui";
@@ -105,6 +107,8 @@
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
 	<div class="header" data-tauri-drag-region>
+		<ShowSidebar />
+		<BackButton />
 		<button
 			class="header-pill"
 			onclick={() => crewNav.openProfile(hostKey, crewmate.id)}

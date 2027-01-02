@@ -46,13 +46,18 @@
 	.line {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: 2px;
+	}
+	/* The place's name in full, also in a longer language ("Computadores e servidores"). */
+	.line :global(.place) {
+		gap: 7px;
+		padding: 0 4px 0 6px;
 	}
 	.settings {
 		display: grid;
 		flex: none;
 		place-items: center;
-		width: 30px;
+		width: 26px;
 		height: 28px;
 		margin-left: auto;
 		padding: 0;

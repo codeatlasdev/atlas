@@ -8,7 +8,6 @@
 	import { onDestroy, tick, untrack } from "svelte";
 	import { AppSettings, Alert, Button, EmptyState, Select } from "@codeatlasdev/ui";
 	import {
-		ArrowLeft,
 		Bell,
 		Bot,
 		BookOpen,
@@ -21,6 +20,9 @@
 		Smartphone,
 		Users,
 	} from "@lucide/svelte";
+	import { shell } from "#lib/shell/shell.svelte.ts";
+	import BackButton from "#lib/shell/BackButton.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { keptUpdates, ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import Agents from "#lib/crew/settings/serverPage/Agents.svelte";
 	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
@@ -182,7 +184,9 @@
 	onDestroy(stopRevealing);
 
 	function keydown(e: KeyboardEvent) {
-		if (e.key === "Escape" && !e.defaultPrevented) crewNav.closePanel();
+		if (e.key !== "Escape" || e.defaultPrevented) return;
+		if (shell.canGo(-1)) shell.go(-1);
+		else crewNav.closePanel();
 	}
 </script>
 
@@ -195,10 +199,8 @@
 	onkeydown={keydown}
 >
 	<header class="bar">
-		<Button size="sm" variant="ghost" onclick={() => crewNav.closePanel()}>
-			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
-			{m.common_action_back()}
-		</Button>
+		<ShowSidebar />
+		<BackButton fallback={() => crewNav.closePanel()} />
 	</header>
 	<div class="head">
 		<div class="ident">

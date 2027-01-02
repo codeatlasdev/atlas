@@ -13,6 +13,7 @@
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
+	import PlaceTitle from "#lib/crew/PlaceTitle.svelte";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import { presenceLabel } from "#lib/crew/status/presence.ts";
@@ -43,10 +44,12 @@
 	});
 
 	const hostName = (key: string) => crew.servers.find((s) => s.key === key)?.name ?? key;
+	/** The servers and crewmates of the place this view is about (`crewNav.scope`). */
+	const servers = $derived(crew.servers.filter((s) => crewNav.inScope(s.key)));
 	const view = $derived(
 		buildOrg(
-			crew.allCrewmates,
-			crew.servers.map((s) => ({ key: s.key, name: s.name, groups: s.groups })),
+			crew.allCrewmates.filter((b) => crewNav.inScope(b.hostKey, b.crewmate.id)),
+			servers.map((s) => ({ key: s.key, name: s.name, groups: s.groups })),
 			hostName,
 			crew.boardTasks,
 		),
@@ -54,12 +57,12 @@
 	const geo = $derived(geometry(view));
 	const nodes = $derived(view.lanes.flatMap((l) => l.columns.flatMap((c) => c.nodes)));
 	const byKey = $derived(new Map(nodes.map((n) => [n.key, n])));
-	const orgServers = $derived(crew.servers.filter((s) => s.orgCap));
+	const orgServers = $derived(servers.filter((s) => s.orgCap));
 	/** No server has a group: the owner is told how to get teams instead of looking at one lane of unplaced cards. */
 	const needsGroup = $derived(
 		orgServers.length > 0 && orgServers.every((s) => (s.groups ?? []).length === 0),
 	);
-	const olderServer = $derived(crew.servers.some((s) => s.ok && !s.orgCap));
+	const olderServer = $derived(servers.some((s) => s.ok && !s.orgCap));
 
 	function open(n: OrgNode) {
 		void crewNav.openChat(n.hostKey, n.id);
@@ -140,8 +143,8 @@
 </script>
 
 <section class="org" aria-labelledby="org-title" bind:this={root}>
-	<ViewHeader>
-		{#snippet start()}<h2 id="org-title">{m.crew_org_title()}</h2>{/snippet}
+	<ViewHeader place={crewNav.scopeName()}>
+		{#snippet start()}<PlaceTitle><h2 id="org-title">{m.crew_org_title()}</h2></PlaceTitle>{/snippet}
 		{#snippet end()}
 			<div class="modes" role="group" aria-label={m.crew_org_mode_aria()}>
 				<button

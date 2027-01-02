@@ -2,17 +2,19 @@
 	/**
 	 * ViewHeader — the header band every Crew view shares (Board, Needs you, Organization), in the order of every header
 	 * of the main column: what this is (`start`), then its controls (`end`), after the notifications bell. It is the
-	 * window's drag band at the title row's height (app.css `--title-pad` + `--title-row`). Moving between views is the
-	 * sidebar's job.
+	 * window's drag band at the title row's height (app.css `--title-pad` + `--title-row`). It begins with the way back
+	 * to a hidden sidebar and to where the person came from.
 	 */
 	import type { Snippet } from "svelte";
+	import BackButton from "#lib/shell/BackButton.svelte";
 	import NotificationsBell from "#lib/shell/NotificationsBell.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 
-	let { start, end }: { start?: Snippet; end?: Snippet } = $props();
+	let { start, end, place }: { start?: Snippet; end?: Snippet; place?: string } = $props();
 </script>
 
 <header class="view-head" data-tauri-drag-region>
-	<div class="start">{@render start?.()}</div>
+	<div class="start"><ShowSidebar /><BackButton beside={place} />{@render start?.()}</div>
 	<div class="end"><NotificationsBell />{@render end?.()}</div>
 </header>
 

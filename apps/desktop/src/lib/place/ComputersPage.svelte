@@ -15,7 +15,6 @@
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
-	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -43,7 +42,6 @@
 <section class="computers" aria-labelledby="computers-title">
 	<ViewHeader>
 		{#snippet start()}
-			<ShowSidebar />
 			<h2 id="computers-title">{m.place_computers_title()}</h2>
 		{/snippet}
 		{#snippet end()}

@@ -1,7 +1,8 @@
 <!--
-  Overview of a crew server: what it is doing now (what waits for the person, who works, who lives there), what it is
-  connected to and its health, then remove (pause is in the page's header). A server that does not answer, or is being updated, says so at the
-  top with what was last read under it. Removing stays available: a dead server is the one people remove.
+  Overview of a crew server: is it well and is there something to do (how it is, one line while nothing is needed), then
+  what it is doing now (what waits for the person, who works, who lives there), what it is connected to, its usage, and
+  remove (pause is in the page's header). One piece says how it is, always at the top, so an update keeps its place while
+  the server restarts. Removing stays available: a dead server is the one people remove.
 -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
@@ -66,7 +67,7 @@
 </script>
 
 <!-- Not inside `Frozen`: its Retry is what a server that does not answer needs. -->
-{#if !online}<ServerRow {hostKey} {name} {update} {ownerOnly} />{/if}
+<ServerRow {hostKey} {name} {update} {ownerOnly} waiting={waiting.length} />
 
 {#if waiting.length > 0}
 	<section class="waiting" aria-labelledby="home-waiting">
@@ -83,11 +84,10 @@
 <!-- Asked of the server: without an answer every tile would say that it is not known. -->
 {#if !partial && online}<Links {hostKey} {online} />{/if}
 
-{#if online}
+{#if online && !partial}
 	<section class="health" aria-labelledby="home-health">
 		<h3 id="home-health">{m.crew_server_page_home_health()}</h3>
-		<ServerRow {hostKey} {name} {update} {ownerOnly} />
-		{#if !partial}<Usage {hostKey} {online} />{/if}
+		<Usage {hostKey} {online} />
 	</section>
 {/if}
 

@@ -3,7 +3,7 @@ import { dateTime, formatNumber, list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { stageWords } from "./stageWords.ts";
 import type { ChildItem, ToolItem } from "./model.ts";
-import { categoryOf, toolName, type Category } from "./tools.ts";
+import { categoryOf, nativeOf, toolName, type Category, type Native } from "./tools.ts";
 import type { Count, Header, Live } from "./view.ts";
 
 /** `8s`, `4 min`, `1 hr 5 min`: CLDR units. Never negative: a server's clock may be ahead. */
@@ -51,11 +51,34 @@ export const sentence = (counts: readonly Count[]) =>
 		})
 		.join(", ");
 
+function nativeText({ what, name }: Native, running: boolean): string {
+	switch (what) {
+		case "agents":
+			return running ? m.chat_native_agents_now() : m.chat_native_agents();
+		case "agent_read":
+			return running ? m.chat_native_agent_read_now({ name }) : m.chat_native_agent_read({ name });
+		case "agent_wrote":
+			return running ? m.chat_native_agent_wrote_now({ name }) : m.chat_native_agent_wrote({ name });
+		case "waited":
+			return running ? m.chat_native_waiting() : m.chat_native_waited();
+		case "jobs":
+			return running ? m.chat_native_jobs_now() : m.chat_native_jobs();
+		case "job":
+			return running ? m.chat_native_job_now({ name }) : m.chat_native_job({ name });
+		case "job_stopped":
+			return running ? m.chat_native_job_stopping({ name }) : m.chat_native_job_stopped({ name });
+		case "job_wrote":
+			return running ? m.chat_native_job_writing({ name }) : m.chat_native_job_wrote({ name });
+	}
+}
+
 /** A call in the past or the present tense, naming its subject. */
 export function callText(
 	call: Pick<ToolItem, "tool" | "summary" | "verb" | "object">,
 	running = false,
 ): string {
+	const native = nativeOf(call);
+	if (native) return nativeText(native, running);
 	const summary = call.object ?? call.summary;
 	const category = categoryOf(call.tool, call.verb);
 	if (!summary || category === "other") {

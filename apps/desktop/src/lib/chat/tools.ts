@@ -31,6 +31,34 @@ const BY_NAME: Record<string, Category> = {
 	fetch: "web",
 };
 
+/**
+ * What an engine does with its own agents and jobs through its file and wait tools (omp: `agent://`, `proc://`,
+ * `wait`): no file is touched, and the words say what was.
+ */
+export interface Native {
+	what: "agents" | "agent_read" | "agent_wrote" | "waited" | "jobs" | "job" | "job_stopped" | "job_wrote";
+	name: string;
+}
+
+export function nativeOf(call: { tool: string; summary?: string }): Native | undefined {
+	const tool = call.tool.toLowerCase();
+	if (tool === "wait") return { what: "waited", name: "" };
+	const [, scheme, path = ""] = /^(agent|history|proc):\/\/(\S*)/.exec(call.summary ?? "") ?? [];
+	if (!scheme) return undefined;
+	const wrote = tool === "write" || tool === "edit";
+	if (!wrote && tool !== "read") return undefined;
+	const name = path.split("?")[0]!.replace(/\/$/, "");
+	if (scheme === "proc") {
+		if (!name) return { what: "jobs", name };
+		if (!wrote) return { what: "job", name };
+		return name.endsWith("/kill")
+			? { what: "job_stopped", name: name.slice(0, -5) }
+			: { what: "job_wrote", name };
+	}
+	if (!name) return { what: "agents", name };
+	return { what: wrote ? "agent_wrote" : "agent_read", name };
+}
+
 /** hostd's verbs (run events), which win over a guess from the tool's name. */
 const BY_VERB: Record<string, Category> = {
 	read: "read",

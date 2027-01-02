@@ -24,6 +24,9 @@ import 'package:atlas_mobile/features/crew/run/run_view.dart';
 import 'package:atlas_mobile/features/crew/run/run_words.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart' show saidNotice;
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
+import 'package:atlas_mobile/features/agents/timeline/timeline_notices.dart';
+import 'package:atlas_mobile/core/protocol/timeline_items.dart'
+    show AdvisorItem;
 import 'package:atlas_mobile/core/wall_clock.dart';
 
 TurnState turnStateOf(CrewmateTask t) => switch (t.state) {
@@ -332,7 +335,19 @@ class _RunBlocksState extends State<RunBlocks> {
       case ChildBlock():
         return _child(context, block, view);
       case NoticeBlock(:final notice) when notice.code == saidNotice:
-        return UserBubble(notice.params['text'] ?? '');
+        final from = notice.params['from'];
+        final text = notice.params['text'] ?? '';
+        return from == null ? UserBubble(text) : AgentWords(from, text);
+      case NoticeBlock(:final notice) when notice.code == 'advisor':
+        return AdvisorCard(
+          AdvisorItem(
+            severity: notice.params['severity'] ?? 'note',
+            text: notice.params['note'] ?? '',
+          ),
+        );
+      // Said once, when it ended.
+      case NoticeBlock(:final notice) when notice.params['state'] == 'start':
+        return const SizedBox.shrink();
       case NoticeBlock(:final notice):
         return _muted(context, switch (notice.code) {
           'compaction' => l.mobile_crew_activity_notice_compaction,

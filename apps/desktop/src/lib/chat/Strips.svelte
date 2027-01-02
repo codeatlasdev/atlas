@@ -25,7 +25,7 @@
 
 	let open = $state(false);
 	const waiting = $derived(running.filter((c) => c.state === "waiting").length);
-	const clock = tickWhile(() => open && running.length > 0);
+	const clock = tickWhile(() => running.length === 1 || (open && running.length > 0));
 </script>
 
 {#if running.length || plan}
@@ -40,7 +40,9 @@
 		{#if running.length}
 			<button type="button" class="count" aria-expanded={open} onclick={() => (open = !open)}>
 				<i aria-hidden="true"></i>
-				{m.chat_running_count({ count: running.length - waiting })}
+				{running.length === 1
+					? `${running[0]!.title || running[0]!.name} · ${duration(clock.now - running[0]!.startedAt)}`
+					: m.chat_running_count({ count: running.length - waiting })}
 				{#if waiting}· {m.chat_waiting_count({ count: waiting })}{/if}
 				<span class="chev" class:open aria-hidden="true"><ChevronUp size={13} /></span>
 			</button>

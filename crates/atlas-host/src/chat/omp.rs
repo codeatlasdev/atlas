@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 mod helpers;
+mod jobs;
 
 use super::adapter::{Adapter, Capabilities, HelperWay};
 use super::aside::{Asked, Told};
@@ -37,6 +38,8 @@ pub(crate) struct Omp {
     thinking: Option<(String, Instant)>,
     #[serde(default)]
     helpers: helpers::Helpers,
+    #[serde(default)]
+    jobs: jobs::Jobs,
     /// The chunked frame being received: its id, the next index, the bytes so far.
     #[serde(skip)]
     chunk: Option<(String, u64, Vec<u8>)>,
@@ -501,6 +504,9 @@ impl Omp {
 
     /// A message held for the turn is given to the model. An omp that does not mark it still says its words.
     fn message_start(&mut self, m: &Value, out: &mut Outs) {
+        if m["role"] == "custom" {
+            return self.jobs.custom(m, out);
+        }
         if m["role"] != "user" {
             return;
         }
@@ -548,6 +554,7 @@ impl Omp {
                 items: crate::engine_events::from_omp(&details["phases"], str::to_string),
             }));
         }
+        self.jobs.call(&tool, &input, details, ok, out);
         let files = if ok {
             self.files(&tool, &input, details)
         } else {
@@ -802,7 +809,11 @@ impl Driver for Omp {
                 self.command(out, json!({"type": "get_state"}));
             }
             "command_output" => printed(out, text(&v["text"])),
-            "auto_compaction_start" => notice(out, "compaction", &[]),
+            "auto_compaction_start" | "manual_compaction_start" => {
+                notice(out, "compaction", &[("state", "start")]);
+            }
+            "auto_compaction_end" | "manual_compaction_end" => notice(out, "compaction", &[]),
+            "session_settled" => self.jobs.settled(out),
             "auto_retry_start" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: text(&v["errorMessage"]).into(),
                 attempt: num(&v["attempt"]),

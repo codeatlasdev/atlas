@@ -261,7 +261,11 @@ extension _HostdView on HostdChatSource {
     final small = Theme.of(context).textTheme.bodySmall!;
     final said = cutFiles(prompt.text);
     return [
-      if (said.text.isNotEmpty) UserBubble(said.text),
+      if (said.text.isNotEmpty)
+        if (prompt.from case final from?)
+          AgentWords(from, said.text)
+        else
+          UserBubble(said.text),
       if (said.files.isNotEmpty)
         Text(
           said.files.join(', '),

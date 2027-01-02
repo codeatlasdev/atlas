@@ -15,7 +15,7 @@ import type {
 } from "./model.ts";
 import { inFolder } from "./folder.ts";
 import { beforeOf } from "./pictures.ts";
-import { categoryOf, isPlanTool, type Category } from "./tools.ts";
+import { categoryOf, isPlanTool, nativeOf, type Category } from "./tools.ts";
 import type { FileDelta, From, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
 
 export interface Question {
@@ -243,7 +243,7 @@ const alive = (c: ChildItem) => c.state === "running" || c.state === "waiting";
 export function countsOf(calls: readonly ToolItem[]): Count[] {
 	const by = new Map<Category, Set<string>>();
 	for (const c of calls) {
-		const category = categoryOf(c.tool, c.verb);
+		const category = nativeOf(c) ? "other" : categoryOf(c.tool, c.verb);
 		let seen = by.get(category);
 		if (!seen) by.set(category, (seen = new Set()));
 		// Files are counted once however often they are looked at; every command and search counts.
@@ -686,6 +686,17 @@ function liveOf(
 	if (turn?.compactingSince !== undefined) return { kind: "compacting", since: turn.compactingSince };
 	const running = items.filter((i) => i.kind === "tool" && i.status === "running" && !i.parent) as ToolItem[];
 	const call = running.at(-1);
+	// Waiting is said by what it waits for, where this turn knows it.
+	if (call && nativeOf(call)?.what === "waited") {
+		const waited = items.filter((i): i is ChildItem => i.kind === "child" && alive(i));
+		if (waited.length)
+			return {
+				kind: "waiting",
+				code: "child",
+				since: call.startedAt,
+				who: waited.map((c) => (c.childKind === "background" ? c.title || c.name : c.name)),
+			};
+	}
 	if (call) return { kind: "call", call, calls: running.reverse(), since: call.startedAt };
 	const said = items.findLast((i) => !i.parent && i.kind !== "picture");
 	if (said?.kind === "message" && !said.settled) return { kind: "writing" };

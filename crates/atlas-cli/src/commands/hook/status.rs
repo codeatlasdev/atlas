@@ -20,7 +20,7 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
         Event::Stop | Event::StopFailure => "stop",
         Event::SessionEnd => "session_end",
         // Not a status change: `run` does not report them.
-        Event::Guard | Event::PrePush => return None,
+        Event::Guard | Event::PeerMessage | Event::PrePush => return None,
         Event::PermissionRequest => "permission_request",
         // Claude sends Notification for permission prompts *and* idle reminders;
         // only the former means "blocked".

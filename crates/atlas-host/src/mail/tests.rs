@@ -1,5 +1,5 @@
 use super::directory::Row;
-use super::send::{limits, may_write};
+use super::send::{held_ms, may_write};
 use super::store::Party;
 use super::wire::{AgentMail, WHYS};
 use super::*;
@@ -43,7 +43,7 @@ fn message(from: Party, to: &Row, state: State) -> Message {
         expires_at: 1_798_675_200_000,
         state,
         reason: None,
-        depth: 0,
+        not_before: 0,
         nudged: false,
         delivered_at: None,
         read_at: None,
@@ -75,7 +75,7 @@ fn the_app_reads_what_hostd_sends() {
     .map(|state| {
         let mut m = message(from.clone(), &omp, state);
         if state == State::Refused {
-            m.reason = Some("loop".into());
+            m.reason = Some("more_power".into());
         }
         if state == State::Answered {
             (m.kind, m.reply_to) = (Kind::Ask, Some("01aa22bb".into()));
@@ -84,7 +84,7 @@ fn the_app_reads_what_hostd_sends() {
     })
     .collect();
     assert_eq!(mail[0]["why"], "permission");
-    assert_eq!(mail[4]["why"], "limit");
+    assert_eq!(mail[4]["why"], "more_power");
     assert!(mail[2].get("why").is_none());
     let live = serde_json::to_string_pretty(
         &json!({"mail": mail, "names": [claude.wire("k51q", false)], "whys": WHYS}),
@@ -167,37 +167,35 @@ fn reason(r: Result<(), Failure>) -> Option<String> {
     }
 }
 
+// Two agents that worked together for a day were told "the limit of messages between the two reached".
 #[test]
-fn the_same_text_and_the_thirty_first_of_an_hour_are_refused() {
+fn days_of_talk_are_never_held_and_only_a_runaway_is_slowed() {
     let mut store = Store::default();
-    let now = 10 * HOUR_MS;
+    let now = 100_000_000;
+    // Five hundred messages, one a minute, back and forth: work, not a loop.
+    for i in 1..=500_u64 {
+        let (from, to) = if i % 2 == 0 { ("b", "a") } else { ("a", "b") };
+        sent(&mut store, from, to, &format!("n{i}"), now - i * 60_000);
+    }
     let mut next = sent(&mut store, "a", "b", "hello", now - REPEAT_MS);
     next.id = "new".into();
-    // Ten minutes later it is a new message.
-    assert_eq!(reason(limits(&store, &next, now, false, false)), None);
-    assert_eq!(
-        reason(limits(&store, &next, now - 1, false, false)),
-        Some("repeated".into())
-    );
-    // Both directions count for the pair, and another pair has its own count.
-    for i in 0..PAIR_PER_HOUR as u64 - 1 {
-        let (from, to) = if i % 2 == 0 { ("b", "a") } else { ("a", "b") };
-        sent(&mut store, from, to, &format!("n{i}"), now - 1000 - i);
-    }
     next.text = "one more".into();
-    assert_eq!(
-        reason(limits(&store, &next, now, false, false)),
-        Some("rate".into())
-    );
+    assert_eq!(held_ms(&store, &next, now), 0);
+    // The same text again waits, longer each time.
+    sent(&mut store, "a", "b", "one more", now - 60_000);
+    assert_eq!(held_ms(&store, &next, now), 30_000);
+    sent(&mut store, "a", "b", "one more", now - 59_000);
+    assert_eq!(held_ms(&store, &next, now), 60_000);
+    // A burst in seconds waits, both directions counted; another pair does not.
+    next.text = "new words".into();
+    for i in 0..BURST {
+        sent(&mut store, "b", "a", &format!("x{i}"), now - 100 - i);
+    }
+    assert_eq!(held_ms(&store, &next, now), 2_000);
     let mut other = next.clone();
     other.to.key = Some("pane:c".into());
     other.to.name = "c".into();
-    assert_eq!(reason(limits(&store, &other, now, false, false)), None);
-    next.depth = DEPTH_MAX + 1;
-    assert_eq!(
-        reason(limits(&store, &next, now, false, false)),
-        Some("loop".into())
-    );
+    assert_eq!(held_ms(&store, &other, now), 0);
 }
 
 #[test]

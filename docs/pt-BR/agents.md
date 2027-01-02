@@ -2,7 +2,7 @@
 title: "Configuração dos agentes"
 description: "Conecte o Claude Code, o Codex, o omp e o OpenCode ao Atlas com um comando: servidor MCP, skills e hooks."
 source: agents.md
-source_sha: "8824c0348aee41b9ca3eb9bef4ed364343b53351"
+source_sha: "3caf932b084ded8bbcf0f64a9ffac8ed326abba7"
 translation: machine
 ---
 
@@ -234,7 +234,7 @@ atlas agent start omp "Update docs/parser.md to match src/parse" --name docs
 atlas agent ls
 ```
 
-**Um ciclo de revisão.** `ask --wait` devolve a resposta do revisor. Um líder e o ajudante dele podem se responder 60 vezes seguidas sem uma pessoa e trocar 120 mensagens por hora; outros dois agentes, 5 e 30.
+**Um ciclo de revisão.** `ask --wait` devolve a resposta do revisor. Os dois podem seguir por quantas rodadas, e dias, o trabalho pedir.
 
 ```bash
 atlas agent start codex "Wait for my questions. Review only, change nothing." --name reviewer
@@ -289,13 +289,37 @@ Um ajudante Codex que pergunta roda os comandos de shell em um sandbox que não 
 | Claude Code ou Codex em um terminal, no meio de um turno | o hook depois da próxima ferramenta, ou o hook de parada (o turno continua com ela) | o hook recebeu a mensagem na resposta | quando outra ferramenta começa ou o turno termina |
 | omp em um terminal, no meio de um turno | com o próximo resultado de ferramenta, ou no fim do turno | o mesmo | o mesmo |
 | Qualquer um deles, no começo de uma sessão ou turno | o hook desse começo | o mesmo | o mesmo |
-| Qualquer agente de terminal com status, parado | uma linha digitada: `atlas agent inbox` | ele rodou `inbox` | Claude Code, Codex e omp: depois disso; outros: nunca |
+| Qualquer agente de terminal com status, parado | uma linha digitada que diz que há mensagem; no Claude Code, Codex e omp o hook desse prompt leva a própria mensagem, o OpenCode chama `atlas_agent_inbox` | o hook do prompt foi respondido com ela, ou ele leu a caixa de entrada | Claude Code, Codex e omp: depois disso; outros: nunca |
 | Esperando uma permissão, ou com uma linha que você digitou e não enviou | espera; nada é digitado | | |
 | Sessão terminada | recusada, com o comando que a retoma | | |
 
 Uma pergunta (`atlas agent ask`) sempre pode ser respondida. O agente que recebeu a pergunta responde uma vez a quem perguntou, mesmo que quem perguntou possa fazer mais sem pedir permissão; a resposta é marcada como dado escrito por outro agente, não como ordem. Todo o resto que um agente que pede permissão envia a um que não pede é recusado: uma mensagem, uma pergunta, uma segunda resposta.
 
+Nada limita quantas mensagens os agentes trocam nem por quanto tempo. Só um descontrole é atrasado, nunca recusado, e o envio avisa (`slowed_secs`, e `why: slowed` enquanto espera): o mesmo texto para o mesmo agente espera 30 s a mais a cada vez (no máximo 5 minutos), e mais de 10 mensagens entre dois agentes em 10 segundos esperam 2 s a mais cada (no máximo um minuto). A única resposta a uma pergunta aberta nunca é retida. `atlas agent quiet on` para tudo isso.
+
 Uma resposta para você é entregue quando chega à lista do app, lida quando apareceu na tela, e não expira. O Atlas avisa você uma vez, e o aviso abre as mensagens.
+
+### O que cada engine tem
+
+Dentro de um terminal ou conversa do Atlas, o Atlas é o caminho entre sessões; a mensageria do próprio engine fica para os subagentes dele. "Antes" é o Atlas 1.5.0-alpha.35.
+
+| Capacidade | Quando | omp | Claude Code | Codex | OpenCode |
+|---|---|---|---|---|---|
+| listar, enviar, perguntar, responder, esperar, iniciar | antes | MCP, como subcomandos do shell | MCP | MCP | MCP só nas conversas |
+| | agora | ferramentas da extensão `atlas_agent*` (e MCP) | MCP | MCP | MCP nas conversas e terminais |
+| caixa de entrada | antes | CLI | CLI | CLI | CLI |
+| | agora | ferramenta `atlas_agent_inbox` | a mesma | a mesma | a mesma |
+| mensagem enquanto trabalha | antes e agora | hook (próximo resultado de ferramenta, fim do turno) | hook | hook | conversa: a fila; terminal: linha digitada |
+| mensagem enquanto parado, em um terminal | antes | linha digitada, levada pelo hook do turno seguinte | linha digitada e um comando | linha digitada e um comando | linha digitada e um comando |
+| | agora | o mesmo | linha digitada que chega com a mensagem | o mesmo que o Claude Code | linha digitada e a ferramenta |
+| saber no começo da sessão quem é e quem alcança | antes | não | não | não | não |
+| | agora | sim | sim (`SessionStart`) | sim (`SessionStart`), onde o hook roda com o ambiente do terminal ou da conversa (o daemon compartilhado do Codex não tem) | só pelas descrições das ferramentas |
+| a mensageria do próprio engine para outra sessão | antes | o Atlas não vê | o Atlas não vê | não existe | não existe |
+| | agora | `write agent://<pid>` é enviado pelo Atlas | `SendMessage` para um nome do Atlas é recusado, dizendo a ferramenta | não existe | não existe |
+
+Fora de uso, de propósito: o socket de entrada do Claude Code (uma sessão que ignora permissões retém o que um processo de fora envia ali, e o Atlas não contorna isso nem muda `crossSessionInbound`) e os channels dele (uma prévia de pesquisa que exige uma flag ao abrir). O `SendMessage` do Claude Code para uma sessão pelo nome do Claude, não pelo do Atlas, o Atlas não vê. A CLI (`atlas agent`) continua de reserva em todos; uma recusa diz o comando (`next`) e a ferramenta (`next_tool`).
+
+`atlas setup <engine> --apply` instala tudo, `atlas update` atualiza o que foi instalado (também um plugin do omp cuja pasta foi apagada enquanto o omp ainda aponta para ela), `atlas doctor` diz qual engine está com a configuração de outra versão, e um omp aberto avisa quando está com a antiga. Reinicie as outras sessões para carregar as ferramentas novas.
 
 Um agente de terminal entra na lista quando os hooks dele informam o estado (`atlas setup claude-code|codex|omp --apply`). `read` só diz o que foi visto: um turno usou uma ferramenta ou terminou depois de receber o texto, não que ele foi entendido.
 
@@ -308,7 +332,7 @@ Um canal é uma conversa de vários agentes, para o que eles precisam resolver j
 - Um agente cria um (`atlas_channel_create`, `atlas channel create`) com agentes para os quais pode escrever, e é membro dele. Não vê canal em que não está. Cria no máximo 5.
 - Um membro pode ser um chat de projeto, um agente em um terminal ou um crewmate. A resposta de um chat é o que ele diz por último no turno; um em terminal responde com o comando que a mensagem indica.
 - O que um agente diz acorda só os membros que ele nomeia com `@` (`@all`: todos). Sem nomear ninguém, só publica: os outros leem com a próxima coisa que receberem. O texto aparece para eles como de um agente, que não aprova nem permite nada.
-- Os agentes acordam uns aos outros no máximo 24 vezes até você dizer algo de novo, ou passar uma hora do primeiro desses despertares; a conversa avisa quando esse limite é atingido. `atlas agent quiet on` para os canais também.
+- Os agentes acordam uns aos outros enquanto trabalharem; um descontrole é atrasado, como qualquer mensagem. `atlas agent quiet on` para os canais também.
 - Um crewmate nomeia os seus agentes só a partir de uma tarefa que você iniciou, e só onde `atlas agent crew` está ligado.
 - Renomear, remover os outros, parar e excluir um canal é com você.
 

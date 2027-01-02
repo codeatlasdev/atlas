@@ -223,7 +223,7 @@ The unit's `PATH` already includes `~/.atlas/bin`, `~/.bun/bin`, `~/.local/bin`,
 
 ### Signing in from the phone
 
-With no PC on, a phone paired to the crew server signs an engine in itself (Crew settings → **Engine sign-in**, or **Sign in here** on a "Sign in to …" card). `crew_engine_login {engine}` opens a terminal as the crew user that runs only that engine's login command, and `crew_engine_status {refresh?}` says per engine `signed_in`, `needs_signin`, `not_installed` or `unknown`:
+With no PC on, a phone paired to the crew server signs an engine in itself (Crew settings → **Engine sign-in**, or **Sign in here** on a "Sign in to …" card). `crew_engine_login {engine}` opens a terminal as the crew user that runs only that engine's login command, and `crew_engine_status {refresh?}` says per engine `signed_in`, `needs_signin`, `not_installed` or `unknown` (with `ready_for: <crewmate>` it answers `{blocked}` instead: what would stop that crewmate's next task, or null):
 
 | Engine | Login terminal | Status check (run as the crew user) | An expired sign-in shows up as |
 |---|---|---|---|

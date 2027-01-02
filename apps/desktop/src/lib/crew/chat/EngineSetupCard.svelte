@@ -3,7 +3,8 @@
 	`crew.engine.not_installed`): the crewmate says so in its own voice and the button does the one thing that fixes it.
 	Connect runs the engine's own sign-in terminal (the sign-in every client shares, `crew_engine_login`), asks the engine
 	again when that terminal ends, and offers Retry once it is signed in. Not installed installs it where Atlas can
-	(a crew server) and names the command where it cannot.
+	(a crew server) and names the command where it cannot. Above the message box it says the same before anything is
+	sent (`before`): there is no task yet, so nothing to send again.
 -->
 <script lang="ts">
 	import { Button, toast } from "@codeatlasdev/ui";
@@ -27,22 +28,33 @@
 
 	let {
 		task: t,
+		before,
 		crewmate,
 		hostKey,
 		chat,
-	}: { task: CrewmateTask; crewmate: Crewmate; hostKey: string; chat: ChatState } = $props();
+		onready,
+	}: {
+		task?: CrewmateTask;
+		/** What is wrong, known before a message is sent. */
+		before?: EngineSetup;
+		crewmate: Crewmate;
+		hostKey: string;
+		chat: ChatState;
+		/** The engine can work now. */
+		onready?: () => void;
+	} = $props();
 
 	const engine = $derived(engineIdOf(crewmate));
 	const label = $derived(engineLabel(engine));
 	const server = $derived(crew.servers.find((s) => s.key === hostKey)?.name ?? "");
 	/** The engine account the task was on (#1266): the sign-in is that account's, and the card names it. `undefined` for the default sign-in. */
 	const account = $derived(
-		t.run?.account && t.run.account.id !== DEFAULT_ACCOUNT ? t.run.account.id : undefined,
+		t?.run?.account && t.run.account.id !== DEFAULT_ACCOUNT ? t.run.account.id : undefined,
 	);
-	const accountName = $derived(taskAccountName(t.run?.account));
+	const accountName = $derived(taskAccountName(t?.run?.account));
 	/** What is wrong now: the task's own word, changed by what the engine says after an install. */
 	let moved = $state<EngineSetup | undefined>();
-	const kind = $derived(moved ?? engineSetupOf(t));
+	const kind = $derived(moved ?? before ?? (t && engineSetupOf(t)));
 	let phase = $state<"idle" | "opening" | "waiting" | "installing" | "ready" | "still">("idle");
 	let stop: (() => void) | undefined;
 	$effect(() => () => stop?.());
@@ -57,7 +69,10 @@
 		pty = undefined;
 		try {
 			const state = await engineState(hostKey, crewmate, engine, account);
-			if (state === "signed_in") phase = "ready";
+			if (state === "signed_in") {
+				phase = "ready";
+				onready?.();
+			}
 			else if (state === "needs_signin") {
 				moved = "needs_signin";
 				phase = "still";
@@ -166,7 +181,7 @@
 			{/if}
 		{/if}
 	{/if}
-	{#if phase === "ready"}
+	{#if phase === "ready" && t}
 		<div class="actions">
 			<Button size="sm" onclick={() => void chat.retryTask(t)}>{m.common_action_retry()}</Button>
 		</div>

@@ -140,6 +140,24 @@ pub(crate) async fn pick(
     )
 }
 
+/// `CrewEngineStatus` with `ready_for`: `{engines: [], blocked}`, where `blocked` is what would end the crewmate's next
+/// task before it starts (`needs_signin`, `not_installed`), or null. It is the check that task meets ([`pick`]), so a
+/// person is told before the message is sent and never of something the task would not stop at.
+pub(crate) async fn blocked(hub: &Hub, id: &str) -> Result<serde_json::Value, String> {
+    let crewmate = hub
+        .crew
+        .store
+        .load_crewmate(id)
+        .map_err(|_| format!("no crewmate {id:?}"))?;
+    let env = crate::crew::runner::prompt::load_agent_env(&hub.dir, &crewmate.agent);
+    let blocked = match pick(hub, &crewmate, &env, &[]).await {
+        Picked::Refuse(NOT_INSTALLED, _) => Some("not_installed"),
+        Picked::Refuse(NEEDS_SIGNIN, _) => Some("needs_signin"),
+        _ => None,
+    };
+    Ok(serde_json::json!({"engines": [], "blocked": blocked}))
+}
+
 /// Whether a failed turn's coded error is the account's: its plan is used up, it cannot pay, or its sign-in is refused. Any
 /// other failure (a model that does not exist, a rate limit that passes) says nothing of the account.
 pub(crate) fn is_account_failure(code: Option<&str>) -> bool {

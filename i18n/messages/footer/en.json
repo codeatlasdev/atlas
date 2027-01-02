@@ -1,11 +1,17 @@
 {
+	"footer_app": "The app",
+	"footer_ask": "Where to now?",
 	"footer_code_signing": "Code signing policy",
-	"footer_config_reference": "atlas.yaml reference",
-	"footer_desktop": "Desktop",
-	"footer_elsewhere": "Elsewhere",
+	"footer_computer": "On your computer",
+	"footer_download_hint": "Free, for {platforms}",
+	"footer_faq": "Common questions",
 	"footer_license": "Open source · MIT or Apache-2.0",
+	"footer_phone": "On your phone",
 	"footer_privacy": "Privacy policy",
-	"footer_product": "Product",
-	"footer_releases": "Releases",
-	"footer_troubleshooting": "Troubleshooting"
+	"footer_privacy_link": "Privacy",
+	"footer_server": "On a server",
+	"footer_signing_link": "Code signing",
+	"footer_terminal": "In the terminal",
+	"footer_troubleshooting": "Troubleshooting",
+	"footer_version": "Newest version: {version}"
 }

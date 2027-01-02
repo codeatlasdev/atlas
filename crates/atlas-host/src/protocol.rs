@@ -484,6 +484,9 @@ pub enum HostCmd {
         dismiss: bool,
     },
     PtyList {},
+    /// What hostd keeps running, terminals and chat engines, with their memory and processor: `{running: [{kind:
+    /// terminal|chat, id, cwd, project, state, mem?, cpu?, started_ms?, can_suspend, ...}]}`.
+    RunningList {},
     PtyInfo {
         pty: String,
     },

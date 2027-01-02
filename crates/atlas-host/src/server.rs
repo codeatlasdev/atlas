@@ -1940,6 +1940,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 .map_err(|e| e.to_string())
         }
         HostCmd::PtyClose { pty, hold_ms } => crate::close::hold(hub, &pty, hold_ms),
+        HostCmd::RunningList {} => crate::running::list(hub).await,
         HostCmd::PtyList {} => {
             let mut all: Vec<_> = hub.sessions.lock().values().cloned().collect();
             all.sort_by_key(|s| s.meta.created_at);

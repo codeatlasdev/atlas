@@ -10,7 +10,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { folders } from "./folders.svelte.ts";
 
-	let { root, item }: { root: string; item: string } = $props();
+	let { root, item, name }: { root: string; item: string; name?: string | undefined } = $props();
 
 	const here = $derived(folders.holding(root, item));
 </script>
@@ -29,7 +29,7 @@
 			{/if}
 		{/each}
 		{#if here}
-			<DropdownMenuItem onclick={() => void folders.put(root, item, null)}>
+			<DropdownMenuItem onclick={() => void folders.put(root, item, null, name)}>
 				{#snippet icon()}<FolderMinus size={14} />{/snippet}
 				{m.folders_move_out()}
 			</DropdownMenuItem>

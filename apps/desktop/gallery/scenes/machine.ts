@@ -12,6 +12,40 @@ export default scene({
 		machine_report: report,
 		machine_why: why,
 		hygiene_report: hygiene,
+		host_call: ({ cmd }: { cmd: string }) =>
+			cmd === "running_list"
+				? {
+						running: [
+							{
+								kind: "terminal",
+								id: "p1",
+								cwd: "/projects/shop",
+								project: "/projects/shop",
+								agent: undefined,
+								argv: ["/bin/zsh"],
+								title: "vite dev",
+								state: "running",
+								mem: 412_000_000,
+								cpu: 12,
+								started_ms: Date.now() - 7_200_000,
+								can_suspend: false,
+							},
+							{
+								kind: "chat",
+								id: "c1",
+								cwd: "/projects/shop",
+								project: "/projects/shop",
+								agent: "omp",
+								title: "Release notes for alpha.36",
+								state: "idle",
+								mem: 310_000_000,
+								cpu: 0,
+								started_ms: Date.now() - 900_000,
+								can_suspend: true,
+							},
+						],
+					}
+				: {},
 		cache_clear: { entries: 1, blobs: 1, bytes: 1024 },
 	},
 	setup: loadProjects,

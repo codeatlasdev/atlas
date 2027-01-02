@@ -2,14 +2,18 @@
 	/** The folders of the open project, each with the chats and crewmates a person put in it. */
 	import { Ellipsis } from "@lucide/svelte";
 	import RowMore from "#lib/components/RowMore.svelte";
-	import WorkItem from "#lib/components/sidebar/WorkItem.svelte";
 	import { twinNames } from "#lib/components/sidebar/work.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { heldBy } from "#lib/shell/side/held.ts";
+	import { insideOf } from "#lib/shell/side/inside.ts";
 	import type { OpenRow } from "#lib/stores/openAgents.ts";
+	import { chats as known } from "#lib/sessions/chats.svelte.ts";
+	import Entries from "#lib/sessions/Entries.svelte";
+	import { entriesOf } from "#lib/sessions/rows.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { dragItem, dropItem } from "./drag.ts";
 	import FolderMenu from "./FolderMenu.svelte";
@@ -20,9 +24,12 @@
 
 	const needle = $derived(filter.trim().toLocaleLowerCase());
 	const twins = $derived(twinNames(rows));
-	/** What is in a folder and is on screen now: a chat that is open, a crewmate that is there. */
+	/** What a folder shows: its chats, open or closed (a pinned one is above), and its crewmates that are there. */
 	function inside(f: Folder) {
-		const chats = rows.filter((r) => r.tab.conversation && f.items.includes(chatItem(r.tab.conversation)));
+		const listed = f.items.filter((i) => !folders.isPinned(root, i));
+		const chats = entriesOf(listed, rows, (c) => known.of(c)).filter(
+			(e) => !needle || "open" in e || (e.closed.title ?? "").toLocaleLowerCase().includes(needle),
+		);
 		const mates = crew.activeCrewmates.filter(
 			(e) =>
 				f.items.includes(crewItem(e.hostKey, e.crewmate.id)) &&
@@ -39,6 +46,8 @@
 			),
 	);
 	let over = $state<string | null>(null);
+	const held = (chats: ReturnType<typeof inside>["chats"], mates: ReturnType<typeof inside>["mates"]) =>
+		heldBy([...chats.map(insideOf.entry), ...mates.map((e) => insideOf.crewmate(e.hostKey, e.crewmate, on))]);
 
 	const onPage = $derived(ws.view === "crew" && crewView.value === "chat" && crewNav.panel === null);
 	const on = (hostKey: string, id: string) =>
@@ -63,6 +72,7 @@
 			icon={f.icon}
 			{open}
 			count={chats.length + mates.length}
+			held={open ? undefined : held(chats, mates)}
 			ontoggle={() => void folders.toggle(root, f)}
 		>
 			{#snippet menu()}
@@ -74,7 +84,7 @@
 		</FolderRow>
 		{#if open}
 			<div class="inside">
-				{#each chats as a (a.tab.id)}<WorkItem {a} twin={twins.has(a.name)} {root} />{/each}
+				<Entries entries={chats} {twins} {root} />
 				<div class="mates">
 					{#each mates as { hostKey, crewmate } (crewItem(hostKey, crewmate.id))}
 						<div role="presentation" draggable="true" ondragstart={dragItem(crewItem(hostKey, crewmate.id))}>

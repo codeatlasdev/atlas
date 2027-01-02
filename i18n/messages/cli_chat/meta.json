@@ -63,6 +63,7 @@
 	"cli_chat_stop_about": "Short description of `atlas chat stop` in `--help`.",
 	"cli_chat_stop_arg_conversation": "Help line of the `conversation` argument of `atlas chat stop`.",
 	"cli_chat_stop_arg_dry_run": "Help line of the `dry_run` argument of `atlas chat stop`.",
+	"cli_chat_stop_arg_end": "Help line of the `end` argument of `atlas chat stop`.",
 	"cli_chat_switch_about": "Short description of `atlas chat switch` in `--help`.",
 	"cli_chat_switch_arg_agent": "Help line of the `agent` argument of `atlas chat switch`.",
 	"cli_chat_switch_arg_conversation": "Help line of the `conversation` argument of `atlas chat switch`.",

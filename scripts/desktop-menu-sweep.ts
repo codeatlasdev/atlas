@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { foreignRemotes } from "./lib/remotes.ts";
+import { afterLeaving, type Left, pageLine } from "./lib/page-log.ts";
 
 const arg = (name: string) => {
 	const i = process.argv.indexOf(name);
@@ -565,11 +566,17 @@ async function stalled(): Promise<never> {
 	process.exit(1);
 }
 
+/** The pages the sweep itself reloaded. */
+const left: Left[] = [];
+
 /** A fresh page with the sweep's side installed. The app restores its screen from disk, so this is cheap. */
 async function fresh() {
 	// The mark tells the old page from the new one, also when a control had already reloaded it by itself.
-	await page(
-		`window.__stale = true; setTimeout(() => location.reload(), 0); return true`,
+	left.push(
+		await page<Left>(
+			`window.__stale = true; setTimeout(() => location.reload(), 0);
+			return { page: Math.round(performance.timeOrigin), age: Math.floor(performance.now()) }`,
+		),
 	);
 	for (let i = 0; ; i++) {
 		await Bun.sleep(SETTLE_MS);
@@ -652,10 +659,10 @@ async function open(setup: string) {
 
 /** An error of the log with the page it came from in words: this one, or one a reload has already replaced (#1557). */
 async function ofPage(message: string) {
-	const [, id, age, text] = /^\[page (\d+) \+(\d+)ms\] (.*)/.exec(message) ?? [];
-	if (!id) return message.slice(0, 200);
+	const line = pageLine(message);
+	if (!line) return message.slice(0, 200);
 	const now = await page<number>("return Math.round(performance.timeOrigin)");
-	return `${text.slice(0, 200)} (${Number(id) === now ? "this page" : "an EARLIER page"}, ${age} ms after it opened)`;
+	return `${line.text.slice(0, 200)} (${line.page === now ? "this page" : "an EARLIER page"}, ${line.age} ms after it opened)`;
 }
 
 /** The last page log line already judged. */
@@ -677,7 +684,7 @@ const row = async (
 		// An agent instance refuses to open apps and pickers: the control did ask for one, so it works.
 		if (line.includes("an agent instance"))
 			problems = problems.filter((p) => p !== "nothing happens");
-		else if (!line.includes("ResizeObserver loop"))
+		else if (!line.includes("ResizeObserver loop") && !afterLeaving(hit[2], left))
 			problems.push(`error: ${await ofPage(hit[2])}`);
 	}
 	const got = [...new Set(problems)].join("; ");

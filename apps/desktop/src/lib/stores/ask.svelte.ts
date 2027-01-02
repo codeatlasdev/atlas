@@ -13,6 +13,8 @@ interface AskRequest {
 	confirmLabel: string;
 	/** What "no" is called when it is a choice of its own. */
 	cancelLabel?: string;
+	/** A third answer, between "no" and "yes". */
+	otherLabel?: string;
 	destructive: boolean;
 	resolve: (v: string | boolean | null) => void;
 }
@@ -39,6 +41,14 @@ export function confirmDialog(
 		cancelLabel: opts.cancelLabel,
 		destructive: opts.destructive ?? false,
 	});
+}
+
+/** A question with a third way: `true` yes, `"other"` the third, `false` no. */
+export function choiceDialog(
+	title: string,
+	opts: { description?: string; confirmLabel: string; cancelLabel?: string; otherLabel: string },
+): Promise<boolean | "other"> {
+	return open<boolean | "other">({ title, destructive: true, ...opts });
 }
 
 /** Text question; resolves to the trimmed text, or `null` when cancelled or left empty. */

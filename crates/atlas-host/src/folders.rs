@@ -77,6 +77,13 @@ pub enum Cmd {
         #[serde(default)]
         folder: Option<String>,
     },
+    /// Pin `item` of `project` (shown first, also while closed), or take the pin away. `project_folder_list` replies
+    /// them as `pins`.
+    ProjectFolderPin {
+        project: PathBuf,
+        item: String,
+        pinned: bool,
+    },
     /// Delete a folder; what is in it goes back to the list. Replies `{folder, position}`, which `restore` takes.
     ProjectFolderDelete {
         /// Which one.
@@ -105,10 +112,19 @@ pub struct Folder {
     pub items: Vec<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct Pin {
+    project: PathBuf,
+    item: String,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Book {
     #[serde(default)]
     folders: Vec<Folder>,
+    /// In the order they were pinned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pins: Vec<Pin>,
 }
 
 fn fail(code: &'static str, args: Value, why: impl Into<String>) -> Failure {
@@ -292,6 +308,47 @@ fn create(
     Ok(wire(&book.folders[at]))
 }
 
+/// `ProjectFolderList`
+fn list(book: &Book, project: Option<PathBuf>) -> Result<Value, Failure> {
+    let project = project.map(|p| project_of(&p));
+    let of = |of: &PathBuf| project.as_ref().is_none_or(|p| of == p);
+    let folders: Vec<Value> = book
+        .folders
+        .iter()
+        .filter(|f| of(&f.project))
+        .map(wire)
+        .collect();
+    let pins: Vec<&str> = book
+        .pins
+        .iter()
+        .filter(|p| of(&p.project))
+        .map(|p| p.item.as_str())
+        .collect();
+    Ok(json!({ "folders": folders, "pins": pins }))
+}
+
+/// `ProjectFolderPin`
+fn pin(book: &mut Book, project: &Path, item: &str, pinned: bool) -> Result<Value, Failure> {
+    check_item(item)?;
+    let had = book.pins.iter().any(|p| p.item == item);
+    if !pinned {
+        book.pins.retain(|p| p.item != item);
+    } else if !had {
+        if book.pins.len() >= ITEMS_MAX {
+            return Err(fail(
+                LIMIT,
+                json!({"max": ITEMS_MAX}),
+                format!("{ITEMS_MAX} things are pinned already: unpin one"),
+            ));
+        }
+        book.pins.push(Pin {
+            project: project_of(project),
+            item: item.to_string(),
+        });
+    }
+    Ok(json!({"item": item, "pinned": pinned}))
+}
+
 pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure> {
     if origin.starts_with("crewmate:") {
         return Err(fail(
@@ -301,14 +358,7 @@ pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure
         ));
     }
     if let Cmd::ProjectFolderList { project } = cmd {
-        let project = project.map(|p| project_of(&p));
-        let folders: Vec<Value> = load(hub)?
-            .folders
-            .iter()
-            .filter(|f| project.as_ref().is_none_or(|p| &f.project == p))
-            .map(wire)
-            .collect();
-        return Ok(json!({ "folders": folders }));
+        return list(&load(hub)?, project);
     }
     // Read, change, write: one at a time.
     let _writing = hub.folders.lock();
@@ -357,6 +407,11 @@ pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure
             put_in(&mut book, at, std::slice::from_ref(&item))?;
             json!({"item": item, "folder": at.map(|at| book.folders[at].id.clone())})
         }
+        Cmd::ProjectFolderPin {
+            project,
+            item,
+            pinned,
+        } => pin(&mut book, &project, &item, pinned)?,
         Cmd::ProjectFolderDelete { id } => {
             let at = find(&book, &id)?;
             let folder = book.folders.remove(at);
@@ -475,6 +530,39 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_pin_is_kept_once_across_restarts_and_taken_away() {
+        let rig = Rig::new();
+        let project = rig.dir.path().join("work");
+        let pin = |rig: &Rig, item: &str, pinned: bool| {
+            rig.call(
+                "project_folder_pin",
+                json!({"project": project, "item": item, "pinned": pinned}),
+            )
+        };
+        pin(&rig, "chat:a", true).unwrap();
+        pin(&rig, "chat:b", true).unwrap();
+        pin(&rig, "chat:a", true).unwrap();
+        assert_eq!(pin(&rig, "file:/etc", true).unwrap_err(), BAD_ITEM);
+        let pins = |rig: &Rig| {
+            rig.call("project_folder_list", json!({"project": project}))
+                .unwrap()["pins"]
+                .clone()
+        };
+        assert_eq!(pins(&rig), json!(["chat:a", "chat:b"]));
+        let Rig { dir, hub } = rig;
+        drop(hub);
+        let hub = Hub::scratch(&dir.path().join("hostd")).unwrap();
+        let rig = Rig { dir, hub };
+        assert_eq!(pins(&rig), json!(["chat:a", "chat:b"]));
+        rig.call(
+            "project_folder_pin",
+            json!({"project": project, "item": "chat:a", "pinned": false}),
+        )
+        .unwrap();
+        assert_eq!(pins(&rig), json!(["chat:b"]));
     }
 
     #[tokio::test]

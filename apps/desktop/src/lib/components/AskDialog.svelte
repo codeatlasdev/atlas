@@ -42,6 +42,9 @@
 	{/if}
 	{#snippet actions()}
 		<Button variant="ghost" onclick={cancel}>{req?.cancelLabel ?? m.common_action_cancel()}</Button>
+		{#if req?.otherLabel}
+			<Button variant="outlined" onclick={() => close("other")}>{req.otherLabel}</Button>
+		{/if}
 		<Button variant={req?.destructive ? "destructive" : "filled"} onclick={answer}>
 			{req?.confirmLabel ?? m.workbench_ask_confirm()}
 		</Button>

@@ -140,6 +140,8 @@ export interface Doc {
 	bottomGroup: Record<string, string>;
 	/** Recently closed tabs, newest last (⌘⇧T). */
 	closed: Record<string, ClosedTab[]>;
+	/** Terminals whose tab was closed and whose program was kept running: the sidebar opens them again. */
+	detached: Tab[];
 	/** Worktrees that left the registry, kept for Undo. */
 	gone: Record<string, GoneWorktree>;
 }
@@ -161,6 +163,7 @@ export function emptyDoc(): Doc {
 		urlHistory: {},
 		bottomGroup: {},
 		closed: {},
+		detached: [],
 		gone: {},
 	};
 }

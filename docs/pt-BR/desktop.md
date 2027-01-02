@@ -2,7 +2,7 @@
 title: "App desktop"
 description: "Atlas Desktop: spaces, worktrees, agentes, revisão, navegador embutido, hosts SSH e atalhos."
 source: desktop.md
-source_sha: "7f844ce0eab3bd37077efc7cb1cc4ababd23eeab"
+source_sha: "d4d4034050e1241a6938334e48c71232ef399db0"
 translation: machine
 ---
 
@@ -244,6 +244,8 @@ Barra lateral: glifo = estado do agente (spinner trabalhando, `?` esperando por 
 
 Uma pessoa pode organizar as conversas e os crewmates de um projeto em **pastas** com nome na barra lateral. Crie uma pelo **+** do projeto (**Nova pasta…**) ou pelo menu de uma conversa ou crewmate (**Mover para pasta**), ou arraste a linha até ela. O menu da pasta renomeia, dá cor ou desenho, sobe, desce e exclui; o que estava nela volta para a lista, e **Desfazer** traz a pasta de volta. Cada coisa fica em no máximo uma pasta, e a pasta não muda nada do que está nela.
 
+Uma conversa numa pasta continua nela quando a aba fecha: a linha diz **fechada** (ou que ainda trabalha, que espera por você, ou que a engine está ligada), e um clique abre de novo a mesma sessão. **Fixar** (menu da linha, paleta de comandos, ⌥⌘P) mostra a conversa primeiro, aberta ou fechada, também depois de reiniciar. Uma linha só sai quando você a tira (**Tirar da lista**, ou **Mover para pasta** → fora), com **Desfazer**. Uma pasta, seção ou faixa de projetos fechada marca que a conversa na tela está dentro dela, e mostra quando algo ali espera por você, falhou ou trabalha.
+
 Quem guarda as pastas é o hostd (`<hostd dir>/folders.json`), então o `atlas folder` ([CLI](cli.md#atlas-folder)) vê as mesmas. Os grupos de um servidor de crew aparecem como essas mesmas pastas, com o nome do servidor: as regras deles continuam no servidor.
 
 ### Canais
@@ -410,6 +412,10 @@ As configurações têm treze seções em três grupos (doze fora do macOS, onde
 **Campos.** Todo campo de texto, busca e área de texto tem a mesma borda nos quatro lados, um só estilo de foco e um só de erro. Em repouso, ele é um preenchimento suave com um fio de borda; as bordas de foco e de erro mantêm contraste de pelo menos 3:1 em qualquer tema, inclusive os importados, e todas as bordas fazem isso quando o sistema pede mais contraste. Os botões usam o mesmo canto e a mesma altura.
 
 ## Fechar sem perder trabalho
+
+**Uma conversa é uma conversa; um terminal é um programa.** Fechar a aba de uma conversa fecha só a visão: o turno continua, a linha fica à vista enquanto trabalha, e a engine para sozinha depois de dez minutos quieta (**Encerrar sessão** para agora). Fechar a aba de um terminal encerra o programa depois dos 30 segundos do **Desfazer**, a menos que você escolha **Fechar e manter rodando** (menu da linha, ou a pergunta abaixo): a linha fica e abre o mesmo terminal de novo.
+
+A gaveta **Máquina** lista em **Mantido rodando** todo terminal e engine de conversa do host de terminais, com projeto, estado, memória, CPU e idade, para abrir, suspender (uma conversa em repouso: nada se perde) ou encerrar. `atlas machine sessions` é a mesma lista.
 
 Fechar ou reiniciar um terminal, fechar um grupo de abas, remover um worktree ou um projeto, levar um agente para o chat e parar um terminal em Pressão de memória dizem antes o que seria encerrado: um programa em primeiro plano, um agente trabalhando ou esperando, os ajudantes dele e os comandos que ficaram rodando, mesmo com a resposta já terminada. Quando o Atlas não consegue saber, ele pergunta. Manter tudo é a primeira resposta.
 

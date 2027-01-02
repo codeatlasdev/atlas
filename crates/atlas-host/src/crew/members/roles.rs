@@ -175,6 +175,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         C::Info {} // Looking.
         | C::AtlasUpdateCheck {}
         | C::PtyList {}
+        | C::RunningList {}
         | C::PtyInfo { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}

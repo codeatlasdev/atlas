@@ -10,3 +10,4 @@ class Now {
 }
 export const now = new Now();
 export const wordsOf = (id: string): string[] => doingWords(now.doing.get(id));
+export const doingIn = (id: string) => now.doing.get(id);

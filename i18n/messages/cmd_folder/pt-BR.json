@@ -10,7 +10,10 @@
 	"cmd_folder_name_taken": "Já existe uma pasta chamada {name}.",
 	"cmd_folder_no_project": "{path} não é uma pasta deste computador.",
 	"cmd_folder_none": "Não há pastas neste projeto.",
+	"cmd_folder_pinned": "{item} fixado",
+	"cmd_folder_pins": "Fixados",
 	"cmd_folder_renamed": "A pasta agora se chama {name}.",
 	"cmd_folder_unknown": "Não existe a pasta {folder}. Veja as que há com: atlas folder list",
+	"cmd_folder_unpinned": "{item} desafixado",
 	"cmd_folder_unreadable": "Não foi possível ler as pastas em {path}. Nada foi alterado."
 }

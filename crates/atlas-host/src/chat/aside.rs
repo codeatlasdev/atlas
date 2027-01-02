@@ -168,6 +168,14 @@ impl Inner {
         self.record.running.is_some() || self.asking()
     }
 
+    /// An engine nothing needs now: ending it loses nothing.
+    pub(super) fn resting(&self) -> bool {
+        self.record.running.is_none()
+            && !self.asking()
+            && self.asks.is_empty()
+            && self.background.is_empty()
+    }
+
     /// Give the engine the first one that waits, unless it has one.
     pub(super) fn next_aside(&mut self, cx: &Cx<'_>, out: &mut Outs) {
         while !self.asking()

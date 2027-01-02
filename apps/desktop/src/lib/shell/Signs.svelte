@@ -4,7 +4,7 @@
 	with a shape of its own.
 -->
 <script lang="ts" module>
-	export { wordsOf } from "./doing.svelte.ts";
+	export { doingIn, wordsOf } from "./doing.svelte.ts";
 </script>
 
 <script lang="ts">

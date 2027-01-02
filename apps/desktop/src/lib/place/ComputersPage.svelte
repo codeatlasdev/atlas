@@ -12,6 +12,7 @@
 	import ServerConnect from "#lib/place/ServerConnect.svelte";
 	import Grow from "#lib/place/Grow.svelte";
 	import MyComputers, { page as mine } from "#lib/place/MyComputers.svelte";
+	import PendingSetup from "#lib/crew/onboarding/PendingSetup.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
@@ -68,6 +69,7 @@
 	</ViewHeader>
 	<div class="body">
 		<div class="column">
+			<PendingSetup />
 			<!-- The servers stand between the list and what is read later, which would push them down. -->
 			<MyComputers>
 				{#snippet children(onuse, onforget)}

@@ -625,6 +625,28 @@ export function issueUrl(r: ErrorReport): string {
 	);
 }
 
+/**
+ * The same form for a problem nothing crashed on ("Report a problem" in Help): the person writes what happened, and
+ * only the version, the system and the channel are filled in.
+ */
+export function problemUrl(r: ErrorReport): string {
+	const d = r.context?.diagnostics;
+	const version = r.version ?? d?.versions.app;
+	const os = d?.os || r.context?.os;
+	const channel = d?.install.channel ?? "";
+	const fields: Record<string, string> = {
+		template: "bug_report.yml",
+		labels: "type: bug",
+		surface: "Atlas Desktop",
+		...(version ? { version: `atlas ${version}` } : {}),
+		...(os ? { os } : {}),
+		...(FORM_CHANNELS.includes(channel) ? { channel } : {}),
+	};
+	return `${REPO_URL}/issues/new?${Object.entries(fields)
+		.map(([k, v]) => `${k}=${queryValue(v)}`)
+		.join("&")}`;
+}
+
 const PROMPT_CAP = 9000;
 const REPO = "codeatlasdev/atlas";
 

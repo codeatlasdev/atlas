@@ -65,11 +65,11 @@
 			if (!answered) return;
 			firstRunChecked = true;
 			// Somebody who is already making or setting something up is not walked through it first.
-			if (crewNav.panel) return;
+			if (crewNav.panel || crewOnboarding.open || crewOnboarding.flow || crewOnboarding.draft.server) return;
 			// The tour sets a server up: with none, this computer hosts the crewmate and nothing has to be set up.
 			const hasServer = crew.servers.some((h) => h.key !== "");
 			if (typeof localStorage !== "undefined" && !localStorage.getItem(SEEN_KEY) && hasServer && none)
-				crewOnboarding.open = true;
+				crewOnboarding.openAt("intro");
 		});
 	});
 

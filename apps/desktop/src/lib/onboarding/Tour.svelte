@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Kbd } from "@codeatlasdev/ui";
+	import { Button, Dialog, Kbd } from "@codeatlasdev/ui";
 	import { onMount, tick } from "svelte";
 	import { crumbs } from "#lib/errors/breadcrumbs.ts";
 	import { bindingLabels, liveShortcut } from "#lib/keymap.svelte.ts";
@@ -42,7 +42,7 @@
 
 	function measure() {
 		view = { w: window.innerWidth, h: window.innerHeight };
-		const current = step?.id;
+		const current = step?.id ?? onboarding.tourFrom ?? undefined;
 		const next = visibleSteps(TOUR_STEPS, usable);
 		steps = next;
 		// Nothing left to spotlight (no project selected, the screen changed under the tour): an invisible tour would still
@@ -55,7 +55,10 @@
 	}
 
 	async function go(i: number | null) {
-		if (i === null) return void onboarding.endTour();
+		if (i === null) {
+			onboarding.tourFrom = null;
+			return void onboarding.endTour();
+		}
 		index = i;
 		anchor(steps[i].anchor)?.scrollIntoView({ block: "nearest", inline: "nearest" });
 		await tick();
@@ -66,7 +69,11 @@
 	const did = (what: string) => crumbs.add(`tour: ${what}${step ? ` at ${step.id}` : ""}`);
 	const next = () => (did("next"), go(nextIndex(index, steps.length)));
 	const back = () => (did("back"), go(prevIndex(index)));
-	const skip = () => (did("skip"), void onboarding.endTour());
+	const skip = () => {
+		did("skip");
+		onboarding.tourFrom = step?.id ?? null;
+		void onboarding.endTour();
+	};
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -135,13 +142,15 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 {#if step && box && pos}
-	<div
-		class="tour"
-		data-native-cover
-		role="dialog"
-		aria-modal="true"
-		aria-label={m.onboarding_help_settings_tour_label()}
+	<!-- A kit dialog: the top layer, so cards, toasts and the rail are under the scrim and cannot be pressed (#1541). -->
+	<Dialog
+		open
+		chromeless
+		size="full"
+		class="tour-layer"
+		title={m.onboarding_help_settings_tour_label()}
 		data-testid="tour"
+		onOpenChange={(o) => !o && skip()}
 	>
 		<!-- Clicks outside the spotlight are swallowed so the tour can't be left half-done by accident. -->
 		<button class="scrim" tabindex="-1" aria-label={m.onboarding_tour_skip_tour()} onclick={skip}></button>
@@ -183,14 +192,24 @@
 				</Button>
 			</div>
 		</div>
-	</div>
+	</Dialog>
 {/if}
 
 <style>
-	.tour {
-		position: fixed;
-		inset: 0;
-		z-index: 85;
+	/* Only the spotlight darkens: the dialog around it draws nothing. */
+	:global(dialog.ca-dialog.tour-layer) {
+		background: transparent;
+		box-shadow: none;
+		animation: none;
+		padding: 0;
+		border: 0;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	:global(dialog.ca-dialog.tour-layer::backdrop) {
+		background: transparent;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
 	}
 	.scrim {
 		position: absolute;

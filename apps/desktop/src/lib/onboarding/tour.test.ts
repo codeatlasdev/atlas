@@ -10,7 +10,7 @@ import { until } from "../../../test/until.ts";
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
-await (await import("../../../test/uiKit.ts")).useRealKit("Kbd", "Button");
+await (await import("../../../test/uiKit.ts")).useRealKit("Kbd", "Button", "Dialog");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Tour } = await import("../../../test/TourHostHarness.svelte");
 const { onboarding } = await import("./state.svelte.ts");
@@ -55,10 +55,10 @@ const open = async () => {
 	await tick();
 	flushSync();
 };
-const card = () => target.querySelector('[data-testid="tour"]');
-const stepText = () => target.querySelector('[data-testid="tour-step"]')?.textContent.trim();
+const card = () => document.querySelector('[data-testid="tour"]');
+const stepText = () => document.querySelector('[data-testid="tour-step"]')?.textContent.trim();
 const click = async (id) => (
-	target.querySelector(`[data-testid="${id}"]`).click(),
+	document.querySelector(`[data-testid="${id}"]`).click(),
 	await tick(),
 	flushSync()
 );
@@ -90,7 +90,7 @@ for (const how of ["Skip button", "Escape", "click outside"]) {
 		expect(card()).not.toBeNull();
 		if (how === "Skip button") await click("tour-skip");
 		else if (how === "Escape") key("Escape");
-		else target.querySelector(".scrim").click();
+		else document.querySelector(".scrim").click();
 		await tick();
 		expect(onboarding.tourOpen).toBe(false);
 		expect(onboarding.state.toured).toBe(true);
@@ -124,4 +124,17 @@ test("when every anchor goes away mid-tour the tour ends instead of staying invi
 	await until(() => !card(), "the tour card is gone");
 	expect(onboarding.tourOpen).toBe(false);
 	for (const k of ["Enter", "ArrowRight", "ArrowLeft"]) expect(key(k).defaultPrevented).toBe(false);
+});
+
+test("a tour left with Skip starts again at the step it was left on", async () => {
+	anchor("sidebar");
+	anchor("palette");
+	await open();
+	await click("tour-next");
+	await click("tour-skip");
+	onboarding.tourOpen = true;
+	flushSync();
+	await tick();
+	flushSync();
+	expect(stepText()).toBe("2 of 2");
 });

@@ -14,6 +14,8 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { crewOnboarding, SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
+import { pendingSetup } from "./pending.ts";
+import { primaryFor, type Primary } from "./primary.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 import { openSigninPty, watchSigninPty, writeSigninLine } from "./signinPty.ts";
@@ -29,7 +31,6 @@ import { crewServerTarget, isCrewServerKey, parseSSHTarget } from "#lib/crew/ssh
 import { AGENT_AUTH_TYPE, applyAgentApiKey } from "#lib/crew/remoteAgent.ts";
 import type { SshHost } from "#lib/crew/sshHosts.ts";
 import {
-	engineStatusLabel,
 	phaseFromCheck,
 	pickReadyEngine,
 	statusAfterInstall,
@@ -61,9 +62,6 @@ import { m } from "#lib/i18n/m.ts";
 /** How the form signs in to the server: the SSH key of this computer, or the account password (once, to add the key). */
 export type SignInMethod = "key" | "password";
 
-/** The footer's primary button (see `Onboarding.primary`). */
-export type Primary = { label: string; run: () => void; busy: boolean; disabled: boolean; reason: string };
-
 type InstallLineEvent = { line: string; is_err: boolean };
 
 export class Onboarding {
@@ -75,7 +73,12 @@ export class Onboarding {
 	readonly hasHost = $derived(crew.servers.some((h) => h.key !== ""));
 	readonly isInfoStep = $derived(infoStepIndex(this.step) >= 0);
 	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
-	mode = $state<"ssh" | "join">("ssh");
+	get mode(): "ssh" | "join" {
+		return crewOnboarding.draft.mode;
+	}
+	set mode(mode: "ssh" | "join") {
+		crewOnboarding.keep({ mode });
+	}
 	readonly progress = $derived(
 		stepProgress({ step: this.step, hasHost: this.hasHost, joining: this.mode === "join" }),
 	);
@@ -93,17 +96,17 @@ export class Onboarding {
 		this.finish();
 	});
 	get sshTarget(): string {
-		return crewOnboarding.address;
+		return crewOnboarding.draft.address;
 	}
 	set sshTarget(address: string) {
-		crewOnboarding.address = address;
+		crewOnboarding.keep({ address });
 	}
 	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
 	get portText(): string {
-		return crewOnboarding.port;
+		return crewOnboarding.draft.port;
 	}
 	set portText(port: string) {
-		crewOnboarding.port = port;
+		crewOnboarding.keep({ port });
 	}
 	/** The port the form means: 22 for a blank field, NaN for one that is not a port (see `portInvalid`). */
 	get sshPort(): number {
@@ -117,7 +120,12 @@ export class Onboarding {
 	}
 	readonly portInvalid = $derived(Number.isNaN(this.sshPort));
 	/** Opt-in: also install the capture browsers (`atlas crew install --browsers`). Off for a first install. */
-	browsers = $state(false);
+	get browsers(): boolean {
+		return crewOnboarding.draft.browsers;
+	}
+	set browsers(browsers: boolean) {
+		crewOnboarding.keep({ browsers });
+	}
 	/** The user's `~/.ssh/config` servers, for the picker above the address field. */
 	sshHosts = $state<SshHost[]>([]);
 	install = $state<InstallProgress>(initialInstallProgress());
@@ -133,7 +141,14 @@ export class Onboarding {
 	 */
 	browsersFailure = $state<string | null>(null);
 	/** Host key of the crew server launched in this onboarding; the first crewmate is created there. */
-	launchedNow = $state("");
+	private launched = $state("");
+	get launchedNow(): string {
+		return this.launched;
+	}
+	set launchedNow(key: string) {
+		this.launched = key;
+		crewOnboarding.keep({ server: key });
+	}
 	fieldShake = $state(false);
 	/** Sign in with the key (the default when there is one) or, once, with the account password. */
 	method = $state<SignInMethod>("key");
@@ -141,7 +156,12 @@ export class Onboarding {
 	/** The account password of the SSH user: held while the form is open, sent once, never stored. */
 	sshPassword = $state("");
 	/** The private key file the user picked; "" lets ssh find it (`~/.ssh/config`, the default names). */
-	identity = $state("");
+	get identity(): string {
+		return crewOnboarding.draft.identity;
+	}
+	set identity(identity: string) {
+		crewOnboarding.keep({ identity });
+	}
 	/** The key ssh will sign in with for the address typed, or null when there is none. */
 	key = $state<KeyLookup["key"]>(null);
 	readonly hasKey = $derived(this.key !== null);
@@ -182,78 +202,8 @@ export class Onboarding {
 			(this.method === "key" ? this.key !== null : this.sshPassword !== ""),
 	);
 
-	/**
-	 * The ONE primary action of the footer, for whatever step and state the flow is in. The footer never moves: only
-	 * this label, its busy spinner and `disabled` change, and `reason` is what the content says when it is disabled.
-	 */
-	readonly primary = $derived.by((): Primary => {
-		const go = (label: string, run: () => void, extra: Partial<Primary> = {}): Primary => ({
-			label,
-			run,
-			busy: false,
-			disabled: false,
-			reason: "",
-			...extra,
-		});
-		switch (this.step) {
-			case "connect":
-				if (this.mode === "join")
-					return go(
-						this.join.busy ? m.crew_join_primary_busy() : m.crew_join_primary(),
-						() => void this.join.submit(),
-						{ busy: this.join.busy, disabled: !this.join.canSubmit, reason: this.join.reason },
-					);
-				if (this.installDone && this.browsersFailure !== null)
-					return go(m.common_action_continue(), this.advance);
-				if (this.needsSudo) {
-					return go(
-						this.installRunning ? m.crew_onboarding_primary_installing() : m.common_action_continue(),
-						() => void this.launchServer(this.sudoPassword),
-						{
-							busy: this.installRunning,
-							disabled: this.installRunning || !this.sudoPassword,
-						},
-					);
-				}
-				return go(
-					this.installRunning
-						? this.install.done.has("done")
-							? m.crew_onboarding_connecting()
-							: m.crew_onboarding_primary_installing()
-						: m.crew_onboarding_primary_add_crew_server(),
-					() => void this.launchServer(),
-					{
-						busy: this.installRunning,
-						disabled: !this.canSubmit,
-					},
-				);
-			case "engine":
-				if (this.signinActive)
-					return go(m.crew_onboarding_primary_back_to_engines(), () => this.closeSignin());
-				if (this.readyEngine) return go(m.common_action_continue(), () => this.continueWithReadyEngine());
-				return go(m.common_action_continue(), () => {}, {
-					busy: this.installingAny,
-					disabled: true,
-					reason: m.crew_onboarding_primary_pick_engine_reason(),
-				});
-			case "ready":
-				return go(m.crew_recruit_onboarding_primary(), () => this.openChat(), {
-					disabled: !this.engineReady,
-					reason: this.engineReady
-						? ""
-						: this.selectedEngine
-							? m.crew_onboarding_primary_engine_not_ready({
-									engine: this.selectedEngine,
-									status: this.engineStatus[this.selectedEngine]
-										? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
-										: m.crew_onboarding_primary_not_checked(),
-								})
-							: m.crew_onboarding_primary_pick_engine_back(),
-				});
-			default:
-				return go(m.common_action_continue(), this.advance);
-		}
-	});
+	/** The ONE primary action of the setup's footer, for the step and state it is in. */
+	readonly primary = $derived.by((): Primary => primaryFor(this));
 
 	// ─── engine step ──────────────────────────────────────────────────────────
 	engineStatus = $state<Record<string, EngineStatus>>({});
@@ -292,11 +242,10 @@ export class Onboarding {
 	/** The pause that lets a picked engine card show as selected before the step moves on. */
 	private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(
-		private readonly ondone: () => void,
-		start: OnboardingStep = INITIAL_STEP,
-	) {
+	constructor(start: OnboardingStep = INITIAL_STEP) {
 		this.step = start;
+		// A server added before the app was closed still waits for its engine.
+		this.launched = crewOnboarding.draft.server;
 	}
 
 	// ─── navigation ───────────────────────────────────────────────────────────
@@ -323,25 +272,47 @@ export class Onboarding {
 		if (prev) this.step = prev;
 	};
 
-	/** The overlay is gone (finished, skipped, replaced): nothing it started stays running. */
+	/** The flow is over: nothing it started on screen stays running. */
 	dispose() {
 		this.clearHold();
 		this.endSignin();
 	}
 
-	finish = () => {
-		this.dispose();
+	/**
+	 * It went off screen: the pause and the sign-in terminal (which needs the person) end and the passwords are
+	 * forgotten. An install goes on, and everything else is there on the way back.
+	 */
+	park() {
+		this.clearHold();
+		this.closeSignin();
+		this.sshPassword = "";
+		this.sudoPassword = "";
+	}
+
+	private seen() {
 		try {
 			localStorage.setItem(SEEN_KEY, "1");
 		} catch {
 			/* private browsing */
 		}
-		// The server is added: the next one starts blank.
-		if (this.launchedNow) {
-			this.sshTarget = "";
-			this.portText = "22";
-		}
-		this.ondone();
+	}
+
+	/** Skip, Cancel, Esc, "Continue in background": off screen, with nothing lost. */
+	leave = () => {
+		// Nothing is left to do on a server whose engine answers.
+		if (this.step === "ready" && this.engineReady) return this.finish();
+		this.seen();
+		this.park();
+		crewOnboarding.open = false;
+		// Nothing typed and nothing added: the next opening looks for the key and the servers again.
+		if (!pendingSetup()) crewOnboarding.flow = null;
+	};
+
+	/** Done: the server is ready (or joined), so the next setup starts blank. */
+	finish = () => {
+		this.seen();
+		this.dispose();
+		crewOnboarding.discard();
 	};
 
 	// ─── connect step ─────────────────────────────────────────────────────────

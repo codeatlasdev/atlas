@@ -12,7 +12,7 @@
 	let input = $state<HTMLInputElement>();
 	// Every bound command, the ones that need a focus or a browser tab included: the sheet lists keys, it runs nothing.
 	let groups = $derived(
-		onboarding.helpOpen
+		onboarding.shortcutsOpen
 			? [
 					...buildSheet(registeredCommands().filter(appliesHere), bindingLabels, query),
 					...surfaceSheet(query),
@@ -21,14 +21,14 @@
 	);
 
 	$effect(() => {
-		if (onboarding.helpOpen) {
+		if (onboarding.shortcutsOpen) {
 			query = "";
 			queueMicrotask(() => input?.focus());
 		}
 	});
 </script>
 
-<Dialog bind:open={onboarding.helpOpen} size="lg" title={m.onboarding_shortcuts_keyboard_shortcuts()}>
+<Dialog bind:open={onboarding.shortcutsOpen} size="lg" title={m.onboarding_shortcuts_keyboard_shortcuts()}>
 	<div class="sheet" data-testid="shortcuts-sheet">
 		<SearchField
 			bind:ref={() => input ?? null, (el) => (input = el ?? undefined)}

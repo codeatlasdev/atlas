@@ -57,7 +57,7 @@ afterEach(() => crew.dispose());
 let done: (() => void) | undefined;
 beforeEach(() => {
 	// What was typed stays for the next opening of the setup.
-	Object.assign(crewOnboarding, { address: "", port: "22" });
+	crewOnboarding.discard();
 	calls.length = 0;
 	lineHandler = undefined;
 	installLines = [];
@@ -84,7 +84,7 @@ function render(Component, props) {
 }
 
 async function connectStep() {
-	const ob = new Onboarding(() => {});
+	const ob = new Onboarding();
 	ob.step = "connect";
 	ob.checkSshKey();
 	ob.sshTarget = "ubuntu@srv";

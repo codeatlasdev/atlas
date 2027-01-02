@@ -1,5 +1,5 @@
 /**
- * Svelte action for a full-window modal layer rendered inside the app tree (the crew onboarding). Two things make the
+ * Svelte action for a full-window modal layer rendered inside the app tree (the picture and capture viewers). Two things make the
  * app behind it truly behind it: the node moves to `<body>` (out of the stacking contexts of the shell, whose rail and
  * title bar sit above any z-index of a descendant, which let "Board ⇧⌘C" and "Workspaces ⇧⌘B" show over the overlay),
  * and every other child of `<body>` becomes `inert` (no hover, no tooltip, no focus, no clicks, hidden from assistive
@@ -9,7 +9,7 @@
  * only then runs the teardown of the actions inside it, so a node that lives in `<body>` is never on that walk. Putting
  * it back "where Svelte finds it" is wrong: its old next sibling is gone by then, and `insertBefore` against a removed
  * node throws `NotFoundError` ("The object can not be found here.", #849), which replaced the whole app with the error
- * boundary when the crew setup was skipped.
+ * boundary when a screen that used it was closed.
  */
 export function modalOverlay(node: HTMLElement) {
 	document.body.append(node);

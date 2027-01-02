@@ -227,7 +227,14 @@ impl Claude {
                 })
                 .collect();
             self.options.list(menu::of_claude(&body["commands"]));
-            self.options.mode = body["current_permission_mode"].as_str().map(Into::into);
+            // Answered before a mode asked for at start: what it started with is not what the chat is in.
+            if !self
+                .setting
+                .values()
+                .any(|(what, _)| *what == Setting::Mode)
+            {
+                self.options.mode = body["current_permission_mode"].as_str().map(Into::into);
+            }
             let account = &body["account"];
             let none = |k: &str| account[k].as_str().is_none_or(|v| v == "none");
             if account.is_object() && none("tokenSource") && none("apiKeySource") {
@@ -820,5 +827,23 @@ fn joined(a: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         other => other.as_str().unwrap_or_default().into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `initialize` is answered before the mode asked for at start: its older mode was shown until the second answer.
+    #[test]
+    fn a_mode_asked_for_at_start_is_not_replaced_by_the_one_the_engine_started_with() {
+        let mut claude = Claude::new(PathBuf::from("/w"));
+        let mut out = Outs::new();
+        assert!(claude.set(Setting::Mode, MANUAL, &mut out).is_ok());
+        claude.hello(&mut out);
+        let started = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": "unanswered-by-set", "response": {"models": [], "current_permission_mode": "default"}}});
+        claude.line(&started, &mut out);
+        assert_ne!(claude.options().mode.as_deref(), Some("default"));
     }
 }

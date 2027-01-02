@@ -43,6 +43,24 @@ const HELP = `bun studio <command>
   films                                              list films
 `;
 
+async function assets(pos: string[]): Promise<void> {
+	const sub = pos[0] ?? "list";
+	if (sub === "import") {
+		const done = await importLegacy(pos[1] ?? process.env.FILM_WORK ?? "/tmp/atlas-film/work");
+		console.log(`imported ${done.length} assets`);
+	} else if (sub === "add") {
+		const [, key, file] = pos;
+		if (!key?.startsWith("rec:") || !file) throw new StudioError("assets add <rec:key> <file>", "a recording made elsewhere, e.g. bun run site:shots --takes");
+		await registerAsset(key, "recording", resolve(file), "bun run site:shots");
+		console.log(`✓ ${key}`);
+	} else if (sub === "verify") {
+		const bad = await verifyAssets();
+		for (const b of bad) console.error(`✗ ${b.key}: ${b.problem}`);
+		if (bad.length > 0) process.exit(1);
+		console.log(`✓ ${listAssets().length} assets verified`);
+	} else for (const a of listAssets()) console.log(`${a.key.padEnd(34)} ${a.sha256.slice(0, 12)}  ${(a.bytes / 1e6).toFixed(1).padStart(6)} MB  ${a.source}`);
+}
+
 async function main(argv: string[]): Promise<void> {
 	loadEnv();
 	process.env.HYPERFRAMES_NO_TELEMETRY = "1";
@@ -84,24 +102,8 @@ async function main(argv: string[]): Promise<void> {
 			console.log(`✓ ${await filmMusic(await loadFilm(pos[0] ?? ""), flags.force === true)}`);
 			return;
 		}
-		case "assets": {
-			const sub = pos[0] ?? "list";
-			if (sub === "import") {
-				const done = await importLegacy(pos[1] ?? process.env.FILM_WORK ?? "/tmp/atlas-film/work");
-				console.log(`imported ${done.length} assets`);
-			} else if (sub === "add") {
-				const [, key, file] = pos;
-				if (!key?.startsWith("rec:") || !file) throw new StudioError("assets add <rec:key> <file>", "a recording made elsewhere, e.g. bun run site:shots --takes");
-				await registerAsset(key, "recording", resolve(file), "bun run site:shots");
-				console.log(`✓ ${key}`);
-			} else if (sub === "verify") {
-				const bad = await verifyAssets();
-				for (const b of bad) console.error(`✗ ${b.key}: ${b.problem}`);
-				if (bad.length > 0) process.exit(1);
-				console.log(`✓ ${listAssets().length} assets verified`);
-			} else for (const a of listAssets()) console.log(`${a.key.padEnd(34)} ${a.sha256.slice(0, 12)}  ${(a.bytes / 1e6).toFixed(1).padStart(6)} MB  ${a.source}`);
-			return;
-		}
+		case "assets":
+			return assets(pos);
 		case "capture":
 			return capture(rest);
 		case "run":

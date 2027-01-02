@@ -148,128 +148,143 @@ function record(media: string, files: string[]) {
 	writeFileSync(path, `${JSON.stringify(manifest, null, "\t")}\n`);
 }
 
-async function main(): Promise<number> {
-	let flags;
-	try {
-		flags = parseArgs({
-			options: {
-				only: { type: "string" },
-				stills: { type: "boolean" },
-				takes: { type: "boolean" },
-				out: { type: "string" },
-				json: { type: "boolean" },
-			},
-		}).values;
-		const unknown = flags.only?.split(",").filter((n) => !NAMES.includes(n)) ?? [];
-		if (unknown.length) throw new Error(`no window "${unknown}"; there are: ${NAMES.join(", ")}`);
-	} catch (e) {
-		console.error(`site:shots: ${e instanceof Error ? e.message : e}`);
-		return 2;
-	}
-	const wanted = (name: string) => !flags.only || flags.only.split(",").includes(name);
-	const media = flags.out ? resolve(flags.out) : join(ROOT, "site/public/media");
-	const takes = flags.out ? resolve(flags.out) : join(ROOT, "studio/.cache/window");
-	const faces = flags.out ? resolve(flags.out) : join(ROOT, "site/src/assets/crew");
-	for (const dir of [media, takes, faces]) mkdirSync(dir, { recursive: true });
+type Locale = keyof typeof LOCALES;
+interface Job {
+	to: string;
+	/** What it wrote besides `to`. */
+	run: (b: Browser, base: string) => Promise<string[] | void>;
+}
+/** Where each kind goes. */
+interface Places {
+	media: string;
+	takes: string;
+	faces: string;
+}
 
-	const jobs: { to: string; run: (b: Browser, base: string) => Promise<void> }[] = [];
-	for (const locale of Object.keys(LOCALES) as (keyof typeof LOCALES)[]) {
-		if (!flags.takes)
-			for (const name of STILLS.filter(wanted))
-				for (const [suffix, size, width] of [
-					["", WIDE, 2200],
-					["-small", SMALL, 960],
-				] as const) {
-					const to = join(media, `app-${name}${suffix}-${locale}.webp`);
-					jobs.push({
-						to,
-						run: async (b, base) => {
-							const tab = await open(b, base, name, locale, size);
-							await still(tab, to, width);
-							await tab.close();
-						},
-					});
-				}
-		if (!flags.stills)
-			for (const name of TAKES.filter(wanted))
-				for (const size of name === LOOP ? [WIDE, SMALL] : [WIDE]) {
-					const suffix = size === SMALL ? "-small" : "";
-					const to = join(takes, `${name}${suffix}-${locale}.mp4`);
-					jobs.push({
-						to,
-						run: async (b, base) => {
-							const tab = await open(b, base, name, locale, size);
-							await take(tab, name, to);
-							await tab.close();
-							if (name !== LOOP) return;
-							const page = join(media, `app-${name}${suffix}-${locale}`);
-							const width = size === SMALL ? 960 : 1600;
-							await ffmpeg(
-								`-i ${to} -vf scale=${width}:-2:flags=lanczos -c:v libx264 -crf 25 -preset slow -pix_fmt yuv420p -an -movflags +faststart ${page}.mp4`.split(
-									" ",
-								),
-							);
-							// Its last picture, where the work is done.
-							await ffmpeg(["-sseof", "-0.2", "-i", to, "-frames:v", "1", `${page}.png`]);
-							await webp(`${page}.png`, `${page}.webp`, width);
-							files.push(`${page}.mp4`, `${page}.webp`);
-						},
-					});
-				}
-	}
-	if (!flags.takes && wanted(FACES))
-		jobs.unshift({
-			to: join(faces, "*.svg"),
-			run: async (b, base) => {
-				const tab = await open(b, base, "faces", "en");
-				const drawn = await tab.evaluate(() =>
-					[...document.querySelectorAll("[data-face]")].map((e) => [
-						(e as HTMLElement).dataset.face!,
-						e.innerHTML,
-					]),
-				);
-				for (const [name, svg] of drawn)
-					await Bun.write(
-						join(faces, `${name}.svg`),
-						// Svelte's own marks go; the ids are the file's, so two faces on a page do not share a gradient.
-						`${svg!
-							.replace(/<!--.*?-->|\s(?:data-[\w-]+)="[^"]*"|\s?svelte-\w+/g, "")
-							.replace(/ class=""/g, "")
-							.replace(/crewmate\d+/g, name!)
-							.trim()}\n`,
-					);
-				await tab.close();
-			},
-		});
-	const files: string[] = [];
+const stillJob = (name: string, locale: Locale, small: boolean, { media }: Places): Job => {
+	const to = join(media, `app-${name}${small ? "-small" : ""}-${locale}.webp`);
+	return {
+		to,
+		run: async (b, base) => {
+			const tab = await open(b, base, name, locale, small ? SMALL : WIDE);
+			await still(tab, to, small ? 960 : 2200);
+			await tab.close();
+		},
+	};
+};
+
+const takeJob = (name: string, locale: Locale, small: boolean, { media, takes }: Places): Job => {
+	const suffix = small ? "-small" : "";
+	const to = join(takes, `${name}${suffix}-${locale}.mp4`);
+	return {
+		to,
+		run: async (b, base) => {
+			const tab = await open(b, base, name, locale, small ? SMALL : WIDE);
+			await take(tab, name, to);
+			await tab.close();
+			if (name === LOOP) return loop(to, join(media, `app-${name}${suffix}-${locale}`), small ? 960 : 1600);
+		},
+	};
+};
+
+/** The take as the page plays it, and its last picture, where the work is done. */
+async function loop(from: string, page: string, width: number) {
+	const args = `-vf scale=${width}:-2:flags=lanczos -c:v libx264 -crf 25 -preset slow -pix_fmt yuv420p -an`;
+	await ffmpeg(["-i", from, ...args.split(" "), "-movflags", "+faststart", `${page}.mp4`]);
+	await ffmpeg(["-sseof", "-0.2", "-i", from, "-frames:v", "1", `${page}.png`]);
+	await webp(`${page}.png`, `${page}.webp`, width);
+	return [`${page}.mp4`, `${page}.webp`];
+}
+
+const facesJob = ({ faces }: Places): Job => ({
+	to: join(faces, "*.svg"),
+	run: async (b, base) => {
+		const tab = await open(b, base, FACES, "en");
+		const drawn = await tab.evaluate(() =>
+			[...document.querySelectorAll<HTMLElement>("[data-face]")].map((e) => [e.dataset.face!, e.innerHTML]),
+		);
+		for (const [name, svg] of drawn)
+			await Bun.write(
+				join(faces, `${name}.svg`),
+				// Svelte's own marks go; the ids are the file's, so two faces on a page do not share a gradient.
+				`${svg!
+					.replace(/<!--.*?-->|\s(?:data-[\w-]+)="[^"]*"|\s?svelte-\w+/g, "")
+					.replace(/ class=""/g, "")
+					.replace(/crewmate\d+/g, name!)
+					.trim()}\n`,
+			);
+		await tab.close();
+	},
+});
+
+/** Three pages at a time: each is a WebKit process. */
+async function draw(jobs: Job[], done: (file: string) => void) {
 	const site = await serve();
 	const browser = await launch();
+	const files: string[] = [];
 	const failed: string[] = [];
+	const left = [...jobs];
+	const worker = async () => {
+		for (let job = left.shift(); job; job = left.shift())
+			try {
+				files.push(job.to, ...((await job.run(browser, site.base)) ?? []));
+				done(job.to);
+			} catch (e) {
+				failed.push(e instanceof Error ? e.message : String(e));
+			}
+	};
 	try {
-		// Three pages at a time: each is a WebKit process.
-		const left = [...jobs];
-		await Promise.all(
-			Array.from({ length: 3 }, async () => {
-				for (let job = left.shift(); job; job = left.shift())
-					try {
-						await job.run(browser, site.base);
-						files.push(job.to);
-						if (!flags.json) console.log(`✓ ${job.to}`);
-					} catch (e) {
-						failed.push(e instanceof Error ? e.message : String(e));
-					}
-			}),
-		);
+		await Promise.all([worker(), worker(), worker()]);
 	} finally {
 		await browser.close();
 		await site.close();
 	}
-	if (!flags.out)
+	return { files: files.sort(), failed };
+}
+
+function readFlags() {
+	const text = { type: "string" } as const;
+	const yes = { type: "boolean" } as const;
+	const { values } = parseArgs({ options: { only: text, out: text, stills: yes, takes: yes, json: yes } });
+	const unknown = values.only?.split(",").filter((n) => !NAMES.includes(n)) ?? [];
+	if (unknown.length) throw new Error(`no window "${unknown}"; there are: ${NAMES.join(", ")}`);
+	return values;
+}
+
+async function main(): Promise<number> {
+	let flags;
+	try {
+		flags = readFlags();
+	} catch (e) {
+		console.error(`site:shots: ${e instanceof Error ? e.message : e}`);
+		return 2;
+	}
+	const { only, out, json } = flags;
+	const wanted = (name: string) => !only || only.split(",").includes(name);
+	const place = (own: string) => (out ? resolve(out) : join(ROOT, own));
+	const places: Places = {
+		media: place("site/public/media"),
+		takes: place("studio/.cache/window"),
+		faces: place("site/src/assets/crew"),
+	};
+	for (const dir of Object.values(places)) mkdirSync(dir, { recursive: true });
+
+	const jobs = (Object.keys(LOCALES) as Locale[]).flatMap((locale) => [
+		...(flags.takes ? [] : STILLS.filter(wanted)).flatMap((name) =>
+			[false, true].map((small) => stillJob(name, locale, small, places)),
+		),
+		...(flags.stills ? [] : TAKES.filter(wanted)).flatMap((name) =>
+			(name === LOOP ? [false, true] : [false]).map((small) => takeJob(name, locale, small, places)),
+		),
+	]);
+	if (!flags.takes && wanted(FACES)) jobs.unshift(facesJob(places));
+	const { files, failed } = await draw(jobs, (file) => json || console.log(`✓ ${file}`));
+	if (!out)
 		record(
-			media,
-			files.filter((f) => f.startsWith(media) && !f.includes("*")),
+			places.media,
+			files.filter((f) => f.startsWith(places.media)),
 		);
-	if (flags.json) console.log(JSON.stringify({ files: files.sort(), failed }));
+	if (json) console.log(JSON.stringify({ files, failed }));
 	else for (const f of failed) console.error(`✗ ${f}`);
 	return failed.length ? 1 : 0;
 }

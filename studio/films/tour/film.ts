@@ -29,6 +29,38 @@ const MESS: [x: number, y: number, w: number, h: number, turn: number, title: st
 const SNEAK = 13;
 const DROP = 18.5;
 
+/** They pop up as she counts; the one that works and the one that waits step forward when she names them; then all fall. */
+function windows(lang: Lang, mess: number, drop: number): Prop[] {
+	const cue = CUES[lang];
+	const t = (en: string, br: string) => (lang === "pt-br" ? br : en);
+	return MESS.map(([x, y, w, h, turn, title], i): Prop => {
+		const at = i < 3 ? 0.15 + i * 0.3 : 0.5 + cue.guess.twelve + (i - 3) * 0.11;
+		const works = i === 9;
+		const waits = i === 10;
+		return {
+			id: `w${i}`, kind: "window", x, y, w, h, turn, title: title === "testes" ? t("tests", "testes") : title,
+			enter: { at, from: "pop" },
+			leave: { at: drop + 0.15 + (i % 4) * 0.06, to: "below" },
+			...(works ? { state: "working" as const, z: 30, moves: [{ t: mess + cue.mess.working - 0.2, x: 0, y: -20, scale: 1.25 }, { t: mess + cue.mess.waiting - 0.1, x: 0, y: 0 }] } : {}),
+			...(waits ? { state: "waiting" as const, note: t("Can I? It's been 20 min", "Posso? Faz 20 min"), z: 31, shakes: mess + cue.mess.waiting + 0.5, moves: [{ t: mess + cue.mess.waiting - 0.1, x: -60, y: -20, scale: 1.4 }, { t: mess + cue.mess.rest - 0.2, x: 0, y: 0 }] } : {}),
+		};
+	});
+}
+
+/** The three under the name, as she asks the person in. */
+function curtain(lang: Lang): Prop[] {
+	const cue = CUES[lang];
+	const t = (en: string, br: string) => (lang === "pt-br" ? br : en);
+	return [
+		{ id: "name", kind: "words", text: "Atlas", size: 330, x: 960, y: 260, enter: { at: 0.5, from: "below" } },
+		{ id: "free", kind: "words", text: t("Free and open source", "De graça e de código aberto"), size: 84, x: 960, y: 480, enter: { at: 0.5 + cue.end.free, from: "below" } },
+		{ id: "url", kind: "words", text: "atlas.codeatlas.com.br", size: 44, mono: true, x: 960, y: 590, enter: { at: 0.5 + cue.end.come - 0.3, from: "below" } },
+		{ id: "rui", kind: "face", who: "rui", size: 400, x: 560, y: 850, enter: { at: 0.5 + cue.end.free + 0.3, from: "below" }, looks: [{ t: 2, x: 0.8, y: 0 }, { t: 4, x: 0, y: 0 }] },
+		{ id: "nina", kind: "face", who: "nina", size: 400, x: 1360, y: 850, enter: { at: 0.5 + cue.end.free + 0.45, from: "below" }, looks: [{ t: 2.2, x: -0.8, y: 0 }, { t: 4, x: 0, y: 0 }] },
+		{ id: "lia", kind: "face", who: "lia", size: 480, x: 960, y: 815, talks: true, enter: { at: 0.15, from: "below" } },
+	];
+}
+
 function tour(lang: Lang): Cut {
 	const pt = lang === "pt-br";
 	const t = (en: string, br: string) => (pt ? br : en);
@@ -49,18 +81,7 @@ function tour(lang: Lang): Cut {
 	const mess = 0.5 + cue.guess.end + 0.35;
 	const drop = mess + cue.mess.luck;
 	scene("mess", "blue", drop + 1.1, { guess: 0.5, mess }, [
-		...MESS.map(([x, y, w, h, turn, title], i): Prop => {
-			const at = i < 3 ? 0.15 + i * 0.3 : 0.5 + cue.guess.twelve + (i - 3) * 0.11;
-			const works = i === 9;
-			const waits = i === 10;
-			return {
-				id: `w${i}`, kind: "window", x, y, w, h, turn, title: title === "testes" ? t("tests", "testes") : title,
-				enter: { at, from: "pop" },
-				leave: { at: drop + 0.15 + (i % 4) * 0.06, to: "below" },
-				...(works ? { state: "working" as const, z: 30, moves: [{ t: mess + cue.mess.working - 0.2, x: 0, y: -20, scale: 1.25 }, { t: mess + cue.mess.waiting - 0.1, x: 0, y: 0 }] } : {}),
-				...(waits ? { state: "waiting" as const, note: t("Can I? It's been 20 min", "Posso? Faz 20 min"), z: 31, shakes: mess + cue.mess.waiting + 0.5, moves: [{ t: mess + cue.mess.waiting - 0.1, x: -60, y: -20, scale: 1.4 }, { t: mess + cue.mess.rest - 0.2, x: 0, y: 0 }] } : {}),
-			};
-		}),
+		...windows(lang, mess, drop),
 	], undefined, t("Twelve windows", "Doze janelas"));
 
 	const fits = 0.35 + cue.hi.end + 0.3;
@@ -102,14 +123,7 @@ function tour(lang: Lang): Cut {
 		{ id: "lia", kind: "face", who: "lia", size: 470, x: 290, y: 760, talks: true, states: [{ t: 0, is: "asleep" }, { t: 0.35 + cue.morning.done - 0.9, is: "idle" }], looks: [{ t: 0.35 + cue.morning.done + 0.5, x: 0.9, y: -0.3 }, { t: 0.35 + cue.morning.end, x: 0, y: 0 }] },
 	], [72, 48], t("By morning", "De manhã"));
 
-	scene("end", "blue", 0.5 + cue.end.end + 1.6, { end: 0.5 }, [
-		{ id: "name", kind: "words", text: "Atlas", size: 330, x: 960, y: 260, enter: { at: 0.5, from: "below" } },
-		{ id: "free", kind: "words", text: t("Free and open source", "De graça e de código aberto"), size: 84, x: 960, y: 480, enter: { at: 0.5 + cue.end.free, from: "below" } },
-		{ id: "url", kind: "words", text: "atlas.codeatlas.com.br", size: 44, mono: true, x: 960, y: 590, enter: { at: 0.5 + cue.end.come - 0.3, from: "below" } },
-		{ id: "rui", kind: "face", who: "rui", size: 400, x: 560, y: 850, enter: { at: 0.5 + cue.end.free + 0.3, from: "below" }, looks: [{ t: 2, x: 0.8, y: 0 }, { t: 4, x: 0, y: 0 }] },
-		{ id: "nina", kind: "face", who: "nina", size: 400, x: 1360, y: 850, enter: { at: 0.5 + cue.end.free + 0.45, from: "below" }, looks: [{ t: 2.2, x: -0.8, y: 0 }, { t: 4, x: 0, y: 0 }] },
-		{ id: "lia", kind: "face", who: "lia", size: 480, x: 960, y: 815, talks: true, enter: { at: 0.15, from: "below" } },
-	], [15, 70], t("Come work with us", "Vem trabalhar com a gente"));
+	scene("end", "blue", 0.5 + cue.end.end + 1.6, { end: 0.5 }, curtain(lang), [15, 70], t("Come work with us", "Vem trabalhar com a gente"));
 
 	return {
 		aspect: "16:9",

@@ -41,8 +41,6 @@
 	"page_download_lin_button": "Button of the Linux card: opens the release page, where the packages are.",
 	"page_download_lin_meta": "Small line beside the Linux button: an Arch Linux package exists as well.",
 	"page_download_lin_sub": "Subtitle of the Linux card: architecture and the distributions it covers.",
-	"page_download_links_get": "Short label of the download button in the hero and the closing section on phones (the long one is Download Atlas). i18n-distinct: the short label of the download button on phones, not the page heading.",
-	"page_download_links_star": "Button that opens the GitHub repository so the visitor can star it, next to the download button.",
 	"page_download_mac_button": {
 		"description": "Button of the macOS card: downloads the .dmg disk image.",
 		"platform": "mac"

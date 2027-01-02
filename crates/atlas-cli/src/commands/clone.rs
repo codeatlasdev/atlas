@@ -281,7 +281,8 @@ impl CloneArgs {
                 };
                 if line != said {
                     if tty {
-                        eprint!("\r\x1b[2K{line}");
+                        // Over the line before it, padded to cover a longer one.
+                        eprint!("\r{line:<60}");
                         let _ = std::io::stderr().flush();
                     } else {
                         eprintln!("{line}");

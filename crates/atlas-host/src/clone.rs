@@ -48,6 +48,10 @@ const GH_DEADLINE: Duration = Duration::from_secs(30);
 /// The `clone_*` commands.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "cmd", content = "args", rename_all = "snake_case")]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "every variant is a `clone_*` command on the wire, and serde names it after the variant"
+)]
 pub enum Cmd {
     /// What a clone would do, without doing it: `{url, name, parent, dest, taken, existing: [path]}`. `source` is a URL,
     /// `owner/repo` of GitHub or a folder with a repository; `parent` is the folder the clone goes in. A blank

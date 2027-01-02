@@ -1,55 +1,55 @@
 {
+	"current": "main",
 	"branches": [
 		{
+			"name": "main",
+			"kind": "local",
 			"current": true,
 			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "local",
-			"local": null,
-			"name": "main",
-			"worktree": null
+			"worktree": null,
+			"local": null
 		},
 		{
-			"current": false,
-			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "local",
-			"local": null,
 			"name": "feat",
-			"worktree": null
-		},
-		{
+			"kind": "local",
 			"current": false,
 			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "local",
-			"local": null,
+			"worktree": null,
+			"local": null
+		},
+		{
 			"name": "busy",
+			"kind": "local",
+			"current": false,
+			"date": "2026-01-01T00:00:00+00:00",
 			"worktree": {
 				"path": "/work/repo-busy"
-			}
+			},
+			"local": null
 		},
 		{
-			"current": false,
-			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "remote",
-			"local": "feat",
 			"name": "origin/feat",
-			"worktree": null
-		},
-		{
+			"kind": "remote",
 			"current": false,
 			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "remote",
-			"local": "busy",
+			"worktree": null,
+			"local": "feat"
+		},
+		{
 			"name": "origin/busy",
-			"worktree": null
-		},
-		{
+			"kind": "remote",
 			"current": false,
 			"date": "2026-01-01T00:00:00+00:00",
-			"kind": "remote",
-			"local": "main",
+			"worktree": null,
+			"local": "busy"
+		},
+		{
 			"name": "origin/main",
-			"worktree": null
+			"kind": "remote",
+			"current": false,
+			"date": "2026-01-01T00:00:00+00:00",
+			"worktree": null,
+			"local": "main"
 		}
-	],
-	"current": "main"
+	]
 }

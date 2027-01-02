@@ -1,12 +1,13 @@
 {
-	"ab": null,
 	"branch": "main",
+	"upstream": null,
+	"ab": null,
 	"entries": [
 		{
-			"conflict": false,
 			"path": "src/m.ts",
 			"x": ".",
-			"y": "M"
+			"y": "M",
+			"conflict": false
 		},
 		{
 			"path": "new.txt",
@@ -33,6 +34,5 @@
 			"x": "!",
 			"y": "!"
 		}
-	],
-	"upstream": null
+	]
 }

@@ -1,66 +1,67 @@
 {
+  "rev": "938397477c97586c",
   "agents": [
     {
-      "agent": "omp",
-      "conversation": "a63cfb49-9e76-a819-9630-576d0bf582ae",
-      "id": "chat:a63cfb49-9e76-a819-9630-576d0bf582ae",
+      "id": "chat:b964d65d-a0b4-7246-92d1-cae2d51419a5",
       "kind": "chat",
-      "last": null,
-      "model": null,
-      "name": "work/omp",
-      "needs": "approval",
-      "now": null,
-      "parent": "chat:9d6fc13a-280d-6e9f-79db-f8b68dc54938",
-      "project": "work",
-      "queued": 0,
-      "since_ms": 1798765078655,
-      "state": "blocked",
-      "subs": {
-        "done": 0,
-        "failed": 0,
-        "running": 0,
-        "waiting": 0
-      },
+      "conversation": "b964d65d-a0b4-7246-92d1-cae2d51419a5",
+      "agent": "omp",
       "title": "go",
-      "worktree": null
+      "project": "work",
+      "worktree": null,
+      "state": "blocked",
+      "since_ms": 1798881546907,
+      "model": null,
+      "now": null,
+      "last": null,
+      "needs": "approval",
+      "queued": 0,
+      "subs": {
+        "running": 0,
+        "waiting": 0,
+        "done": 0,
+        "failed": 0
+      },
+      "parent": "chat:9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "name": "work/omp"
     },
     {
-      "agent": "claude",
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
-      "id": "chat:9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+      "id": "chat:9a42568d-c787-7b36-c849-f7d9cad4f226",
       "kind": "chat",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "agent": "claude",
+      "title": "go",
+      "project": "work",
+      "worktree": null,
+      "state": "blocked",
+      "since_ms": 1798881546712,
+      "model": null,
+      "now": null,
       "last": null,
+      "needs": "approval",
+      "queued": 1,
+      "subs": {
+        "running": 0,
+        "waiting": 1,
+        "done": 0,
+        "failed": 0
+      },
       "look": {
         "color": "blue",
         "eyes": "round",
         "hat": "none"
       },
-      "model": null,
-      "name": "Marina",
-      "needs": "approval",
-      "now": null,
       "profile": {
-        "instructions": "Be brief.",
+        "name": "Marina",
         "look": {
           "color": "blue",
           "eyes": "round",
           "hat": "none"
         },
-        "name": "Marina"
+        "instructions": "Be brief."
       },
-      "project": "work",
-      "queued": 1,
-      "since_ms": 1798765078543,
-      "state": "blocked",
-      "subs": {
-        "done": 0,
-        "failed": 0,
-        "running": 0,
-        "waiting": 1
-      },
-      "title": "go",
-      "worktree": null
+      "name": "Marina"
     }
   ],
-  "rev": "9a387d1c721bf76b"
+  "channels": []
 }

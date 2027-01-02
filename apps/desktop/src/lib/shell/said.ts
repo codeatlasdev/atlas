@@ -5,6 +5,7 @@
  * them away by itself, or at once when that control moves, hides or leaves. With no control to stand by, the corner says
  * it.
  */
+import { clock } from "#lib/clock.svelte.ts";
 import { marked, type Mark, type Verb } from "./notice.svelte.ts";
 
 const STAYS_MS = 1600;
@@ -77,12 +78,12 @@ function show(words: string, by: Element) {
 
 	const until = Date.now() + STAYS_MS;
 	// Nothing announces "the control went away": a scroll, a tab, a closed dialog. Look while the words are up.
-	const look = setInterval(() => {
+	const look = clock.every(80, () => {
 		const now = by.getBoundingClientRect();
 		if (Date.now() >= until || !seen(by) || now.top !== from.top || now.left !== from.left) end();
-	}, 80);
+	});
 	const end = () => {
-		clearInterval(look);
+		look();
 		node.remove();
 		if (up?.node === node) up = undefined;
 	};

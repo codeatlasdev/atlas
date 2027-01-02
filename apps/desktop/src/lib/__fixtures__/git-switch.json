@@ -1,15 +1,15 @@
 [
 	{
+		"status": "ok",
 		"branch": "feat",
-		"stashed": false,
-		"status": "ok"
+		"stashed": false
 	},
 	{
-		"message": "error: Your local changes",
-		"status": "dirty"
+		"status": "dirty",
+		"message": "error: Your local changes"
 	},
 	{
-		"path": "/work/repo-busy",
-		"status": "worktree"
+		"status": "worktree",
+		"path": "/work/repo-busy"
 	}
 ]

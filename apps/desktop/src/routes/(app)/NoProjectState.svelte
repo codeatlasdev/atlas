@@ -17,7 +17,7 @@
 	>
 		{#snippet art()}<Art scene="no-project" size="lg" />{/snippet}
 		{#snippet actions()}
-			<Button onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
+			<Button onclick={() => void addProject()}>{m.shell_home_no_project_add_project()}</Button>
 			<Button variant="glass" onclick={showDiscover}>{m.shell_home_no_project_discover()}</Button>
 		{/snippet}
 	</EmptyState>
@@ -30,7 +30,9 @@
 	>
 		{#snippet art()}<Art scene="pick-worktree" size="lg" />{/snippet}
 		{#snippet actions()}
-			<Button variant="glass" onclick={addProject}>{m.shell_home_no_project_add_project()}</Button>
+			<Button variant="glass" onclick={() => void addProject()}
+				>{m.shell_home_no_project_add_project()}</Button
+			>
 		{/snippet}
 	</EmptyState>
 {/if}

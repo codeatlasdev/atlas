@@ -1,14 +1,14 @@
 [
 	{
-		"agent": "omp",
-		"digest": {
-			"omitted": 0,
-			"summarized": 1,
-			"truncated": 3,
-			"withheld": 2
-		},
 		"kind": "start",
-		"scope": "staged"
+		"agent": "omp",
+		"scope": "staged",
+		"digest": {
+			"summarized": 1,
+			"withheld": 2,
+			"truncated": 3,
+			"omitted": 0
+		}
 	},
 	{
 		"kind": "chunk",

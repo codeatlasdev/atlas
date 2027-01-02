@@ -1,98 +1,98 @@
 {
-	"access": [
-		{
-			"id": "bb22",
-			"last_seen": 1798000100000,
-			"name": "box",
-			"since": 1798000000000
-		}
-	],
 	"computers": [
 		{
+			"id": "aa11",
+			"name": "MacBook do Matheus",
+			"here": true,
+			"os": "macos",
+			"link": "live",
 			"agents": 2,
-			"atlas": "1.6.0",
 			"engines": [
 				"claude",
 				"omp"
 			],
-			"here": true,
-			"id": "aa11",
-			"link": "live",
-			"name": "MacBook do Matheus",
-			"os": "macos"
+			"atlas": "1.6.0"
 		},
 		{
+			"id": "bb22",
+			"name": "box",
+			"here": false,
+			"os": "linux",
+			"link": "live",
+			"route": "ssh",
 			"agents": 0,
-			"atlas": "1.6.0",
 			"engines": [
 				"claude",
 				"omp"
 			],
-			"here": false,
-			"id": "bb22",
-			"link": "live",
-			"name": "box",
-			"os": "linux",
-			"route": "ssh",
+			"atlas": "1.6.0",
 			"ssh": "me@box"
 		},
 		{
+			"id": "cc33",
+			"name": "studio",
+			"here": false,
+			"os": "linux",
+			"link": "away",
+			"since": 1798000000000,
+			"why": "unreachable",
 			"agents": 0,
-			"atlas": "1.6.0",
 			"engines": [
 				"claude",
 				"omp"
 			],
-			"here": false,
-			"id": "cc33",
-			"link": "away",
-			"name": "studio",
-			"os": "linux",
-			"since": 1798000000000,
-			"why": "unreachable"
+			"atlas": "1.6.0"
 		},
 		{
+			"id": "dd44",
+			"name": "old",
+			"here": false,
+			"os": "linux",
+			"link": "update_needed",
+			"why": "outdated",
 			"agents": 0,
-			"atlas": "1.6.0",
 			"engines": [
 				"claude",
 				"omp"
 			],
-			"here": false,
-			"id": "dd44",
-			"link": "update_needed",
-			"name": "old",
-			"os": "linux",
-			"why": "outdated"
+			"atlas": "1.6.0"
+		}
+	],
+	"access": [
+		{
+			"id": "bb22",
+			"name": "box",
+			"since": 1798000000000,
+			"last_seen": 1798000100000
 		}
 	],
 	"projects": [
 		{
-			"branch": null,
-			"computer": "bb22",
-			"config_source": "file",
-			"error": null,
-			"host": "computer:bb22",
 			"id": "p1",
+			"root": "/home/m/shop",
+			"name": "shop",
+			"pinned": false,
+			"order": null,
+			"running": false,
+			"mode": null,
+			"services_total": 0,
+			"services_healthy": 0,
+			"error": null,
+			"profiles": [],
+			"parent": null,
+			"port_offset": 0,
+			"branch": null,
+			"host": "computer:bb22",
 			"identity": null,
+			"missing": null,
+			"config_source": "file",
+			"kind": "project",
+			"last_remote": null,
+			"computer": "bb22",
 			"key": "github.com/org/repo",
 			"keys": [
 				"github.com/org/repo"
-			],
-			"kind": "project",
-			"last_remote": null,
-			"missing": null,
-			"mode": null,
-			"name": "shop",
-			"order": null,
-			"parent": null,
-			"pinned": false,
-			"port_offset": 0,
-			"profiles": [],
-			"root": "/home/m/shop",
-			"running": false,
-			"services_healthy": 0,
-			"services_total": 0
+			]
 		}
 	]
 }

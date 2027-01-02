@@ -1,91 +1,92 @@
 {
+  "gen": 1798881546298,
+  "seq": 19,
   "events": [
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 1,
+      "gen": 1798881546298,
+      "ts": 1798881546,
       "event": {
-        "phase": "running",
-        "type": "phase"
+        "type": "phase",
+        "phase": "running"
       },
-      "gen": 1798765078055,
-      "pictures": [
-        {
-          "alt": "",
-          "bytes": 70,
-          "hash": "945dba2847bc13365c1882827bd42bb2e3ecaa65ccb3d912d1afd4f97f05c068",
-          "height": 1,
-          "media": "image/png",
-          "origin": "person",
-          "state": "ready",
-          "width": 1
-        }
-      ],
       "prompt": {
         "client_id": "m1",
-        "steer": false,
-        "text": "go\n@\"/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmpcPRN6Y/hostd/chat/9d6fc13a-280d-6e9f-79db-f8b68dc54938/files/notes of today.txt\""
+        "text": "go\n@\"/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmppe65y8/hostd/chat/9a42568d-c787-7b36-c849-f7d9cad4f226/files/notes of today.txt\"",
+        "steer": false
       },
-      "seq": 1,
-      "ts": 1798765078,
-      "turn": "m1"
+      "pictures": [
+        {
+          "state": "ready",
+          "hash": "945dba2847bc13365c1882827bd42bb2e3ecaa65ccb3d912d1afd4f97f05c068",
+          "media": "image/png",
+          "width": 1,
+          "height": 1,
+          "bytes": 70,
+          "origin": "person",
+          "alt": ""
+        }
+      ]
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 2,
+      "gen": 1798881546298,
+      "ts": 1798881546,
       "event": {
+        "type": "notice",
         "code": "message",
         "params": {
           "id": "m1",
           "state": "accepted"
-        },
-        "type": "notice"
-      },
-      "gen": 1798765078055,
-      "seq": 2,
-      "ts": 1798765078,
-      "turn": "m1"
+        }
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 3,
+      "gen": 1798881546298,
+      "ts": 1798881546,
       "event": {
+        "type": "notice",
         "code": "options",
-        "params": {},
-        "type": "notice"
+        "params": {}
       },
-      "gen": 1798765078055,
       "options": {
-        "effort": null,
-        "efforts": [],
-        "menu": "52055484c5a3",
-        "mode": "default",
-        "model": null,
         "models": [
           {
-            "efforts": [
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ],
             "id": "default",
             "label": "Default (recommended)",
-            "resolved": "claude-opus-5-6"
-          },
-          {
+            "resolved": "claude-opus-5-6",
             "efforts": [
               "low",
               "medium",
               "high",
               "xhigh",
               "max"
-            ],
+            ]
+          },
+          {
             "id": "opus",
             "label": "Opus",
-            "resolved": "claude-opus-5-6"
+            "resolved": "claude-opus-5-6",
+            "efforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
           }
         ],
+        "efforts": [],
         "modes": [
           "manual",
           "acceptEdits",
@@ -93,139 +94,144 @@
           "auto",
           "dontAsk",
           "bypassPermissions"
-        ]
-      },
-      "seq": 3,
-      "ts": 1798765078,
-      "turn": "m1"
+        ],
+        "effort": null,
+        "mode": "default",
+        "model": null,
+        "menu": "234b17f88fea"
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 4,
+      "gen": 1798881546298,
+      "ts": 1798881546,
       "event": {
+        "type": "notice",
         "code": "message",
         "params": {
           "id": "m1",
           "state": "read"
-        },
-        "type": "notice"
-      },
-      "gen": 1798765078055,
-      "seq": 4,
-      "ts": 1798765078,
-      "turn": "m1"
+        }
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+      "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 5,
+      "gen": 1798881546298,
+      "ts": 1798881546,
+      "event": {
+        "type": "tool_started",
+        "call_id": "toolu_0",
+        "tool": "Bash",
+        "summary": "touch made.txt",
+        "verb": "run"
+      },
       "detail": {
         "input": {
           "command": "touch made.txt",
           "description": "make a file"
         }
-      },
-      "ev": "chat_run",
-      "event": {
-        "call_id": "toolu_0",
-        "summary": "touch made.txt",
-        "tool": "Bash",
-        "type": "tool_started",
-        "verb": "run"
-      },
-      "gen": 1798765078055,
-      "seq": 5,
-      "ts": 1798765078,
-      "turn": "m1"
+      }
     },
     {
+      "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 6,
+      "gen": 1798881546298,
+      "ts": 1798881546,
+      "event": {
+        "type": "approval_held",
+        "req": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
+        "tool": "Bash",
+        "expires_at": 0
+      },
       "ask": {
-        "always": true,
-        "call_id": "toolu_0",
-        "id": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+        "title": "make a file",
         "input": {
           "command": "touch made.txt",
           "description": "make a file"
         },
-        "kind": "approval",
+        "call_id": "toolu_0",
+        "takes_reason": true,
+        "always": true,
         "rules": [
           "Bash(touch made.txt)"
         ],
-        "takes_reason": true,
-        "title": "make a file",
-        "tool": "Bash"
-      },
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
-      "ev": "chat_run",
-      "event": {
-        "expires_at": 0,
-        "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+        "id": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
         "tool": "Bash",
-        "type": "approval_held"
-      },
-      "gen": 1798765078055,
-      "seq": 6,
-      "ts": 1798765078,
-      "turn": "m1"
+        "kind": "approval"
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
-      "event": {
-        "on": "call",
-        "phase": "waiting",
-        "type": "phase"
-      },
-      "gen": 1798765078055,
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
       "seq": 7,
-      "ts": 1798765078,
-      "turn": "m1"
+      "gen": 1798881546298,
+      "ts": 1798881546,
+      "event": {
+        "type": "phase",
+        "phase": "waiting",
+        "on": "call"
+      }
     },
     {
-      "chat": "a63cfb49-9e76-a819-9630-576d0bf582ae",
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
-      "event": {
-        "agent": "omp",
-        "brief": "go",
-        "id": "a63cfb49-9e76-a819-9630-576d0bf582ae",
-        "kind": "delegation",
-        "name": "work/omp",
-        "state": "running",
-        "title": "go",
-        "type": "child"
-      },
-      "gen": 1798765078055,
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
       "seq": 8,
-      "ts": 1798765078,
-      "turn": "m1"
-    },
-    {
-      "chat": "a63cfb49-9e76-a819-9630-576d0bf582ae",
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
-      "ev": "chat_run",
+      "gen": 1798881546298,
+      "ts": 1798881546,
       "event": {
-        "agent": "omp",
-        "brief": "go",
-        "id": "a63cfb49-9e76-a819-9630-576d0bf582ae",
+        "type": "child",
+        "id": "b964d65d-a0b4-7246-92d1-cae2d51419a5",
         "kind": "delegation",
         "name": "work/omp",
-        "state": "waiting",
         "title": "go",
-        "type": "child"
+        "brief": "go",
+        "agent": "omp",
+        "state": "running"
       },
-      "gen": 1798765078055,
-      "seq": 9,
-      "ts": 1798765078,
-      "turn": "m1"
+      "chat": "b964d65d-a0b4-7246-92d1-cae2d51419a5"
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 9,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
-        "code": "queue",
-        "params": {},
-        "type": "notice"
+        "type": "child",
+        "id": "b964d65d-a0b4-7246-92d1-cae2d51419a5",
+        "kind": "delegation",
+        "name": "work/omp",
+        "title": "go",
+        "brief": "go",
+        "agent": "omp",
+        "state": "waiting",
+        "result": "permission"
       },
-      "gen": 1798765078055,
+      "chat": "b964d65d-a0b4-7246-92d1-cae2d51419a5"
+    },
+    {
+      "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 10,
+      "gen": 1798881546298,
+      "ts": 1798881547,
+      "event": {
+        "type": "notice",
+        "code": "queue",
+        "params": {}
+      },
       "queue": {
         "items": [
           {
@@ -235,208 +241,236 @@
         ],
         "paused": false,
         "steering": []
-      },
-      "seq": 10,
-      "ts": 1798765078,
-      "turn": "m1"
+      }
     },
     {
-      "by": "desktop",
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
-      "event": {
-        "decision": "allow",
-        "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
-        "source": "person",
-        "type": "approval_resolved"
-      },
-      "gen": 1798765078055,
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
       "seq": 11,
-      "ts": 1798765078,
-      "turn": "m1"
-    },
-    {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
-      "ev": "chat_run",
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
-        "phase": "running",
-        "type": "phase"
+        "type": "approval_resolved",
+        "req": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
+        "decision": "allow",
+        "source": "person"
       },
-      "gen": 1798765078055,
-      "seq": 12,
-      "ts": 1798765078,
-      "turn": "m1"
+      "by": "desktop"
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+      "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 12,
+      "gen": 1798881546298,
+      "ts": 1798881547,
+      "event": {
+        "type": "phase",
+        "phase": "running"
+      }
+    },
+    {
+      "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 13,
+      "gen": 1798881546298,
+      "ts": 1798881547,
+      "event": {
+        "type": "tool_ended",
+        "call_id": "toolu_0",
+        "tool": "Bash",
+        "ok": true,
+        "duration_ms": 365,
+        "summary": "touch made.txt"
+      },
       "detail": {
         "output": "(Bash completed with no output)"
-      },
-      "ev": "chat_run",
-      "event": {
-        "call_id": "toolu_0",
-        "duration_ms": 212,
-        "ok": true,
-        "summary": "touch made.txt",
-        "tool": "Bash",
-        "type": "tool_ended"
-      },
-      "gen": 1798765078055,
-      "seq": 13,
-      "ts": 1798765078,
-      "turn": "m1"
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
+      "seq": 14,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
+        "type": "message",
         "id": "m2",
-        "last": true,
         "text": "done",
         "truncated": false,
-        "type": "message"
-      },
-      "gen": 1798765078055,
-      "seq": 14,
-      "ts": 1798765078,
-      "turn": "m1"
+        "last": true
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
-      "event": {
-        "phase": "done",
-        "type": "phase"
-      },
-      "gen": 1798765078055,
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m1",
       "seq": 15,
-      "ts": 1798765078,
-      "turn": "m1"
+      "gen": 1798881546298,
+      "ts": 1798881547,
+      "event": {
+        "type": "phase",
+        "phase": "done"
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m2",
+      "seq": 16,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
-        "phase": "running",
-        "type": "phase"
+        "type": "phase",
+        "phase": "running"
       },
-      "gen": 1798765078055,
       "prompt": {
         "client_id": "m2",
-        "steer": false,
-        "text": "and then?"
-      },
-      "seq": 16,
-      "ts": 1798765078,
-      "turn": "m2"
+        "text": "and then?",
+        "steer": false
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m2",
+      "seq": 17,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
+        "type": "notice",
         "code": "message",
         "params": {
           "id": "m2",
           "state": "accepted"
-        },
-        "type": "notice"
-      },
-      "gen": 1798765078055,
-      "seq": 17,
-      "ts": 1798765078,
-      "turn": "m2"
+        }
+      }
     },
     {
-      "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m2",
+      "seq": 18,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
+        "type": "notice",
         "code": "queue",
-        "params": {},
-        "type": "notice"
+        "params": {}
       },
-      "gen": 1798765078055,
       "queue": {
         "items": [],
         "paused": false,
         "steering": []
-      },
-      "seq": 18,
-      "ts": 1798765078,
-      "turn": "m2"
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
       "ev": "chat_run",
+      "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
+      "turn": "m2",
+      "seq": 19,
+      "gen": 1798881546298,
+      "ts": 1798881547,
       "event": {
-        "phase": "running",
-        "type": "phase"
+        "type": "notice",
+        "code": "queue",
+        "params": {}
       },
-      "gen": 1798765078910,
+      "queue": {
+        "items": [
+          {
+            "client_id": "mail-2cfd8b94",
+            "text": "Your helper work/omp (omp) is waiting for a permission from your person, who gives it in Atlas. Tell them; do not wait in a loop.",
+            "from": {
+              "kind": "agent",
+              "name": "work/omp",
+              "engine": "omp",
+              "mail": "2cfd8b94"
+            }
+          }
+        ],
+        "paused": false,
+        "steering": [
+          "mail-2cfd8b94"
+        ]
+      }
+    },
+    {
+      "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 1,
+      "gen": 1798881547482,
+      "ts": 1798881547,
+      "event": {
+        "type": "phase",
+        "phase": "running"
+      },
       "prompt": {
         "client_id": "q1",
-        "steer": false,
-        "text": "go"
-      },
-      "seq": 1,
-      "ts": 1798765078,
-      "turn": "q1"
+        "text": "go",
+        "steer": false
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
       "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 2,
+      "gen": 1798881547482,
+      "ts": 1798881547,
       "event": {
+        "type": "notice",
         "code": "message",
         "params": {
           "id": "q1",
           "state": "accepted"
-        },
-        "type": "notice"
-      },
-      "gen": 1798765078910,
-      "seq": 2,
-      "ts": 1798765078,
-      "turn": "q1"
+        }
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
       "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 3,
+      "gen": 1798881547482,
+      "ts": 1798881547,
       "event": {
+        "type": "notice",
         "code": "options",
-        "params": {},
-        "type": "notice"
+        "params": {}
       },
-      "gen": 1798765078910,
       "options": {
-        "effort": null,
-        "efforts": [],
-        "mode": "default",
-        "model": null,
         "models": [
           {
-            "efforts": [
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ],
             "id": "default",
             "label": "Default (recommended)",
-            "resolved": "claude-opus-5-6"
-          },
-          {
+            "resolved": "claude-opus-5-6",
             "efforts": [
               "low",
               "medium",
               "high",
               "xhigh",
               "max"
-            ],
+            ]
+          },
+          {
             "id": "opus",
             "label": "Opus",
-            "resolved": "claude-opus-5-6"
+            "resolved": "claude-opus-5-6",
+            "efforts": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
           }
         ],
+        "efforts": [],
         "modes": [
           "manual",
           "acceptEdits",
@@ -444,117 +478,115 @@
           "auto",
           "dontAsk",
           "bypassPermissions"
-        ]
-      },
-      "seq": 3,
-      "ts": 1798765079,
-      "turn": "q1"
+        ],
+        "mode": "default",
+        "model": null,
+        "effort": null
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
       "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 4,
+      "gen": 1798881547482,
+      "ts": 1798881547,
       "event": {
+        "type": "notice",
         "code": "message",
         "params": {
           "id": "q1",
           "state": "read"
-        },
-        "type": "notice"
-      },
-      "gen": 1798765078910,
-      "seq": 4,
-      "ts": 1798765079,
-      "turn": "q1"
+        }
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
+      "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 5,
+      "gen": 1798881547482,
+      "ts": 1798881547,
+      "event": {
+        "type": "tool_started",
+        "call_id": "toolu_0",
+        "tool": "AskUserQuestion",
+        "summary": null
+      },
       "detail": {
         "input": {
           "questions": [
             {
+              "question": "Which db?",
               "header": "DB",
-              "multiSelect": false,
               "options": [
                 {
-                  "description": "a",
-                  "label": "Postgres"
+                  "label": "Postgres",
+                  "description": "a"
                 },
                 {
-                  "description": "b",
-                  "label": "SQLite"
+                  "label": "SQLite",
+                  "description": "b"
                 }
               ],
-              "question": "Which db?"
+              "multiSelect": false
             }
           ]
         }
-      },
-      "ev": "chat_run",
-      "event": {
-        "call_id": "toolu_0",
-        "summary": null,
-        "tool": "AskUserQuestion",
-        "type": "tool_started"
-      },
-      "gen": 1798765078910,
-      "seq": 5,
-      "ts": 1798765079,
-      "turn": "q1"
+      }
     },
     {
+      "ev": "chat_run",
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
+      "seq": 6,
+      "gen": 1798881547482,
+      "ts": 1798881547,
+      "event": {
+        "type": "approval_held",
+        "req": "1798881547483-44a48a98-a543-4997-a531-04fbff8634f1",
+        "tool": "AskUserQuestion",
+        "expires_at": 0
+      },
       "ask": {
-        "id": "1798765078911-44a48a98-a543-4997-a531-04fbff8634f1",
-        "kind": "question",
         "questions": [
           {
-            "header": "DB",
             "id": "Which db?",
-            "multi": false,
+            "question": "Which db?",
+            "header": "DB",
             "options": [
               {
-                "description": "a",
-                "label": "Postgres"
+                "label": "Postgres",
+                "description": "a"
               },
               {
-                "description": "b",
-                "label": "SQLite"
+                "label": "SQLite",
+                "description": "b"
               }
             ],
-            "question": "Which db?"
+            "multi": false
           }
         ],
-        "tool": "AskUserQuestion"
-      },
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
-      "ev": "chat_run",
-      "event": {
-        "expires_at": 0,
-        "req": "1798765078911-44a48a98-a543-4997-a531-04fbff8634f1",
+        "id": "1798881547483-44a48a98-a543-4997-a531-04fbff8634f1",
         "tool": "AskUserQuestion",
-        "type": "approval_held"
-      },
-      "gen": 1798765078910,
-      "seq": 6,
-      "ts": 1798765079,
-      "turn": "q1"
+        "kind": "question"
+      }
     },
     {
-      "conversation": "4fe8f18e-fea5-93ae-7b1b-c85819fd823a",
       "ev": "chat_run",
-      "event": {
-        "on": "question",
-        "phase": "waiting",
-        "type": "phase"
-      },
-      "gen": 1798765078910,
+      "conversation": "9b660dcb-b49a-8369-ae86-1514dbdf4b75",
+      "turn": "q1",
       "seq": 7,
-      "ts": 1798765079,
-      "turn": "q1"
+      "gen": 1798881547482,
+      "ts": 1798881547,
+      "event": {
+        "type": "phase",
+        "phase": "waiting",
+        "on": "question"
+      }
     }
   ],
-  "first_seq": 1,
-  "gen": 1798765078055,
+  "truncated": false,
   "more": false,
-  "seq": 18,
-  "truncated": false
+  "first_seq": 1
 }

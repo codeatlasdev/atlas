@@ -1,10 +1,10 @@
 {
 	"loose": {
-		"root": "/Users/m/Downloads",
-		"standalone": true
+		"standalone": true,
+		"root": "/Users/m/Downloads"
 	},
 	"project": {
-		"root": "/Users/m/repo",
-		"standalone": false
+		"standalone": false,
+		"root": "/Users/m/repo"
 	}
 }

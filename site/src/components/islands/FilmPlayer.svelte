@@ -4,12 +4,14 @@
 <script lang="ts">
 	// Custom film player, mounted inside the hero's dialog (FilmDialog). Idle cost: nothing but the poster (preload="none"
 	// until the first play). The dialog's button starts it inside the visitor's tap, so sound is allowed.
-	import { onMount } from "svelte";
-	import { CHAPTERS, FILM_DURATION, chapterAt, filmClock, filmSeconds, fmt, needsRotate, thumbStyle } from "../../data/film";
+	import { onMount, untrack } from "svelte";
+	import { chapterAt, filmClock, filmSeconds, fmt, needsRotate, thumbStyle, type FilmData } from "../../data/film";
 	import "../../lib/locale-client";
 	import { m } from "../../lib/paraglide/messages.js";
 
-	let { poster, mp4, webm, captions, thumbs, words, autostart }: { poster: string; mp4: string; webm: string; captions: string; thumbs: string; words: string; autostart?: { nativeFullscreen: boolean } } = $props();
+	let { film, autostart }: { film: FilmData; autostart?: { nativeFullscreen: boolean } } = $props();
+	// One film for the life of the page: its language is the page's.
+	const { chapters, poster, mp4, webm, captions, words } = untrack(() => film);
 
 	let root: HTMLDivElement;
 	let video: HTMLVideoElement;
@@ -19,7 +21,7 @@
 	let ended = $state(false);
 	let waiting = $state(false);
 	let time = $state(0);
-	let duration = $state(FILM_DURATION);
+	let duration = $state(untrack(() => film.duration));
 	let buffered = $state(0);
 	let volume = $state(1);
 	let muted = $state(false);
@@ -39,7 +41,7 @@
 	let track: TextTrack | undefined;
 
 	const RATES = [0.75, 1, 1.25, 1.5, 2];
-	const current = $derived(chapterAt(time));
+	const current = $derived(chapterAt(chapters, time));
 
 	function say(msg: string) {
 		live = "";
@@ -52,6 +54,8 @@
 	export async function play(opts: { nativeFullscreen?: boolean } = {}) {
 		started = true;
 		if (ended) video.currentTime = 0;
+		// Safari leaves a `preload="none"` video with <source> children idle for ever on play(): it is told to load first.
+		if (video.readyState === 0) video.load();
 		try {
 			await video.play();
 			if (opts.nativeFullscreen) await fullscreen(true);
@@ -225,7 +229,7 @@
 	});
 
 	function onLoaded() {
-		duration = video.duration || FILM_DURATION;
+		duration = video.duration || film.duration;
 		mediaLoaded = !!video.duration;
 		track = video.textTracks[0];
 		if (track) {
@@ -241,7 +245,7 @@
 		for (let i = 0; i < b.length; i++) if (b.start(i) <= video.currentTime && b.end(i) >= video.currentTime) buffered = b.end(i);
 	}
 	/** The film's length as everything else on the page states it: the published length until the media says otherwise, one rule (filmClock). */
-	const total = $derived(filmClock(mediaLoaded ? duration : filmSeconds(FILM_DURATION)));
+	const total = $derived(filmClock(mediaLoaded ? duration : filmSeconds(film.duration)));
 	let mediaLoaded = $state(false);
 </script>
 
@@ -278,7 +282,7 @@
 	>
 		<source src={webm} type="video/webm" />
 		<source src={mp4} type="video/mp4" />
-		<track kind="captions" src={captions} srclang="en" label={m.islands_film_player_english()} />
+		<track kind="captions" src={captions} srclang={film.lang} label={film.captionsName} />
 	</video>
 
 	{#if needsRotate({ fullscreen: fs, portrait })}
@@ -318,7 +322,7 @@
 				aria-valuemin="0"
 				aria-valuemax={Math.round(duration)}
 				aria-valuenow={Math.round(time)}
-				aria-valuetext={`${fmt(time)} of ${total}, chapter ${CHAPTERS[current]?.title ?? ""}`}
+				aria-valuetext={`${fmt(time)} / ${total}. ${chapters[current]?.title ?? ""}`}
 				onpointermove={onBarMove}
 				onpointerdown={onBarDown}
 				onpointerup={onBarUp}
@@ -329,13 +333,13 @@
 				<div class="rail"></div>
 				<div class="buf" style={`width:${(buffered / duration) * 100}%`}></div>
 				<div class="fill" style={`width:${(time / duration) * 100}%`}></div>
-				{#each CHAPTERS.slice(1) as c}<i class="tick" style={`left:${(c.t / duration) * 100}%`}></i>{/each}
+				{#each chapters.slice(1) as c}<i class="tick" style={`left:${(c.t / duration) * 100}%`}></i>{/each}
 				<div class="knob" style={`left:${(time / duration) * 100}%`}></div>
 				{#if hover}
 					<div class="pv" style={`left:${Math.max(88, Math.min(hover.x, (root?.clientWidth ?? 0) - 88))}px`} aria-hidden="true">
-						<div class="th" style={thumbStyle(thumbs, hover.t, (root?.clientWidth ?? 1000) < 640 ? 0.8 : 1)}></div>
+						<div class="th" style={thumbStyle(film, hover.t, (root?.clientWidth ?? 1000) < 640 ? 0.8 : 1)}></div>
 						<span class="pt">{fmt(hover.t)}</span>
-						<span class="pc">{CHAPTERS[chapterAt(hover.t)]?.title}</span>
+						<span class="pc">{chapters[chapterAt(chapters, hover.t)]?.title}</span>
 					</div>
 				{/if}
 			</div>
@@ -353,7 +357,7 @@
 					<input type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} oninput={(e) => setVolume(Number(e.currentTarget.value))} aria-label={m.islands_film_player_volume()} />
 				</div>
 				<p class="tm" aria-hidden="true">{fmt(time)} <span>/ {total}</span></p>
-				<p class="ch wide-only" aria-hidden="true">{CHAPTERS[current]?.title}</p>
+				<p class="ch wide-only" aria-hidden="true">{chapters[current]?.title}</p>
 				<span class="sp"></span>
 				<div class="menu wide-only">
 					<button type="button" class="ic txt" onclick={() => (panel = panel === "speed" ? "" : "speed")} aria-label={m.islands_film_player_playback_speed({ rate })} aria-expanded={panel === "speed"} aria-haspopup="true">{m.islands_film_player_rate_x({ rate })}</button>
@@ -370,7 +374,7 @@
 						{#if coarse}<button type="button" class="scrim" aria-label={m.islands_film_player_close_chapters()} onclick={() => (panel = "")}></button>{/if}
 						<ul class="pop chap" class:sheet={coarse} role="menu" aria-label={m.islands_film_player_chapters()}>
 							{#if coarse}<li class="sh" role="presentation"><b>{m.islands_film_player_chapters()}</b><button type="button" class="x" aria-label={m.islands_film_player_close_chapters()} onclick={() => (panel = "")}>×</button></li>{/if}
-							{#each CHAPTERS as c, i}
+							{#each chapters as c, i}
 								<li role="none"><button type="button" role="menuitem" class:cur={i === current} onclick={() => (seek(c.t), (panel = ""), play())}><span>{c.title}</span><time>{fmt(c.t)}</time></button></li>
 							{/each}
 						</ul>

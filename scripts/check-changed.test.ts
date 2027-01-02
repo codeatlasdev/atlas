@@ -72,6 +72,18 @@ describe("--json --stdin (the atlas_affected plugin)", () => {
 	}, COLD_CARGO_MS);
 });
 
+describe("a path the map does not know", () => {
+	test("stops before any check, names every such file and where to add it", async () => {
+		const { out, err, code } = await run(["--stdin"], ["brand-new/thing.bin", "site/src/pages/index.astro", "other-new/x.ts"]);
+		expect(code).toBe(2);
+		expect(err).toContain("brand-new/thing.bin");
+		expect(err).toContain("other-new/x.ts");
+		expect(err).not.toContain("index.astro");
+		expect(err).toContain("scripts/checks/map.ts");
+		expect(out).not.toContain("▶");
+	});
+});
+
 describe("--dry-run", () => {
 	test("lists the commands with their reasons and runs none of them (a failing command would fail the run)", async () => {
 		const { out, code } = await run(["--stdin", "--dry-run", "--no-windows"], ["site/src/pages/index.astro"]);

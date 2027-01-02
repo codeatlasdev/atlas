@@ -14,22 +14,21 @@ bun run check      # astro check + type-check of scripts/ and functions/ (CI run
 
 | Path | What |
 |---|---|
-| `src/components/home/Home.astro` | the landing page (wrappers `src/pages/index.astro`, `src/pages/pt-br/index.astro`): hero, the idea (map, ships, crew, captain), Atlas Crew, agents, projects, context (MCP), the basics, Grand Line, questions, install. One chapter per screen; words in `i18n/messages/home_*` |
+| `src/components/home/Home.astro` | the home page (wrappers `src/pages/index.astro`, `src/pages/pt-br/index.astro`): what Atlas is, four benefits (one picture of the real app each, plus one line for developers), questions, download. It sells what gets better for the person; features and numbers live in the docs. Words in `i18n/messages/home_*` |
 | `src/data/landing.ts` | landing-page data: the home JSON-LD builder and the cache-busting `mediaUrl()` |
 | `src/components/pages/Download.astro` | the download page (wrappers in `src/pages/` and `src/pages/pt-br/`): macOS, Windows and Linux cards side by side (the visitor's OS first); the macOS `.dmg` and the version facts come from the latest release at build time (`src/data/release.ts`, from the release's `manifest.json`), the Windows button is the fixed `releases/latest/download/Atlas-Setup.exe` asset (not in the manifest), plus a SmartScreen note while the files are unsigned, coming-soon platforms (Intel Mac, Windows on Arm, Linux on Arm) with a notify form (`/api/waitlist` + `topic`), checksums, requirements |
 | `functions/` | Cloudflare Pages Functions: `release.json`, `changelog/`, `changelog.json` (the release engine, see [docs/site.md](../docs/site.md)), `api/waitlist` |
-| `src/components/Rail.astro` | the icon-only section rail (tooltip on hover/focus, progress hairline); state comes from one scroll handler in `src/lib/page.ts` |
-| `src/components/Hero.astro` | the first screen: the pitch, the install/download calls to action, and the product (the `loop-panel` loop, poster = LCP image, video started after load, never under reduced motion or Data Saver) |
+| `src/components/Crewmate.astro`, `src/assets/crew/` | the crewmates, drawn by the app's own component; they blink and look at the pointer |
+| `src/components/Shot.astro` | a screenshot of the real app in the page's language, the whole window or a narrow one on phones |
+| `src/components/Hero.astro` | the first screen: the promise, the download button, the film and the app |
 | `src/components/islands/FilmDialog.svelte` | the "Play the film" button and the dialog that mounts the player on first press. Portrait phones hand the video to native fullscreen (iOS) or get a "turn your phone" prompt (the film is 16:9 until a vertical cut of the whole film exists) |
-| `src/lib/motion.ts` | GSAP + ScrollTrigger + **Lenis** (the only smooth-scroll engine) and the word-rise heading reveal |
-| `src/lib/page.ts` | everything scroll-driven (rail, nav ink, pins, scrubs, lazy clips); loaded after first paint |
-| `src/data/stack.ts` | the demo atlas.yaml shown in the "one file" section (orbit-shop, same as the footage) |
-| `src/data/film.ts` | film chapters, thumbnail grid and the ONE rule for every display of the film's length (`filmSeconds`/`filmClock`/`filmWords`: round to whole seconds); nothing on the site types the length by hand (`film.test.ts` enforces it) |
+| `src/data/agents.ts` | the agents and their logos, from the app's registry |
+| `src/data/film-cuts.ts`, `src/data/film.ts` | the film of each language (chapters, length, files) and the ONE rule for every display of its length (`filmSeconds`/`filmClock`/`filmWords`: round to whole seconds); nothing on the site types the length by hand (`film.test.ts` enforces it) |
 | `src/components/islands/FilmPlayer.svelte` | the custom film player (no bytes but the poster until play) |
 | `src/pages/docs/`, `src/pages/changelog/` | rendered from the repo's `docs/*.md` and `CHANGELOG.md`, on the paper register |
 | `src/layouts/Base.astro`, `DocsLayout.astro` | head/SEO and docs chrome |
 | `public/fonts/` | Archivo (variable, wght+wdth) and JetBrains Mono (variable), both SIL OFL, self-hosted |
-| `public/media/` | the film, loops and stills (all real footage, see its README). Heavy files are not in git: run `scripts/fetch-media.ts` |
+| `public/media/` | the film and the screenshots (see its README). Heavy files are not in git: run `scripts/fetch-media.ts` |
 
 ## Languages (en, pt-BR)
 
@@ -43,11 +42,18 @@ English is the source and lives at `/`; Portuguese lives at `/pt-br/` (Astro i18
 
 ## Motion rules
 
-`prefers-reduced-motion`: no Lenis, no ScrollTrigger, no log movement, no video autoplay (the hero shows its poster); the HTML/CSS already renders every final state. Without JavaScript the page is complete as static HTML. Continuous animation (log rivers) is CSS-only and paused off screen and in hidden tabs.
+CSS only: the crew peeks in, blinks, and each window slides into place as it is scrolled to. Under `prefers-reduced-motion` nothing moves. The page is complete without JavaScript, and scrolling is the browser's own.
 
-## Film assets
+## Screenshots and film
 
-The film is built from code by the studio in `../studio/` (`bun studio render atlas-1-0 && bun studio publish atlas-1-0` from the repo root). `publish` copies the video, poster, scrub sprite and captions into `public/media/` and writes `public/media/film-chapters.json` (duration, thumbnail grid, chapters), which is the single source for the player's chapters.
+Both show the real app over one sample project (`apps/desktop/gallery/window/story.ts`), in English and Portuguese, drawn in headless WebKit: nothing is recorded from a screen.
+
+```bash
+bun run site:shots                       # every screenshot, the film's takes and the crewmates, about a minute
+bun run site:shots --only chat --stills  # one of them
+bun studio render tour                   # the film, both languages (films/tour; words in films/tour/words.ts)
+bun studio publish tour                  # lint it, then copy it here with hashes and chapters
+```
 
 ## OG images, SEO and agents
 

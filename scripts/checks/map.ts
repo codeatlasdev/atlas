@@ -1,8 +1,9 @@
 // The one map from changed paths to checks. `bun run check` (every area), `bun run check:changed` (the areas a
 // change touches) and CI's plan job (scripts/ci-plan.ts: one `area=true|false` output per area, which gates the jobs
 // of .github/workflows/ci.yml) all read this file and nothing else. To add a check: add it to CHECKS under its area.
-// To teach the planner a path: add a glob to the area it affects. A path no area claims runs EVERYTHING (an unknown
-// path never skips a check); scripts/checks/map.test.ts fails when CI and this file disagree.
+// To teach the planner a path: add a glob to the area it affects. A path no area claims stops `check:changed` with that
+// instruction and runs EVERYTHING in CI (an unknown path never skips a check); scripts/checks/map.test.ts fails when
+// a file of the repo is unclaimed, and when CI and this file disagree.
 
 // What the Rust build and its tests read. Of the page only the files a Rust source names: a fixture it writes or compares,
 // a page it looks at. plan.test.ts fails when a crate names a path of the page that this misses.
@@ -32,6 +33,9 @@ const RUST = [
 	"testdata/crew/**", // the crew contract fixtures: atlas-host and atlas-desktop write and compare them
 ];
 
+// Bun and the root packages: every check written in TypeScript runs on them, no Rust does.
+const BUN = ["bun.lock", ".bun-version"];
+
 /** Area -> globs of the files that can affect it (matched against forward-slash paths relative to the repo root). */
 export const AREAS: Record<string, string[]> = {
 	rust: RUST,
@@ -52,10 +56,11 @@ export const AREAS: Record<string, string[]> = {
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
 	// The crew contract fixtures (testdata/crew/, written by the Rust tests) are read by the desktop and the mobile tests.
 	// .taurignore names the files `tauri dev` does not watch.
-	desktop: ["apps/desktop/**", ".taurignore", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
+	desktop: [...BUN, "apps/desktop/**", ".taurignore", "crates/atlas-core/data/agents.json", "testdata/crew/**", "i18n/messages/**"],
 	// Catalogs, locks, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline and bun only. Any user-facing
 	// source can add a hardcoded string, and the catalogs are read by the desktop, the site and the Rust crates.
 	i18n: [
+		...BUN,
 		"i18n/**",
 		"scripts/i18n/**",
 		"apps/desktop/**",
@@ -75,7 +80,12 @@ export const AREAS: Record<string, string[]> = {
 	// The repo's own scripts, release helpers and everything their tests read.
 	scripts: [
 		"scripts/**",
-		"package.json", // names the scripts; a dependency changes bun.lock too, which no area claims
+		...BUN,
+		"package.json", // names the scripts
+		".ncurc.json",
+		".gitignore",
+		".gitattributes",
+		"data/yanked.json",
 		"crates/atlas-host/data/agui/**", // scripts/agui validates hostd's AG-UI streams against the pinned schema
 		"testdata/agui/**",
 		".claude/**", // agent guard wiring, read by scripts/agent-guard*.test.ts; .claude/skills is checked by agents-md.test.ts
@@ -102,15 +112,14 @@ export const AREAS: Record<string, string[]> = {
 		// Also imported by scripts, so type checked with them.
 		"apps/desktop/src/lib/debug/{flickerSweep,gestureProbe}.ts",
 		"apps/desktop/src/lib/shell/{trace,traceAim,traceSuite}.ts",
-		"studio/src/lib/{paths,exec}.ts",
-		"studio/src/lint/**",
+		"studio/**", // the film studio: no Rust reads it, and some of its files are imported by scripts
 		"crates/atlas-cli/src/commands/setup/atlas_hook.ts",
 		"crates/atlas-core/data/agents.json",
 	],
 	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.ts", "scripts/lib/proc.ts", "scripts/toolchain-drift.ts", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
 	relay: ["services/push-relay/**", "scripts/push-relay-check.ts", "scripts/lib/proc.ts"],
 	// docs/ is rendered by the site; the phone app links into its sections (site/scripts/check-app-links.ts).
-	site: ["site/**", "docs/**", "apps/mobile/lib/**"],
+	site: [...BUN, "site/**", "docs/**", "apps/mobile/lib/**"],
 	// The Windows installer has its own job (PowerShell 5.1 and 7).
 	installer: ["site/public/install.ps1", "scripts/install-ps1.test.ts"],
 	workflows: [".github/workflows/**", ".circleci/**", ".github/actions/**", ".github/zizmor.yml", ".github/dependabot.yml", "scripts/lint-workflows.ts", "scripts/lib/proc.ts"],
@@ -138,6 +147,7 @@ export const IGNORE: string[] = [
 	".github/ISSUE_TEMPLATE/**",
 	".github/pull_request_template.md",
 	"assets/**",
+	"demo/**", // the project the README's recording shows
 ];
 
 /** In CI only: a change to these reruns every job (the job definitions themselves changed). Locally they are just

@@ -1,0 +1,21 @@
+---
+// A screenshot of the real app in the page's language: the whole window on a wide screen, and on a phone a narrow window whose words
+// can be read there. Both are made by `bun run site:shots`.
+import { mediaUrl } from "../data/landing";
+import { localeOfAstro } from "../lib/i18n";
+interface Props {
+	name: "chat" | "permission" | "project" | "crew";
+	alt: string;
+	first?: boolean;
+}
+const { name, alt, first = false } = Astro.props;
+const file = (size: string) => mediaUrl(`app-${name}${size}-${localeOfAstro(Astro.currentLocale).toLowerCase()}.webp`);
+---
+<picture class="win">
+	<source media="(max-width: 640px)" srcset={file("-small")} width="960" height="1200" />
+	<img src={file("")} {alt} width="2200" height="1376" loading={first ? "eager" : "lazy"} fetchpriority={first ? "high" : undefined} decoding={first ? "sync" : "async"} />
+</picture>
+<style>
+	picture { display: block; border-radius: clamp(8px, 1vw, 14px); }
+	img { display: block; width: 100%; height: auto; }
+</style>

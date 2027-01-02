@@ -10,16 +10,18 @@ description: "Develop, build and deploy the Atlas website (site/)."
 ```bash
 cd site
 bun install
-../scripts/fetch-media.ts               # one-off: the film and loops are not in git (see below)
+../scripts/fetch-media.ts               # one-off: the film is not in git (see below)
 bun run dev                            # http://localhost:4321
 bun run build                          # static site in site/dist
 ```
 
 ## Media is not in git
 
-The film, loops and larger stills (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 40 MB and are not in git. `site/public/media/manifest.json` lists every media file with its hash, and `bun scripts/fetch-media.ts` fetches the ones that are missing or differ: from `MEDIA_BASE_URL` when set, the live site, then a pinned Pages deployment that holds all of them. Nothing that does not match the manifest is written. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
+The film and the terminal recording (`site/public/media/*.mp4`, `*.webm`, and `demo.gif`) are about 30 MB and are not in git. `site/public/media/manifest.json` lists every media file with its hash, and `bun scripts/fetch-media.ts` fetches the ones that are missing or differ: from `MEDIA_BASE_URL` when set, the live site, then a pinned Pages deployment that holds all of them. Nothing that does not match the manifest is written. Posters and stills stay in git (all about 330 KB or less). The media is built from code by the studio in `studio/` (`bun studio render` / `publish`; see [Contributing](contributing.md#making-videos)).
 
 Run it before `bun run build` on any machine that does not have the files. A deploy refuses to go on without them.
+
+The screenshots and the film show the real app over one sample project, in both languages. `bun run site:shots` draws them in headless WebKit, with no window on your screen (about a minute); `bun studio render tour` and `bun studio publish tour` make the film. See [site/README.md](https://github.com/codeatlasdev/atlas/blob/main/site/README.md#screenshots-and-film).
 
 ## Languages
 
@@ -33,7 +35,7 @@ Which language a visitor gets is decided at the edge (`site/functions/_lib/local
 
 - The Content-Security-Policy in `site/public/_headers` allows only same-origin resources: no external fonts, scripts, analytics or embeds. Keep everything self-hosted.
 - Cloudflare Pages concatenates matching `_headers` rules, so a header set on `/*` cannot be overridden on a sub-path; set `Cache-Control` only on specific paths.
-- `prefers-reduced-motion`: no smooth scroll, no ScrollTrigger, no video autoplay. Without JavaScript the page is complete static HTML.
+- `prefers-reduced-motion`: nothing moves and no video plays by itself. Without JavaScript the page is complete static HTML.
 
 ## Search, share images and agents (SEO, OG, AX)
 

@@ -82,15 +82,12 @@ const pageLd = jsonLd === undefined ? [] : Array.isArray(jsonLd) ? jsonLd : [jso
 			var d = document.documentElement;
 			d.classList.replace("no-js", "js");
 			if (matchMedia("(prefers-reduced-motion: reduce)").matches) d.classList.add("calm");
-			// Touch phones/tablets keep native scrolling: no Lenis, no pinning, no scrub (see lib/page.ts, lib/motion.ts)
-			if (matchMedia("(pointer: coarse)").matches || matchMedia("(max-width: 900px)").matches) d.classList.add("touch");
 		</script>
 		<slot name="head" />
 	</head>
 	<body class={ground === "paper" ? "on-paper" : undefined}>
 		<a class="skip" href="#main">{m.base_skip_to_content()}</a>
 		<Nav alternates={alternates} canonicalPath={canonicalPath} />
-		<slot name="rail" />
 		<main id="main"><slot /></main>
 		<Footer />
 		<slot name="scripts" />

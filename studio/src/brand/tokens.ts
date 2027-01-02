@@ -15,6 +15,9 @@ export const COLOR = {
 	port: "#7fe9ff",
 } as const;
 
+/** The flat grounds of a stage scene. */
+export const GROUND = { blue: COLOR.blue, deep: COLOR.blueDeep, ink: COLOR.ink, paper: COLOR.paper } as const;
+
 export const FONT = {
 	sans: `"Archivo", "Helvetica Neue", Arial, sans-serif`,
 	mono: `"JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace`,

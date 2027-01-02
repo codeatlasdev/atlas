@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { assetPath } from "./lib/assets.ts";
 import { ffmpeg, probe, sha256, sha256File } from "./lib/exec.ts";
 import { CACHE } from "./lib/paths.ts";
-import type { AppClipScene, TerminalScene } from "./lib/types.ts";
+import type { AppClipScene, StageTake, TerminalScene } from "./lib/types.ts";
 
 export interface Proxy {
 	/** absolute path of the proxy file */
@@ -41,6 +41,17 @@ export async function prepareApp(s: AppClipScene, boxW: number, h: number, fps: 
 		ffmpeg(["-ss", String(s.from), "-t", String(s.duration), "-i", src, "-vf", `crop=${s.crop.w}:${s.crop.h}:${s.crop.x}:${s.crop.y},scale=${boxW}:${h}:flags=lanczos,fps=${fps},format=yuv420p`, ...X264, "-t", String(s.duration), out]).then(() => undefined)
 	);
 	return { path, file: `proxy-${s.id}.mp4`, aspect: boxW / h, seconds: s.duration };
+}
+
+/** A take of the app's window on a stage: at the recording's own size (the camera goes close), faster if asked, its first picture held until it starts and its last one until the scene ends. */
+export async function prepareTake(t: StageTake, seconds: number, fps: number): Promise<Proxy> {
+	const src = assetPath(t.clip);
+	const info = await probe(src);
+	const { from = 0, speed = 1, start = 0 } = t;
+	const key = { v: 1, src: await sha256File(src), from, speed, start, seconds, fps };
+	const filter = `trim=${from},setpts=(PTS-STARTPTS)/${speed},fps=${fps},tpad=start_mode=clone:start_duration=${start}:stop_mode=clone:stop_duration=${seconds},format=yuv420p`;
+	const path = await cached(key, (out) => ffmpeg(["-i", src, "-vf", filter, ...X264, "-t", String(seconds), out]).then(() => undefined));
+	return { path, file: `proxy-${sha256(JSON.stringify(key)).slice(0, 12)}.mp4`, aspect: (info.width ?? 16) / (info.height ?? 10), seconds };
 }
 
 /** vhs take: trim each segment, join, change speed, scale to the width, 30 fps. */

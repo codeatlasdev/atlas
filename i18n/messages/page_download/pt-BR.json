@@ -51,8 +51,6 @@
 	"page_download_lin_button": "Ver pacotes (.deb, .rpm, AppImage)",
 	"page_download_lin_meta": "Também há pacote para Arch",
 	"page_download_lin_sub": "x86_64: Arch, Debian, Ubuntu, Fedora e outras.",
-	"page_download_links_get": "Baixar o Atlas",
-	"page_download_links_star": "Dar uma estrela no GitHub",
 	"page_download_mac_button": "Baixar para Mac (.dmg)",
 	"page_download_mac_intel_note": "Este download é para Apple silicon (M1 ou mais novo). Os Macs com Intel chegam em breve: use \"{cta}\" abaixo.",
 	"page_download_mac_label": "Atlas {version} para Apple silicon",

@@ -1,7 +1,6 @@
 ---
-// One release story (src/content/releases/<locale>/<id>.yaml): a human intro, 3 to 6 highlights each with its illustration or a real still/clip,
+// One release story (src/content/releases/<locale>/<id>.yaml): a human intro, 3 to 6 highlights each with its illustration or a real still,
 // and the short "also" list. Rendered to a string by ChangelogPage.astro and placed in its version's section (functions/_lib/page.ts).
-import Clip from "../Clip.astro";
 import { mediaUrl } from "../../data/landing";
 import { renderInline } from "../../../functions/_lib/changelog";
 import type { Story } from "../../lib/story";
@@ -35,7 +34,7 @@ const artFor = (type: string) => {
 					)}
 					{h.media && (
 						<figure class="hl-fig hl-media">
-							{"clip" in h.media ? <Clip name={h.media.clip} alt={h.media.alt} /> : <div class="win"><img src={mediaUrl(h.media.still)} alt={h.media.alt} width="1280" height="800" loading="lazy" decoding="async" /></div>}
+							<div class="win"><img src={mediaUrl(h.media.still)} alt={h.media.alt} width="1280" height="800" loading="lazy" decoding="async" /></div>
 						</figure>
 					)}
 				</li>

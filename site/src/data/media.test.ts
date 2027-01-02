@@ -22,13 +22,13 @@ function checkout(withFiles: Record<string, string> = {}) {
 // Regression (2026-10-12): a site built where the videos were not on disk shipped `/media/film.mp4`
 // with no `?v=`; media is cached for 30 days, so visitors kept the OLD film after a recut.
 test("videos get a content version even when the file is not on disk (fresh checkout / CI)", () => {
-	const v = mediaVersion("film.mp4", checkout());
-	expect(v).toBe(real.files["film.mp4"].sha256.slice(0, 10));
+	const v = mediaVersion("tour.mp4", checkout());
+	expect(v).toBe(real.files["tour.mp4"].sha256.slice(0, 10));
 });
 
 test("the version is the same with or without the file present, so every build agrees", () => {
-	const absent = mediaVersion("film.webm", checkout());
-	const present = mediaVersion("film.webm", checkout({ "film.webm": "whatever bytes" }));
+	const absent = mediaVersion("tour.webm", checkout());
+	const present = mediaVersion("tour.webm", checkout({ "tour.webm": "whatever bytes" }));
 	expect(absent).toBe(present);
 });
 
@@ -41,13 +41,10 @@ test("every media file the manifest lists gets a version; a file it does not lis
 
 // Same class of bug: loops (Clip.astro) were never versioned and not in the manifest, so a re-recorded loop stayed stale
 // for 30 days. The manifest is also what fetch-media downloads and what a deploy verifies.
-test("every media file the pages name is in the manifest", () => {
-	const src = join(import.meta.dir, "..");
-	const named = [...new Bun.Glob("**/*.{astro,svelte,ts}").scanSync(src)]
-		.filter((f) => !f.endsWith(".test.ts"))
-		.flatMap((f) => [...readFileSync(join(src, f), "utf8").matchAll(/mediaUrl\("([^"]+)"\)/g)].map((m) => m[1]));
-	expect(named.length).toBeGreaterThan(5);
-	for (const f of named) expect([f, f in real.files]).toEqual([f, true]);
+test("every media file the pages name is in the manifest, in both languages", () => {
+	const shots = ["chat", "project", "permission", "crew"].flatMap((n) => ["", "-small"].flatMap((size) => ["en", "pt-br"].map((l) => `app-${n}${size}-${l}.webp`)));
+	const films = ["tour", "tour-pt-br"].flatMap((f) => [".mp4", ".webm", ".vtt", "-poster.jpg", "-thumbs.jpg"].map((e) => f + e));
+	for (const f of [...shots, ...films]) expect([f, f in real.files]).toEqual([f, true]);
 });
 
 // Regression (2026-10-13): index.astro used `src="/media/shot-workspace.jpg"` directly, so the re-captured screenshot

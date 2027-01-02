@@ -79,7 +79,7 @@ bun run check
 13. `bun run site:check` and `bun run site:build` (astro check, type-check and build of `site/`, which also renders `docs/`)
 
 
-**Adding a check or teaching it a path.** Edit `scripts/checks/map.ts` only: a check goes under its area with the `ci:` jobs that run it; a path goes into the globs of the area it affects. A path no area claims runs every check (an unknown path never skips one), so a new top-level directory costs a full run until it is mapped. `scripts/checks/map.test.ts` fails, naming the line to add, when `ci.yml` gains a job, a gated area or a check command the map does not list, or when the map lists one CI does not run. Docs-only changes (top-level `*.md`, `LICENSE*`, assets, issue templates) skip everything; `docs/` still rebuilds the site.
+**Adding a check or teaching it a path.** Edit `scripts/checks/map.ts` only: a check goes under its area with the `ci:` jobs that run it; a path goes into the globs of the area it affects. Every file of the repo must be claimed by an area (or listed in `IGNORE`): with a path no area claims, `check:changed` stops at once with exit 2, names the files and says where to add them, and CI runs every check (an unknown path never skips one). `scripts/checks/map.test.ts` fails, naming the line to add, when a file is unclaimed, when `ci.yml` gains a job, a gated area or a check command the map does not list, or when the map lists one CI does not run. Docs-only changes (top-level `*.md`, `LICENSE*`, assets, issue templates) skip everything; `docs/` still rebuilds the site.
 
 **The diff base.** `check:changed` and the CI plan job share one resolver, `scripts/lib/base.ts`: `--base <ref>` (or `ATLAS_BASE`) if given, else in CI the pull request's merge-ref first parent (the main tip GitHub merged with, not the base sha the event recorded) or the commit a push replaced, else locally the merge base with `origin/main` (then `main`). Committed, staged, unstaged and untracked changes all count. No usable base (`workflow_dispatch`, a new branch, shallow history) runs everything: "no base" never means "nothing changed". `git fetch origin main` first when checking locally; a stale `origin/main` makes main's newer files look like yours. Other tools that judge a change against a base (the i18n ratchets) import `resolveBase` from there.
 
@@ -371,16 +371,16 @@ A notification, the Dock and Cmd-Tab all show the **bundle's** `icon.icns` (Taur
 
 ## Making videos
 
-Every published video (the film on the website, its vertical cut, release videos) is built from code in [`studio/`](https://github.com/codeatlasdev/atlas/tree/main/studio). A film is typed data in `studio/films/<id>/film.ts`; [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0) renders it and `ffmpeg` mixes the audio, so a rebuild is deterministic and works on a laptop or in CI. The engine choice, with the licensing reasoning, is in [`studio/DECISION.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/DECISION.md); agent-oriented notes are in [`studio/AGENTS.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/AGENTS.md).
+Every published video (the film on the website, release videos) is built from code in [`studio/`](https://github.com/codeatlasdev/atlas/tree/main/studio). A film is typed data in `studio/films/<id>/film.ts`; [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0) renders it and `ffmpeg` mixes the audio, so a rebuild is deterministic and works on a laptop or in CI. The engine choice, with the licensing reasoning, is in [`studio/DECISION.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/DECISION.md); agent-oriented notes are in [`studio/AGENTS.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/AGENTS.md).
 
 You need `bun`, `ffmpeg`/`ffprobe` and, for the TUI take, [`vhs`](https://github.com/charmbracelet/vhs). Recordings, takes, voice and music are **not in git**: they live in `studio/.cache/` (see its manifest with `bun studio assets`) and the published files are fetched with `scripts/fetch-media.ts`.
 
 ```bash
 bun install                                    # once, at the repo root (workspace)
 bun studio check                               # typecheck, brand tokens, film data, 1 s-per-scene smoke render, determinism
-bun studio preview atlas-1-0                   # live preview; rebuilds when you save film.ts or a scene
-bun studio render atlas-1-0 [--aspect 9:16]    # full render -> studio/out/atlas-1-0/ (mp4, webm, vtt, poster, scrub sprite, report)
-bun studio publish atlas-1-0                   # copy into site/public/media with content hashes + film-chapters.json
+bun studio preview tour                        # live preview; rebuilds when you save film.ts or a scene
+bun studio render tour [--cut tour-pt-br]      # full render -> studio/out/tour/ (mp4, webm, vtt, poster, scrub sprite, report)
+bun studio publish tour                        # copy into site/public/media with content hashes + tour*-chapters.json
 bun studio release unreleased --as 1.1 --draft # "What's new" video from the notes in changes/ (16:9 + 9:16)
 ```
 

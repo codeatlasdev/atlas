@@ -1,0 +1,21 @@
+{
+	"home_how_ask_alt": "A chat in Atlas at work: the request is typed, the steps are checked off one by one and the answer arrives with the two files that changed",
+	"home_how_ask_dev": "Each task gets its own git worktree and ports, so agents never step on each other. {#link}How it works{/link}",
+	"home_how_ask_text": "Write what you want the way you would tell a colleague. The agent reads the project, does the work, tests it and shows what changed. Meanwhile, you can go get a coffee.",
+	"home_how_ask_title": "Ask your way.",
+	"home_how_dev": "For developers",
+	"home_how_loop_pause": "Pause the animation",
+	"home_how_loop_play": "Play the animation",
+	"home_how_night_alt": "The chat with the crewmate Lia: the dependencies updated overnight and a review in progress",
+	"home_how_night_dev": "Any Linux server over SSH. Tasks can also start on a schedule, from a GitHub event or a webhook. {#link}Atlas Crew{/link}",
+	"home_how_night_text": "Leave a crewmate on a server of yours: an agent with a name, a memory and its own list of tasks. It works through the night, and in the morning you read what it did and why.",
+	"home_how_night_title": "Close the laptop. They keep going.",
+	"home_how_see_alt": "The page of a project in Atlas: waiting for you, working now and done today",
+	"home_how_see_dev": "Agents also read the logs and restart the services of their own copy over MCP, without asking you to paste an error. {#link}The tools{/link}",
+	"home_how_see_text": "With several agents working, you don't have to keep checking window after window. Whoever is waiting for an answer comes first, then who is working, then what is done.",
+	"home_how_see_title": "See who needs you.",
+	"home_how_yes_alt": "An agent in Atlas asks before pushing a branch, with the buttons Allow, Allow this session and Deny",
+	"home_how_yes_dev": "You choose how much each one asks: from planning only to Bypass, which never stops. {#link}The modes{/link}",
+	"home_how_yes_text": "Before it sends code out or runs a command, the agent stops and asks. Say yes once, say yes for the whole conversation, or say no and explain why.",
+	"home_how_yes_title": "The serious stuff goes through you."
+}

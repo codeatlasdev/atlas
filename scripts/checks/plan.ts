@@ -41,6 +41,8 @@ export interface Classified {
 	areas: Record<string, Area>;
 	/** Changed files that affect no check (docs, metadata). */
 	ignored: string[];
+	/** Changed files the map does not know. */
+	unclaimed: string[];
 	/** Per area, the changed files that turned it on. */
 	hits: Record<string, string[]>;
 }
@@ -58,6 +60,7 @@ export function classify(files: string[] | undefined, mode: Mode = "local"): Cla
 	const by: Record<string, Map<string, string[]>> = Object.fromEntries(names.map((a) => [a, new Map()]));
 	const hits: Record<string, string[]> = Object.fromEntries(names.map((a) => [a, []]));
 	const ignored: string[] = [];
+	const unclaimed: string[] = [];
 	let everything: string | null = files === undefined ? "no changed-file list (no diff base): every check runs" : null;
 	const add = (area: string, glob: string, file: string) => {
 		const m = by[area]!;
@@ -81,12 +84,13 @@ export function classify(files: string[] | undefined, mode: Mode = "local"): Cla
 		if (all) everything ??= `${file} changed (${all}): a job definition changed, so every job runs`;
 		if (claimed) continue;
 		if (anyMatch(IGNORE, file)) ignored.push(file);
-		else everything ??= `${file} matches no area of scripts/checks/map.ts: an unknown path runs everything`;
+		else unclaimed.push(file);
 	}
+	if (unclaimed.length) everything ??= `${unclaimed[0]} matches no area of scripts/checks/map.ts: an unknown path runs everything`;
 	const areas = Object.fromEntries(
 		names.map((a) => [a, { on: everything !== null || by[a]!.size > 0, because: describe(by[a]!) }]),
 	);
-	return { everything, areas, ignored, hits };
+	return { everything, areas, ignored, unclaimed, hits };
 }
 
 export interface Planned {

@@ -35,7 +35,12 @@ const scenes = import.meta.glob<{ default: Scene }>("./scenes/*.ts");
 const query = new URLSearchParams(location.search);
 const state = (query.get("state") ?? "happy") as State;
 const name = query.get("scene") ?? "";
-const load = scenes[`./scenes/${name}.ts`];
+/** A whole window of the website's pictures (`window/scenes.ts`): made for them, so no runner judges it. */
+const whole = query.get("window");
+if (whole) window.__windows = () => import("./window/scenes.ts");
+const load = whole
+	? async () => ({ default: (await window.__windows()).WINDOWS[whole]!() })
+	: scenes[`./scenes/${name}.ts`];
 
 if (query.has("fixtures")) {
 	// The rules' own test: the runner puts each fixture in the page and asks.
@@ -181,6 +186,9 @@ declare global {
 	interface Window {
 		/** The runner is going to another page: the downloads this one had open fail, which says nothing about it. */
 		__left?: boolean;
+		/** The website's windows and takes, and the beats of the take under way (`window/shoot.ts`). */
+		__windows(): Promise<typeof import("./window/scenes.ts")>;
+		__beats: ReturnType<(typeof import("./window/scenes.ts"))["TAKES"][string]["beats"]>;
 		__fixtures(html: string, then?: string): Promise<ReturnType<typeof probe.layout>>;
 		__gallery: Omit<typeof probe, "settle"> & {
 			fake: Fake;

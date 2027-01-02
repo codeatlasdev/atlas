@@ -92,7 +92,7 @@ export async function mix(film: Film, cut: Cut, duration: number, work: string, 
 			"-i", bed, "-i", voice.file,
 			"-filter_complex",
 			`[1:a]asplit=2[vox][sc];` +
-				`[0:a]atrim=0:${duration},asetpts=PTS-STARTPTS,afade=t=in:d=${music.fadeIn},afade=t=out:st=${Math.max(0, duration - music.fadeOut)}:d=${music.fadeOut},loudnorm=I=${music.bedLufs}:TP=-1.5:LRA=7[bed];` +
+				`[0:a]atrim=${cut.musicFrom ?? 0}:${(cut.musicFrom ?? 0) + duration},asetpts=PTS-STARTPTS,afade=t=in:d=${music.fadeIn},afade=t=out:st=${Math.max(0, duration - music.fadeOut)}:d=${music.fadeOut},loudnorm=I=${music.bedLufs}:TP=-1.5:LRA=7[bed];` +
 				`[bed][sc]sidechaincompress=threshold=${d.threshold}:ratio=${d.ratio}:attack=${d.attack}:release=${d.release}:makeup=1[duck];` +
 				`[duck][vox]amix=inputs=2:normalize=0,alimiter=limit=0.95,atrim=0:${duration}[a]`,
 			"-map", "[a]", "-ar", "48000", "-ac", "2", raw,
@@ -100,7 +100,7 @@ export async function mix(film: Film, cut: Cut, duration: number, work: string, 
 	} else if (voice) {
 		await ffmpeg(["-i", voice.file, "-af", "alimiter=limit=0.95", "-ar", "48000", "-ac", "2", raw]);
 	} else if (bed && music) {
-		await ffmpeg(["-i", bed, "-af", `atrim=0:${duration},asetpts=PTS-STARTPTS,afade=t=in:d=${music.fadeIn},afade=t=out:st=${Math.max(0, duration - music.fadeOut)}:d=${music.fadeOut},loudnorm=I=${film.loudness.target}:TP=-1.5:LRA=7`, "-ar", "48000", "-ac", "2", raw]);
+		await ffmpeg(["-i", bed, "-af", `atrim=${cut.musicFrom ?? 0}:${(cut.musicFrom ?? 0) + duration},asetpts=PTS-STARTPTS,afade=t=in:d=${music.fadeIn},afade=t=out:st=${Math.max(0, duration - music.fadeOut)}:d=${music.fadeOut},loudnorm=I=${film.loudness.target}:TP=-1.5:LRA=7`, "-ar", "48000", "-ac", "2", raw]);
 	}
 	const first = await loudness(raw);
 	// one measured linear correction toward the target, then the limiter keeps peaks under the ceiling (-1.5 dBFS: the

@@ -1,0 +1,45 @@
+---
+// A crewmate, drawn by the app's own component (`bun run site:shots --only faces`) and alive on the page: it blinks, and its eyes
+// follow the pointer. Decoration: what it stands for is said in the text beside it.
+interface Props {
+	who: "lia" | "rui" | "nina";
+	state?: "idle" | "working" | "asks" | "asleep";
+	class?: string;
+}
+const { who, state = "idle", class: name } = Astro.props;
+const drawn = import.meta.glob<string>("../assets/crew/*.svg", { query: "?raw", import: "default", eager: true });
+const svg = drawn[`../assets/crew/${who}-${state}.svg`]!;
+---
+<span class:list={["crewmate", name]} data-crewmate aria-hidden="true" style={`--beat:${{ lia: 4.3, rui: 5.9, nina: 5.1 }[who]}s`}><Fragment set:html={svg} /></span>
+<script>
+	// The eyes of every crewmate on screen look at the pointer; on a touch screen they look ahead.
+	const all = [...document.querySelectorAll<HTMLElement>("[data-crewmate]")];
+	if (matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) {
+		let due = 0;
+		addEventListener(
+			"pointermove",
+			(e) => {
+				cancelAnimationFrame(due);
+				due = requestAnimationFrame(() => {
+					for (const one of all) {
+						const r = one.getBoundingClientRect();
+						if (r.bottom < 0 || r.top > innerHeight) continue;
+						const reach = Math.max(r.width, 240);
+						const aim = (d: number) => Math.max(-1, Math.min(1, d / reach));
+						one.style.setProperty("--look-x", `${aim(e.clientX - r.left - r.width / 2) * 14}px`);
+						one.style.setProperty("--look-y", `${aim(e.clientY - r.top - r.height / 2) * 10}px`);
+					}
+				});
+			},
+			{ passive: true },
+		);
+	}
+</script>
+<style is:global>
+	.crewmate { display: block; }
+	.crewmate svg { display: block; width: 100%; height: auto; overflow: visible; }
+	.crewmate .pupil { transform: translate(var(--look-x, 0px), var(--look-y, 0px)) !important; transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+	.crewmate .eyes { transform-origin: 214px 196px; animation: crewmate-blink var(--beat) infinite; }
+	@keyframes crewmate-blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.08); } }
+	@media (prefers-reduced-motion: reduce) { .crewmate .eyes { animation: none; } }
+</style>

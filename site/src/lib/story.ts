@@ -15,8 +15,8 @@ const art = z
 	})
 	.strict();
 
-/** A real still or clip that already exists in public/media (`shot-*.jpg`, `loop-*` with its `-poster.jpg`). */
-const media = z.union([z.object({ still: z.string().regex(/^[\w-]+\.(?:jpg|png)$/), alt: z.string().min(1) }).strict(), z.object({ clip: z.string().regex(KEBAB), alt: z.string().min(1) }).strict()]);
+/** A real still that already exists in public/media. */
+const media = z.object({ still: z.string().regex(/^[\w-]+\.(?:jpg|png)$/), alt: z.string().min(1) }).strict();
 
 const highlight = z
 	.object({

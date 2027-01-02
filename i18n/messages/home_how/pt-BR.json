@@ -1,0 +1,21 @@
+{
+	"home_how_ask_alt": "Uma conversa no Atlas em andamento: o pedido é escrito, as etapas vão sendo marcadas e a resposta chega com os dois arquivos que mudaram",
+	"home_how_ask_dev": "Cada tarefa ganha a própria git worktree e as próprias portas, e um agente não pisa no outro. {#link}Como funciona{/link}",
+	"home_how_ask_text": "Escreva o que quer como falaria para um colega. O agente lê o projeto, faz, testa e mostra o que mudou. Enquanto isso, dá para tomar um café.",
+	"home_how_ask_title": "Peça do seu jeito.",
+	"home_how_dev": "Para quem programa",
+	"home_how_loop_pause": "Pausar a animação",
+	"home_how_loop_play": "Tocar a animação",
+	"home_how_night_alt": "A conversa com a crewmate Lia: as dependências atualizadas de madrugada e uma revisão em andamento",
+	"home_how_night_dev": "Qualquer servidor Linux via SSH. As tarefas também começam num horário, num evento do GitHub ou por um webhook. {#link}Atlas Crew{/link}",
+	"home_how_night_text": "Deixe um crewmate num servidor seu: um agente com nome, memória e a própria lista de tarefas. Ele trabalha de madrugada e, de manhã, você lê o que foi feito e por quê.",
+	"home_how_night_title": "Feche o notebook. Eles continuam.",
+	"home_how_see_alt": "A página de um projeto no Atlas: esperando por você, trabalhando agora e feito hoje",
+	"home_how_see_dev": "Os agentes também leem os logs e reiniciam os serviços da própria cópia via MCP, sem pedir para você colar um erro. {#link}As ferramentas{/link}",
+	"home_how_see_text": "Com vários agentes trabalhando, você não precisa vigiar janela por janela. Quem espera uma resposta aparece primeiro, depois quem está trabalhando, depois o que já ficou pronto.",
+	"home_how_see_title": "Veja quem precisa de você.",
+	"home_how_yes_alt": "Um agente no Atlas pergunta antes de enviar uma branch, com os botões Permitir, Permitir nesta sessão e Negar",
+	"home_how_yes_dev": "Você escolhe o quanto cada um pergunta: de só planejar até o Bypass, que nunca para. {#link}Os modos{/link}",
+	"home_how_yes_text": "Antes de enviar código ou rodar um comando, o agente para e pergunta. Diga sim uma vez, diga sim para a conversa toda, ou diga não e explique por quê.",
+	"home_how_yes_title": "Coisa séria passa por você."
+}

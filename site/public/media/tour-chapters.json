@@ -1,0 +1,40 @@
+{
+	"film": "tour",
+	"duration": 51.3,
+	"thumb": {
+		"step": 2,
+		"w": 160,
+		"h": 90,
+		"cols": 10
+	},
+	"chapters": [
+		{
+			"t": 0,
+			"title": "Twelve windows"
+		},
+		{
+			"t": 10.64,
+			"title": "Meet Lia"
+		},
+		{
+			"t": 18.65,
+			"title": "Ask your way"
+		},
+		{
+			"t": 26.42,
+			"title": "You say yes"
+		},
+		{
+			"t": 33.03,
+			"title": "While you are away"
+		},
+		{
+			"t": 38.6,
+			"title": "By morning"
+		},
+		{
+			"t": 44.15,
+			"title": "Come work with us"
+		}
+	]
+}

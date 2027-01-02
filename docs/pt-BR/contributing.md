@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "e37dfa0239f261d72b0e823e6fea482d74d3570e"
+source_sha: "d93eeb9c0804f46c8e6341f7e7075a2eff4e3f23"
 translation: machine
 ---
 
@@ -81,7 +81,7 @@ O `bun run check` é o gate local: toda verificação que os jobs obrigatórios 
 13. `bun run site:check` e `bun run site:build` (astro check, verificação de tipos e build de `site/`, que também renderiza `docs/`)
 
 
-**Adicionar uma verificação ou ensinar um caminho a ela.** Edite só o `scripts/checks/map.ts`: uma verificação entra na sua área, com os jobs `ci:` que a rodam; um caminho entra nos globs da área que ele afeta. Um caminho que nenhuma área reivindica roda todas as verificações (um caminho desconhecido nunca pula uma), então um diretório novo na raiz custa uma execução completa até ser mapeado. O `scripts/checks/map.test.ts` falha, dizendo qual linha adicionar, quando o `ci.yml` ganha um job, uma área controlada ou um comando de verificação que o mapa não lista, ou quando o mapa lista algo que o CI não roda. Alterações só de documentação (`*.md` da raiz, `LICENSE*`, assets, templates de issue) pulam tudo; o `docs/` ainda recompila o site.
+**Adicionar uma verificação ou ensinar um caminho a ela.** Edite só o `scripts/checks/map.ts`: uma verificação entra na sua área, com os jobs `ci:` que a rodam; um caminho entra nos globs da área que ele afeta. Todo arquivo do repositório precisa estar em uma área (ou no `IGNORE`): com um caminho que nenhuma área reivindica, o `check:changed` para na hora com código de saída 2, lista os arquivos e diz onde acrescentá-los, e o CI roda todas as verificações (um caminho desconhecido nunca pula uma). O `scripts/checks/map.test.ts` falha, dizendo qual linha adicionar, quando um arquivo está fora do mapa, quando o `ci.yml` ganha um job, uma área controlada ou um comando de verificação que o mapa não lista, ou quando o mapa lista algo que o CI não roda. Alterações só de documentação (`*.md` da raiz, `LICENSE*`, assets, templates de issue) pulam tudo; o `docs/` ainda recompila o site.
 
 **A base do diff.** O `check:changed` e o job plan do CI compartilham um único resolvedor, `scripts/lib/base.ts`: `--base <ref>` (ou `ATLAS_BASE`) se informado; senão, no CI, o primeiro pai do merge-ref do pull request (a ponta do main com a qual o GitHub fez o merge, não o sha da base que o evento registrou) ou o commit que um push substituiu; senão, localmente, o merge base com `origin/main` (depois `main`). Alterações commitadas, em stage, fora do stage e não rastreadas contam todas. Sem base utilizável (`workflow_dispatch`, uma branch nova, histórico raso), roda tudo: "sem base" nunca significa "nada mudou". Rode `git fetch origin main` antes de verificar localmente; um `origin/main` desatualizado faz os arquivos mais novos do main parecerem seus. Outras ferramentas que julgam uma alteração contra uma base (os ratchets de i18n) importam o `resolveBase` dali.
 
@@ -379,9 +379,9 @@ Você precisa de `bun`, `ffmpeg`/`ffprobe` e, para a gravação da TUI, do [`vhs
 ```bash
 bun install                                    # uma vez, na raiz do repositório (workspace)
 bun studio check                               # typecheck, tokens de marca, dados do filme, render de teste de 1 s por cena, determinismo
-bun studio preview atlas-1-0                   # prévia ao vivo; recompila quando você salva o film.ts ou uma cena
-bun studio render atlas-1-0 [--aspect 9:16]    # render completo -> studio/out/atlas-1-0/ (mp4, webm, vtt, poster, sprite de navegação, relatório)
-bun studio publish atlas-1-0                   # copia para site/public/media com hashes de conteúdo + film-chapters.json
+bun studio preview tour                        # prévia ao vivo; recompila quando você salva o film.ts ou uma cena
+bun studio render tour [--cut tour-pt-br]      # render completo -> studio/out/tour/ (mp4, webm, vtt, poster, sprite de navegação, relatório)
+bun studio publish tour                        # copia para site/public/media com hashes de conteúdo + tour*-chapters.json
 bun studio release unreleased --as 1.1 --draft # vídeo "What's new" a partir das notas em changes/ (16:9 + 9:16)
 ```
 

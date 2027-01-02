@@ -1,10 +1,10 @@
 export const SITE = {
 	name: "Atlas",
 	url: "https://atlas.codeatlas.com.br",
-	tagline: "A running app for every coding agent.",
-	title: "Atlas: a running app for every coding agent",
+	tagline: "All your AI agents on one screen.",
+	title: "Atlas: all your AI agents on one screen",
 	description:
-		"Free and open source. Each git worktree runs its own copy of your services, so every coding agent has its own app: ports, health, logs and restart over MCP.",
+		"A free, open-source app for working with Claude Code, Codex, omp and OpenCode. Ask in your own words, see who needs you, and approve what matters.",
 	github: "https://github.com/codeatlasdev/atlas",
 	releases: "https://github.com/codeatlasdev/atlas/releases/latest",
 	install: "curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh",

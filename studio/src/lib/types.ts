@@ -44,8 +44,11 @@ export type BgId = "a" | "b" | "c" | "v" | (string & {});
  * overlaps the previous one by `duration` and fades in over it. `cut`: no fade.
  */
 export interface Transition {
-	type: "dip" | "crossfade" | "cut";
+	type: "dip" | "crossfade" | "cut" | "iris";
 	duration: number;
+	/** `iris`: a circle that opens over the scene before, from here (percent of the frame) */
+	x?: number;
+	y?: number;
 }
 
 export interface SceneBase {
@@ -54,6 +57,8 @@ export interface SceneBase {
 	/** seconds on screen (for `crossfade` entries the overlap is part of this) */
 	duration: number;
 	bg?: BgId;
+	/** a flat brand colour instead of a background still */
+	ground?: "blue" | "deep" | "ink" | "paper";
 	/** background slow zoom: scale added per frame at 30 fps (the film uses 0.0004–0.0005); 0 = still */
 	zoom?: number;
 	transitionIn?: Transition;
@@ -172,7 +177,72 @@ export interface TerminalScene extends SceneBase {
 	viewport?: Rect;
 }
 
-export type Scene = TitleScene | CodeScene | AppClipScene | TerminalScene;
+/** How a prop of a stage comes and goes, in scene seconds. */
+export interface Enter {
+	at: number;
+	from: "pop" | "below" | "above" | "left" | "right" | "fade";
+}
+
+interface PropBase {
+	id: string;
+	x: number;
+	y: number;
+	enter?: Enter;
+	/** when it leaves, and where to */
+	leave?: { at: number; to: "pop" | "below" | "above" | "left" | "right" | "fade" };
+	/** later places: seconds, px and size relative to the first */
+	moves?: { t: number; x: number; y: number; scale?: number; turn?: number }[];
+	z?: number;
+}
+
+/** A recording of the app's window, played inside a stage. */
+export interface StageTake {
+	clip: string;
+	from?: number;
+	speed?: number;
+	/** scene second it starts to move; its first picture waits until then */
+	start?: number;
+}
+
+/** What stands on a stage. */
+export type Prop = PropBase &
+	(
+		| {
+				/** a crewmate, drawn by the app's own component (`site/src/assets/crew`, `bun run site:shots --only faces`) */
+				kind: "face";
+				who: "lia" | "rui" | "nina";
+				size: number;
+				/** its states, the first from the start */
+				states?: { t: number; is: "idle" | "working" | "asks" | "asleep" }[];
+				/** where the eyes go, -1..1 */
+				looks?: { t: number; x: number; y: number }[];
+				/** the mouth follows the narration */
+				talks?: boolean;
+		  }
+		| {
+				kind: "app";
+				w: number;
+				take?: StageTake;
+				/** a still instead of a take: a file of site/public/media */
+				still?: string;
+				/** what the camera looks at inside the window: its centre as a fraction, and how close */
+				camera?: { t: number; x: number; y: number; zoom: number }[];
+				/** the pointer: fractions of the window */
+				pointer?: { t: number; x: number; y: number; click?: boolean }[];
+		  }
+		| { kind: "words"; text: string; size: number; w?: number; color?: string; align?: "left" | "center"; mono?: boolean }
+		| { kind: "window"; w: number; h: number; title: string; turn: number; state?: "working" | "waiting"; note?: string; shakes?: number }
+		| { kind: "logo"; agent: "claude-code" | "codex-black" | "omp" | "opencode"; label: string }
+		| { kind: "drawing"; what: "coffee" | "laptop" | "server" | "moon" | "sun" | "mark"; size: number; acts?: number }
+	);
+
+/** A flat stage where the crew, the app's window and a few drawn things move: the product film. */
+export interface StageScene extends SceneBase {
+	type: "stage";
+	props: Prop[];
+}
+
+export type Scene = StageScene | TitleScene | CodeScene | AppClipScene | TerminalScene;
 
 /** Overlays sit above the scenes at an absolute time. */
 export type Overlay =
@@ -190,6 +260,8 @@ export interface NarrationLine {
 	text: string;
 	/** seconds in the film when the line starts */
 	at: number;
+	/** how this line is said, as Eleven v4 tags inside the words (`[sighs] Fine.`); captions show `text` */
+	said?: string;
 }
 
 export interface VoiceSpec {
@@ -209,6 +281,8 @@ export interface VoiceSpec {
 export interface MusicSpec {
 	/** asset key (`music:bed`) */
 	bed: string;
+	/** what `bun studio music <film>` asks for: the sound of all of it, what it must not have, and its parts in order */
+	plan?: { styles: string[]; never: string[]; parts: { name: string; seconds: number; styles: string[]; never?: string[] }[] };
 	/** bed level before ducking, LUFS */
 	bedLufs: number;
 	fadeIn: number;
@@ -240,6 +314,8 @@ export interface Cut {
 	captions: Captions;
 	/** second of the poster frame (default: the middle) */
 	poster?: number;
+	/** second of the music bed this cut starts at, so a beat of the music falls on a beat of the picture */
+	musicFrom?: number;
 	/**
 	 * A rendition DERIVED from a source cut of the same film (`from` is that cut's `out`, in `Film.sources`): its scenes are the source cut's scenes, re-laid-out for
 	 * this aspect, with the virtual camera planned from each scene's `focus` list (src/camera/reframe.ts). `scenes` is

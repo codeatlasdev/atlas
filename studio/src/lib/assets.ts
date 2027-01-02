@@ -92,7 +92,7 @@ function hintFor(key: string): string {
 		case "bg":
 			return `generate it: bun studio bg ${name}   (needs MAGNIFIC_API_KEY)`;
 		case "music":
-			return `see: bun studio music --help`;
+			return "generate it: bun studio music <film>   (needs ELEVENLABS_API_KEY)";
 		default:
 			return "run: bun studio assets";
 	}

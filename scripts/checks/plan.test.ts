@@ -106,12 +106,12 @@ describe("areas (what CI's plan job outputs)", () => {
 	});
 
 	test("unknown paths and an unknown diff run everything", () => {
-		for (const f of ["bun.lock", "demo/x.mp4", "new-top-level-dir/x.rs"]) {
+		for (const f of ["new-file.lock", "new-top-level-dir/x.mp4", "new-top-level-dir/x.rs"]) {
 			expect(on([f]), f).toEqual(ALL);
 			expect(classify([f]).everything).toContain(f);
 		}
 		expect(on(undefined)).toEqual(ALL);
-		expect(on(["README.md", "bun.lock"])).toEqual(ALL);
+		expect(on(["README.md", "new-file.lock"])).toEqual(ALL);
 		expect(on(["package.json"])).not.toContain("rust");
 	});
 

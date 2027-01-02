@@ -1,13 +1,24 @@
-// Chapters, duration and the scrub-sprite grid come from the film definition (studio/films/atlas-1-0/film.ts).
-// `bun studio publish atlas-1-0` writes public/media/film-chapters.json next to the video; do not edit the values here.
-// The helpers below are the pure functions of that data; the player component keeps only state and DOM.
-import film from "../../public/media/film-chapters.json";
+// The pure functions of the film's data (film-cuts.ts); the player component keeps only state and DOM.
 import type { Locale } from "../lib/i18n";
 import { m } from "../lib/paraglide/messages.js";
 
-export const FILM_DURATION: number = film.duration;
-export const THUMB: { step: number; w: number; h: number; cols: number } = film.thumb;
-export const CHAPTERS: { t: number; title: string }[] = film.chapters;
+/** Everything the player needs of the film in the page's language: plain data, made at build time (`film-cuts.ts`). */
+export interface FilmData {
+	duration: number;
+	thumb: { step: number; w: number; h: number; cols: number };
+	chapters: { t: number; title: string }[];
+	lang: Locale;
+	/** the language of the voice and captions, in itself */
+	captionsName: string;
+	poster: string;
+	mp4: string;
+	webm: string;
+	captions: string;
+	thumbs: string;
+	/** `m:ss` and its spoken form */
+	clock: string;
+	words: string;
+}
 
 /** The ONE rule for every display of the film's length (heading, button, aria-labels, the player's total): whole seconds, rounded. */
 export const filmSeconds = (s: number) => (Number.isFinite(s) && s > 0 ? Math.round(s) : 0);
@@ -45,11 +56,11 @@ export const mobileFilmUi = (e: { portrait: boolean; width: number; nativeFullsc
 export const needsRotate = (e: { fullscreen: boolean; portrait: boolean }) => e.fullscreen && e.portrait;
 
 /** Index of the chapter playing at time `t` (-1 before the first). */
-export const chapterAt = (t: number) => CHAPTERS.findLastIndex((c) => t >= c.t);
+export const chapterAt = (chapters: FilmData["chapters"], t: number) => chapters.findLastIndex((c) => t >= c.t);
 
 /** Inline style of the scrub-preview tile for time `t`; `k` scales the sprite down on narrow players (128x72 instead of 160x90). */
-export const thumbStyle = (sprite: string, t: number, k: number) => {
-	const i = Math.min(Math.floor(t / THUMB.step), Math.ceil(FILM_DURATION / THUMB.step) - 1);
-	const w = THUMB.w * k, h = THUMB.h * k;
-	return `width:${w}px;height:${h}px;background-image:url(${sprite});background-size:${THUMB.cols * w}px auto;background-position:-${(i % THUMB.cols) * w}px -${Math.floor(i / THUMB.cols) * h}px`;
+export const thumbStyle = ({ thumbs: sprite, thumb, duration }: FilmData, t: number, k: number) => {
+	const i = Math.min(Math.floor(t / thumb.step), Math.ceil(duration / thumb.step) - 1);
+	const w = thumb.w * k, h = thumb.h * k;
+	return `width:${w}px;height:${h}px;background-image:url(${sprite});background-size:${thumb.cols * w}px auto;background-position:-${(i % thumb.cols) * w}px -${Math.floor(i / thumb.cols) * h}px`;
 };

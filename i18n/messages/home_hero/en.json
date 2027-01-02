@@ -1,10 +1,9 @@
 {
-	"home_hero_alpha": "{#b}Alpha:{/b} it works and we use it every day, but expect bugs and breaking changes. {#link}Report what breaks{/link}.",
-	"home_hero_clip_alt": "The Atlas agents view: three agents in separate worktrees, marked working, needs you and done",
-	"home_hero_fine": "Open source, MIT or Apache-2.0, for {platforms}. Your code and your keys stay on your machines.",
-	"home_hero_lead": "Atlas starts your project's services once per git worktree. Each agent gets its own ports, services started in order, health checks, and logs and restart it reaches over MCP.",
-	"home_hero_lead_short": "One stack per worktree, so each agent tests against its own app.",
-	"home_hero_meta_description": "Free and open source. Each git worktree runs its own copy of your services, so every coding agent has its own app: ports, health, logs and restart over MCP.",
-	"home_hero_meta_title": "Atlas: a running app for every coding agent",
-	"home_hero_title": "A running app for every coding agent."
+	"home_hero_agents": "Works with the ones you already use:",
+	"home_hero_fine": "Free and open source, for {platforms}.",
+	"home_hero_lead": "Atlas is an app for working with AI agents that write code. Ask in your own words, see what each one is doing, and decide what goes into your project.",
+	"home_hero_meta_description": "A free, open-source app for working with Claude Code, Codex, omp and OpenCode. Ask in your own words, see who needs you, and approve what matters.",
+	"home_hero_meta_title": "Atlas: all your AI agents on one screen",
+	"home_hero_shot_alt": "Atlas with a chat open: a request for a discount coupon, the steps done and the files that changed, with the other agents of the project in the sidebar",
+	"home_hero_title": "All your AI agents on one screen."
 }

@@ -11,6 +11,10 @@
 	"cli_folder_move_about": "Colocar uma conversa ou um crewmate numa pasta",
 	"cli_folder_move_arg_item": "chat:<conversa> ou crewmate:<servidor>/<id>",
 	"cli_folder_move_arg_to": "O nome ou o id da pasta; sem ela, volta para a lista",
+	"cli_folder_pin_about": "Fixar um chat ou um crewmate do projeto: ele aparece primeiro, mesmo fechado",
+	"cli_folder_pin_arg_item": "chat:<conversation> ou crewmate:<server>/<id>",
 	"cli_folder_rename_about": "Dar outro nome a uma pasta",
-	"cli_folder_rename_arg_folder": "O nome ou o id dela"
+	"cli_folder_rename_arg_folder": "O nome ou o id dela",
+	"cli_folder_unpin_about": "Tirar a fixação",
+	"cli_folder_unpin_arg_item": "chat:<conversation> ou crewmate:<server>/<id>"
 }

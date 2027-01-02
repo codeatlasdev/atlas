@@ -104,9 +104,7 @@
 			...shell.spaceIds.filter((id) => id !== named?.id).map((id) => live!.doingIn(id)),
 			...servers.filter((s) => s !== server).map((s) => s.doing),
 		];
-		return heldBy(
-			elsewhere.map((d) => ({ mark: d?.waiting ? "waiting" : d?.working ? "working" : null })),
-		);
+		return heldBy(elsewhere.map((d) => ({ mark: d?.waiting ? "waiting" : d?.working ? "working" : null })));
 	});
 	const titleKeys = $derived(!open && named ? keysOf(named.id) : undefined);
 	/** A tile's tooltip: its full name, what happens there and its keys. */

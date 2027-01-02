@@ -15,7 +15,13 @@ export const insideOf = {
 		return {
 			current: on(hostKey, crewmate.id),
 			mark:
-				kind === "needs_you" ? "waiting" : kind === "failed" ? "failed" : kind === "working" ? "working" : null,
+				kind === "needs_you"
+					? "waiting"
+					: kind === "failed"
+						? "failed"
+						: kind === "working"
+							? "working"
+							: null,
 		};
 	},
 };

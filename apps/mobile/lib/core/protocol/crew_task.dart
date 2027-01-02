@@ -364,6 +364,9 @@ class CrewmateTask {
   /// Who wrote the prompt, on a server with members (#1316); null on a server with none.
   final CrewAuthor? author;
 
+  /// The agent that wrote the prompt; null: a person.
+  final String? from;
+
   /// Who picked or typed the answer of a `choose` or `input` card, and from where (#1316).
   final CrewAnswerer? answerBy;
 
@@ -407,6 +410,7 @@ class CrewmateTask {
     this.spoken = '',
     this.review,
     this.author,
+    this.from,
     this.answerBy,
     this.forEndUser,
     this.deliveries = const [],
@@ -508,6 +512,7 @@ class CrewmateTask {
         ? null
         : TaskReview.fromJson((j['review'] as Map).cast<String, dynamic>()),
     author: CrewAuthor.tryParse(j['author']),
+    from: (j['from'] as Map?)?['name'] as String?,
     answerBy: CrewAnswerer.tryParse(j['answer_by']),
     forEndUser: CrewAuthor.tryParse(j['for_end_user']),
     deliveries: [

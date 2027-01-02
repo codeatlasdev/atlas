@@ -22,6 +22,8 @@ import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
+import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart'
+    show AgentWords;
 import 'package:atlas_mobile/features/crew/chat/presence_row.dart'
     show initialsOf;
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
@@ -285,6 +287,13 @@ class _UserBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
+    // Another agent's words are never put in the person's bubble.
+    if (task.from case final from?) {
+      return Padding(
+        padding: const EdgeInsets.only(top: Space.sm),
+        child: AgentWords(from, task.prompt),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: Space.sm, left: 64),
       child: Align(

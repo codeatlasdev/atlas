@@ -66,6 +66,14 @@ gh issue list --label "status: needs-repro" --state open --json number,title,upd
   --jq '.[] | select(.updatedAt < (now - 30*86400 | todate)) | "#\(.number) \(.title)"'
 ```
 
+## Milestones
+
+No milestone carries a version: a release takes what is ready and never waits for a list. An open issue is in exactly one:
+
+- **Bugs**: every open `type: bug`, whatever its area.
+- **Latest**: what is being worked on now, in the order its description gives.
+- **Roadmap: …**: one per theme, for work with no first small slice yet. An issue moves to **Latest** when it has one.
+
 ## Keeping the labels in sync
 
 `.github/labels.yml` is the source of truth; the repository's labels are made to match it from a maintainer's machine, with no Actions minutes:

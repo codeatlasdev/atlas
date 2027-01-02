@@ -4,8 +4,8 @@ A short, honest list. It is a direction, not a promise; dates are not committed.
 
 ## Now
 
-- **1.5.0-alpha.34**: a project is the centre, with its people, agents, crewmates and computers in one place; every session in the chat; agents that write to each other; a crew member on your own computer.
-- **1.5.0-alpha.35**: what ships is true, and proven: first what misleads a person, then what only a real computer can prove. The order is in [#1627](https://github.com/codeatlasdev/atlas/issues/1627).
+- **[Latest](https://github.com/codeatlasdev/atlas/milestone/21)**: what is being worked on, in order. It has no version: a release takes what is ready.
+- **[Bugs](https://github.com/codeatlasdev/atlas/milestone/20)**: every open bug, by priority.
 - **Ship every day**: a release prepared from a green main and published when a maintainer signs.
 - **Stability of the public surfaces**: the [versioning and channels policy](docs/versioning.md) and the [deprecation policy](docs/deprecation.md) are written; what is left is the tests that fail on an unintended break.
 

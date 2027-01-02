@@ -1,5 +1,8 @@
 {
   "pt-BR": {
+    "chat_advisor": "ce5474e8f7e0",
+    "chat_advisor_blocker": "b7497285fc3e",
+    "chat_advisor_concern": "2ff6cc4ac03b",
     "chat_after": "06fa39cf6f25",
     "chat_allow": "4fe21c7d5710",
     "chat_allow_session": "79e0e4655c9b",
@@ -120,6 +123,7 @@
     "chat_start_title": "e3e3a1ba47f1",
     "chat_starting": "74199227b19b",
     "chat_state_done": "16552c2580bb",
+    "chat_state_running": "15ce6468cd8f",
     "chat_state_waiting": "3ec34c9e782a",
     "chat_steps": "c6f73bfa27ab",
     "chat_stop": "4a784e3e95a0",

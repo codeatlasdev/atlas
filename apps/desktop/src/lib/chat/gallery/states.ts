@@ -628,6 +628,83 @@ export const STATES: Record<string, () => Props> = {
 				],
 			}),
 		}),
+	/** Another agent's message, question and answer, an advisor, and omp's own calls to agents. */
+	agents: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					sent: {
+						text: "Status from the pipeline session, so nothing is done twice.\n\n- detector sweep and tracker are mine\n- `tools/alpr-train` is yours",
+						at: Date.now() - 400_000,
+						from: { kind: "agent", name: "several_ocrs/omp-2", engine: "omp", mail: "q0" },
+					},
+					marks: [
+						{ id: "sent", at: Date.now() - 100_000 },
+						{ id: "refused", at: Date.now() - 100_000 },
+					],
+				},
+				events: [
+					fx.running,
+					...fx.call("a", "read", "agent://"),
+					...fx.call("b", "write", "agent://36064"),
+					{
+						type: "said",
+						id: "s1",
+						text: "Can I start the training now, or is the disk still yours?",
+						images: [],
+						from: { kind: "agent", name: "several_ocrs/omp-3", engine: "omp", mail: "q1", ask: true },
+					},
+					{
+						type: "said",
+						id: "s2",
+						text: "The phone is free. The new ONNX beats the bar: **0.861** exact.",
+						images: [],
+						from: { kind: "agent", name: "wt/claude", engine: "claude", mail: "q2", reply_to: "q9" },
+					},
+					{
+						type: "notice",
+						code: "advisor",
+						params: { note: "Check the free disk before pulling 5 GB of data.", severity: "concern" },
+					},
+					fx.say("m", "I told omp-3 to wait for the disk and passed the phone to the sweep.", true),
+					fx.done,
+				],
+			}),
+		}),
+	/** A job behind the turn and the agent waiting for it and for a helper. */
+	jobs: () =>
+		base({
+			turns: fx.turns({
+				input: { id: "t1", sent: { text: "Run the whole suite and fix what fails." } },
+				events: [
+					fx.running,
+					...fx.call("a", "bash", "cargo test --workspace"),
+					child("bg_1", "cargo test --workspace", "background", "running", { parent: "a" }),
+					child("Reviewer", "Reviewer", "subagent", "running", { title: "Review the parser" }),
+					fx.start("w", "wait", ""),
+				],
+			}),
+			composer: composer({ working: true }),
+		}),
+	/** A helper's own run: the task the parent wrote is a brief, not the person's bubble. */
+	brief: () =>
+		base({
+			turns: fx.turns({
+				input: {
+					id: "t1",
+					sent: {
+						text: "## Target\nThe sign-in screen of `apps/web`.\n\n## Change\n1. Keep the typed e-mail after an error.\n2. Say why it failed.\n\n## Acceptance\n- a test for each\n- screenshots in light and dark",
+						from: { kind: "parent", name: "omp", engine: "omp" },
+					},
+				},
+				events: [
+					fx.running,
+					...fx.call("a", "read", "apps/web/src/sign-in.ts"),
+					fx.start("b", "edit", "apps/web/src/sign-in.ts"),
+				],
+			}),
+		}),
 };
 
 /** The names a gallery scene can ask for. */

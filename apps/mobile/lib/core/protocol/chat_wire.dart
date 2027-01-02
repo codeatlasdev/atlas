@@ -239,7 +239,11 @@ class Said {
     this.text, {
     this.steer = false,
     this.pictures = const [],
+    this.from,
   });
+
+  /// The agent that wrote it; null: the person.
+  final String? from;
   final String clientId;
   final String text;
   final bool steer;
@@ -320,6 +324,7 @@ class ChatThreadState {
       '${prompt['client_id'] ?? ''}',
       prompt['text'] as String? ?? '',
       steer: prompt['steer'] == true,
+      from: (prompt['from'] as Map?)?['name'] as String?,
       pictures: [
         for (final p in (line['pictures'] as List?) ?? const [])
           if (p is Map && p['hash'] != null) '${p['hash']}',
@@ -334,7 +339,11 @@ class ChatThreadState {
           ...t.run.items,
           NoticeItem(
             code: saidNotice,
-            params: {'id': said.clientId, 'text': said.text},
+            params: {
+              'id': said.clientId,
+              'text': said.text,
+              'from': ?said.from,
+            },
             seq: t.run.seq,
             at: at,
           ),

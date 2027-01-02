@@ -36,6 +36,20 @@ export interface PictureRef {
 	/** Why there are no bytes. */
 	state?: "too_big" | "failed" | "removed" | "denied";
 }
+/**
+ * Whose words reached a chat when they are not the person's (`from` on a prompt, a `said` and a queued message). `mail`
+ * and `reply_to` are ids of the messages between agents.
+ */
+export interface From {
+	kind: "agent" | "parent" | "crewmate";
+	name: string;
+	engine?: string;
+	mail?: string;
+	reply_to?: string;
+	/** It asks for an answer. */
+	ask?: boolean;
+}
+
 /** A call's input and output: the person's own project only; never on the crew wire. */
 export interface Detail {
 	input?: Record<string, unknown>;
@@ -74,7 +88,14 @@ export type Event =
 	| { type: "phase"; phase: Phase; on?: WaitOn }
 	/** The person's words into the running turn, once the engine has them. Made by a place, not on the wire. */
 	/** `state`: words for a helper that its model has not had yet, or nobody knows. */
-	| { type: "said"; id: string; text: string; images: PictureRef[]; state?: "queued" | "unknown" }
+	| {
+			type: "said";
+			id: string;
+			text: string;
+			images: PictureRef[];
+			state?: "queued" | "unknown";
+			from?: From;
+	  }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
 	| { type: "stalled"; secs: number }
@@ -178,6 +199,20 @@ const pictureRefs = (v: unknown): PictureRef[] | undefined => {
 	return out.length ? out : undefined;
 };
 
+export function fromOf(v: unknown): From | undefined {
+	const f = obj(v);
+	if (!f || !str(f.name)) return undefined;
+	return {
+		kind: one(f.kind, ["agent", "parent", "crewmate"], "agent"),
+		name: str(f.name),
+		...some("engine", str(f.engine)),
+		...some("mail", str(f.mail)),
+		// An answer whose question is not known is still an answer.
+		...(typeof f.reply_to === "string" ? { reply_to: f.reply_to } : {}),
+		...(f.ask === true ? { ask: true } : {}),
+	};
+}
+
 function detailOf(v: unknown): Detail | undefined {
 	const d = obj(v);
 	const input = obj(d?.input);
@@ -244,6 +279,17 @@ function heldEvent(e: Raw): Event {
 	};
 }
 
+function saidEvent(e: Raw): Event {
+	return {
+		type: "said",
+		id: str(e.id),
+		text: str(e.text),
+		images: pictureRefs(e.images) ?? [],
+		...some("state", e.state === "queued" || e.state === "unknown" ? e.state : undefined),
+		...some("from", fromOf(e.from)),
+	};
+}
+
 function parseEvent(e: Raw): Event {
 	switch (e.type) {
 		case "tool_started":
@@ -268,6 +314,8 @@ function parseEvent(e: Raw): Event {
 			};
 		case "text":
 			return { type: e.type, text: str(e.text) };
+		case "said":
+			return saidEvent(e);
 		case "plan":
 			return { type: e.type, items: plan(e.items) };
 		case "stalled":

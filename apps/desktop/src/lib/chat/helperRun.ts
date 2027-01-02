@@ -12,8 +12,13 @@ export interface HelperRun {
 	quiet: boolean;
 }
 
-/** `by`: who gave it the task. */
-export function helperRun(turns: readonly TurnData[], id: string, by: string): HelperRun | undefined {
+/** `by`: who gave it the task, and its engine. */
+export function helperRun(
+	turns: readonly TurnData[],
+	id: string,
+	by: string,
+	engine?: string,
+): HelperRun | undefined {
 	for (const { turn } of turns) {
 		const child = turn?.items.find((i): i is ChildItem => i.kind === "child" && i.id === id);
 		if (!turn || !child) continue;
@@ -38,6 +43,13 @@ export function helperRun(turns: readonly TurnData[], id: string, by: string): H
 		const kids = turn.items.filter((i): i is ChildItem => i.kind === "child" && i.childKind === "subagent");
 		const startedBy = (c: ChildItem) => kids.find((k) => k.id === c.parent)?.id;
 		const task = child.brief || child.title;
+		// Another helper may have written it.
+		const parent = startedBy(child);
+		const from = {
+			kind: "parent" as const,
+			name: kids.find((k) => k.id === parent)?.name ?? by,
+			...(engine ? { engine } : {}),
+		};
 		return {
 			child,
 			beside: kids.filter((c) => startedBy(c) === startedBy(child)),
@@ -46,7 +58,7 @@ export function helperRun(turns: readonly TurnData[], id: string, by: string): H
 			turn: {
 				input: {
 					id,
-					...(task ? { sent: { text: task, author: by } } : {}),
+					...(task ? { sent: { text: task, from } } : {}),
 					...(state !== "failed" && child.result ? { reply: child.result } : {}),
 					...(state === "failed" && child.result ? { error: { title: child.result } } : {}),
 				},

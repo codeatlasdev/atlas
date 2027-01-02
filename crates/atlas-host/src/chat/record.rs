@@ -48,6 +48,8 @@ pub(crate) struct Tell {
     /// The engine has the words; the helper's model has not been given them.
     #[serde(default)]
     pub held: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Box<super::origin::Shown>>,
 }
 
 impl SendState {

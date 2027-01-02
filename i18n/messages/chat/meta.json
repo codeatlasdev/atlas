@@ -1,4 +1,7 @@
 {
+	"chat_advisor": "Title of a note of another model that reviews the agent",
+	"chat_advisor_blocker": "Title of a serious note of the reviewing model",
+	"chat_advisor_concern": "Title of a warning note of the reviewing model",
 	"chat_after": "Under the later picture when comparing",
 	"chat_allow": "Approval button",
 	"chat_allow_session": "Approval button; the exact rule is shown beside it",
@@ -123,6 +126,7 @@
 	"chat_start_title": "The one question over the message box of a chat where nothing was said yet",
 	"chat_starting": "Live row before the engine has said anything; engine is a product name",
 	"chat_state_done": "State of a helper i18n-distinct: a child agent that finished, not a button",
+	"chat_state_running": "State of a background command (an agent is 'Working')",
 	"chat_state_waiting": "State of a helper",
 	"chat_steps": "In the folded line of a finished turn i18n-allow pt-zero: never called with 0, lib/chat counts non-empty sets.",
 	"chat_stop": "Stops the turn or a helper",

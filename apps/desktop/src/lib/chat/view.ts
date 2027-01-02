@@ -10,13 +10,15 @@ import type {
 	MessageItem,
 	NoticeItem,
 	PictureItem,
+	SaidItem,
 	ToolItem,
 	Turn,
 } from "./model.ts";
 import { inFolder } from "./folder.ts";
+import { liveOf } from "./liveRow.ts";
 import { beforeOf } from "./pictures.ts";
-import { categoryOf, isPlanTool, type Category } from "./tools.ts";
-import type { FileDelta, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
+import { categoryOf, isPlanTool, nativeOf, type Category } from "./tools.ts";
+import type { FileDelta, From, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
 
 export interface Question {
 	question: string;
@@ -51,6 +53,8 @@ export interface Trust {
 }
 
 export interface Sent {
+	/** Another agent wrote it: it is drawn as theirs, never as the person's. */
+	from?: From;
 	/** Who it went to, where that is not everyone. */
 	to?: string;
 	text: string;
@@ -68,6 +72,12 @@ export interface Sent {
 	/** How far the newest message got while nothing answers it: with hostd (`sent`), or with the engine (`got`). */
 	receipt?: "sent" | "got";
 	error?: string;
+}
+
+/** A line of the place's own that stands among the turn's items at its time. */
+export interface Mark {
+	id: string;
+	at: number;
 }
 
 /** What a place knows of a turn besides its events (the crew task, or the project chat's prompt). */
@@ -96,6 +106,8 @@ export interface TurnInput {
 	/** The place has rows of its own before the message, or after the last block (`ThreadSnippets`). */
 	before?: boolean;
 	after?: boolean;
+	/** Oldest first. */
+	marks?: readonly Mark[];
 	/** Nothing is started and the message waits until the person says yes. */
 	trust?: Trust;
 	/** A later message waits on the same trust and its turn shows the one card. */
@@ -175,6 +187,7 @@ export type Block =
 	/** `unconfirmed`: nothing of the turn proves the engine got the message, so sending it again is the way out. */
 	| { kind: "cut"; key: string; unconfirmed?: true }
 	| { kind: "before" | "after"; key: string }
+	| { kind: "mark"; key: string; id: string }
 	| { kind: "trust"; key: string; trust: Trust }
 	| { kind: "error"; key: string; error: NonNullable<TurnInput["error"]> };
 
@@ -225,14 +238,14 @@ export interface TurnView {
 	plan?: { at: number; total: number; text: string };
 }
 
-const isSettled = (phase: Phase | undefined) =>
+export const isSettled = (phase: Phase | undefined) =>
 	phase === "done" || phase === "failed" || phase === "cancelled";
-const alive = (c: ChildItem) => c.state === "running" || c.state === "waiting";
+export const alive = (c: ChildItem) => c.state === "running" || c.state === "waiting";
 
 export function countsOf(calls: readonly ToolItem[]): Count[] {
 	const by = new Map<Category, Set<string>>();
 	for (const c of calls) {
-		const category = categoryOf(c.tool, c.verb);
+		const category = nativeOf(c) ? "other" : categoryOf(c.tool, c.verb);
 		let seen = by.get(category);
 		if (!seen) by.set(category, (seen = new Set()));
 		// Files are counted once however often they are looked at; every command and search counts.
@@ -466,6 +479,53 @@ function helpersOf(items: readonly Item[]) {
 	return { children: new Set(kids.map((i) => i.id)), spawned: new Set(kids.map((i) => i.parent)) };
 }
 
+/** When an item happened; a plan has no time of its own. */
+const timeOf = (i: Item) =>
+	i.kind === "tool" || i.kind === "reasoning" || i.kind === "child"
+		? i.startedAt
+		: i.kind === "approval"
+			? i.heldAt
+			: i.kind === "plan"
+				? undefined
+				: i.at;
+
+const markBlock = ({ id }: Mark): Block => ({ kind: "mark", key: `x:${id}`, id });
+
+/** What the person (or another agent) said while the turn ran. */
+function saidBlock(i: SaidItem): Block {
+	const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
+	if (i.state) sent.state = i.state;
+	if (i.from) sent.from = i.from;
+	return { kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) };
+}
+
+/** Pictures with no step's line ride in one strip. */
+function addPicture(out: Block[], i: PictureItem) {
+	const last = out.at(-1);
+	if (last?.kind === "strip") last.pictures.push(i.picture);
+	else out.push({ kind: "strip", key: `p:${i.id}`, pictures: [i.picture] });
+}
+
+/** Puts the place's marks at their time, between the items; those from before the message stand above it. */
+function marker(input: TurnInput, before: (block: Block) => void) {
+	const marks = (input.marks ?? []).filter((k) => k.at >= (input.sent?.at ?? 0));
+	let next = 0;
+	return (item: Item | undefined) => {
+		if (next >= marks.length) return;
+		const until = item ? timeOf(item) : Infinity;
+		while (until !== undefined && next < marks.length && marks[next]!.at < until)
+			before(markBlock(marks[next++]!));
+	};
+}
+
+/** The place's own rows around the blocks of a turn. */
+function framed(blocks: Block[], input: TurnInput) {
+	const early = (input.marks ?? []).filter((k) => k.at < (input.sent?.at ?? 0));
+	blocks.unshift(...early.map(markBlock));
+	if (input.before) blocks.unshift({ kind: "before", key: "before" });
+	if (input.after) blocks.push({ kind: "after", key: "after" });
+}
+
 /** The items of a turn as blocks, in order. Words are never inside a group; what needs a person breaks one. */
 function blocksOf(
 	items: readonly Item[],
@@ -473,8 +533,7 @@ function blocksOf(
 	folding: boolean,
 	phase: Phase | undefined,
 ): Block[] {
-	const over = isSettled(phase);
-	const live = phase !== undefined && !over;
+	const live = phase !== undefined && !isSettled(phase);
 	const { children, spawned } = helpersOf(items);
 	const inChild = (i: Item) => i.parent !== undefined && children.has(i.parent);
 	const planned = items.some((i) => i.kind === "plan");
@@ -497,14 +556,17 @@ function blocksOf(
 		if (run.length) out.push(withPictures(stepBlock(run), run));
 		run = [];
 	};
+	const marked = marker(input, (block) => {
+		flush();
+		out.push(block);
+	});
 	for (const i of items) {
+		marked(i);
 		if (i.kind === "picture") {
 			// A step's pictures ride on its line.
 			if (i.callId || staged.has(i) || i.picture === compared) continue;
 			flush();
-			const last = out.at(-1);
-			if (last?.kind === "strip") last.pictures.push(i.picture);
-			else out.push({ kind: "strip", key: `p:${i.id}`, pictures: [i.picture] });
+			addPicture(out, i);
 			continue;
 		}
 		if (inChild(i) || refused.has(i)) continue;
@@ -530,11 +592,8 @@ function blocksOf(
 		flush();
 		if (i.kind === "message") {
 			if (i.text) out.push({ kind: "message", key: `m:${i.id}`, item: i });
-		} else if (i.kind === "said") {
-			const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
-			if (i.state) sent.state = i.state;
-			out.push({ kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) });
-		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
+		} else if (i.kind === "said") out.push(saidBlock(i));
+		else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
 		else if (i.kind === "notice") out.push({ kind: "notice", key: i.id, item: i });
 		else {
@@ -542,6 +601,7 @@ function blocksOf(
 			if (ask) out.push(questionBlock(i.id, ask, i.open, input, phase));
 		}
 	}
+	marked(undefined);
 	flush();
 	out.push(...unmatchedQuestions(input, waits, asked, phase));
 	if (stage.length) out.push(stageBlock(stage, history));
@@ -562,6 +622,7 @@ function withReply(blocks: Block[], reply: string | undefined): Block[] {
 			kind: "message",
 			id: "reply",
 			ord: Number.MAX_SAFE_INTEGER,
+			at: Number.MAX_SAFE_INTEGER,
 			text: reply,
 			last: true,
 			truncated: false,
@@ -599,74 +660,6 @@ function fold(blocks: Block[], ms: number | undefined): Block[] {
 		}),
 	});
 	return rest;
-}
-
-/** Exactly one, by priority (T2). */
-function liveOf(
-	turn: Turn | undefined,
-	input: TurnInput,
-	phase: Phase | undefined,
-	o: ViewOptions,
-): Live | undefined {
-	if (phase === undefined || isSettled(phase)) return undefined;
-	// The trust card says it; a second line about the same wait says nothing.
-	if (input.trust) return undefined;
-	const items = turn?.items ?? [];
-	if (o.offline) return { kind: "offline" };
-	const held = items.findLast((i) => i.kind === "approval" && i.decision === undefined) as
-		ApprovalItem | undefined;
-	if (held) return { kind: "needs", what: "approval", since: held.heldAt };
-	const on = turn?.waitingOn ?? (phase === "waiting" ? input.waiting : undefined);
-	const question = items.findLast((i) => i.kind === "question" && i.open);
-	if (on === "question" || (input.ask && !input.ask.answer))
-		return {
-			kind: "needs",
-			what: "question",
-			...(question?.kind === "question" ? { since: question.at } : {}),
-		};
-	if (on === "card" || on === "call") return { kind: "needs", what: on === "card" ? "card" : "approval" };
-	if (input.stopping) return { kind: "stopping" };
-	if ((input.stage?.code === "checking_engine" || input.sent?.state === "sending") && input.engine)
-		return { kind: "starting", engine: input.engine };
-	if (input.stage) return { kind: "waiting", ...input.stage };
-	if (phase === "queued") return { kind: "waiting", code: "queued" };
-	// The helpers of this turn still at it; background work is not waited for.
-	const helpers = items.filter(
-		(i): i is ChildItem => i.kind === "child" && i.childKind !== "background" && alive(i),
-	);
-	const who = helpers.map((c) => c.name);
-	if (on === "child") return { kind: "waiting", code: "child", since: turn?.at, who };
-	const retry = turn?.retry;
-	if (retry)
-		return {
-			kind: "retrying",
-			why: retry.why,
-			attempt: retry.attempt,
-			max: retry.max,
-			retryAt: retry.at + retry.delayMs,
-			...(retry.resetsAt === undefined ? {} : { resetsAt: retry.resetsAt }),
-		};
-	if (turn?.compactingSince !== undefined) return { kind: "compacting", since: turn.compactingSince };
-	const running = items.filter((i) => i.kind === "tool" && i.status === "running" && !i.parent) as ToolItem[];
-	const call = running.at(-1);
-	if (call) return { kind: "call", call, calls: running.reverse(), since: call.startedAt };
-	const said = items.findLast((i) => !i.parent && i.kind !== "picture");
-	if (said?.kind === "message" && !said.settled) return { kind: "writing" };
-	if (turn?.stalledSince !== undefined)
-		return {
-			kind: "silent",
-			since: turn.stalledSince,
-			...(input.engine ? { engine: input.engine } : {}),
-		};
-	const by = input.engine ? { engine: input.engine } : {};
-	if (items.some((i) => i.kind === "reasoning" && !i.done))
-		return { kind: "thinking", since: turn?.at, ...by };
-	// Nothing of its own to say while a helper of this turn works.
-	if (who.length) return { kind: "waiting", code: "child", who };
-	// Nothing of the engine heard yet.
-	if (input.engine && !items.length && turn?.reply === undefined)
-		return { kind: "starting", engine: input.engine };
-	return { kind: "working", since: turn?.at, ...by };
 }
 
 function headerOf(turn: Turn | undefined, phase: Phase | undefined, offline: boolean): Header | undefined {
@@ -733,8 +726,7 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 		blocks.unshift({ kind: "sent", key: "sent", sent: unconfirmed ? bare : sent });
 	}
 
-	if (input.before) blocks.unshift({ kind: "before", key: "before" });
-	if (input.after) blocks.push({ kind: "after", key: "after" });
+	framed(blocks, input);
 
 	const plan = items.find((i) => i.kind === "plan");
 	let at: TurnView["plan"];

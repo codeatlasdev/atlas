@@ -65,6 +65,7 @@ fn message(text: &str) -> driver::Message {
         text: text.into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     }
 }
 

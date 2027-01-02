@@ -275,10 +275,6 @@ impl Inner {
     }
 
     /// `steering`: the ones of `items` given to the running turn, which has not said it took them.
-    pub(super) fn queue_value(&self) -> Value {
-        json!({"items": self.record.queue, "paused": self.record.paused, "steering": self.steering})
-    }
-
     /// Tell the queue as it stands, and keep it.
     pub(super) fn queue_changed(&mut self, hub: &Hub) -> bool {
         if self.record.queue.is_empty() {
@@ -380,7 +376,7 @@ impl Inner {
         self.warmed = false;
         self.stopping = false;
         if self.record.title.is_none() {
-            self.record.title = super::record::title_of(&message.text);
+            self.record.title = super::record::title_of(message.words());
         }
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
@@ -695,10 +691,12 @@ impl Inner {
         message: &Message,
         steer: bool,
     ) -> Map<String, Value> {
-        let mut line = map(
-            "prompt",
-            json!({"client_id": message.client_id, "text": message.text, "steer": steer}),
-        );
+        let mut prompt =
+            json!({"client_id": message.client_id, "text": message.text, "steer": steer});
+        if let Some(shown) = &message.shown {
+            super::origin::stamp(&mut prompt, shown);
+        }
+        let mut line = map("prompt", prompt);
         let message = self.loaded(hub, message.clone());
         let sent: Vec<Value> = message
             .images

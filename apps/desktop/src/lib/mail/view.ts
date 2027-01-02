@@ -1,6 +1,6 @@
 /** What a person reads of a message between agents, and how an ask and its reply are read as one. */
 import type { TurnData } from "#lib/chat/rows.ts";
-import type { TurnInput } from "#lib/chat/view.ts";
+import type { Mark, TurnInput } from "#lib/chat/view.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { AgentMail, AgentName, MailState } from "./types.ts";
 
@@ -31,48 +31,50 @@ export function pairs(mail: readonly AgentMail[]): Pair[] {
 export const ofTab = (mail: readonly AgentMail[], tab: string) =>
 	mail.filter((x) => x.from_tab === tab || x.to_tab === tab);
 
-export interface Placed {
-	/** Before the message of this turn. */
-	before: Map<string, Pair[]>;
-	/** After what the turn answered. */
-	after: Map<string, Pair[]>;
-}
-
-/** Where each pair stands among the turns of a chat: after the last turn that had started when it was sent. */
-export function placePairs(
-	turns: readonly { id: string; startedAt: number | undefined }[],
-	list: readonly Pair[],
-): Placed {
-	const out: Placed = { before: new Map(), after: new Map() };
-	if (!turns.length) return out;
-	for (const pair of list) {
-		let last: string | undefined;
-		for (const t of turns) if (t.startedAt !== undefined && t.startedAt <= pair.first.at) last = t.id;
-		const [map, id] = last === undefined ? [out.before, turns[0]!.id] : [out.after, last];
-		const at = map.get(id);
-		if (at) at.push(pair);
-		else map.set(id, [pair]);
+/** The messages the thread already holds as words: another agent's, or the person's, that hostd handed over. */
+export function heldMail(turns: readonly TurnData[], queued: readonly { id: string }[] = []): Set<string> {
+	const held = new Set<string>();
+	const of = (client: string) => {
+		if (client.startsWith("mail-")) held.add(client.slice(5));
+	};
+	for (const q of queued) of(q.id);
+	for (const { input, turn } of turns) {
+		of(input.id);
+		if (input.sent?.from?.mail) held.add(input.sent.from.mail);
+		for (const i of turn?.items ?? []) {
+			if (i.kind !== "said") continue;
+			of(i.id);
+			if (i.from?.mail) held.add(i.from.mail);
+		}
 	}
-	return out;
+	return held;
 }
 
 /**
- * Flags the turns that have messages around them (`TurnInput.before` / `after`). The flagged copy is kept per input,
- * so a turn that did not change stays the object the thread's rows were made from.
+ * Each message at its time: in the last turn that had started when it was sent, else the first. The flagged copy of a
+ * turn is kept per input, so a turn that did not change stays the object the thread's rows were made from.
  */
-const made = new WeakMap<TurnInput, Map<string, TurnInput>>();
+const made = new WeakMap<TurnInput, { key: string; input: TurnInput }>();
 
-export function withMail<T extends TurnData>(turns: readonly T[], placed: Placed): T[] {
-	return turns.map((t) => {
-		const before = placed.before.has(t.input.id);
-		const after = placed.after.has(t.input.id);
-		if (!before && !after) return t;
-		let by = made.get(t.input);
-		if (!by) made.set(t.input, (by = new Map()));
-		const key = `${before}${after}`;
-		let input = by.get(key);
-		if (!input) by.set(key, (input = { ...t.input, before, after }));
-		return { ...t, input };
+export function withMail<T extends TurnData>(turns: readonly T[], mail: readonly AgentMail[]): T[] {
+	const by = new Map<number, Mark[]>();
+	for (const x of [...mail].sort((a, b) => a.at - b.at)) {
+		let at = 0;
+		for (let i = 1; i < turns.length; i++) {
+			const started = turns[i]!.turn?.startedAt ?? turns[i]!.input.sent?.at;
+			if (started !== undefined && started <= x.at) at = i;
+		}
+		const marks = by.get(at);
+		if (marks) marks.push({ id: x.id, at: x.at });
+		else by.set(at, [{ id: x.id, at: x.at }]);
+	}
+	return turns.map((t, i) => {
+		const marks = by.get(i);
+		if (!marks) return t;
+		const key = marks.map((k) => k.id).join();
+		let kept = made.get(t.input);
+		if (kept?.key !== key) made.set(t.input, (kept = { key, input: { ...t.input, marks } }));
+		return { ...t, input: kept.input };
 	});
 }
 

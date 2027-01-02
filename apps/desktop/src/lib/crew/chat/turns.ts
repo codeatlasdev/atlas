@@ -106,6 +106,7 @@ function sideSaid(task: CrewmateTask): MessageItem | undefined {
 		kind: "message",
 		id: "side",
 		ord: 0,
+		at: 0,
 		text: side.answer,
 		last: false,
 		truncated: false,

@@ -34,6 +34,7 @@ mod models;
 mod omp;
 mod opencode;
 mod opening;
+pub(crate) mod origin;
 pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
@@ -170,6 +171,9 @@ pub enum Cmd {
         text: String,
         #[serde(default)]
         images: Vec<Image>,
+        /// Set by hostd when an agent's words are sent; never read from a client.
+        #[serde(skip)]
+        shown: Option<Box<origin::Shown>>,
     },
     /// Add to the running turn, where the engine can (`capabilities.steer`). A queued `client_id` leaves the queue.
     ChatSteer {
@@ -179,6 +183,9 @@ pub enum Cmd {
         text: String,
         #[serde(default)]
         images: Vec<Image>,
+        /// Set by hostd when an agent's words are sent; never read from a client.
+        #[serde(skip)]
+        shown: Option<Box<origin::Shown>>,
     },
     /// Say something to one helper of the chat, where the engine takes it (`capabilities.helpers: direct`) and the
     /// helper runs (else `chat.helper_gone`). Replies `{state: read|accepted|unknown}`; the words are a line of the
@@ -188,6 +195,9 @@ pub enum Cmd {
         client_id: String,
         helper: String,
         text: String,
+        /// Set by hostd when an agent's words are sent; never read from a client.
+        #[serde(skip)]
+        shown: Option<Box<origin::Shown>>,
     },
     ChatQueue {
         conversation: String,

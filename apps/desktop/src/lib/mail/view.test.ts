@@ -5,7 +5,7 @@ import wire from "#lib/__fixtures__/agent-mail.json";
 import { inLocale } from "../../../test/locale.ts";
 import { m } from "#lib/i18n/m.ts";
 import type { AgentMail } from "./types.ts";
-import { engineOf, ofTab, pairs, placePairs, splitName, stateOf, talks, whyWords } from "./view.ts";
+import { engineOf, heldMail, ofTab, pairs, withMail, splitName, stateOf, talks, whyWords } from "./view.ts";
 
 const mail = fixture.mail as AgentMail[];
 
@@ -25,18 +25,26 @@ test("a conversation shows what it sent and received", () => {
 	expect(ofTab(mail, "p2").map((x) => x.id)).toEqual(["m1", "m2", "m3", "m8", "m9"]);
 });
 
-test("a message sits after the turn that was running when it was sent", () => {
-	const at = (x: number) => ({ first: { ...mail[0]!, id: `x${x}`, at: x } });
-	const placed = placePairs(
-		[
-			{ id: "a", startedAt: 100 },
-			{ id: "b", startedAt: 200 },
-		],
-		[at(50), at(150), at(250)],
+// They were all stacked at the end of the chat, hours after they were sent.
+test("each message stands in the turn that was running when it was sent", () => {
+	const at = (x: number) => ({ ...mail[0]!, id: `x${x}`, at: x });
+	const turns = [
+		{ input: { id: "a", sent: { text: "one", at: 100 } } },
+		{ input: { id: "b", sent: { text: "two", at: 200 } } },
+		{ input: { id: "c", sent: { text: "three", at: 300 } } },
+	];
+	const placed = withMail(turns, [at(250), at(50), at(150)]);
+	expect(placed.map((t) => t.input.marks?.map((k) => k.id))).toEqual([["x50", "x150"], ["x250"], undefined]);
+	expect(withMail(turns, [at(250), at(50), at(150)])[0]!.input).toBe(placed[0]!.input);
+});
+
+test("a message the thread already says is not drawn again", () => {
+	const from = { kind: "agent" as const, name: "w/omp", mail: "m2" };
+	const held = heldMail(
+		[{ input: { id: "mail-m1", sent: { text: "hi" } } }, { input: { id: "u1", sent: { text: "hi", from } } }],
+		[{ id: "mail-m3" }],
 	);
-	expect(placed.before.get("a")?.map((p) => p.first.id)).toEqual(["x50"]);
-	expect(placed.after.get("a")?.map((p) => p.first.id)).toEqual(["x150"]);
-	expect(placed.after.get("b")?.map((p) => p.first.id)).toEqual(["x250"]);
+	expect([...held].sort()).toEqual(["m1", "m2", "m3"]);
 });
 
 test("a state is said in words, with why it did not arrive", () => {

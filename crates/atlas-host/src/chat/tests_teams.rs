@@ -465,3 +465,30 @@ fn codex_asks_the_person_before_an_mcp_tool_and_runs_it_on_a_yes() {
         );
     }
 }
+
+// The parent's task and the helper's report were drawn as the person's own words, envelope and command included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_and_a_report_say_who_wrote_them_and_only_those_words() {
+    let rig = Rig::new();
+    says(&rig, 4);
+    let boss = rig.open("claude").await;
+    let (worker, name) = helper(&rig, &boss, "claude", "w1").await;
+    let task = rig.thread(&worker).await;
+    let prompt = &task.iter().find(|l| l["prompt"].is_object()).unwrap()["prompt"];
+    assert_eq!(prompt["from"]["kind"], "parent", "{prompt}");
+    assert_eq!(prompt["from"]["engine"], "claude", "{prompt}");
+    assert_eq!(prompt["text"], "go");
+    assert_eq!(reports(&rig, &boss, 1).await.len(), 1);
+    let thread = rig.thread(&boss).await;
+    let report = thread
+        .iter()
+        .find(|l| l["prompt"]["from"].is_object())
+        .map(|l| &l["prompt"])
+        .unwrap();
+    assert_eq!(report["from"]["kind"], "agent", "{report}");
+    assert_eq!(report["from"]["name"], name.as_str(), "{report}");
+    assert_eq!(report["from"]["engine"], "claude", "{report}");
+    let text = report["text"].as_str().unwrap();
+    assert!(text.starts_with("Your helper "), "{text}");
+    assert!(!text.contains("atlas agent reply"), "{text}");
+}

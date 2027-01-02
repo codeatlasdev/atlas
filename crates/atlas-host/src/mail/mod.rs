@@ -38,14 +38,19 @@ pub(crate) use channel::{
     calling_row, channel_answered, channel_done, channel_of, channel_opened, channel_send,
     channel_state, channel_stop, crewmate_row, may_meet, may_name, named, row_of, rows, talking,
 };
+#[cfg(test)]
+pub(crate) use deliver::envelope;
+pub(crate) use deliver::envelope_of;
 #[cfg(all(test, unix))]
 pub(crate) use deliver::run_once;
 pub(crate) use deliver::{hook, run};
 pub(crate) use directory::Row;
 pub(crate) use guard::guard;
 use send::{Sender, put, receiver, sender, unknown_sender};
-pub(crate) use store::Message;
-use store::{Kind, State, Store};
+#[cfg(test)]
+pub(crate) use store::Party;
+use store::Store;
+pub(crate) use store::{Kind, Message, State};
 pub(crate) use who::Caller;
 use wire::{AgentMail, push};
 

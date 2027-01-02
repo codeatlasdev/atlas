@@ -41,9 +41,17 @@ pub struct Message {
     /// kept with it: found again later it could be another, and a journal played again must say the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    /// What the thread shows instead of `text`, when another agent wrote it or Atlas wrapped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Box<super::origin::Shown>>,
 }
 
 impl Message {
+    /// What was said, without what Atlas wrapped around it for the engine.
+    pub(crate) fn words(&self) -> &str {
+        self.shown.as_ref().map_or(&self.text, |s| &s.text)
+    }
+
     /// The words for an engine that takes one text; `said`: the person's, as this engine is told them.
     pub(crate) fn with_about(&self, said: &str) -> String {
         match &self.about {

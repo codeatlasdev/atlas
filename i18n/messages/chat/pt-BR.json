@@ -1,4 +1,7 @@
 {
+	"chat_advisor": "Consultor",
+	"chat_advisor_blocker": "Consultor: isso bloqueia",
+	"chat_advisor_concern": "Consultor: um alerta",
 	"chat_after": "Depois",
 	"chat_allow": "Permitir",
 	"chat_allow_session": "Permitir nesta sessão",
@@ -206,6 +209,7 @@
 	"chat_start_title": "No que vamos trabalhar?",
 	"chat_starting": "Iniciando {engine}",
 	"chat_state_done": "Concluído",
+	"chat_state_running": "Rodando",
 	"chat_state_waiting": "Aguardando",
 	"chat_steps": [
 		{

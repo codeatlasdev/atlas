@@ -301,6 +301,7 @@ fn started(adapter: &dyn Adapter, plan: Plan) -> (Player, bool) {
         text: "go".into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     };
     let per_turn = adapter.args("s", false).is_none();
     let mut player = Player {

@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { ArrowDown, ArrowUp, CornerDownRight, Pencil, Trash2 } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
+	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import FileChip from "./FileChip.svelte";
 	import { chips, cutFiles } from "./files.ts";
@@ -38,6 +39,9 @@
 
 {#snippet words(q: Queued)}
 	{@const said = cutFiles(q.text)}
+	{#if q.from}<span class="who"
+			><AgentLogo agent={q.from.engine ?? q.from.name} size={13} />{q.from.name}</span
+		>{/if}
 	{#if said.text || !said.files.length}<span class="text ca-selectable" title={said.text}
 			>{said.text || m.chat_image()}</span
 		>{/if}
@@ -99,12 +103,14 @@
 							onclick={() => change(moved(waiting, i, i + 1))}><ArrowDown size={13} /></button
 						>
 					{/if}
-					<button
-						type="button"
-						aria-label={m.common_action_edit()}
-						title={m.common_action_edit()}
-						onclick={() => onedit(q)}><Pencil size={13} /></button
-					>
+					{#if !q.from}
+						<button
+							type="button"
+							aria-label={m.common_action_edit()}
+							title={m.common_action_edit()}
+							onclick={() => onedit(q)}><Pencil size={13} /></button
+						>
+					{/if}
 					<button
 						type="button"
 						aria-label={m.common_action_delete()}
@@ -118,6 +124,13 @@
 </section>
 
 <style>
+	.who {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		flex: none;
+		font-weight: 600;
+	}
 	.queue {
 		display: flex;
 		flex-direction: column;

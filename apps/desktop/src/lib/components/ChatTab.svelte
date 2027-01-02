@@ -14,9 +14,9 @@
 	import HostNotice from "#lib/components/HostNotice.svelte";
 	import { hostHealth } from "#lib/hostHealth.svelte.ts";
 	import ModePill from "#lib/chat/ModePill.svelte";
-	import MailSlip from "#lib/mail/MailSlip.svelte";
+	import MailLine from "#lib/mail/MailLine.svelte";
 	import { mail } from "#lib/mail/mail.svelte.ts";
-	import { ofTab, pairs, placePairs, withMail, type Pair } from "#lib/mail/view.ts";
+	import { heldMail, ofTab, withMail } from "#lib/mail/view.ts";
 	import { takesKeys } from "#lib/chat/takesKeys.ts";
 	import WallActions from "#lib/chat/WallActions.svelte";
 	import { wallOf } from "#lib/chat/wall.ts";
@@ -108,15 +108,15 @@
 		),
 	);
 	const working = $derived(v(() => c.running !== undefined));
-	/** The messages between this agent and others, each where it happened among the turns. */
-	const talk = $derived(pairs(ofTab(mail.list, c.id)));
-	const placed = $derived(
-		placePairs(
-			turns.map((t) => ({ id: t.input.id, startedAt: t.turn?.startedAt ?? t.input.sent?.at })),
-			talk,
-		),
-	);
-	const shownTurns = $derived(talk.length ? withMail(turns, placed) : turns);
+	/** The messages between this agent and others that the thread does not say already, each at its time. */
+	const talk = $derived.by(() => {
+		const held = heldMail(
+			turns,
+			v(() => c.waiting),
+		);
+		return ofTab(mail.list, c.id).filter((x) => !held.has(x.id));
+	});
+	const shownTurns = $derived(talk.length ? withMail(turns, talk) : turns);
 	const agent = $derived(v(() => c.agent || tab.agent || ""));
 	const label = $derived(builtinAgent(agent)?.label ?? agent);
 	const offline = $derived(v(() => c.offline) || ws.hostDown);
@@ -410,7 +410,7 @@
 
 	/** The helper whose own run fills the pane; the conversation stays under it, where it was. */
 	let opened = $state<string>();
-	const helper = $derived(opened === undefined ? undefined : helperRun(turns, opened, label));
+	const helper = $derived(opened === undefined ? undefined : helperRun(turns, opened, label, agent));
 
 	/** This computer's files are not those of a conversation that runs on another one; its own folder is read over there. */
 	const away = $derived(!!ws.worktree(tab.worktreeId)?.hostId);
@@ -464,15 +464,14 @@
 	}
 </script>
 
-{#snippet slips(list: Pair[] | undefined)}
-	{#each list ?? [] as pair (pair.first.id)}
-		<div class="slip-row"><MailSlip {pair} here={c.id} /></div>
-	{/each}
+{#snippet mailLine(id: string)}
+	{@const x = talk.find((y) => y.id === id)}
+	{#if x}<MailLine mail={x} here={c.id} />{/if}
 {/snippet}
-{#snippet mailBefore(id: string)}{@render slips(placed.before.get(id))}{/snippet}
-{#snippet mailAfter(id: string)}{@render slips(placed.after.get(id))}{/snippet}
 {#snippet mailOnly()}
-	<div class="mail-only">{@render slips(talk)}</div>
+	<div class="mail-only">
+		{#each talk as x (x.id)}<MailLine mail={x} here={c.id} />{/each}
+	</div>
 {/snippet}
 
 <div class="project-chat">
@@ -600,7 +599,7 @@
 					next: v(() => waitingElsewhere(c.id)) ? () => nextWaiting(c.id) : undefined,
 				}}
 				{beside}
-				snippets={{ errorActions: wall, turnBefore: mailBefore, turnAfter: mailAfter }}
+				snippets={{ errorActions: wall, mark: mailLine }}
 				composer={{
 					draftKey: c.id,
 					working,
@@ -732,9 +731,6 @@
 {/snippet}
 
 <style>
-	.slip-row {
-		padding: 3px 0;
-	}
 	.mail-only {
 		flex: 1;
 		min-height: 0;

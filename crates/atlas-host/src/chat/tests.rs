@@ -598,6 +598,7 @@ fn replay(driver: &mut dyn driver::Driver, recording: &str) -> Vec<driver::Out> 
             text: "go".into(),
             images: Vec::new(),
             about: None,
+            shown: None,
         },
         &mut out,
     );
@@ -834,6 +835,7 @@ fn codex_starts_a_thread_and_a_turn_and_asks_before_a_command() {
         text: "go".into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     };
     d.prompt(&message, &mut out);
     for line in [
@@ -873,6 +875,7 @@ fn opencodes_turn_is_its_process_and_its_last_text_is_the_answer() {
         text: "go".into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     };
     assert!(!d.turn_args(&message).unwrap().contains(&"go".to_string()));
     let mut given = driver::Outs::new();

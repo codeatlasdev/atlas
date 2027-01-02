@@ -16,7 +16,10 @@ test("a helper that has said nothing shows the task it was given, and that it is
 		"omp",
 	);
 	expect(run.quiet).toBe(true);
-	expect(blocks(run)[0]).toMatchObject({ kind: "sent", sent: { text: "Draw every screen.", author: "omp" } });
+	expect(blocks(run)[0]).toMatchObject({
+		kind: "sent",
+		sent: { text: "Draw every screen.", from: { kind: "parent", name: "omp" } },
+	});
 });
 
 test("its own calls and those of a helper it started are its own, a neighbour's are not", () => {

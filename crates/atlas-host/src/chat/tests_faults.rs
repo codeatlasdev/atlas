@@ -657,6 +657,7 @@ fn a_message_codex_only_holds_is_read_when_its_item_starts() {
         text: text.into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     };
     d.hello(&mut out);
     d.prompt(&message("m1", "go"), &mut out);

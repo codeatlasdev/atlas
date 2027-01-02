@@ -1,4 +1,7 @@
 {
+	"chat_advisor": "Advisor",
+	"chat_advisor_blocker": "Advisor: this blocks",
+	"chat_advisor_concern": "Advisor: a concern",
 	"chat_after": "After",
 	"chat_allow": "Allow",
 	"chat_allow_session": "Allow for this session",
@@ -206,6 +209,7 @@
 	"chat_start_title": "What should we work on?",
 	"chat_starting": "Starting {engine}",
 	"chat_state_done": "Done",
+	"chat_state_running": "Running",
 	"chat_state_waiting": "Waiting",
 	"chat_steps": [
 		{

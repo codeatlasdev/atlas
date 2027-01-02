@@ -64,7 +64,7 @@
 			<span class="who" title={kind}><b>{item.name}</b><span class="sr"> {kind}</span></span>
 			<span class="title" title={item.title}>{item.title ?? ""}</span>
 			<span class="end">
-				<span class="state">{childState(item.state)}</span>
+				<span class="state">{childState(item.state, item.childKind === "background")}</span>
 				<!-- One event only: how long it ran is not known. -->
 				{#if alive || elapsed > 0}<span class="time">{duration(elapsed)}</span>{/if}
 				{#if failed && onopen}<span class="open">{m.common_action_open()}</span>{/if}
@@ -172,14 +172,14 @@
 		vertical-align: calc(0.5cap - 7px);
 	}
 	.child[data-state="running"] .state {
-		color: var(--chat-accent);
+		color: color-mix(in oklab, var(--chat-accent) 75%, var(--ca-text-primary));
 	}
 	.child[data-state="waiting"] .state {
 		color: color-mix(in oklab, var(--ca-semantic-warning) 70%, var(--ca-text-primary));
 	}
 	.child[data-state="failed"] .state,
 	.child[data-state="failed"] .doing {
-		color: var(--ca-semantic-error);
+		color: color-mix(in oklab, var(--ca-semantic-error) 70%, var(--ca-text-primary));
 	}
 	.child[data-state="failed"] .doing {
 		white-space: normal;

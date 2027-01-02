@@ -230,6 +230,21 @@
 	const reading = $derived({ ...options, keepOpen: prefs.keepOpen, docked });
 	const latest = $derived(turns.at(-1));
 	const view = $derived(latest ? viewTurn(latest.turn, latest.input, reading) : undefined);
+
+	/** What is alive: the newest turn's, and the background jobs that earlier ones left running. */
+	const background = $derived([
+		...turns
+			.slice(0, -1)
+			.flatMap((t) =>
+				(t.turn?.items ?? []).filter(
+					(x): x is ChildItem =>
+						x.kind === "child" &&
+						x.childKind === "background" &&
+						(x.state === "running" || x.state === "waiting"),
+				),
+			),
+		...(view?.running ?? []),
+	]);
 </script>
 
 <!-- Takes focus on a click on nothing in particular, so the keys pressed after are this conversation's. -->
@@ -290,7 +305,7 @@
 			<div class="over">
 				{#if view}
 					<Strips
-						running={view.running}
+						running={background}
 						plan={planSeen ? undefined : view.plan}
 						onstop={onstopchild}
 						onopen={actions?.openChild}

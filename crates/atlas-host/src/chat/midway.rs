@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::adapter::HelperWay;
 use super::commands::{Answered, chat, check_message, released};
@@ -25,12 +25,14 @@ pub(super) async fn tell(
     hub: &Arc<Hub>,
     conversation: &str,
     [client_id, helper, text]: [String; 3],
+    shown: Option<Box<super::origin::Shown>>,
 ) -> Answered {
     let tell = Tell {
         client_id,
         helper,
         text,
         held: false,
+        shown,
     };
     check_message(&tell.client_id, &tell.text, 0)?;
     let id = tell.client_id.clone();
@@ -170,6 +172,9 @@ impl Inner {
     /// The words in the thread, as said to the helper.
     fn tell_line(&mut self, hub: &Hub, tell: &Tell) {
         let mut prompt = json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper});
+        if let Some(shown) = &tell.shown {
+            super::origin::stamp(&mut prompt, shown);
+        }
         if tell.held {
             prompt["held"] = true.into();
         }
@@ -191,6 +196,28 @@ impl Inner {
         }
         self.save(hub);
         self.told.notify_waiters();
+    }
+
+    /// The queue as a client is given it: of another agent's message, its words and who it is.
+    pub(super) fn queue_value(&self) -> Value {
+        let items: Vec<Value> = self
+            .record
+            .queue
+            .iter()
+            .map(|m| {
+                let mut item = json!(m);
+                if let Some(item) = item.as_object_mut()
+                    && let Some(shown) = item.remove("shown")
+                {
+                    item.insert("text".into(), shown["text"].clone());
+                    if !shown["from"].is_null() {
+                        item.insert("from".into(), shown["from"].clone());
+                    }
+                }
+                item
+            })
+            .collect();
+        json!({"items": items, "paused": self.record.paused, "steering": self.steering})
     }
 
     /// The running turn has the message: it leaves the queue for the thread.

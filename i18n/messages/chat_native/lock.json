@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "chat_native_agent_read": "6fa1c16be6f7",
+    "chat_native_agent_read_now": "f90bcb4f4c9f",
+    "chat_native_agent_wrote": "214ebb6d54a2",
+    "chat_native_agent_wrote_now": "31affea480ee",
+    "chat_native_agents": "618011c30550",
+    "chat_native_agents_now": "55141817f1f1",
+    "chat_native_job": "3e9824422874",
+    "chat_native_job_now": "33862d6d14fd",
+    "chat_native_job_stopped": "bcd0c0dcc479",
+    "chat_native_job_stopping": "f7b6295dc38c",
+    "chat_native_job_writing": "ccbb8b9ed1d2",
+    "chat_native_job_wrote": "57085d1a2686",
+    "chat_native_jobs": "500579eb25ba",
+    "chat_native_jobs_now": "a1f5cb0c9390",
+    "chat_native_waited": "41e71086cd9b",
+    "chat_native_waiting": "c88afe995ae5"
+  }
+}

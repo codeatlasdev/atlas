@@ -1,7 +1,11 @@
 /** Owns: the queue of messages to be read next, as the place holds it. */
+import type { From } from "./wire.ts";
+
 export interface Queued {
 	id: string;
 	text: string;
+	/** Another agent's words: sent or removed, never rewritten. */
+	from?: From;
 	/** On its way, and out of the person's hands: to the app's host, or from there into the running turn. */
 	going?: "host" | "turn";
 }

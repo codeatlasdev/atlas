@@ -5,7 +5,18 @@
  * every order of the same lines ends in the same turns.
  */
 import { applyChunk as growText, withoutAction, type TaskText } from "#lib/crew/streamText.ts";
-import type { Chunk, Event, FileDelta, Line, Peek, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
+import type {
+	Chunk,
+	Event,
+	FileDelta,
+	From,
+	Line,
+	Peek,
+	Phase,
+	PictureRef,
+	PlanItem,
+	WaitOn,
+} from "./wire.ts";
 
 /**
  * `cut`: the turn ended before the call did. `stopped`: the person's Stop ended it (the view's word; the events do not
@@ -47,6 +58,8 @@ export type PictureItem = Base & { kind: "picture"; picture: PictureRef; callId?
 export type MessageItem = Base & {
 	kind: "message";
 	text: string;
+	/** When it was first heard. */
+	at: number;
 	/** The turn's answer, as the engine's adapter said. */
 	last: boolean;
 	truncated: boolean;
@@ -78,7 +91,7 @@ export type ApprovalItem = Base & {
 	reason?: string;
 	resolvedAt?: number;
 };
-export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<string, string> };
+export type NoticeItem = Base & { kind: "notice"; code: string; params: Record<string, string>; at: number };
 export type PlanEntry = Base & { kind: "plan"; items: PlanItem[] };
 export type QuestionItem = Base & { kind: "question"; open: boolean; at: number };
 /** What the person said while the turn ran. */
@@ -89,6 +102,8 @@ export type SaidItem = Base & {
 	at: number;
 	/** Absent: the agent has it. */
 	state?: "queued" | "unknown";
+	/** Another agent's words. */
+	from?: From;
 };
 export type Item =
 	| ToolItem
@@ -225,6 +240,7 @@ function message(t: Turn, e: Of<"message">, line: Line): Turn {
 		kind: "message",
 		id: e.id,
 		ord: held?.ord ?? line.seq,
+		at: held?.at ?? line.ts,
 		// The wire cuts a settled message; the text heard live may be longer.
 		text: e.truncated && held && held.text.startsWith(said) ? held.text : said,
 		last: e.last,
@@ -379,6 +395,7 @@ function event(t: Turn, line: Line): Turn {
 				ord: line.seq,
 				code: e.code,
 				params: e.params,
+				at: line.ts,
 			};
 			return { ...t, items: put(t.items, item, -1) };
 		}
@@ -469,6 +486,7 @@ export function applyChunk(thread: Thread, chunk: Chunk): { thread: Thread; gap:
 			kind: "message",
 			id: chunk.message_id,
 			ord: held?.ord ?? (chunk.after_seq > 0 ? chunk.after_seq : t.seq) + 0.5,
+			at: held?.at ?? t.at ?? 0,
 			text: withoutAction(grown.text),
 			last: false,
 			truncated: grown.truncated,

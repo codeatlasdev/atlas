@@ -55,6 +55,37 @@ class UserBubble extends StatelessWidget {
   }
 }
 
+/// What another agent wrote to this one: its name over its words, never in the person's bubble.
+class AgentWords extends StatelessWidget {
+  const AgentWords(this.from, this.text, {super.key});
+  final String from;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(Space.md),
+      decoration: BoxDecoration(
+        color: c.raised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            from,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
+          AssistantText(text),
+        ],
+      ),
+    );
+  }
+}
+
 /// What the agent said: Markdown on a quiet surface, the width of the thread.
 class AssistantText extends StatelessWidget {
   const AssistantText(this.text, {super.key});

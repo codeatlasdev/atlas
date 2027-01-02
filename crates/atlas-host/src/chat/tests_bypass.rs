@@ -145,6 +145,7 @@ fn message() -> driver::Message {
         text: "go".into(),
         images: Vec::new(),
         about: None,
+        shown: None,
     }
 }
 

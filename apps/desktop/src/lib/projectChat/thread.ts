@@ -7,7 +7,7 @@ import type { TurnData } from "#lib/chat/rows.ts";
 import type { Queued } from "#lib/chat/queue.ts";
 import type { Question, Sent, TurnInput } from "#lib/chat/view.ts";
 import { dedupeBy } from "#lib/dedupe.ts";
-import { parseChunk, parseLine, type PictureRef } from "#lib/chat/wire.ts";
+import { fromOf, parseChunk, parseLine, type PictureRef } from "#lib/chat/wire.ts";
 import type { WireImage, WireMessage } from "./outbox.ts";
 
 export interface Capabilities {
@@ -178,7 +178,15 @@ export abstract class ConversationThread {
 		const event = o.event as Raw;
 		if (event.type === "notice" && this.#notice(o, line)) return;
 		const prompt = o.prompt as
-			{ client_id: string; text: string; steer?: boolean; parent?: string; held?: boolean } | undefined;
+			| {
+					client_id: string;
+					text: string;
+					steer?: boolean;
+					parent?: string;
+					held?: boolean;
+					from?: unknown;
+			  }
+			| undefined;
 		// Words said to a helper stand in the turn that started it, whichever turn runs now.
 		if (prompt?.parent) {
 			const by = this.thread.turns.find((t) =>
@@ -187,18 +195,26 @@ export abstract class ConversationThread {
 			if (by) line.turn = by.id;
 		}
 		if (line.event.type === "child" && typeof o.chat === "string") line.event.chat = o.chat;
+		// The end of a background job stands where it started, whichever turn runs now.
+		if (line.event.type === "child" && line.event.kind === "background") {
+			const { id } = line.event;
+			const by = this.thread.turns.find((t) => t.items.some((i) => i.kind === "child" && i.id === id));
+			if (by) line.turn = by.id;
+		}
 		const turn = line.turn;
 		if (prompt) {
 			this.taken(prompt.client_id);
 			if (prompt.steer) {
 				const images = pictured(o.pictures, turn);
 				const to = prompt.parent ? { parent: prompt.parent } : {};
+				const from = fromOf(prompt.from);
 				line.event = {
 					type: "said",
 					id: prompt.client_id,
 					text: prompt.text,
 					images,
 					...to,
+					...(from ? { from } : {}),
 				};
 				if (prompt.held) {
 					this.#unheard.set(prompt.client_id, { turn, event: line.event });
@@ -342,6 +358,7 @@ export abstract class ConversationThread {
 		this.queue = dedupeBy(q.items, (m) => m.client_id).map((m) => ({
 			id: m.client_id,
 			text: m.text,
+			...(m.from ? { from: fromOf(m.from)! } : {}),
 			...(q.steering?.includes(m.client_id) ? { going: "turn" as const } : {}),
 		}));
 		this.queuedImages = new Map(q.items.map((m) => [m.client_id, m.images ?? []]));
@@ -349,7 +366,13 @@ export abstract class ConversationThread {
 		this.paused = q.paused;
 	}
 
-	#prompt(turn: string, { text }: { text: string }, pictures: unknown, at: number) {
+	#prompt(
+		turn: string,
+		{ text, from: raw }: { text: string; from?: unknown },
+		pictures: unknown,
+		at: number,
+	) {
+		const from = fromOf(raw);
 		const images = pictured(pictures, turn);
 		const held = this.inputs.get(turn)?.sent;
 		const state = held?.state === "queued" || held?.state === "sending" ? undefined : held?.state;
@@ -361,6 +384,7 @@ export abstract class ConversationThread {
 				text,
 				at,
 				receipt: "sent",
+				...(from ? { from } : {}),
 				...(images.length ? { images } : held?.images ? { images: held.images } : {}),
 				...(state ? { state } : {}),
 			},

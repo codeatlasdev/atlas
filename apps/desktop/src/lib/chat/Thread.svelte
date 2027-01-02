@@ -55,6 +55,8 @@
 		/** The place's own rows around a turn whose input says `before` / `after`. */
 		turnBefore?: Snippet<[string]> | undefined;
 		turnAfter?: Snippet<[string]> | undefined;
+		/** What stands where the input's `marks` say. */
+		mark?: Snippet<[string]> | undefined;
 		/** Replaces the card of a call still held; the receipt of an answered one stays. */
 		approval?: Snippet<[string, string]> | undefined;
 		errorActions?: Snippet<[string]> | undefined;
@@ -204,6 +206,8 @@
 		<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} />
 	{:else if b.kind === "before"}
 		{@render snippets.turnBefore?.(turn)}
+	{:else if b.kind === "mark"}
+		{@render snippets.mark?.(b.id)}
 	{:else if b.kind === "after"}
 		{@render snippets.turnAfter?.(turn)}
 	{:else if b.kind === "approval" && b.item.decision === undefined && snippets.approval}
@@ -221,6 +225,18 @@
 		/>
 	{:else if b.kind === "notice" && b.item.code === "command_output"}
 		<CommandOutput text={b.item.params.text ?? ""} />
+	{:else if b.kind === "notice" && b.item.code === "advisor"}
+		{@const level = b.item.params.severity}
+		<aside class="advice" data-severity={level}>
+			<b
+				>{level === "blocker"
+					? m.chat_advisor_blocker()
+					: level === "concern"
+						? m.chat_advisor_concern()
+						: m.chat_advisor()}</b
+			>
+			<MessageText text={b.item.params.note ?? ""} />
+		</aside>
 	{:else if b.kind === "notice"}
 		<div class="notice">{noticeText(b.item.code, b.item.params)}</div>
 	{:else if b.kind === "plan"}
@@ -290,6 +306,22 @@
 			opacity: 0;
 			transform: translateY(-4px);
 		}
+	}
+	.advice {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		padding: 4px 0 4px 11px;
+		border-left: 2px solid var(--ca-outline-default);
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.advice[data-severity="concern"] {
+		border-left-color: var(--ca-semantic-warning);
+	}
+	.advice[data-severity="blocker"] {
+		border-left-color: var(--ca-semantic-error);
 	}
 	.notice {
 		padding: 2px 0;

@@ -370,7 +370,8 @@
     },
     "chat_send": {
       "optional": [
-        "images"
+        "images",
+        "shown"
       ],
       "required": [
         "client_id",
@@ -400,6 +401,7 @@
     "chat_steer": {
       "optional": [
         "images",
+        "shown",
         "text"
       ],
       "required": [
@@ -430,7 +432,9 @@
       ]
     },
     "chat_tell": {
-      "optional": [],
+      "optional": [
+        "shown"
+      ],
       "required": [
         "client_id",
         "conversation",

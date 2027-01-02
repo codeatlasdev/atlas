@@ -19,6 +19,7 @@ import {
 import { clampRatio, leaves, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
 import { dropIfEmpty, homeOf, rehome, sweepWindow, unplace, windowTabs } from "#lib/stores/windows.ts";
+import { docks } from "#lib/stores/docks.svelte.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
 import { WorkspacePersist } from "#lib/stores/workspacePersist.svelte.ts";
 import { tabTitle } from "#lib/title.ts";
@@ -325,14 +326,15 @@ class Workspace {
 
 	/**
 	 * The group with focus, `undefined` for a project with no layout yet. A read: it creates nothing, so it is safe
-	 * inside `$derived` and templates. To put something in it, use `openGroup`.
+	 * inside `$derived` and templates. To put something in it, use `openGroup`. A hidden bottom dock never has the focus:
+	 * what has it is on screen, also in a document saved with the focus left behind there.
 	 */
 	focusedGroup(worktreeId: string): TabGroup | undefined {
 		const home = this.home(worktreeId);
 		const l = this.doc.layouts[home];
 		if (!l) return undefined;
 		const id = this.doc.focusedGroup[home];
-		if (id && id === this.doc.bottomGroup[home] && this.group(id)) return this.group(id);
+		if (id && id === this.doc.bottomGroup[home] && docks.bottom && this.group(id)) return this.group(id);
 		return this.group(leaves(l).includes(id) ? id : leaves(l)[0]);
 	}
 
@@ -406,6 +408,11 @@ class Workspace {
 		const t = this.tab(tabId);
 		const g = this.group(t?.groupId);
 		if (!t || !g) return;
+		// Chosen from a list, a switcher or a history: a tab of the bottom dock is shown with the dock.
+		if (this.doc.bottomGroup[g.worktreeId] === g.id) {
+			docks.bottom = true;
+			docks.zoomed = false;
+		}
 		g.activeTab = t.id;
 		this.focusGroup(g.id);
 		const w = this.worktree(t.worktreeId);

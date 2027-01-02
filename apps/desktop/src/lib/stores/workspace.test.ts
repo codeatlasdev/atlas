@@ -52,6 +52,8 @@ afterAll(() => {
 });
 
 const { ws } = await import("./workspace.svelte.ts");
+const { docks } = await import("#lib/stores/docks.svelte.ts");
+const { showTab } = await import("./openAgents.ts");
 const { restToAsk } = await import("./windows.ts");
 const { resetLayout } = await import("./workspaceRepair.ts");
 const { errors } = await import("#lib/errors/errors.svelte.ts");
@@ -718,4 +720,22 @@ test("a new chat is the screen that asks: no tab is made, those open stay, and t
 	ws.closeTab(kept.id);
 	ws.closeTab(term.id);
 	delete ws.doc.bottomGroup[W];
+});
+
+// The owner's recording (alpha.36): a row "Terminal" was chosen, the path in the header said Terminal, the panes kept
+// the chat and no tab strip had it. The terminal was in the bottom dock, which was hidden.
+test("a terminal of the hidden bottom dock never has the focus, and choosing its row shows the dock", () => {
+	fresh();
+	const chat = ws.openTab(W, { kind: "chat", label: "omp" });
+	const dock = ws.bottomGroup(W);
+	docks.bottom = true;
+	const term = ws.openTab(W, { kind: "terminal", label: "Terminal", pty: "dock-1" }, dock.id);
+	// Hidden by the button of the title bar, which leaves the saved focus on it.
+	docks.bottom = false;
+	expect(ws.focusedTab(W)?.id).toBe(chat.id);
+	showTab(term);
+	expect(docks.bottom).toBe(true);
+	expect(ws.focusedTab(W)?.id).toBe(term.id);
+	delete ws.doc.bottomGroup[W];
+	docks.bottom = false;
 });

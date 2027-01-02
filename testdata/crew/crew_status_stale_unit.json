@@ -4,22 +4,22 @@
   },
   "helpers": [
     {
-      "name": "spawn",
-      "unit": "atlas-crew-spawn",
-      "reachable": true,
-      "version": "1.5.0",
       "caps": [],
+      "name": "spawn",
+      "reachable": true,
       "state": "current",
-      "unit_file": "stale"
+      "unit": "atlas-crew-spawn",
+      "unit_file": "stale",
+      "version": "1.5.0"
     },
     {
-      "name": "provision",
-      "unit": "atlas-crew-provision",
-      "reachable": true,
-      "version": "1.5.0",
       "caps": [],
+      "name": "provision",
+      "reachable": true,
       "state": "current",
-      "unit_file": "current"
+      "unit": "atlas-crew-provision",
+      "unit_file": "current",
+      "version": "1.5.0"
     }
   ]
 }

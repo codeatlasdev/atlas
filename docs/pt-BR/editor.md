@@ -1,5 +1,6 @@
 ---
 title: "Editor de código"
+description: "O editor do Atlas Desktop: servidores de linguagem, atalhos, busca e troca, arquivos grandes e mudanças externas."
 source: editor.md
 source_sha: "fe55242ccd3932b85f32813cc63f063da87c850b"
 translation: machine

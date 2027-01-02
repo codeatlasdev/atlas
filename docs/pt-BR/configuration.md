@@ -1,5 +1,6 @@
 ---
 title: "Configuração"
+description: "Todos os campos do atlas.yaml, ajustes locais, validação e o JSON Schema."
 source: configuration.md
 source_sha: "b22bc2a81e6ba0409971608510de24f9a30c6d4d"
 translation: machine

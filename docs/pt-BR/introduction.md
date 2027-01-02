@@ -1,5 +1,6 @@
 ---
 title: "Introdução"
+description: "O que é o Atlas: um app para trabalhar com agentes de IA que escrevem código. Por onde começar."
 source: introduction.md
 source_sha: "076a90dcfb79234b45db6327e2f4b41395881f0f"
 translation: machine

@@ -1,5 +1,6 @@
 ---
 title: "Um ambiente por worktree"
+description: "Dê a cada agente de código o próprio app rodando: portas, ordem de subida, saúde, banco de dados e o que o agente pode chamar."
 source: worktree-environments.md
 source_sha: "fa83c0d5a358bf33712b1335e6bcec4bd5c9caec"
 translation: machine

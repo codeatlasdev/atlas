@@ -1,5 +1,6 @@
 ---
 title: "Atlas Mobile"
+description: "Controle do celular o Atlas do seu computador: projetos, serviços, agentes, aprovações e terminais. Sem conta."
 source: mobile.md
 source_sha: f420edae2e86d1a888e70092e8c1af1dcc187f64
 translation: machine

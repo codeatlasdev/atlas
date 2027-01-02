@@ -1,5 +1,6 @@
 ---
 title: "TUI"
+description: "O painel do atlas dev no terminal: layout, teclas, logs, paleta de comandos e sessões."
 source: tui.md
 source_sha: "fac8930a4298c1378b13e95146c866d43f8c6530"
 translation: machine

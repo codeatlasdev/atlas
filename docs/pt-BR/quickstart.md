@@ -1,5 +1,6 @@
 ---
 title: "Quickstart"
+description: "Do zero aos serviços do projeto rodando em cinco minutos."
 source: quickstart.md
 source_sha: "bf8ec2b338980490c52be936c0d432a813ead67d"
 translation: machine

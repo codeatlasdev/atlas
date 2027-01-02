@@ -1,5 +1,6 @@
 ---
 title: "MCP"
+description: "O servidor MCP do Atlas: ferramentas, recursos, prompts e configuração do cliente."
 source: mcp.md
 source_sha: "35f264398dce715c05193889f8fc1be8febea3e7"
 translation: machine

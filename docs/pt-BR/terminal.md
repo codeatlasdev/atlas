@@ -1,5 +1,6 @@
 ---
 title: "Terminal GPU"
+description: "O terminal nativo do Atlas Desktop: desenho, imagens, integração com o shell e desempenho."
 source: terminal.md
 source_sha: "157299eced55ecede5c7442eb7f854f2d3e7ea4b"
 translation: machine

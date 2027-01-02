@@ -1,5 +1,6 @@
 ---
 title: "Logs"
+description: "Como o Atlas coleta, guarda, pesquisa e mostra os logs dos serviços."
 source: logs.md
 source_sha: "f6d85193749c46d8a2911aa9f5794e1311705f5c"
 translation: machine

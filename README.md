@@ -2,16 +2,27 @@
   <img src="assets/app-icon.svg" width="128" height="128" alt="Atlas">
 </p>
 
-<h1 align="center">Atlas</h1>
+<h1 align="center">All your AI agents on one screen.</h1>
 
 <p align="center">
-  <strong>Every coding agent gets its own running environment.</strong>
+  Atlas is an app for working with AI agents that write code.<br>
+  Ask in your own words, see what each one is doing, and decide what goes into your project.
 </p>
 
-Atlas starts your project's services once per git worktree, so each agent tests against its own running app: its own ports, services started in order, health checks, and logs and restart that the agent reaches over MCP. It is for developers whose repository has more than one service and who run two or more coding agents at once.
+<p align="center">
+  <strong><a href="https://atlas.codeatlas.com.br/download/">Download</a></strong> ·
+  <a href="https://atlas.codeatlas.com.br">Website and film</a> ·
+  <a href="docs/getting-started.md">Getting started</a> ·
+  <a href="docs/introduction.md">Docs</a> ·
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
-> [!WARNING]
-> **Atlas is in alpha.** It works and we use it every day, but expect bugs and breaking changes between releases. Please [open an issue](https://github.com/codeatlasdev/atlas/issues/new) when something breaks. Releases come in Stable, Beta and Alpha channels: see [docs/versioning.md](docs/versioning.md).
+<p align="center">
+  For macOS, Windows, and Linux. Works with Claude Code, Codex, omp and OpenCode.<br>
+  <strong>Free and open source. No account. No telemetry.</strong>
+</p>
+
+<p align="center"><img src="site/public/media/app-chat-en.webp" alt="Atlas with a chat open: a request for a discount coupon, the steps done and the files that changed, with the other agents of the project in the sidebar" width="100%"></p>
 
 <p align="center">
   <a href="#contributing-security-license"><img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
@@ -21,14 +32,42 @@ Atlas starts your project's services once per git worktree, so each agent tests 
   <a href="CODE_OF_CONDUCT.md"><img alt="Contributor Covenant 3.0" src="https://img.shields.io/badge/Contributor%20Covenant-3.0-4baaaa?style=flat-square"></a>
 </p>
 
-<p align="center">
-  <a href="https://atlas.codeatlas.com.br">website</a> ·
-  <a href="docs/introduction.md">docs</a> ·
-  <a href="CHANGELOG.md">changelog</a> ·
-  <a href="CONTRIBUTING.md">contributing</a>
-</p>
+> [!WARNING]
+> **Atlas is in alpha.** We use it every day, but expect bugs and breaking changes between releases. Please [open an issue](https://github.com/codeatlasdev/atlas/issues/new) when something breaks. Releases come in Stable, Beta and Alpha channels: see [docs/versioning.md](docs/versioning.md).
 
-## two worktrees, both running
+## what gets better
+
+- **Ask your way.** Write what you want the way you would tell a colleague. The agent reads the project, does the work, tests it and shows what changed.
+- **See who needs you.** Whoever is waiting for an answer comes first, then who is working, then what is done.
+- **The serious stuff goes through you.** Before it sends code out or runs a command, the agent stops and asks. You choose how much each one asks.
+- **Close the laptop, they keep going.** Leave a crewmate on a server of yours: an agent with a name, a memory and its own list of tasks. In the morning you read what it did and why.
+
+<p align="center"><img src="site/public/media/app-crew-en.webp" alt="The chat with the crewmate Lia: the dependencies updated overnight and a review in progress" width="100%"></p>
+
+No server of ours is in the middle: the agents run on the subscription or key you already have, and [every request Atlas makes](PRIVACY.md) is written down.
+
+## install
+
+```bash
+curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh
+```
+
+Downloads the newest release of the default update channel (the newest alpha while Atlas is in alpha; [pick another](docs/installation.md#install-a-beta-or-alpha)), verifies its SHA-256, puts `atlas` in `~/.atlas/bin` and wires your `PATH` and the bundled agent skills. In a terminal it then offers to set up the coding agents it finds, and writes nothing without a `y`. Needs only `curl`: no GitHub login, no `sudo`. Prefer a `.dmg`? Grab it from the [latest release](https://github.com/codeatlasdev/atlas/releases/latest). Manual install, building from source and uninstalling → [docs/installation.md](docs/installation.md).
+
+```bash
+atlas update    # checks every 6h; `atlas dev` offers to update before starting (Y/n)
+atlas app       # installs and opens Atlas Desktop (macOS on Apple silicon, Linux x86_64, Windows x64)
+```
+
+On Windows, in PowerShell: `irm https://atlas.codeatlas.com.br/install.ps1 | iex` ([what differs on Windows](docs/installation.md#windows)).
+
+Atlas is for everyone; it ships platform by platform. Available now: macOS on Apple silicon, Linux x86_64, with [.deb, .rpm, Arch (`pacman -U`) and AppImage packages](docs/installation.md#linux-packages) on every release, and Windows 10/11 on x64. Coming soon: Intel Macs and Linux on ARM (see the [download page](https://atlas.codeatlas.com.br/download/)). Details in the [FAQ](docs/faq.md).
+
+## for developers: every agent gets its own running app
+
+Atlas starts your project's services once per git worktree, so each agent tests against its own copy: its own ports, services started in order, health checks, and logs and restart that the agent reaches over MCP.
+
+### two worktrees, both running
 
 ```text
 $ atlas dev --status        # in myapp/                 $ atlas dev --status        # in myapp-fix/
@@ -40,7 +79,7 @@ web       running   20410                               web       running   2458
 
 Status columns from a run of two worktrees of a three-service sample (`db` is a stand-in listener, not a database), 2026-12-23. <!-- recording slot: the 60-second take in demo/front-door.md -->
 
-## from nothing to two agents
+### from nothing to two agents
 
 ```bash
 curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh   # macOS and Linux; open a new shell after it
@@ -72,7 +111,7 @@ services:
     depends_on: { api: healthy }
 ```
 
-## limits
+### limits
 
 - **A database is not copied for you.** A compose file under `infra:` publishes the same port from every checkout (the second one is marked failed), and compose names the project after the file's folder, so a compose file in a subfolder is one shared database for all worktrees. A database of its own per worktree takes a few lines: run it as a service with `port: auto` ([how](docs/worktree-environments.md#a-database-per-worktree)).
 - **Fixed ports collide** between worktrees you make with `git worktree add`. Use `port: auto`. Worktrees made by Atlas Desktop or the phone app get a port offset instead. A number written inside a command does not move either way: write `${self.port}`.
@@ -82,26 +121,26 @@ services:
 
 Everything behind these lines: [one environment per worktree](docs/worktree-environments.md). Other tools that run agents in worktrees, and what each does about services: [comparison](docs/comparison.md).
 
-## install
+## plug your agent in
 
 ```bash
-curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh
+atlas setup                        # detects omp / claude / codex and shows what to run
+atlas setup claude-code            # dry run: shows exactly what it would change
+atlas setup claude-code --apply    # MCP server + skills + hooks for Claude Code
+atlas setup codex --apply          # same for Codex (then trust the hooks once in /hooks)
+atlas setup omp --apply            # one plugin for OMP: MCP server, hook, rule, subagent, skills
 ```
 
-Downloads the newest release of the default update channel (the newest alpha while Atlas is in alpha; [pick another](docs/installation.md#install-a-beta-or-alpha)), verifies its SHA-256, puts `atlas` in `~/.atlas/bin` and wires your `PATH` and the bundled agent skills. In a terminal it then offers to set up the coding agents it finds, and writes nothing without a `y`. Needs only `curl`: no GitHub login, no `sudo`. Prefer a `.dmg`? Grab it from the [latest release](https://github.com/codeatlasdev/atlas/releases/latest). Manual install, building from source and uninstalling → [docs/installation.md](docs/installation.md).
+Each adds the `atlas` MCP server to the agent's config, makes the Atlas skills available to it, and registers hooks that hand the agent `atlas dev --status` at session start and stop it from launching the interactive TUI. It merges with your existing config (comments and other entries kept), is idempotent, and `--uninstall` removes only what it added. Restart the agent, then ask *"why is api failing?"* or *"restart web and wait until it's ready"*.
 
-```bash
-atlas update    # checks every 6h; `atlas dev` offers to update before starting (Y/n)
-atlas app       # installs and opens Atlas Desktop (macOS on Apple silicon, Linux x86_64, Windows x64)
-```
+Cursor and other MCP clients → manual entry in [docs/mcp.md](docs/mcp.md); details and troubleshooting → [docs/agents.md](docs/agents.md).
 
-On Windows, in PowerShell: `irm https://atlas.codeatlas.com.br/install.ps1 | iex` ([what differs on Windows](docs/installation.md#windows)).
+## reference
 
-Atlas is for everyone; it ships platform by platform. Available now: macOS on Apple silicon, Linux x86_64, with [.deb, .rpm, Arch (`pacman -U`) and AppImage packages](docs/installation.md#linux-packages) on every release, and Windows 10/11 on x64. Coming soon: Intel Macs and Linux on ARM (see the [download page](https://atlas.codeatlas.com.br/download/)). Details in the [FAQ](docs/faq.md).
+<details>
+<summary><strong>Everything it does</strong>: run modes, services, logs, desktop, terminal, agents and MCP</summary>
 
-## everything else
-
-### run modes
+#### run modes
 
 | command | what it does |
 |---|---|
@@ -119,7 +158,7 @@ Atlas is for everyone; it ships platform by platform. Available now: macOS on Ap
 
 <p align="center"><sub>↑ real recording, regenerate with <code>vhs demo/demo.tape</code>. Desktop app, agents, crew and more: <a href="https://atlas.codeatlas.com.br">the website and its film</a>.</sub></p>
 
-### stack orchestration (CLI + TUI)
+#### stack orchestration (CLI + TUI)
 
 - **knows your dependency graph.** `depends_on: { migrate: completed_successfully, api: healthy }`, plus `started` and `log_ready` (regex on a log line). No more `sleep 10 && bun dev`.
 - **restarts.** `restart: on_failure`, exponential backoff 1s → 30s, stops after `max_restarts` and says so.
@@ -130,42 +169,31 @@ Atlas is for everyone; it ships platform by platform. Available now: macOS on Ap
 - **leaves no mess.** exact-PID orphan cleanup, singleton lock, terminal always restored (panic, SIGHUP, Ctrl+Z included).
 - **deploy.** atomic, health-gated releases with rollback → [docs/deploy.md](docs/deploy.md).
 
-### logs
+#### logs
 
 - **logs you can actually read.** exact wrap with hanging indent, find with highlight + `n/N`, regex + smartcase, filter vs find, level and time-range filters, JSON (pino/bunyan) compaction, jump between errors, clickable URLs and `path:line`.
 - **per-service buffers** so one chatty service can't nuke the rest, and every line also lands in `.logs/` on disk.
 
-### Atlas Desktop
+#### Atlas Desktop
 
 - **one window for many coding agents in parallel.** a project per space, a git worktree per task (with its own port offset, so each worktree runs its own stack), persistent terminals that survive quitting the app.
 - **review without leaving.** diff review with notes sent back to the agent, PRs and checks via `gh`, an embedded browser with Design Mode, worktrees on SSH hosts.
 - **yours to shape.** Zed-style docks, command palette, rebindable keys and Zed themes.
 - **themes.** Atlas Dark and Light (a blue, Tokyo Night based pair) are the defaults, next to Dracula and Alucard by [Zeno Rocha](https://github.com/zenorocha) and [Luxonauta](https://github.com/luxonauta) (MIT), and One; import Ghostty, iTerm, VS Code, Alacritty or Base16 themes, or your own [Dracula Pro](https://draculatheme.com/pro) purchase from a zip.
 
-### GPU terminal
+#### GPU terminal
 
 - **a terminal that keeps up.** native Metal renderer (wgpu): 120 Hz, sub-millisecond frames, Kitty graphics + sixel images, color emoji, ligatures, shell integration (jump between prompts, exit codes, cwd), regex search, Kitty keyboard.
 
-### agents & MCP
+#### agents & MCP
 
 - **agent-native.** `atlas mcp` is a stdio MCP server: status, logs, log search, restart/stop/start, run actions (with a confirm gate), wait-until-ready. `atlas dev --status` / `--ci` for scripts.
 - **live agent status.** omp, Claude Code and Codex show "working / needs you / done" in Desktop, with notifications. `atlas work` / `atlas term` let agents drive the app back.
 
-## plug your agent in
+</details>
 
-```bash
-atlas setup                        # detects omp / claude / codex and shows what to run
-atlas setup claude-code            # dry run: shows exactly what it would change
-atlas setup claude-code --apply    # MCP server + skills + hooks for Claude Code
-atlas setup codex --apply          # same for Codex (then trust the hooks once in /hooks)
-atlas setup omp --apply            # one plugin for OMP: MCP server, hook, rule, subagent, skills
-```
-
-Each adds the `atlas` MCP server to the agent's config, makes the Atlas skills available to it, and registers hooks that hand the agent `atlas dev --status` at session start and stop it from launching the interactive TUI. It merges with your existing config (comments and other entries kept), is idempotent, and `--uninstall` removes only what it added. Restart the agent, then ask *"why is api failing?"* or *"restart web and wait until it's ready"*.
-
-Cursor and other MCP clients → manual entry in [docs/mcp.md](docs/mcp.md); details and troubleshooting → [docs/agents.md](docs/agents.md).
-
-## keys you'll actually use
+<details>
+<summary><strong>Keys of the terminal dashboard</strong></summary>
 
 | key | does |
 |---|---|
@@ -184,6 +212,8 @@ Cursor and other MCP clients → manual entry in [docs/mcp.md](docs/mcp.md); det
 
 Full list → [docs/tui.md](docs/tui.md).
 
+</details>
+
 ## docs
 
 Also published at [atlas.codeatlas.com.br/docs](https://atlas.codeatlas.com.br/docs/).
@@ -192,7 +222,8 @@ Also published at [atlas.codeatlas.com.br/docs](https://atlas.codeatlas.com.br/d
 |---|---|
 | [Getting started](docs/getting-started.md) | install, first `atlas.yaml`, first run |
 | [One environment per worktree](docs/worktree-environments.md) | ports, start order, database, what an agent can call |
-| [Comparison](docs/comparison.md) | agent worktree tools and process runners |
+| [Run several agents at once](docs/parallel-agents.md) | by hand with git worktrees, what breaks, and with Atlas |
+| [Conductor alternative](docs/conductor-alternative.md) · [Comparison](docs/comparison.md) | what differs from Conductor, Paseo, Orca and others |
 | [Installation](docs/installation.md) | release, update, build from source, uninstall |
 | [Concepts](docs/concepts.md) | projects, spaces, worktrees, services, actions, runner, hostd |
 | [Configuration](docs/configuration.md) | every field, `atlas.local.yaml`, validation, JSON Schema |

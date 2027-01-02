@@ -1,5 +1,6 @@
 ---
 title: "Conceitos"
+description: "Projetos, spaces, worktrees, serviços, ações, runners e hostd, em uma página."
 source: concepts.md
 source_sha: "112df9555a59454b0ee79261e910398f5db6a6bf"
 translation: machine

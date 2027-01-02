@@ -1,5 +1,6 @@
 ---
 title: "Referência da CLI"
+description: "Todos os comandos do atlas, com opções e códigos de saída."
 source: cli.md
 source_sha: "c3d3c4e7ab4fe03969808e35d4cac4dcf8b2efbc"
 translation: machine

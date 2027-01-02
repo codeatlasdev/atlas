@@ -1,5 +1,6 @@
 ---
 title: "Deploy"
+description: "Publique versões com o atlas deploy: troca atômica, checagem de saúde e volta automática."
 source: deploy.md
 source_sha: "ca1b936dab3619d17d37e55599350b80ecde44f6"
 translation: machine

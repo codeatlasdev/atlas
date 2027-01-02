@@ -20,7 +20,7 @@ const title = translation ? translation.data.title : (entry.data.title ?? remark
 ---
 <DocsLayout
 	title={title}
-	description={translation ? undefined : entry.data.description}
+	description={translation ? translation.data.description : entry.data.description}
 	slug={entry.id}
 	groups={groups}
 	headings={headings}

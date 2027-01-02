@@ -1,5 +1,6 @@
 ---
 title: "Solução de problemas"
+description: "Sintomas, causas e soluções para a CLI, o painel no terminal, o app e a configuração dos agentes."
 source: troubleshooting.md
 source_sha: "a332769d74b71d96015ffeb88962606a39425a33"
 translation: machine

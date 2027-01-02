@@ -17,8 +17,8 @@ export function siteGraph(locale: Locale) {
 			{
 				"@type": "Organization",
 				"@id": ORG_ID,
-				name: SITE.name,
-				url: SITE.url,
+				name: "CodeAtlas",
+				url: SITE.codeatlas,
 				logo: abs("/apple-touch-icon.png"),
 				sameAs: [SITE.github, SITE.codeatlas],
 			},

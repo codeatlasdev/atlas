@@ -1,9 +1,11 @@
 ---
-title: "Comparison"
-description: "What tools that run coding agents in worktrees do about running your services, and how Atlas compares with process runners."
+title: "Conductor, Paseo, Orca and Claude Squad compared"
+description: "Conductor, Paseo, Orca, Vibe Kanban, Claude Squad and Atlas compared: which one gives each coding agent its own ports and running services, with links to every source."
 ---
 
-# Comparison
+# Tools that run several coding agents, compared
+
+Coming from Conductor? There is a [page for that](conductor-alternative.md).
 
 ## Agent worktree tools
 

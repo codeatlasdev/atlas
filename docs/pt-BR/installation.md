@@ -1,7 +1,8 @@
 ---
 title: "Instalação"
+description: "Instale o Atlas no macOS, no Windows ou no Linux, atualize ou compile a partir do código."
 source: installation.md
-source_sha: "3889fbb41d2389c3b380e27f7b58e1c5dc6673ad"
+source_sha: "95237c085a725d6939e16eb1a5c57c76cfa91ed8"
 translation: machine
 ---
 
@@ -105,7 +106,7 @@ Toda versão também traz o Atlas como pacotes nativos para Linux x86_64. Cada u
 
 No Arch, você também pode montar o pacote por conta própria: a versão anexa o `PKGBUILD` de onde ela foi gerada (`makepkg -si` ao lado dele); ele reempacota o `.deb` da versão.
 
-No Arch, o mesmo pacote está no AUR como `codeatlas-atlas-bin` (`yay -S codeatlas-atlas-bin`), publicado pelo workflow de release a partir desse `PKGBUILD` (configuração do mantenedor: [Publicar uma versão](release.md#aur-codeatlas-atlas-bin)). Todo pacote declara o que o Atlas Desktop precisa em tempo de execução, e o CI lê essa lista do pacote gerado antes de instalá-lo: WebKitGTK 4.1, GTK 3, os plugins base e good do GStreamer (sons e mídia), a biblioteca da bandeja, `git` e `ripgrep` (pesquisa no projeto).
+Ele ainda não está no AUR. Todo pacote declara o que o Atlas Desktop precisa em tempo de execução, e o CI lê essa lista do pacote gerado antes de instalá-lo: WebKitGTK 4.1, GTK 3, os plugins base e good do GStreamer (sons e mídia), a biblioteca da bandeja, `git` e `ripgrep` (pesquisa no projeto).
 
 O gerenciador de pacotes é dono do que instalou, e o `atlas update` trabalha por meio dele (nunca sobrescreve o `/usr/bin/atlas` por conta própria). Ele pergunta a `pacman -Qo`, `dpkg -S` ou `rpm -qf` quem é dono do binário (um binário em `/usr/bin` que nenhum banco reivindica usa o primeiro gerenciador que encontrar), baixa o arquivo da versão que combina (`codeatlas-atlas-bin-*.pkg.tar.zst`, `atlas_*_amd64.deb`, `atlas-*.x86_64.rpm`) e o `.sha256`, **verifica antes de qualquer pedido de privilégio**, mostra o comando exato, pergunta `[y/N]` (`--yes` pula a pergunta, e fora de um terminal ela é obrigatória) e roda como root pelo `sudo` (ou pelo `pkexec` quando não há terminal; o botão de atualizar no app mostra o comando com um botão de copiar, e um "Instalar agora (pede sua senha)" que usa o `pkexec` depois que você confirma): `pacman -U`, `apt-get install`, `dnf install` ou `zypper install`. Ele segura o lock de atualização enquanto roda e depois atualiza as skills e as configurações de OMP / Claude Code / Codex com o binário **instalado**. `atlas update --check` sempre informa a versão instalada e a mais recente. O `atlas app` abre o app empacotado em vez de baixar um AppImage. Escolha um método de instalação por máquina (pacotes, ou `install.sh` + `atlas app`); com os dois, vale o `atlas` que vem primeiro no seu `PATH`.
 

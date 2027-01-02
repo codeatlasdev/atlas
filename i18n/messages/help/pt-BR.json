@@ -48,6 +48,7 @@
 	"help_cmd_machine_queue_wait": "Espere um job desacoplado",
 	"help_cmd_machine_remove": "Esquecer um computador e tirar o acesso dele",
 	"help_cmd_machine_rename": "Dar nome a um computador",
+	"help_cmd_machine_sessions": "O que o host de terminais mantém rodando",
 	"help_cmd_machine_share": "Deixar outro computador seu usar este",
 	"help_cmd_machine_status": "CPU, memória e disco agora",
 	"help_cmd_machine_why": "Quem está usando o computador",

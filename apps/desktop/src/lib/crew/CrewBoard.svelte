@@ -12,6 +12,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
+	import PlaceTitle from "#lib/crew/PlaceTitle.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -40,16 +41,20 @@
 		};
 	});
 
-	const filters = new BoardFilters(() => boardColumns(crew.boardEntries, now));
+	/** The cards of the place this board is about (`crewNav.scope`). */
+	const entries = $derived(crew.boardEntries.filter((e) => crewNav.inScope(e.hostKey, e.crewmate.id)));
+	const filters = new BoardFilters(() => boardColumns(entries, now));
 	$effect(() => filters.save());
 
 	const allCols = $derived(
-		boardColumns(crew.boardEntries, now, { ...filters.options, attention: attentionOf(crew.attention) }),
+		boardColumns(entries, now, { ...filters.options, attention: attentionOf(crew.attention) }),
 	);
 	const serverName = (key: string) => crew.servers.find((s) => s.key === key)?.name ?? key;
 	/** The first load, before any card is known: columns show skeletons, never "Nothing here". */
-	const loading = $derived(crew.boardLoading && crew.boardEntries.length === 0);
-	const nobody = $derived(crew.allCrewmates.length === 0 && !crew.boardLoading);
+	const loading = $derived(crew.boardLoading && entries.length === 0);
+	const nobody = $derived(
+		!crew.boardLoading && !crew.allCrewmates.some((b) => crewNav.inScope(b.hostKey, b.crewmate.id)),
+	);
 	const noTasks = $derived(
 		!nobody && !loading && !filters.hasActive && allCols.every((c) => c.cards.length === 0),
 	);
@@ -67,13 +72,13 @@
 </script>
 
 <div class="board-wrap" data-ground>
-	<ViewHeader>
-		{#snippet start()}<h2>{m.crew_workspace_view_bar_board()}</h2>{/snippet}
+	<ViewHeader place={crewNav.scopeName()}>
+		{#snippet start()}<PlaceTitle><h2>{m.crew_workspace_view_bar_board()}</h2></PlaceTitle>{/snippet}
 	</ViewHeader>
 
 	<BoardToolbar {filters} />
 
-	{#each crew.boardErrors as { hostKey, error } (hostKey)}
+	{#each crew.boardErrors.filter((e) => crewNav.inScope(e.hostKey)) as { hostKey, error } (hostKey)}
 		<div class="board-banner" role="alert">
 			{m.crew_run_board_tasks_error({ server: serverName(hostKey) })}
 			<span class="why">{error}</span>

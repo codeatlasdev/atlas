@@ -11,6 +11,10 @@
 	"cli_folder_move_about": "Short description of `atlas folder move` in `--help`.",
 	"cli_folder_move_arg_item": "Help line of the `item` argument of `atlas folder move`.",
 	"cli_folder_move_arg_to": "Help line of the `to` argument of `atlas folder move`.",
+	"cli_folder_pin_about": "Short description of `atlas folder pin` in `--help`.",
+	"cli_folder_pin_arg_item": "Help line of the `item` argument of `atlas folder pin`.",
 	"cli_folder_rename_about": "Short description of `atlas folder rename` in `--help`.",
-	"cli_folder_rename_arg_folder": "Help line of the `folder` argument of `atlas folder rename`."
+	"cli_folder_rename_arg_folder": "Help line of the `folder` argument of `atlas folder rename`.",
+	"cli_folder_unpin_about": "Short description of `atlas folder unpin` in `--help`.",
+	"cli_folder_unpin_arg_item": "Help line of the `item` argument of `atlas folder unpin`."
 }

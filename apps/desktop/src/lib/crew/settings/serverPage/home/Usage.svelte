@@ -18,20 +18,22 @@
 	/** `undefined`: not read yet; `null`: the server could not say. */
 	let budget = $state<MemoryBudget | null | undefined>(undefined);
 	let why = $state("");
+	function read() {
+		why = "";
+		void loadMemoryBudget(hostKey).then(
+			(b) => (budget = b),
+			(e) => ((budget ??= null), (why = errText(e))),
+		);
+	}
 	$effect(() => {
-		if (online)
-			untrack(
-				() =>
-					void loadMemoryBudget(hostKey).then(
-						(b) => (budget = b),
-						(e) => ((budget ??= null), (why = errText(e))),
-					),
-			);
+		if (online) untrack(read);
 	});
 	/** Said from the start, so nothing under it moves when the answer arrives. */
 	const memory = $derived.by(() => {
 		if (budget === undefined) return m.crew_settings_browsers_row_checking();
-		if (budget === null) return [m.crew_server_page_home_unread(), why].filter(Boolean).join(" · ");
+		// Never a bare "couldn't check": what failed, or that this server's Atlas does not report it.
+		if (budget === null)
+			return why ? `${m.crew_server_page_home_unread()} · ${why}` : m.crew_server_page_home_unreported();
 		const total = budget.mem_total === null ? null : formatBytes(budget.mem_total);
 		if (budget.caps_sum === 0)
 			return total === null
@@ -47,6 +49,9 @@
 
 <Group>
 	<Row id="home-memory" label={m.settings_agents_crew_memory_label()} description={memory}>
+		{#if why}
+			<Button size="sm" variant="ghost" onclick={read}>{m.common_action_retry()}</Button>
+		{/if}
 		<Button size="sm" variant="ghost" onclick={() => crewNav.openSettings({ hostKey, section: "resources" })}>
 			{m.common_action_open()}
 		</Button>

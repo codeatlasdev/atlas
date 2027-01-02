@@ -28,6 +28,9 @@ class Onboarding {
 	/** The step the open tour shows (set by the tour itself), for an error report: which step was up. */
 	tourStep = $state<{ id: string; n: number; of: number } | null>(null);
 	helpOpen = $state(false);
+	shortcutsOpen = $state(false);
+	/** The step the tour was left on: taking it again starts there. Null once it was finished. */
+	tourFrom: string | null = null;
 	/** Settings and the project list are in and the list is real: the first-run screens may decide. */
 	ready = $derived(firstRunReady(this.loaded, store.loaded, store.listError));
 	/** The welcome overlay is up: first run, and it stays through the guided flow after the first project is added. */

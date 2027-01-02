@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { shell } from "#lib/shell/shell.svelte.ts";
+	import { here } from "#lib/shell/here.svelte.ts";
 	import { docks } from "#lib/stores/docks.svelte.ts";
 	import { liveShortcut } from "#lib/keymap.svelte.ts";
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
@@ -73,10 +74,12 @@
 			if (JSON.stringify(keep) !== JSON.stringify(docks.stripServers)) docks.stripServers = keep;
 		});
 	});
-	const onPage = $derived(remote?.openServerKey() ?? null);
-	/** What the folded line names, no tile being there to do it: the server whose page is open, else the open project. */
-	const server = $derived(servers.find((s) => s.key === onPage));
-	const named = $derived(server ? undefined : shell.active);
+	/** The one tile marked is the place the person is in (`here.place`): none on a view of everything. */
+	const onServer = $derived(here.place.kind === "server" ? here.place.key : null);
+	const onProject = $derived(here.place.kind === "project" ? shell.activeId : null);
+	/** What the folded line names, no tile being there to do it: the server or project the person is in. */
+	const server = $derived(servers.find((s) => s.key === onServer));
+	const named = $derived(onProject ? (shell.active ?? undefined) : undefined);
 	const keysOf = (id: string) => {
 		const i = shell.spaceIds.indexOf(id);
 		return i >= 0 && i < 9 ? liveShortcut(`shell::Space${i + 1}`) : undefined;
@@ -111,7 +114,7 @@
 	const tip = (words: string[], keys?: string) => [words.join(" · "), keys].filter(Boolean).join(" ");
 	const inTabOrder = $derived.by(() => {
 		const all = [...shell.spaceIds, ...servers.map((s) => s.key)];
-		return [roving, onPage, shell.activeId].find((id) => id && all.includes(id)) ?? all[0];
+		return [roving, onServer, shell.activeId].find((id) => id && all.includes(id)) ?? all[0];
 	});
 
 	/** The room at each end of the line, as `.spaces` has it. */
@@ -141,7 +144,7 @@
 	const activeTab = (el: HTMLElement) => el.querySelector<HTMLElement>("[aria-selected='true']");
 
 	$effect(() => {
-		void [shell.activeId, shell.spaces, onPage, servers.length];
+		void [shell.activeId, shell.spaces, onServer, servers.length];
 		if (scroller) reveal(scroller, activeTab(scroller));
 	});
 
@@ -268,7 +271,7 @@
 						}}
 					>
 						{#each shell.spaces as s, i (s.id)}
-							{@const on = s.id === shell.activeId && !onPage}
+							{@const on = s.id === onProject}
 							<button
 								class="space"
 								class:on
@@ -296,7 +299,7 @@
 							</button>
 						{/each}
 						{#each servers as s, i (s.key)}
-							{@const on = s.key === onPage}
+							{@const on = s.key === onServer}
 							<button
 								class="space"
 								class:on

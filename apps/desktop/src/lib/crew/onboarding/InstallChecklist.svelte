@@ -13,19 +13,22 @@
 		active,
 		failed,
 		browsers = false,
+		list = false,
 	}: {
 		done: Set<InstallPhase>;
 		active: InstallPhase | null;
 		failed: InstallPhase | null;
 		/** The install also sets up the capture browsers: show that step. */
 		browsers?: boolean;
+		/** One step per line with its name, instead of the wizard's rail of dots under the scene. */
+		list?: boolean;
 	} = $props();
 
 	const steps = $derived(installSteps(browsers));
 	const now = $derived(steps.find((s) => s.phase === (failed ?? active)));
 </script>
 
-<div class="install-checklist" data-testid="install-rail">
+<div class="install-checklist" class:list data-testid="install-rail">
 	<ol class="stepper" aria-label={m.crew_onboarding_install_checklist_install_progress()}>
 		{#each steps as s, i (s.phase)}
 			{@const isDone = done.has(s.phase)}
@@ -42,7 +45,7 @@
 				<span class="dot" aria-hidden="true">
 					{#if isDone}<Check size={11} />{:else if isFailed}!{:else}{i + 1}{/if}
 				</span>
-				<span class="sr-only">{s.label}</span>
+				<span class={list ? "name" : "sr-only"}>{s.label}</span>
 			</li>
 		{/each}
 	</ol>
@@ -164,6 +167,32 @@
 
 	.now b.bad {
 		color: var(--ob-danger, var(--ca-semantic-error));
+	}
+
+	/* In a list every step says its name; the line under it is only what the current one does. */
+	.list .stepper {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 10px;
+	}
+	.list .checklist-row {
+		flex: none;
+		gap: 10px;
+		font-size: 13px;
+	}
+	.list .checklist-row::after {
+		display: none;
+	}
+	.list .done,
+	.list .active,
+	.list .failed {
+		color: var(--ca-text-primary);
+	}
+	.list .active {
+		font-weight: 600;
+	}
+	.list .now b {
+		display: none;
 	}
 
 	.sr-only {

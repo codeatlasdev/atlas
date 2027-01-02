@@ -146,6 +146,7 @@
 		}
 	],
 	"crew_workspace_row_last_task": "Last task {time}",
+	"crew_workspace_scope_everything": "Show every server and project",
 	"crew_workspace_ssh_bad_port": "\"{port}\" is not a port. Use a number from 1 to 65535.",
 	"crew_workspace_ssh_close_ipv6": "Close the IPv6 address with ]. Use user@[::1] or user@[::1]:port.",
 	"crew_workspace_ssh_enter_address": "Enter an SSH address, for example ubuntu@my-server.com",

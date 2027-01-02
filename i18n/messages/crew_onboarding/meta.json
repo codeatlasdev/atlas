@@ -6,6 +6,8 @@
 		"description": "Primary button label and sign-in terminal placeholder while Atlas reaches the server.",
 		"maxLength": 22
 	},
+	"crew_onboarding_dialog_background": "Button of the Add a crew server dialog while the install runs",
+	"crew_onboarding_dialog_later": "Button that closes the Add a crew server dialog keeping its progress",
 	"crew_onboarding_docs": {
 		"description": "Small link of an onboarding step: opens the docs page that explains it.",
 		"distinct": "the desktop onboarding link; the nav area belongs to the site"

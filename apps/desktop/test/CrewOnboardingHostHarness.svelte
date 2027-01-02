@@ -7,10 +7,7 @@
 <div id="workspace">
 	<div id="col-right"></div>
 	{#if crewOnboarding.open}
-		<Lazy
-			load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
-			props={{ ondone: () => (crewOnboarding.open = false) }}
-		/>
+		<Lazy load={() => import("#lib/crew/onboarding/SetupHost.svelte")} props={{}} />
 	{/if}
 	<div id="palette"></div>
 </div>

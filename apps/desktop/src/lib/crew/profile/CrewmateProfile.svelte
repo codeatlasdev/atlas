@@ -6,9 +6,10 @@
   state (`CrewmateSettings`), so nothing is edited in two places.
 -->
 <script lang="ts">
+	import BackButton from "#lib/shell/BackButton.svelte";
 	import { tick, untrack } from "svelte";
 	import { Button } from "@codeatlasdev/ui";
-	import { ArrowLeft, Pencil, Settings } from "@lucide/svelte";
+	import { Pencil, Settings } from "@lucide/svelte";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
@@ -165,10 +166,7 @@
 	onkeydown={keydown}
 >
 	<header class="bar">
-		<Button size="sm" variant="ghost" onclick={onclose}>
-			{#snippet leading()}<ArrowLeft size={14} aria-hidden="true" />{/snippet}
-			{m.common_action_back()}
-		</Button>
+		<BackButton fallback={onclose} />
 		{#if crewmate}
 			<span class="bar-actions">
 				<Button size="sm" variant="ghost" onclick={() => void crewNav.openChat(hostKey, crewmateId)}>

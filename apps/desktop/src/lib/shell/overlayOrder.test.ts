@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { loadStyles } from "../../../test/motion.ts";
 
 // The layer rule (#1525): what was on screen when a modal opens goes under it. The covers the app draws itself (palette,
-// capture viewer, a chat picture enlarged, crew setup) are full-window modals, and the corner cards painted over some.
+// capture viewer, a chat picture enlarged) are full-window modals, and the corner cards painted over some.
 const src = (p: string) => new URL(p, import.meta.url).pathname;
 let unload;
 afterEach(() => (unload?.(), (document.body.innerHTML = "")));
@@ -37,7 +37,6 @@ test.each([
 	["../components/Palette.svelte", ".backdrop"],
 	["../crew/chat/CaptureViewer.svelte", ".viewer"],
 	["../crew/chat/TaskImages.svelte", ".lightbox"],
-	["../crew/onboarding/CrewOnboarding.svelte", ".overlay"],
 ])("%s covers the corner", async (component, selector) => {
 	const corner = await z("./CornerStack.svelte", ".corner-column");
 	expect(corner).toBeGreaterThan(0);

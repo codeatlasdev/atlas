@@ -2,7 +2,7 @@
 title: "Atlas Crew"
 description: "Rode agentes de IA com nome (crewmates) 24 horas por dia no seu próprio servidor Linux, pelo Atlas Desktop, pelo celular, pelo Telegram ou por um webhook."
 source: crew.md
-source_sha: 6071bbd9e99b6d310acad76aab90ff1153230761
+source_sha: 43a31272ed86ec99742ed29befa056d8ba7c6af6
 translation: machine
 ---
 
@@ -72,6 +72,8 @@ Requisitos:
 `atlas crew install <ssh-target>` faz, nesta ordem: uma verificação prévia que não muda nada e aponta **todos** os itens que faltam de uma vez (systemd rodando como PID 1, sudo, curl, tar, git, sha256sum, awk, useradd, ... cada um com o pacote que o contém); coloca o `atlas` em `/usr/local/lib/atlas-crew/atlas.new`; cria o usuário de sistema `atlas-crew` (diretório home `/var/lib/atlas-crew`); liga o binário em `<home>/.atlas/bin/atlas`; escreve e habilita `/etc/systemd/system/atlas-crew.service` (cada unit que a instalação controla, essa e as units auxiliares, é primeiro **desmascarada** se estava mascarada, com uma linha de etapa avisando, e escrita em um arquivo temporário que é movido sobre o caminho, então um symlink no caminho, inclusive uma máscara, é substituído e nunca escrito através dele; se o unmask for recusado, a instalação para e imprime o `sudo systemctl unmask <unit>` para rodar no servidor); troca o binário (um binário que já existia fica como `atlas.prev`), inicia o serviço e **espera até 60 s o hostd responder**, voltando para o `atlas.prev` se ele não responder (um binário que não sobe faz a instalação falhar e aponta para `atlas crew logs`; nunca é reportado como pronto); acrescenta a sua chave pública SSH ao `authorized_keys` do usuário crew. O serviço inicia no boot e reinicia em caso de falha.
 
 ### Adicionar um crew server no Atlas Desktop
+
+O formulário é um diálogo sobre o app. **Cancelar** ou Esc leva você de volta para onde estava e mantém o que foi digitado e escolhido (nunca uma senha). Durante a instalação, **Continuar em segundo plano** fecha o diálogo e a instalação segue. Uma configuração não terminada aparece, com **Retomar** e **Descartar**, em **Computadores e servidores**, na Ajuda e nos primeiros passos.
 
 O Atlas Desktop faz o mesmo no macOS, Linux e Windows, a partir de um formulário (endereço e porta, ou um servidor escolhido do `~/.ssh/config`) com o método de login definido logo de início:
 

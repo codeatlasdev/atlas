@@ -49,6 +49,7 @@
     "help_cmd_machine_queue_wait": "78ec5fc0d9cc",
     "help_cmd_machine_remove": "31347ed0cfc3",
     "help_cmd_machine_rename": "2a13286c0429",
+    "help_cmd_machine_sessions": "08bac67790fb",
     "help_cmd_machine_share": "7ecfcda63df7",
     "help_cmd_machine_status": "5ac000344b7b",
     "help_cmd_machine_why": "b1b1ba05d245",

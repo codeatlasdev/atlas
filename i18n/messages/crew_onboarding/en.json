@@ -3,6 +3,8 @@
 	"crew_onboarding_atlas_crew_setup": "Atlas Crew setup",
 	"crew_onboarding_check_again": "Check again",
 	"crew_onboarding_connecting": "Connecting…",
+	"crew_onboarding_dialog_background": "Continue in background",
+	"crew_onboarding_dialog_later": "Finish later",
 	"crew_onboarding_docs": "Docs",
 	"crew_onboarding_key_label_claude": "Anthropic API key (optional)",
 	"crew_onboarding_key_label_codex": "OpenAI API key",

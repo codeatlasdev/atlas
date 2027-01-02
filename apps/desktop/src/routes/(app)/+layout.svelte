@@ -132,8 +132,8 @@
 		props={{}}
 	/>{/if}
 <LazyOpen when={updates.dev} load={() => import("#lib/components/DevLine.svelte")} />
-<!-- The app's tour and checklist wait while a crewmate or a server is on screen. -->
-{#if ws.view !== "crew"}<Onboarding />{/if}
+<!-- Help, the shortcuts, the tour and the checklist. -->
+<Onboarding />
 <LazyOpen
 	when={crewOnboarding.open || place.newTask || !!place.catalog}
 	load={() => import("#lib/place/CrewOverlays.svelte")}

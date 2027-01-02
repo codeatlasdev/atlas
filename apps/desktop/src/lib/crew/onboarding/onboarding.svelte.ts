@@ -15,6 +15,7 @@ import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { crewOnboarding, SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
 import { pendingSetup } from "./pending.ts";
+import { primaryFor, type Primary } from "./primary.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 import { openSigninPty, watchSigninPty, writeSigninLine } from "./signinPty.ts";
@@ -30,7 +31,6 @@ import { crewServerTarget, isCrewServerKey, parseSSHTarget } from "#lib/crew/ssh
 import { AGENT_AUTH_TYPE, applyAgentApiKey } from "#lib/crew/remoteAgent.ts";
 import type { SshHost } from "#lib/crew/sshHosts.ts";
 import {
-	engineStatusLabel,
 	phaseFromCheck,
 	pickReadyEngine,
 	statusAfterInstall,
@@ -61,9 +61,6 @@ import { m } from "#lib/i18n/m.ts";
 
 /** How the form signs in to the server: the SSH key of this computer, or the account password (once, to add the key). */
 export type SignInMethod = "key" | "password";
-
-/** The footer's primary button (see `Onboarding.primary`). */
-export type Primary = { label: string; run: () => void; busy: boolean; disabled: boolean; reason: string };
 
 type InstallLineEvent = { line: string; is_err: boolean };
 
@@ -205,78 +202,8 @@ export class Onboarding {
 			(this.method === "key" ? this.key !== null : this.sshPassword !== ""),
 	);
 
-	/**
-	 * The ONE primary action of the footer, for whatever step and state the flow is in. The footer never moves: only
-	 * this label, its busy spinner and `disabled` change, and `reason` is what the content says when it is disabled.
-	 */
-	readonly primary = $derived.by((): Primary => {
-		const go = (label: string, run: () => void, extra: Partial<Primary> = {}): Primary => ({
-			label,
-			run,
-			busy: false,
-			disabled: false,
-			reason: "",
-			...extra,
-		});
-		switch (this.step) {
-			case "connect":
-				if (this.mode === "join")
-					return go(
-						this.join.busy ? m.crew_join_primary_busy() : m.crew_join_primary(),
-						() => void this.join.submit(),
-						{ busy: this.join.busy, disabled: !this.join.canSubmit, reason: this.join.reason },
-					);
-				if (this.installDone && this.browsersFailure !== null)
-					return go(m.common_action_continue(), this.advance);
-				if (this.needsSudo) {
-					return go(
-						this.installRunning ? m.crew_onboarding_primary_installing() : m.common_action_continue(),
-						() => void this.launchServer(this.sudoPassword),
-						{
-							busy: this.installRunning,
-							disabled: this.installRunning || !this.sudoPassword,
-						},
-					);
-				}
-				return go(
-					this.installRunning
-						? this.install.done.has("done")
-							? m.crew_onboarding_connecting()
-							: m.crew_onboarding_primary_installing()
-						: m.crew_onboarding_primary_add_crew_server(),
-					() => void this.launchServer(),
-					{
-						busy: this.installRunning,
-						disabled: !this.canSubmit,
-					},
-				);
-			case "engine":
-				if (this.signinActive)
-					return go(m.crew_onboarding_primary_back_to_engines(), () => this.closeSignin());
-				if (this.readyEngine) return go(m.common_action_continue(), () => this.continueWithReadyEngine());
-				return go(m.common_action_continue(), () => {}, {
-					busy: this.installingAny,
-					disabled: true,
-					reason: m.crew_onboarding_primary_pick_engine_reason(),
-				});
-			case "ready":
-				return go(m.crew_recruit_onboarding_primary(), () => this.openChat(), {
-					disabled: !this.engineReady,
-					reason: this.engineReady
-						? ""
-						: this.selectedEngine
-							? m.crew_onboarding_primary_engine_not_ready({
-									engine: this.selectedEngine,
-									status: this.engineStatus[this.selectedEngine]
-										? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
-										: m.crew_onboarding_primary_not_checked(),
-								})
-							: m.crew_onboarding_primary_pick_engine_back(),
-				});
-			default:
-				return go(m.common_action_continue(), this.advance);
-		}
-	});
+	/** The ONE primary action of the setup's footer, for the step and state it is in. */
+	readonly primary = $derived.by((): Primary => primaryFor(this));
 
 	// ─── engine step ──────────────────────────────────────────────────────────
 	engineStatus = $state<Record<string, EngineStatus>>({});
@@ -832,40 +759,4 @@ export class Onboarding {
 		if (this.selectedEngine) crewNav.openRecruit({ hostKey: this.launchedKey, agent: this.selectedEngine });
 		this.finish();
 	}
-}
-
-/**
- * The flow an opening of the setup shows: the one left unfinished, or a new one. "Add a crew server" after one was
- * added starts blank (that server is in the list already); while one installs it shows that install.
- */
-export function setupFlow(): Onboarding {
-	const { start, mode, server } = crewOnboarding;
-	crewOnboarding.start = null;
-	crewOnboarding.mode = null;
-	crewOnboarding.server = "";
-	let flow = crewOnboarding.flow;
-	if (start === "connect" && crewOnboarding.draft.server && !flow?.installRunning) {
-		flow?.dispose();
-		flow = null;
-		crewOnboarding.keep({ address: "", port: "22", identity: "", server: "" });
-	}
-	if (server) crewOnboarding.keep({ server });
-	else if (!crew.servers.some((h) => h.key === crewOnboarding.draft.server))
-		crewOnboarding.keep({ server: "" });
-	if (!flow) {
-		const first = start ?? (crewOnboarding.draft.server ? "engine" : "connect");
-		// A root of its own: the flow outlives the screen that first drew it, and its derived values with it.
-		$effect.root(() => {
-			flow = new Onboarding(first);
-		});
-		crewOnboarding.flow = flow!;
-	} else if (!flow.installRunning && (start === "intro" || start === "engine")) {
-		if (server) flow.launchedNow = server;
-		flow.step = start;
-	}
-	if (mode && !flow!.installRunning) flow!.mode = mode;
-	// The dialog has no tour: a wizard left on it resumes at the server form.
-	if (crewOnboarding.shape === "dialog" && (flow!.step === "intro" || flow!.step === "how"))
-		flow!.step = "connect";
-	return flow!;
 }

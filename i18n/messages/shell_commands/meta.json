@@ -34,6 +34,7 @@
 	"shell_commands_group_recent_chats": "Group heading of the jump palette for the chats and terminals used last.",
 	"shell_commands_group_recent_commands": "Group heading of the command palette for the commands used last.",
 	"shell_commands_group_symbols": "Group heading of the go-to-symbol palette.",
+	"shell_commands_help": "Command, native menu item and title of the Help dialog",
 	"shell_commands_jump": "Command palette and shortcut list entry that opens the jump palette (worktrees, recent terminals).",
 	"shell_commands_keyboard_shortcuts": "Command palette and shortcut list entry that opens the Settings section with the keyboard shortcuts.",
 	"shell_commands_logs": "Label of the Logs tab the panel and the Activity drawer open, and of the logs button of a service card.",

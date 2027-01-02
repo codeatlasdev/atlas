@@ -16,7 +16,7 @@
 				{
 					id: "atlas::Help",
 					on: IDE,
-					label: () => m.onboarding_help_settings_help(),
+					label: () => m.shell_commands_help(),
 					run: () => (onboarding.helpOpen = true),
 				},
 				{

@@ -32,7 +32,7 @@
 	}
 </script>
 
-<Dialog open size="md" title={m.onboarding_help_settings_help()} onOpenChange={(o) => !o && close()}>
+<Dialog open size="md" title={m.shell_commands_help()} onOpenChange={(o) => !o && close()}>
 	<div class="help" data-testid="help">
 		<section aria-labelledby="help-here">
 			<h3 id="help-here">{m.onboarding_help_here()}</h3>

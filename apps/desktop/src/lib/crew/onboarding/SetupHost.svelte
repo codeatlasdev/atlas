@@ -7,7 +7,7 @@
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { registerFact } from "#lib/errors/facts.ts";
 	import Lazy from "#lib/components/Lazy.svelte";
-	import { setupFlow } from "./onboarding.svelte.ts";
+	import { setupFlow } from "./setupFlow.svelte.ts";
 	import "./onboarding.css";
 
 	const ob = setupFlow();

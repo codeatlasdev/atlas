@@ -308,6 +308,47 @@ fn create(
     Ok(wire(&book.folders[at]))
 }
 
+/// `ProjectFolderList`
+fn list(book: &Book, project: Option<PathBuf>) -> Result<Value, Failure> {
+    let project = project.map(|p| project_of(&p));
+    let of = |of: &PathBuf| project.as_ref().is_none_or(|p| of == p);
+    let folders: Vec<Value> = book
+        .folders
+        .iter()
+        .filter(|f| of(&f.project))
+        .map(wire)
+        .collect();
+    let pins: Vec<&str> = book
+        .pins
+        .iter()
+        .filter(|p| of(&p.project))
+        .map(|p| p.item.as_str())
+        .collect();
+    Ok(json!({ "folders": folders, "pins": pins }))
+}
+
+/// `ProjectFolderPin`
+fn pin(book: &mut Book, project: &Path, item: &str, pinned: bool) -> Result<Value, Failure> {
+    check_item(item)?;
+    let had = book.pins.iter().any(|p| p.item == item);
+    if !pinned {
+        book.pins.retain(|p| p.item != item);
+    } else if !had {
+        if book.pins.len() >= ITEMS_MAX {
+            return Err(fail(
+                LIMIT,
+                json!({"max": ITEMS_MAX}),
+                format!("{ITEMS_MAX} things are pinned already: unpin one"),
+            ));
+        }
+        book.pins.push(Pin {
+            project: project_of(project),
+            item: item.to_string(),
+        });
+    }
+    Ok(json!({"item": item, "pinned": pinned}))
+}
+
 pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure> {
     if origin.starts_with("crewmate:") {
         return Err(fail(
@@ -317,21 +358,7 @@ pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure
         ));
     }
     if let Cmd::ProjectFolderList { project } = cmd {
-        let project = project.map(|p| project_of(&p));
-        let book = load(hub)?;
-        let pins: Vec<&str> = book
-            .pins
-            .iter()
-            .filter(|p| project.as_ref().is_none_or(|of| &p.project == of))
-            .map(|p| p.item.as_str())
-            .collect();
-        let folders: Vec<Value> = book
-            .folders
-            .iter()
-            .filter(|f| project.as_ref().is_none_or(|p| &f.project == p))
-            .map(wire)
-            .collect();
-        return Ok(json!({ "folders": folders, "pins": pins }));
+        return list(&load(hub)?, project);
     }
     // Read, change, write: one at a time.
     let _writing = hub.folders.lock();
@@ -384,27 +411,7 @@ pub(crate) fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, Failure
             project,
             item,
             pinned,
-        } => {
-            check_item(&item)?;
-            let project = project_of(&project);
-            let had = book.pins.iter().any(|p| p.item == item);
-            if pinned && !had {
-                if book.pins.len() >= ITEMS_MAX {
-                    return Err(fail(
-                        LIMIT,
-                        json!({"max": ITEMS_MAX}),
-                        format!("{ITEMS_MAX} things are pinned already: unpin one"),
-                    ));
-                }
-                book.pins.push(Pin {
-                    project,
-                    item: item.clone(),
-                });
-            } else if !pinned {
-                book.pins.retain(|p| p.item != item);
-            }
-            json!({"item": item, "pinned": pinned})
-        }
+        } => pin(&mut book, &project, &item, pinned)?,
         Cmd::ProjectFolderDelete { id } => {
             let at = find(&book, &id)?;
             let folder = book.folders.remove(at);

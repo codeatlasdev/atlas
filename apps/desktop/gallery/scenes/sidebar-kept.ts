@@ -1,3 +1,4 @@
+import { detach } from "#lib/stores/closedTabs.svelte.ts";
 import Sidebar from "#lib/components/Sidebar.svelte";
 import views from "#lib/__fixtures__/project-views.json";
 import { withFolders } from "../folders.ts";
@@ -38,7 +39,7 @@ export default scene({
 		const { ws } = await import("#lib/stores/workspace.svelte.ts");
 		// A terminal kept running, and the chat on screen inside the closed folder.
 		const shell = ws.doc.tabs.find((t) => t.id === "shell");
-		if (shell) ws.detach(shell.id);
+		if (shell) detach(shell.id);
 		ws.view = "worktree";
 		ws.activate("typed");
 		ws.select(ws.tab("typed")!.worktreeId);

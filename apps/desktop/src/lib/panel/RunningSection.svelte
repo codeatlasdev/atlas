@@ -18,6 +18,7 @@
 	import { requestClose } from "#lib/shell/closeTab.ts";
 	import type { AgentState } from "#lib/stores/agents.svelte.ts";
 	import { showTab } from "#lib/stores/openAgents.ts";
+	import { endDetached, reattach } from "#lib/stores/closedTabs.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { bytes } from "./machine.ts";
 	import { machine } from "./machine.svelte.ts";
@@ -73,7 +74,7 @@
 		const kept = keptOf(r);
 		if (tab) showTab(tab);
 		else if (kept) {
-			const back = ws.reattach(kept.id);
+			const back = reattach(kept.id);
 			if (back) showTab(back);
 		} else if (r.kind === "chat") {
 			const at = ws.doc.worktrees.find((w) => !w.hostId && w.path === r.cwd) ?? ws.selected;
@@ -111,7 +112,7 @@
 					after: m.shell_commands_loss_ends_now(),
 				});
 				if (!ok) return;
-				if (kept) ws.endDetached(kept.id);
+				if (kept) endDetached(kept.id);
 				else await host.ptyKill(r.id);
 			}
 		} catch (e) {

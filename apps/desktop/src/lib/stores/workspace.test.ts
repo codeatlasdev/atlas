@@ -54,6 +54,7 @@ afterAll(() => {
 const { ws } = await import("./workspace.svelte.ts");
 const { docks } = await import("#lib/stores/docks.svelte.ts");
 const { showTab } = await import("./openAgents.ts");
+const { detach, reattach, reopenClosed } = await import("#lib/stores/closedTabs.svelte.ts");
 const { restToAsk } = await import("./windows.ts");
 const { resetLayout } = await import("./workspaceRepair.ts");
 const { errors } = await import("#lib/errors/errors.svelte.ts");
@@ -151,14 +152,14 @@ test("⌘T-style reopen restores editors in place; terminals and singletons beha
 	ws.openTab(W, { kind: "editor", label: "b", path: "b.ts" });
 	ws.closeTab(a.id);
 	expect(ws.doc.closed[W].length).toBe(1);
-	const back = await ws.reopenClosed(W);
+	const back = await reopenClosed(W);
 	expect(back.path).toBe("a.ts");
 	expect(order()).toEqual(["services", "editor", "editor"]);
 	expect(ws.doc.closed[W].length).toBe(0);
-	expect(await ws.reopenClosed(W)).toBeUndefined();
+	expect(await reopenClosed(W)).toBeUndefined();
 	const t = await ws.newTerminal(W, { argv: ["zsh"] });
 	ws.closeTab(t.id);
-	const re = await ws.reopenClosed(W);
+	const re = await reopenClosed(W);
 	expect(re.kind).toBe("terminal");
 	expect(re.argv).toEqual(["zsh"]);
 });
@@ -175,7 +176,7 @@ test("a terminal opened in a subfolder spawns there and remembers it for restart
 	expect(created[1].cwd).toBe(ws.worktree(W).path);
 	expect(root.cwd).toBe(ws.worktree(W).path);
 	ws.closeTab(t.id);
-	const back = await ws.reopenClosed(W);
+	const back = await reopenClosed(W);
 	expect(back.cwd).toBe("/repo/src/api");
 });
 
@@ -598,8 +599,8 @@ test("removing a worktree takes only its tabs out of the project, and shows what
 	ws.removeWorktree("w2");
 	expect(order()).toEqual(["services", "editor"]);
 	expect([ws.focusedTab(W).id, ws.doc.selected]).toEqual([main.id, W]);
-	expect((await ws.reopenClosed(W)).path).toBe("closed.ts");
-	expect(await ws.reopenClosed(W)).toBeUndefined();
+	expect((await reopenClosed(W)).path).toBe("closed.ts");
+	expect(await reopenClosed(W)).toBeUndefined();
 });
 
 test("a closed tab comes back in the worktree it ran in", async () => {
@@ -608,7 +609,7 @@ test("a closed tab comes back in the worktree it ran in", async () => {
 	const t = ws.openTab("w2", { kind: "editor", label: "b", path: "b.ts" });
 	ws.closeTab(t.id);
 	ws.select(W);
-	expect((await ws.reopenClosed(W)).worktreeId).toBe("w2");
+	expect((await reopenClosed(W)).worktreeId).toBe("w2");
 	ws.doc.worktrees.pop();
 });
 
@@ -745,10 +746,10 @@ test("a terminal kept running leaves its tab and comes back as the same one, wit
 	fresh();
 	killed.length = 0;
 	const term = ws.openTab(W, { kind: "terminal", label: "Terminal", pty: "keep-1" });
-	expect(ws.detach(term.id)).toBe(true);
+	expect(detach(term.id)).toBe(true);
 	expect(ws.tab(term.id)).toBeUndefined();
 	expect(ws.closedIn(W)).toEqual([]);
-	expect(ws.reattach(term.id)?.pty).toBe("keep-1");
+	expect(reattach(term.id)?.pty).toBe("keep-1");
 	expect(ws.focusedTab(W)?.id).toBe(term.id);
 	expect(ws.doc.detached).toEqual([]);
 	expect(killed).toEqual([]);

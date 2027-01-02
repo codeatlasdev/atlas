@@ -937,14 +937,6 @@ impl Inner {
         }
     }
 
-    /// An engine nothing needs now: ending it loses nothing.
-    pub(super) fn resting(&self) -> bool {
-        self.record.running.is_none()
-            && !self.asking()
-            && self.asks.is_empty()
-            && self.background.is_empty()
-    }
-
     /// An engine nothing was asked of for a while is ended; the next message resumes its session.
     pub(super) fn rest(&self, cx: &Cx<'_>) {
         if self.engine.is_none() {

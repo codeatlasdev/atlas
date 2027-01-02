@@ -30,7 +30,6 @@ import {
 	type Layout,
 	type Tab,
 	type TabGroup,
-	type TabKind,
 	type Worktree,
 	type Page,
 } from "#lib/stores/workspaceTypes.ts";
@@ -230,8 +229,9 @@ class Workspace {
 
 	removeWorktree(id: string) {
 		// A watched pty is a crewmate's: it keeps running when the worktree goes.
-		const gone = this.tabsOf(id);
-		for (const t of this.doc.detached) if (t.worktreeId === id) this.endDetached(t.id);
+		// With them, the terminals of it that were kept running without a tab.
+		const gone = [...this.tabsOf(id), ...this.doc.detached.filter((t) => t.worktreeId === id)];
+		this.doc.detached = this.doc.detached.filter((t) => t.worktreeId !== id);
 		const home = this.home(id);
 		const ptys = gone.flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
@@ -606,47 +606,6 @@ class Workspace {
 		};
 	}
 
-	/**
-	 * Close a terminal's tab and leave its program running: the sidebar keeps its row, and opens the same one again.
-	 * `false`: there is no program of its own to keep.
-	 */
-	detach(tabId: string): boolean {
-		const t = this.tab(tabId);
-		if (!t?.pty || t.watch || pinned(t) || t.pty in this.exited) return false;
-		const kept = $state.snapshot(t) as Tab;
-		const home = this.home(t.worktreeId);
-		const closed = this.doc.closed[home];
-		this.closeTab(tabId, false);
-		// Not something to reopen with ⌘⇧T: that would start a second program.
-		if (closed) this.doc.closed[home] = closed;
-		else delete this.doc.closed[home];
-		this.doc.detached.push(kept);
-		return true;
-	}
-
-	/** Open a kept terminal again, as it was. */
-	reattach(tabId: string): Tab | undefined {
-		const i = this.doc.detached.findIndex((t) => t.id === tabId);
-		const kept = this.doc.detached[i];
-		if (!kept || !this.worktree(kept.worktreeId)) return;
-		this.doc.detached.splice(i, 1);
-		const g = this.openGroup(kept.worktreeId);
-		this.doc.tabs.push({ ...kept, groupId: g.id });
-		g.order.push(tabId);
-		this.activate(tabId);
-		return this.tab(tabId);
-	}
-
-	/** End a kept terminal's program and forget its row. */
-	endDetached(tabId: string) {
-		const kept = this.doc.detached.find((t) => t.id === tabId);
-		if (!kept) return;
-		this.doc.detached = this.doc.detached.filter((t) => t.id !== tabId);
-		if (!kept.pty) return;
-		this.forgetPty(kept.pty);
-		void host.ptyKill(kept.pty).catch(() => {});
-	}
-
 	/** Put back a split that closing its last tab removed, when the others are still as they were. */
 	#regroup(home: string, group: TabGroup, layout: Layout | undefined) {
 		const now = this.doc.layouts[home];
@@ -657,38 +616,9 @@ class Workspace {
 		this.doc.groups.push({ ...group, order: [], activeTab: null });
 	}
 
-	/** What {@link reopenClosed} would bring back, newest last. */
+	/** What `reopenClosed` (`closedTabs.svelte.ts`) would bring back, newest last. */
 	closedIn(worktreeId: string): ClosedTab[] {
 		return this.doc.closed[this.home(worktreeId)] ?? [];
-	}
-
-	/** Reopen the most recently closed tab of the project, in the copy it ran in. Terminals restart in their cwd. */
-	async reopenClosed(worktreeId: string): Promise<Tab | undefined> {
-		const stack = this.closedIn(worktreeId);
-		const c = stack[stack.length - 1];
-		if (!c) return;
-		const home = this.home(worktreeId);
-		this.doc.closed[home] = stack.slice(0, -1);
-		const at = this.worktree(c.worktreeId) ? c.worktreeId! : home;
-		const groupId = this.openGroup(worktreeId).id;
-		let t: Tab | undefined;
-		if (c.kind === "terminal") {
-			const { argv, env, label, agent, cwd } = c;
-			t = await this.newTerminal(at, { argv, env, label, agent, groupId, cwd });
-		} else {
-			const { index: _index, worktreeId: _at, ...rest } = c;
-			t = this.openTab(at, { ...rest, kind: rest.kind as TabKind }, groupId);
-		}
-		const g = this.group(groupId);
-		if (t && g && c.index >= 0) {
-			const at = Math.max(
-				firstMovable(g.order, (id) => this.tab(id)),
-				Math.min(c.index, g.order.length - 1),
-			);
-			g.order = g.order.filter((x) => x !== t.id);
-			g.order.splice(at, 0, t.id);
-		}
-		return t;
 	}
 
 	/** ⌘N in the focused group: 1…8 by position, 9 = last. */

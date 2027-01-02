@@ -1,7 +1,7 @@
 //! `atlas folder`: the folders a person keeps a project's chats and crewmates in, over hostd's `project_folder_*`
 //! commands. `--json` is one document with `ok`, and on a refusal `code` and `message`. Exit 0 done, 1 refused.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use atlas_core::progress::Coded;
@@ -183,24 +183,8 @@ impl FolderArgs {
                 }
                 (v, String::new())
             }
-            FolderCommand::Pin { item } => {
-                let v = host
-                    .call(
-                        "project_folder_pin",
-                        json!({"project": project, "item": item, "pinned": true}),
-                    )
-                    .await?;
-                (v, t!("cmd_folder_pinned", item = item.as_str()))
-            }
-            FolderCommand::Unpin { item } => {
-                let v = host
-                    .call(
-                        "project_folder_pin",
-                        json!({"project": project, "item": item, "pinned": false}),
-                    )
-                    .await?;
-                (v, t!("cmd_folder_unpinned", item = item.as_str()))
-            }
+            FolderCommand::Pin { item } => set_pin(&host, &project, &item, true).await?,
+            FolderCommand::Unpin { item } => set_pin(&host, &project, &item, false).await?,
             FolderCommand::Create { name, color, icon } => {
                 let v = host
                     .call(
@@ -259,6 +243,22 @@ impl FolderArgs {
         }
         Ok(())
     }
+}
+
+/// The reply and what it says of a pin made or taken away.
+async fn set_pin(
+    host: &HostClient,
+    project: &Path,
+    item: &str,
+    pinned: bool,
+) -> Result<(Value, String)> {
+    let args = json!({"project": project, "item": item, "pinned": pinned});
+    let reply = host.call("project_folder_pin", args).await?;
+    let words = match pinned {
+        true => t!("cmd_folder_pinned", item = item),
+        false => t!("cmd_folder_unpinned", item = item),
+    };
+    Ok((reply, words))
 }
 
 fn text(v: &Value) -> &str {

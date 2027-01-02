@@ -5,6 +5,7 @@
 	import { showTab } from "#lib/stores/openAgents.ts";
 	import { tabName } from "#lib/stores/tabName.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
+	import { endDetached, reattach } from "#lib/stores/closedTabs.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import KeptRow from "./KeptRow.svelte";
 
@@ -13,7 +14,7 @@
 	const kept = $derived(ws.doc.detached.filter((t) => ws.worktree(t.worktreeId)?.repoId === repoId));
 
 	function open(id: string) {
-		const tab = ws.reattach(id);
+		const tab = reattach(id);
 		if (tab) showTab(tab);
 	}
 </script>
@@ -30,7 +31,7 @@
 	>
 		{#snippet menu()}
 			<DropdownMenuItem onclick={() => open(t.id)}>{m.common_action_open()}</DropdownMenuItem>
-			<DropdownMenuItem onclick={() => ws.endDetached(t.id)}>
+			<DropdownMenuItem onclick={() => endDetached(t.id)}>
 				{over ? m.sidebar_forget() : m.sidebar_end()}
 			</DropdownMenuItem>
 		{/snippet}

@@ -9,6 +9,7 @@ import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmClose, lossesOf } from "#lib/shell/loses.ts";
 import { undoAction } from "#lib/shell/notice.svelte.ts";
+import { detach } from "#lib/stores/closedTabs.svelte.ts";
 import { HOLD_MS, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
 let asking = false;
@@ -55,7 +56,7 @@ export async function closeAsking(ids: string[]) {
 	});
 	if (!answer || !(await settle(ids))) return;
 	// Kept running: each terminal with a program leaves its row, the rest close as ever.
-	closeHeld(answer === "other" ? tabs.filter((t) => !ws.detach(t.id)) : tabs);
+	closeHeld(answer === "other" ? tabs.filter((t) => !detach(t.id)) : tabs);
 }
 
 /** Close the tabs, holding their programs, and say so once with an Undo. */

@@ -3,6 +3,7 @@
 	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { folders } from "#lib/folders/folders.svelte.ts";
+	import { detach } from "#lib/stores/closedTabs.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { revealLabel } from "#lib/keys.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -51,6 +52,6 @@
 <DropdownMenuSeparator />
 <!-- A terminal is a program: closing ends it, so it can also be kept. A chat goes on by itself. -->
 {#if a.tab.pty && !a.tab.watch && !(a.tab.pty in ws.exited)}
-	<DropdownMenuItem onclick={() => ws.detach(a.tab.id)}>{m.sidebar_keep_running()}</DropdownMenuItem>
+	<DropdownMenuItem onclick={() => detach(a.tab.id)}>{m.sidebar_keep_running()}</DropdownMenuItem>
 {/if}
 <DropdownMenuItem onclick={() => void requestClose([a.tab.id])}>{m.common_action_close()}</DropdownMenuItem>

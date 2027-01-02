@@ -29,6 +29,18 @@ Every page exists in English at `/` and in Brazilian Portuguese at `/pt-br/`: th
 
 Which language a visitor gets is decided at the edge (`site/functions/_lib/locale.ts`) on an English URL that has a twin: `?lang=en|pt-BR` (stored), then the `atlas_lang` cookie the language switch writes, then the request's country (Portuguese-speaking countries get pt-BR, even with an English browser), then `Accept-Language`, then English. Wanting Portuguese is a `302` to the `/pt-br/` twin; crawlers and link previews are never redirected, and a `/pt-br/` URL is always served as asked.
 
+## For agents
+
+`/llms.txt` is what an agent needs first (`site/src/data/llms-intro.md`: what Atlas is, one working `atlas.yaml`, the rules) and then the index of the docs, built from `docs/_nav.json` by `site/src/lib/llms.ts`. Its shape follows what was measured on coding agents in 2026:
+
+- Agents land on a page, not on the index, so the first line of every `/docs/<slug>.md` says where the index is.
+- Some readers cut a file at 14,000 characters. The index stays under 12,000 (a test holds it) and starts with what is asked most.
+- A page is found by the words of its description. Write there what a person would search for.
+- Two pages that disagree cost more than one that is missing. Examples use `port: auto` and `${api.url}`, everywhere.
+- A program that does not name `text/html` in `Accept` is never sent to another language, and an address agents guess (`/docs/install/`, `/docs/ports/`) leads to its page (`site/functions/_lib/aliases.ts`).
+
+## Release stories
+
 **Release stories.** `/changelog/` opens each version with a plain-language story when one exists (`site/src/content/releases/<locale>/<id>.yaml`, illustrations in `site/src/components/changelog/art/`), and keeps the full technical list from `CHANGELOG.md` behind a disclosure under the same anchors. The built page carries its own words and stories, so the edge handler that swaps in the newest release's changelog serves both `/changelog/` and `/pt-br/changelog/`. A version without a story shows its summary and the list. How to write one when cutting a release: site/README.md, "Release stories".
 
 ## Design constraints

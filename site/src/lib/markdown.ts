@@ -25,6 +25,9 @@ export function absoluteLink(url: string, locale: Locale): string {
 	return `${REPO}/${isDir ? "tree" : "blob"}/main/${repoPath}${suffix}`;
 }
 
+/** What an agent that lands on one page needs: where the rest is. First line, because that is what is read. */
+export const withIndex = (markdown: string): string => `> Docs index for agents: ${SITE.url}/llms.txt. Every page is markdown at /docs/<slug>.md.\n\n${markdown}`;
+
 /**
  * The page as markdown: relative links made absolute (code fences and inline code untouched) and a `# title` first line when the
  * body has none (a page whose title is in its front matter).

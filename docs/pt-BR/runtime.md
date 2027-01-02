@@ -1,7 +1,8 @@
 ---
 title: "Runtime"
+description: "O que acontece quando os serviços sobem, falham, travam, reiniciam e param, e o que há em cada arquivo de .logs/."
 source: runtime.md
-source_sha: "b1ec7312edf13a9c16732b1d6e449db10dfda10c"
+source_sha: "ecece2b18f23e96685acdc99a7e806564fbf97e8"
 translation: machine
 ---
 
@@ -249,6 +250,7 @@ O `.logs/` é criado na raiz do projeto com o seu próprio `.gitignore` (`*`), e
 |---|---|---|
 | `<service>.log` | todo serviço iniciado | `HH:MM:SS [stdout\|stderr] text`, ANSI removido, uma linha por entrada |
 | `<service>.prev.log` | rotação | o log da execução anterior (ou o segmento anterior de 50 MB) |
+| `proxy-<service>.log` | proxy local | uma linha por requisição que ele mandou ao serviço (`HH:MM:SS [proxy] GET /orders 500 12ms`); uma geração anterior depois de 2 MB |
 | `.tui-status.json` | manager, a cada segundo | snapshot de status (abaixo). Gravado de forma atômica (arquivo temporário + rename). |
 | `.tui-metrics.json` | manager, a cada 5 s | série de memória por serviço (última hora) e dados, para o `atlas_metrics` do MCP ([dados de memória](#status-file-memory-facts)). Gravado de forma atômica. |
 | `.tui.lock` | o atlas em execução | `flock` singleton, guarda o PID |
@@ -274,8 +276,8 @@ O `.logs/` é criado na raiz do projeto com o seu próprio `.gitignore` (`*`), e
   "updated_at": 1767225660,
   "log_dir": ".logs",
   "services": {
-    "api": { "state": "running", "port": 3001, "health": "http://localhost:3001/health" },
-    "web": { "state": "starting", "port": 3002, "health": null }
+    "api": { "state": "running", "port": 20441, "health": "http://localhost:20441/health", "hostname": "api.shop.localhost", "url": "http://api.shop.localhost:7980" },
+    "web": { "state": "starting", "port": 20442, "health": null, "hostname": "shop.localhost", "url": "http://shop.localhost:7980" }
   },
   "tunnel": { "state": "running", "local_port": 54320, "remote": "localhost:5432", "ssh_host": "prod-db" }
 }

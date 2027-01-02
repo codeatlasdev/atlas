@@ -18,23 +18,24 @@ atlas init
 Atlas detects the project type and writes a minimal `atlas.yaml`. It never overwrites an existing one. Edit it to describe what you run:
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: myapp
 
 services:
   database:             # no command: externally managed (docker), only port-watched
-    port: 5432
+    port: 54321
 
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto          # a free port for this copy of the project, passed as PORT
+    health: http://localhost:${self.port}/health
     depends_on: [database]
-    open_key: a         # press `a` in the dashboard to open http://localhost:3000
+    open_key: a         # press `a` in the dashboard to open http://api.myapp.localhost:7980
 
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: [api]
     open_key: w
 
@@ -42,11 +43,10 @@ infra:
   compose_file: docker-compose.yml   # `docker compose up -d` runs before app services
 ```
 
-Validate it and get editor autocompletion:
+The port numbers are Atlas's job, and each service has a name: see [Local URLs](local-urls.md). Check the file:
 
 ```bash
 atlas config check                       # prints OK, or every error at once
-atlas config schema > .atlas.schema.json
 ```
 
 Typos are caught before anything starts: `services.web.helth: unknown field (did you mean 'health'?)`.

@@ -1,6 +1,6 @@
 ---
 title: "Agent setup"
-description: "Wire Atlas into omp, Claude Code and Codex with one command: MCP server, skills and hooks."
+description: "Connect Claude Code, Codex, omp and OpenCode to Atlas with one command: MCP server, skills and hooks."
 ---
 
 # Agent setup
@@ -33,6 +33,7 @@ Common flags (all three): `--scope user|project`, `--apply`, `--force`, `--unins
 | `--force` | Replace an `atlas` MCP entry or hook file that Atlas did not create. |
 | `--uninstall` | Remove only what Atlas owns (dry run unless `--apply`). |
 | `--dry-run` | Only print the plan (the default). |
+| `--check` | Change nothing and answer with the exit code: `0` set up, `1` not set up, `2` set up by another `atlas`. |
 | `--json` | Print the plan as JSON and write nothing; `atlas setup --json` prints every agent's state and the leftovers. |
 
 ## Updates

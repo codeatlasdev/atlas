@@ -1,9 +1,11 @@
 ---
 title: "Configuration"
-description: "Every atlas.yaml field, local overrides, validation and the JSON Schema."
+description: "Reference of atlas.yaml: every field with its type and default, atlas.local.yaml, validation and the JSON Schema."
 ---
 
 # Configuration: `atlas.yaml`
+
+Every field. To write your first file, start with [atlas.yaml in ten minutes](atlas-yaml.md); for names instead of port numbers, [Local URLs](local-urls.md).
 
 `atlas.yaml` is optional. Atlas looks for it in the directory you run it from (`atlas dev --dir <path>` to point elsewhere); `atlas.local.yaml` next to it is merged on top for per-machine overrides. Without one, see [No atlas.yaml](#no-atlasyaml-detected-config).
 
@@ -34,7 +36,7 @@ Every run on a detected config prints one line, e.g. `no atlas.yaml: using detec
 |---|---|---|---|
 | `name` | string | **required** | Project name (shown in the TUI, used in copied logs, returned by MCP). |
 | `services` | map | **required** | Service name → [service definition](#services). Order in the file does not matter; Atlas sorts by `depends_on`. |
-| `proxy` | bool | `true` | `false` keeps the project off the [local proxy](cli.md#atlas-dev-proxy): URLs stay `http://localhost:<port>`. |
+| `proxy` | bool | `true` | `false` keeps the project off the [local proxy](local-urls.md): URLs stay `http://localhost:<port>`. `ATLAS_PROXY=0` does it for one run. |
 | `primary` | service name | the only service with a `port` | The service that gets the project's bare hostname. See [Hostnames](#hostnames). |
 | `routes` | map | `{}` | HTTP backends Atlas does not run but should name: `mailpit: 8025`. See [routes](#routes). |
 | `pre_command` | string | auto-detect | Shell command run in the background before the dashboard needs dependencies. See [pre_command](#pre_command). |
@@ -47,6 +49,8 @@ Every run on a detected config prints one line, e.g. `no atlas.yaml: using detec
 | `mobile` | object | `{}` | [iOS/Android settings](#mobile) for `platform:` actions (normally in `atlas.local.yaml`). |
 | `deploy` | object | none | Release engine for `atlas deploy`. See [deploy.md](deploy.md). |
 | `affected` | object | none | What a change affects, for the MCP tool [`atlas_affected`](mcp.md#atlas_affected): a plugin `command` or declared `rules`. See [affected](#affected). |
+| `worktree` | object | none | What a new worktree receives: files to link or copy, and its setup. See [worktree](#worktree). |
+| `land` | object | `how: ready` | How `atlas work land` ends a proven change. See [land](#land). |
 | `agents` | object | everything allowed | What AI agents may do through [MCP control tools](#agents). `agents: { control: deny }` makes them read-only. |
 
 ### pre_command
@@ -80,10 +84,10 @@ services:
     port: 5432
 
   api:
-    command: cd apps/api && air
+    command: air
     dir: apps/api           # optional working directory (relative to project root)
-    port: 3001
-    health: http://localhost:3001/health
+    port: auto
+    health: http://localhost:${self.port}/health
     depends_on: [database]
     env: { LOG_LEVEL: debug }
     open_key: a
@@ -111,7 +115,7 @@ services:
 | `env` | map string→string | `{}` | Extra environment variables for this service only. |
 | `open_key` | single character | none | Dashboard key that opens the service in the browser. |
 | `port_env` | string | none | Another variable that also gets the port, for servers that do not read `PORT` (`port_env: SERVER_PORT` for Laravel). `PORT` is still set. |
-| `open_url` | string | `http://localhost:<port>` | URL opened by `open_key` instead of the default. |
+| `open_url` | string | the service's address: its [name](local-urls.md) while the proxy serves the project, else `http://localhost:<port>` | URL opened by `open_key` instead of the default. |
 | `host` | string | the service name | Replaces the service name in its [hostname](#hostnames): `host: www` gives `www.shop.localhost`. |
 | `hide_logs` | bool | unset | `true`: no dedicated tab for this service, and its lines are left out of the **All** tab. Unset: a service with a `command` has a tab; one without (a container) gets a tab only once it has failed, to show why. `false` always gives it a tab. Logs are still written to `.logs/<name>.log`. |
 | `lock_file` | string | none | Path (relative to project root) to a JSON file holding `{"pid": N}`, e.g. `apps/ai/.mastra/dev.lock`. Atlas cleans stale locks before the service starts, see [lock files](runtime.md#lock-files-lock_file). |
@@ -127,7 +131,7 @@ services:
 Notes:
 
 - **Command-less services** ("infra" services) with a `port` are probed after `docker compose up -d`: Atlas waits up to 30 s for the port to accept connections, then marks the service `running` or `failed`. A command-less service without a port is never probed.
-- **Environment** of a spawned service, lowest to highest precedence: inherited environment < [`env_files`](#env_files) < the service's `env:` < variables Atlas injects (`PORT` when `port` is set, `FORCE_COLOR=1`, `BROWSER=none`; `NO_COLOR` is removed). Stdin is `/dev/null`.
+- **Environment** of a spawned service, lowest to highest precedence: inherited environment < the addresses of the project's services (`ATLAS_URL_*`, `ATLAS_INTERNAL_URL_*`) < [`env_files`](#env_files) < the service's `env:` < variables Atlas injects (`PORT` when `port` is set, `FORCE_COLOR=1`, `BROWSER=none`; `NO_COLOR` is removed). Stdin is `/dev/null`.
 - **Readiness** without `ready_log`: a successful `GET` of the `health` URL, else a TCP connect to `port`, else the process being alive. A service with a web address (`open_url` on `http(s)`, or `open_key`) and no `health` must also **answer** on its port before it is `running`: Atlas sends `GET /` and any status counts, as does the server closing the connection (an HTTPS-only server, a database, gRPC). A port that accepts and stays silent, such as a dev server still compiling its first page, keeps the service `starting` with that reason; `start_timeout` does not fail it. A command with no port, no health and no `ready_log` is `running` once it has stayed alive for **2 seconds** (a process that crashes inside that window, e.g. in a restart loop, never turns green and never satisfies a `healthy` dependent). `atlas config check` prints a non-fatal `warning:` (exit code stays `0`) when a `healthy` dependency targets such a service.
 - Every service command gets the `DOCKER_HOST` Atlas detected (OrbStack, rootless or the system socket), unless `DOCKER_HOST` or `DOCKER_CONTEXT` is already set. On Windows Atlas sets none.
 - **Stop** asks a service to exit first (`SIGTERM`; Ctrl+Break on Windows, which Node reports as `SIGBREAK`) and ends what is left after a short grace, including programs whose parent already exited on Windows.
@@ -276,9 +280,9 @@ Every service has a stable hostname built from the project `name`, the service a
 name: shop
 primary: web          # web → shop.localhost
 services:
-  web: { command: bun run dev, port: 3000 }
-  api: { command: bun run api, port: 3001 }                 # api.shop.localhost
-  docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
+  web: { command: bun run dev, port: auto }
+  api: { command: bun run api, port: auto }                 # api.shop.localhost
+  docs: { command: bun run docs, port: auto, host: guide }  # guide.shop.localhost
 ```
 
 `atlas config check` fails when a `host:` takes another service's hostname or `primary` names a service without a `port`. While the [local proxy](cli.md#atlas-dev-proxy) runs (`atlas dev` starts it), these names are the URLs: `http://api.shop.localhost` in the TUI's open key, `atlas_status` and the desktop. `proxy: false` keeps a project on `http://localhost:<port>`.
@@ -646,7 +650,7 @@ affected:
 
 A project whose list is computed declares no `checks`: its `command` prints them, as `"checks": [{"id", "run", "why", "heavy", "volatile", "writes", "needs", "setup", "budget"}]` (`id` and `run` required) beside the other keys. `atlas work check` runs that list, already chosen for the files on stdin, and appends the argument `--all` to the command when everything must run. The same rules as above apply to what it prints (`check.bad_config`), and declaring both is refused. An answer without `checks` changes nothing.
 
-Unknown keys are config errors; so are a rule without `match`, a glob that does not parse, a blank `command` and a `tasks` entry that names no action. `atlas.local.yaml` can override `affected` like any other top-level key. This repository declares `affected: { command: bun scripts/check-changed.ts --json --stdin }`: the plan `bun run check:changed` would run for the files on stdin, as JSON, without running it.
+Unknown keys are config errors; so are a rule without `match`, a glob that does not parse, a blank `command` and a `tasks` entry that names no action. `affected` is only valid in `atlas.yaml`. This repository declares `affected: { command: bun scripts/check-changed.ts --json --stdin }`: the plan `bun run check:changed` would run for the files on stdin, as JSON, without running it.
 
 ## land
 
@@ -749,7 +753,7 @@ What can be overridden:
 | `actions` | merged by `key`: same key replaces the action, new key is appended |
 | `mobile.ios`, `mobile.android` | each replaces the base section |
 
-`env_files` is not overridable.
+Only in `atlas.yaml`: `primary`, `proxy`, `routes`, `worktree`, `land`, `affected`, `agents`, `deploy`, `env_files`. In `atlas.local.yaml` they are reported as unknown fields.
 
 ## Validation
 
@@ -773,9 +777,14 @@ $ atlas config check
 - `ready` sets exactly one of `http` or `command`
 - enabled services have unique `port`s (disabled services hold no port)
 - every `profiles` member is a known service
+- references (`${api.url}`) name a service that exists and has a port
+- a `host:` or a route does not take another service's name, and `primary` has a `port`
+- `autostart: on_request` has a `port`, and `idle_stop` goes with it
+- `remote:` has a `port` and no `command`
+- `open_tunnel` has a `tunnel:`
 - action `key`s are unique and do not clash with built-in keys or a service `open_key`; an `open_key` must not be a built-in key either
 
-Built-in keys (never usable as `open_key` or action `key`): `0-9 j k g G f v E M L P q r s S t m i ? : / n N W T J z -`.
+Built-in keys (never usable as `open_key` or action `key`): `0-9 j k g G f v V E M L P q r s S t m i ? : / n N W T J z D [ ] { } -`.
 
 ## JSON Schema (editor autocomplete)
 
@@ -820,8 +829,8 @@ services:
 
   server:
     command: bun run dev:server
-    port: 3070
-    health: http://localhost:3070/health/live
+    port: auto
+    health: http://localhost:${self.port}/health/live
     ready: { http: /health/ready }
     on_unhealthy: restart
     depends_on: { migrate: completed_successfully, redis: healthy }
@@ -830,7 +839,8 @@ services:
 
   web:
     command: bun run dev:web
-    port: 3071
+    port: auto
+    env: { API_URL: "${server.url}" }
     depends_on: { server: healthy }
     open_key: w
 

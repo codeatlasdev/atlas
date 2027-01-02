@@ -1,3 +1,8 @@
+---
+title: "Crew chat states"
+description: "Every state a crewmate's chat can be in, for contributors."
+---
+
 # Crew chat states
 
 What a person can meet in a crew chat (atlas#1544): where each state comes from, what it says, what can be done, and the gallery scene that draws it. Words are message keys (`i18n/messages/`). Scenes are files in `apps/desktop/gallery/scenes`; **missing** means none draws it.

@@ -1,7 +1,7 @@
 ---
 title: "O site"
 source: site.md
-source_sha: "ac503622426a8877a087e92e26dfa9acae81d2f2"
+source_sha: "3fffe09631f082aa5895a419c56550c78ec00a3e"
 translation: machine
 ---
 
@@ -30,6 +30,18 @@ Os prints e o filme mostram o app real sobre um projeto de exemplo, nos dois idi
 Toda página existe em inglês em `/` e em português do Brasil em `/pt-br/`: a home, o download, o changelog, privacidade e política de assinatura de código (`LOCALIZED_PAGES` em `site/src/lib/i18n.ts`) e todas as páginas da documentação. Os textos são mensagens do catálogo em `i18n/messages/`, como no resto do Atlas; estrutura e regras estão no [site/README.md](https://github.com/codeatlasdev/atlas/blob/main/site/README.md#languages-en-pt-br).
 
 O idioma de quem visita é decidido na borda (`site/functions/_lib/locale.ts`), numa URL em inglês que tem versão em português: `?lang=en|pt-BR` (fica salvo), depois o cookie `atlas_lang` que o seletor de idioma grava, depois o país da requisição (países de língua portuguesa recebem pt-BR, mesmo com o navegador em inglês), depois o `Accept-Language`, depois inglês. Querer português é um `302` para a versão em `/pt-br/`; robôs de busca e prévias de link nunca são redirecionados, e uma URL `/pt-br/` sempre é servida como pedida.
+
+## Para agentes
+
+O `/llms.txt` é o que um agente precisa saber primeiro (`site/src/data/llms-intro.md`: o que é o Atlas, um `atlas.yaml` que funciona, as regras) e depois o índice da documentação, montado do `docs/_nav.json` pelo `site/src/lib/llms.ts`. A forma segue o que foi medido em agentes de código em 2026:
+
+- Agentes caem numa página, não no índice, então a primeira linha de todo `/docs/<slug>.md` diz onde o índice está.
+- Alguns leitores cortam o arquivo em 14.000 caracteres. O índice fica abaixo de 12.000 (um teste garante) e começa pelo que mais se pergunta.
+- Uma página é achada pelas palavras da descrição. Escreva ali o que uma pessoa pesquisaria.
+- Duas páginas que se contradizem custam mais do que uma que falta. Os exemplos usam `port: auto` e `${api.url}`, em todo lugar.
+- Um programa que não cita `text/html` no `Accept` nunca é mandado para outro idioma, e um endereço que agentes chutam (`/docs/install/`, `/docs/ports/`) leva à página certa (`site/functions/_lib/aliases.ts`).
+
+## Histórias das versões
 
 **Histórias das versões.** O `/changelog/` abre cada versão com uma história em linguagem simples quando ela existe (`site/src/content/releases/<locale>/<id>.yaml`, ilustrações em `site/src/components/changelog/art/`) e mantém a lista técnica completa do `CHANGELOG.md` atrás de um botão de expandir, com as mesmas âncoras. A página publicada carrega os próprios textos e histórias, então o handler da borda que troca o changelog pelo da versão mais nova serve tanto `/changelog/` quanto `/pt-br/changelog/`. Uma versão sem história mostra o resumo e a lista. Como escrever uma ao lançar uma versão: site/README.md, "Release stories".
 

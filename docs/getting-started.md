@@ -32,34 +32,35 @@ In your project root:
 
 ```bash
 atlas init                              # scaffold atlas.yaml
-atlas config schema > .atlas.schema.json   # editor autocompletion
 ```
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: myapp
 
 services:
-  database:
-    port: 5432            # no command: externally managed (docker), port-watched
+  database:             # no command: externally managed (docker), port-watched
+    port: 54321
 
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto          # a free port for this copy of the project
+    health: http://localhost:${self.port}/health
     depends_on: [database]
-    open_key: a
+    open_key: a         # opens http://api.myapp.localhost:7980
 
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: [api]
+    open_key: w
 
 infra:
-  compose_file: docker-compose.yml
+  compose_file: docker-compose.yml   # started before the services
 ```
 
-`atlas config check` validates it and prints every error at once. Every field is documented in [Configuration](configuration.md).
+`atlas config check` validates it and prints every error at once. Step by step: [atlas.yaml in ten minutes](atlas-yaml.md).
 
 ## 4. Run it
 
@@ -73,7 +74,7 @@ To leave the stack running in the background: `atlas dev --detach`, then `atlas 
 
 ## Then one per agent
 
-Add a git worktree and start an agent in it: with `port: auto` instead of the fixed numbers above, it runs its own copy of the stack. See [One environment per worktree](worktree-environments.md).
+Add a git worktree and start an agent in it: with `port: auto` it runs its own copy of the stack. See [One environment per worktree](worktree-environments.md).
 
 ## What next
 

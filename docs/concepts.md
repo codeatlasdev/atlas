@@ -13,6 +13,8 @@ A directory with an `atlas.yaml`. The file lists the services to run and everyth
 
 One thing the stack runs. A service with a `command` is spawned by Atlas (`sh -c`, in its own session, stdin `/dev/null`). A service without a `command` is **externally managed** (typically a docker container from your compose file): Atlas never spawns it and only watches its `port`.
 
+Each service has a name to open, `<service>.<project>.localhost`, so nobody needs to know its port ([Local URLs](local-urls.md)).
+
 A service is always in one of these states:
 
 | State | Meaning |

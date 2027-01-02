@@ -19,7 +19,7 @@ Atlas is a free, open-source app for working with AI agents that write code: Cla
 
 Atlas also starts your project's services. A modern monorepo needs Postgres, Redis, a migration, an API, a web app and a worker, started in the right order, with the right ports, and restarted when they crash. The usual answers are a pile of `sleep 10 && bun dev`, a `Procfile` with no health checks, or a README nobody reads.
 
-With Atlas you write the graph once:
+With Atlas you write it once ([step by step](atlas-yaml.md)):
 
 ```yaml
 name: myapp
@@ -33,13 +33,14 @@ services:
     oneshot: true
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto
+    health: http://localhost:${self.port}/health
     depends_on: { migrate: completed_successfully }
     restart: on_failure
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: { api: healthy }
 ```
 

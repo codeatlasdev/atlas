@@ -1,8 +1,8 @@
 ---
 title: "Configuração dos agentes"
-description: "Conecte o Atlas ao omp, ao Claude Code e ao Codex com um comando: servidor MCP, skills e hooks."
+description: "Conecte o Claude Code, o Codex, o omp e o OpenCode ao Atlas com um comando: servidor MCP, skills e hooks."
 source: agents.md
-source_sha: 2ae352ae59adb0c84a36664f9ad970537a793249
+source_sha: "8824c0348aee41b9ca3eb9bef4ed364343b53351"
 translation: machine
 ---
 
@@ -36,6 +36,7 @@ Flags comuns (nos três): `--scope user|project`, `--apply`, `--force`, `--unins
 | `--force` | Substitui uma entrada MCP `atlas` ou um arquivo de hook que o Atlas não criou. |
 | `--uninstall` | Remove só o que é do Atlas (simulação, a menos que use `--apply`). |
 | `--dry-run` | Só imprime o plano (o padrão). |
+| `--check` | Não muda nada e responde com o código de saída: `0` configurado, `1` não configurado, `2` configurado por outro `atlas`. |
 | `--json` | Imprime o plano como JSON e não grava nada; `atlas setup --json` mostra o estado de cada agente e as sobras. |
 
 ## Atualizações

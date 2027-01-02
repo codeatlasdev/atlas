@@ -1,6 +1,6 @@
 ---
 title: "CLI reference"
-description: "Every atlas command, flag and exit code."
+description: "Every atlas command, flag and exit code, with `--json` output for scripts."
 ---
 
 # CLI reference
@@ -39,6 +39,8 @@ Runs the command as an **ad-hoc service** of the stack of the current folder (it
 | [`dev`](#atlas-dev) | run this project: services, logs, addresses (`status`, `stop`, `url`, `share`, `proxy`) |
 | [`deploy`](deploy.md) | ship a release to a server, with a way back |
 | [`chat`](#atlas-chat) | talk to the agents of your projects |
+| [`agent`](#atlas-agent) | the coding agents on this computer: helpers, and messages between them |
+| [`channel`](#atlas-channel) | one conversation with several agents |
 | [`term`](#atlas-term) | see and drive their terminals |
 | [`crew`](#atlas-crew) | agents that live on a server |
 | [`setup`](#atlas-setup) | connect Claude Code, Codex, OpenCode or omp to Atlas |
@@ -369,10 +371,10 @@ atlas dev proxy alias <NAME> --remove
 atlas dev proxy trust [--print] [--json]
 ```
 
-One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
+The guide is [Local URLs](local-urls.md). One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
 
 - It listens on loopback only (`127.0.0.1` and `::1`) unless started with `--lan` (below): port 80 when the system lets a normal user bind it on loopback (Linux with `net.ipv4.ip_unprivileged_port_start` lowered; macOS allows it only on every interface, which the proxy does only with `--lan`), else 7980, and the URLs carry that port (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` picks the port. It never asks for `sudo`.
-- `status` lists every name it serves (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` for a service the first request starts); `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
+- `status` lists every name it serves (`--json`: `routes: [{hostname, url, service, root, port, on_request, lan_url, alias}]`, `on_request` for a service the first request starts); `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
 - Every response the proxy writes itself is JSON with `x-atlas-proxy: 1`, a stable `error` (`not_found`, `bad_gateway`, `gateway_timeout`, `loop_detected`, `misdirected_request`, `ambiguous_name`), the host and the next step, so an agent tells "the proxy could not reach api" apart from an answer of api. A browser's page load (`text/html` in `Accept`) gets the same JSON as a readable page instead, with the served names as links on a `404`; programs keep the JSON. WebSocket upgrades (HMR) go through.
 - `proxy: false` in `atlas.yaml`, or `ATLAS_PROXY=0` for one run, keeps a project on plain ports.
 - A request is always answered, whatever the service does. Getting connected takes at most 30 s, a start included. A service that has taken the request then has 10 minutes to begin its answer, long enough for a cold compile, a debugger breakpoint or a long export, before the request gets a `504 gateway_timeout` with the same facts as the `502` (the time your own upload takes is not counted). Only the start of the answer is timed: a response that streams, server-sent events and WebSockets stay open.
@@ -598,7 +600,7 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 The coding agents live on this computer, and messages between them. Every one has a name, `<worktree>/<engine>` (`feat-cli/claude`, a second one `feat-cli/claude-2`), kept until its session ends and not given to another that day. How a message reaches each engine, and what is known of it, is in [Agents that talk to each other](agents.md#agents-that-talk-to-each-other).
 
 ```bash
-atlas agent start codex "review the last commit"  # another engine as your helper (`--name`, `--model`, `--effort`, `--worktree`)
+atlas agent start codex "review the last commit"  # another engine as your helper (`--name`, `--role`, `--model`, `--effort`, `--worktree`)
 atlas agent ls                                # who is there, and what each does now (`atlas agent` alone too)
 atlas agent send feat-cli/claude "main is red: do not land yet"
 atlas agent ask api/omp "which port does the API use?" --wait=300

@@ -1,8 +1,8 @@
 ---
 title: "FAQ"
-description: "Respostas curtas para o que as pessoas perguntam primeiro."
+description: "Preço, privacidade, plataformas, agentes aceitos e a diferença entre o Atlas, o Conductor, o Paseo e o docker compose."
 source: faq.md
-source_sha: "7a33c9a31ab1295879506ee562afd8d4c326cbd0"
+source_sha: "1d3ced11fa71750540098dce651561eb562f641c"
 translation: machine
 ---
 
@@ -50,7 +50,7 @@ Sim. Com `port: auto` cada checkout ganha portas próprias, seja qual for a form
 
 ## Quais agentes têm suporte?
 
-O omp, o Claude Code e o Codex têm configuração com um comando (`atlas setup <agent> --apply`). Qualquer cliente MCP, como o Cursor, pode usar o `atlas mcp` com uma entrada manual. Veja [Configuração dos agentes](agents.md) e [MCP](mcp.md).
+omp, Claude Code, Codex e OpenCode, com um comando cada (`atlas setup omp`, `claude-code`, `codex` ou `opencode`, mais `--apply`). Qualquer cliente MCP, como o Cursor, pode usar o `atlas mcp` com uma entrada manual. Veja [Configuração dos agentes](agents.md) e [MCP](mcp.md).
 
 ## Por que o `atlas dev` se recusa a rodar quando um agente o inicia?
 

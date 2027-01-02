@@ -1,7 +1,7 @@
 ---
 title: "Labels e triagem"
 source: labels.md
-source_sha: "13474c25af7a19eeac8f7e23c78fbc70ba08b94a"
+source_sha: "52fe2691aeb8031cbfa5bf42b15e73cffea8c6bb"
 translation: machine
 ---
 
@@ -67,6 +67,14 @@ Um mantenedor pode listar as candidatas com:
 gh issue list --label "status: needs-repro" --state open --json number,title,updatedAt \
   --jq '.[] | select(.updatedAt < (now - 30*86400 | todate)) | "#\(.number) \(.title)"'
 ```
+
+## Milestones
+
+Nenhum milestone leva uma versão: um lançamento pega o que está pronto e nunca espera por uma lista. Uma issue aberta fica em exatamente um:
+
+- **Bugs**: toda `type: bug` aberta, de qualquer área.
+- **Latest**: o que está sendo feito agora, na ordem que a descrição dele diz.
+- **Roadmap: …**: um por tema, para trabalho que ainda não tem uma primeira fatia pequena. Uma issue passa para **Latest** quando tem uma.
 
 ## Manter as labels em sincronia
 

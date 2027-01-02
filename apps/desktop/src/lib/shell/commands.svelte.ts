@@ -41,6 +41,7 @@ import { isHtml } from "#lib/stores/preview.ts";
 import { previewHtml } from "#lib/stores/preview.svelte.ts";
 import { hasTermView, reloadTermView } from "#lib/stores/termViews.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
+import { reopenClosed } from "#lib/stores/closedTabs.svelte.ts";
 import { worktrees } from "#lib/stores/worktrees.svelte.ts";
 import { stepZoom } from "#lib/stores/zoom.svelte.ts";
 import { editorShellCommands } from "#lib/editor/shellCommands.ts";
@@ -379,7 +380,7 @@ function closeCommands(): Command[] {
 			id: "pane::ReopenClosedItem",
 			on: PROJECTS,
 			label: () => m.shell_commands_reopen_closed_tab(),
-			run: () => void ws.reopenClosed(ws.selected!.id),
+			run: () => void reopenClosed(ws.selected!.id),
 			when: () => !!ws.selected && ws.closedIn(ws.selected.id).length > 0,
 		},
 	]);

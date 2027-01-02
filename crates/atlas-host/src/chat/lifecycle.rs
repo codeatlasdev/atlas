@@ -69,12 +69,45 @@ pub(super) async fn close(hub: &Arc<Hub>, conversation: &str, delete: bool) -> A
     Ok(json!({}))
 }
 
+/// `chat_suspend`
+pub(super) async fn suspend(hub: &Arc<Hub>, conversation: &str) -> Answered {
+    let chat = chat(hub, conversation)?;
+    let engine = chat.with(hub, |inner, _, _| {
+        if !inner.resting() {
+            return None;
+        }
+        inner.warmed = false;
+        inner.take_engine()
+    });
+    let suspended = engine.is_some();
+    if let Some(engine) = engine {
+        engine.end(Duration::from_secs(5)).await;
+        overview::changed(hub, conversation, "suspended");
+    }
+    Ok(json!({ "suspended": suspended }))
+}
+
 /// The chats of this host, newest first; `cwd`: of one folder.
 pub(super) fn list(hub: &Hub, cwd: Option<PathBuf>) -> Value {
     let mut chats = record::all(&hub.dir);
     chats.retain(|r| cwd.as_ref().is_none_or(|c| &r.cwd == c));
     chats.sort_by_key(|r| std::cmp::Reverse(r.updated_ms));
-    let mut chats: Vec<Value> = chats.iter().map(summary).collect();
+    let open = hub.chat.open.lock().clone();
+    let mut chats: Vec<Value> = chats
+        .iter()
+        .map(|r| {
+            let mut v = summary(r);
+            // What it does now, only while an engine or a turn is there.
+            if let Some(inner) = open
+                .get(&r.conversation)
+                .and_then(|c| c.inner.try_lock_for(Duration::from_millis(50)))
+                && (inner.engine.is_some() || inner.record.running.is_some())
+            {
+                v["state"] = overview::status(&inner).word().into();
+            }
+            v
+        })
+        .collect();
     // Their folder is not known: they are there whatever folder is asked about.
     chats.extend(record::unreadable(&hub.dir).into_iter().map(
         |(conversation, why)| json!({"conversation": conversation, "unreadable": why.code()}),

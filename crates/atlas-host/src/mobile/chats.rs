@@ -54,6 +54,7 @@ pub(super) fn scope(cmd: &Cmd) -> Result<Scope, &'static str> {
         C::ChatTrust { .. }
         | C::ChatDebug { .. }
         | C::ChatClose { .. }
+        | C::ChatSuspend { .. }
         | C::ChatRelease { .. }
         | C::ChatDelegate { .. } => return Err("phone"),
     })

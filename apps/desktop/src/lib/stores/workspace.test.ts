@@ -52,6 +52,9 @@ afterAll(() => {
 });
 
 const { ws } = await import("./workspace.svelte.ts");
+const { docks } = await import("#lib/stores/docks.svelte.ts");
+const { showTab } = await import("./openAgents.ts");
+const { detach, reattach, reopenClosed } = await import("#lib/stores/closedTabs.svelte.ts");
 const { restToAsk } = await import("./windows.ts");
 const { resetLayout } = await import("./workspaceRepair.ts");
 const { errors } = await import("#lib/errors/errors.svelte.ts");
@@ -149,14 +152,14 @@ test("⌘T-style reopen restores editors in place; terminals and singletons beha
 	ws.openTab(W, { kind: "editor", label: "b", path: "b.ts" });
 	ws.closeTab(a.id);
 	expect(ws.doc.closed[W].length).toBe(1);
-	const back = await ws.reopenClosed(W);
+	const back = await reopenClosed(W);
 	expect(back.path).toBe("a.ts");
 	expect(order()).toEqual(["services", "editor", "editor"]);
 	expect(ws.doc.closed[W].length).toBe(0);
-	expect(await ws.reopenClosed(W)).toBeUndefined();
+	expect(await reopenClosed(W)).toBeUndefined();
 	const t = await ws.newTerminal(W, { argv: ["zsh"] });
 	ws.closeTab(t.id);
-	const re = await ws.reopenClosed(W);
+	const re = await reopenClosed(W);
 	expect(re.kind).toBe("terminal");
 	expect(re.argv).toEqual(["zsh"]);
 });
@@ -173,7 +176,7 @@ test("a terminal opened in a subfolder spawns there and remembers it for restart
 	expect(created[1].cwd).toBe(ws.worktree(W).path);
 	expect(root.cwd).toBe(ws.worktree(W).path);
 	ws.closeTab(t.id);
-	const back = await ws.reopenClosed(W);
+	const back = await reopenClosed(W);
 	expect(back.cwd).toBe("/repo/src/api");
 });
 
@@ -596,8 +599,8 @@ test("removing a worktree takes only its tabs out of the project, and shows what
 	ws.removeWorktree("w2");
 	expect(order()).toEqual(["services", "editor"]);
 	expect([ws.focusedTab(W).id, ws.doc.selected]).toEqual([main.id, W]);
-	expect((await ws.reopenClosed(W)).path).toBe("closed.ts");
-	expect(await ws.reopenClosed(W)).toBeUndefined();
+	expect((await reopenClosed(W)).path).toBe("closed.ts");
+	expect(await reopenClosed(W)).toBeUndefined();
 });
 
 test("a closed tab comes back in the worktree it ran in", async () => {
@@ -606,7 +609,7 @@ test("a closed tab comes back in the worktree it ran in", async () => {
 	const t = ws.openTab("w2", { kind: "editor", label: "b", path: "b.ts" });
 	ws.closeTab(t.id);
 	ws.select(W);
-	expect((await ws.reopenClosed(W)).worktreeId).toBe("w2");
+	expect((await reopenClosed(W)).worktreeId).toBe("w2");
 	ws.doc.worktrees.pop();
 });
 
@@ -718,4 +721,37 @@ test("a new chat is the screen that asks: no tab is made, those open stay, and t
 	ws.closeTab(kept.id);
 	ws.closeTab(term.id);
 	delete ws.doc.bottomGroup[W];
+});
+
+// The owner's recording (alpha.36): a row "Terminal" was chosen, the path in the header said Terminal, the panes kept
+// the chat and no tab strip had it. The terminal was in the bottom dock, which was hidden.
+test("a terminal of the hidden bottom dock never has the focus, and choosing its row shows the dock", () => {
+	fresh();
+	const chat = ws.openTab(W, { kind: "chat", label: "omp" });
+	const dock = ws.bottomGroup(W);
+	docks.bottom = true;
+	const term = ws.openTab(W, { kind: "terminal", label: "Terminal", pty: "dock-1" }, dock.id);
+	// Hidden by the button of the title bar, which leaves the saved focus on it.
+	docks.bottom = false;
+	expect(ws.focusedTab(W)?.id).toBe(chat.id);
+	showTab(term);
+	expect(docks.bottom).toBe(true);
+	expect(ws.focusedTab(W)?.id).toBe(term.id);
+	delete ws.doc.bottomGroup[W];
+	docks.bottom = false;
+});
+
+test("a terminal kept running leaves its tab and comes back as the same one, without being killed", () => {
+	if (!ws.worktree(W)) ws.doc.worktrees.push({ id: W, repoId: W, path: "/tmp/w", name: "w", isMain: true });
+	fresh();
+	killed.length = 0;
+	const term = ws.openTab(W, { kind: "terminal", label: "Terminal", pty: "keep-1" });
+	expect(detach(term.id)).toBe(true);
+	expect(ws.tab(term.id)).toBeUndefined();
+	expect(ws.closedIn(W)).toEqual([]);
+	expect(reattach(term.id)?.pty).toBe("keep-1");
+	expect(ws.focusedTab(W)?.id).toBe(term.id);
+	expect(ws.doc.detached).toEqual([]);
+	expect(killed).toEqual([]);
+	ws.closeTab(term.id);
 });

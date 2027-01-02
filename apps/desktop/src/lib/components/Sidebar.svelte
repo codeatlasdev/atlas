@@ -10,7 +10,6 @@
 		MessageSquarePlus,
 		PanelLeftClose,
 		Pin,
-		RefreshCw,
 	} from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -54,6 +53,10 @@
 		showDiscover,
 	} from "./sidebar/projects.ts";
 	import { placeOf, stepLabel } from "./sidebar/model.ts";
+	import { heldBy } from "#lib/shell/side/held.ts";
+	import { insideOf } from "#lib/shell/side/inside.ts";
+	import { chats } from "#lib/sessions/chats.svelte.ts";
+	import { entriesOf, runningClosed } from "#lib/sessions/rows.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -66,7 +69,9 @@
 		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
 	);
 	$effect(() => {
-		if (folderRoot) void folders.load(folderRoot);
+		if (!folderRoot) return;
+		void folders.load(folderRoot);
+		chats.watch();
 	});
 	let looseOver = $state(false);
 	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
@@ -104,11 +109,11 @@
 	/** Any project survives the filter (drives the "no match" hint). */
 	let visible = $derived(repos.some(repoShown));
 
-	let refreshing = $state(false);
-	async function refresh() {
-		refreshing = true;
-		await refreshProjects();
-		refreshing = false;
+	/** The chat on screen, as a folder or a pin names it. */
+	function focusedChat(): string | undefined {
+		const conversation =
+			ws.view === "worktree" ? ws.focusedTab(ws.selected?.id ?? "")?.conversation : undefined;
+		return conversation ? chatItem(conversation) : undefined;
 	}
 
 	// Neighbour availability bounds the native swipe: re-push the zones when the spaces change.
@@ -179,7 +184,17 @@
 					id: "atlas::RefreshProjects",
 					on: IDE,
 					label: () => m.sidebar_refresh_projects(),
-					run: () => void refresh(),
+					run: () => void refreshProjects(),
+				},
+				{
+					id: "atlas::PinChat",
+					on: IDE,
+					label: () => m.sidebar_pin_command(),
+					run: () => {
+						const item = focusedChat();
+						if (folderRoot && item) void folders.pin(folderRoot, item, !folders.isPinned(folderRoot, item));
+					},
+					when: () => !!folderRoot && !!focusedChat() && folders.supported,
 				},
 				{
 					id: "atlas::RemoveMissingProjects",
@@ -213,21 +228,6 @@
 						onclick={toggleSidebar}
 					>
 						{#if docks.sidebar}<PanelLeftClose size={14} />{:else}<Pin size={14} />{/if}
-					</IconButton>
-				{/snippet}
-			</Tip>
-			<Tip label={m.sidebar_refresh_projects()} command="atlas::RefreshProjects" side="bottom">
-				{#snippet child(props)}
-					<IconButton
-						{...props}
-						class="refresh-btn"
-						variant="ghost"
-						size="sm"
-						aria-label={m.sidebar_refresh_projects()}
-						disabled={refreshing}
-						onclick={refresh}
-					>
-						{#if refreshing}<Spinner size={14} />{:else}<RefreshCw size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>
@@ -286,9 +286,21 @@
 					></div>{/snippet}
 			</Lazy>
 			{@const root = folderRoot}
-			{@const loose = rows.filter(
-				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
+			{@const listed = new Set(
+				root ? [...folders.pins(root), ...folders.of(root).flatMap((f) => f.items)] : [],
 			)}
+			{@const loose = rows.filter((a) => !(a.tab.conversation && listed.has(chatItem(a.tab.conversation))))}
+			{@const pins = root ? entriesOf(folders.pins(root), rows, (c) => chats.of(c)) : []}
+			<!-- Closed, and its turn still runs: in sight until it rests. -->
+			{@const running = root
+				? runningClosed(
+						chats.list,
+						rows,
+						listed,
+						new Set([activeRepo.root, ...sidebar.kids(activeRepo.id).map((p) => p.root)]),
+					)
+				: []}
+			{@const kept = ws.doc.detached.some((t) => ws.worktree(t.worktreeId)?.repoId === activeRepo.id)}
 			{#if root}
 				<div class="folders" bind:clientHeight={channelsHeight}>
 					<Lazy
@@ -299,7 +311,7 @@
 					</Lazy>
 				</div>
 			{/if}
-			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
+			{#if !activeRepo.missing && (rows.length || kept || pins.length || running.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -307,6 +319,16 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
+				{#if root && pins.length}
+					<!-- Pinned comes first, open or closed, whatever folder it is in. -->
+					<div class="folders" role="group" aria-label={m.sidebar_pinned()}>
+						<span class="pins-title"><Pin size={10} aria-hidden="true" />{m.sidebar_pinned()}</span>
+						<Lazy
+							load={() => import("#lib/sessions/Entries.svelte")}
+							props={{ entries: pins, twins: new Set<string>(), root }}
+						/>
+					</div>
+				{/if}
 				{#if root && folders.of(root).length}
 					<div class="folders" bind:clientHeight={foldersHeight}>
 						<Lazy
@@ -327,6 +349,22 @@
 					)}
 				>
 					<WorkList rows={loose} repoId={activeRepo.id} {root} />
+					{#if root && running.length}
+						<Lazy
+							load={() => import("#lib/sessions/Entries.svelte")}
+							props={{
+								entries: running.map((closed) => ({ key: closed.conversation, closed })),
+								twins: new Set<string>(),
+								root,
+							}}
+						/>
+					{/if}
+					{#if kept}
+						<Lazy
+							load={() => import("#lib/sessions/DetachedRows.svelte")}
+							props={{ repoId: activeRepo.id }}
+						/>
+					{/if}
 				</div>
 			{/if}
 			{@render creating(activeRepo.id)}
@@ -337,13 +375,13 @@
 			{#each others as r (r.id)}{@render project(r)}{/each}
 		{/if}
 		{#if unused.length}
-			{@render group("unused", m.sidebar_group_unused(), unused.length)}
+			{@render group("unused", m.sidebar_group_unused(), unused)}
 			{#if sidebar.openGroups.unused || filtering}
 				{#each unused as r (r.id)}{@render project(r)}{/each}
 			{/if}
 		{/if}
 		{#if gone.length}
-			{@render group("gone", m.sidebar_not_found(), gone.length)}
+			{@render group("gone", m.sidebar_not_found(), gone)}
 			{#if sidebar.openGroups.gone || filtering}
 				<p class="hint">{m.sidebar_group_gone_note()}</p>
 				<button class="clear" onclick={removeAllMissing}>{m.sidebar_group_gone_action()}</button>
@@ -384,9 +422,15 @@
 	{@render creating(r.id)}
 {/snippet}
 
-{#snippet group(key: "unused" | "gone", label: string, count: number)}
+{#snippet group(key: "unused" | "gone", label: string, projects: ProjectView[])}
 	{@const open = sidebar.openGroups[key] || filtering}
-	<SideSection {label} {count} {open} ontoggle={() => (sidebar.openGroups[key] = !open)} />
+	<SideSection
+		{label}
+		count={projects.length}
+		{open}
+		held={open ? undefined : heldBy(projects.flatMap((r) => rowsOf(r.id)).map(insideOf.row))}
+		ontoggle={() => (sidebar.openGroups[key] = !open)}
+	/>
 {/snippet}
 
 {#snippet creating(repoId: string)}
@@ -413,15 +457,12 @@
 		box-shadow: inset 0 0 0 2px var(--ca-brand-main);
 	}
 	/* Hidden until the sidebar is hovered, like Arc's chrome. */
-	.sidebar :global(.hide-btn),
-	.sidebar :global(.refresh-btn) {
+	.sidebar :global(.hide-btn) {
 		opacity: 0;
 		transition: opacity var(--dur) var(--ease);
 	}
 	.sidebar:hover :global(.hide-btn),
-	.sidebar:hover :global(.refresh-btn),
-	.sidebar :global(.hide-btn:focus-visible),
-	.sidebar :global(.refresh-btn:focus-visible) {
+	.sidebar :global(.hide-btn:focus-visible) {
 		opacity: 1;
 	}
 	.list {
@@ -481,6 +522,16 @@
 		height: 28px;
 	}
 	.item.creating {
+		color: var(--ca-text-secondary);
+	}
+	.pins-title {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		height: 20px;
+		padding-left: 22px;
+		font-size: 11px;
+		font-weight: 650;
 		color: var(--ca-text-secondary);
 	}
 	.folders {

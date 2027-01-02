@@ -10,7 +10,10 @@
 	"cmd_folder_name_taken": "There is already a folder named {name}.",
 	"cmd_folder_no_project": "{path} is not a folder on this computer.",
 	"cmd_folder_none": "No folders in this project.",
+	"cmd_folder_pinned": "Pinned {item}",
+	"cmd_folder_pins": "Pinned",
 	"cmd_folder_renamed": "The folder is now {name}.",
 	"cmd_folder_unknown": "There is no folder {folder}. See them with: atlas folder list",
+	"cmd_folder_unpinned": "Unpinned {item}",
 	"cmd_folder_unreadable": "The folders could not be read from {path}. Nothing was changed."
 }

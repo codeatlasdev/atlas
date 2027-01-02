@@ -22,6 +22,8 @@
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
+	import { heldBy } from "#lib/shell/side/held.ts";
+	import { insideOf } from "#lib/shell/side/inside.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import FolderRow from "#lib/folders/FolderRow.svelte";
 	import GroupMenu from "#lib/place/GroupMenu.svelte";
@@ -139,6 +141,9 @@
 			crew.servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
 	);
 
+	const held = (list: { hostKey: string; crewmate: Crewmate }[]) =>
+		heldBy(list.map((e) => insideOf.crewmate(e.hostKey, e.crewmate, isActive)));
+
 	/** A server with nobody on it has one thing to say (the invitation): it is not folded away. */
 	const expanded = $derived(toggled ?? (startOpen || !!needle || shownHere || (others === 0 && invite)));
 </script>
@@ -167,6 +172,7 @@
 				label={m.place_other_crewmates()}
 				count={others}
 				open={expanded}
+				held={expanded ? undefined : held([...active, ...archived])}
 				ontoggle={() => (toggled = !expanded)}
 			/>
 		</div>
@@ -188,6 +194,7 @@
 						name={g.name}
 						{open}
 						count={g.crewmates.length}
+						held={open ? undefined : held(g.crewmates)}
 						ontoggle={() => (closedGroups[g.hostKey + g.id] = open)}
 					>
 						{#snippet aside()}
@@ -237,6 +244,7 @@
 					<SideSection
 						label={m.crew_workspace_sidebar_archived({ count: listedArchived.length })}
 						open={archivedOpen || !!needle}
+						held={archivedOpen || needle ? undefined : held(listedArchived)}
 						ontoggle={() => (archivedOpen = !archivedOpen)}
 					/>
 				</div>

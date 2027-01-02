@@ -2,6 +2,8 @@
 	/** The one look of a folder in a list: a person's folder, and a crew server's group. */
 	import { Folder, FolderOpen } from "@lucide/svelte";
 	import type { Snippet } from "svelte";
+	import HeldSign from "#lib/shell/side/HeldSign.svelte";
+	import type { Held } from "#lib/shell/side/held.ts";
 	import { colorOf, iconOf } from "./look.ts";
 	import "#lib/shell/side/side.css";
 
@@ -12,6 +14,7 @@
 		color,
 		icon,
 		count,
+		held,
 		aside,
 		menu,
 	}: {
@@ -22,6 +25,8 @@
 		icon?: string | undefined;
 		/** How many it holds, said while it is closed. */
 		count?: number;
+		/** What it keeps out of sight while closed. */
+		held?: Held | undefined;
 		/** A word beside the name: a state, a server. */
 		aside?: Snippet;
 		menu?: Snippet;
@@ -30,13 +35,14 @@
 	const Drawing = $derived(icon && icon !== "folder" ? iconOf(icon) : open ? FolderOpen : Folder);
 </script>
 
-<div class="folder side-row">
+<div class="folder side-row" data-holds={(!open && held?.current) || undefined}>
 	<button class="go" aria-expanded={open} onclick={ontoggle}>
 		<span class="drawing" style:color={colorOf(color)}
 			>{#if Drawing}<Drawing size={13} />{/if}</span
 		>
 		<span class="name">{name}</span>
 		{@render aside?.()}
+		{#if !open}<HeldSign {held} />{/if}
 		{#if !open && count}<span class="side-count">{count}</span>{/if}
 	</button>
 	{@render menu?.()}
@@ -83,6 +89,9 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-weight: 600;
+	}
+	.side-count {
+		margin-left: 0;
 	}
 	.folder :global(.hover-btn) {
 		display: none;

@@ -4,9 +4,12 @@
 use anyhow::Result;
 use atlas_core::machine::incidents::{self, Incidents};
 use atlas_core::machine::{self, Facts, Short, Status, Why, why};
+use atlas_host::client::HostClient;
+use atlas_host::paths;
 use atlas_i18n::t;
 use atlas_look::{Mark, Out, Tone};
 use clap::Subcommand;
+use serde_json::{Value, json};
 
 use super::AtlasCommand;
 
@@ -39,6 +42,15 @@ pub enum MachineCommands {
     },
     #[command(flatten)]
     Computers(super::computers::ComputerCommands),
+    /// What the terminal host keeps running: every terminal and chat engine with its project, state, memory,
+    /// processor and age. End one with `atlas term kill <id>` or `atlas chat stop <conversation>`
+    Sessions {
+        #[arg(long)]
+        json: bool,
+        /// End the engines of the chats that are at rest; each resumes its session with the next message
+        #[arg(long)]
+        suspend_idle: bool,
+    },
     /// The last times the computer ran out of memory, from the reports of the OS
     Incidents {
         #[arg(long)]
@@ -68,6 +80,7 @@ impl AtlasCommand for MachineCommands {
                     print!("{}", render_why(Out::stdout(), &w));
                 }
             }
+            Self::Sessions { json, suspend_idle } => sessions(json, suspend_idle).await?,
             Self::Incidents { json } => {
                 let found = incidents::read();
                 if json {
@@ -79,6 +92,100 @@ impl AtlasCommand for MachineCommands {
         }
         Ok(())
     }
+}
+
+/// `running_list` of the terminal host: none runs without one, so none is started.
+async fn sessions(json_output: bool, suspend_idle: bool) -> Result<()> {
+    let list = match HostClient::connect_dir(&paths::base(), "cli").await {
+        Ok(host) => {
+            let mut list = host.call("running_list", json!({})).await?;
+            if suspend_idle {
+                let mut suspended = Vec::new();
+                for row in list["running"].as_array().into_iter().flatten() {
+                    if row["kind"] != "chat" || row["can_suspend"] != true {
+                        continue;
+                    }
+                    let reply = host
+                        .call("chat_suspend", json!({"conversation": row["id"]}))
+                        .await?;
+                    if reply["suspended"] == true {
+                        suspended.push(row["id"].clone());
+                    }
+                }
+                list = host.call("running_list", json!({})).await?;
+                list["suspended"] = suspended.into();
+            }
+            list
+        }
+        Err(_) => json!({"running": []}),
+    };
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&list)?);
+    } else {
+        print!("{}", render_sessions(Out::stdout(), &list, now_ms()));
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+fn render_sessions(out: Out, list: &Value, now: u64) -> String {
+    let rows = list["running"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut s = String::new();
+    if let Some(ended) = list["suspended"].as_array() {
+        s.push_str(&format!(
+            "{}\n",
+            out.line(
+                Mark::Done,
+                &t!("cmd_machine_suspended", count = ended.len())
+            )
+        ));
+    }
+    if rows.is_empty() {
+        s.push_str(&format!("{}\n", t!("cmd_machine_sessions_none")));
+        return s;
+    }
+    for r in rows {
+        let text = |k: &str| r[k].as_str().unwrap_or_default();
+        let project = text("project")
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default();
+        let name = match (text("title"), text("agent")) {
+            ("", "") => r["argv"][0].as_str().unwrap_or_default(),
+            ("", agent) => agent,
+            (title, _) => title,
+        };
+        let mem = r["mem"].as_u64().map_or_else(|| "-".into(), gib);
+        let cpu = r["cpu"].as_f64().map_or_else(|| "-".into(), |c| num(c, 0));
+        let age = r["started_ms"].as_u64().map_or_else(
+            || "-".into(),
+            |at| {
+                let minutes = now.saturating_sub(at) / 60_000;
+                if minutes < 60 {
+                    format!("{minutes}m")
+                } else {
+                    format!("{}h{:02}m", minutes / 60, minutes % 60)
+                }
+            },
+        );
+        s.push_str(&format!(
+            "{}  {}  {}\n    {}\n",
+            text("kind"),
+            project,
+            name.chars().take(60).collect::<String>(),
+            out.dim(&format!(
+                "{} · {mem} · {cpu}% · {age} · {}",
+                text("state"),
+                text("id")
+            ))
+        ));
+    }
+    s
 }
 
 fn num(v: f64, decimals: usize) -> String {

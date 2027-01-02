@@ -286,18 +286,6 @@ impl Inner {
         saved
     }
 
-    /// The first message of the queue that may start now. An agent's waits while the talk between agents is off, and
-    /// stays for the person when this chat may by now do more without asking than the one that wrote it.
-    pub(super) fn goes_next(&self, hub: &Hub) -> Option<usize> {
-        let quiet = crate::mail::quiet_on(hub);
-        let level = crate::mail::level(&self.record.agent, self.record.mode.as_deref(), &[]);
-        self.record.queue.iter().position(|m| {
-            m.shown.as_ref().is_none_or(|s| {
-                !(quiet && s.from.is_some()) && s.level.is_none_or(|had| had >= level)
-            })
-        })
-    }
-
     /// Start the turn of the first message that may.
     pub(super) fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
         let Some(at) = self.goes_next(cx.hub) else {

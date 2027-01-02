@@ -159,6 +159,10 @@ fn parent_of(
     asker: Asker,
     conversation: Option<String>,
 ) -> Result<Parent, atlas_core::progress::Failure> {
+    // A helper's report could not arrive while the talk is off.
+    if matches!(asker, Asker::Agent(_)) {
+        crate::mail::talking(hub)?;
+    }
     let conversation = match &asker {
         Asker::Agent(a) => a.key.strip_prefix("chat:").map(str::to_string),
         Asker::Person => Some(conversation.ok_or_else(|| {
@@ -382,10 +386,6 @@ fn room(parent: &Parent, mine: &[Record]) -> Result<(), atlas_core::progress::Fa
 /// `chat_delegate`.
 pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answered {
     commands::check_message(&ask.client_id, &ask.task, 0)?;
-    // A helper's report could not arrive while the talk is off.
-    if matches!(asker, Asker::Agent(_)) {
-        crate::mail::talking(hub)?;
-    }
     let parent = parent_of(hub, asker, ask.conversation.clone())?;
     let mut ask = ask;
     let (role, level) = by_role(&parent, &mut ask)?;

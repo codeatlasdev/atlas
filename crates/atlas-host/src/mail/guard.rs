@@ -93,40 +93,41 @@ pub(crate) async fn guard(
             agent?;
             Some(Err(crate::agent_input::refused(pty, "control_keys").into()))
         }
-        HostCmd::Chat(C::ChatSteer {
+        HostCmd::Chat(chat) => may_chat(hub, &agent?, chat).map(Err),
+        _ => None,
+    }
+}
+
+/// Why the agent `a` may not do `cmd` to a chat; what it says in one is marked as its own.
+fn may_chat(hub: &Arc<Hub>, a: &Agent, cmd: &mut crate::chat::Cmd) -> Option<Failure> {
+    use crate::chat::Cmd as C;
+    match cmd {
+        // A message that waits is moved into the turn only by who wrote it.
+        C::ChatSteer {
             conversation,
             client_id,
             text,
             shown,
             ..
-        }) => {
-            let a = agent?;
-            // A message that waits is moved into the turn only by who wrote it.
-            not_its_own(hub, &a, conversation, client_id)
-                .or_else(|| may_say(hub, &a, conversation, text, shown))
-                .map(Err)
+        } => not_its_own(hub, a, conversation, client_id)
+            .or_else(|| may_say(hub, a, conversation, text, shown)),
+        C::ChatSend {
+            conversation,
+            text,
+            shown,
+            ..
         }
-        HostCmd::Chat(
-            C::ChatSend {
-                conversation,
-                text,
-                shown,
-                ..
-            }
-            | C::ChatTell {
-                conversation,
-                text,
-                shown,
-                ..
-            },
-        ) => may_say(hub, &agent?, conversation, text, shown).map(Err),
-        HostCmd::Chat(C::ChatAside { conversation, .. }) => {
-            may_reach(hub, &agent?, conversation).err().map(Err)
-        }
-        HostCmd::Chat(C::ChatQueue {
+        | C::ChatTell {
+            conversation,
+            text,
+            shown,
+            ..
+        } => may_say(hub, a, conversation, text, shown),
+        C::ChatAside { conversation, .. } => may_reach(hub, a, conversation).err(),
+        C::ChatQueue {
             conversation,
             op: QueueOp::Remove { client_id },
-        }) => not_its_own(hub, &agent?, conversation, client_id).map(Err),
+        } => not_its_own(hub, a, conversation, client_id),
         _ => None,
     }
 }

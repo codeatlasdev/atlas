@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(operator["can"], json!(["see", "task", "answer", "mode"]));
         // It says every chat's folder and session, which nobody who only looks at a crew is shown.
         assert_eq!(
-            ability_of(&cmd(json!({"cmd": "running_list"}))),
+            ability_of(&cmd(json!({"cmd": "running_list", "args": {}}))),
             Ability::Computer
         );
         assert!(

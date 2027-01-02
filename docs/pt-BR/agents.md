@@ -2,7 +2,7 @@
 title: "Configuração dos agentes"
 description: "Conecte o Claude Code, o Codex, o omp e o OpenCode ao Atlas com um comando: servidor MCP, skills e hooks."
 source: agents.md
-source_sha: "3caf932b084ded8bbcf0f64a9ffac8ed326abba7"
+source_sha: "48b37dd6b8f60ce26a058ec1ae1ac4ca23bc9efc"
 translation: machine
 ---
 

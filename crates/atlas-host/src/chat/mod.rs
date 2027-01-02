@@ -39,6 +39,7 @@ pub(crate) mod overview;
 pub(crate) mod pictures;
 mod plan;
 mod profile;
+mod queued;
 mod record;
 mod request;
 pub mod roles;

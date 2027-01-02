@@ -546,9 +546,9 @@ fn refuse_path_from_here(command: &ChatCommand) -> Result<(), Fail> {
     Ok(())
 }
 
-async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Result<(), Fail> {
-    // Refused before anything is asked of hostd.
-    match &command {
+/// What only the person does is refused before anything is asked of hostd.
+fn refuse_to_agents(command: &ChatCommand) -> Result<(), Fail> {
+    match command {
         ChatCommand::Answer(_) | ChatCommand::Trust { .. } => person_only()?,
         ChatCommand::Switch(a) if a.mode.is_some() => person_only()?,
         ChatCommand::Delete { dry_run: false, .. } => person_only()?,
@@ -557,6 +557,11 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
         ChatCommand::Export { debug: true, .. } => person_only()?,
         _ => {}
     }
+    Ok(())
+}
+
+async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Result<(), Fail> {
+    refuse_to_agents(&command)?;
     if there.is_some() {
         refuse_path_from_here(&command)?;
     }

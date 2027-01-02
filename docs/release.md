@@ -41,9 +41,9 @@ bun run release:publish --key ~/.ssh/atlas-release    # check, sign, publish
 
 Every day at 06:00 in São Paulo:
 
-1. **Skip** when no note in `changes/` waits that a person would notice (notes whose areas are only `contributors`, `docs` or `site` do not count), when the last finished CI run of `main` failed, when the version is already building, or when the waiting draft already holds every waiting note.
+1. **Skip** when no note in `changes/` waits that a person would notice (notes whose areas are only `contributors`, `docs` or `site` do not count), when the last finished CI run of `main` failed (not while CI is off), when the version is already building, or when the waiting draft already holds every waiting note.
 2. **The release commit is made off `main`**: `main` plus the version in the crates and `Cargo.lock`, and the notes joined into `CHANGELOG.md`, on `release-candidate/<main sha>`. Nothing is pushed to `main`, so no ruleset bypass is used, and **no tag exists yet**: an unpublished version number is never burnt.
-3. **Checked and built.** A full CI run (every OS) of that commit, then `release.yml` with `commit=<sha>`: the same builds and launch checks as any release, a **draft** that names that commit, and the attestation.
+3. **Checked and built.** A full CI run (every OS) of that commit (none while CI is off: the proof is the local gate), then `release.yml` with `commit=<sha>`: the same builds and launch checks as any release, a **draft** that names that commit, and the attestation.
 4. **You are told once per version**: an issue `Daily release vX` with what is in it and the command (a failed build says so instead). The next day's edits of it send nothing. It is assigned to the repository variable `RELEASE_OWNER` (default `mvilacad`).
 5. **Never two drafts.** A day with new notes builds again under the same version and replaces the draft, only after the new one passed; a failed build leaves yesterday's draft publishable.
 

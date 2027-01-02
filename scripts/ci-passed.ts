@@ -22,6 +22,12 @@ if (!repo || !sha) {
 const seconds = Number(process.env.CI_PASSED_POLL_SECS ?? 30);
 const max = Number(process.env.CI_PASSED_MAX_POLLS ?? 240);
 
+/** Whether CI was off for `commit`, and no run of it failed. */
+async function offOn(commit: string): Promise<boolean> {
+  const r = await run([...ghCommand(), "api", `repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${commit}&per_page=30`, "--jq", '.workflow_runs[] | "\\(.conclusion) \\(.display_title)"']);
+  return r.code === 0 && r.out.includes(CI_OFF) && !/^(failure|timed_out) /m.test(r.out);
+}
+
 const parent = bumpParent(process.cwd(), sha);
 const tested = parent && (await fullRun(repo, parent).catch((e) => void console.error(e instanceof Error ? e.message : String(e))));
 if (tested) {
@@ -38,6 +44,11 @@ for (let poll = 1; poll <= max; poll++) {
     '.workflow_runs[] | "\\(.status) \\(.conclusion) \\(.html_url) \\(.display_title)"',
   ]);
   if (r.err) console.error(r.err);
+  // A daily release's candidate starts no run. While CI is off its parent, a commit of main, says so for it.
+  if (r.code === 0 && !r.out.trim() && parent && tag && channelOfTag(tag) === "alpha" && (await offOn(parent))) {
+    console.log(`CI is off, nothing was tested on ${sha}`);
+    process.exit(0);
+  }
   if (r.code === 0) {
     // A run dispatched without macOS (ci.yml `run-name`) tested a topic branch, not this commit for a release.
     const full = r.out.split("\n").filter((line) => !line.includes(MACOS_LEFT_OUT));

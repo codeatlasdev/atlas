@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "245acd056c07e200170ebf84578de0c1a6378656"
+source_sha: "e37dfa0239f261d72b0e823e6fea482d74d3570e"
 translation: machine
 ---
 
@@ -56,7 +56,7 @@ Os terminais usam xterm.js no Windows; instâncias de agente, o Atlas Lab e o es
 
 ## O gate
 
-**O CI está desligado enquanto o Atlas está em alpha** (decisão do mantenedor, 2026-12-29). Em um pull request, a verificação obrigatória `CI` só diz que nada foi testado, então o gate local é o gate: rode `bun run check:changed` antes de cada push e `bun run check` antes de um lançamento. Para rodar o CI inteiro à mão, em todos os sistemas: `gh workflow run CI --ref <branch>`. Os workflows agendados e de teste estão desativados no GitHub (`gh workflow list --all`; `gh workflow enable <arquivo>` traz um de volta).
+**O CI está desligado enquanto o Atlas está em alpha** (decisão do mantenedor, 2026-12-29). Em um pull request, a verificação obrigatória `CI` só diz que nada foi testado, então o gate local é o gate: rode `bun run check:changed` antes de cada push e `bun run check` antes de um lançamento. **Ninguém inicia o CI enquanto ele está desligado, agentes inclusive:** um merge e uma alpha precisam da prova local e de nada do GitHub, e a próxima alpha é `bun run release alpha`. Só um mantenedor pede uma execução (`gh workflow run CI --ref <branch>`), para uma beta ou uma stable. Os workflows agendados e de teste estão desativados no GitHub (`gh workflow list --all`; `gh workflow enable <arquivo>` traz um de volta).
 
 O `bun run check:changed` é o gate do dia a dia: as verificações que a sua mudança toca, com os testes do que mudou e de quem chama isso diretamente no lugar das suítes inteiras (`scripts/changed-tests.ts`: nextest filtrado nesses módulos; no desktop, a checagem de tipos, a formatação e os arquivos de teste cujos imports alcançam a mudança). Uma execução que passa sobre os bytes commitados é a **prova local** (`scripts/checks/proof.ts`, 24 h), e o `bun run pr:merge` recusa uma árvore de head sem ela. Nem `--only`, nem uma execução que falhou, nem edições sem commit, nem um `--base` dentro da sua branch produzem uma. O que a execução por mudança deixa para o `bun run check`: as suítes inteiras de Rust e do desktop (com a ordem invertida e os casos de vazamento), o bundle do desktop, e o `hostd:faults` para mudanças fora de `keeper`, `server`, `service`, `care` e `upgrade`.
 
@@ -426,7 +426,7 @@ Antes de abrir: faça a alteração com os testes e as atualizações de documen
 
 Os Macs gratuitos do GitHub são escassos, então o M4 Pro do CircleCI faz o trabalho de macOS que não precisa de secret (`.circleci/config.yml`): `rust-macos` e `ui-gallery` do CI, o build iOS para a loja sem assinatura de um pull request (`ios-rehearsal`) e os [binários](release.md#onde-os-binários-do-macos-são-compilados) de uma versão. Um job Linux espera a resposta (`scripts/circleci-answer.sh`). Passou: o Mac do GitHub não é usado. Falhou: a execução falha, com o link. Sem resposta (sem máquina, sem créditos, fora do ar): o mesmo job roda no Mac do GitHub.
 
-O candidato de uma versão inicia sozinho os binários e o `rust-macos`. Para o resto, peça com um push desse commit e só então inicie ou repita a execução do GitHub:
+Uma versão inicia sozinha os binários. Para o resto, e só quando um mantenedor quer essa execução, peça com um push desse commit e só então inicie ou repita a execução do GitHub:
 
 ```bash
 git push origin HEAD:refs/heads/ci/mac-tests-<topic>   # rust-macos, before `gh workflow run CI --ref <branch>`
@@ -435,7 +435,7 @@ git push origin HEAD:refs/heads/ci/mac-ios-<topic>     # the iOS build, then `gh
 bun scripts/circleci-mac.ts <full sha> --job rust-macos --grace 0 --json   # 0 passed, 1 failed, 3 no answer
 ```
 
-Pedir é de propósito: o plano gratuito tem 30.000 créditos por mês para a organização inteira e um minuto gasta 200, com um Mac por vez. O `rust-macos` leva cerca de 17 minutos (3.400 créditos) e os binários 8 (1.660), então um candidato custa cerca de 5.000; o build iOS leva 7 (1.440); a galeria leva quase uma hora, cerca de 10.000, e por isso fica no GitHub, a não ser que alguém peça. Lá um achado faz o CI falhar; uma parte que ficou sem Mac, ou cujo navegador parou de responder, é só um aviso na execução: rode `bun run ui:check` num Mac para essas telas. O que lê um secret (assinatura, TestFlight) fica no GitHub.
+Pedir é de propósito: o plano gratuito tem 30.000 créditos por mês para a organização inteira e um minuto gasta 200, com um Mac por vez. O `rust-macos` leva cerca de 17 minutos (3.400 créditos) e os binários 8 (1.660); o build iOS leva 7 (1.440); a galeria leva quase uma hora, cerca de 10.000, e por isso fica no GitHub, a não ser que alguém peça. Lá um achado faz o CI falhar; uma parte que ficou sem Mac, ou cujo navegador parou de responder, é só um aviso na execução: rode `bun run ui:check` num Mac para essas telas. O que lê um secret (assinatura, TestFlight) fica no GitHub.
 
 ### Fluxo em lote
 

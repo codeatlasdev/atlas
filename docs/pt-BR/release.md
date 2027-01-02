@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "335fab7460d4a9561baa1fc20505bb7c46024b19"
+source_sha: "360f58f0bf604d554a60474ebc7657a8efd68eb5"
 translation: machine
 ---
 
@@ -43,9 +43,9 @@ bun run release:publish --key ~/.ssh/atlas-release    # confere, assina, publica
 
 Todo dia às 06:00 de São Paulo:
 
-1. **Pula** quando não há nota em `changes/` esperando que uma pessoa perceberia (notas só das áreas `contributors`, `docs` ou `site` não contam), quando o último CI terminado da `main` falhou, quando a versão já está compilando, ou quando o rascunho que espera já tem todas as notas.
+1. **Pula** quando não há nota em `changes/` esperando que uma pessoa perceberia (notas só das áreas `contributors`, `docs` ou `site` não contam), quando o último CI terminado da `main` falhou (não enquanto o CI está desligado), quando a versão já está compilando, ou quando o rascunho que espera já tem todas as notas.
 2. **O commit da versão é feito fora da `main`**: a `main` mais a versão nos crates e no `Cargo.lock`, e as notas juntadas no `CHANGELOG.md`, em `release-candidate/<sha da main>`. Nada vai por push para a `main`, então não há bypass do ruleset, e **ainda não existe tag**: um número de versão não publicado nunca é gasto.
-3. **Conferido e compilado.** Um CI completo (todos os sistemas) desse commit e então o `release.yml` com `commit=<sha>`: os mesmos builds e testes de abertura de qualquer versão, um **rascunho** que nomeia o commit, e a atestação.
+3. **Conferido e compilado.** Um CI completo (todos os sistemas) desse commit (nenhum enquanto o CI está desligado: a prova é o gate local) e então o `release.yml` com `commit=<sha>`: os mesmos builds e testes de abertura de qualquer versão, um **rascunho** que nomeia o commit, e a atestação.
 4. **Você é avisado uma vez por versão**: uma issue `Daily release vX` com o que há nela e o comando (um build com falha avisa isso). As edições dos dias seguintes não mandam nada. Ela é atribuída à variável do repositório `RELEASE_OWNER` (padrão `mvilacad`).
 5. **Nunca dois rascunhos.** Um dia com notas novas compila de novo com a mesma versão e substitui o rascunho, só depois que o novo passou; um build com falha deixa o rascunho de ontem publicável.
 

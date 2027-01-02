@@ -91,5 +91,5 @@ export function decideNext(f: Facts): Next {
 	if (!b) return say(null, "");
 	if (!ci) return say(`gh run list --branch ${branch}`, "could not read its CI");
 	if (ci.state === "green") return say(`gh pr create --draft --fill --head ${branch}`, "green, no pull request");
-	return say(`gh workflow run CI --ref ${branch} -f macos=false`, "pushed, no CI on this head");
+	return say("bun run check:changed", "pushed, no pull request: in its worktree, then gh pr create");
 }

@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-cli"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-config",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-config"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-core",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-core"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-look",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-desktop"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "apollo-parser",
  "atlas-config",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-host"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "argon2",
@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-i18n"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-core",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-look"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anstyle-query",
  "terminal_size",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-lsp"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-core",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-proxy"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "atlas-core",
  "bytes",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-setup"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "atlas-core",
  "semver",
@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-skills"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-core",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-term"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-tui"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "anyhow",
  "atlas-config",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-work"
-version = "1.5.0-alpha.34"
+version = "1.5.0-alpha.35"
 dependencies = [
  "atlas-config",
  "atlas-core",

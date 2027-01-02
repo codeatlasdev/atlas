@@ -9,6 +9,130 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 <!-- No entries here: every change has its own file in changes/ (`bun run change:new`) and the release joins them. -->
 <!-- A branch that still adds entries here: `git merge origin/main; bun run change:import`. -->
 
+## [1.5.0-alpha.35] - 2027-01-02
+
+### Added
+
+- **A chat draws everything an agent writes.** Formulas, Mermaid diagrams, folds, callouts, keys and blocks in a tag of their own, such as a completion audit, which showed as raw marks. A note to another agent is no longer listed as a changed file. <!-- areas: desktop, mobile, crew -->
+  Try: Ask a crewmate for a Mermaid diagram of a flow in your project.
+- **A command that waits for you says what it risks.** Deleting files, overwriting the remote, throwing changes away, running as administrator or from the internet, wherever it stands in the line. These are read on their card, not allowed from a list. <!-- areas: desktop, crew -->
+  Try: Ask a crewmate that asks before acting to delete a folder, and read the card.
+- **A new chat shows its permission mode before you send.** Pick it beside the model; if the engine refuses it, nothing is sent and your words stay in the box. <!-- areas: desktop -->
+- **Agents talk to each other in channels and work as teams.** A channel can now be made and used by agents too, in chats, terminals or as crewmates, with `atlas channel` or the `atlas_channel_*` tools; `atlas agent wait` takes several agents and `atlas agent stop` stops a helper. <!-- areas: cli, mcp, desktop -->
+- **Any file, from the phone too.** A file can be sent to an agent running in a terminal, and a crewmate's task takes any file, not only pictures. <!-- areas: mobile, crew -->
+  Try: On the phone, attach a PDF to a crewmate's task and send it.
+- **Any file can go to a crewmate, not only pictures.** Drop, paste or pick it: the contents go with the message, up to 4 files of 5 MB, and the crewmate opens them where it works. A crew server on an older version still takes pictures only, and the box says so. <!-- areas: desktop, crew -->
+  Try: Drop a log file on a crewmate's message box and ask what went wrong.
+- **Channels: talk to several agents at once.** Make one from a project's + or from a folder's menu (Talk to all). Write @name to ask only one; the line under the box says who will get your message before you send it. <!-- areas: desktop -->
+- **Drop, paste or pick any file in a project chat.** Files from any folder are linked where they are and show as their name; pictures go with the message, open large, and no longer bring their path along. A drop used to open the file in a tab. <!-- areas: desktop -->
+- **Computers and servers shows what you can add.** Another computer, a crew server and your phone, each with what it gives you, until you have it. <!-- areas: desktop -->
+- **Change who is in a channel.** Its menu has "Change members…": add or take out a chat or a crewmate; the thread stays. <!-- areas: desktop -->
+- **Folders for chats and crewmates.** Drag a chat or a crewmate onto a folder in the sidebar, or use its menu. A folder has a name, a color or a drawing, and deleting it puts everything back in the list, with Undo. `atlas folder` does the same from a terminal. <!-- areas: desktop, cli -->
+- **An agent can have helpers of other engines.** omp can start Claude Code, Codex or opencode, and the other way round. Each helper is a chat of its own that you can open, answer and stop; the Helpers button lists them all with what each does. <!-- areas: desktop, runtime, cli, mcp -->
+- **Make an agent yours.** Customize gives the agent of a chat a name, a face and instructions that stay when you change its engine. From there it can become a crewmate that already knows the conversation. <!-- areas: desktop, runtime -->
+- **One agent on every surface.** The phone now lists the chats of your computer, reads them and writes to them, with pictures and files. An agent can start a helper of any other engine (`atlas agent start`), which reports back when it ends. A chat can have a name, look and instructions, and can become a crewmate. <!-- areas: mobile, cli, mcp -->
+- **Approval cards on the phone say what the command risks, and a written "yes" allows.** Force push, delete, discard, download and run, administrator and push, anywhere in the line. <!-- areas: mobile, crew -->
+  Try: Ask a crewmate to push a branch, and open its approval on the phone.
+- **New chat is always one press away on the phone, and the search finds old conversations.** Engines, projects and crewmates in one sheet; earlier sessions of every engine in the search. <!-- areas: mobile -->
+- **Roles for helpers.** `atlas agent start --role <name>` reads `.atlas/agents/<name>.md` of the repository (engine, model, effort, mode and instructions); `atlas agent roles` lists them. <!-- areas: cli, mcp -->
+- **Write to a helper.** A helper's page has a message box. With omp the words go straight to a running helper (`atlas chat tell` from a script); with Claude Code and Codex the box asks the main agent to pass them on, and says so. Codex chats now show their helpers. <!-- areas: desktop, runtime, cli -->
+
+### Changed
+
+- **A chat shows the conversation and little else.** Its header has the name, the list of sessions and one "…" menu, where Customize and Open in terminal are now. <!-- areas: desktop -->
+- **A new crewmate has its message box from the start.** It says who it is and offers a few ways to begin over the box, instead of a lettered list that hid it. One made from a chat offers to go on from there. <!-- areas: desktop -->
+- **A new chat runs the model you set up in the engine.** Claude Code, Codex, omp and OpenCode are asked what their own settings say, yours and the project's, and the message box shows that model before you write: nothing to pick. The picker puts it first as your default, shows the roles you gave omp's models, and one press on another engine's logo starts with that engine's own model. A model chosen in one chat no longer follows you to the next. <!-- areas: desktop, mobile, cli -->
+- **A project opens on one question and a message box.** Project, this folder or a new worktree, branch, computer, model and permission mode are inside the box. Nothing is created until you send, and Atlas no longer asks "chat or terminal?" first: it opens a chat, and one button moves it to the terminal. <!-- areas: desktop -->
+- **An agent that asks to read a file says which one.** The card asks "Read note.txt?" and shows its path, not the raw arguments of the call. <!-- areas: desktop -->
+- **Adding a crew server uses the app's own color and fits a small window.** It says once what the server needs, and where screenshots work only when you tick them. <!-- areas: desktop -->
+- **The Agents page reads like a list of chats.** Each agent has its face with its state on it, its name and the last thing it said. The state filter is gone, since the list is already grouped by state, and the project filter shows only when there is more than one project. <!-- areas: desktop -->
+- **Cmd+K lists chats, terminals, projects and commands.** Every worktree was listed there, the last used ones twice; one is found now by typing its name or its branch. <!-- areas: desktop -->
+- **Conversations and terminals belong to the project.** All tabs of a project are in one window, whichever worktree each one runs in; looking at another worktree no longer hides them. A tab of a worktree carries a branch mark, and the files, changes and services on screen follow the tab in front. The windows you had open are joined; no tab is closed. <!-- areas: desktop -->
+- **A crew server has a page of its own.** One page shows what waits for you on it, who is working, its crewmates, its integrations and its health. Open it from Computers and servers, the strip or Cmd+K. <!-- areas: crew, desktop -->
+  Try: Open a crew server from Computers and servers and see who is working on it. <!-- show: server-settings -->
+- **Every picture and file of a chat, one press away.** Over the message box a small preview of the last picture says how many pictures and changed files the chat has, and opens them all. A picture the agent opened is large only until it goes on. <!-- areas: desktop -->
+- **Every screen has a ground.** Contour lines and a soft light in your theme's color stand behind chats, pages and crew screens, which were flat and empty. Terminals and editors stay plain. <!-- areas: desktop -->
+- **A state in Settings is a label beside the name of what it is about.** "Not granted" and its kind were loose coloured text among the buttons. Colours that ignored your theme, about a hundred, now follow it. <!-- areas: desktop, crew -->
+  <!-- internal -->
+- **A lighter look: fields, buttons, menus and cards are glass.** A soft fill with a hairline takes the place of the bright frames, a screen has one coloured button, and the message box floats over the conversation. With "Increase contrast" on in the system, every edge is strong again. <!-- areas: desktop -->
+- **New chat opens one question and one box.** Nothing is created until you send, so no empty chats pile up, and the cursor is already in the box. A chat you switch to takes your next key too, and a quiet sound says your message went (Settings → Notifications & sounds turns it off). <!-- areas: desktop -->
+- **New chat is the first thing in the sidebar.** A project's page starts with its message box, old worktrees fold behind their number, and each crewmate on a server's page says what it does. <!-- areas: desktop -->
+- **Several notices are one deck.** The newest is whole and the others show an edge behind it; point at it and all of them open and wait for you. An error is never behind another notice. <!-- areas: desktop -->
+- **One card per machine in Computers and servers.** A saved SSH host that is a computer or a crew server of yours is no longer listed a second time, and adding a project asks where it is, this computer, another one or a saved host, before its folder. <!-- areas: desktop -->
+- **One chat on the phone.** Back, who you are talking with and a menu; what the agent is doing is one line under its name, and the steps of a finished answer fold into a sheet. The box is attach, text, mic and one button that sends or stops. <!-- areas: mobile -->
+- **One name for each permission mode.** "Asks before acting", "Edits without asking" and "Bypass" are the same words in a chat, in Settings and for a crewmate. <!-- areas: desktop, crew -->
+  <!-- internal -->
+- **One way to talk.** Recruiting a crewmate, channels and side questions now look and work like any chat: the same message box, the same rows that say who speaks, and choices answered with A to D. Terminal and Stop in a crewmate's header are now icon buttons. Channels can include agents running in a terminal, open their terminal with a press, and say which agent made the channel. <!-- areas: desktop, crew -->
+    Try: Open New crewmate and answer the questions with A, B, C or D.
+- **A crewmate chat on the phone works like any other.** Files with no words can be sent, the limits come from the computer, and queued tasks are cards you can edit or remove. <!-- areas: mobile, crew -->
+  Try: On the phone, send two tasks to a working crewmate and edit the one that waits.
+- **A computer with an older Atlas says what is missing on the phone,** with its version and what to do. <!-- areas: mobile -->
+- **Screens say less, in plainer words.** A chat that could not be opened offers Try again; a server that does not answer no longer shows tiles that know nothing; what waits for you has its main answer in the same place on every row; the version of another computer shows only when it differs from yours. <!-- areas: desktop -->
+- **The agent dock is a bar of faces you can talk to.** It sits on a screen edge with your project chats, terminal agents and crewmates; a press opens the real chat beside it. Edge, size, auto-hide and what it lists are set in Settings → Agent dock. <!-- areas: desktop -->
+- **The app is more compact.** Buttons, fields, cards, dialogs and settings rows take less room, repeated actions of a row are icons with a tooltip, settings explain themselves in fewer words and keep rare options under More. <!-- areas: desktop -->
+- **The sidebar keeps still while the app starts.** Board, channels and folders take their place before your crew is read, so nothing moves under the pointer. <!-- areas: desktop -->
+- **The phone has one list and one chat for every agent.** The Agents tab lists chats, terminal agents and crewmates of every computer, with helpers folded under their agent. One chat screen takes photos, files and pasted pictures, keeps what you typed and what was not sent, and four named tabs replace five icons. <!-- areas: mobile -->
+- **The phone opens on your agents.** One row an agent with its face, name, the last thing said and when; pin the ones you use as faces on top; search or type @ to start a chat. Projects, notices, the crew and settings are in the drawer at the top left. <!-- areas: mobile -->
+- **The phone shows your list at once.** What it last saw is on screen before the computer answers, pairing ends in a short "Connected" and then the list, and an approval says what it asks ("Run this command?") instead of a tool's name. <!-- areas: mobile -->
+- **The same steps in every chat.** A terminal agent's finished steps fold into one line that opens a sheet, and a push, a delete or a plan is asked in those words. <!-- areas: mobile -->
+- **The foot of the sidebar is one line.** Computers and servers, with the settings gear at its end. <!-- areas: desktop -->
+- **Each project is in the sidebar once.** "Other projects" is gone: the strip at the bottom already has them all. <!-- areas: desktop -->
+- **The sidebar shows what you are doing, not folders.** Under a project are its conversations, terminals and crewmates, what waits for you first. Its worktrees moved to the project's page: branch, what is in each one, last use, and one button to remove the ones with nothing in them, after it says which. The project's name, in the sidebar or in the header, opens that page. <!-- areas: desktop -->
+- **The strip has your crew servers too.** Each server is a tile after the projects, with who waits for you, who works, or that it does not answer; a press opens its page. The + is a tile like the others. <!-- areas: desktop, crew -->
+  Try: Press a crew server in the strip at the bottom of the sidebar.
+- **The first run is two questions.** Atlas finds your projects, asks which agent you work with, and opens the message box. The five slides, the tour that started by itself and the services that started without being asked are gone. <!-- areas: desktop -->
+
+### Removed
+
+- **The right panel (Agents and Ports) is gone, with its button and its ⌘R.** Sessions are in the list of any chat (⌘⇧H), and a new browser tab shows the servers running in the project, one press from open. <!-- areas: desktop -->
+
+### Fixed
+
+- **A crewmate in your own folder is judged by its own work.** In a repository with no remote, or in the middle of your work, what you had not committed no longer counts as the agent's in the review and the guards. <!-- areas: crew -->
+- **A menu shows all of its lines.** The longer ones hid the last line, Delete for one, although the window had room for it. <!-- areas: desktop -->
+- **A message to an agent that cannot take it yet is no longer lost.** An agent in a terminal that is starting, waits for a sign-in or asks something is said so, and your words stay where you wrote them. <!-- areas: desktop -->
+- **A phone or another computer finds this one again after a restart.** Atlas asked for its old network port once; if the process before had not let go of it yet, it took another one, and whoever knew only the old address got no answer. It now waits up to two seconds for its own port. <!-- areas: runtime, mobile -->
+- **A question omp asks with a form can be answered.** The card now shows the question instead of its first choice, and the answer no longer makes omp's question fail. <!-- areas: desktop, runtime -->
+- **A right-click on a project or worktree opens its menu under the pointer.** It opened at the "…" at the end of the row, and on Linux to the right of it, away from what was clicked. <!-- areas: desktop -->
+- **Inside a Codex sandbox, `atlas agent` says the sandbox cannot reach Atlas** and names the tools to use, instead of suggesting to start the terminal host. <!-- areas: cli -->
+- **A team of agents goes on after its first answer.** A lead reports once its own helpers ended, work you send a helper later comes back, a lead and its helper can go through many rounds of review, a helper waiting for a permission shows as waiting and its lead is told, and what an agent picks for a helper no longer becomes your default. <!-- areas: desktop, cli -->
+- **A terminal has the same name everywhere.** The sidebar called it Terminal while its tab showed a shortened folder; the sidebar, the tab, the header, Ctrl+Tab and Cmd+K now say the same, and two of one name also say their branch. <!-- areas: desktop -->
+- **`--worktree` works in any repository** and says which uncommitted files stayed behind. <!-- areas: cli -->
+- **A written "yes" allows, it never denies.** Words under a waiting command are the reason of a no; a plain yes now allows it, and "yes, but…" asks you to press Allow or say why not. <!-- areas: desktop, crew -->
+- **An agent's question gets its answer, and you see yours.** A reply is no longer refused because the one that asked may do more without asking. An answer to you notifies you, is read only once it was on screen and never expires. The project page keeps what you write to your own agents, and a message that waits or failed says why. <!-- areas: desktop, runtime, cli -->
+- **A dropped AG-UI stream is always in the audit.** When a client stopped reading while Atlas was still sending it the earlier events of a task, the stream ended without a line in the crewmate's audit; it now says why, as it does later in the stream. <!-- areas: crew -->
+- **An agent you are looking at no longer notifies you.** With two worktrees side by side, the one that was not selected counted as out of sight. <!-- areas: desktop -->
+- **An older terminal host is said in plain words.** A command the running terminal host does not know yet shows what to do, with a button to restart it, instead of the host's raw error. <!-- areas: desktop, windows -->
+- **Pictures an agent shows are drawn in the answer.** Only their name was there. A path to a file outside the project opens too. <!-- areas: desktop -->
+- **You always see where each message of yours is.** From Enter on it says whether it was sent, is on its way into the answer, was got by the agent, or waits in the numbered queue. What you say while the agent works stands where you said it; it used to be added to your first message. A button beside Send leaves a message for after the answer. <!-- areas: desktop, runtime -->
+- **A helper is no longer an empty screen.** Its line says its task and what it does now; opened, it shows the whole task, its steps and its result, with the other helpers one press away. With omp, helpers said nothing until they ended. <!-- areas: desktop, runtime -->
+- **Nothing you do in a chat is left in between.** Enter while a dropped file is still being read sends both together. A message that did not go can be taken back with Edit, with its pictures. A Stop that did not reach the terminal host can be pressed again. A queued message you edit keeps its place. The up arrow brings back what you said in this conversation, typing or pasting anywhere in the chat writes in the box, and Enter in an empty box sends what waits after a stop. <!-- areas: desktop -->
+- **A message sent while omp or Codex works says it was read only when the model has it.** Until then it waits above the box, and Stop gives it back. <!-- areas: desktop -->
+- **Stop means stop with omp, and opencode reads each message once.** A stopped omp chat gave the model the messages that were still waiting; opencode got every message twice and could forget the conversation after a Stop. Words for a helper now say they wait until its model has them. <!-- areas: desktop, runtime -->
+- **A new chat goes on through a crash also after the app was reinstalled.** On macOS, once the service process behind the terminal host had restarted, new terminals, chats and crew turns ran without their keeper until the next update, so a crash cut them. `atlas hostd --check` now answers for the terminal host, whichever terminal you ask it in. <!-- areas: terminal, macos -->
+- **Codex can use Atlas while it asks before acting.** Its question before running an Atlas tool is a card you answer, instead of being refused by itself. <!-- areas: desktop -->
+- **Copy in the picture viewer copies the picture.** Most pictures of an agent are WebP or JPEG, which the system clipboard refused. <!-- areas: desktop -->
+- **A server's page says why it could not check.** GitHub, Telegram, tool servers, apps and memory show the reason under "Could not check". <!-- areas: desktop, crew -->
+- **"Make it a crewmate" works on a computer that never had one.** It said crewmates were off; the press now turns them on, like creating one does. <!-- areas: desktop -->
+- **Messages between agents arrive in the order they were written.** Two that waited for the same agent could come the other way round, such as "finished" before "waits for you". <!-- areas: desktop, cli -->
+- **New chat always does something.** With no agent that can chat installed, it opens the settings page where you install one; in a plain folder, it opens the chat. It did nothing in both. <!-- areas: desktop -->
+- **A message to an agent that ended is refused** instead of being typed into the shell it left, where Enter ran it. <!-- areas: desktop, mobile -->
+- **Notices are at the bottom right again.** With a chat open they jumped to the top of the conversation; now they stand above its message box. <!-- areas: desktop -->
+- **A server that does not answer no longer shows its work as happening now.** It is under "Working when last seen", without an Answer button that could not arrive. <!-- areas: desktop, crew -->
+- **omp asks before acting when the chat says it does.** The button read "Asks before acting" while omp, left to its own settings, ran everything without asking. The mode you choose now reaches omp, which also gets the mode that edits without asking, and until you choose one the button says that omp goes by its own settings. <!-- areas: desktop, mobile -->
+- **OpenCode no longer runs more than its mode says.** Below Bypass it may read and search, edits only in the edit mode, and has the Atlas tools for agents; your message reaches it unaltered. <!-- areas: desktop, cli -->
+- **An opencode chat goes on after a crash at the moment you send.** If Atlas's terminal host died just as your message was handed over, opencode kept waiting for the rest of it. <!-- areas: desktop -->
+- **An agent that ended says so on the phone.** It is listed as Ended instead of idle, and its chat offers to go on with the session or start a new one. <!-- areas: mobile -->
+- **A terminal agent that waits has the way to answer on screen.** The phone shows "Open the terminal" under its chat instead of pointing at a card that is not there. <!-- areas: mobile -->
+- **Pictures open sharp on the phone.** The whole picture, with zoom and share or save; files sent to a crewmate open or can be shared. <!-- areas: mobile -->
+- **A computer that stops answering is said at once on the phone.** The list and every chat say it after two seconds, its work reads "Working when last seen", and what you send is kept. <!-- areas: mobile -->
+- **The agent guard knows `/tmp` on Windows.** In Git Bash it refused to delete scratch files under `/tmp` when part of the name came from a loop or from `xargs`, as if they could be somebody's checkout. <!-- areas: cli, windows -->
+- **The note of an invite is asked about before it goes.** Closing the window of a crew invite with a note already written asks before it throws the note away. <!-- areas: desktop, crew -->
+- **A crewmate's page check sees a layout shift on a busy machine.** The browser reports it late there, and the check had already read its answer. <!-- areas: crew -->
+- **The phone shows your agents and keeps them.** A slow or refused read no longer empties the list, a change the computer pushes while the list is read is no longer lost, and it shows in well under a second. A computer whose Atlas is too old to list chats is said to need an update instead of having no agents. <!-- areas: mobile -->
+- **What you typed in Secrets and group settings is still there when you come back.** The Changes panel no longer fails on a file listed twice, a passed check no longer looks like a button, and Accounts offers Retry when the server refuses. <!-- areas: desktop -->
+- **What waits for you says the command.** A crewmate's row said "Wants to run Bash" and offered Allow; it now says the whole command. When the row cannot show all of it, Allow is in the chat, where you read it first. <!-- areas: desktop, crew -->
+
 ## [1.5.0-alpha.34] - 2026-12-31
 
 ### Added

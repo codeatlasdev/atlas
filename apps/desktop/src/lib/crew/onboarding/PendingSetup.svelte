@@ -47,7 +47,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 10px;
-		padding: 10px 12px;
+		padding: 10px var(--inset, 13px);
 		border: 1px solid var(--ca-outline-subtle);
 		border-radius: 12px;
 	}

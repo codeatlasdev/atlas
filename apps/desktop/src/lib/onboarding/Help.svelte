@@ -10,6 +10,7 @@
 	import PendingSetup from "#lib/crew/onboarding/PendingSetup.svelte";
 	import { errors } from "#lib/errors/errors.svelte.ts";
 	import { problemUrl } from "#lib/errors/report.ts";
+	import { moreBelow } from "#lib/shell/moreBelow.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -33,7 +34,7 @@
 </script>
 
 <Dialog open size="md" title={m.shell_commands_help()} onOpenChange={(o) => !o && close()}>
-	<div class="help" data-testid="help">
+	<div class="help more-below" data-testid="help" {@attach moreBelow}>
 		<section aria-labelledby="help-here">
 			<h3 id="help-here">{m.onboarding_help_here()}</h3>
 			<div class="here">
@@ -77,6 +78,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
+		/* The headings sit on the dialog's edge; what is inside a card or a row sits one inset in. */
+		--inset: 13px;
 	}
 	h3 {
 		margin: 0 0 6px;
@@ -89,7 +92,7 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 4px;
-		padding: 12px 14px;
+		padding: 12px var(--inset);
 		border-radius: 12px;
 		background: var(--ca-surface-sunken);
 		font-size: 13px;
@@ -118,7 +121,7 @@
 	.row {
 		gap: 12px;
 		width: 100%;
-		padding: 9px 8px;
+		padding: 9px var(--inset);
 		border-radius: 8px;
 		font-size: 13px;
 		color: var(--ca-text-primary);

@@ -7,6 +7,7 @@
 	import { Button, Dialog, toast } from "@codeatlasdev/ui";
 	import { api, errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { moreBelow } from "#lib/shell/moreBelow.ts";
 	import ConnectStep from "./ConnectStep.svelte";
 	import EngineStep from "./EngineStep.svelte";
 	import EngineSignIn from "./EngineSignIn.svelte";
@@ -38,7 +39,7 @@
 	data-testid="add-server"
 	onOpenChange={(o) => !o && ob.leave()}
 >
-	<div class="crew-onboarding add-server">
+	<div class="crew-onboarding add-server more-below" {@attach moreBelow}>
 		<p class="lead">
 			{ob.meta.body}
 			<button
